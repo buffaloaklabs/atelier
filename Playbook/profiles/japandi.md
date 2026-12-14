@@ -76,6 +76,6 @@ materials: [oak, linen, paper, stone]
 
 ## Window coverings
 
-- Favor light-filtering coverings of paper, paper-linen blends, or translucent woven reeds mounted cleanly inside the frame so sunlight enters as a soft, even glow like a traditional shoji screen. (source: japanese-homes)
+- Fit light-filtering sheer blinds or roller shades cleanly inside the frame so sunlight enters as a soft, even glow, as paper screens do in a traditional Japanese house. (source: japanese-homes)
 - Where curtains are used, choose lightweight unbleached linen or raw cotton sheers in warm white, oatmeal, or soft charcoal, hung high and straight on concealed tracks or slender minimal rods to the floor. (source: livingetc-scandi-windows)
-- Keep window silhouettes quiet and architectural—flat Roman shades, sleek cellular shades, or unadorned panels—and avoid ornate valances, heavy dark velvet, or bold prints. (source: livingetc-scandi-windows)
+- Keep window silhouettes quiet and architectural: leave private garden-facing windows bare, or use flat Roman shades, crisp roller shades, pale oak wood blinds, or unadorned panels, and avoid heavy dark velvet or bold prints. (source: livingetc-scandi-windows)

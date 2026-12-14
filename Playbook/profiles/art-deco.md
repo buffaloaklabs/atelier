@@ -80,6 +80,6 @@ deep seating, and tall cases against the walls.
 
 ## Window coverings
 
-- Hang full floor-length drapery in heavy velvet or lustrous silk, in emerald, deep black, or ivory with brass or chrome hardware, mounted high and wide outside the frame to elongate the window. (source: livingetc-deco-guide)
-- Layer room-darkening drapery over light-filtering sheer panels, or choose tailored Roman shades in silk or geometric weaves where full curtains would crowd the wall. (source: homes-and-gardens-curtains)
-- Favor geometric motifs, stepped borders, or solid rich fabrics with a contrasting trim rather than rustic weaves or loose florals. (source: livingetc-deco-guide)
+- Hang full floor-length pinch-pleat drapery in heavy velvet or lustrous silk, in ivory, champagne, or emerald, with brass or chrome hardware, mounted high and wide outside the frame to elongate the window. (source: livingetc-deco-guide)
+- Layer room-darkening drapery over light-filtering sheer panels on the room side of the glass, so the sheer stays against the window and the drapery closes over it. (source: homes-and-gardens-curtains)
+- Keep drapery fabric solid with a contrasting border when the walls or paneling already carry geometric pattern, and keep geometric weaves for plain walls, avoiding rustic weaves or loose florals. (source: homes-and-gardens-deco)

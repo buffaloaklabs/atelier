@@ -77,6 +77,6 @@ materials: [white plaster, concrete, pale stone, steel, glass]
 
 ## Window coverings
 
-- Choose sleek inside-mounted roller shades, cellular shades, or tailored flat Roman shades in white, pale gray, or matte black that disappear cleanly when raised and keep the window line unbroken. (source: livingetc-minimalist-curtains)
+- Leave clean architectural windows bare where privacy allows, or fit sleek inside-mounted roller shades or tailored flat Roman shades in white or pale gray, using matte black only as sheer solar mesh or to match black frames, so raised shades disappear cleanly. (source: livingetc-minimalist-curtains)
 - Where fabric is wanted to soften hard plaster or concrete, hang sheer or light-filtering linen and voile panels from ceiling to floor in a wave fold matching the wall color. (source: livingetc-minimalist-curtains)
 - Avoid heavy, sagging, ornate, or patterned drapery and decorative hardware that breaks the room's quiet grid. (source: livingetc-minimalist-curtains)

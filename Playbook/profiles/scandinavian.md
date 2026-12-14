@@ -89,6 +89,6 @@ materials: [birch, pine, ash, wool, linen, sheepskin]
 
 ## Window coverings
 
-- Keep windows bright and unobstructed with sheer or light-filtering linen curtains in chalk white, pale oatmeal, or dove gray that blend calmly into the wall and softly diffuse daylight. (source: livingetc-scandi-windows)
-- Hang airy floor-skimming curtains on slender minimal rods extended past the frame so drawn-back fabric clears the glass, or fit neat café curtains and light Roman shades where privacy is needed without losing top light. (source: beauty-for-all)
-- Avoid heavy, dark, opaque draperies or ornate pelmets that steal daylight from the room. (source: beauty-for-all)
+- Leave windows bare where privacy allows so sills stay open for plants and small lamps, or hang sheer and light-filtering linen curtains in chalk white, pale oatmeal, or dove gray that blend calmly into the wall. (source: livingetc-scandi-windows)
+- Mount airy floor-skimming curtains on slender minimal rods extended past the frame so drawn-back fabric clears the glass, or fit light linen Roman shades, pale wood blinds, or pale roller shades where privacy or summer sleeping darkness is needed. (source: livingetc-scandi-windows)
+- Avoid heavy, dark, opaque draperies and ornate headings that steal daylight from the room. (source: beauty-for-all)

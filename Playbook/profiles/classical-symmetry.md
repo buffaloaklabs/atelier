@@ -103,5 +103,5 @@ endorsed by anyone.
 ## Window coverings
 
 - Hang paired, working curtains able to draw fully across the glass at night and pull back cleanly by day, hung inside the casing or close beneath the cornice rather than partway down a bare wall. (source: decoration-of-houses)
-- Choose tailored pinch-pleat drapery to the floor in substantial silk, velvet, or heavy linen, in ivory, walnut brown, or deep green, or pair a structured shade with framing panels. (source: homes-and-gardens-curtains)
+- Choose tailored pinch-pleat drapery to the floor in substantial silk, velvet, or heavy linen, in ivory, walnut brown, or deep green, or fit a tailored Roman shade or inside-mounted wood blind that leaves the window trim clear. (source: homes-and-gardens-curtains)
 - Avoid fixed ornamental festoons that cannot be drawn, and avoid redundant layers of sheer curtains that obscure the window's architectural trim. (source: decoration-of-houses)

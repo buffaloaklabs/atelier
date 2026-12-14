@@ -104,6 +104,6 @@ and the targets keep to that: the room gathers at the hearth, dining sits close 
 
 ## Window coverings
 
-- Hang sturdy, coarse-textured curtains of heavy linen, brushed wool, or rough cotton canvas in weathered brown, fieldstone gray, forest green, or rust on simple iron or wood rods to frame rural views. (source: homes-and-gardens-country-curtains)
-- Pair inside-mounted wood blinds or woven wood shades with room-darkening outer panels for warmth and winter insulation without shutting out daytime scenery. (source: homes-and-gardens-country-curtains)
-- Keep window hardware and headings plain and unadorned, avoiding glossy silk, sleek metal tracks, or formal tailored pelmets. (source: homes-and-gardens-farmhouse-curtains)
+- Leave high gable or private forest-view windows bare so timber framing and scenery stay unobstructed, or hang sturdy curtains of unbleached homespun linen, brushed wool, or cabin plaid in oatmeal, forest green, fieldstone gray, or rust on plain iron or wood rods. (source: homes-and-gardens-cabin)
+- Fit inside-mounted natural wood blinds, alone or under warm room-darkening wool or heavy linen drapery on the room side, for evening coziness and winter insulation. (source: homes-and-gardens-country-curtains)
+- Keep window hardware and headings plain and unadorned, avoiding glossy silk and formal ornate headings. (source: homes-and-gardens-farmhouse-curtains)

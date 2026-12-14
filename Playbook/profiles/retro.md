@@ -24,12 +24,6 @@ sources:
   - id: cooper-hewitt-casements
     citation: "Susan Brown, “Casements with More Structural Interest,” Cooper Hewitt, Smithsonian Design Museum, 2013-11-04, https://www.cooperhewitt.org/2013/11/04/casements-with-more-structural-interest/"
     checked: secondhand
-  - id: 1stdibs-1970s-interiors
-    citation: "Glenn Gissler, “See the High-Style 1970s Home of a Renowned New York Preservationist,” 1stDibs Introspective, https://www.1stdibs.com/introspective/interior-design/joe-durso-bruce-simon-apartment-glenn-gissler/"
-    checked: secondhand
-  - id: homes-and-gardens-curtains
-    citation: "Homes & Gardens, “These 16 curtain ideas take the guesswork out of this tricky window treatment to help you totally transform your space,” 2025-07-04, https://www.homesandgardens.com/interior-design/curtain-ideas"
-    checked: secondhand
 tendencies:
   # The conversation pit and the modular group that stood in for it sit out in the room, a room without walls, with
   # the seats in it; the sources give no share, so three in four lounge seats off the walls is an interpretation that
@@ -82,6 +76,6 @@ materials: [shag wool, velvet, molded plastic, chrome, walnut veneer]
 
 ## Window coverings
 
-- Dress windows in textured open-weave linen casement curtains or bold geometric-patterned drapery in warm earth tones such as avocado, harvest gold, burnt orange, or chocolate brown, hung floor-to-ceiling on clean tracks. (source: cooper-hewitt-casements)
-- Use streamlined woven wood shades or crisp white vertical blinds on tall glass walls to echo sixties and seventies graphic structure. (source: 1stdibs-1970s-interiors)
-- Favor tactile, textured weaves and saturated retro color over delicate sheer ruffles or formal classical swags. (source: homes-and-gardens-curtains)
+- Hang floor-to-ceiling open-weave linen casement curtains on clean ceiling tracks to filter daylight across wide glass without breaking the room's low horizontal line. (source: cooper-hewitt-casements)
+- For bolder sixties and seventies warmth, choose full-height pinch-pleat or track drapery in plush velvet or graphic geometric weaves in avocado, harvest gold, burnt orange, or chocolate brown, or fit walnut wood blinds inside the frame. (unsourced)
+- Favor tactile, slubbed weaves and saturated retro color over delicate sheer ruffles or formal classical swags. (unsourced)
