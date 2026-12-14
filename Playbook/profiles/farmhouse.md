@@ -85,5 +85,5 @@ only a little, and this profile sets targets only on that. Named for the style; 
 ## Window coverings
 
 - Dress windows in honest natural fabrics such as soft linen, plain cotton, or ticking-stripe and subtle-check weaves in warm white, cream, or sage, hung with a relaxed gather or gentle pleat on matte black iron or natural wood rods. (source: homes-and-gardens-farmhouse-curtains)
-- Pair inside-mounted woven wood shades, plain white wood blinds, or tailored linen Roman shades with light outer drapery panels, or use short café curtains in kitchens and breakfast nooks where top light matters. (source: homes-and-gardens-farmhouse-curtains)
-- Leave workroom or kitchen windows bare when daylight and fresh air are the priority, and avoid stiff box pleats or heavy ornate pelmets. (source: womans-home-decoration)
+- Fit inside-mounted tailored linen Roman shades or wood blinds, alone or under light drapery on the room side, or use relaxed sill-length cotton curtains in kitchens and breakfast nooks where easy daylight matters. (source: homes-and-gardens-farmhouse-curtains)
+- Leave utilitarian windows bare when daylight and fresh air take priority, and avoid stiff formal pleats and glossy fabrics. (source: livingetc-farmhouse)

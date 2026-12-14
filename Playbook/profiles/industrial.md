@@ -21,9 +21,6 @@ sources:
   - id: high-tech
     citation: "Joan Kron and Suzanne Slesin, High-Tech: The Industrial Style and Source Book for the Home (Clarkson N. Potter, 1978), known through its catalog record's contents and a reader's summary"
     checked: secondhand
-  - id: livingetc-industrial-living
-    citation: "Livingetc, “Industrial living room ideas – 12 stylish spaces that show how this trend is done,” 2022-03-03, https://www.livingetc.com/space/industrial-living-room-ideas-211475"
-    checked: secondhand
 tendencies:
   # The sources ask for seating set out from the walls in groups that mark zones, and for not every piece pushed to the
   # room's edges; none gives a share, so about two thirds of the lounge seats floated is an interpretation.
@@ -75,6 +72,6 @@ targets hold.
 
 ## Window coverings
 
-- Leave steel-framed or factory-style windows bare where privacy allows, or fit inside-mounted roller shades in concrete gray, charcoal, or canvas linen matching the wall or mullion color so tall views stay unobstructed. (source: loft-apartment-style)
-- Where bare glass needs softening or acoustic warmth, hang simple unornamented floor-length drapery in heavy raw linen or coarse cotton on plain black iron rods. (source: livingetc-industrial-living)
-- Use clean-lined metal or dark-stained horizontal blinds where precise glare control is needed, and avoid ruffled, scalloped, or heavily patterned curtains. (source: loft-apartment-style)
+- Leave steel-framed or factory-style windows bare where privacy allows, or fit inside-mounted roller shades, including sheer solar-screen weaves, in concrete gray, charcoal, or canvas linen matching the wall or mullion color so tall views stay unobstructed. (source: loft-apartment-style)
+- Where bare glass needs softening or acoustic warmth, hang simple unornamented floor-length drapery, ripple-fold if hung from a ceiling track, in heavy raw linen or coarse cotton. (source: loft-apartment-style)
+- Use clean-lined dark wood blinds where precise glare control is needed, and avoid ruffled, scalloped, or heavily patterned curtains. (source: high-tech)

@@ -21,9 +21,6 @@ sources:
   - id: homes-and-gardens-mediterranean
     citation: "Pippa Blenkinsop, “Mediterranean decor – 11 ways to embrace this relaxed look at home,” Homes & Gardens, 2022-04-17"
     checked: source
-  - id: livingetc-mediterranean-decor
-    citation: "Iokasti Sotirakopoulou, “For Living Rooms That Feel Like a Year Round Holiday, This Is How I’d Style One With Mediterranean Decor in 2026,” Livingetc, 2026-02-23, https://www.livingetc.com/features/mediterranean-living-room-decor-ideas"
-    checked: secondhand
   - id: livingetc-mediterranean-guide
     citation: "Livingetc, “Mediterranean Interior Design — Everything You Need To Know,” 2026-04-14, https://www.livingetc.com/advice/mediterranean-interior-design"
     checked: secondhand
@@ -93,6 +90,6 @@ arrangement. Named for the style; not affiliated with or endorsed by anyone.
 
 ## Window coverings
 
-- Use solid or louvered wooden shutters in warm walnut or whitewashed wood, or woven bamboo and reed blinds inside the frame, to temper harsh midday sun while keeping air moving. (source: livingetc-mediterranean-guide)
-- Hang lightweight, breezy linen or sheer cotton drapery in whitewash, warm cream, or sun-faded earth tones on simple wrought-iron rods so curtains stir in the breeze. (source: livingetc-mediterranean-decor)
-- Keep deep plastered window reveals clean and avoid heavy, formal, darkly lined velvet draperies that shut out the garden and light. (source: spanish-house-newcomb)
+- Temper harsh midday sun with walnut or whitewashed wood blinds or relaxed linen Roman shades fitted inside the frame, so air and filtered light still move through. (source: livingetc-mediterranean-guide)
+- Hang lightweight, breezy linen or sheer cotton drapery in whitewash, warm cream, or sun-faded earth tones on simple wrought-iron rods so curtains stir in the breeze. (source: livingetc-mediterranean-guide)
+- Keep deep plastered or arched window reveals clean, even bare where overhangs shade the glass, and avoid heavy, light-choking draperies that shut out the garden. (source: livingetc-mediterranean-guide)

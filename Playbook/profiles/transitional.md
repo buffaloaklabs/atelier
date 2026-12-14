@@ -27,9 +27,6 @@ sources:
   - id: homes-and-gardens-layering
     citation: "Homes & Gardens, “How to layer window treatments like an interior designer,” 2025-03-18, https://www.homesandgardens.com/interior-design/window-treatments/how-to-layer-window-treatments"
     checked: secondhand
-  - id: homes-and-gardens-drapes-vs-blinds
-    citation: "Homes & Gardens, “Should you choose drapes or blinds? We asked interior designers which window treatment is best,” 2024-05-27, https://www.homesandgardens.com/interior-design/window-treatments/drapes-vs-blinds"
-    checked: secondhand
 tendencies:
   # Balanced on the focal point, but the sources ask for some asymmetry and for pieces answering each other by weight
   # rather than as matched pairs; the band between Bohemian's cap and classical symmetry's floor is an interpretation.
@@ -92,6 +89,6 @@ pieces; what they say of arrangement is balance without strict mirroring, a well
 
 ## Window coverings
 
-- Layer clean-lined inside-mounted shades—tailored Roman shades, honeycomb shades, or neutral roller shades—beneath straight floor-length linen or cotton-blend drapery panels in cream, greige, or warm gray. (source: homes-and-gardens-layering)
-- Choose tonal solids or quiet, subtle weaves with neat tailored pleats on simple brushed-nickel or dark bronze rods, mounted high to draw the eye upward without heavy ornament. (source: homes-and-gardens-drapes-vs-blinds)
-- Avoid ornate traditional valances, fussy tassels, or stark bare windows that leave a room feeling cold. (source: homes-and-gardens-layering)
+- Layer clean-lined inside-mounted shades, such as tailored Roman, honeycomb, or neutral roller shades, beneath straight floor-length linen or cotton-blend drapery in cream, greige, or warm gray. (source: homes-and-gardens-layering)
+- Choose tonal solids or quiet, subtle weaves with neat pinch or ripple-fold pleats on simple brushed-nickel or dark bronze rods, mounted high to draw the eye upward without heavy ornament. (source: chairish-guide)
+- Avoid ornate traditional treatments, fussy tassels, and stark bare windows that leave a balanced room feeling cold. (source: houzz-gaskill)

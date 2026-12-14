@@ -21,8 +21,8 @@ sources:
   - id: float-furniture
     citation: "Oonagh Turner, “Should I 'float' my living room furniture? The how and why of moving your sofa away from the walls,” Livingetc (updated December 1, 2022)"
     checked: source
-  - id: livingetc-modern-windows
-    citation: "Rory Robertson, “6 Modern Window Treatment Ideas That Don't Just Dress Your Windows, They Design Them,” Livingetc, 2026-09-29, https://www.livingetc.com/advice/modern-window-treatment-ideas"
+  - id: villa-tugendhat
+    citation: "Villa Tugendhat, “The interiors” (Mies van der Rohe’s floor-to-ceiling track curtains), https://www.tugendhat.eu/en/the-interiors/"
     checked: secondhand
 tendencies:
   - measure: floated
@@ -75,6 +75,6 @@ materials: [steel, glass, leather, lacquered wood, wool]
 
 ## Window coverings
 
-- Hang unornamented floor-to-ceiling drapery on recessed or slim ceiling tracks in gallery white, warm gray, or graphite wool and crisp linen, stacked cleanly clear of the glass. (source: livingetc-modern-windows)
-- Fit crisp roller or solar shades inside the frame to cut daytime glare without bulk, or layer a light-filtering shade beneath quiet full-height curtains for evening privacy. (source: livingetc-modern-windows)
-- Keep materials smooth and matte—sheer weaves, fine linen, or clean-lined architectural shades—and avoid ruffles, tiebacks, or fussy traditional trim. (source: livingetc-modern-windows)
+- Hang unornamented floor-to-ceiling drapery on recessed or slim ceiling tracks in gallery white, warm gray, or graphite wool and crisp linen, stacked cleanly clear of the glass. (source: villa-tugendhat)
+- Leave expansive private glass bare, or fit crisp inside-mounted roller shades, including sheer solar weaves, to cut daytime glare without bulk, or hang a light-filtering sheer under quiet full-height drapery for evening privacy. (unsourced)
+- Keep materials smooth and matte, such as sheer weaves and fine linen, and avoid ruffles or fussy traditional trim. (unsourced)

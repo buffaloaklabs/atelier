@@ -78,6 +78,6 @@ materials: [linen, cotton, jute, sisal, seagrass, rattan, wicker, whitewashed oa
 
 ## Window coverings
 
-- Dress living and dining windows in airy sheer or light-filtering linen and cotton curtains in crisp white, sand, or pale sea blue that diffuse glare while keeping the view open. (source: homes-and-gardens-sheer)
-- Use clean white shutters or woven wood and natural fiber shades inside the frame where durable sun control and easy airflow are needed. (source: homes-and-gardens-coastal-home)
-- Hang floor-length panels lightly from simple rods outside the glass so open curtains clear the window and let daylight flood the room; avoid heavy, dark, or richly lined drapery. (source: homes-and-gardens-sheer)
+- Leave prime view windows bare where privacy allows, or dress living and dining windows in airy sheer or light-filtering linen and cotton curtains in crisp white, sand, or pale sea blue that diffuse glare while keeping the view open. (source: homes-and-gardens-sheer)
+- Fit tailored linen Roman shades or clean white wood blinds inside the frame where sun control and easy airflow are needed, adding pale room-darkening lining in bedrooms. (source: homes-and-gardens-coastal-home)
+- Hang floor-length panels lightly from simple rods outside the glass so open curtains clear the window and let daylight flood the room, avoiding dark or formal ornate drapery. (source: homes-and-gardens-sheer)

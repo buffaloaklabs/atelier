@@ -87,6 +87,6 @@ Rules: `doorwayUncrowded`, `doorClearDepth`
 
 ### Window coverings
 
-Principle: Window coverings should admit daylight when open and draw easily for privacy or darkness, mounted wide and high enough to frame the glass rather than crowd it, in materials and colors tied to the room.
-In a plan: A floor plan shows no window covering, so state each opening's covering on the layout—matching its type, opacity, material and color to the room's use and style—while keeping bedrooms darker than living rooms.
-Source: Wharton and Codman, The Decoration of Houses (1897), ch. V; Homes & Gardens, "How to layer window treatments like an interior designer" (2025), https://www.homesandgardens.com/interior-design/window-treatments/how-to-layer-window-treatments
+Principle: Window coverings should admit full daylight when open and draw or lower cleanly for privacy and darkness, with shades and blinds fitted neatly inside the frame and drapery hung so it clears the glass when open, unless a profile's architectural trim calls for hanging inside the casing, in materials and colors tied to the room.
+In a plan: A floor plan shows no window covering, so state each window or glazed door's covering on the layout, matching its type, mount, opacity, material and color to the room's use and style, or leaving it bare where privacy and style allow, while keeping bedrooms darker than living rooms.
+Source: Wharton and Codman, The Decoration of Houses (1897), ch. V; Homes & Gardens, "These 16 curtain ideas take the guesswork out of this tricky window treatment to help you totally transform your space" (2025), https://www.homesandgardens.com/interior-design/curtain-ideas

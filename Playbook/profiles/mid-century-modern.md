@@ -24,9 +24,6 @@ sources:
   - id: cooper-hewitt-casements
     citation: "Susan Brown, “Casements with More Structural Interest,” Cooper Hewitt, Smithsonian Design Museum, 2013-11-04, https://www.cooperhewitt.org/2013/11/04/casements-with-more-structural-interest/"
     checked: secondhand
-  - id: livingetc-mcm
-    citation: "Livingetc, “Mid-century modern living room ideas - 10 ways designers are bringing old-school style to contemporary schemes,” 2022-10-11, https://www.livingetc.com/ideas/mid-century-modern-living-room-ideas"
-    checked: secondhand
 tendencies:
   - measure: storageWalls
     maximum: 1
@@ -74,6 +71,6 @@ materials: [teak, walnut, wool, brass]
 
 ## Window coverings
 
-- Respect expansive glass and timber framing: leave large view windows bare where privacy allows, or fit discreet inside-mounted roller shades or woven bamboo blinds that tuck away cleanly. (source: livingetc-mcm)
-- Use light-filtering open-weave linen casement curtains or straight floor-to-ceiling panels on slender tracks or slim teak, brass, or black rods to soften glare without hiding the view. (source: cooper-hewitt-casements)
-- Pair warm walnut or teak horizontal wood blinds with muted olive, mustard, or natural beige textiles, and avoid heavy valances, swags, or fussy pleats. (source: livingetc-mcm)
+- Respect expansive glass and timber framing: leave large view windows bare where privacy allows, or fit discreet inside-mounted roller shades or walnut and teak wood blinds. (source: tomorrows-house)
+- Hang light-filtering open-weave linen casement curtains on slim ceiling or traverse tracks, floor-length on unobstructed window walls and sill-length above windows where low cases stand underneath. (source: cooper-hewitt-casements)
+- Favor clean pinch-pleat or ripple-fold headings in natural beige, muted olive, or mustard weaves, and avoid heavy swags or ruffles. (source: tomorrows-house)
