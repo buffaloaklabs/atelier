@@ -53,6 +53,10 @@
                 if !model.waitingListings.isEmpty || !model.listingRows.isEmpty || model.unreadableWaitingCount > 0 {
                     WaitingListingsSection(model: model)
                 }
+                // Pieces saved from a suggestion's import, each offered for its item (decision 873).
+                ForEach(model.savedSuggestions) { saved in
+                    SavedSuggestionRow(model: model, saved: saved)
+                }
                 if model.pieceGroups.isEmpty {
                     Text(model.piecesFilter == .chosen ? "No chosen pieces yet." : "No pieces yet.")
                         .font(.caption)

@@ -60,6 +60,76 @@ public enum ProductDimensions {
         return (width, depth, height)
     }
 
+    /// The bounded, lettered dimension phrases in a product description, in text order, each written as `84 in W`,
+    /// so `overall` can read them without splitting a whole paragraph on its commas and x's (decision 868). Two forms
+    /// are found: a number then its axis (`84"W`, `84 in. W`, `84 inches wide`, `30 in tall`) and an axis then its
+    /// number (`W 84 in`, `Width: 84"`, `Overall height 30 in`); the form with more matches in the text is read, the
+    /// second on a tie. An axis named after `seat`, `arm`, `leg`, `back`, `shelf`, `drawer`, `cushion`, `clearance`,
+    /// `opening` or `interior` is a part's, not the product's, and is skipped. An unlettered run (`84 x 38 x 30 in`)
+    /// gives no phrase.
+    public static func phrases(in description: String) -> [String] {
+        let text = normalize(description)
+        let after = text.matches(of: numberThenAxis).compactMap {
+            phrase($0.range, number: $0.output.number, unit: $0.output.unit, axis: $0.output.axis, in: text)
+        }
+        let before = text.matches(of: axisThenNumber).compactMap {
+            phrase($0.range, number: $0.output.number, unit: $0.output.unit, axis: $0.output.axis, in: text)
+        }
+        return (after.count > before.count ? after : before).map { phrase in
+            phrase.unit.isEmpty ? "\(phrase.number) \(phrase.axis)" : "\(phrase.number) \(phrase.unit) \(phrase.axis)"
+        }
+    }
+
+    /// The width, depth and height a description gives in lettered phrases: `overall` over `phrases(in:)`.
+    public static func described(_ description: String) -> (width: Double?, depth: Double?, height: Double?) {
+        let found = phrases(in: description)
+        guard !found.isEmpty else { return (nil, nil, nil) }
+        return overall(found.joined(separator: " x "))
+    }
+
+    private struct Phrase {
+        var number: String
+        var unit: String
+        var axis: String
+    }
+
+    private static let partWords: Set<String> = [
+        "seat", "arm", "leg", "back", "shelf", "drawer", "cushion", "clearance", "opening", "interior",
+    ]
+
+    nonisolated(unsafe) private static let numberThenAxis =
+        /(?i)(?<number>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?\s*(?<axis>wide|deep|high|tall|long|w|d|h|l)\b/
+    nonisolated(unsafe) private static let axisThenNumber =
+        /(?i)\b(?<axis>width|depth|height|length|w|d|h|l)\b\s*[:=.]?\s*(?<number>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>"|'|inches\b|inch\b|in\b|cm\b|mm\b|ft\b|feet\b)?/
+
+    private static func phrase(
+        _ range: Range<String.Index>, number: Substring, unit: Substring?, axis: Substring, in text: String
+    ) -> Phrase? {
+        let previous = text[..<range.lowerBound].split { !$0.isLetter }.last.map { $0.lowercased() }
+        if let previous, partWords.contains(previous) || partWords.contains(String(previous.dropLast())) {
+            return nil
+        }
+        return Phrase(number: String(number), unit: unitWord(unit), axis: axisLetter(axis))
+    }
+
+    private static func unitWord(_ unit: Substring?) -> String {
+        guard let unit else { return "" }
+        switch unit.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) {
+        case "\"", "inches", "inch", "in": return "in"
+        case "'", "ft", "feet": return "ft"
+        case let other: return other
+        }
+    }
+
+    private static func axisLetter(_ axis: Substring) -> String {
+        switch axis.lowercased() {
+        case "w", "wide", "width": "W"
+        case "d", "deep", "depth": "D"
+        case "h", "high", "tall", "height": "H"
+        default: "L"
+        }
+    }
+
     nonisolated(unsafe) private static let letterPattern = /(?i)\b(width|depth|height|length|w|d|h|l)\b/
     nonisolated(unsafe) private static let numberPattern =
         /([0-9]+(?:\.[0-9]+)?)\s*("|(?i:inches|inch|in|cm|mm|ft|m)\b|')?/

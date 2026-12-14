@@ -1,0 +1,269 @@
+import ArgumentParser
+import AtelierCore
+import AtelierDesigner
+import AtelierEvals
+import AtelierStudio
+import Foundation
+import FoundationModels
+
+extension SuggestionsCommand {
+    /// The judge's prompt version the index judges under unless told otherwise: version 2, the stricter typical
+    /// (decisions 855 and 869).
+    static let defaultPromptVersion = 2
+
+    /// The profiles the index judges against: the bake-off's vocabulary, the playbook's with the owner's override and
+    /// personal profile. Exit 2 when the playbook does not load.
+    static func profiles(console: Console) throws -> [DesignProfile] {
+        try Bakeoff.profiles(console: console)
+    }
+
+    /// Counts in the ledger the calls of any pass that ended before its summary, a crash, and marks them counted.
+    static func summarizeCrashedPasses(_ store: SuggestionStore, ledger: BudgetLedger, console: Console) async throws {
+        for log in SuggestionPassLog.unsummarized(in: store) {
+            try await summarize(
+                log, ledger: ledger, note: "suggestions index \(log.folder.lastPathComponent), counted late")
+            console.output("Counted \(log.folder.lastPathComponent)'s calls, left uncounted when it stopped.")
+        }
+    }
+
+    /// Adds one ledger entry per model for `log`'s calls, then marks the pass summarized.
+    static func summarize(_ log: SuggestionPassLog, ledger: BudgetLedger, note: String) async throws {
+        for count in try log.callCounts() where count.calls > 0 {
+            let billing = (try? CommandEnvironment.current.descriptor(count.model).billing) ?? .privateCloudCompute
+            try await ledger.recordPass(
+                model: count.model, billing: billing, calls: count.calls, failed: count.failed, note: note)
+        }
+        try log.markSummarized()
+    }
+
+    /// `atelier suggestions index`.
+    public struct Index: AsyncParsableCommand, Sendable {
+        public static let configuration = CommandConfiguration(
+            commandName: "index",
+            abstract: "Build or update the suggestion index from a source's feed, resumably.",
+            discussion: """
+                Reads the newest .csv the owner put under suggestions/sources/<source>/ in the data directory (or \
+                --feed), normalizes it into suggestions/products.json, asks the kind model for each product whose \
+                category the source's table does not map, and judges each piece of furniture's style once with \
+                --model, downloading its photo first, one at a time. Only the made-up feed has a reader yet. Each \
+                call is a line in suggestions/passes/<date>-<source>/calls.jsonl; the ledger gets one entry per \
+                model per pass. A throttle waits 60 s, doubling to 960 s, and the third in a row at 960 s stops the \
+                pass; run it again to resume. pcc runs only through the signed CLI (`just suggestions …`). Exit 0 \
+                when it ends, finished or at --limit; 3 when throttled; 130 when interrupted; 2 on a usage error.
+                """
+        )
+
+        @Argument(help: "The source: made-up.")
+        var source: String
+
+        @Option(help: "The feed file to read, in place of the newest under suggestions/sources/<source>/.")
+        var feed: String?
+
+        @Option(help: "Stop after this many calls.")
+        var limit: Int?
+
+        @Option(help: "The style judge's model.")
+        var model: String = "pcc"
+
+        @Option(help: "The model that proposes a kind for an unmapped category.")
+        var kindModel: String = "on-device"
+
+        @Flag(help: "Ask no model for kinds: an unmapped product stays unmapped.")
+        var noKindModel = false
+
+        @Option(help: ArgumentHelp("The judge's prompt version: 1 or 2.", valueName: "version"))
+        var promptVersion: Int = SuggestionsCommand.defaultPromptVersion
+
+        public init() {}
+
+        public func run() async throws {
+            try await Interrupt.cancelingOnSignal { try await execute(console: .standard) }
+        }
+
+        func execute(console: Console) async throws {
+            guard let reader = SuggestionSources.source(id: source) else {
+                console.error(
+                    "No reader for the source '\(source)'; the sources are "
+                        + "\(SuggestionSources.all.map(\.id).joined(separator: ", ")).")
+                throw ExitCode(2)
+            }
+            guard reader.terms.mayStoreProducts else {
+                console.error("The source '\(source)'s terms do not allow keeping its products, so it is not indexed.")
+                throw ExitCode(2)
+            }
+            guard limit.map({ $0 >= 1 }) ?? true else {
+                throw ArgumentParser.ValidationError("--limit must be positive.")
+            }
+            guard StyleJudgePrompt.versions.contains(promptVersion) else {
+                throw ArgumentParser.ValidationError(
+                    "--prompt-version must be from \(StyleJudgePrompt.versions.lowerBound) to "
+                        + "\(StyleJudgePrompt.versions.upperBound), not \(promptVersion).")
+            }
+            let store = SuggestionsCommand.store
+            let feedFile = try feedURL(store: store, source: reader, console: console)
+            let data: Data
+            do {
+                data = try Data(contentsOf: feedFile)
+            } catch {
+                console.error("The feed \(feedFile.path) could not be read: \(error.localizedDescription)")
+                throw ExitCode(1)
+            }
+            let read = reader.read(data)
+            let environment = CommandEnvironment.current
+            let profiles = try SuggestionsCommand.profiles(console: console)
+            let judgeDescriptor = try environment.descriptor(model)
+            let judge = StyleJudgeAdapter(
+                model: try make(judgeDescriptor, console: console), modelName: judgeDescriptor.name,
+                billing: judgeDescriptor.billing, profiles: profiles, promptVersion: promptVersion)
+            var proposer: KindProposerAdapter?
+            if !noKindModel {
+                let descriptor = try environment.descriptor(kindModel)
+                proposer = KindProposerAdapter(
+                    model: try make(descriptor, console: console), modelName: descriptor.name,
+                    billing: descriptor.billing)
+            }
+            let ledger = try environment.ledger(cap: nil)
+            try await SuggestionsCommand.summarizeCrashedPasses(store, ledger: ledger, console: console)
+            let log = try SuggestionPassLog.create(in: store, source: source, date: Date())
+            let pass = SuggestionIndexPass(
+                store: store, source: reader, records: read.records, problems: read.problems, judge: judge,
+                kindProposer: proposer, transport: SuggestionsCommand.transport, limit: limit,
+                photoPause: SuggestionsCommand.photoPause)
+            let summary = try await pass.run(log: log)
+            try await SuggestionsCommand.summarize(
+                log, ledger: ledger, note: "suggestions index \(log.folder.lastPathComponent)")
+            if !read.problems.isEmpty {
+                console.output("\(read.problems.count) rows of the feed did not read:")
+                for problem in read.problems { console.output("  \(problem)") }
+            }
+            let failures = summary.failed.sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { "\($0.value) \($0.key.rawValue)" }.joined(separator: ", ")
+            console.output(
+                "\(log.folder.lastPathComponent): \(summary.products) products, \(summary.calls) calls, "
+                    + "\(summary.judged) judged, \(summary.proposed) kinds proposed, "
+                    + "\(failures.isEmpty ? "no failures" : failures); \(summary.remaining) left to judge. "
+                    + "Status: \(summary.status.rawValue).")
+            if summary.photosFailed > 0 {
+                console.output("\(summary.photosFailed) photos did not download; those products were judged on text.")
+            }
+            switch summary.status {
+            case .finished, .stoppedAtLimit: return
+            case .throttled: throw ExitCode(3)
+            case .interrupted: throw ExitCode(130)
+            }
+        }
+
+        private func feedURL(store: SuggestionStore, source: any SuggestionSource, console: Console) throws -> URL {
+            if let feed { return URL(fileURLWithPath: feed) }
+            let folder = store.sourceFolder(source.id)
+            let files =
+                ((try? FileManager.default.contentsOfDirectory(
+                    at: folder,
+                    includingPropertiesForKeys: [
+                        .contentModificationDateKey
+                    ])) ?? []).filter { source.fileExtensions.contains($0.pathExtension.lowercased()) }
+            let newest = files.max { lhs, rhs in
+                let left = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                let right = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                return (left ?? .distantPast, lhs.lastPathComponent) < (right ?? .distantPast, rhs.lastPathComponent)
+            }
+            guard let newest else {
+                console.error(
+                    "No feed (\(source.fileExtensions.map { "." + $0 }.joined(separator: ", "))) is under "
+                        + "\(folder.path); put the source's feed file there, or name one with --feed.")
+                throw ExitCode(2)
+            }
+            return newest
+        }
+
+        private func make(_ descriptor: ModelDescriptor, console: Console) throws -> any LanguageModel {
+            do {
+                return try descriptor.make()
+            } catch {
+                console.error("\(descriptor.name) could not be made: \(error)")
+                throw ExitCode(2)
+            }
+        }
+    }
+
+    /// `atelier suggestions status`.
+    public struct Status: AsyncParsableCommand {
+        public static let configuration = CommandConfiguration(
+            commandName: "status",
+            abstract: "Describe the suggestion index: products by kind, sizes, judgments and the last pass.",
+            discussion: "Reads suggestions/ in the data directory; makes no model call."
+        )
+
+        @Option(help: ArgumentHelp("The prompt version judgments are counted current under.", valueName: "version"))
+        var promptVersion: Int = SuggestionsCommand.defaultPromptVersion
+
+        public init() {}
+
+        public func run() async throws { try execute(console: .standard) }
+
+        func execute(console: Console) throws {
+            let store = SuggestionsCommand.store
+            guard store.hasIndex else {
+                console.output(
+                    "No suggestion index yet; run `atelier suggestions index <source>` (`just suggestions index "
+                        + "made-up` for the made-up feed).")
+                return
+            }
+            let products: [SuggestionProduct]
+            let judgments: [String: SuggestionJudgmentLine]
+            do {
+                products = try store.products()
+                judgments = try store.judgments()
+            } catch {
+                console.error(error.description)
+                throw ExitCode(1)
+            }
+            let profiles = try SuggestionsCommand.profiles(console: console)
+            let hash = StyleJudgePrompt.hash(profiles: profiles, version: promptVersion)
+            let sources = Set(products.flatMap { $0.sources.map(\.source) }).sorted()
+            console.output("Suggestion index: \(products.count) products from \(sources.joined(separator: ", ")).")
+            let passes = SuggestionPassLog.all(in: store).compactMap { try? $0.info() }
+            for id in sources {
+                guard let source = SuggestionSources.source(id: id) else {
+                    console.output("  Source \(id): no reader in this build.")
+                    continue
+                }
+                var line = "  Source \(id): \(source.terms.words)"
+                if let last = passes.last(where: { $0.source == id }),
+                    source.terms.isStale(lastRead: last.startedAt, now: Date())
+                {
+                    line += "; stale, last read \(ISO8601DateFormatter().string(from: last.startedAt))"
+                }
+                console.output(line + ".")
+            }
+            var byKind: [FurnitureKind: [SuggestionProduct]] = [:]
+            for product in products { if let kind = product.kind { byKind[kind, default: []].append(product) } }
+            for kind in FurnitureKind.allCases {
+                guard let list = byKind[kind] else { continue }
+                let sized = list.filter { $0.size?.isMatchable == true }.count
+                let heldOut = list.filter { $0.size?.heldOut == true }.count
+                let proposed = list.filter(\.kindProposed).count
+                var parts = ["\(sized) sized", "\(list.count - sized - heldOut) size unknown"]
+                if heldOut > 0 { parts.append("\(heldOut) held out") }
+                if proposed > 0 { parts.append("\(proposed) kind proposed") }
+                console.output("  \(kind.rawValue): \(list.count) (\(parts.joined(separator: ", ")))")
+            }
+            let furniture = products.filter { $0.kind != nil }
+            let current = furniture.filter { judgments[$0.id]?.promptHash == hash }.count
+            let stale = furniture.filter { judgments[$0.id] != nil && judgments[$0.id]?.promptHash != hash }.count
+            console.output(
+                "Judged under prompt version \(promptVersion): \(current) of \(furniture.count); \(stale) under "
+                    + "another prompt or profile version; \(furniture.count - current - stale) not yet.")
+            let notFurniture = products.filter { $0.kindReading == .notFurniture }.count
+            let unmapped = products.filter { $0.kindReading == .unmapped }.count
+            console.output("Not furniture: \(notFurniture). Kind unmapped: \(unmapped).")
+            console.output("Priced in US dollars: \(products.filter { $0.usdPrice != nil }.count).")
+            if let last = SuggestionPassLog.all(in: store).last, let info = try? last.info() {
+                let calls = ((try? last.callCounts()) ?? []).reduce(0) { $0 + $1.calls }
+                console.output(
+                    "Last pass: \(last.folder.lastPathComponent), \(info.status?.rawValue ?? "did not end"), "
+                        + "\(calls) calls.")
+            }
+        }
+    }
+}

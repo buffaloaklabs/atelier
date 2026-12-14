@@ -191,6 +191,8 @@
             .disabled(!model.canChangeStyle)
             Button("Choose Piece…") { model.openPiecePicker() }
                 .disabled(!model.canChoosePiece)
+            Button("Suggest…") { model.openSuggestions() }
+                .disabled(!model.canSuggest)
             Divider()
             Button("Send to Vision Pro") { Task { await model.sendToVisionPro() } }
                 .disabled(!model.canSend)

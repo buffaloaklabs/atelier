@@ -276,6 +276,124 @@
                     == "Each edit you commit is shown on Made-up Vision Pro while the session is on. Stop ends it.")
         }
 
+        // MARK: Finishes (decision 846)
+
+        /// A made-up image stored in the house's `images/`, `fill` its bytes.
+        private func storedImage(_ fill: UInt8) throws -> SurfaceImage {
+            try SurfaceImageLibrary(house: house).store(
+                PreparedSurfaceImage(
+                    bytes: Data([0x89, 0x50, 0x4E, 0x47]) + Data(repeating: fill, count: 20), fileExtension: .png,
+                    pixelWidth: 1, pixelHeight: 1))
+        }
+
+        private func propose(_ model: StudioModel, wall: String = "wall-2", _ finish: SurfaceFinish) async {
+            await model.setProposedSurfaces(
+                RoomSurfaces(wallFinishes: [WallFinish(wallID: wall, finish: finish)]),
+                replacing: model.proposedSurfaces)
+            await model.waitForAnchoredSends()
+        }
+
+        private static let green = SurfaceFinish(kind: .paint, color: LabColor(l: 55, a: -20, b: 15), source: .hex)
+
+        @Test func aSendCarriesTheProposalsImages() async throws {
+            let (model, viewer) = try await onAir()
+            let image = try storedImage(1)
+            await propose(model, SurfaceFinish(kind: .other, source: .image, image: image))
+            let sent = try #require(viewer.sent.last)
+            #expect(viewer.sent.count == 2)
+            #expect(Set(sent.imageFiles.keys) == [image.fileName])
+            #expect(sent.layout.proposedSurfaces?.wallFinishes.first?.finish.image == image)
+        }
+
+        @Test func aRugPiecesImageChangeSendsAgain() async throws {
+            let (model, viewer) = try await onAir()
+            let rug = try #require(model.session?.layout.item("rug-1"))
+            let image = try storedImage(2)
+            let piece = try PieceCatalog(house: house).add(
+                PieceDraft(
+                    name: "Made-up Wool Rug", kind: .rug, size: rug.size, status: .considering, surfaceImage: image))
+            model.reloadPieces(readingPlacements: false)
+            model.selectedItemID = "rug-1"
+            await model.usePiece(piece.id)
+            await model.waitForQueuedCommits()
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.last?.rugImages == [piece.id: image])
+            let count = viewer.sent.count
+            await model.turnRugImage()
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == count + 1)
+            #expect(viewer.sent.last?.rugImages == [piece.id: image.turned()])
+        }
+
+        @Test func anUnchangedSceneIsStillSkipped() async throws {
+            let (model, viewer) = try await onAir()
+            model.anchoredPiecesChanged()
+            model.anchoredPiecesChanged()
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 1)
+        }
+
+        @Test func anOlderHeadsetIsSaid() async throws {
+            let (model, viewer) = await open()
+            viewer.drawsFinishes = false
+            await model.sendToVisionPro()
+            await model.waitForAnchoredSends()
+            model.dismissSend()
+            // Nothing to paint: nothing to say.
+            #expect(model.anchoredFinishesNote == nil)
+            await propose(model, Self.green)
+            #expect(model.anchoredFinishesNote == StudioModel.olderHeadsetNote)
+            await model.setProposedSurfaces(nil, replacing: model.proposedSurfaces)
+            await model.waitForAnchoredSends()
+            #expect(model.anchoredFinishesNote == nil)
+            await propose(model, Self.green)
+            #expect(model.anchoredFinishesNote != nil)
+            await model.stopAnchoredSession()
+            #expect(model.anchoredFinishesNote == nil)
+        }
+
+        @Test func aNewHeadsetSaysNothing() async throws {
+            let (model, _) = try await onAir()
+            await propose(model, Self.green)
+            #expect(model.anchoredFinishesNote == nil)
+        }
+
+        @Test func imagesAreAskedOfICloudOncePerSetOfNames() async throws {
+            let (model, viewer) = await open()
+            let cloud = StandInCloudFiles()
+            model.houseCloud = cloud
+            let first = try storedImage(3)
+            let second = try storedImage(4)
+            await model.sendToVisionPro()
+            await model.waitForAnchoredSends()
+            model.dismissSend()
+            // No image named at the start: nothing asked.
+            #expect(cloud.downloadedFiles.isEmpty)
+            await propose(model, SurfaceFinish(kind: .other, source: .image, image: first))
+            let folder = house.url.appending(path: "images")
+            #expect(cloud.downloadedFiles == [[folder.appending(path: first.fileName)]])
+            await nudge(model)
+            await model.waitForAnchoredSends()
+            #expect(cloud.downloadedFiles.count == 1)
+            await propose(model, wall: "wall-3", SurfaceFinish(kind: .other, source: .image, image: second))
+            #expect(cloud.downloadedFiles.count == 2)
+            #expect(cloud.downloadedFiles.last == [folder.appending(path: second.fileName)])
+            #expect(viewer.sent.last.map { Set($0.imageFiles.keys) } == [second.fileName])
+        }
+
+        @Test func aSessionStartAsksForTheImagesAlreadyNamed() async throws {
+            let (model, _) = await open()
+            let image = try storedImage(5)
+            await model.setProposedSurfaces(
+                RoomSurfaces(walls: SurfaceFinish(kind: .other, source: .image, image: image)),
+                replacing: model.proposedSurfaces)
+            let cloud = StandInCloudFiles()
+            model.houseCloud = cloud
+            await model.sendToVisionPro()
+            await model.waitForAnchoredSends()
+            #expect(cloud.downloadedFiles == [[house.url.appending(path: "images").appending(path: image.fileName)]])
+        }
+
         @Test func theToolbarNamesTheHeadset() {
             #expect(SendSheetText.toolbarWords("Made-up Vision Pro") == "In the room on Made-up Vision Pro")
         }

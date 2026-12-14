@@ -1,7 +1,8 @@
 import AtelierCore
 import Foundation
 
-/// What the headset shows: a room, a layout in it, and the models of the items whose piece has one (decision 523).
+/// What the headset shows: a room, a layout in it, and the models of the items whose piece has one (decision 523);
+/// and the image files its proposed walls and its rugs may draw (decision 842).
 public struct SceneMessage: Codable, Sendable, Equatable {
     /// Names this send, so the headset's `shown` or `refused` answers it.
     public var sendID: UUID
@@ -13,9 +14,15 @@ public struct SceneMessage: Codable, Sendable, Equatable {
     public var invalidSummary: String?
     /// One per item whose piece has a model, naming the model by its SHA-256.
     public var models: [ItemModel]
+    /// One per image file the scene's proposed walls and drawn rugs name and the Mac has, each once (decision 842);
+    /// nil, never empty, so a scene without images encodes as an older build's did. An older headset ignores it.
+    public var images: [SceneImage]?
+    /// One per rug item whose piece carries an image and no model (decision 842); nil, never empty.
+    public var rugImages: [RugImage]?
 
     public init(
-        sendID: UUID, room: Room, layout: Layout, layoutName: String, invalidSummary: String?, models: [ItemModel]
+        sendID: UUID, room: Room, layout: Layout, layoutName: String, invalidSummary: String?, models: [ItemModel],
+        images: [SceneImage] = [], rugImages: [RugImage] = []
     ) {
         self.sendID = sendID
         self.room = room
@@ -23,6 +30,18 @@ public struct SceneMessage: Codable, Sendable, Equatable {
         self.layoutName = layoutName
         self.invalidSummary = invalidSummary
         self.models = models
+        self.images = images.isEmpty ? nil : images
+        self.rugImages = rugImages.isEmpty ? nil : rugImages
+    }
+
+    /// Every image file the scene may draw, each once by file name, in order: its proposed wall finishes' images
+    /// (`RoomSurfaces.proposedWallFinishes`, never the room's own) and then its rug images'. A wall's or a rug's
+    /// `quarterTurns` is its own; the first naming a file is kept.
+    public var namedImages: [SurfaceImage] {
+        var seen: Set<String> = []
+        let walls = RoomSurfaces.proposedWallFinishes(room: room, layout: layout).compactMap(\.finish.image)
+        let rugs = (rugImages ?? []).map(\.image)
+        return (walls + rugs).filter { seen.insert($0.fileName).inserted }
     }
 
     /// This scene with its room and layout validated, its models naming items of the layout, once each, by valid
@@ -54,8 +73,90 @@ public struct SceneMessage: Codable, Sendable, Equatable {
         var checked = self
         checked.room = room
         checked.layout = layout
+        try checked.checkImages(limits: limits)
         return checked
     }
+
+    /// The images and rug images (decision 842): each image a valid digest of a file the scene names, of a size
+    /// within `limits`, listed once; each rug image a rug of the layout without a model, listed once.
+    private func checkImages(limits: FrameLimits) throws(LinkError) {
+        var rugs: Set<String> = []
+        let modelled = Set(models.map(\.itemID))
+        for rug in rugImages ?? [] {
+            guard let item = layout.item(rug.itemID) else {
+                throw .malformed("a rug image names \(rug.itemID), which is not an item of the layout")
+            }
+            guard item.kind == .rug else { throw .malformed("a rug image names \(rug.itemID), which is not a rug") }
+            guard rugs.insert(rug.itemID).inserted else { throw .malformed("\(rug.itemID) is given two rug images") }
+            guard !modelled.contains(rug.itemID) else {
+                throw .malformed("\(rug.itemID) is given a model and a rug image")
+            }
+            guard LinkFrame.isDigest(rug.image.digest) else {
+                throw .malformed("\(rug.itemID)'s image digest is not 64 lowercase hex digits")
+            }
+        }
+        let named = Set(namedImages.map(\.fileName))
+        var digests: Set<String> = []
+        for image in images ?? [] {
+            guard LinkFrame.isDigest(image.digest) else {
+                throw .malformed("an image digest is not 64 lowercase hex digits")
+            }
+            guard image.byteCount > 0, image.byteCount <= limits.imageBody else {
+                throw .malformed("the image \(image.fileName) is \(image.byteCount) bytes")
+            }
+            guard digests.insert(image.digest).inserted else {
+                throw .malformed("the image \(image.digest) is listed twice")
+            }
+            guard named.contains(image.fileName) else {
+                throw .malformed("the image \(image.fileName) is not named by a proposed wall or a rug of the scene")
+            }
+        }
+    }
+}
+
+/// An image file a scene may draw, named by the SHA-256 of its bytes, which is its name on the Mac (decisions 822
+/// and 842).
+public struct SceneImage: Codable, Sendable, Equatable {
+    /// 64 lowercase hex digits.
+    public var digest: String
+    public var fileExtension: SurfaceImage.FileExtension
+    public var byteCount: Int
+
+    public init(digest: String, fileExtension: SurfaceImage.FileExtension, byteCount: Int) {
+        self.digest = digest
+        self.fileExtension = fileExtension
+        self.byteCount = byteCount
+    }
+
+    /// `<digest>.<ext>`, as `SurfaceImage.fileName` names it.
+    public var fileName: String { "\(digest).\(fileExtension.rawValue)" }
+}
+
+/// A rug item's image, its piece's (decision 821), carried with the scene so the headset need not know pieces.
+public struct RugImage: Codable, Sendable, Equatable {
+    public var itemID: String
+    public var image: SurfaceImage
+
+    public init(itemID: String, image: SurfaceImage) {
+        self.itemID = itemID
+        self.image = image
+    }
+}
+
+/// The JSON header of an image frame (decision 842); the image's bytes follow as the frame's body.
+public struct ImageHeader: Codable, Sendable, Equatable {
+    public var digest: String
+    public var fileExtension: SurfaceImage.FileExtension
+    public var byteCount: Int
+
+    public init(digest: String, fileExtension: SurfaceImage.FileExtension, byteCount: Int) {
+        self.digest = digest
+        self.fileExtension = fileExtension
+        self.byteCount = byteCount
+    }
+
+    /// `<digest>.<ext>`.
+    public var fileName: String { "\(digest).\(fileExtension.rawValue)" }
 }
 
 /// An item's model, named by the SHA-256 of its USDZ file.

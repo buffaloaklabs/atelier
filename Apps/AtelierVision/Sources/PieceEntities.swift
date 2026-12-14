@@ -5,13 +5,15 @@ import RealityKit
 import UIKit
 
 /// A scene's pieces as entities in the room's frame (decision 528): each at Core's `ItemPose`, its model filling the
-/// item's size through Core's `ModelFit.fill`, the same placement `USDExporter` uses, or a box (ruling 16).
+/// item's size through Core's `ModelFit.fill`, the same placement `USDExporter` uses, or a box (ruling 16). Each casts
+/// a grounding shadow on the real floor, and a box is lit as a model is (decision 847).
 @MainActor
 enum PieceEntities {
-    /// Every piece, under one entity in the room's frame.
-    static func make(_ pieces: [PlacedPiece]) async -> Entity {
+    /// Every piece, under one entity in the room's frame, but the items in `painted`, whose rug image the paint draws
+    /// in place of their box (decision 847).
+    static func make(_ pieces: [PlacedPiece], painted: Set<String> = []) async -> Entity {
         let root = Entity()
-        for piece in pieces {
+        for piece in pieces where !painted.contains(piece.itemID) {
             root.addChild(await make(piece))
         }
         return root
@@ -27,7 +29,16 @@ enum PieceEntities {
         } else {
             item.addChild(box(width: piece.size.width, height: piece.pose.boxHeight, depth: piece.size.depth))
         }
+        castShadows(item)
         return item
+    }
+
+    /// Gives every entity with a model under `entity` a grounding shadow, so a piece sits on the real floor.
+    private static func castShadows(_ entity: Entity) {
+        if entity.components.has(ModelComponent.self) {
+            entity.components.set(GroundingShadowComponent(castsShadow: true))
+        }
+        for child in entity.children { castShadows(child) }
     }
 
     /// The model, scaled and moved inside its item's frame; nil when it cannot be loaded or has no size, so a box shows.
@@ -46,18 +57,28 @@ enum PieceEntities {
         return fitted
     }
 
-    /// A neutral, translucent box standing on y = 0, with a darker strip on its front (+z).
+    /// A neutral, translucent box standing on y = 0, with a darker strip on its front (+z), lit by the room's light.
     private static func box(width: Double, height: Double, depth: Double) -> Entity {
         let body = ModelEntity(
             mesh: .generateBox(width: Float(width), height: Float(height), depth: Float(depth)),
-            materials: [UnlitMaterial(color: UIColor(white: 0.82, alpha: 0.55))])
+            materials: [litMaterial(white: 0.82, opacity: 0.55)])
         body.position = [0, Float(height / 2), 0]
         let stripDepth: Float = 0.02
         let strip = ModelEntity(
             mesh: .generateBox(width: Float(width), height: Float(height), depth: stripDepth),
-            materials: [UnlitMaterial(color: UIColor(white: 0.35, alpha: 0.75))])
+            materials: [litMaterial(white: 0.35, opacity: 0.75)])
         strip.position = [0, 0, Float(depth / 2) - stripDepth / 2 + 0.001]
         body.addChild(strip)
         return body
+    }
+
+    /// A matte gray the room's light shades, translucent at `opacity`.
+    private static func litMaterial(white: Double, opacity: Float) -> PhysicallyBasedMaterial {
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: UIColor(white: CGFloat(white), alpha: 1))
+        material.roughness = .init(floatLiteral: 0.8)
+        material.metallic = .init(floatLiteral: 0)
+        material.blending = .transparent(opacity: .init(floatLiteral: opacity))
+        return material
     }
 }

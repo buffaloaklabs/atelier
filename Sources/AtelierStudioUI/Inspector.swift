@@ -599,6 +599,13 @@
                             .controlSize(.small)
                             .disabled(!model.canChoosePiece)
                             .help("Check each piece of this kind in every layout of the room")
+                        Button("Suggest…") { model.openSuggestions() }
+                            .controlSize(.small)
+                            .disabled(!model.canSuggest)
+                            .help(
+                                model.suggestionStore == nil
+                                    ? "Not available in this build"
+                                    : "Products from the suggestion index that fit this item")
                     }
                     if item.pieceID != nil {
                         Button("Clear") { Task { await model.clearPiece() } }

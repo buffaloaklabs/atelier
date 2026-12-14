@@ -39,6 +39,17 @@ struct SuggestionGuardTests {
         #expect(found.isEmpty, "\(found)")
     }
 
+    /// Every test that runs `atelier suggestions index` binds the photo download's transport, so none reaches the
+    /// network (decision 869).
+    @Test func everySuggestionsIndexTestBindsTheTransport() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles()
+        where text.contains("Suggestions" + "Command") && text.contains("[\"" + "index\"") {
+            if !text.contains("SuggestionsCommand.$" + "transport.withValue") { found.append(name) }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
     /// The two tests that check the default data directory's path name it as the expected value, and read nothing.
     static let defaultPathTests: Set = ["DataDirectoryTests.swift", "PlaybookLoaderTests.swift"]
 
@@ -47,6 +58,16 @@ struct SuggestionGuardTests {
         for (name, text) in try Self.testFiles()
         where !Self.defaultPathTests.contains(name) && text.contains("Application Support" + "/Atelier") {
             found.append(name)
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
+    /// No test points the studio's Suggest… at the data directory's index (decision 872): a test that sets
+    /// `suggestionStore` gives it a temporary folder.
+    @Test func noStudioTestUsesTheOwnersSuggestionIndex() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() where text.contains("suggestion" + "Store") {
+            if text.contains("DataDirectory" + ".url(") { found.append(name) }
         }
         #expect(found.isEmpty, "\(found)")
     }

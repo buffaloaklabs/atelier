@@ -613,6 +613,17 @@
         @ObservationIgnored var pickerGeneration = 0
         @ObservationIgnored var pieceFitCache: [String: CachedCell] = [:]
 
+        // MARK: Suggestions (`StudioModel+Suggestions`, decisions 872 and 873)
+
+        /// The suggestion index's store; `nil` until the app sets it, so no test reads the owner's index.
+        @ObservationIgnored var suggestionStore: SuggestionStore?
+        /// The Suggest… sheet; `nil` when it is down.
+        var suggestionSheet: SuggestionSheetState?
+        @ObservationIgnored var suggestionTask: Task<Void, Never>?
+        @ObservationIgnored var suggestionGeneration = 0
+        /// Pieces saved from a suggestion's import, waiting for Use for….
+        var savedSuggestions: [SavedSuggestion] = []
+
         // MARK: Designer runs (`StudioModel+Designer`)
 
         /// The services' designer, critic and ledger tally, or `nil` (tests, and no models linked; decision 376).
@@ -687,6 +698,12 @@
         @ObservationIgnored var anchoredSessionNumber = 0
         /// The last payload submitted, so an unchanged layout is not sent again.
         @ObservationIgnored var lastAnchoredPayload: AnchoredPayload?
+        /// The image names iCloud Drive was last asked for during this session, so a send waits for a download only when
+        /// the set changes (decision 846).
+        @ObservationIgnored var anchoredImagesAsked: Set<String>?
+        /// "This Vision Pro's Drawing Room is older…" after a send with something to paint that the headset did not
+        /// draw; nil otherwise (decision 846).
+        var anchoredFinishesNote: String?
         /// The pairing or connection under way, which Cancel ends.
         @ObservationIgnored var anchoredTask: Task<Result<String, AnchoredViewerError>, Never>?
         /// The send under way, which Cancel and the window's close cancel (decision 397).

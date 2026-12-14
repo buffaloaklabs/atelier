@@ -19,18 +19,8 @@ enum Palette {
     static let ceiling = Color(red: 0.96, green: 0.96, blue: 0.95)
     static let feature = Color(red: 0.60, green: 0.60, blue: 0.62)
 
-    /// How rough a surface of `kind` is drawn (decision 764): made-up starting values, changeable, one per kind, since
-    /// the owner chooses no sheen. A surface without a finish keeps roughness 1.
-    static func roughness(of kind: SurfaceKind) -> Double {
-        switch kind {
-        case .paint: 0.9
-        case .wood: 0.6
-        case .tile: 0.4
-        case .carpet: 1.0
-        case .concrete: 0.8
-        case .other: 1.0
-        }
-    }
+    /// How rough a surface of `kind` is drawn: `SurfaceKind.roughness`, Core's table (decision 840).
+    static func roughness(of kind: SurfaceKind) -> Double { kind.roughness }
 
     /// How rough a window covering of `type` is drawn (decision 884): made-up starting values, changeable. Fabric is
     /// matte; a wood blind has a little sheen, a roller and a sheer blind a little less.

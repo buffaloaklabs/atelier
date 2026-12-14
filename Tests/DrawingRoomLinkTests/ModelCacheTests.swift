@@ -133,4 +133,41 @@ struct ModelCacheTests {
         #expect(try await digests.digest(of: file).byteCount == 600)
         #expect(calls.withLock { $0 } == 2)
     }
+
+    // MARK: Images (decision 843)
+
+    @Test func anImageKeepsItsExtension() async throws {
+        let folder = try temporaryFolder()
+        let cache = Self.cache(folder)
+        let (file, digest) = try Self.model(5, bytes: 100)
+        let stored = try await cache.store(file, digest: digest, fileExtension: "png", pinned: [])
+        #expect(stored.lastPathComponent == "\(digest).png")
+        #expect(await cache.url(for: digest) == stored)
+        // A relaunch finds it under its extension.
+        #expect(await Self.cache(folder).url(for: digest)?.lastPathComponent == "\(digest).png")
+    }
+
+    @Test func anOlderIndexReadsAsModels() async throws {
+        let folder = try temporaryFolder()
+        let (file, digest) = try Self.model(6, bytes: 100)
+        let stored = try await Self.cache(folder).store(file, digest: digest, pinned: [])
+        let index = try String(contentsOf: folder.appending(path: "index.json"), encoding: .utf8)
+        #expect(!index.contains("fileExtension"))
+        let older =
+            #"{"entries":[{"bytes":100,"digest":"\#(digest)","lastUsed":"2026-12-01T00:00:00.000Z"}],"version":1}"#
+        try Data(older.utf8).write(to: folder.appending(path: "index.json"))
+        #expect(await Self.cache(folder).url(for: digest) == stored)
+    }
+
+    @Test func aFileTheIndexDoesNotNameIsDeleted() async throws {
+        let folder = try temporaryFolder()
+        let (file, digest) = try Self.model(7, bytes: 100)
+        _ = try await Self.cache(folder).store(file, digest: digest, fileExtension: "jpg", pinned: [])
+        let stray = folder.appending(path: "\(madeUpDigest("b")).jpg")
+        try Data([1, 2, 3]).write(to: stray)
+        let cache = Self.cache(folder)
+        #expect(!FileManager.default.fileExists(atPath: stray.path))
+        #expect(await cache.url(for: digest) != nil)
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "index.json").path))
+    }
 }

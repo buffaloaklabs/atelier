@@ -2,6 +2,7 @@ import ArgumentParser
 import AtelierCore
 import AtelierDesigner
 import AtelierEvals
+import AtelierStudio
 import Foundation
 import FoundationModels
 
@@ -9,16 +10,41 @@ import FoundationModels
     import AtelierListing
 #endif
 
-/// `atelier suggestions`: suggesting real products for a room's items. Phase 0 is the bake-off alone (decisions 780
-/// to 787); `pcc` runs only through the signed CLI, `just suggestions …`.
+/// `atelier suggestions`: suggesting real products for a room's items. `bakeoff` is Phase 0 (decisions 780 to 787);
+/// `index` and `status` build and describe the suggestion index (decisions 867 to 869). `pcc` runs only through the
+/// signed CLI, `just suggestions …`.
 public struct SuggestionsCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "suggestions",
-        abstract: "Suggest real products for a room's items; for now, the bake-off that decides how.",
-        subcommands: [Bakeoff.self]
+        abstract: "Suggest real products for a room's items, from an index built offline.",
+        subcommands: [Index.self, Status.self, For.self, Bakeoff.self]
     )
 
     public init() {}
+
+    /// What downloads products' photos while indexing: `URLSessionTransport` on macOS. Tests bind a
+    /// `StandInTransport` (`everySuggestionsIndexTestBindsTheTransport`).
+    @TaskLocal public static var transport: (any HTTPTransport)? = ListingCommand.liveTransport
+
+    /// The pause between two photo downloads while indexing; tests bind zero.
+    @TaskLocal public static var photoPause: Duration = .seconds(1)
+
+    /// Parses `arguments` as a suggestions subcommand other than `bakeoff` and runs it, writing to `console`: the
+    /// tests' way in.
+    static func execute(_ arguments: [String], console: Console) async throws {
+        let command = try parseAsRoot(arguments)
+        switch command {
+        case let index as Index: try await index.execute(console: console)
+        case let status as Status: try status.execute(console: console)
+        case let suggest as For: try suggest.execute(console: console)
+        default: throw ArgumentParser.ValidationError("Name a suggestions command.")
+        }
+    }
+
+    /// The suggestion index in the current environment's data directory.
+    static var store: SuggestionStore {
+        SuggestionStore(dataDirectory: DataDirectory.url(environment: CommandEnvironment.current.variables))
+    }
 
     /// `atelier suggestions bakeoff`.
     public struct Bakeoff: AsyncParsableCommand {

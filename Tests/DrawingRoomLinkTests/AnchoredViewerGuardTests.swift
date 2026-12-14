@@ -78,6 +78,18 @@ struct AnchoredViewerGuardTests {
         #expect(found.isEmpty, "\(found)")
     }
 
+    /// No test names the headset's drawing: the system's occlusion, an occluding material, the room's tracking, the
+    /// reconstructed mesh, a texture or the app's paint (decision 844). They run on the device alone.
+    @Test func noTestNamesTheHeadsetsDrawing() {
+        let forbidden = [
+            "EnvironmentBlending" + "Component", "Occlusion" + "Material", "RoomTracking" + "Provider",
+            "SceneReconstruction" + "Provider(", "Texture" + "Resource", "Paint" + "Entities",
+            "GroundingShadow" + "Component",
+        ]
+        let found = Self.found(in: Self.testFiles(), forbidden)
+        #expect(found.isEmpty, "\(found)")
+    }
+
     @Test func networkIsImportedOnlyInTheLinksLiveFolder() {
         let outside = Self.sourceFiles().filter {
             Self.imports(of: $0.text).contains("Network") && !$0.path.hasPrefix("Sources/DrawingRoomLink/Live/")
