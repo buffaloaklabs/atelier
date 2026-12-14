@@ -71,4 +71,12 @@ public enum SuggestionSources {
     public static func source(id: String) -> (any SuggestionSource)? {
         all.first { $0.id == id }
     }
+
+    /// The products the studio may show: those with a source this build reads whose terms allow showing them in
+    /// the app (decision 874).
+    public static func showableInApp(_ products: [SuggestionProduct]) -> [SuggestionProduct] {
+        products.filter { product in
+            product.sources.contains { source(id: $0.source)?.terms.mayShowInApp == true }
+        }
+    }
 }

@@ -61,4 +61,14 @@ struct SuggestionGuardTests {
         }
         #expect(found.isEmpty, "\(found)")
     }
+
+    /// No test points the studio's Suggest… at the data directory's index (decision 872): a test that sets
+    /// `suggestionStore` gives it a temporary folder.
+    @Test func noStudioTestUsesTheOwnersSuggestionIndex() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() where text.contains("suggestion" + "Store") {
+            if text.contains("DataDirectory" + ".url(") { found.append(name) }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
 }

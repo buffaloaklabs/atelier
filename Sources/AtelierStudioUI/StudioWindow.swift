@@ -82,6 +82,14 @@
                             }
                         }
                     }
+                    .background {
+                        // Suggest…'s own host (decision 872).
+                        Color.clear.sheet(isPresented: suggestionsPresented) {
+                            if let state = model.suggestionSheet {
+                                SuggestionSheet(model: model, state: state)
+                            }
+                        }
+                    }
             }
             // The split and each pane fill the window: an `HSplitView` takes its panes' ideal height, which with no
             // room selected is a short band of empty states in the middle of the window (decision 390).
@@ -189,6 +197,10 @@
 
         private var designerPresented: Binding<Bool> {
             Binding(get: { model.designerSheet != nil }, set: { if !$0 { model.dismissDesigner() } })
+        }
+
+        private var suggestionsPresented: Binding<Bool> {
+            Binding(get: { model.suggestionSheet != nil }, set: { if !$0 { model.closeSuggestions() } })
         }
 
         private var piecePickerPresented: Binding<Bool> {

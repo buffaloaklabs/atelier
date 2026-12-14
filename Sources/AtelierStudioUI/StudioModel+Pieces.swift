@@ -460,7 +460,7 @@
             closePiecePicker()
             reloadPieces(readingPlacements: false)
             if let queued = state.queuedListingID { removeWaitingListing(queued) }
-            if let row = state.listingRowID { listingPlacingEnded(row, saved: true) }
+            if let row = state.listingRowID { listingPlacingEnded(row, saved: true, piece: saved) }
             if let pending = state.pendingModel {
                 // The owner's turn and outline go back to the catalog entry now that the piece is saved (decision 835).
                 if let listing = pending.listing, let catalog = listingServices?.catalog {

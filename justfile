@@ -234,6 +234,10 @@ mac-app-shots:
         # A piece chosen for sofa-1, and the picker over sofa-1 with every cell checked (decision 313).
         shot living-rect-piece-chosen --fixture-house "$house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa
         shot living-rect-piece-picker --fixture-house "$house" --room living-rect --layout good --piece-picker sofa-1
+        # Suggest… over sofa-1 in the Japandi layout from a made-up index, and a piece saved from a suggestion's import
+        # offered with Use for sofa-1 in the sidebar (decisions 872 and 873); no launch reads the owner's index.
+        shot living-rect-suggest --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1
+        shot living-rect-suggest-use-for --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest-saved sofa-1=harbor-sofa
         # Delete Piece…'s confirmation over the piece chosen for sofa-1, which names where it stands (decision 665).
         shot living-rect-delete-piece --fixture-house "$house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --delete-piece harbor-sofa
         # Delete Room…'s confirmation over living-rect, which counts its layouts and says it goes to the Trash; nothing is
