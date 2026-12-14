@@ -55,16 +55,6 @@
             var replaceConfirmed = false
         }
 
-        /// The sidebar's groups, owned first, then chosen, then considering, each by name, filtered by `piecesFilter`.
-        var pieceGroups: [(status: Piece.Status, pieces: [Piece])] {
-            let order: [Piece.Status] = piecesFilter == .chosen ? [.owned, .chosen] : [.owned, .chosen, .considering]
-            return order.compactMap { status in
-                let members = pieces.filter { $0.status == status }
-                    .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-                return members.isEmpty ? nil : (status, members)
-            }
-        }
-
         /// Whether the piece sheet offers the paste area: an extractor was given to the app.
         var canExtract: Bool { pieceExtractor != nil }
 

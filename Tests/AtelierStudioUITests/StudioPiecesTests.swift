@@ -74,8 +74,14 @@
         @Test func thePiecesSectionListsTheFixturePieces() async throws {
             let model = StudioModel(house: house, playbook: nil)
             #expect(model.pieces.count == 5)
-            #expect(model.pieceGroups.map(\.status) == [.owned, .chosen, .considering])
+            #expect(model.pieceGroups.map(\.kind) == [.armchair, .sofa, .tableLamp])
+            #expect(model.pieceGroups.map(\.title) == ["Armchair (1)", "Sofa (3)", "Table lamp (1)"])
+            #expect(model.pieceGroups[1].pieces.map(\.id) == ["grand-sofa", "harbor-sofa", "long-haul-sofa"])
+            #expect(model.floorGroups.isEmpty)
+            #expect(model.isKindGroupExpanded(.sofa))
+            #expect(model.isFloorGroupExpanded("Made-up Upstairs"))
             model.piecesFilter = .chosen
+            #expect(model.pieceGroups.map(\.kind) == [.armchair, .tableLamp])
             #expect(model.pieceGroups.flatMap(\.pieces).map(\.id) == ["reading-lounge-chair", "paper-shade-lamp"])
             await model.waitForPlacements()
             #expect(model.piecePlacements.isEmpty)

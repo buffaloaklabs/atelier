@@ -88,6 +88,8 @@
         }
 
         private func roomListChanged() {
+            // Another Mac's new rooms may come with its import records, which hold their floors (decision 900).
+            reloadImports()
             reloadRooms()
             guard let selectedRoom, !rooms.contains(where: { $0.id == selectedRoom }) else { return }
             // Another Mac deleted the room shown.

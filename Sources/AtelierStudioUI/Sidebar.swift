@@ -27,28 +27,30 @@
                     if !model.houseConflictCopies.isEmpty {
                         ConflictCopyRow(copies: model.houseConflictCopies)
                     }
-                    ForEach(model.rooms) { room in
-                        RoomRow(
-                            room: room,
-                            isSelected: model.mode == .importing
-                                ? room.id == model.annotation?.slug : room.id == model.selectedRoom,
-                            isRunning: model.designRun.map { $0.roomSlug == room.id && !$0.isFinished } ?? false
-                        )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if room.id != model.selectedRoom || model.mode == .importing { model.selectRoom(room.id) }
+                    if model.floorGroups.isEmpty {
+                        ForEach(model.rooms) { room in
+                            roomRow(room)
                         }
-                        .contextMenu {
-                            Button("Fill In Room Details…") { model.annotateRoom(room.id) }
-                                .disabled(room.problem != nil)
-                            Divider()
-                            // Asks first; the room goes to the Trash (decisions 720 and 722).
-                            Button("Delete Room…", role: .destructive) { model.requestRoomDeletion(room.id) }
-                                .disabled(!model.canDeleteRoom(room.id))
-                        }
-                        // iCloud's copies of a file both Macs wrote at once, never read (decisions 752 and 754).
-                        if let copies = model.conflictCopies[room.id], !copies.isEmpty {
-                            ConflictCopyRow(copies: copies)
+                    } else {
+                        ForEach(model.floorGroups, id: \.title) { group in
+                            DisclosureGroup(
+                                isExpanded: Binding(
+                                    get: { model.isFloorGroupExpanded(group.title) },
+                                    set: { model.floorGroupExpanded[group.title] = $0 }
+                                )
+                            ) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    ForEach(model.rooms(in: group)) { room in
+                                        roomRow(room)
+                                    }
+                                }
+                            } label: {
+                                Text(group.title)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(colors.secondaryText)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.top, 6)
                         }
                     }
                     // Rooms put back from the Trash, never listed again without asking (decision 726).
@@ -65,6 +67,32 @@
             // The sidebar's visible area, which tells whether an import's row is in view (decision 701).
             .importShrinkMarker(ImportShrinkMarkers.sidebar)
             .background(colors.sidebar)
+        }
+
+        @ViewBuilder
+        private func roomRow(_ room: StudioModel.RoomEntry) -> some View {
+            RoomRow(
+                room: room,
+                isSelected: model.mode == .importing
+                    ? room.id == model.annotation?.slug : room.id == model.selectedRoom,
+                isRunning: model.designRun.map { $0.roomSlug == room.id && !$0.isFinished } ?? false
+            )
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if room.id != model.selectedRoom || model.mode == .importing { model.selectRoom(room.id) }
+            }
+            .contextMenu {
+                Button("Fill In Room Details…") { model.annotateRoom(room.id) }
+                    .disabled(room.problem != nil)
+                Divider()
+                // Asks first; the room goes to the Trash (decisions 720 and 722).
+                Button("Delete Room…", role: .destructive) { model.requestRoomDeletion(room.id) }
+                    .disabled(!model.canDeleteRoom(room.id))
+            }
+            // iCloud's copies of a file both Macs wrote at once, never read (decisions 752 and 754).
+            if let copies = model.conflictCopies[room.id], !copies.isEmpty {
+                ConflictCopyRow(copies: copies)
+            }
         }
     }
 
