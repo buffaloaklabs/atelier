@@ -19,6 +19,8 @@ import USDKit
 ///   and moves the model so its bounds fill the item's size from y = 0 up, centered on the item (turning a Z-up model
 ///   to Y up), over `Asset`, which references the model's `defaultPrim`, or its first root prim with a mesh, with a note. A model
 ///   that cannot be measured is drawn as the box, with a note (decision 312).
+/// - `Coverings/<opening>`: each window's or glazed door's effective covering (`OpeningCovering.effective`) as thin
+///   panels in its color (`CoveringGeometry`, decision 884), bound to `Covering`, `Covering_2`, …, one per look.
 /// - `Looks/<material>`: matte `UsdPreviewSurface` materials, neutral for the shell and one color per group of kinds
 ///   (`Palette`).
 ///
@@ -128,6 +130,21 @@ public enum USDExporter {
             }
         }
 
+        // Coverings next (decision 884): one material per distinct look, `Covering`, `Covering_2`, …, in opening order.
+        // A room without coverings writes none, so its file is the same as before.
+        let coverings = OpeningCovering.effective(room: room, layout: layout).filter { $0.covering.type != .none }
+        var coveringLooks: [Palette.Look] = []
+        let coveringMaterials = coverings.map { covering in
+            let look = Palette.Look(covering.covering)
+            if !coveringLooks.contains(look) { coveringLooks.append(look) }
+            let index = coveringLooks.firstIndex(of: look) ?? 0
+            return index == 0 ? "Covering" : "Covering_\(index + 1)"
+        }
+        for (index, look) in coveringLooks.enumerated() {
+            writer.material(
+                index == 0 ? "Covering" : "Covering_\(index + 1)", color: look.color, roughness: look.roughness)
+        }
+
         // Images last (decision 824): one material per distinct file, roughness and opacity, `Image`, `Image_2`, …,
         // in wall order, then item order. An image whose file is not given is drawn in the surface's color, noted.
         var imageKeys: [ImageMaterialKey] = []
@@ -192,6 +209,20 @@ public enum USDExporter {
                 var mesh = MeshData()
                 mesh.addPrism(Prism(feature.footprint, bottom: 0, top: feature.height))
                 try writer.mesh("/Room/Features/\(name)", mesh, material: "Feature", displayName: feature.id)
+            }
+        }
+
+        if !coverings.isEmpty {
+            writer.define("/Room/Coverings", type: "Xform")
+            for (index, (covering, name)) in zip(coverings, USDNames.primNames(for: coverings.map(\.openingID)))
+                .enumerated()
+            {
+                var mesh = MeshData()
+                for panel in CoveringGeometry.panels(for: covering, in: room) { mesh.addPrism(panel) }
+                guard !mesh.points.isEmpty else { continue }
+                try writer.mesh(
+                    "/Room/Coverings/\(name)", mesh, material: coveringMaterials[index], displayName: covering.openingID
+                )
             }
         }
 

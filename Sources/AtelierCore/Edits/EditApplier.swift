@@ -3,9 +3,9 @@ import Foundation
 /// Applies a critic's or a person's edit operations to a layout through the validator, never as raw coordinate writes.
 ///
 /// Operations apply in order, each to the layout as the earlier ones left it. `move`, `rotate`, `remove`, `lock`,
-/// `unlock`, `resize`, `place`, `setProfile`, `setPiece` and `setSurfaces` are supported; every other case is refused
-/// as `unsupported`. The critic proposes only `move`, `rotate` and `remove` (`ProposedEdit`); the other seven are a
-/// person's (decisions 251, 285, 306 and 763).
+/// `unlock`, `resize`, `place`, `setProfile`, `setPiece`, `setSurfaces` and `setCoverings` are supported; every other
+/// case is refused as `unsupported`. The critic proposes only `move`, `rotate` and `remove` (`ProposedEdit`); the other
+/// eight are a person's (decisions 251, 285, 306, 763 and 883).
 /// An operation is refused, and the layout left as it was, when it names no item in the layout (`unknownItem`), a
 /// locked item or an item carrying a locked rider (`lockedItem`, so every kept item), a position, yaw or size that is
 /// not finite (`notFinite`), a position outside the room (`outsideRoom`), a yaw the item may not take
@@ -45,6 +45,9 @@ import Foundation
 /// - `setSurfaces` sets the floor and wall finishes the layout proposes, `proposedSurfaces`, or clears them with `nil`
 ///   or an empty `RoomSurfaces`; it moves nothing, the last one in a batch wins, and `Layout.validated(in:)` reports a
 ///   wall the room lacks and sets the layout's version (decision 763).
+/// - `setCoverings` sets the window coverings the layout proposes, `proposedCoverings`, or clears them with `nil` or
+///   an empty list; it moves nothing, the last one in a batch wins, and `Layout.validated(in:)` reports an opening that
+///   takes no covering and sets the layout's version (decision 883).
 ///
 /// The edited layout's provenance is `edited`, keeping the input's `model`, `profileID` (or the last `setProfile`'s)
 /// and `createdAt`, so the same operations on the same layout always give the same result. When it does not validate
@@ -104,8 +107,8 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case unknownItem
         /// The item is locked, or carries a locked item.
         case lockedItem
-        /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize`, `place`, `setProfile`, `setPiece` and
-        /// `setSurfaces` are applied.
+        /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize`, `place`, `setProfile`, `setPiece`,
+        /// `setSurfaces` and `setCoverings` are applied.
         case unsupported
         /// The position, yaw or size is not a finite number.
         case notFinite
@@ -267,11 +270,13 @@ private struct Editing {
             profileID = id
         case .setSurfaces(let surfaces):
             layout.proposedSurfaces = surfaces?.nonEmpty
+        case .setCoverings(let coverings):
+            layout.proposedCoverings = coverings?.nonEmpty
         case .swap, .add, .restyle, .changeZoneIntent, .tryAlternative:
             return refuse(
                 index, .unsupported,
                 "is a \(name(of: operation)), which is not applied to a layout; only move, rotate, remove, lock, "
-                    + "unlock, resize, place, setProfile, setPiece and setSurfaces are")
+                    + "unlock, resize, place, setProfile, setPiece, setSurfaces and setCoverings are")
         }
         applied.append(index)
     }
@@ -463,6 +468,7 @@ private struct Editing {
         case .setProfile: "setProfile"
         case .setPiece: "setPiece"
         case .setSurfaces: "setSurfaces"
+        case .setCoverings: "setCoverings"
         }
     }
 }

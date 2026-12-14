@@ -4,7 +4,8 @@ import Testing
 @testable import AtelierCore
 
 /// No rule, plan, solver, repair, improve or prompt reads a finish; designer and solver results start "as the room",
-/// and repair and improve keep a layout's proposals (decision 765). No such reader names an image either (decision 821).
+/// and repair and improve keep a layout's proposals (decision 765). No such reader names an image either (decision 821),
+/// nor a window covering (decision 885).
 struct FinishGuardTests {
     static let white = SurfaceFinish(
         kind: .paint, color: LabColor(l: 95, a: 0, b: 2), name: "Made-up White", source: .lab)
@@ -17,7 +18,13 @@ struct FinishGuardTests {
         return catalog.rooms().flatMap { room in catalog.layouts(forRoom: room).map { "\(room)/\($0)" } }
     }()
 
-    /// The room given a floor, walls and one wall of its own; the layout a proposal for another wall and the floor.
+    static let honeycomb = WindowCovering(
+        type: .honeycomb, mount: .inside, opacity: .lightFiltering, color: LabColor(l: 92, a: 0, b: 4), source: .lab)
+    static let drapery = WindowCovering(
+        type: .drapery, mount: .outside, material: "linen", length: .floor, source: .designer)
+
+    /// The room given a floor, walls and one wall of its own, every door glass and every window and door a covering;
+    /// the layout a proposal for another wall, the floor and every window.
     static func dressed(_ room: Room, _ layout: Layout) -> (Room, Layout) {
         var room = room
         var layout = layout
@@ -25,6 +32,16 @@ struct FinishGuardTests {
             floor: oak, walls: white, wallFinishes: [WallFinish(wallID: room.walls[0].id, finish: green)])
         layout.proposedSurfaces = RoomSurfaces(
             floor: carpet, wallFinishes: [WallFinish(wallID: room.walls[1].id, finish: green)])
+        for index in room.openings.indices where room.openings[index].isDoor {
+            room.openings[index].glazed = true
+            room.openings[index].sourceUID = "made-up-\(index)"
+        }
+        let covered = room.openings.filter(\.canTakeCovering)
+        room.coverings =
+            covered.isEmpty ? nil : covered.map { OpeningCovering(openingID: $0.id, covering: honeycomb) }
+        let windows = room.openings.filter { $0.kind == .window }
+        layout.proposedCoverings =
+            windows.isEmpty ? nil : windows.map { OpeningCovering(openingID: $0.id, covering: drapery) }
         return (room, layout)
     }
 
@@ -57,6 +74,7 @@ struct FinishGuardTests {
     ]
     static let forbidden = [
         "RoomSurfaces", "SurfaceFinish", "proposedSurfaces", ".surfaces", "SurfaceImage", "surfaceImage",
+        "WindowCovering", "OpeningCovering", "CoveringType", "proposedCoverings", ".coverings", "glazed",
     ]
 
     @Test func noReaderNamesFinishes() throws {
@@ -70,6 +88,7 @@ struct FinishGuardTests {
                 // `AtelierDesigner` may strip proposals for a prompt, and nothing else.
                 let text = try String(contentsOf: url, encoding: .utf8)
                     .replacingOccurrences(of: "withoutProposedSurfaces", with: "")
+                    .replacingOccurrences(of: "withoutProposals", with: "")
                 for name in Self.forbidden where text.contains(name) {
                     found.append("\(folder)/\(url.lastPathComponent): \(name)")
                 }
@@ -82,21 +101,25 @@ struct FinishGuardTests {
         let room = try fixtureCatalog.room("living-rect")
         var layout = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
         layout.proposedSurfaces = RoomSurfaces(floor: Self.carpet)
+        layout.proposedCoverings = [OpeningCovering(openingID: "window-1", covering: Self.drapery)]
         let result = LayoutRepairer.repair(layout, in: try PreparedRoom(room))
         let repaired = try #require(result.layout)
         #expect(repaired.items != layout.items)
         #expect(repaired.proposedSurfaces == layout.proposedSurfaces)
+        #expect(repaired.proposedCoverings == layout.proposedCoverings)
     }
 
     @Test func improveKeepsProposedSurfaces() throws {
         let room = try fixtureCatalog.room("living-rect")
         var layout = try fixtureCatalog.layout(room: "living-rect", variant: "no-lamps").validated(in: room)
         layout.proposedSurfaces = RoomSurfaces(walls: Self.green)
+        layout.proposedCoverings = [OpeningCovering(openingID: "window-2", covering: Self.honeycomb)]
         let improvement = try #require(
             LayoutImprover.improve(
                 prepared: try PreparedRoom(room), layout: layout, profile: nil,
                 options: ImproveOptions(seed: 7, evaluationBudget: 150, workers: 1)))
         #expect(improvement.layout.proposedSurfaces == layout.proposedSurfaces)
+        #expect(improvement.layout.proposedCoverings == layout.proposedCoverings)
     }
 
     @Test func solverResultsHaveNoProposedSurfaces() throws {
@@ -106,6 +129,7 @@ struct FinishGuardTests {
         #expect(!output.layouts.isEmpty)
         for scored in output.layouts {
             #expect(scored.layout.proposedSurfaces == nil)
+            #expect(scored.layout.proposedCoverings == nil)
             #expect(scored.layout.schemaVersion == 1)
         }
     }

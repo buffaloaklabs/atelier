@@ -32,6 +32,11 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     /// Sets the room's floor and wall finishes (decision 763), or clears them with `nil`; an empty `RoomSurfaces` is
     /// stored as `nil`. Not a gap. No ⌘Z: a finish is undone by answering again.
     case surfaces(RoomSurfaces?)
+    /// Sets what covers the room's windows and glazed doors (decision 883), or clears them with `nil`; an empty list is
+    /// stored as `nil`. Not a gap. No ⌘Z: a covering is undone by answering again.
+    case coverings([OpeningCovering]?)
+    /// Says whether a door or closet door has glass a covering can go on (decision 881). Not a gap.
+    case glazed(openingID: String, glazed: Bool)
 
     /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).
     public static let standardDoorHeight = 2.032
@@ -39,12 +44,13 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     public static let highestCeiling = 10.0
 
     private enum CodingKeys: String, CodingKey {
-        case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight, surfaces
+        case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight, surfaces, coverings
+        case glazed
     }
 
     enum Tag: String, Codable, CaseIterable {
         case mainEntry, door, addWayIn, confirmWall, confirmOpening, confirmFixedFeature, measurement, ceilingHeight
-        case ceilingPeak, surfaces
+        case ceilingPeak, surfaces, coverings, glazed
     }
 
     public init(from decoder: any Decoder) throws {
@@ -77,6 +83,11 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
         case .ceilingHeight: self = .ceilingHeight(try number(.height))
         case .ceilingPeak: self = .ceilingPeak(try optionalNumber(.height))
         case .surfaces: self = .surfaces(try container.decodeIfPresent(RoomSurfaces.self, forKey: .surfaces))
+        case .coverings:
+            self = .coverings(try container.decodeIfPresent([OpeningCovering].self, forKey: .coverings))
+        case .glazed:
+            self = .glazed(
+                openingID: try string(.openingID), glazed: try container.decode(Bool.self, forKey: .glazed))
         }
     }
 
@@ -123,6 +134,13 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
         case .surfaces(let surfaces):
             try container.encode(Tag.surfaces, forKey: .type)
             try container.encodeIfPresent(surfaces, forKey: .surfaces)
+        case .coverings(let coverings):
+            try container.encode(Tag.coverings, forKey: .type)
+            try container.encodeIfPresent(coverings, forKey: .coverings)
+        case .glazed(let openingID, let glazed):
+            try container.encode(Tag.glazed, forKey: .type)
+            try container.encode(openingID, forKey: .openingID)
+            try container.encode(glazed, forKey: .glazed)
         }
     }
 }
@@ -147,6 +165,9 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     /// `door` makes the room's main entry a closet door, which cannot be one (decision 862): choose another main entry
     /// first.
     case closetDoorAsMainEntry(openingID: String)
+    /// The answer would leave a covering on an opening that can no longer take one: a door said to have no glass, or
+    /// made a passage, while the room's coverings name it (decision 883). Remove its covering first.
+    case coveredOpening(openingID: String)
     /// A measured length that is not finite or not positive (a sill may be zero).
     case badLength(String)
     /// The answered room does not validate (an added or corrected opening runs past its wall or overlaps another).
@@ -174,6 +195,8 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
             "\(openingID) is to be a passage, which has no door to swing."
         case .closetDoorAsMainEntry(let openingID):
             "\(openingID) is the room's main entry, and a closet door cannot be one: choose another main entry first."
+        case .coveredOpening(let openingID):
+            "\(openingID) has a covering, which needs glass to go on: remove the covering first."
         case .badLength(let what):
             "The \(what) must be a length greater than zero."
         case .invalid(let issues):
@@ -230,12 +253,18 @@ extension Room {
             if kind == .closetDoor, mainEntryID == openingID {
                 throw .closetDoorAsMainEntry(openingID: openingID)
             }
+            // A passage has no glass, so a covered door cannot become one (decision 883).
+            if kind == .passage {
+                if coverings?.contains(where: { $0.openingID == openingID }) == true {
+                    throw .coveredOpening(openingID: openingID)
+                }
+                room.openings[index].glazed = nil
+            }
             room.openings[index].kind = kind
             room.openings[index].swing = swing
             room.openings[index].origin = .annotated
             // A pair of doors raises the room's version, and replacing the last one lowers it again (decision 860).
-            room.schemaVersion = Room.schemaVersion(
-                forPeak: room.ceilingPeakHeight, surfaces: room.surfaces, openings: room.openings)
+            room.schemaVersion = room.lowestSchemaVersion
         case .addWayIn(let kind, let wallID, let offset, let width, let height):
             guard kind == .door || kind == .passage else { throw .wrongKind(id: "wayIn", kind: kind.rawValue) }
             guard wall(wallID) != nil else { throw .unknownElement(wallID) }
@@ -297,11 +326,21 @@ extension Room {
                 }
             }
             room.ceilingPeakHeight = peak
-            room.schemaVersion = Room.schemaVersion(forPeak: peak, surfaces: room.surfaces, openings: room.openings)
+            room.schemaVersion = room.lowestSchemaVersion
         case .surfaces(let surfaces):
             room.surfaces = surfaces?.nonEmpty
-            room.schemaVersion = Room.schemaVersion(
-                forPeak: room.ceilingPeakHeight, surfaces: room.surfaces, openings: room.openings)
+            room.schemaVersion = room.lowestSchemaVersion
+        case .coverings(let coverings):
+            room.coverings = coverings?.nonEmpty
+            room.schemaVersion = room.lowestSchemaVersion
+        case .glazed(let openingID, let glazed):
+            let index = try openingIndex(openingID)
+            guard openings[index].isDoor else { throw .wrongKind(id: openingID, kind: openings[index].kind.rawValue) }
+            if !glazed, coverings?.contains(where: { $0.openingID == openingID }) == true {
+                throw .coveredOpening(openingID: openingID)
+            }
+            room.openings[index].glazed = glazed
+            room.schemaVersion = room.lowestSchemaVersion
         }
         return room
     }

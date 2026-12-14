@@ -102,18 +102,22 @@ extension Room {
             }
         }
 
+        coverings?.check(at: "/coverings", openings: openings, into: &issues)
+
         guard let polygon else { return (self, issues.items) }
         var room = self
-        // Written at the lowest version that holds it (decisions 364, 761 and 860), once a too-new version has been
-        // reported.
+        // Written at the lowest version that holds it (decisions 364, 761, 860 and 881), once a too-new version has
+        // been reported.
         if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
-            room.schemaVersion = Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings)
+            room.schemaVersion = lowestSchemaVersion
         }
         room.outline = polygon.vertices
         room.walls = rebuiltWalls
         // Each finish stays on the wall it names, in the rebuilt walls' order (decision 761).
         room.surfaces = surfaces?.sorted(by: rebuiltWalls)
         room.openings = movedOpenings
+        // Each covering stays on the opening it names, in the openings' order (decision 881).
+        room.coverings = coverings?.sorted(by: movedOpenings)
         room.fixedFeatures = features
         return (room, issues.items)
     }
@@ -236,6 +240,13 @@ extension Room {
             ok = issues.checkPositive(opening.width, at: "\(path)/width") && ok
             ok = issues.checkNonNegative(opening.sillHeight, at: "\(path)/sillHeight") && ok
             ok = issues.checkPositive(opening.height, at: "\(path)/height") && ok
+            if opening.glazed != nil && !opening.isDoor {
+                issues.add(
+                    "\(path)/glazed", "is only allowed on doors and closet doors, not on a \(opening.kind.rawValue)")
+            }
+            if let sourceUID = opening.sourceUID, sourceUID.trimmingCharacters(in: .whitespaces).isEmpty {
+                issues.add("\(path)/sourceUID", "is empty")
+            }
             if opening.swing != nil && !opening.isDoor {
                 issues.add(
                     "\(path)/swing", "is only allowed on doors and closet doors, not on a \(opening.kind.rawValue)")
@@ -422,11 +433,12 @@ extension Layout {
         }
 
         proposedSurfaces?.check(at: "/proposedSurfaces", walls: room.walls, into: &issues)
+        proposedCoverings?.check(at: "/proposedCoverings", openings: room.openings, into: &issues)
 
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
-        // Written at the lowest version that holds it (decision 762).
+        // Written at the lowest version that holds it (decisions 762 and 882).
         var layout = self
-        layout.schemaVersion = Layout.schemaVersion(forProposedSurfaces: proposedSurfaces, items: items)
+        layout.schemaVersion = lowestSchemaVersion
         return layout
     }
 }

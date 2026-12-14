@@ -47,7 +47,7 @@ public struct FinishForm: Sendable, Equatable {
         case .photo:
             entry = .photo
             sampled = color
-        case .lab, .imported, .image:
+        case .lab, .imported, .image, .designer:
             l = Self.text(color.l)
             a = Self.text(color.a)
             b = Self.text(color.b)

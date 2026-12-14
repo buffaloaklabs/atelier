@@ -95,10 +95,10 @@ public enum CritiquePrompt {
         return (instructions, PromptSection.render(sections))
     }
 
-    /// The candidate's layout as `ContractCoding.encoder` writes it, without the finishes it proposes: no prompt
-    /// shows a finish (decision 765).
+    /// The candidate's layout as `ContractCoding.encoder` writes it, without the finishes and coverings it proposes:
+    /// the critic sees neither (decisions 765 and 885).
     static func placement(_ layout: Layout) -> String {
-        guard let data = try? ContractCoding.encoder.encode(layout.withoutProposedSurfaces()) else { return "{}" }
+        guard let data = try? ContractCoding.encoder.encode(layout.withoutProposals()) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
     }
 

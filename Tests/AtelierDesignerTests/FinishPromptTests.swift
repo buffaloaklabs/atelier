@@ -4,7 +4,7 @@ import Testing
 
 @testable import AtelierDesigner
 
-/// The critique and judge prompts show no finish a layout proposes (decision 765).
+/// The critique and judge prompts show no finish or covering a layout proposes (decisions 765 and 885).
 struct FinishPromptTests {
     private let fixtures = FixtureCatalog(root: fixturesRoot)
 
@@ -18,7 +18,14 @@ struct FinishPromptTests {
                     wallID: "wall-2",
                     finish: SurfaceFinish(kind: .paint, color: LabColor(l: 55, a: -20, b: 15), source: .hex))
             ])
-        layout.schemaVersion = 2
+        layout.proposedCoverings = [
+            OpeningCovering(
+                openingID: "window-1",
+                covering: WindowCovering(
+                    type: .drapery, mount: .outside, material: "linen", description: "made-up linen drapery",
+                    length: .floor, source: .designer))
+        ]
+        layout.schemaVersion = 5
         return layout
     }
 
@@ -45,6 +52,7 @@ struct FinishPromptTests {
         let layout = try fixtures.layout(room: "living-rect", variant: "good")
         let canonical = JudgePrompt.canonical(proposing(layout), letter: "A")
         #expect(canonical.proposedSurfaces == nil)
+        #expect(canonical.proposedCoverings == nil)
         #expect(canonical.schemaVersion == 1)
         #expect(canonical == JudgePrompt.canonical(layout, letter: "A"))
     }

@@ -11,8 +11,9 @@ import Foundation
 /// names another piece (decision 306), or, when it names none any more, `setPiece` with `nil` and a `resize` when the
 /// size differs too, else a `resize` when the size differs; then `move`, `rotate` and `lock` or `unlock`, each only
 /// when that field differs. A rider lifted by its support's new piece differs in `elevation`, so it is removed and
-/// placed again. Then a `setProfile` when `provenance.profileID` differs (decision 285), and last a `setSurfaces` when
-/// `proposedSurfaces` differs (decision 766). Zones,
+/// placed again. Then a `setProfile` when `provenance.profileID` differs (decision 285), a `setSurfaces` when
+/// `proposedSurfaces` differs (decision 766), and last a `setCoverings` when `proposedCoverings` differs (decision
+/// 883). Zones,
 /// the style direction and the rest of the provenance are not compared, and equal layouts give `[]`.
 ///
 /// The operations describe the change; they are not meant to be replayed through `EditApplier`, which would carry
@@ -60,6 +61,9 @@ public enum LayoutDiff {
         }
         if before.proposedSurfaces != after.proposedSurfaces {
             style.append(.setSurfaces(after.proposedSurfaces))
+        }
+        if before.proposedCoverings != after.proposedCoverings {
+            style.append(.setCoverings(after.proposedCoverings))
         }
         return removals + changes + style
     }

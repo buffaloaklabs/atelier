@@ -505,6 +505,29 @@ final class EditSessionTests {
         #expect(try session.redo())
         #expect(session.layout.proposedSurfaces == proposal)
     }
+
+    // MARK: Proposed coverings (decision 883)
+
+    @Test func undoOfSetCoveringsRestoresTheProposal() throws {
+        var session = try openGood()
+        let report = session.report
+        let proposal = [
+            OpeningCovering(
+                openingID: "window-2", covering: WindowCovering(type: .woodBlind, mount: .inside, source: .lab))
+        ]
+        _ = try requireApplied(try session.apply(.setCoverings(proposal)))
+        #expect(session.layout.proposedCoverings == proposal)
+        #expect(session.report == report)
+        #expect(session.undoName == "Proposed Coverings")
+        #expect(try session.undo())
+        #expect(session.layout.proposedCoverings == nil)
+        #expect(try store().layout(variant: "good").proposedCoverings == nil)
+        let lines = try store().history()
+        #expect(lines.suffix(2).map(\.operation) == [.setCoverings(proposal), .setCoverings(nil)])
+        #expect(lines.suffix(2).allSatisfy { $0.schemaVersion == 10 })
+        #expect(try session.redo())
+        #expect(session.layout.proposedCoverings == proposal)
+    }
 }
 
 /// Counts a test's write calls across threads.

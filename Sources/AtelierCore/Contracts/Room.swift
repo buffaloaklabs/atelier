@@ -3,15 +3,19 @@ import Foundation
 /// A room as captured or hand-authored: the geometric truth that nothing in a design may move.
 public struct Room: Codable, Sendable, Equatable {
     /// Version 2 adds `ceilingPeakHeight` (decision 364), version 3 `surfaces` (decision 761), version 4 a wall's
-    /// image in them (decision 820) and version 5 a door's `leaves` (decision 860); a build refuses a room newer than
-    /// it reads. A room is written at the lowest version that holds it (`schemaVersion(forPeak:surfaces:openings:)`),
-    /// so a flat room without finishes or pairs of doors stays version 1.
-    public static let currentSchemaVersion = 5
+    /// image in them (decision 820), version 5 a door's `leaves` (decision 860) and version 6 window coverings, a
+    /// door's `glazed` and an opening's `sourceUID` (decision 881); a build refuses a room newer than it reads. A room
+    /// is written at the lowest version that holds it (`schemaVersion(forPeak:surfaces:openings:coverings:)`), so a
+    /// flat room without finishes, coverings or pairs of doors stays version 1.
+    public static let currentSchemaVersion = 6
 
-    /// The lowest version that holds a room with this peak, these finishes and these openings: 5 with a door that
-    /// says its `leaves` (a pair of doors), 4 with an image among the finishes, 3 with finishes, else 2 with a peak,
-    /// else 1.
-    public static func schemaVersion(forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening]) -> Int {
+    /// The lowest version that holds a room with this peak, these finishes, these openings and these coverings: 6 with
+    /// coverings or an opening that says `glazed` or a `sourceUID`, 5 with a door that says its `leaves` (a pair of
+    /// doors), 4 with an image among the finishes, 3 with finishes, else 2 with a peak, else 1.
+    public static func schemaVersion(
+        forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening], coverings: [OpeningCovering]? = nil
+    ) -> Int {
+        if coverings != nil || openings.contains(where: { $0.glazed != nil || $0.sourceUID != nil }) { return 6 }
         if openings.contains(where: { $0.swing?.leaves != nil }) { return 5 }
         return surfaces?.hasImage == true ? 4 : surfaces != nil ? 3 : peak != nil ? 2 : 1
     }
@@ -39,6 +43,9 @@ public struct Room: Codable, Sendable, Equatable {
     /// What the floor and walls are finished in, as they are (decision 761); `nil` when nobody has said. Changed only
     /// by an answer (`RoomAnswer.surfaces`). No rule, plan or prompt reads it; the USDZ export and the studio do.
     public var surfaces: RoomSurfaces?
+    /// What covers each window and glazed door, as it is (decision 881), in opening order; `nil` when nobody has said.
+    /// Changed only by an answer (`RoomAnswer.coverings`). No rule, plan or prompt but the designer's reads it.
+    public var coverings: [OpeningCovering]?
 
     public init(
         schemaVersion: Int? = nil,
@@ -53,11 +60,13 @@ public struct Room: Codable, Sendable, Equatable {
         provenance: CaptureProvenance,
         mainEntryID: String? = nil,
         ceilingPeakHeight: Double? = nil,
-        surfaces: RoomSurfaces? = nil
+        surfaces: RoomSurfaces? = nil,
+        coverings: [OpeningCovering]? = nil
     ) {
         self.schemaVersion =
             schemaVersion
-            ?? Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings)
+            ?? Room.schemaVersion(
+                forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings, coverings: coverings)
         self.id = id
         self.name = name
         self.roomType = roomType
@@ -70,6 +79,12 @@ public struct Room: Codable, Sendable, Equatable {
         self.mainEntryID = mainEntryID
         self.ceilingPeakHeight = ceilingPeakHeight
         self.surfaces = surfaces
+        self.coverings = coverings
+    }
+
+    /// The lowest version that holds this room as it stands.
+    public var lowestSchemaVersion: Int {
+        Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings, coverings: coverings)
     }
 
     /// The highest an opening's top may reach: the peak when there is one, else the ceiling.
