@@ -1,0 +1,265 @@
+import AtelierCore
+import Foundation
+
+/// What one pass did.
+public struct SuggestionPassSummary: Sendable, Equatable {
+    public var status: SuggestionPassStatus
+    /// Calls made, judging and proposing kinds.
+    public var calls: Int
+    public var judged: Int
+    public var proposed: Int
+    /// Failed calls by kind.
+    public var failed: [JudgeErrorKind: Int]
+    /// Photos that did not download; their products were judged on their text.
+    public var photosFailed: Int
+    /// Furniture products still without a judgment under the current prompt.
+    public var remaining: Int
+    public var products: Int
+}
+
+/// One indexing pass over a source's latest file (the suggestions design, 5.1 to 5.4; decision 869): its records
+/// normalized into `products.json`; each product the category table cannot map put to the kind proposer; each piece of
+/// furniture without a judgment under the judge's prompt hash judged once, its photo downloaded first through the
+/// transport, one at a time with a pause; every call a pair of lines in the pass's `calls.jsonl`. A throttle waits
+/// 60 s, doubling to 960 s, and the third in a row at 960 s stops the pass; a judgment resets the wait. A run after a
+/// stop skips what is judged, so a pass resumes where the last one stopped. Never a model call of its own: the judge
+/// and the proposer are seams.
+public struct SuggestionIndexPass: Sendable {
+    /// The first wait after a throttle, doubled up to `longestWait`.
+    public static let firstWait: Duration = .seconds(60)
+    public static let longestWait: Duration = .seconds(960)
+    /// Throttles in a row at `longestWait` that stop the pass.
+    public static let throttlesAtLongestToStop = 3
+    /// The largest photo downloaded: 10 MB.
+    public static let maximumPhotoBytes: Int64 = 10_000_000
+
+    public var store: SuggestionStore
+    public var source: any SuggestionSource
+    public var records: [FeedRecord]
+    public var problems: [String]
+    public var judge: any ProductJudging
+    public var kindProposer: (any KindProposing)?
+    public var transport: (any HTTPTransport)?
+    /// The most calls this pass makes.
+    public var limit: Int?
+    /// The pause between two photo downloads.
+    public var photoPause: Duration
+    public var sleep: @Sendable (Duration) async throws -> Void
+    public var now: @Sendable () -> Date
+
+    public init(
+        store: SuggestionStore, source: any SuggestionSource, records: [FeedRecord], problems: [String] = [],
+        judge: any ProductJudging, kindProposer: (any KindProposing)?, transport: (any HTTPTransport)?, limit: Int?,
+        photoPause: Duration = .seconds(1),
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.store = store
+        self.source = source
+        self.records = records
+        self.problems = problems
+        self.judge = judge
+        self.kindProposer = kindProposer
+        self.transport = transport
+        self.limit = limit
+        self.photoPause = photoPause
+        self.sleep = sleep
+        self.now = now
+    }
+
+    /// Runs the pass, writing `products.json` after normalizing and again when it ends, however it ends.
+    public func run(log: SuggestionPassLog) async throws(SuggestionStoreError) -> SuggestionPassSummary {
+        var info = SuggestionPassInfo(
+            source: source.id, judgeModel: judge.modelName, kindModel: kindProposer?.modelName,
+            promptHash: judge.promptHash, startedAt: now())
+        info.problems = problems
+        try log.write(info)
+        var products = SuggestionNormalizer.normalize(
+            records, source: source.id, into: try store.products(), seenAt: now())
+        try store.write(products: products)
+        let judged = try store.judgments()
+
+        var state = RunState()
+        var status = SuggestionPassStatus.finished
+
+        // Kinds first: a product the table cannot map is judged only once it has a kind.
+        if let kindProposer {
+            var index = 0
+            while index < products.count, status == .finished {
+                let product = products[index]
+                guard product.kindReading == .unmapped, product.sources.first?.source == source.id else {
+                    index += 1
+                    continue
+                }
+                if let stop = state.stopBeforeCall(limit: limit) {
+                    status = stop
+                    break
+                }
+                let record = records.first { $0.itemID == product.sources.first?.itemID }
+                let callID = UUID()
+                let started = now()
+                try log.append(
+                    SuggestionCallLine(
+                        id: callID, phase: .started, productID: product.id, role: .kind,
+                        model: kindProposer.modelName, startedAt: started))
+                state.calls += 1
+                let outcome = await kindProposer.propose(
+                    name: product.name, category: product.category, text: record?.description ?? "")
+                try log.append(
+                    SuggestionCallLine(
+                        id: callID, phase: .ended, productID: product.id, role: .kind, model: kindProposer.modelName,
+                        startedAt: started, endedAt: now(), latencySeconds: outcome.latencySeconds,
+                        errorKind: outcome.reading == nil ? (outcome.errorKind ?? .other) : nil))
+                if let reading = outcome.reading, reading != .unmapped {
+                    products[index] = SuggestionNormalizer.proposing(reading, for: product)
+                    state.proposed += 1
+                    state.resetWait()
+                    info.failures[product.id] = nil
+                    index += 1
+                } else {
+                    let kind = outcome.errorKind ?? .other
+                    state.failed[kind, default: 0] += 1
+                    info.failures[product.id] = kind
+                    if kind.isThrottle {
+                        if let stop = await state.backOff(sleep: sleep) { status = stop }
+                    } else {
+                        index += 1
+                    }
+                }
+            }
+        }
+
+        // Then judging.
+        var queue = products.indices.filter { index in
+            products[index].kind != nil && judged[products[index].id]?.promptHash != judge.promptHash
+        }
+        var downloaded = 0
+        while let index = queue.first, status == .finished {
+            if let stop = state.stopBeforeCall(limit: limit) {
+                status = stop
+                break
+            }
+            let product = products[index]
+            var photo: (file: URL, sha256: String)?
+            if let transport, let address = product.photoURL, let url = URL(string: address) {
+                if downloaded > 0 {
+                    do { try await sleep(photoPause) } catch {
+                        status = .interrupted
+                        break
+                    }
+                }
+                downloaded += 1
+                photo = await download(url, for: product.id, transport: transport)
+                if photo == nil { state.photosFailed += 1 }
+            }
+            let record = records.first { $0.itemID == product.sources.first?.itemID }
+            let request = ProductJudgingRequest(
+                productID: product.id, name: product.name, maker: product.maker ?? "",
+                text: record?.description ?? "", photoFile: photo?.file)
+            let callID = UUID()
+            let started = now()
+            try log.append(
+                SuggestionCallLine(
+                    id: callID, phase: .started, productID: product.id, role: .judge, model: judge.modelName,
+                    startedAt: started))
+            state.calls += 1
+            let outcome = await judge.judge(request)
+            if let photo, !source.terms.mayKeepPhotos { try? FileManager.default.removeItem(at: photo.file) }
+            try log.append(
+                SuggestionCallLine(
+                    id: callID, phase: .ended, productID: product.id, role: .judge, model: judge.modelName,
+                    startedAt: started, endedAt: now(), latencySeconds: outcome.latencySeconds,
+                    errorKind: outcome.judgment == nil ? (outcome.errorKind ?? .other) : nil))
+            if let judgment = outcome.judgment {
+                try store.appendJudgment(
+                    SuggestionJudgmentLine(
+                        productID: product.id, judgment: judgment, model: judge.modelName,
+                        promptVersion: judge.promptVersion, promptHash: judge.promptHash,
+                        profileVersions: judge.profileVersions, photoSHA256: photo?.sha256, date: now()))
+                state.judged += 1
+                state.resetWait()
+                info.failures[product.id] = nil
+                queue.removeFirst()
+                continue
+            }
+            let kind = outcome.errorKind ?? .other
+            state.failed[kind, default: 0] += 1
+            info.failures[product.id] = kind
+            if kind.isThrottle {
+                if let stop = await state.backOff(sleep: sleep) { status = stop }
+            } else {
+                queue.removeFirst()
+            }
+        }
+        if status == .finished, Task.isCancelled { status = .interrupted }
+
+        try store.write(products: products)
+        let judgedNow = try store.judgments()
+        let remaining = products.filter { $0.kind != nil && judgedNow[$0.id]?.promptHash != judge.promptHash }.count
+        info.endedAt = now()
+        info.status = status
+        info.products = products.count
+        info.judged = state.judged
+        info.proposed = state.proposed
+        info.photosFailed = state.photosFailed
+        try log.write(info)
+        return SuggestionPassSummary(
+            status: status, calls: state.calls, judged: state.judged, proposed: state.proposed, failed: state.failed,
+            photosFailed: state.photosFailed, remaining: remaining, products: products.count)
+    }
+
+    /// Downloads a product's photo into `photos/<id>.<ext>` and hashes it; nil when it does not download.
+    private func download(_ url: URL, for productID: String, transport: any HTTPTransport) async -> (
+        file: URL, sha256: String
+    )? {
+        let known = ["jpg", "jpeg", "png", "webp", "heic"]
+        let ext = known.contains(url.pathExtension.lowercased()) ? url.pathExtension.lowercased() : "jpg"
+        let file = store.photos.appending(path: "\(productID).\(ext)")
+        do {
+            try FileManager.default.createDirectory(at: store.photos, withIntermediateDirectories: true)
+            try await transport.download(url, to: file, maximumBytes: Self.maximumPhotoBytes, progress: { _ in })
+            let data = try Data(contentsOf: file)
+            return (file, SHA256Digest.hex(of: data))
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            return nil
+        }
+    }
+
+    /// The pass's counters and its backoff.
+    private struct RunState {
+        var calls = 0
+        var judged = 0
+        var proposed = 0
+        var photosFailed = 0
+        var failed: [JudgeErrorKind: Int] = [:]
+        var wait = SuggestionIndexPass.firstWait
+        var throttlesAtLongest = 0
+
+        func stopBeforeCall(limit: Int?) -> SuggestionPassStatus? {
+            if Task.isCancelled { return .interrupted }
+            if let limit, calls >= limit { return .stoppedAtLimit }
+            return nil
+        }
+
+        mutating func resetWait() {
+            wait = SuggestionIndexPass.firstWait
+            throttlesAtLongest = 0
+        }
+
+        /// Waits after a throttle; returns the status that stops the pass, if any.
+        mutating func backOff(sleep: @Sendable (Duration) async throws -> Void) async -> SuggestionPassStatus? {
+            if wait >= SuggestionIndexPass.longestWait {
+                throttlesAtLongest += 1
+                if throttlesAtLongest >= SuggestionIndexPass.throttlesAtLongestToStop { return .throttled }
+            }
+            do {
+                try await sleep(wait)
+            } catch {
+                return .interrupted
+            }
+            wait = min(wait * 2, SuggestionIndexPass.longestWait)
+            return nil
+        }
+    }
+}

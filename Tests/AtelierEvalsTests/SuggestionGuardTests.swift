@@ -39,6 +39,17 @@ struct SuggestionGuardTests {
         #expect(found.isEmpty, "\(found)")
     }
 
+    /// Every test that runs `atelier suggestions index` binds the photo download's transport, so none reaches the
+    /// network (decision 869).
+    @Test func everySuggestionsIndexTestBindsTheTransport() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles()
+        where text.contains("Suggestions" + "Command") && text.contains("[\"" + "index\"") {
+            if !text.contains("SuggestionsCommand.$" + "transport.withValue") { found.append(name) }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
     /// The two tests that check the default data directory's path name it as the expected value, and read nothing.
     static let defaultPathTests: Set = ["DataDirectoryTests.swift", "PlaybookLoaderTests.swift"]
 
