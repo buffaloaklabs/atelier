@@ -21,6 +21,7 @@ struct AlignmentPanel: View {
             if let name = model.scene?.message.layoutName { Text(name).font(.title2) }
             ForEach(lines, id: \.self) { line in Text(line) }
             steps
+            if model.hasProposals { finishes }
             if let failure { Text(failure).foregroundStyle(.red) }
         }
         .padding(24)
@@ -98,6 +99,36 @@ struct AlignmentPanel: View {
         case .trackingLost:
             Text(AlignmentText.trackingLost)
             alignAgain
+        }
+    }
+
+    /// The Finishes switch, the paint depth and the paint's words (decision 847).
+    @ViewBuilder private var finishes: some View {
+        Divider()
+        Toggle("Finishes", isOn: Binding(get: { model.showsFinishes }, set: { model.setShowsFinishes($0) }))
+        if model.showsFinishes {
+            HStack {
+                Text("Paint depth")
+                Spacer()
+                Button {
+                    model.stepPaintDepth(by: -1)
+                } label: {
+                    Label("Less", systemImage: "minus").labelStyle(.iconOnly)
+                }
+                .accessibilityLabel("Paint depth less")
+                .disabled(model.paintDepth <= ScenePaint.paintDepthRange.lowerBound)
+                Text("\(Int((model.paintDepth * 100).rounded())) cm").monospacedDigit()
+                Button {
+                    model.stepPaintDepth(by: 1)
+                } label: {
+                    Label("More", systemImage: "plus").labelStyle(.iconOnly)
+                }
+                .accessibilityLabel("Paint depth more")
+                .disabled(model.paintDepth >= ScenePaint.paintDepthRange.upperBound)
+            }
+        }
+        ForEach(model.paintLines, id: \.self) { line in
+            Text(line).font(.callout).foregroundStyle(.secondary)
         }
     }
 
