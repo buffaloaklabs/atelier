@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: modern
 title: Modern / contemporary
 kind: style
@@ -21,6 +21,9 @@ sources:
   - id: float-furniture
     citation: "Oonagh Turner, “Should I 'float' my living room furniture? The how and why of moving your sofa away from the walls,” Livingetc (updated December 1, 2022)"
     checked: source
+  - id: livingetc-modern-windows
+    citation: "Rory Robertson, “6 Modern Window Treatment Ideas That Don't Just Dress Your Windows, They Design Them,” Livingetc, 2026-09-29, https://www.livingetc.com/advice/modern-window-treatment-ideas"
+    checked: secondhand
 tendencies:
   - measure: floated
     minimum: 0.75
@@ -69,3 +72,9 @@ materials: [steel, glass, leather, lacquered wood, wool]
 - Heavy furniture and thick, layered carpets. (source: towards-new-architecture)
 - Ornament, fussy trim and surfaces crowded with objects. (source: contemporary-vs-modern)
 - A pair of everything set about an axis only for the sake of symmetry. (source: moma-1932)
+
+## Window coverings
+
+- Hang unornamented floor-to-ceiling drapery on recessed or slim ceiling tracks in gallery white, warm gray, or graphite wool and crisp linen, stacked cleanly clear of the glass. (source: livingetc-modern-windows)
+- Fit crisp roller or solar shades inside the frame to cut daytime glare without bulk, or layer a light-filtering shade beneath quiet full-height curtains for evening privacy. (source: livingetc-modern-windows)
+- Keep materials smooth and matte—sheer weaves, fine linen, or clean-lined architectural shades—and avoid ruffles, tiebacks, or fussy traditional trim. (source: livingetc-modern-windows)

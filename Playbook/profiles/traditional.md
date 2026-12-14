@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: traditional
 title: Traditional
 kind: style
@@ -18,6 +18,12 @@ sources:
   - id: chairish-traditional
     citation: "Chairish, “Traditional Interior Design Guide: Expert Tips & Timeless Ideas,” The Chairish Blog, January 9, 2025"
     checked: source
+  - id: homes-and-gardens-curtains
+    citation: "Homes & Gardens, “These 16 curtain ideas take the guesswork out of this tricky window treatment to help you totally transform your space,” 2025-07-04, https://www.homesandgardens.com/interior-design/curtain-ideas"
+    checked: secondhand
+  - id: homes-and-gardens-layering
+    citation: "Homes & Gardens, “How to layer window treatments like an interior designer,” 2025-03-18, https://www.homesandgardens.com/interior-design/window-treatments/how-to-layer-window-treatments"
+    checked: secondhand
 tendencies:
   # De Wolfe, ch. XI: "wherever there is a lone chair there is a small table to hold a reading-light"; every seat, where
   # Classical symmetry asks for two in three.
@@ -82,3 +88,9 @@ the hearth's axis, this profile asks for a room that is balanced, full and lit a
 - A piano or any single large piece placed so that it dominates the room. (source: de-wolfe-ch11)
 - A sparse room stripped to a few pieces, as a minimal contemporary room is. (source: chairish-traditional)
 - Surfaces littered with ornaments that are not used. (source: de-wolfe-ch10)
+
+## Window coverings
+
+- Hang tailored pinch-pleat drapery to the floor in rich silk, velvet, damask, or glazed chintz and printed linen in cream, burgundy, or deep navy, mounted high and wide on brass or turned wood rods. (source: homes-and-gardens-curtains)
+- Layer light-filtering sheer curtains or tailored Roman shades close to the pane beneath lined outer hangings so harsh glare softens by day and the room feels warm and enclosed at night. (source: homes-and-gardens-layering)
+- Avoid bare plastic blinds or stiff, dust-catching swags that block daylight and air. (source: homes-and-gardens-layering)

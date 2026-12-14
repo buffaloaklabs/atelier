@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: classical-symmetry
 title: Classical symmetry
 kind: book
@@ -30,6 +30,9 @@ sources:
   - id: parsons-1915
     citation: "Frank Alvah Parsons, Interior Decoration: Its Principles and Practice (Doubleday, Page, 1915), pp. ~80–86 (approximate: the archive.org scan's OCR)"
     checked: source
+  - id: homes-and-gardens-curtains
+    citation: "Homes & Gardens, “These 16 curtain ideas take the guesswork out of this tricky window treatment to help you totally transform your space,” 2025-07-04, https://www.homesandgardens.com/interior-design/curtain-ideas"
+    checked: secondhand
 tendencies:
   - measure: symmetry
     minimum: 0.85
@@ -96,3 +99,9 @@ endorsed by anyone.
 - A rug fitted from wall to wall. (source: decoration-of-houses)
 - Tall pieces standing free in the middle of the room. (source: decoration-of-houses-ch12)
 - Pieces set across the room's corners, which break its lines. (source: parsons-1915)
+
+## Window coverings
+
+- Hang paired, working curtains able to draw fully across the glass at night and pull back cleanly by day, hung inside the casing or close beneath the cornice rather than partway down a bare wall. (source: decoration-of-houses)
+- Choose tailored pinch-pleat drapery to the floor in substantial silk, velvet, or heavy linen, in ivory, walnut brown, or deep green, or pair a structured shade with framing panels. (source: homes-and-gardens-curtains)
+- Avoid fixed ornamental festoons that cannot be drawn, and avoid redundant layers of sheer curtains that obscure the window's architectural trim. (source: decoration-of-houses)

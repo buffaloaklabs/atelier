@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: eclectic-bohemian
 title: Eclectic and Bohemian
 kind: style
@@ -14,6 +14,12 @@ sources:
     checked: secondhand
   - id: wit-and-delight
     citation: "Justina Blakeney, interview in Wit & Delight"
+    checked: secondhand
+  - id: homes-and-gardens-bohemian
+    citation: "Homes & Gardens, “Bohemian bedroom ideas – 18 eclectic, charming bedrooms with laid-back appeal,” https://www.homesandgardens.com/interior-design/bohemian-bedroom-ideas"
+    checked: secondhand
+  - id: livingetc-curtain-ideas
+    citation: "Debbie Black, “33 Curtain Ideas By Interior Designers That Will Transform Your Space,” Livingetc, 2026-10-04, https://www.livingetc.com/ideas/curtain-ideas"
     checked: secondhand
 tendencies:
   # The floor keeps some open floor, after Blakeney; the 0.75 ceiling is an interpretation, since the source asks
@@ -64,3 +70,9 @@ materials: [rattan, jute, wool, ceramic]
 
 - Filling every bit of floor, which leaves the layers no room to be seen. (source: homes-and-gardens-interviews)
 - A single rug squared neatly to the walls with nothing over it. (source: homes-and-gardens-interviews)
+
+## Window coverings
+
+- Hang relaxed, breezy floor-length curtains of sheer linen, organic cotton, or patterned textiles in warm earth tones such as terracotta, mustard, or deep teal, mounted high and wide so the fabric falls softly. (source: homes-and-gardens-bohemian)
+- Layer woven bamboo or jute shades inside the frame under patterned or fringed drapery panels for daytime texture and evening privacy. (source: homes-and-gardens-bohemian)
+- Welcome tactile detail, block prints, and global patterns rather than stiff formal pleats or bare, clinical blinds. (source: livingetc-curtain-ideas)

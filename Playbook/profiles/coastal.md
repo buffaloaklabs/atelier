@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: coastal
 title: Coastal
 kind: style
@@ -21,6 +21,12 @@ sources:
   - id: livingetc-coastal
     citation: "Faaizah Shah, “‘Not a Seashell in Sight’ — 7 Modern Coastal Living Room Ideas That Set a Cool, Laidback Tone,” Livingetc, 2024-07-18"
     checked: source
+  - id: homes-and-gardens-coastal-home
+    citation: "Andrea Childs, “How to decorate a coastal home – with Emma Sims Hilditch's expertise,” Homes & Gardens, 2022-11-09, https://www.homesandgardens.com/interior-design/how-to-decorate-a-coastal-home"
+    checked: secondhand
+  - id: homes-and-gardens-sheer
+    citation: "Charlotte Olby, “Interior designers love sheer window treatments – here's why it is the easiest summer update for your home,” Homes & Gardens, 2024-06-23, https://www.homesandgardens.com/interior-design/window-treatments/sheer-window-treatments"
+    checked: secondhand
 tendencies:
   # Coastal style is mostly palette and materials; these are the few things its sources say about arrangement.
   # Every bound is an interpretation: the sources ask in words for few pieces, low pieces, the seating turned to the
@@ -69,3 +75,9 @@ materials: [linen, cotton, jute, sisal, seagrass, rattan, wicker, whitewashed oa
 - Over-furnishing the room. (source: homes-and-gardens-coastal)
 - Clogging the center of the room with furniture and accessories. (source: houzz-coastal)
 - Anything standing in front of a window or blocking the view. (source: houzz-coastal)
+
+## Window coverings
+
+- Dress living and dining windows in airy sheer or light-filtering linen and cotton curtains in crisp white, sand, or pale sea blue that diffuse glare while keeping the view open. (source: homes-and-gardens-sheer)
+- Use clean white shutters or woven wood and natural fiber shades inside the frame where durable sun control and easy airflow are needed. (source: homes-and-gardens-coastal-home)
+- Hang floor-length panels lightly from simple rods outside the glass so open curtains clear the window and let daylight flood the room; avoid heavy, dark, or richly lined drapery. (source: homes-and-gardens-sheer)

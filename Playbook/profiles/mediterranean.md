@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: mediterranean
 title: Mediterranean
 kind: style
@@ -21,6 +21,12 @@ sources:
   - id: homes-and-gardens-mediterranean
     citation: "Pippa Blenkinsop, “Mediterranean decor – 11 ways to embrace this relaxed look at home,” Homes & Gardens, 2022-04-17"
     checked: source
+  - id: livingetc-mediterranean-decor
+    citation: "Iokasti Sotirakopoulou, “For Living Rooms That Feel Like a Year Round Holiday, This Is How I’d Style One With Mediterranean Decor in 2026,” Livingetc, 2026-02-23, https://www.livingetc.com/features/mediterranean-living-room-decor-ideas"
+    checked: secondhand
+  - id: livingetc-mediterranean-guide
+    citation: "Livingetc, “Mediterranean Interior Design — Everything You Need To Know,” 2026-04-14, https://www.livingetc.com/advice/mediterranean-interior-design"
+    checked: secondhand
 tendencies:
   # Every source asks for few pieces with space around each; the sources give no figure, so 0.72, between no
   # profile's usual reading and Japandi's emptier floor, is an interpretation.
@@ -84,3 +90,9 @@ arrangement. Named for the style; not affiliated with or endorsed by anyone.
 - Crowding: a larger piece needs space free of small objects around it. (source: italian-renaissance-eberlein)
 - Filling the room with too many things, where restraint is the style. (source: spanish-house-newcomb)
 - Small ornaments scattered over every surface. (source: spanish-interiors-byne)
+
+## Window coverings
+
+- Use solid or louvered wooden shutters in warm walnut or whitewashed wood, or woven bamboo and reed blinds inside the frame, to temper harsh midday sun while keeping air moving. (source: livingetc-mediterranean-guide)
+- Hang lightweight, breezy linen or sheer cotton drapery in whitewash, warm cream, or sun-faded earth tones on simple wrought-iron rods so curtains stir in the breeze. (source: livingetc-mediterranean-decor)
+- Keep deep plastered window reveals clean and avoid heavy, formal, darkly lined velvet draperies that shut out the garden and light. (source: spanish-house-newcomb)

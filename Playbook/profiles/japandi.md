@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: japandi
 title: Japandi
 kind: style
@@ -23,6 +23,9 @@ sources:
     checked: secondhand
   - id: wabi-sabi
     citation: "Leonard Koren, Wabi-Sabi for Artists, Designers, Poets & Philosophers (Imperfect Publishing, 2008), through Lion's Roar"
+    checked: secondhand
+  - id: livingetc-scandi-windows
+    citation: "James Cunningham, “8 Scandi-Inspired Window Treatments That Will Make Your Home Feel Calmer, Brighter, and More Grounded,” Livingetc, 2026-06-12, https://www.livingetc.com/advice/scandi-inspired-window-treatments"
     checked: secondhand
 tendencies:
   - measure: openFloor
@@ -70,3 +73,9 @@ materials: [oak, linen, paper, stone]
 - Anything the room does not need. (source: wabi-sabi)
 - Lighting every corner evenly. (source: in-praise-of-shadows)
 - Tall pieces that crowd the open floor. (source: japandi-living)
+
+## Window coverings
+
+- Favor light-filtering coverings of paper, paper-linen blends, or translucent woven reeds mounted cleanly inside the frame so sunlight enters as a soft, even glow like a traditional shoji screen. (source: japanese-homes)
+- Where curtains are used, choose lightweight unbleached linen or raw cotton sheers in warm white, oatmeal, or soft charcoal, hung high and straight on concealed tracks or slender minimal rods to the floor. (source: livingetc-scandi-windows)
+- Keep window silhouettes quiet and architectural—flat Roman shades, sleek cellular shades, or unadorned panels—and avoid ornate valances, heavy dark velvet, or bold prints. (source: livingetc-scandi-windows)

@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: rustic
 title: Rustic
 kind: style
@@ -30,6 +30,12 @@ sources:
   - id: homes-and-gardens-cabin
     citation: "Kaitlin Madden, “Cabin decor ideas – 15 ways to create a cozy, rustic space,” Homes & Gardens, updated 2022-07-20"
     checked: source
+  - id: homes-and-gardens-country-curtains
+    citation: "Andrea Childs, “Country curtain ideas for living rooms – window dressings for rural settings,” Homes & Gardens, 2022-02-12, https://www.homesandgardens.com/interior-design/country-curtain-ideas-for-living-rooms"
+    checked: secondhand
+  - id: homes-and-gardens-farmhouse-curtains
+    citation: "Homes & Gardens, “Farmhouse curtain ideas – 15 beautiful yet rustic window treatments,” 2022-12-22, https://www.homesandgardens.com/interior-design/farmhouse-curtain-ideas"
+    checked: secondhand
 tendencies:
   # The hearth as the room's center (Stickley, Houzz). Read only where a conversation or reading zone holds a seat.
   - measure: naturalFocalZones
@@ -95,3 +101,9 @@ and the targets keep to that: the room gathers at the hearth, dining sits close 
 - A matched suite set out in mirrored pairs. (source: houzz-rustic-cabin)
 - A radiator or a screen taking the hearth's place as the focus. (source: craftsman-homes-hearth)
 - Polished, finished-looking furniture where pieces made from the material at hand would do. (source: log-cabins-and-cottages)
+
+## Window coverings
+
+- Hang sturdy, coarse-textured curtains of heavy linen, brushed wool, or rough cotton canvas in weathered brown, fieldstone gray, forest green, or rust on simple iron or wood rods to frame rural views. (source: homes-and-gardens-country-curtains)
+- Pair inside-mounted wood blinds or woven wood shades with room-darkening outer panels for warmth and winter insulation without shutting out daytime scenery. (source: homes-and-gardens-country-curtains)
+- Keep window hardware and headings plain and unadorned, avoiding glossy silk, sleek metal tracks, or formal tailored pelmets. (source: homes-and-gardens-farmhouse-curtains)

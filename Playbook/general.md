@@ -84,3 +84,9 @@ Principle: A person coming through a door needs room beside it to open it and fl
 In a plan: Keep furniture {threshold:doorwayUncrowded/clearBeside} away from each side of a doorway along its wall, and leave {threshold:doorClearDepth/clearDepth} of open floor ahead of it.
 Source: 2010 ADA Standards for Accessible Design, 404.2.4.1
 Rules: `doorwayUncrowded`, `doorClearDepth`
+
+### Window coverings
+
+Principle: Window coverings should admit daylight when open and draw easily for privacy or darkness, mounted wide and high enough to frame the glass rather than crowd it, in materials and colors tied to the room.
+In a plan: A floor plan shows no window covering, so state each opening's covering on the layout—matching its type, opacity, material and color to the room's use and style—while keeping bedrooms darker than living rooms.
+Source: Wharton and Codman, The Decoration of Houses (1897), ch. V; Homes & Gardens, "How to layer window treatments like an interior designer" (2025), https://www.homesandgardens.com/interior-design/window-treatments/how-to-layer-window-treatments

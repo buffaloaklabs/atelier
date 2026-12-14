@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: mid-century-modern
 title: Mid-century modern
 kind: style
@@ -21,6 +21,12 @@ sources:
   - id: modern-rooms
     citation: "Edgar Kaufmann Jr., Modern Rooms of the Last Fifty Years (Museum of Modern Art, 1947)"
     checked: source
+  - id: cooper-hewitt-casements
+    citation: "Susan Brown, “Casements with More Structural Interest,” Cooper Hewitt, Smithsonian Design Museum, 2013-11-04, https://www.cooperhewitt.org/2013/11/04/casements-with-more-structural-interest/"
+    checked: secondhand
+  - id: livingetc-mcm
+    citation: "Livingetc, “Mid-century modern living room ideas - 10 ways designers are bringing old-school style to contemporary schemes,” 2022-10-11, https://www.livingetc.com/ideas/mid-century-modern-living-room-ideas"
+    checked: secondhand
 tendencies:
   - measure: storageWalls
     maximum: 1
@@ -65,3 +71,9 @@ materials: [teak, walnut, wool, brass]
 - A tall chest or cabinet standing out in the room, wasting the floor around it. (source: tomorrows-house)
 - Case pieces scattered over several walls where one run of storage would serve. (source: tomorrows-house)
 - A path that crosses one group to reach another. (source: easier-living)
+
+## Window coverings
+
+- Respect expansive glass and timber framing: leave large view windows bare where privacy allows, or fit discreet inside-mounted roller shades or woven bamboo blinds that tuck away cleanly. (source: livingetc-mcm)
+- Use light-filtering open-weave linen casement curtains or straight floor-to-ceiling panels on slender tracks or slim teak, brass, or black rods to soften glare without hiding the view. (source: cooper-hewitt-casements)
+- Pair warm walnut or teak horizontal wood blinds with muted olive, mustard, or natural beige textiles, and avoid heavy valances, swags, or fussy pleats. (source: livingetc-mcm)
