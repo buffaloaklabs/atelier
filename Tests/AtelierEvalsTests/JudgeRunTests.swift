@@ -31,7 +31,8 @@ struct JudgeRunTests {
 
     /// The answer that names every layout's label correctly for the case at `caseIndex` and `seed`, with the first
     /// `swapped` pair of letters exchanged.
-    private func answer(seed: UInt64, caseIndex: Int, swapped: Bool = false) -> String {
+    private func answer(seed: UInt64, caseIndex: Int, swapped: Bool = false, labels: [String]? = nil) -> String {
+        let labels = labels ?? self.labels
         let order = JudgePrompt.order(count: labels.count, seed: seed, caseIndex: caseIndex)
         var named = order.map { labels[$0] }
         if swapped { named.swapAt(0, 1) }
@@ -42,13 +43,13 @@ struct JudgeRunTests {
 
     private func judge(
         _ run: SteeringRunBuilder, model: ScriptedLanguageModel, seed: UInt64 = 5, ledger: BudgetLedger? = nil,
-        planImages: (any PlanImageProviding)? = nil, resume: Bool = false
+        subset: [String]? = nil, planImages: (any PlanImageProviding)? = nil, resume: Bool = false
     ) async throws -> (result: JudgeResult, ledger: BudgetLedger) {
         let ledger = ledger ?? BudgetLedger(url: run.directory.appending(path: "judge-ledger.json"), cap: nil)
         let result = try await JudgeRun.make(
             from: run.store, fixtures: fixtures, playbook: try shippedPlaybook(),
             judge: descriptor("claude-code:judge", model: model), ledger: ledger, seed: seed, cases: nil,
-            planImages: planImages, resume: resume)
+            subset: subset, planImages: planImages, resume: resume)
         return (result, ledger)
     }
 
@@ -277,5 +278,127 @@ struct JudgeRunTests {
         #expect(try await ledger.entries.count == 1)
         #expect(resumed.status == .completed && resumed.cases.map(\.caseID) == ["case-a", "case-b"])
         #expect(resumed.correct == 6)
+    }
+
+    @Test func aSubsetIsJudgedAgainstItsOwnChanceIntoItsOwnFile() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let run = try run(in: directory, cases: ["case-a", "case-b"])
+        // Named out of the run's order: judged in the run's order.
+        let pair = ["japandi", "none"]
+        let model = ScriptedLanguageModel(responses: [
+            answer(seed: 5, caseIndex: 0, labels: pair), answer(seed: 5, caseIndex: 1, swapped: true, labels: pair),
+        ])
+        let (result, _) = try await judge(run, model: model, subset: ["none", "japandi"])
+        #expect(result.status == .completed)
+        #expect(result.labels == pair && result.runLabels == labels)
+        // Two layouts a call, and the answer a permutation of the two.
+        #expect(model.requests.count == 2)
+        #expect(model.requests.allSatisfy { $0.prompt.contains("### Layout B") && !$0.prompt.contains("### Layout C") })
+        #expect(result.cases.allSatisfy { Set($0.order) == Set(pair) })
+        #expect(result.cases.map(\.correct) == [2, 0])
+        // Chance for two labels a case, not three.
+        #expect(abs(result.expectedCorrect - 2) < 1e-12)
+        #expect(result.pValue == Steering.pValue(correct: 2, cases: 2, labels: 2))
+        #expect(result.pValue != Steering.pValue(correct: 2, cases: 2, labels: 3))
+        // Its own file, named for the subset, and the whole run's untouched.
+        let url = JudgeRun.resultURL(in: run.store, judge: "claude-code:judge", seed: 5, subset: pair)
+        #expect(url.lastPathComponent == "judge-claude-code_judge-5--japandi+none.json")
+        #expect(try JudgeRun.load(url) == result)
+        let whole = JudgeRun.resultURL(in: run.store, judge: "claude-code:judge", seed: 5)
+        #expect(!FileManager.default.fileExists(atPath: whole.path))
+
+        // Another subset and the whole run, same judge and seed, each beside it.
+        let other = ["mid-century-modern", "none"]
+        let (second, _) = try await judge(
+            run,
+            model: ScriptedLanguageModel(responses: [
+                answer(seed: 5, caseIndex: 0, labels: other), answer(seed: 5, caseIndex: 1, labels: other),
+            ]), subset: other)
+        #expect(second.labels == other && second.correct == 4)
+        let (full, _) = try await judge(
+            run,
+            model: ScriptedLanguageModel(responses: [
+                answer(seed: 5, caseIndex: 0), answer(seed: 5, caseIndex: 1),
+            ]))
+        #expect(full.labels == labels && full.runLabels == nil)
+        #expect(try JudgeRun.load(url) == result)
+        // A whole-run result is written as before subsets: no runLabels key.
+        #expect(!(try String(contentsOf: whole, encoding: .utf8)).contains("runLabels"))
+
+        // The subset's result is in the way of itself, and resumes as itself.
+        let again = ScriptedLanguageModel(responses: [])
+        await #expect(throws: JudgeRun.Failure.self) {
+            _ = try await judge(run, model: again, subset: pair)
+        }
+        #expect(throws: JudgeRun.Failure.self) {
+            try JudgeRun.checkStoredResult(
+                in: run.store, judge: "claude-code:judge", seed: 5, subset: pair, attachPlanImages: false,
+                resume: false)
+        }
+        let (resumed, _) = try await judge(run, model: again, subset: pair, resume: true)
+        #expect(again.requests.isEmpty && resumed.cases == result.cases)
+
+        // The steering report gives each its own row against its own chance.
+        let markdown = Steering.markdown(
+            try Steering.measure(
+                profileRun: run.store, noiseRun: nil, playbook: try shippedPlaybook(), fixtures: fixtures),
+            judges: [full, result, second])
+        #expect(markdown.contains("| claude-code:judge | 5 | completed | 2 | 6 of 6 |"), "\(markdown)")
+        #expect(markdown.contains("| claude-code:judge | 5 | completed | 2 | 2 of 4 |"), "\(markdown)")
+        #expect(markdown.contains("| `japandi`, `none` (2 of 3) |"), "\(markdown)")
+        #expect(markdown.contains("### claude-code:judge, seed 5 on `mid-century-modern`, `none`:"), "\(markdown)")
+        let p = String(format: "%.4f", Steering.pValue(correct: 2, cases: 2, labels: 2))
+        #expect(markdown.contains("| 2.00 | \(p) | `japandi`, `none` (2 of 3) |"), "\(markdown)")
+    }
+
+    @Test func aBadSubsetIsRefusedBeforeAnyCall() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let run = try run(in: directory)
+        let model = ScriptedLanguageModel(responses: [])
+        for subset in [["art-deco", "none"], ["japandi"], ["japandi", "japandi", "none"], []] {
+            await #expect(throws: JudgeRun.Failure.self) {
+                _ = try await judge(run, model: model, subset: subset)
+            }
+        }
+        #expect(model.requests.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: JudgeRun.steeringDirectory(of: run.store).path))
+        // Every label of the run, in any order, is the whole run.
+        let info = try run.store.runInfo()
+        #expect(try JudgeRun.judgedSubset(["none", "japandi", "mid-century-modern"], of: info) == nil)
+        #expect(try JudgeRun.judgedSubset(nil, of: info) == nil)
+    }
+
+    @Test func aSubsetsFileIsOneSubsetALine() {
+        let text = "# a comment\n\nart-deco, classical-symmetry ,none  # trailing\n  \nretro,mid-century-modern,none\n"
+        #expect(
+            JudgeRun.subsets(fromFile: text) == [
+                ["art-deco", "classical-symmetry", "none"], ["retro", "mid-century-modern", "none"],
+            ])
+    }
+
+    /// `Evals/steering/candidates.txt` (decision 865): each of the twelve candidates of decision 851 once, against one
+    /// of the four profiles that shipped before them and none.
+    @Test func theCandidatesFileJudgesEachCandidateAgainstAnEarlierProfileAndNone() throws {
+        let text = try String(
+            contentsOf: repositoryRoot.appending(path: "Evals/steering/candidates.txt"), encoding: .utf8)
+        let subsets = JudgeRun.subsets(fromFile: text)
+        let earlier: Set = ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern"]
+        let candidates = [
+            "art-deco", "coastal", "farmhouse", "industrial", "mediterranean", "minimalist", "modern", "retro",
+            "rustic", "scandinavian", "traditional", "transitional",
+        ]
+        #expect(subsets.map { $0[0] } == candidates)
+        #expect(subsets.allSatisfy { $0.count == 3 && earlier.contains($0[1]) && $0[2] == RunInfo.noProfile })
+        let playbook = try shippedPlaybook()
+        #expect(Set(playbook.profiles.map(\.id)) == earlier.union(candidates))
+        // A run of every shipped profile and none takes each line as a subset of three.
+        let info = RunInfo(
+            name: "all", startedAt: Date(), models: [], cases: [], attachPlanImage: false, status: .completed,
+            playbook: true, profiles: playbook.profiles.map(\.id) + [RunInfo.noProfile])
+        for subset in subsets {
+            #expect(try JudgeRun.judgedSubset(subset, of: info)?.count == 3)
+        }
     }
 }
