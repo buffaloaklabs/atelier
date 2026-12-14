@@ -21,7 +21,7 @@
                     Text("Saved for \(saved.target.itemID) in \(saved.target.roomSlug) / \(saved.target.variant)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
                         Button("Use for \(saved.target.itemID)") { Task { await model.useSaved(saved.id) } }
                             .disabled(!model.canUseSaved(saved))
