@@ -4,17 +4,19 @@ import Foundation
 public struct Room: Codable, Sendable, Equatable {
     /// Version 2 adds `ceilingPeakHeight` (decision 364), version 3 `surfaces` (decision 761), version 4 a wall's
     /// image in them (decision 820), version 5 a door's `leaves` (decision 860) and version 6 window coverings, a
-    /// door's `glazed` and an opening's `sourceUID` (decision 881); a build refuses a room newer than it reads. A room
+    /// door's `glazed` and an opening's `sourceUID` (decision 881), and version 7 a drapery over a covering (decision 902); a build refuses a room newer than it reads. A room
     /// is written at the lowest version that holds it (`schemaVersion(forPeak:surfaces:openings:coverings:)`), so a
     /// flat room without finishes, coverings or pairs of doors stays version 1.
-    public static let currentSchemaVersion = 6
+    public static let currentSchemaVersion = 7
 
-    /// The lowest version that holds a room with this peak, these finishes, these openings and these coverings: 6 with
+    /// The lowest version that holds a room with this peak, these finishes, these openings and these coverings: 7 with
+    /// a drapery over a covering, 6 with
     /// coverings or an opening that says `glazed` or a `sourceUID`, 5 with a door that says its `leaves` (a pair of
     /// doors), 4 with an image among the finishes, 3 with finishes, else 2 with a peak, else 1.
     public static func schemaVersion(
         forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening], coverings: [OpeningCovering]? = nil
     ) -> Int {
+        if OpeningCovering.anyLayered(coverings) { return 7 }
         if coverings != nil || openings.contains(where: { $0.glazed != nil || $0.sourceUID != nil }) { return 6 }
         if openings.contains(where: { $0.swing?.leaves != nil }) { return 5 }
         return surfaces?.hasImage == true ? 4 : surfaces != nil ? 3 : peak != nil ? 2 : 1

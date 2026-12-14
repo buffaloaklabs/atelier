@@ -255,7 +255,7 @@
     },
     "OpeningCovering" : {
       "additionalProperties" : false,
-      "description" : "A window's or glazed door's covering.",
+      "description" : "A window's or glazed door's covering, and optionally a drapery hung over it on the room side.",
       "properties" : {
         "covering" : {
           "$ref" : "#/$defs/WindowCovering"
@@ -263,6 +263,9 @@
         "openingID" : {
           "pattern" : "^\\S+$",
           "type" : "string"
+        },
+        "over" : {
+          "$ref" : "#/$defs/WindowCovering"
         }
       },
       "required" : [
