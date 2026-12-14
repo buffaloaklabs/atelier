@@ -10,7 +10,7 @@
       "name" : "Dining table",
       "placedBy" : "designer",
       "position" : {
-        "x" : 2.135,
+        "x" : 2.285,
         "z" : 2.1
       },
       "size" : {
@@ -30,7 +30,7 @@
       "name" : "Dining chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.42,
+        "x" : 1.57,
         "z" : 1.73
       },
       "size" : {
@@ -50,7 +50,7 @@
       "name" : "Dining chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.42,
+        "x" : 1.57,
         "z" : 2.47
       },
       "size" : {
@@ -70,7 +70,7 @@
       "name" : "Dining chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 2.85,
+        "x" : 3.0,
         "z" : 1.73
       },
       "size" : {
@@ -90,7 +90,7 @@
       "name" : "Dining chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 2.85,
+        "x" : 3.0,
         "z" : 2.47
       },
       "size" : {
@@ -110,7 +110,7 @@
       "name" : "Dining rug",
       "placedBy" : "designer",
       "position" : {
-        "x" : 2.135,
+        "x" : 2.285,
         "z" : 2.1
       },
       "size" : {
@@ -130,7 +130,7 @@
       "name" : "Sideboard",
       "placedBy" : "designer",
       "position" : {
-        "x" : 3.52,
+        "x" : 3.8,
         "z" : 0.225
       },
       "size" : {
@@ -169,7 +169,7 @@
       "name" : "Pendant over the table",
       "placedBy" : "designer",
       "position" : {
-        "x" : 2.135,
+        "x" : 2.285,
         "z" : 2.1
       },
       "size" : {

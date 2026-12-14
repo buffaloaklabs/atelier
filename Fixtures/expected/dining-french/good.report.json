@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.9382,
+  "softScore" : 0.9229,
   "summaries" : [
     "containment: pass, 8 findings",
     "noOverlap: pass",
@@ -16,7 +16,7 @@
     "groupOpensToEntry: notApplicable",
     "sofaBackToEntry: notApplicable",
     "doorwayUncrowded: pass 1, 3 findings",
-    "doorClearDepth: pass 0.8913, 3 findings",
+    "doorClearDepth: pass 1, 3 findings",
     "coffeeTableGap: notApplicable",
     "seatSidesClear: notApplicable",
     "conversationDistance: notApplicable",
@@ -27,7 +27,7 @@
     "bedSideAccess: notApplicable",
     "nightstandPairing: notApplicable",
     "rugSizing: pass 1",
-    "furnitureScale: pass 0.374",
+    "furnitureScale: pass 0.152",
     "wallAnchoring: pass 1",
     "frontIsOpen: pass 1",
     "alignment: pass 1, 7 findings",

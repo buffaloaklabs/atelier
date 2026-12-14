@@ -34,7 +34,7 @@
       "height" : 2.13,
       "id" : "passage-2",
       "kind" : "passage",
-      "offset" : 1.92,
+      "offset" : 2.22,
       "sillHeight" : 0,
       "wallID" : "wall-4",
       "width" : 1.0
@@ -64,17 +64,17 @@
       "z" : 4.27
     },
     {
-      "x" : 4.27,
+      "x" : 4.57,
       "z" : 4.27
     },
     {
-      "x" : 4.27,
+      "x" : 4.57,
       "z" : 0
     }
   ],
   "provenance" : {
     "capturedAt" : "2026-09-28T00:00:00Z",
-    "notes" : "Made-up fixture. 14 x 14 ft dining room with two passages, a built-in sideboard, and a pair of French doors to a patio that swing into the room (decision 860).",
+    "notes" : "Made-up fixture. 15 x 14 ft dining room with two passages, a built-in sideboard, and a pair of French doors to a patio that swing into the room (decision 860).",
     "source" : "handAuthored"
   },
   "roomType" : "diningRoom",
@@ -94,7 +94,7 @@
     },
     {
       "end" : {
-        "x" : 4.27,
+        "x" : 4.57,
         "z" : 4.27
       },
       "height" : 2.44,
@@ -106,13 +106,13 @@
     },
     {
       "end" : {
-        "x" : 4.27,
+        "x" : 4.57,
         "z" : 0
       },
       "height" : 2.44,
       "id" : "wall-3",
       "start" : {
-        "x" : 4.27,
+        "x" : 4.57,
         "z" : 4.27
       }
     },
@@ -124,7 +124,7 @@
       "height" : 2.44,
       "id" : "wall-4",
       "start" : {
-        "x" : 4.27,
+        "x" : 4.57,
         "z" : 0
       }
     }
