@@ -1,0 +1,120 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// Normalizing feed records into the index's products (decision 868).
+struct SuggestionNormalizerTests {
+    static let seen = Date(timeIntervalSince1970: 1_797_000_000)
+
+    static func record(
+        _ itemID: String, source: String = "made-up", category: String? = "Furniture > Living Room > Sofas",
+        fields: FeedDimensions = FeedDimensions(width: "86 in", depth: "38 in", height: "31 in"),
+        description: String = "", price: Money? = Money(amount: 1899, currency: "USD"),
+        identifiers: [ProductIdentifier] = []
+    ) -> FeedRecord {
+        FeedRecord(
+            source: source, itemID: itemID, identifiers: identifiers, name: "Made-Up \(itemID)",
+            maker: "Made-Up Maker", category: category, dimensionFields: fields, description: description,
+            price: price, pageURL: "https://shop.example.com/\(itemID)",
+            photoURLs: ["https://img.example.com/\(itemID).jpg"], evidence: ["style": "Japandi"])
+    }
+
+    @Test func idIsStable() {
+        let id = SuggestionNormalizer.productID(source: "made-up", itemID: "MU-0001")
+        #expect(id == SuggestionNormalizer.productID(source: "made-up", itemID: "MU-0001"))
+        #expect(id.hasPrefix("made-up-"))
+        #expect(id.count == "made-up-".count + 10)
+    }
+
+    @Test func sizeFromFieldsBeforeText() throws {
+        let products = SuggestionNormalizer.normalize(
+            [Self.record("A", description: "W 50 in, D 20 in")], source: "made-up", into: [], seenAt: Self.seen)
+        let size = try #require(products.first?.size)
+        #expect(size.readFrom == .fields)
+        #expect(abs((size.width ?? 0) - 2.1844) < 0.0005)
+        #expect(products.first?.kind == .sofa)
+    }
+
+    @Test func sizeFromTextWhenNoFields() throws {
+        let products = SuggestionNormalizer.normalize(
+            [Self.record("A", fields: FeedDimensions(), description: "88\"W x 39\"D x 34\"H")], source: "made-up",
+            into: [], seenAt: Self.seen)
+        let size = try #require(products.first?.size)
+        #expect(size.readFrom == .text)
+        #expect(size.isMatchable)
+    }
+
+    @Test func noSizeWhenNeitherReads() {
+        let products = SuggestionNormalizer.normalize(
+            [Self.record("A", fields: FeedDimensions(), description: "84 x 38 x 30 in")], source: "made-up",
+            into: [], seenAt: Self.seen)
+        #expect(products.first?.size == nil)
+    }
+
+    @Test func outlandishSizeIsHeldOut() throws {
+        let products = SuggestionNormalizer.normalize(
+            [Self.record("A", fields: FeedDimensions(width: "150 in", depth: "40 in"))], source: "made-up", into: [],
+            seenAt: Self.seen)
+        let size = try #require(products.first?.size)
+        #expect(size.heldOut)
+        #expect(!size.isMatchable)
+    }
+
+    @Test func twoSourcesShareAGTINAndMerge() throws {
+        let gtin = try #require(ProductIdentifier.gtin("2000000000015"))
+        let first = SuggestionNormalizer.normalize(
+            [Self.record("A", identifiers: [gtin])], source: "made-up", into: [], seenAt: Self.seen)
+        let merged = SuggestionNormalizer.normalize(
+            [Self.record("Z9", source: "other", identifiers: [gtin])], source: "other", into: first,
+            seenAt: Self.seen)
+        #expect(merged.count == 1)
+        #expect(merged[0].id == first[0].id)
+        #expect(merged[0].aliases == [SuggestionNormalizer.productID(source: "other", itemID: "Z9")])
+        #expect(merged[0].sources.map(\.source) == ["made-up", "other"])
+    }
+
+    @Test func aURLAloneDoesNotMerge() throws {
+        let page = try #require(ProductIdentifier.canonicalURL("https://shop.example.com/a"))
+        let first = SuggestionNormalizer.normalize(
+            [Self.record("A", identifiers: [page])], source: "made-up", into: [], seenAt: Self.seen)
+        let second = SuggestionNormalizer.normalize(
+            [Self.record("B", source: "other", identifiers: [page])], source: "other", into: first,
+            seenAt: Self.seen)
+        #expect(second.count == 2)
+    }
+
+    @Test func droppedWhenTheFeedNoLongerListsIt() {
+        let first = SuggestionNormalizer.normalize(
+            [Self.record("A"), Self.record("B")], source: "made-up", into: [], seenAt: Self.seen)
+        let second = SuggestionNormalizer.normalize(
+            [Self.record("B")], source: "made-up", into: first, seenAt: Self.seen)
+        #expect(second.map(\.id) == [SuggestionNormalizer.productID(source: "made-up", itemID: "B")])
+    }
+
+    @Test func priceSightingAddedOnlyWhenChanged() {
+        let first = SuggestionNormalizer.normalize([Self.record("A")], source: "made-up", into: [], seenAt: Self.seen)
+        let same = SuggestionNormalizer.normalize(
+            [Self.record("A")], source: "made-up", into: first, seenAt: Self.seen.addingTimeInterval(86_400))
+        #expect(same[0].prices.count == 1)
+        let changed = SuggestionNormalizer.normalize(
+            [Self.record("A", price: Money(amount: 1699, currency: "USD"))], source: "made-up", into: same,
+            seenAt: Self.seen.addingTimeInterval(172_800))
+        #expect(changed[0].prices.map(\.price.amount) == [1899, 1699])
+        #expect(changed[0].usdPrice == Money(amount: 1699, currency: "USD"))
+    }
+
+    @Test func aProposedKindSurvivesTheNextPass() {
+        let first = SuggestionNormalizer.normalize(
+            [Self.record("A", category: "Furniture > Statement Seating")], source: "made-up", into: [],
+            seenAt: Self.seen)
+        #expect(first[0].kindReading == .unmapped)
+        let proposed = [SuggestionNormalizer.proposing(.kind(.sofa), for: first[0])]
+        let second = SuggestionNormalizer.normalize(
+            [Self.record("A", category: "Furniture > Statement Seating")], source: "made-up", into: proposed,
+            seenAt: Self.seen)
+        #expect(second[0].kindReading == .kind(.sofa))
+        #expect(second[0].kindProposed)
+    }
+}
