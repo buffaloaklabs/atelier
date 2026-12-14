@@ -213,6 +213,11 @@ mac-app-shots:
         # A made-up Nix reading read into the walls' form through a stand-in text reader (decision 859).
         shot living-rect-finish-sheet-nix --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet walls --nix-reading "$PWD/Fixtures/studio/nix-reading.txt"
         shot living-rect-proposed-finishes --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet proposed-walls@wall-3
+        # Window coverings (decisions 888 and 889): the inspector's rows, the room's sheet with the made-up catalog's
+        # matches, and a proposed covering's sheet with the style note under Japandi.
+        shot living-rect-coverings --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json"
+        shot living-rect-covering-sheet --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet window-1
+        shot living-rect-proposed-covering --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet proposed@window-1
         # Images on a wall and a rug (decision 829), drawn at launch by `SampleSurfaceImages`, never read from disk: the
         # rug's image on the canvas with the inspector's Image row, the rug piece's sheet, and the walls' sheet with
         # wall-4's image, the wall above the sheet.
