@@ -5,12 +5,15 @@ import Foundation
 ///
 /// The room's type is not among them: it keeps its own path (`setRoomType`, decisions 287 and 290). No answer moves a
 /// wall: the only geometric answers add a door or passage where the room has none and correct an inferred opening's
-/// offset and width, or an opening's sill and height.
+/// offset and width, or an opening's sill and height. `door` may change a door, closet door or passage into another of
+/// the three (decision 862), keeping its ID.
 public enum RoomAnswer: Codable, Sendable, Equatable {
     /// `openingID` must name a door or passage.
     case mainEntry(openingID: String)
-    /// `kind` is `door` or `closetDoor`. A hinged swing needs `hinge` and `direction`, a hinged pair `direction` alone.
-    case door(openingID: String, kind: Opening.Kind, swing: DoorSwing)
+    /// Names a door, closet door or passage and makes it `kind`, one of the three, keeping its ID (decision 862). A door
+    /// or closet door needs its `swing`: a hinged swing needs `hinge` and `direction`, a hinged pair `direction` alone. A
+    /// passage has no swing, so `swing` is `nil` exactly when `kind` is `passage`.
+    case door(openingID: String, kind: Opening.Kind, swing: DoorSwing?)
     /// A door or passage where the room has none: named `<kind>-<n>`, the next free number of its kind, from the floor.
     case addWayIn(kind: Opening.Kind, wallID: String, offset: Double, width: Double, height: Double)
     case confirmWall(wallID: String)
@@ -56,7 +59,7 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
         case .door:
             self = .door(
                 openingID: try string(.openingID), kind: try container.decode(Opening.Kind.self, forKey: .kind),
-                swing: try container.decode(DoorSwing.self, forKey: .swing))
+                swing: try container.decodeIfPresent(DoorSwing.self, forKey: .swing))
         case .addWayIn:
             self = .addWayIn(
                 kind: try container.decode(Opening.Kind.self, forKey: .kind), wallID: try string(.wallID),
@@ -87,7 +90,7 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
             try container.encode(Tag.door, forKey: .type)
             try container.encode(openingID, forKey: .openingID)
             try container.encode(kind, forKey: .kind)
-            try container.encode(swing, forKey: .swing)
+            try container.encodeIfPresent(swing, forKey: .swing)
         case .addWayIn(let kind, let wallID, let offset, let width, let height):
             try container.encode(Tag.addWayIn, forKey: .type)
             try container.encode(kind, forKey: .kind)
@@ -132,11 +135,18 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     case ceilingOutOfRange(height: Double, lowestAllowed: Double, highestAllowed: Double)
     /// A highest point that is not finite, below the ceiling or the highest opening's top, or above 10 m.
     case peakOutOfRange(height: Double, lowestAllowed: Double, highestAllowed: Double)
-    /// `door` names a window or passage, or gives a kind other than `door` or `closetDoor`; `addWayIn` gives a kind
+    /// `door` names a window, or gives a kind other than `door`, `closetDoor` or `passage`; `addWayIn` gives a kind
     /// other than `door` or `passage`; `mainEntry` names a window, a closet door or a pass-through (a door or passage
     /// set above `RuleConstants.walkableSillMaximum`; decision 631).
     case wrongKind(id: String, kind: String)
     case hingedNeedsHingeAndDirection(openingID: String)
+    /// `door` makes an opening a door or closet door without saying how it moves (decision 862).
+    case doorNeedsSwing(openingID: String)
+    /// `door` makes an opening a passage and gives it a swing, which a passage cannot have (decision 862).
+    case passageHasNoSwing(openingID: String)
+    /// `door` makes the room's main entry a closet door, which cannot be one (decision 862): choose another main entry
+    /// first.
+    case closetDoorAsMainEntry(openingID: String)
     /// A measured length that is not finite or not positive (a sill may be zero).
     case badLength(String)
     /// The answered room does not validate (an added or corrected opening runs past its wall or overlaps another).
@@ -158,6 +168,12 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
             "'\(id)' is a \(kind), which this answer does not fit."
         case .hingedNeedsHingeAndDirection(let openingID):
             "\(openingID) is hinged: say which end its hinge is at and whether it opens into or out of the room."
+        case .doorNeedsSwing(let openingID):
+            "Say how \(openingID) moves: hinged, sliding, pocket or bifold."
+        case .passageHasNoSwing(let openingID):
+            "\(openingID) is to be a passage, which has no door to swing."
+        case .closetDoorAsMainEntry(let openingID):
+            "\(openingID) is the room's main entry, and a closet door cannot be one: choose another main entry first."
         case .badLength(let what):
             "The \(what) must be a length greater than zero."
         case .invalid(let issues):
@@ -169,7 +185,7 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
 
 extension Room {
     /// This room with `answer` applied and validated. Changes only what the answer names: `door` sets the opening's
-    /// `kind` and `swing`; `confirm…` sets `origin` and, for an opening, a given offset and width; `measurement` sets a
+    /// `kind` and `swing` (clearing the swing of a passage) and keeps its ID; `confirm…` sets `origin` and, for an opening, a given offset and width; `measurement` sets a
     /// given sill and height; `addWayIn` appends an opening from the floor (`sillHeight` 0); each of those makes the
     /// element `annotated`. `mainEntry` sets the room's field; `ceilingHeight` sets the room's height and its walls'
     /// heights and nothing else. No vertex, wall end or other element changes.
@@ -197,11 +213,22 @@ extension Room {
             room.mainEntryID = openingID
         case .door(let openingID, let kind, let swing):
             let index = try openingIndex(openingID)
-            guard openings[index].isDoor else { throw .wrongKind(id: openingID, kind: openings[index].kind.rawValue) }
-            guard kind == .door || kind == .closetDoor else { throw .wrongKind(id: openingID, kind: kind.rawValue) }
-            // A hinged door needs its direction, and its hinge unless it is a pair (decision 860).
-            if !swing.isComplete {
-                throw .hingedNeedsHingeAndDirection(openingID: openingID)
+            // A door, closet door or passage may become another of the three; a window stays a window (decision 862).
+            guard openings[index].kind != .window else { throw .wrongKind(id: openingID, kind: "window") }
+            guard kind != .window else { throw .wrongKind(id: openingID, kind: kind.rawValue) }
+            if kind == .passage {
+                guard swing == nil else { throw .passageHasNoSwing(openingID: openingID) }
+            } else {
+                guard let swing else { throw .doorNeedsSwing(openingID: openingID) }
+                // A hinged door needs its direction, and its hinge unless it is a pair (decision 860).
+                if !swing.isComplete {
+                    throw .hingedNeedsHingeAndDirection(openingID: openingID)
+                }
+            }
+            // A closet door is no way in, so the room's chosen main entry cannot become one; a main entry left to the
+            // default moves on to the next door by itself (decision 862).
+            if kind == .closetDoor, mainEntryID == openingID {
+                throw .closetDoorAsMainEntry(openingID: openingID)
             }
             room.openings[index].kind = kind
             room.openings[index].swing = swing

@@ -55,4 +55,12 @@ struct DoorTextTests {
         door.swing = DoorSwing(style: .sliding, leaves: .single)
         #expect(DoorText.describe(door) == "Closet door, sliding")
     }
+
+    @Test func describingAPassage() throws {
+        let room = try fixtureCatalog.room("living-narrow").validated()
+        var passage = try #require(room.opening("passage-1"))
+        #expect(DoorText.describe(passage) == "Passage, no door")
+        passage.sillHeight = 0.9
+        #expect(DoorText.describe(passage) == "Pass-through, above the floor")
+    }
 }

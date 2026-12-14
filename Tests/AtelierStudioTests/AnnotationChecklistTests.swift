@@ -31,6 +31,26 @@ struct AnnotationChecklistTests {
         #expect(checklist.gapCount == 4)
     }
 
+    /// Every passage has a row with the door editor, so its kind can be changed, without becoming a gap (decision 862).
+    @Test func everyPassageIsListedWithTheDoorEditor() throws {
+        let room = try fixtureCatalog.room("living-narrow").validated()
+        let checklist = AnnotationChecklist(room: room)
+        #expect(checklist.gapCount == room.annotationGaps.count)
+        #expect(!checklist.open.contains { $0.subject == "passage-1" })
+        let row = try #require(checklist.answered.first { $0.id == "passage-1" })
+        #expect(row.editor == .door(openingID: "passage-1") && row.detail == "Passage, no door" && !row.isOpen)
+        #expect(checklist.answered.contains { $0.id == "door-1" && $0.editor == .door(openingID: "door-1") })
+
+        // A door made a passage keeps its row, now a passage's, and its sill and height row as an annotated opening.
+        var unchosen = room
+        unchosen.mainEntryID = nil
+        let answered = try unchosen.answering(.door(openingID: "door-1", kind: .passage, swing: nil))
+        let after = AnnotationChecklist(room: answered)
+        #expect(after.answered.first { $0.id == "door-1" }?.detail == "Passage, no door")
+        #expect(after.answered.first { $0.id == "confirm-door-1" }?.editor == .measurement(openingID: "door-1"))
+        #expect(after.gapCount == answered.annotationGaps.count)
+    }
+
     @Test func answeredRowsStayListed() throws {
         let room = try gapped().answering(.door(openingID: "door-1", kind: .door, swing: hinged))
         let checklist = AnnotationChecklist(room: room)
