@@ -134,6 +134,17 @@
         var finishSheet: FinishSheetState?
         /// Whether a room's finishes are being written to `room.json` (decision 767).
         var isWritingFinishes = false
+        /// The covering sheet's target while it is up; `nil` otherwise (decision 888).
+        var coveringSheet: CoveringSheetState?
+        /// Whether a room's coverings or door glass are being written to `room.json` (decision 888).
+        var isWritingCoverings = false
+        /// Where the studio reads the owner's covering catalogs from; `nil` in tests unless set, so tests never read
+        /// the owner's data folder (decision 886).
+        @ObservationIgnored var coveringCatalogSource: (any CoveringCatalogSource)?
+        /// The covering catalogs and per-file problems last read from `coveringCatalogSource`.
+        var coveringCatalogScan = CoveringCatalogScan(catalogs: [], problems: [])
+        /// The background read of `coveringCatalogSource`, which `--screenshot` and tests can await.
+        @ObservationIgnored var coveringCatalogTask: Task<Void, Never>?
         /// Whether a new name is being written to `house.json`; Add to House waits for it (decision 418).
         var isRenamingHouse = false
         /// Why the last rename was refused, shown in the rename sheet itself (decision 417).
@@ -827,6 +838,7 @@
             dismissImprovement()
             cancelFindingRoom()
             closeFinishSheet()
+            closeCoveringSheet()
             // Compare All follows the room: its table is built again for the room selected.
             let comparing = mode == .compareAll
             if comparing { leaveCompareAll() }
@@ -858,6 +870,7 @@
             dismissImprovement()
             cancelFindingRoom()
             closeFinishSheet()
+            closeCoveringSheet()
             if mode == .compareAll { leaveCompareAll() }
             openRoom = nil
             selectedRoom = nil
@@ -911,6 +924,7 @@
             cancelFindingRoom()
             // The finish sheet's forms belong to the layout it opened over (decision 768).
             closeFinishSheet()
+            closeCoveringSheet()
             let key = StudioModel.key(openRoom.slug, name)
             if sessions[key] == nil {
                 do {
@@ -932,7 +946,9 @@
         /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
         /// fewer than two, during a drag, in Compare All, or while the style gallery or the finish sheet is up.
         func selectAdjacentVariant(_ offset: Int) {
-            guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery, finishSheet == nil else { return }
+            guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery, finishSheet == nil,
+                coveringSheet == nil
+            else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
                 selectVariant(names[0])
@@ -1594,7 +1610,7 @@
         var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
                 && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil && !isFindingRoom
-                && finishSheet == nil
+                && finishSheet == nil && coveringSheet == nil
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.
@@ -1902,10 +1918,10 @@
             reloadRooms()
         }
 
-        /// `layout` without its proposed finishes and, when `reference` is given, with `reference`'s provenance but its
-        /// own profile: what an undo or a redo can change that a score reads.
+        /// `layout` without its proposed finishes or coverings and, when `reference` is given, with `reference`'s
+        /// provenance but its own profile: what an undo or a redo can change that a score reads.
         nonisolated static func scoredPart(of layout: Layout, like reference: Layout? = nil) -> Layout {
-            var part = layout.withoutProposedSurfaces()
+            var part = layout.withoutProposals()
             if let reference {
                 part.provenance = reference.provenance
                 part.provenance.profileID = layout.provenance.profileID

@@ -482,6 +482,24 @@
                     }
                 }
             }
+            if options.coverings != nil || options.coveringSheet != nil {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    if let url = options.coverings {
+                        do {
+                            try await model.applyCoveringScript(
+                                StudioLaunchOptions.CoveringScript.read(from: url))
+                        } catch {
+                            model.notice = .init(message: "The coverings could not be read: \(error)")
+                        }
+                    }
+                    if let sheet = options.coveringSheet {
+                        model.openCoveringSheet(sheet.target, openingID: sheet.openingID)
+                    }
+                }
+            }
             if options.styleGallery {
                 let previous = pendingEdit
                 pendingEdit = Task {
@@ -907,6 +925,11 @@
             } else {
                 model.suggestionStore = SuggestionStore(dataDirectory: DataDirectory.url())
             }
+            if let folder = options.coveringCatalog {
+                model.coveringCatalogSource = CoveringCatalogFolder(url: folder)
+            } else if options.screenshot == nil {
+                model.coveringCatalogSource = CoveringCatalogFolder(url: CoveringCatalogFolder.standardURL())
+            }
             // Send to Drawing Room's waiting list (decisions 502 and 506), collected at launch and on activation.
             if let queue = StudioLaunch.waitingQueue(for: options, inbox: StudioLaunch.services.listingInbox) {
                 model.startWaitingListings(queue: queue)
@@ -977,6 +1000,7 @@
             await model?.waitForWaitingListings()
             StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
+            await model?.waitForCoveringCatalogs()
             StudioLaunch.watchdog?.reached("drawing the piece sheet's model")
             await model?.waitForPieceSheetPreview()
             StudioLaunch.watchdog?.reached("decoding the walls' and rugs' images")

@@ -24,7 +24,10 @@
         static func identity(scope: String, row: AnnotationChecklist.Row, room: Room) -> String {
             var parts = [scope, row.id, row.subject ?? "", "\(room.ceilingHeight)", "\(room.ceilingPeakHeight ?? 0)"]
             if let id = row.subject, let opening = room.opening(id) {
-                parts += ["\(opening.offset)", "\(opening.width)", "\(opening.sillHeight)", "\(opening.height)"]
+                parts += [
+                    "\(opening.offset)", "\(opening.width)", "\(opening.sillHeight)", "\(opening.height)",
+                    opening.glazed.map(String.init) ?? "nil",
+                ]
             }
             return parts.joined(separator: "|")
         }
@@ -249,6 +252,7 @@
         @State private var hand: DoorText.Hand?
         @State private var direction: DoorSwing.Direction?
         @State private var isPair = false
+        @State private var glazed = false
         @State private var started = false
 
         var body: some View {
@@ -267,12 +271,21 @@
                     Text("An open way through, with no door.").font(.caption).foregroundStyle(.secondary)
                 } else {
                     swingControls
+                    Toggle("Has glass", isOn: $glazed)
                 }
                 HStack {
                     Spacer()
-                    Button(answer != nil && answer == proposedAnswer ? "Confirm" : "Save") {
+                    let isProposed = answer != nil && answer == proposedAnswer && glazed == (opening.glazed ?? false)
+                    Button(isProposed ? "Confirm" : "Save") {
                         guard let answer else { return }
-                        Task { await save(answer) }
+                        let needsDoorSave =
+                            opening.origin != .annotated
+                            || answer != .door(openingID: opening.id, kind: opening.kind, swing: opening.swing)
+                        let glassAnswer = DoorEditor.glazedAnswer(opening: opening, kind: kind, glazed: glazed)
+                        Task {
+                            if needsDoorSave { await save(answer) }
+                            if let glassAnswer { await save(glassAnswer) }
+                        }
                     }
                     .disabled(answer == nil)
                 }
@@ -340,6 +353,12 @@
             return .door(openingID: openingID, kind: kind, swing: swing)
         }
 
+        /// The glass answer when `kind` allows glass and `glazed` differs from `opening`'s current state.
+        static func glazedAnswer(opening: Opening, kind: Opening.Kind, glazed: Bool) -> RoomAnswer? {
+            guard kind != .passage, glazed != (opening.glazed ?? false) else { return nil }
+            return .glazed(openingID: opening.id, glazed: glazed)
+        }
+
         private var proposedAnswer: RoomAnswer? {
             guard case .swing(let swing) = proposal else { return nil }
             return .door(openingID: opening.id, kind: .door, swing: swing)
@@ -354,6 +373,7 @@
             hand = swing?.hinge.map(DoorText.hand(of:))
             direction = swing?.direction
             isPair = swing?.isPair ?? false
+            glazed = opening.glazed ?? false
         }
     }
 

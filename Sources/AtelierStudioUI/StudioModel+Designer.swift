@@ -210,7 +210,9 @@
             if repairProposal != nil || improvementProposal != nil || isRepairing || isImproving {
                 return "Close the Repair or Improve sheet first."
             }
-            if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil {
+            if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil
+                || coveringSheet != nil
+            {
                 return "Close the open sheet first."
             }
             if let block = designerSheetBlock(besides: own) { return block }
@@ -224,6 +226,7 @@
             let isUp =
                 (designerSheet != nil && own != .designer) || (critiqueSheet != nil && own != .critique)
                 || showsModelCalls || showsCritiqueResult || sendState != nil || finishSheet != nil
+                || coveringSheet != nil
             return isUp ? "Close the open sheet first." : nil
         }
 
