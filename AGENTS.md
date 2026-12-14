@@ -280,11 +280,13 @@ Apps/AtelierMac/          XcodeGen spec (`project.yml`) for Drawing Room, the st
                           (decision 500); `docs/safari-extension.md` is the owner's steps to turn it on
 Apps/AtelierVision/       XcodeGen spec (`project.yml`) and sources for Drawing Room for Vision Pro, the anchored viewer
                           (`com.buffaloak.Atelier.Vision`; decisions 528 and 529): views, ARKit (`RoomTracking`) and
-                          RealityKit only, over `AtelierVisionKit`. The generated `.xcodeproj`, `Info.plist` and `build/`
-                          are gitignored
+                          RealityKit only, over `AtelierVisionKit`, and its icon, `Assets.xcassets` (decision 863). The
+                          generated `.xcodeproj`, `Info.plist` and `build/` are gitignored
 Tools/AtelierSignedCLI/    XcodeGen spec for the CLI as a signed macOS app, which Private Cloud Compute needs
 Tools/SampleStylePhotos/   A script that draws a made-up style photo library under `build/` for `just mac-app-shots`
 Tools/ExtensionIcons/      A script that draws Send to Drawing Room's icons, which are checked in (decision 504)
+Tools/VisionAppIcon/       A script that draws Drawing Room for Vision Pro's layered icon from the Mac icon's layers, which are
+                          checked in (decision 863)
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
 Spikes/M1Capture/         M1 capture apps (XcodeGen): VisionCapture (visionOS) and PhoneCapture (iOS) export raw captures
                           VisionCapture's optional meshes file adds the meshes, the headset's poses and a mesh-update log
