@@ -679,7 +679,8 @@ public struct EvalCommand: AsyncParsableCommand {
         }
     }
 
-    /// `atelier eval judge <run-dir> --model <name> [--seed <n>] [--cases <glob,glob>]`.
+    /// `atelier eval judge <run-dir> --model <name> [--seed <n>] [--cases <glob,glob>] [--profiles <a,b,none>]…
+    /// [--profiles-file <file>]`.
     public struct Judge: AsyncParsableCommand, Sendable {
         public static let configuration = CommandConfiguration(
             abstract: "Ask a blind judge which profile each of a run's layouts was made under.",
@@ -692,6 +693,13 @@ public struct EvalCommand: AsyncParsableCommand {
                 budget ledger. Writes <run-dir>/steering/judge-<model>-<seed>.json after every case; eval steering --judge \
                 reads it. A stored result is never discarded: when that file exists the command refuses unless \
                 --resume is given, which keeps every judged case and asks only the rest, a failed case again.
+
+                --profiles judges a subset of the run's profiles instead: each case shows only those layouts, the \
+                answer must be a permutation of them, and chance is computed for their number. It is repeatable, \
+                and --profiles-file names a file of subsets, one a line (Evals/steering/candidates.txt holds each \
+                candidate profile with its nearest profile and none, decision 865); the subsets are judged one after \
+                another, each into its own steering/judge-<model>-<seed>--<a>+<b>+<c>.json, the labels in the run's \
+                order. A subset naming a profile the run lacks, or fewer than two, is a usage error before any call.
 
                 Exits 0 when every case has a result, 2 on a usage or load error, 3 when the budget stopped the run, \
                 4 when a case ended in a transport or setup failure (such as the judge not logged in), 5 when the \
@@ -712,6 +720,15 @@ public struct EvalCommand: AsyncParsableCommand {
             help: "Which cases to judge: comma-separated globs over case IDs, such as 'living-rect--*,office-small--*'."
         )
         var cases = "*"
+
+        @Option(
+            help: ArgumentHelp(
+                "A subset of the run's profiles to judge, comma-separated, such as 'art-deco,classical-symmetry,none'; "
+                    + "repeatable.", valueName: "a,b,none"))
+        var profiles: [String] = []
+
+        @Option(help: "A file of subsets to judge, one a line as --profiles takes them; '#' starts a comment.")
+        var profilesFile: String?
 
         @Flag(help: "Do not attach the layouts' plan images.")
         var noImage = false
@@ -748,36 +765,97 @@ public struct EvalCommand: AsyncParsableCommand {
             } catch {
                 throw ArgumentParser.ValidationError(error.description)
             }
-            let ledger = try environment.ledger(cap: cap)
-            console.output(
-                "Judging \(selected.count) cases of \(source.root.lastPathComponent) with \(model), seed \(seed); "
-                    + "ledger \(try await ledger.subscriptionCallsUsed) of \(ledger.cap.map(String.init) ?? "no cap") "
-                    + "subscription calls used.")
-            let result: JudgeResult
+            // Every subset is checked, and every stored result in the way found, before the first call.
+            let subsets = try judgedSubsets(of: info)
             do {
-                result = try await JudgeRun.make(
-                    from: source, fixtures: fixtures, playbook: loadedPlaybook, judge: judge, ledger: ledger,
-                    seed: seed, cases: selected, planImages: noImage ? nil : RenderedPlanImages(), resume: resume,
-                    commit: SourceCommit.current()
-                ) { outcome in
-                    console.output(Self.line(outcome, labels: info.profileSet.count))
+                for subset in subsets {
+                    try JudgeRun.checkStoredResult(
+                        in: source, judge: judge.name, seed: seed, subset: subset, attachPlanImages: !noImage,
+                        resume: resume)
                 }
             } catch let failure as JudgeRun.Failure {
                 throw ArgumentParser.ValidationError(failure.description)
-            } catch {
-                throw ArgumentParser.ValidationError(
-                    "Could not judge \(source.root.path): \(String(describing: error))")
             }
-            console.output("")
-            console.output(
-                "Correct: \(result.correct) of \(result.judged * result.labels.count) over \(result.judged) cases; "
-                    + "expected by chance \(String(format: "%.2f", result.expectedCorrect)), p = "
-                    + "\(String(format: "%.4f", result.pValue)).")
-            let status = result.status ?? .completed
-            console.output("Status: \(status.rawValue).")
-            console.output(
-                "Result: \(JudgeRun.resultURL(in: source, judge: judge.name, seed: seed).path)")
-            return status
+            let ledger = try environment.ledger(cap: cap)
+            var worst = RunStatus.completed
+            for (index, subset) in subsets.enumerated() {
+                let labels = subset ?? info.profileSet
+                if index > 0 { console.output("") }
+                console.output(
+                    "Judging \(selected.count) cases of \(source.root.lastPathComponent) with \(model), seed \(seed)"
+                        + (subset == nil ? "" : " on \(labels.joined(separator: ", "))") + "; ledger "
+                        + "\(try await ledger.subscriptionCallsUsed) of \(ledger.cap.map(String.init) ?? "no cap") "
+                        + "subscription calls used.")
+                let result: JudgeResult
+                do {
+                    result = try await JudgeRun.make(
+                        from: source, fixtures: fixtures, playbook: loadedPlaybook, judge: judge, ledger: ledger,
+                        seed: seed, cases: selected, subset: subset, planImages: noImage ? nil : RenderedPlanImages(),
+                        resume: resume, commit: SourceCommit.current()
+                    ) { outcome in
+                        console.output(Self.line(outcome, labels: labels.count))
+                    }
+                } catch let failure as JudgeRun.Failure {
+                    throw ArgumentParser.ValidationError(failure.description)
+                } catch {
+                    throw ArgumentParser.ValidationError(
+                        "Could not judge \(source.root.path): \(String(describing: error))")
+                }
+                console.output("")
+                console.output(
+                    "Correct: \(result.correct) of \(result.judged * result.labels.count) over \(result.judged) "
+                        + "cases; expected by chance \(String(format: "%.2f", result.expectedCorrect)), p = "
+                        + "\(String(format: "%.4f", result.pValue)).")
+                let status = result.status ?? .completed
+                console.output("Status: \(status.rawValue).")
+                console.output(
+                    "Result: \(JudgeRun.resultURL(in: source, judge: judge.name, seed: seed, subset: subset).path)")
+                switch status {
+                case .completed: continue
+                case .completedWithErrors: worst = .completedWithErrors
+                default:
+                    // A budget stop, a usage limit or an interrupt ends every later subset too.
+                    if index + 1 < subsets.count {
+                        console.output("The \(subsets.count - index - 1) later subsets were not judged.")
+                    }
+                    return status
+                }
+            }
+            return worst
+        }
+
+        /// The subsets to judge, from `--profiles` and `--profiles-file` in that order, each in the run's order and
+        /// named once (`JudgeRun.judgedSubset`); `[nil]`, the whole run, when neither is given.
+        func judgedSubsets(of info: RunInfo) throws -> [[String]?] {
+            var requested = profiles.map { value in
+                value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            }
+            if let profilesFile {
+                let text: String
+                do {
+                    text = try String(contentsOf: URL(fileURLWithPath: profilesFile), encoding: .utf8)
+                } catch {
+                    throw ArgumentParser.ValidationError(
+                        "Could not read \(profilesFile): \(error.localizedDescription)")
+                }
+                let subsets = JudgeRun.subsets(fromFile: text)
+                guard !subsets.isEmpty else {
+                    throw ArgumentParser.ValidationError("\(profilesFile) names no subset.")
+                }
+                requested += subsets
+            }
+            guard !requested.isEmpty else { return [nil] }
+            var subsets: [[String]?] = []
+            for names in requested {
+                let subset: [String]?
+                do {
+                    subset = try JudgeRun.judgedSubset(names, of: info)
+                } catch let failure as JudgeRun.Failure {
+                    throw ArgumentParser.ValidationError(failure.description)
+                }
+                if !subsets.contains(subset) { subsets.append(subset) }
+            }
+            return subsets
         }
 
         /// One case and model's line: how many it labeled correctly, or why it has no answer.
