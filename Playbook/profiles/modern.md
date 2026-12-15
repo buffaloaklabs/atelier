@@ -83,4 +83,4 @@ materials: [steel, glass, leather, lacquered wood, wool]
 
 - Hang unornamented floor-to-ceiling drapery on recessed or slim ceiling tracks in gallery white, warm gray, or graphite wool and crisp linen, stacked cleanly clear of the glass. (source: villa-tugendhat)
 - Leave expansive glass bare, and draw plain drapery across it only when privacy is wanted. (source: moma-farnsworth)
-- Use light, plain curtains to regulate daylight and to set one part of an open room off from another. (source: tugendhat-archive-interiors)
+- Use light, plain curtains across the glass to regulate daylight. (source: tugendhat-archive-interiors)
