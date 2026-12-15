@@ -124,7 +124,8 @@ public struct PluginRunner: Sendable {
         guard !result.products.isEmpty else {
             throw .nothingReadable(redacted(result.problems.first ?? "no row gave an item, a name and a page link"))
         }
-        let complete = !result.stoppedAtMaximum && limit == nil && result.invalidRows * 2 <= result.rows
+        let complete =
+            result.reachedEnd && !result.stoppedAtMaximum && limit == nil && result.invalidRows * 2 <= result.rows
 
         let folder = store.sourceFolder(id)
         let previous = Self.previousSnapshot(in: folder, source: id)

@@ -14,10 +14,13 @@ public struct TranslationResult: Sendable, Equatable {
     public var unmappedColumns: [String]
     /// Whether `maxRecords` was reached before the end of the feed.
     public var stoppedAtMaximum: Bool
+    /// Whether every row of the feed was read: false when the reading stopped at `maxRecords`, at a quote never closed
+    /// or for any other reason before the end. Only a feed read to its end may stand as a complete snapshot.
+    public var reachedEnd: Bool
 
     public init(
         products: [CatalogProduct] = [], problems: [String] = [], rows: Int = 0, invalidRows: Int = 0,
-        unmappedColumns: [String] = [], stoppedAtMaximum: Bool = false
+        unmappedColumns: [String] = [], stoppedAtMaximum: Bool = false, reachedEnd: Bool = false
     ) {
         self.products = products
         self.problems = problems
@@ -25,6 +28,7 @@ public struct TranslationResult: Sendable, Equatable {
         self.invalidRows = invalidRows
         self.unmappedColumns = unmappedColumns
         self.stoppedAtMaximum = stoppedAtMaximum
+        self.reachedEnd = reachedEnd
     }
 }
 
@@ -99,9 +103,11 @@ public enum FeedTranslator {
                 return used.contains(index) || trimmed.isEmpty ? nil : redactor.redact(trimmed)
             }
             var seen: Set<String> = []
+            var stopped = false
             for row in rows.dropFirst() {
                 if result.products.count >= maxRecords {
                     result.stoppedAtMaximum = true
+                    stopped = true
                     break
                 }
                 result.rows += 1
@@ -125,6 +131,7 @@ public enum FeedTranslator {
             if case .unterminatedQuote(let line)? = unterminated {
                 problem("Line \(line): a quote is never closed; the rest of the file is skipped.")
             }
+            result.reachedEnd = !stopped && unterminated == nil
         }
 
         /// The columns the mappings read, found by name; one a mapping names and the feed lacks is a problem.

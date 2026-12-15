@@ -121,6 +121,20 @@ struct PluginRunnerTests {
         #expect(read.header?.complete == false && read.products.count == 4)
     }
 
+    @Test func aFeedCutByAStrayQuoteIsIncompleteAndDropsNothing() async throws {
+        let rig = try Rig(transport: StandInTransport([Self.feedURL: Self.stub(Self.csv(4))]))
+        defer { rig.clean() }
+        _ = try await rig.runner().run("example-feed")
+        rig.clock.advance(60)
+        var lines = Self.csv(4).split(separator: "\n").map(String.init)
+        lines[3] = lines[3].replacingOccurrences(of: "Example Sofa 3", with: "\"Example Sofa 3")
+        rig.transport.stub(Self.feedURL, Self.stub(lines.joined(separator: "\n") + "\n"))
+        let summary = try await rig.runner().run("example-feed")
+        #expect(!summary.complete && summary.products == 4 && summary.removed == 0)
+        let read = CatalogReader.read(try Data(contentsOf: summary.file), expectedSource: "example-feed")
+        #expect(read.header?.complete == false && read.products.map(\.itemID) == ["A1", "A2", "A3", "A4"])
+    }
+
     @Test func aFirstLimitedRunWritesOnlyWhatItRead() async throws {
         let rig = try Rig(transport: StandInTransport([Self.feedURL: Self.stub(Self.csv(4))]))
         defer { rig.clean() }
