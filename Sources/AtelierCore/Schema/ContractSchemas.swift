@@ -17,6 +17,7 @@ public enum ContractSchemas {
         (PieceList.schemaName, PieceList.jsonSchema),
         (CatalogEntry.schemaName, CatalogEntry.jsonSchema),
         (CatalogLine.schemaName, CatalogLine.jsonSchema),
+        (PluginManifest.schemaName, PluginManifest.jsonSchema),
     ]
 
     /// Every schema-described type by name, for resolving `ref`s.
@@ -37,6 +38,8 @@ public enum ContractSchemas {
             WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self,
             CatalogTerms.self, CatalogHeader.self, CatalogOffer.self, CatalogMedia.self, CatalogOption.self,
             CatalogIdentifier.self, FeedDimensionsText.self, CatalogVariant.self, CatalogProduct.self,
+            PluginManifest.self, PluginTerms.self, PluginNetwork.self, PluginSetting.self, PluginFeed.self,
+            FieldSpec.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -1057,6 +1060,95 @@ extension CatalogLine: SchemaDescribed {
             CatalogProduct.reference,
             .tagged(Tag.delete.rawValue, ["source": .identifier, "itemID": .text]),
         ])
+    }
+}
+
+// MARK: - Plugin manifests
+
+extension PluginTerms: SchemaDescribed {
+    public static let schemaName = "PluginTerms"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "termsVersion": .text,
+                "mayStoreProducts": .boolean, "mayKeepPhotos": .boolean, "mayKeepModels": .boolean,
+                "mayShowInApp": .boolean,
+                "refreshDays": .integer, "removalDeadlineDays": .integer,
+                "automatedAccess": .cases(of: CatalogTerms.AutomatedAccess.self),
+                "attribution": .text,
+            ], optional: ["refreshDays", "removalDeadlineDays", "attribution"],
+            description: "What the source's terms allow; the host writes them into each catalog file's header.")
+    }
+}
+
+extension PluginNetwork: SchemaDescribed {
+    public static let schemaName = "PluginNetwork"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "hosts": .array(items: .text, minItems: 1),
+                "requestsPerSecond": .number(minimum: nil, maximum: nil, exclusiveMinimum: 0, description: nil),
+                "maxBytes": .integer, "maxRecords": .integer,
+                "timeoutSeconds": .number(minimum: nil, maximum: nil, exclusiveMinimum: 0, description: nil),
+            ], optional: ["requestsPerSecond", "maxBytes", "maxRecords", "timeoutSeconds"],
+            description: "The hosts a plugin may reach and its limits, under the host's ceilings.")
+    }
+}
+
+extension PluginSetting: SchemaDescribed {
+    public static let schemaName = "PluginSetting"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "key": .string(enum: nil, pattern: "^[A-Za-z][A-Za-z0-9]{0,31}$", description: nil),
+                "label": .text, "secret": .boolean, "required": .boolean,
+            ], optional: ["secret", "required"],
+            description: "A value the owner supplies once, filling a {key} slot in the feed's URL or headers.")
+    }
+}
+
+extension FieldSpec: SchemaDescribed {
+    public static let schemaName = "FieldSpec"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "column": .text, "columns": .array(items: .text, minItems: 1), "split": .text, "constant": .text,
+                "pattern": .text, "group": .integer, "unit": .cases(of: PluginFeed.LengthUnit.self),
+            ], optional: ["column", "columns", "split", "constant", "pattern", "group", "unit"],
+            description: "One field's source: exactly one of column, columns or constant.")
+    }
+}
+
+extension PluginFeed: SchemaDescribed {
+    public static let schemaName = "PluginFeed"
+    public static var jsonSchema: JSONSchema {
+        let strings = JSONSchema.object(
+            properties: [:], required: [], additionalProperties: true, description: "Name to string.")
+        let mappings = JSONSchema.object(
+            properties: [:], required: [], additionalProperties: true,
+            description: "Catalog field name to a column name (a string) or a field spec.")
+        return .record(
+            [
+                "url": .text, "format": .cases(of: Format.self), "delimiter": .text,
+                "defaultUnit": .cases(of: LengthUnit.self), "headers": strings, "fields": mappings,
+            ], optional: ["delimiter", "defaultUnit", "headers", "fields"],
+            description: "A feed to fetch and how its columns map to catalog fields.")
+    }
+}
+
+extension PluginManifest: SchemaDescribed {
+    public static let schemaName = "PluginManifest"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "manifestVersion": .integer,
+                "id": .string(enum: nil, pattern: CatalogHeader.sourcePattern, description: nil),
+                "name": .text, "version": .text, "license": .text, "tier": .integer,
+                "terms": PluginTerms.reference, "network": PluginNetwork.reference,
+                "settings": .array(items: PluginSetting.reference, minItems: nil),
+                "feed": PluginFeed.reference,
+            ], optional: ["settings", "feed"],
+            description: "plugins/<id>/plugin.json: a catalog plugin's manifest (decision 915).")
     }
 }
 

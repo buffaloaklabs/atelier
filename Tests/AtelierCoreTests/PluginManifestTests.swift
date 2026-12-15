@@ -1,0 +1,158 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+@Suite("PluginManifest")
+struct PluginManifestTests {
+    /// A made-up CSV plugin as the spec shows one, without the combined dimensions mapping.
+    static let example = """
+        {
+          "manifestVersion": 1, "id": "example-furniture", "name": "Example Furniture",
+          "version": "1.0.0", "license": "MIT", "tier": 1,
+          "terms": { "termsVersion": "2026-12-01", "mayStoreProducts": true, "mayKeepPhotos": false,
+                     "mayKeepModels": false, "mayShowInApp": true, "refreshDays": 7, "removalDeadlineDays": 2,
+                     "automatedAccess": "feed", "attribution": "Products from Example Furniture" },
+          "network": { "hosts": ["feeds.example.com", "img.example.com"], "requestsPerSecond": 1,
+                       "maxBytes": 200000000, "maxRecords": 50000 },
+          "settings": [{ "key": "feedToken", "label": "Feed token", "secret": true, "required": true }],
+          "feed": {
+            "url": "https://feeds.example.com/products.csv?token={feedToken}",
+            "format": "csv", "delimiter": ",", "defaultUnit": "in",
+            "fields": {
+              "itemID": "id", "name": "title", "maker": "brand", "pageURL": "link",
+              "identifiers.gtin": "gtin", "category": "product_type",
+              "photos": { "columns": ["image_link", "additional_image_link"], "split": "," },
+              "offers.amount": { "column": "price", "pattern": "^([0-9.]+) [A-Z]{3}$", "group": 1 }
+            }
+          }
+        }
+        """
+
+    static func object(_ edit: (inout [String: Any]) -> Void = { _ in }) throws -> Data {
+        var object = try JSONSerialization.jsonObject(with: Data(example.utf8)) as! [String: Any]
+        edit(&object)
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    @Test func theSpecsExampleManifestReads() throws {
+        let manifest = try PluginManifest.read(Data(Self.example.utf8))
+        #expect(manifest.id == "example-furniture")
+        #expect(manifest.tier == 1)
+        #expect(
+            manifest.settings == [PluginSetting(key: "feedToken", label: "Feed token", secret: true, required: true)])
+        let feed = try #require(manifest.feed)
+        #expect(feed.fields["name"] == .column("title"))
+        #expect(
+            feed.fields["photos"]
+                == .spec(FieldSpec(columns: ["image_link", "additional_image_link"], split: ",")))
+        #expect(feed.headers.isEmpty)
+        #expect(manifest.terms.catalogTerms.refreshDays == 7)
+    }
+
+    @Test func aStringAndAnObjectAreBothFieldMappings() throws {
+        let decoder = JSONDecoder()
+        #expect(try decoder.decode(FieldMapping.self, from: Data(#""title""#.utf8)) == .column("title"))
+        #expect(
+            try decoder.decode(FieldMapping.self, from: Data(#"{"column":"price","pattern":"x","group":1}"#.utf8))
+                == .spec(FieldSpec(column: "price", pattern: "x", group: 1)))
+        let manifest = try PluginManifest.read(Data(Self.example.utf8))
+        let again = try PluginManifest.read(try ContractCoding.encoder.encode(manifest))
+        #expect(again == manifest)
+    }
+
+    @Test func absentSettingsHeadersAndFieldsDefaultToEmpty() throws {
+        let data = try Self.object {
+            $0["settings"] = nil
+            var feed = $0["feed"] as! [String: Any]
+            feed["fields"] = nil
+            $0["feed"] = feed
+        }
+        let manifest = try PluginManifest.read(data)
+        #expect(manifest.settings.isEmpty)
+        #expect(manifest.feed?.fields.isEmpty == true)
+        let tierTwo = try PluginManifest.read(try Self.object { $0["feed"] = nil })
+        #expect(tierTwo.feed == nil)
+    }
+
+    @Test func unknownKeysAreRefusedAtEveryLevel() throws {
+        func paths(_ edit: (inout [String: Any]) -> Void) throws -> [String] {
+            let data = try Self.object(edit)
+            do {
+                _ = try PluginManifest.read(data)
+                return []
+            } catch {
+                return error.issues.map(\.path)
+            }
+        }
+        #expect(try paths { $0["extraKey"] = 1 } == ["/extraKey"])
+        #expect(
+            try paths {
+                var terms = $0["terms"] as! [String: Any]
+                terms["extraKey"] = 1
+                $0["terms"] = terms
+            } == ["/terms/extraKey"])
+        #expect(
+            try paths {
+                var network = $0["network"] as! [String: Any]
+                network["extraKey"] = 1
+                $0["network"] = network
+            } == ["/network/extraKey"])
+        #expect(
+            try paths {
+                var feed = $0["feed"] as! [String: Any]
+                feed["extraKey"] = 1
+                $0["feed"] = feed
+            } == ["/feed/extraKey"])
+        #expect(
+            try paths {
+                var feed = $0["feed"] as! [String: Any]
+                var fields = feed["fields"] as! [String: Any]
+                fields["photos"] = ["column": "a", "extraKey": 1]
+                feed["fields"] = fields
+                $0["feed"] = feed
+            } == ["/feed/fields/photos/extraKey"])
+        #expect(
+            try paths {
+                $0["settings"] = [["key": "a", "label": "A", "extraKey": 1]]
+            } == ["/settings/0/extraKey"])
+    }
+
+    @Test func aWrongTypeNamesItsPath() throws {
+        let data = try Self.object { $0["tier"] = "1" }
+        #expect(throws: PluginManifestError.self) { try PluginManifest.read(data) }
+        do {
+            _ = try PluginManifest.read(data)
+        } catch {
+            #expect(error.issues.map(\.path) == ["/tier"])
+        }
+    }
+
+    @Test func aNewerManifestVersionIsRefused() throws {
+        let newer = try Self.object { $0["manifestVersion"] = 2 }
+        do {
+            _ = try PluginManifest.read(newer)
+            Issue.record("read a version 2 manifest")
+        } catch {
+            #expect(error.issues.map(\.path) == ["/manifestVersion"])
+        }
+        let huge = Data(repeating: 0x20, count: PluginManifest.maximumSize + 1)
+        #expect(throws: PluginManifestError.self) { try PluginManifest.read(huge) }
+        #expect(throws: PluginManifestError.self) { try PluginManifest.read(Data("[1]".utf8)) }
+    }
+
+    @Test func theSchemaAcceptsTheExampleAndRejectsABadOne() throws {
+        func issues(_ data: Data) -> [ValidationIssue] {
+            JSONSchemaValidator.validate(
+                data, against: PluginManifest.jsonSchema, definitions: ContractSchemas.definitions)
+        }
+        #expect(issues(Data(Self.example.utf8)).isEmpty, "\(issues(Data(Self.example.utf8)))")
+        #expect(issues(try Self.object { $0["tier"] = "1" }).contains { $0.path == "/tier" })
+        #expect(!issues(try Self.object { $0["extraKey"] = 1 }).isEmpty)
+    }
+
+    @Test func theSchemaIsListedAmongTheWrittenSchemas() {
+        #expect(ContractSchemas.all.contains { $0.name == "PluginManifest" })
+        #expect(ContractSchemas.files().contains { $0.name == "PluginManifest.schema.json" })
+    }
+}

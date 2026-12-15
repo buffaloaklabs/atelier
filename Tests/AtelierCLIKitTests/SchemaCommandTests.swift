@@ -23,7 +23,7 @@ struct SchemaCommandTests {
                 "DesignProfile.schema.json",
                 "EditOperation.schema.json", "GroundTruth.schema.json", "HistoryEntry.schema.json",
                 "HouseManifest.schema.json", "Layout.schema.json", "PieceList.schema.json",
-                "ProjectManifest.schema.json",
+                "PluginManifest.schema.json", "ProjectManifest.schema.json",
                 "Room.schema.json",
             ])
     }

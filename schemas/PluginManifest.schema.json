@@ -1,0 +1,208 @@
+{
+  "$defs" : {
+    "PluginFeed" : {
+      "additionalProperties" : false,
+      "description" : "A feed to fetch and how its columns map to catalog fields.",
+      "properties" : {
+        "defaultUnit" : {
+          "enum" : [
+            "in",
+            "cm",
+            "mm",
+            "ft",
+            "m"
+          ],
+          "type" : "string"
+        },
+        "delimiter" : {
+          "type" : "string"
+        },
+        "fields" : {
+          "additionalProperties" : true,
+          "description" : "Catalog field name to a column name (a string) or a field spec.",
+          "properties" : {
+
+          },
+          "type" : "object"
+        },
+        "format" : {
+          "enum" : [
+            "csv",
+            "tsv",
+            "xml",
+            "json"
+          ],
+          "type" : "string"
+        },
+        "headers" : {
+          "additionalProperties" : true,
+          "description" : "Name to string.",
+          "properties" : {
+
+          },
+          "type" : "object"
+        },
+        "url" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "format",
+        "url"
+      ],
+      "type" : "object"
+    },
+    "PluginNetwork" : {
+      "additionalProperties" : false,
+      "description" : "The hosts a plugin may reach and its limits, under the host's ceilings.",
+      "properties" : {
+        "hosts" : {
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
+        "maxBytes" : {
+          "type" : "integer"
+        },
+        "maxRecords" : {
+          "type" : "integer"
+        },
+        "requestsPerSecond" : {
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "timeoutSeconds" : {
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "hosts"
+      ],
+      "type" : "object"
+    },
+    "PluginSetting" : {
+      "additionalProperties" : false,
+      "description" : "A value the owner supplies once, filling a {key} slot in the feed's URL or headers.",
+      "properties" : {
+        "key" : {
+          "pattern" : "^[A-Za-z][A-Za-z0-9]{0,31}$",
+          "type" : "string"
+        },
+        "label" : {
+          "type" : "string"
+        },
+        "required" : {
+          "type" : "boolean"
+        },
+        "secret" : {
+          "type" : "boolean"
+        }
+      },
+      "required" : [
+        "key",
+        "label"
+      ],
+      "type" : "object"
+    },
+    "PluginTerms" : {
+      "additionalProperties" : false,
+      "description" : "What the source's terms allow; the host writes them into each catalog file's header.",
+      "properties" : {
+        "attribution" : {
+          "type" : "string"
+        },
+        "automatedAccess" : {
+          "enum" : [
+            "none",
+            "feed",
+            "allowed"
+          ],
+          "type" : "string"
+        },
+        "mayKeepModels" : {
+          "type" : "boolean"
+        },
+        "mayKeepPhotos" : {
+          "type" : "boolean"
+        },
+        "mayShowInApp" : {
+          "type" : "boolean"
+        },
+        "mayStoreProducts" : {
+          "type" : "boolean"
+        },
+        "refreshDays" : {
+          "type" : "integer"
+        },
+        "removalDeadlineDays" : {
+          "type" : "integer"
+        },
+        "termsVersion" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "automatedAccess",
+        "mayKeepModels",
+        "mayKeepPhotos",
+        "mayShowInApp",
+        "mayStoreProducts",
+        "termsVersion"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "plugins/<id>/plugin.json: a catalog plugin's manifest (decision 915).",
+  "properties" : {
+    "feed" : {
+      "$ref" : "#/$defs/PluginFeed"
+    },
+    "id" : {
+      "pattern" : "^[a-z0-9-]{1,40}$",
+      "type" : "string"
+    },
+    "license" : {
+      "type" : "string"
+    },
+    "manifestVersion" : {
+      "type" : "integer"
+    },
+    "name" : {
+      "type" : "string"
+    },
+    "network" : {
+      "$ref" : "#/$defs/PluginNetwork"
+    },
+    "settings" : {
+      "items" : {
+        "$ref" : "#/$defs/PluginSetting"
+      },
+      "type" : "array"
+    },
+    "terms" : {
+      "$ref" : "#/$defs/PluginTerms"
+    },
+    "tier" : {
+      "type" : "integer"
+    },
+    "version" : {
+      "type" : "string"
+    }
+  },
+  "required" : [
+    "id",
+    "license",
+    "manifestVersion",
+    "name",
+    "network",
+    "terms",
+    "tier",
+    "version"
+  ],
+  "type" : "object"
+}
