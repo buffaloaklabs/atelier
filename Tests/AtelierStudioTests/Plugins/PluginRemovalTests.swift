@@ -122,4 +122,45 @@ struct PluginRemovalTests {
         _ = try PluginRemoval(store: rig.store, plugins: rig.plugins, secrets: rig.secrets).remove("example-feed")
         #expect(!world.exists(rig.plugins.folder("example-feed")) && rig.secrets.accounts.isEmpty)
     }
+
+    @Test func anUnreadableManifestStillLosesItsSecretsByTheRecordedKeys() async throws {
+        let world = try await Self.world()
+        defer { world.rig.clean() }
+        let rig = world.rig
+        #expect(try rig.plugins.readTrust().plugins["example-feed"]?.secretKeys == ["feedToken"])
+        let manifest = rig.plugins.folder("example-feed").appending(path: "plugin.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: manifest.path)
+        try Data("not json".utf8).write(to: manifest)
+        #expect(rig.plugins.unverifiedManifest("example-feed") == nil)
+        _ = try PluginRemoval(store: rig.store, plugins: rig.plugins, secrets: rig.secrets).remove("example-feed")
+        #expect(rig.secrets.accounts.isEmpty)
+    }
+
+    @Test func aManifestNamingAnotherIdDoesNotRedirectTheSecretsRemoved() async throws {
+        let world = try await Self.world()
+        defer { world.rig.clean() }
+        let rig = world.rig
+        // The copy's manifest now claims another id; secrets are removed under the id being removed.
+        let manifest = rig.plugins.folder("example-feed").appending(path: "plugin.json")
+        var changed = try #require(rig.plugins.unverifiedManifest("example-feed"))
+        changed.id = "example-other"
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: manifest.path)
+        try ContractCoding.encoder.encode(changed).write(to: manifest)
+        try rig.secrets.save("another-secret", plugin: "example-other", key: "feedToken")
+        _ = try PluginRemoval(store: rig.store, plugins: rig.plugins, secrets: rig.secrets).remove("example-feed")
+        #expect(!rig.secrets.hasSecret(plugin: "example-feed", key: "feedToken"))
+        #expect(rig.secrets.hasSecret(plugin: "example-other", key: "feedToken"))
+    }
+
+    @Test func anUnreadableTrustFileRefusesRemovalAndDeletesNothing() async throws {
+        let world = try await Self.world()
+        defer { world.rig.clean() }
+        let rig = world.rig
+        try Data("not json".utf8).write(to: rig.plugins.trustFile)
+        let removal = PluginRemoval(store: rig.store, plugins: rig.plugins, secrets: rig.secrets)
+        #expect(throws: PluginRunError.self) { try removal.remove("example-feed") }
+        #expect(world.exists(rig.folder) && world.exists(rig.plugins.folder("example-feed")))
+        #expect(rig.secrets.hasSecret(plugin: "example-feed", key: "feedToken"))
+        #expect(Set(try rig.store.products().map(\.id)) == ["own", "shared", "theirs", "madeup"])
+    }
 }

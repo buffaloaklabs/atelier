@@ -20,7 +20,13 @@ public struct PluginRemoval: Sendable {
 
     public func remove(_ id: String) throws(PluginRunError) -> SourcePurgeSummary {
         guard CatalogHeader.isValidSource(id), id != MadeUpFeedReader.source else { throw .notInstalled(id) }
-        guard leavesATrace(id) else { throw .notInstalled(id) }
+        // The trust file is read first: one that cannot be read refuses the removal before anything is deleted, since the
+        // secret keys it records could not be found and a later run could not finish the job.
+        let record: PluginTrustRecord?
+        do { record = try plugins.readTrust().plugins[id] } catch {
+            throw .storeFailed("\(error.description) Nothing was removed.")
+        }
+        guard leavesATrace(id, record: record) else { throw .notInstalled(id) }
         let summary: SourcePurgeSummary
         do {
             summary = try store.removeSource(id)
@@ -31,9 +37,13 @@ public struct PluginRemoval: Sendable {
         } catch {
             throw .storeFailed("\(error)")
         }
-        // The secrets the copy declares; a copy that no longer reads declares none the host can find.
+        // The secret keys recorded at install, and any the copy still declares: each removed under the id being removed.
+        var keys = Set(record?.secretKeys ?? [])
         if let manifest = plugins.unverifiedManifest(id) {
-            do { try secrets.removeAll(manifest: manifest) } catch { throw .storeFailed(error.description) }
+            keys.formUnion(manifest.settings.filter(\.secret).map(\.key))
+        }
+        for key in keys.sorted() {
+            do { try secrets.remove(plugin: id, key: key) } catch { throw .storeFailed(error.description) }
         }
         do {
             try plugins.remove(id)
@@ -46,9 +56,9 @@ public struct PluginRemoval: Sendable {
     }
 
     /// Whether anything of `id` is left: its copy, its trust record, its source folder or an indexed product.
-    private func leavesATrace(_ id: String) -> Bool {
+    private func leavesATrace(_ id: String, record: PluginTrustRecord?) -> Bool {
         if FileManager.default.fileExists(atPath: plugins.folder(id).path) { return true }
-        if (try? plugins.readTrust())?.plugins[id] != nil { return true }
+        if record != nil { return true }
         if (try? plugins.readSettings())?.values[id] != nil { return true }
         if FileManager.default.fileExists(atPath: store.sourceFolder(id).path) { return true }
         return ((try? store.products()) ?? []).contains { $0.sources.contains { $0.source == id } }

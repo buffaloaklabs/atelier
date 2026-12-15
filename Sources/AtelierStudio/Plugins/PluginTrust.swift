@@ -106,10 +106,14 @@ public struct PluginTrustRecord: Codable, Sendable, Equatable {
     public var acceptedAt: Date
     public var origin: PluginOrigin
     public var tightenings: TermsTightenings
+    /// The keys of the plugin's secret settings, recorded at install so a removal finds their stored secrets even when
+    /// the copy no longer reads.
+    public var secretKeys: [String]
 
     public init(
         manifestSHA256: String, treeSHA256: String, acceptedTermsVersion: String, acceptedHosts: [String],
-        acceptedAt: Date, origin: PluginOrigin, tightenings: TermsTightenings = TermsTightenings()
+        acceptedAt: Date, origin: PluginOrigin, tightenings: TermsTightenings = TermsTightenings(),
+        secretKeys: [String] = []
     ) {
         self.manifestSHA256 = manifestSHA256
         self.treeSHA256 = treeSHA256
@@ -118,10 +122,12 @@ public struct PluginTrustRecord: Codable, Sendable, Equatable {
         self.acceptedAt = acceptedAt
         self.origin = origin
         self.tightenings = tightenings
+        self.secretKeys = secretKeys
     }
 
     private enum CodingKeys: String, CodingKey {
-        case manifestSHA256, treeSHA256, acceptedTermsVersion, acceptedHosts, acceptedAt, origin, tightenings
+        case manifestSHA256, treeSHA256, acceptedTermsVersion, acceptedHosts, acceptedAt, origin, tightenings,
+            secretKeys
     }
 
     public init(from decoder: any Decoder) throws {
@@ -133,6 +139,7 @@ public struct PluginTrustRecord: Codable, Sendable, Equatable {
         acceptedAt = try container.decode(Date.self, forKey: .acceptedAt)
         origin = try container.decode(PluginOrigin.self, forKey: .origin)
         tightenings = try container.decodeIfPresent(TermsTightenings.self, forKey: .tightenings) ?? TermsTightenings()
+        secretKeys = try container.decodeIfPresent([String].self, forKey: .secretKeys) ?? []
     }
 }
 

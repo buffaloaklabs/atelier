@@ -20,7 +20,7 @@ struct PluginStoreTests {
             manifestSHA256: staged.manifestHash, treeSHA256: staged.treeHash,
             acceptedTermsVersion: staged.manifest.terms.termsVersion, acceptedHosts: staged.manifest.network.hosts,
             acceptedAt: Date(timeIntervalSince1970: 1_797_315_300), origin: .folder("/made/up"),
-            tightenings: tightenings)
+            tightenings: tightenings, secretKeys: staged.manifest.settings.filter(\.secret).map(\.key))
     }
 
     /// Stages, commits and records a made-up plugin; returns its id.

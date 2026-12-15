@@ -33,6 +33,37 @@ struct PluginInstallerTests {
         #expect(!FileManager.default.fileExists(atPath: plan.staged.folder.path))
     }
 
+    @Test func anIdThatIsAnExistingSourceFolderIsRefused() async throws {
+        let (installer, store, scratch, data) = try Self.fixture()
+        defer { Self.clean(scratch, data) }
+        let folder = data.appending(path: "suggestions/sources/example-furniture")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let plan = try await installer.prepare(.folder(try writeMadeUpPlugin(in: scratch)))
+        #expect(plan.hasErrors && plan.findings.contains { $0.path == "/id" })
+        #expect(throws: PluginInstallError.self) { try installer.accept(plan) }
+        installer.discard(plan)
+        #expect(store.installedIDs().isEmpty)
+    }
+
+    @Test func acceptRecordsTheSecretKeys() async throws {
+        let (installer, store, scratch, data) = try Self.fixture()
+        defer {
+            try? store.remove("example-feed")
+            Self.clean(scratch, data)
+        }
+        let manifest = PluginManifestValidatorTests.manifest {
+            $0.id = "example-feed"
+            $0.settings = [
+                PluginSetting(key: "feedToken", label: "Feed token", secret: true, required: true),
+                PluginSetting(key: "storeID", label: "Store", secret: false, required: false),
+            ]
+        }
+        let plan = try await installer.prepare(.folder(try writeMadeUpPlugin(in: scratch, manifest: manifest)))
+        let installed = try installer.accept(plan)
+        #expect(installed.record.secretKeys == ["feedToken"])
+        #expect(try store.readTrust().plugins["example-feed"]?.secretKeys == ["feedToken"])
+    }
+
     @Test func acceptRecordsTheOrigin() async throws {
         let source = try pluginTestFolder("plugin-git")
         let (_, _, scratch, data) = try Self.fixture()

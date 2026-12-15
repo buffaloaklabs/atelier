@@ -22,11 +22,19 @@ public struct PluginInstaller: Sendable {
     private let store: PluginStore
     private let fetcher: any PluginSourceFetching
     private let now: @Sendable () -> Date
+    /// The ids of the folders under `suggestions/sources/`, which a plugin may not take: its catalog files would land in
+    /// or beside another source's.
+    private let sourcesRoot: URL
 
-    public init(store: PluginStore, fetcher: any PluginSourceFetching, now: @escaping @Sendable () -> Date) {
+    public init(
+        store: PluginStore, fetcher: any PluginSourceFetching, now: @escaping @Sendable () -> Date,
+        suggestionStore: SuggestionStore? = nil
+    ) {
         self.store = store
         self.fetcher = fetcher
         self.now = now
+        sourcesRoot = (suggestionStore ?? SuggestionStore(dataDirectory: store.root.deletingLastPathComponent())).root
+            .appending(path: "sources", directoryHint: .isDirectory)
     }
 
     /// Stages `source` (fetching a git one first), validates its manifest and returns what the owner is asked to
@@ -50,7 +58,10 @@ public struct PluginInstaller: Sendable {
             staged = try store.stage(result.folder)
             origin = .git(url: url.absoluteString, commit: result.commit)
         }
-        let taken = Set(store.installedIDs())
+        let folders = ((try? FileManager.default.contentsOfDirectory(atPath: sourcesRoot.path)) ?? []).filter {
+            !$0.hasPrefix(".")
+        }
+        let taken = Set(store.installedIDs()).union(folders)
         return PluginInstallPlan(
             manifest: staged.manifest, findings: PluginManifestValidator.validate(staged.manifest, installedIDs: taken),
             treeHash: staged.treeHash, origin: origin, staged: staged)
@@ -65,7 +76,8 @@ public struct PluginInstaller: Sendable {
         let record = PluginTrustRecord(
             manifestSHA256: plan.staged.manifestHash, treeSHA256: plan.treeHash,
             acceptedTermsVersion: plan.manifest.terms.termsVersion, acceptedHosts: plan.manifest.network.hosts,
-            acceptedAt: now(), origin: plan.origin)
+            acceptedAt: now(), origin: plan.origin,
+            secretKeys: plan.manifest.settings.filter(\.secret).map(\.key))
         do {
             try store.updateTrust { $0.plugins[id] = record }
         } catch {
