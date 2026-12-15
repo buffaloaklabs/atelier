@@ -96,5 +96,37 @@
             let result = try await GitCheckout().fetch(.localRepository(source), into: target)
             #expect(FileManager.default.fileExists(atPath: result.folder.appending(path: "plugin.json").path))
         }
+
+        @Test func gitDoesNotFollowRedirectsAndLargeOutputDoesNotStallIt() async throws {
+            let parent = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: parent) }
+            // A stand-in for git: it records its arguments, writes far more than a pipe holds to both streams, and
+            // makes the folder it was asked to clone into.
+            let record = parent.appending(path: "arguments.txt")
+            let script = parent.appending(path: "git")
+            try Data(
+                """
+                #!/bin/sh
+                echo "$@" >> '\(record.path)'
+                if [ "$3" = "clone" ]; then
+                  for last; do :; done
+                  mkdir -p "$last/.git"
+                  head -c 400000 /dev/zero | tr '\\0' 'x' >&2
+                  head -c 400000 /dev/zero | tr '\\0' 'y'
+                else
+                  echo 0123456789abcdef0123456789abcdef01234567
+                fi
+                """.utf8
+            ).write(to: script)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+            let target = parent.appending(path: "checkout", directoryHint: .isDirectory)
+            let started = Date()
+            let result = try await GitCheckout(executable: script).fetch(
+                .localRepository(parent.appending(path: "repository")), into: target)
+            #expect(Date().timeIntervalSince(started) < 20)
+            #expect(result.commit == "0123456789abcdef0123456789abcdef01234567")
+            let arguments = try String(contentsOf: record, encoding: .utf8)
+            #expect(arguments.contains("-c http.followRedirects=false clone"))
+        }
     }
 #endif

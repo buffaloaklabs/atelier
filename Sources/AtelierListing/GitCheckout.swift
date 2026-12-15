@@ -35,7 +35,11 @@
                 "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": protocolName, "LC_ALL": "C",
             ]
             _ = try await run(
-                ["clone", "--depth", "1", "--no-recurse-submodules", "--quiet", "--", address, folder.path],
+                [
+                    "-c", "http.followRedirects=false", "clone", "--depth", "1", "--no-recurse-submodules", "--quiet",
+                    "--", address,
+                    folder.path,
+                ],
                 environment: environment, directory: nil)
             let head = try await run(["rev-parse", "HEAD"], environment: environment, directory: folder)
             let commit = head.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -63,8 +67,27 @@
             process.environment = environment
             process.currentDirectoryURL = directory
             process.standardInput = FileHandle.nullDevice
-            let output = Pipe()
-            let errors = Pipe()
+            // Output goes to files, not pipes: a full pipe would stall git until the time limit while nothing reads it.
+            let scratch = FileManager.default.temporaryDirectory.appending(path: "git-\(UUID().uuidString)")
+            let outputFile = scratch.appending(path: "out")
+            let errorFile = scratch.appending(path: "err")
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            let output: FileHandle
+            let errors: FileHandle
+            do {
+                try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+                guard FileManager.default.createFile(atPath: outputFile.path, contents: nil),
+                    FileManager.default.createFile(atPath: errorFile.path, contents: nil)
+                else { throw CocoaError(.fileWriteUnknown) }
+                output = try FileHandle(forWritingTo: outputFile)
+                errors = try FileHandle(forWritingTo: errorFile)
+            } catch {
+                throw .checkoutFailed("git could not be started")
+            }
+            defer {
+                try? output.close()
+                try? errors.close()
+            }
             process.standardOutput = output
             process.standardError = errors
             let outcome = Mutex<(status: Int32, timedOut: Bool)?>(nil)
@@ -92,8 +115,8 @@
             } catch {
                 throw .checkoutFailed("git could not be started")
             }
-            let out = (try? output.fileHandleForReading.readToEnd()) ?? Data()
-            let err = (try? errors.fileHandleForReading.readToEnd()) ?? Data()
+            let out = (try? Data(contentsOf: outputFile)) ?? Data()
+            let err = (try? Data(contentsOf: errorFile)) ?? Data()
             let finished = outcome.withLock { $0 }
             if finished?.timedOut == true { throw .checkoutFailed("git took longer than \(Int(Self.timeout)) seconds") }
             guard finished?.status == 0 else {

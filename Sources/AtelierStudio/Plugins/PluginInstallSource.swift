@@ -38,13 +38,14 @@ public enum PluginInstallSource: Sendable, Equatable {
         return .folder(url)
     }
 
-    /// `https://host/path`: a public DNS host, no user name or password, no fragment.
+    /// `https://host/path`: a public DNS host, no user name or password, no query and no fragment.
     private static func httpsURL(_ text: String) throws(PluginInstallError) -> URL {
         let afterScheme = text.dropFirst("https://".count)
         let authority = afterScheme.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
         if authority.isEmpty { throw .refusedSource("the address has no host") }
         if authority.contains("@") { throw .refusedSource("an address with a user name or password is not allowed") }
         if text.contains("#") { throw .refusedSource("an address with a fragment is not allowed") }
+        if text.contains("?") { throw .refusedSource("an address with a query is not allowed") }
         guard let url = URL(string: text), let host = url.host(percentEncoded: false), !host.isEmpty else {
             throw .refusedSource("the address does not read")
         }

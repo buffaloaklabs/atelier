@@ -13,7 +13,8 @@ struct PluginInstallSourceTests {
             "ssh://git@git.example.com/owner/plugin.git", "file:///tmp/x", "git@git.example.com:owner/plugin.git",
             "-oProxyCommand=x", "--upload-pack=x", "https://user:pw@git.example.com/x", "https://10.0.0.1/x.git",
             "https://localhost/x", "https://", "", "   ", "\(folder.path)/nowhere",
-            "https://git.example.com/x#frag", "https://git.example.com:8443/x", "https://2130706433/x",
+            "https://git.example.com/x#frag", "https://git.example.com/x.git?ref=main", "https://git.example.com?x=1",
+            "https://git.example.com:8443/x", "https://2130706433/x",
         ] {
             #expect(throws: PluginInstallError.self, "\(refused)") { try PluginInstallSource.parse(refused) }
         }
