@@ -114,7 +114,7 @@ struct PlaybookPromptTests {
         let expected: [TendencyMeasure: String] = [
             .openFloor: "at least 78% of the floor left open",
             .lowness: "a lowness of at least 80%",
-            .lampsPerTenSquareMeters: "at most 1.00 floor or table lamps per 10 m²",
+            .lampsPerTenSquareMeters: "at most 1.00 floor, table or wall lamps per 10 m²",
             .plants: "no more than 1 plant",
             .tallPieces: "no tall piece",
             .rugs: "no more than 1 rug",

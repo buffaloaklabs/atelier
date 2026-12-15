@@ -31,6 +31,13 @@ public enum MountedPlacement {
         max(0, constants.wallMountCenterHeight - height / 2)
     }
 
+    /// A wall-mounted item of `kind`'s elevation: a wall lamp's center `wallLampCenterHeight` up (decision 930), any
+    /// other kind's `wallMountCenterHeight`, never below the floor.
+    public static func wallElevation(kind: FurnitureKind, height: Double, constants: RuleConstants) -> Double {
+        guard kind == .wallLamp else { return wallElevation(height: height, constants: constants) }
+        return max(0, constants.wallLampCenterHeight - height / 2)
+    }
+
     /// A hand-added ceiling light's elevation and height under `ceilingHeight`: its bottom at
     /// `pendantClearanceIdeal`'s lower bound (the drop `pendantHeadClearance` scores ideal), its height the middle of
     /// `typicalHeight` cut to the room left under the ceiling and never below `typicalHeight`'s lower bound; flush
@@ -63,9 +70,10 @@ public enum MountedPlacement {
 
     /// A wall item of `size` hung on `wall` nearest `point`: its center along the wall at the point's closest point,
     /// moved just enough to keep its whole width on the wall (centered on a wall narrower than it), its back
-    /// `PoseProposer.wallGap` off the wall line, turned to face the room, and its center `wallMountCenterHeight` up.
+    /// `PoseProposer.wallGap` off the wall line, turned to face the room, and its center `wallMountCenterHeight` up (a wall lamp's, `wallLampCenterHeight`).
     public static func onWall(
-        _ wall: Wall, near point: Vec2, size: ItemSize, constants: RuleConstants, in room: Room
+        _ wall: Wall, near point: Vec2, size: ItemSize, kind: FurnitureKind = .wallArt, constants: RuleConstants,
+        in room: Room
     ) -> (position: Vec2, yawDegrees: Double, elevation: Double) {
         let length = wall.length
         let direction = wall.segment.direction
@@ -74,7 +82,8 @@ public enum MountedPlacement {
         let along = length < size.width ? length / 2 : min(max(projected, half), length - half)
         let position = wall.start + direction * along + wall.inwardNormal * (PoseProposer.wallGap + size.depth / 2)
         return (
-            position, RoomDirections.yaw(backTo: wall), wallElevation(height: size.height, constants: constants)
+            position, RoomDirections.yaw(backTo: wall),
+            wallElevation(kind: kind, height: size.height, constants: constants)
         )
     }
 }

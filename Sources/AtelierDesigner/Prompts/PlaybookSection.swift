@@ -261,7 +261,7 @@ public enum PlaybookSection {
     // MARK: - Targets in words
 
     /// One target in words, with its number from the profile: "at least 75% of the floor left open, …", "no more
-    /// than 1 plant", "at most 1.00 floor or table lamps per 10 m² of floor".
+    /// than 1 plant", "at most 1.00 floor, table or wall lamps per 10 m² of floor".
     static func phrase(for tendency: Tendency, constants c: RuleConstants) -> String {
         let tall =
             "a floor piece with a front whose top is above \(PromptFormat.meters(c.tallPieceHeight))"
@@ -284,7 +284,7 @@ public enum PlaybookSection {
                 + "other form one group)"
         case .seatsServed:
             return "\(share(tendency)) of the lounge seats with a table within "
-                + "\(PromptFormat.meters(c.seatTableReach)) and a floor or table lamp within "
+                + "\(PromptFormat.meters(c.seatTableReach)) and a floor, table or wall lamp within "
                 + PromptFormat.meters(c.lampReach)
         case .lowness:
             return "a lowness of \(share(tendency)) among the lounge seats, ottomans and low tables, where 100% means "
@@ -294,7 +294,7 @@ public enum PlaybookSection {
         case .tallPiecesAgainstWalls:
             return "\(share(tendency)) of the tall pieces (\(tall)) standing against a wall"
         case .lampsPerTenSquareMeters:
-            return "\(bounds(tendency, format: PromptFormat.number)) floor or table lamps per 10 m² of floor"
+            return "\(bounds(tendency, format: PromptFormat.number)) floor, table or wall lamps per 10 m² of floor"
         case .ceilingLightShare:
             return "\(share(tendency)) of the lights being ceiling lights"
         case .rugs:

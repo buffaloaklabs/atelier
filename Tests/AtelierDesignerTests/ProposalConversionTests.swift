@@ -85,6 +85,23 @@ struct ProposalConversionTests {
         #expect(ProposedItemIntent.kinds.contains("crib"))
     }
 
+    /// A wall lamp (decision 930) survives the trip through the model's JSON and converts to `FurnitureKind.wallLamp`,
+    /// hung on a wall.
+    @Test func aWallLampRoundTripsThroughTheWire() throws {
+        let sent = proposal(items: [
+            item(
+                "wall-lamp-1", kind: "wallLamp", width: 0.2, depth: 0.15, height: 0.3, x: 0.1, z: 0.95, yaw: 90,
+                elevation: 1.45, mount: "wall")
+        ])
+        let received = try LayoutProposal(GeneratedContent(json: sent.generatedContent.jsonString))
+        #expect(received.items.map(\.kind) == ["wallLamp"])
+        let result = convert(received)
+        #expect(result.droppedItemIDs == [])
+        let lamp = try #require(result.layout.item("wall-lamp-1"))
+        #expect(lamp.kind == .wallLamp && lamp.mount == .wall)
+        #expect(ProposedItemIntent.kinds.contains("wallLamp"))
+    }
+
     @Test func proposalWithValidItemsConvertsToLayout() throws {
         let result = convert(
             proposal(items: [

@@ -185,6 +185,7 @@ enum RuleConstantsPerturbations {
         number("diningChairGap", \.diningChairGap),
         number("diningChairPitch", \.diningChairPitch),
         number("wallMountCenterHeight", \.wallMountCenterHeight),
+        number("wallLampCenterHeight", \.wallLampCenterHeight),
         number("droppedItemPenalty", \.droppedItemPenalty),
     ]
 

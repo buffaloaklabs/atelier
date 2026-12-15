@@ -140,12 +140,12 @@ public enum PiecePlacing {
         public static let standard = SearchOptions(poseLimit: 24, acceptedLimit: 8, seed: 1)
     }
 
-    /// The ways a kind is mounted when Add to Room places it, tried in order: art and mirrors on a wall; a TV on a
+    /// The ways a kind is mounted when Add to Room places it, tried in order: art, mirrors and wall lamps on a wall; a TV on a
     /// piece, then on a wall; a table lamp on a piece; a ceiling light under the ceiling; every other kind on the
     /// floor.
     public static func mounts(for kind: FurnitureKind) -> [Mount] {
         switch kind {
-        case .wallArt, .mirror: [.wall]
+        case .wallArt, .mirror, .wallLamp: [.wall]
         case .tv: [.surface, .wall]
         case .tableLamp, .ceilingLight: [.surface]
         default: [.floor]

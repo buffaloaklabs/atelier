@@ -614,6 +614,11 @@ public struct RuleConstants: Sendable, Equatable {
     /// interpretation (the controller's ruling of 2026-09-29 on the chunk C review's finding 9).
     public var wallMountCenterHeight = 1.3
 
+    /// Where the solver and the studio hang a wall lamp's (sconce's) center: 1.6 m (about 5′ 3″) above the floor, above
+    /// a standing person's eye line for a lamp beside a bed or chair and below the ceiling of any room the rules judge.
+    /// Source: interpretation (decision 930).
+    public var wallLampCenterHeight = 1.6
+
     /// What the solver charges a layout for each optional item of its intent it dropped, in soft score, in every
     /// ranking it makes: 0.05. A layout that drops an optional piece ranks as if it scored 0.05 less, so it wins only
     /// when it scores more than that above one holding the piece. Source: interpretation (the controller's ruling of

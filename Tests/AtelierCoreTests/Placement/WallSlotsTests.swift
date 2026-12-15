@@ -118,7 +118,7 @@ struct WallSlotsTests {
         let narrowest = [FurnitureKind.plant, .floorLamp, .other].map(\.typicalSize.width.lowerBound)
         #expect(narrowest.allSatisfy { $0 == WallSlots.minimumLength })
         let floorKinds = FurnitureKind.allCases.filter {
-            ![.rug, .tv, .wallArt, .mirror, .tableLamp, .ceilingLight].contains($0)
+            ![.rug, .tv, .wallArt, .mirror, .wallLamp, .tableLamp, .ceilingLight].contains($0)
         }
         #expect(floorKinds.allSatisfy { $0.typicalSize.width.lowerBound >= WallSlots.minimumLength })
         for name in fixtureCatalog.rooms() {

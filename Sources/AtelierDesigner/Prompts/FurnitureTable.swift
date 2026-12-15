@@ -27,6 +27,7 @@ public enum FurnitureTable {
         .wallArt: "mount wall",
         .mirror: "mount wall",
         .tableLamp: "mount surface, with elevation at the height of the table it stands on",
+        .wallLamp: "mount wall, with elevation putting its center above eye level, as a sconce hangs",
         .ceilingLight: "mount surface, with elevation just below the ceiling",
     ]
 }

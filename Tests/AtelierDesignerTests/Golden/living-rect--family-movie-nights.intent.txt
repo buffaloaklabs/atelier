@@ -87,7 +87,7 @@ Soft rules. Each finding scores 1 inside its ideal range and falls to 0 at the e
 - balance (Visual balance, weight 1): the center of the floor items, weighted by footprint area, lies from the room's center by ideally at most 10% and acceptably at most 25% of the diagonal of the room's bounding box.
 - deadZone (No dead zones, weight 1): the largest empty circle touching no item (rugs included), no wall and none of the routes primaryWalkway measures (each taken as 0.61 m wide) covers ideally at most 25% and acceptably at most 40% of the floor.
 - deskGlare (Desk glare, weight 1): seen from a desk's center, every window lies more than 30° off the desk's front-to-back line, so the desk neither faces a window nor backs onto one; light from the side is best. Each desk scores 1 or 0.
-- lightingLayers (Lighting layers, weight 1): the room has a ceiling light (kind ceilingLight, mount surface), and every desk chair and every lounge seat in a reading or work zone has a floor or table lamp within 1.20 m. Pass or fail.
+- lightingLayers (Lighting layers, weight 1): the room has a ceiling light (kind ceilingLight, mount surface), and every desk chair and every lounge seat in a reading or work zone has a floor, table or wall lamp within 1.20 m. Pass or fail.
 - ceilingLightCentered (Ceiling light centered, weight 1): each ceiling light hangs over the middle of what it lights, judged against whichever it is best centered on: a dining table's center (offset ideally at most 0.08 m each way, acceptably at most 0.15 m across the table and at most 0.30 m along it); the middle of a zone's floor items, or the room's center, the offset along each side of their box ideally at most 10% and acceptably at most 25% of the box's extent that way.
 - pendantHeadClearance (Pendant head clearance, weight 1): a ceiling light's bottom (its elevation) is ideally at least 2.13 m and acceptably at least 1.93 m above the floor where people walk under it; over a dining table, coffee table, desk, bed or seat, where nobody walks, it may hang lower, in the share of the light over them.
 
@@ -109,6 +109,7 @@ Soft rules. Each finding scores 1 inside its ideal range and falls to 0 at the e
 - rug: width 1.50–3.70 m, depth 1.20–2.80 m, height 0.01–0.02 m
 - floorLamp: width 0.30–0.50 m, depth 0.30–0.50 m, height 1.50–1.80 m
 - tableLamp: width 0.20–0.40 m, depth 0.20–0.40 m, height 0.40–0.70 m; mount surface, with elevation at the height of the table it stands on
+- wallLamp: width 0.10–0.30 m, depth 0.08–0.25 m, height 0.15–0.50 m; mount wall, with elevation putting its center above eye level, as a sconce hangs
 - ceilingLight: width 0.30–0.80 m, depth 0.30–0.80 m, height 0.10–0.60 m; mount surface, with elevation just below the ceiling
 - plant: width 0.30–0.80 m, depth 0.30–0.80 m, height 0.50–1.80 m
 - bed: width 1.00–2.10 m, depth 2.00–2.25 m, height 0.50–1.30 m
@@ -149,8 +150,8 @@ Targets: target names an item, an opening, a fixed feature or a point on a wall,
 
 1. Decide the zones, and choose each one's focal point: an opening, a fixed feature, a point on a wall or an item that is not one of the zone's own seats (a sleeping zone may name its bed).
 2. List the items, each in one zone, with a size range for each dimension inside the typical sizes above. Mark an item required when the design fails without it; an optional item may be left out so the rest fit. Mark the pieces each zone is built around as anchors (sofa, bed, desk, dining table, TV stand).
-3. Light every room: one ceiling light for general light, and a lamp within 1.20 m of every desk chair and every reading seat: a floor lamp beside the chair or seat, or a table lamp on the desk (centeredOn the desk). beside with no range only prefers the lamp within arm's reach, and the lighting rule judges each lamp's reach of its seat, so keep them close: give the beside a range when the room is tight.
-4. Relate every item to its anchor or to the room: anchors against a wall or facing the zone's focal point, the main seat of each conversation, media and reading zone facing its focal point, a coffee table in front of the sofa, nightstands flanking the bed, chairs around the table, a desk chair seated at its desk, lamps beside their seats or on their desks, rugs under what stands on them.
+3. Light every room: one ceiling light for general light, and a lamp within 1.20 m of every desk chair and every reading seat: a floor lamp beside the chair or seat, a table lamp on the desk (centeredOn the desk), or, for a chair or bed that stands against a wall, a wall lamp (a sconce, mount wall) related beside it, which hangs on the wall at the seat's side. A wall lamp is task light only, never the room's general light. beside with no range only prefers the lamp within arm's reach, and the lighting rule judges each lamp's reach of its seat, so keep them close: give the beside a range when the room is tight.
+4. Relate every item to its anchor or to the room: anchors against a wall or facing the zone's focal point, the main seat of each conversation, media and reading zone facing its focal point, a coffee table in front of the sofa, nightstands flanking the bed, chairs around the table, a desk chair seated at its desk, lamps (floor, table or wall) beside their seats or on their desks, rugs under what stands on them.
 5. State only what the room can hold. An optional item whose relations no place meets is left out of the layout, and a required one leaves no layout at all. An item placed only by beside or flanking goes nowhere else, so give it a target with free floor beside it. Do not give one item relations that contradict each other.
 === schema ===
 {
@@ -186,6 +187,7 @@ Targets: target names an item, an opening, a fixed feature or a point on a wall,
             "rug",
             "floorLamp",
             "tableLamp",
+            "wallLamp",
             "ceilingLight",
             "plant",
             "bed",

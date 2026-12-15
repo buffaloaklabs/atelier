@@ -370,7 +370,7 @@ public enum RuleDigest {
         },
         "lightingLayers": { c in
             "the room has a ceiling light (kind ceilingLight, mount surface), and every desk chair and every lounge "
-                + "seat in a reading or work zone has a floor or table lamp within \(M.meters(c.lampReach)). Pass or "
+                + "seat in a reading or work zone has a floor, table or wall lamp within \(M.meters(c.lampReach)). Pass or "
                 + "fail."
         },
     ]

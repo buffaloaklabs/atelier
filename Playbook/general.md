@@ -67,7 +67,7 @@ Source: general practice, unverified
 ### Lighting in layers
 
 Principle: A room needs general light to move around in and pools of light where people read or work, rather than a single even glare.
-In a plan: Give the room a ceiling light or lamps for general light, and put a lamp {threshold:lightingLayers/lampDistance/acceptable} from every reading seat and desk chair.
+In a plan: Give the room a ceiling light or lamps for general light, and put a lamp {threshold:lightingLayers/lampDistance/acceptable} from every reading seat and desk chair; for a seat against a wall, a wall lamp beside it is one way to give it its pool of light.
 Source: Alexander et al., A Pattern Language (1977), pattern 252; Wharton and Codman, The Decoration of Houses (1897), ch. X
 Rules: `lightingLayers`
 

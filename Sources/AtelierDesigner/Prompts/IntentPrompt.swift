@@ -250,13 +250,15 @@ public enum IntentPrompt {
         an item required when the design fails without it; an optional item may be left out so the rest fit. Mark \
         the pieces each zone is built around as anchors (sofa, bed, desk, dining table, TV stand).
         3. Light every room: one ceiling light for general light, and a lamp within \(M.meters(c.lampReach)) of every \
-        desk chair and every reading seat: a floor lamp beside the chair or seat, or a table lamp on the desk \
-        (centeredOn the desk). beside with no range only prefers the lamp within arm's reach, and the lighting rule \
+        desk chair and every reading seat: a floor lamp beside the chair or seat, a table lamp on the desk \
+        (centeredOn the desk), or, for a chair or bed that stands against a wall, a wall lamp (a sconce, mount \
+        wall) related beside it, which hangs on the wall at the seat's side. A wall lamp is task light only, never \
+        the room's general light. beside with no range only prefers the lamp within arm's reach, and the lighting rule \
         judges each lamp's reach of its seat, so keep them close: give the beside a range when the room is tight.
         4. Relate every item to its anchor or to the room: anchors against a wall or facing the zone's focal point, \
         the main seat of each conversation, media and reading zone facing its focal point, a coffee table in front \
         of the sofa, nightstands flanking the bed, chairs around the table, a desk chair seated at its desk, lamps \
-        beside their seats or on their desks, rugs under what stands on them.
+        (floor, table or wall) beside their seats or on their desks, rugs under what stands on them.
         5. State only what the room can hold. An optional item whose relations no place meets is left out of the \
         layout, and a required one leaves no layout at all. An item placed only by beside or flanking goes nowhere \
         else, so give it a target with free floor beside it. Do not give one item relations that contradict each \
