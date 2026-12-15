@@ -1,0 +1,364 @@
+import ArgumentParser
+import AtelierCore
+import AtelierStudio
+import Foundation
+import Synchronization
+import Testing
+
+@testable import AtelierCLIKit
+
+/// `atelier plugins` over made-up plugins in temporary folders, a stand-in transport, in-memory secrets, a stand-in git
+/// and a fixed clock: no test reaches the network, the Keychain or a real merchant.
+struct PluginsCommandTests {
+    static let now = Date(timeIntervalSince1970: 1_797_315_300)
+    static let secret = "tok_9f8e7d6c"
+    static let feedURL = "https://feeds.example.com/products.csv?token=\(secret)"
+    static let csv = """
+        id,title,link,image_link,price
+        A1,Example Sofa 1,https://shop.example.com/p/1,https://img.example.com/1.jpg,1001.00 USD
+        A2,Example Sofa 2,https://shop.example.com/p/2,https://img.example.com/2.jpg,1002.00 USD
+        """
+
+    /// What one command run printed, and how it ended.
+    struct Result {
+        var output: String
+        var errors: String
+        var exit: Int32?
+        var asked: [String]
+    }
+
+    /// A world for one test: a data directory, a folder to make plugins in, and the stand-ins.
+    struct World {
+        var data: URL
+        var scratch: URL
+        var transport: StandInTransport
+        var secrets = InMemoryPluginSecrets()
+        var fetcher = StandInSourceFetcher()
+
+        init(stubs: [String: StandInTransport.Stub] = [:]) throws {
+            data = try temporaryDirectory()
+            scratch = try temporaryDirectory()
+            transport = StandInTransport(stubs)
+        }
+
+        func clean() {
+            for url in [data, scratch] { try? FileManager.default.removeItem(at: url) }
+            try? PluginStore(dataDirectory: data).remove("example-feed")
+        }
+
+        /// A made-up plugin folder, with one test case; `edit` changes its manifest.
+        @discardableResult
+        func plugin(named name: String = "example-feed", edit: (inout PluginManifest) -> Void = { _ in }) throws -> URL
+        {
+            var manifest = PluginManifest(
+                id: "example-feed", name: "Example Feed", version: "1.0.0", license: "Apache-2.0 OR MIT",
+                terms: PluginTerms(
+                    termsVersion: "2026-12-01", mayStoreProducts: true, mayKeepPhotos: false, mayKeepModels: false,
+                    mayShowInApp: true, refreshDays: 30, removalDeadlineDays: 5, automatedAccess: .feed),
+                network: PluginNetwork(hosts: ["feeds.example.com", "img.example.com"], maxRecords: 100),
+                settings: [
+                    PluginSetting(key: "feedToken", label: "Feed token", secret: true, required: true),
+                    PluginSetting(key: "storeID", label: "Store", secret: false, required: false),
+                ],
+                feed: PluginFeed(
+                    url: "https://feeds.example.com/products.csv?token={feedToken}", format: .csv,
+                    headers: ["X-Store": "{storeID}"],
+                    fields: [
+                        "itemID": .column("id"), "name": .column("title"), "pageURL": .column("link"),
+                        "photos": .column("image_link"),
+                    ]))
+            edit(&manifest)
+            let folder = scratch.appending(path: name, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: "tests/basic"), withIntermediateDirectories: true)
+            try ContractCoding.encoder.encode(manifest).write(to: folder.appending(path: "plugin.json"))
+            try Data(PluginsCommandTests.csv.utf8).write(to: folder.appending(path: "tests/basic/feed.csv"))
+            return folder
+        }
+
+        func run(
+            _ arguments: [String], answer: Bool? = true, secretLine: String? = nil
+        ) async throws -> Result {
+            let captured = CapturedConsole()
+            let asked = Mutex<[String]>([])
+            let environment = CommandEnvironment(
+                variables: ["ATELIER_DATA_DIR": data.path], knownModels: [],
+                resolveModel: { _ in throw ArgumentParser.ValidationError("No model here.") })
+            var exit: Int32?
+            do {
+                try await PluginsCommand.$transport.withValue(transport) {
+                    try await PluginsCommand.$secrets.withValue(secrets) {
+                        try await PluginsCommand.$sourceFetcher.withValue(fetcher) {
+                            try await PluginsCommand.$confirm.withValue({ question in
+                                asked.withLock { $0.append(question) }
+                                return answer
+                            }) {
+                                try await PluginsCommand.$secretLine.withValue({ secretLine }) {
+                                    try await PluginsCommand.$now.withValue(PluginsCommandTests.now) {
+                                        try await PluginsCommand.$sleep.withValue({ _ in }) {
+                                            try await CommandEnvironment.$current.withValue(environment) {
+                                                try await PluginsCommand.execute(arguments, console: captured.console)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch let code as ExitCode {
+                exit = code.rawValue
+            }
+            return Result(
+                output: captured.outputText, errors: captured.errorText, exit: exit, asked: asked.withLock { $0 })
+        }
+    }
+
+    @Test func installShowsTheTermsAndHostsAndAsks() async throws {
+        let world = try World()
+        defer { world.clean() }
+        let folder = try world.plugin()
+        let declined = try await world.run(["install", folder.path], answer: false)
+        #expect(declined.exit == 1 && declined.asked == ["Install? [y/N]"])
+        for text in [
+            "Example Feed 1.0.0", "Apache-2.0 OR MIT", "feeds.example.com, img.example.com",
+            "photos deleted once judged",
+            "terms version 2026-12-01", "files hash:", "enforces these terms but does not verify them",
+            "Not installed.",
+        ] {
+            #expect(declined.output.contains(text), "\(text) in \(declined.output)")
+        }
+        #expect(try PluginStore(dataDirectory: world.data).installedIDs().isEmpty)
+        let accepted = try await world.run(["install", folder.path, "--yes"], answer: nil)
+        #expect(accepted.exit == nil && accepted.asked.isEmpty)
+        #expect(accepted.output.contains("Installed example-feed."))
+        #expect(accepted.output.contains("atelier plugins set example-feed feedToken"))
+        #expect(try PluginStore(dataDirectory: world.data).installedIDs() == ["example-feed"])
+    }
+
+    @Test func installWithNoTerminalAsksNothingAndInstallsNothing() async throws {
+        let world = try World()
+        defer { world.clean() }
+        let result = try await world.run(["install", try world.plugin().path], answer: nil)
+        #expect(result.exit == 1 && result.errors.contains("--yes"))
+        #expect(try PluginStore(dataDirectory: world.data).installedIDs().isEmpty)
+    }
+
+    @Test func installRefusesAnInvalidManifest() async throws {
+        let world = try World()
+        defer { world.clean() }
+        let folder = try world.plugin { $0.network.hosts = ["127.0.0.1"] }
+        let result = try await world.run(["install", folder.path, "--yes"])
+        #expect(result.exit == 1)
+        #expect(result.output.contains("/network/hosts/0") && result.errors.contains("nothing is installed"))
+        #expect(try PluginStore(dataDirectory: world.data).installedIDs().isEmpty)
+    }
+
+    @Test func installRefusesASourceThatIsNotAFolderOrAnHttpsAddress() async throws {
+        let world = try World()
+        defer { world.clean() }
+        for source in ["http://git.example.com/x.git", "git@git.example.com:o/p.git", "--upload-pack=x"] {
+            let result = try await world.run(["install", "--yes", "--", source])
+            #expect(result.exit == 2, "\(source)")
+        }
+        #expect(world.fetcher.requests.isEmpty)
+    }
+
+    @Test func installFetchesAnHttpsAddressThroughTheStandInGit() async throws {
+        let world = try World()
+        defer { world.clean() }
+        let remote = "https://git.example.com/owner/plugin.git"
+        let made = try world.plugin()
+        let fetcher = StandInSourceFetcher([remote: (made, "0123456789abcdef0123456789abcdef01234567")])
+        var bound = world
+        bound.fetcher = fetcher
+        let result = try await bound.run(["install", remote, "--yes"])
+        #expect(result.exit == nil && result.output.contains("0123456789ab"), "\(result.output) \(result.errors)")
+        #expect(fetcher.requests.count == 1)
+    }
+
+    @Test func listShowsTermsAndWhatIsMissing() async throws {
+        let world = try World()
+        defer { world.clean() }
+        #expect(try await world.run(["list"]).output.contains("No plugins are installed."))
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        let result = try await world.run(["list"])
+        #expect(result.exit == nil)
+        for text in [
+            "example-feed  Example Feed 1.0.0", "hosts: feeds.example.com", "products kept", "not run yet",
+            "missing settings: feedToken", "atelier plugins set example-feed",
+        ] {
+            #expect(result.output.contains(text), "\(text) in \(result.output)")
+        }
+    }
+
+    @Test func listJsonIsStable() async throws {
+        let world = try World()
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        let first = try await world.run(["list", "--json"])
+        let second = try await world.run(["list", "--json"])
+        #expect(first.output == second.output)
+        let object = try #require(
+            (try JSONSerialization.jsonObject(with: Data(first.output.utf8)) as? [[String: Any]])?.first)
+        #expect(object["id"] as? String == "example-feed" && object["missingSettings"] as? [String] == ["feedToken"])
+        #expect(first.output.range(of: "\"hosts\"")!.lowerBound < first.output.range(of: "\"id\"")!.lowerBound)
+    }
+
+    @Test func checkRunsTheOfflineCasesAndMakesNoRequest() async throws {
+        let world = try World()
+        defer { world.clean() }
+        let folder = try world.plugin()
+        let plain = try await world.run(["check", folder.path])
+        #expect(plain.exit == nil && plain.output.contains("Manifest: clean."))
+        #expect(plain.output.contains("Case basic: 2 rows, 2 products, 0 rows skipped."))
+        #expect(plain.output.contains("no expected.jsonl"))
+        let wrote = try await world.run(["check", folder.path, "--write-expected"])
+        #expect(wrote.output.contains("Wrote basic/expected.jsonl: 2 products"))
+        #expect((try await world.run(["check", folder.path])).output.contains("expected.jsonl: matches."))
+        // Change the expected file: the check exits 1 and names the line.
+        let expected = folder.appending(path: "tests/basic/expected.jsonl")
+        let text = try String(contentsOf: expected, encoding: .utf8).replacingOccurrences(
+            of: "Sofa 2", with: "Sofa Two")
+        try Data(text.utf8).write(to: expected)
+        let differs = try await world.run(["check", folder.path])
+        #expect(differs.exit == 1 && differs.output.contains("line 2"), "\(differs.output)")
+        #expect(world.transport.requests.isEmpty)
+    }
+
+    @Test func checkNeedsNoInstall() async throws {
+        let world = try World()
+        defer { world.clean() }
+        let result = try await world.run(["check", try world.plugin().path, "--json"])
+        #expect(result.exit == nil && result.output.contains("\"clean\" : true"))
+        let missing = try await world.run(["check", "example-nothing"])
+        #expect(missing.exit == 2)
+        #expect(try PluginStore(dataDirectory: world.data).installedIDs().isEmpty)
+        let bad = try await world.run(["check", try world.plugin(named: "bad") { $0.tier = 2 }.path])
+        #expect(bad.exit == 1 && bad.output.contains("program plugins need a later Drawing Room"))
+    }
+
+    @Test func checkAnInstalledPluginById() async throws {
+        let world = try World()
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        let result = try await world.run(["check", "example-feed"])
+        #expect(result.exit == nil && result.output.contains("Case basic"))
+    }
+
+    @Test func runWritesTheSnapshotAndPrintsTheNextStep() async throws {
+        let world = try World(stubs: [Self.feedURL: .body(Data(Self.csv.utf8))])
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
+        let result = try await world.run(["run", "example-feed"])
+        #expect(result.exit == nil, "\(result.errors)")
+        #expect(result.output.contains("2 products (2 added, 0 removed), complete; 1 requests"))
+        #expect(result.output.contains("atelier suggestions index example-feed"))
+        #expect(!result.output.contains(Self.secret) && !result.errors.contains(Self.secret))
+        let store = SuggestionStore(dataDirectory: world.data)
+        #expect(SourceRegistry.load(store: store).source(id: "example-feed") != nil)
+        let list = try await world.run(["list"])
+        #expect(list.output.contains("2 products, complete") && !list.output.contains("missing settings"))
+    }
+
+    @Test func runWithoutARequiredSettingNamesTheCommandThatSetsIt() async throws {
+        let world = try World(stubs: [Self.feedURL: .body(Data(Self.csv.utf8))])
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        let result = try await world.run(["run", "example-feed"])
+        #expect(result.exit == 1)
+        #expect(result.errors.contains("atelier plugins set example-feed feedToken"))
+        #expect(world.transport.requests.isEmpty)
+        let unknown = try await world.run(["run", "example-nothing"])
+        #expect(unknown.exit == 1 && unknown.errors.contains("No plugin example-nothing is installed."))
+        let limit = try await world.run(["run", "example-feed", "--limit", "0"])
+        #expect(limit.exit == 2)
+    }
+
+    @Test func setReadsASecretFromStandardInputNotAnArgument() async throws {
+        let world = try World()
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        let saved = try await world.run(["set", "example-feed", "feedToken"], secretLine: Self.secret)
+        #expect(saved.exit == nil && saved.output.contains("Saved the secret feedToken"))
+        #expect(!saved.output.contains(Self.secret) && !saved.errors.contains(Self.secret))
+        #expect(world.secrets.hasSecret(plugin: "example-feed", key: "feedToken"))
+        // A secret is never an argument.
+        let argument = try await world.run(["set", "example-feed", "feedToken", "--value", Self.secret])
+        #expect(argument.exit == 1 && !argument.errors.contains(Self.secret) && !argument.output.contains(Self.secret))
+        // A short one is refused, and an undeclared key too.
+        let short = try await world.run(["set", "example-feed", "feedToken"], secretLine: "abc12")
+        #expect(short.exit == 1 && !short.errors.contains("abc12"))
+        let undeclared = try await world.run(["set", "example-feed", "nothing", "--value", "x"])
+        #expect(undeclared.exit == 1 && undeclared.errors.contains("feedToken"))
+        let none = try await world.run(["set", "example-feed", "feedToken"], secretLine: nil)
+        #expect(none.exit == 1)
+        // A plain setting takes its value as an argument.
+        let plain = try await world.run(["set", "example-feed", "storeID", "--value", "123"])
+        #expect(plain.exit == nil)
+        #expect(try PluginStore(dataDirectory: world.data).readSettings().values["example-feed"] == ["storeID": "123"])
+        let missing = try await world.run(["set", "example-feed", "storeID"])
+        #expect(missing.exit == 1)
+    }
+
+    @Test func tightenRefusesALoosening() async throws {
+        let world = try World()
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        let loosen = try await world.run(["tighten", "example-feed", "--refresh-days", "90"])
+        #expect(loosen.exit == 1 && loosen.errors.contains("tightening only"))
+        let removal = try await world.run(["tighten", "example-feed", "--removal-days", "6"])
+        #expect(removal.exit == 1)
+        let tight = try await world.run([
+            "tighten", "example-feed", "--refresh-days", "7", "--no-photos", "--access", "none",
+        ])
+        #expect(tight.exit == nil && tight.output.contains("refreshed within 7 days"))
+        #expect(tight.output.contains("automated access not allowed"))
+        // A later, larger number does not undo it, and --clear does.
+        let again = try await world.run(["tighten", "example-feed", "--refresh-days", "20"])
+        #expect(again.output.contains("refreshed within 7 days"))
+        let cleared = try await world.run(["tighten", "example-feed", "--clear"])
+        #expect(cleared.output.contains("refreshed within 30 days") && !cleared.output.contains("automated access"))
+        let zero = try await world.run(["tighten", "example-feed", "--refresh-days", "0"])
+        #expect(zero.exit == 2)
+    }
+
+    @Test func tightenThenRunUsesTheTighterTerms() async throws {
+        let world = try World(stubs: [Self.feedURL: .body(Data(Self.csv.utf8))])
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
+        _ = try await world.run(["tighten", "example-feed", "--refresh-days", "3", "--no-show"])
+        let ran = try await world.run(["run", "example-feed"])
+        #expect(ran.exit == nil, "\(ran.errors)")
+        let store = SuggestionStore(dataDirectory: world.data)
+        let file = try #require(SourceRegistry.newestCatalogFile(in: store.sourceFolder("example-feed")))
+        let header = try #require(CatalogReader.read(try Data(contentsOf: file), expectedSource: "example-feed").header)
+        #expect(header.terms.refreshDays == 3 && header.terms.mayShowInApp == false)
+        // A tightening that forbids automated access stops the next run before any request.
+        _ = try await world.run(["tighten", "example-feed", "--access", "none"])
+        let before = world.transport.requests.count
+        let refused = try await world.run(["run", "example-feed"])
+        #expect(refused.exit == 1 && world.transport.requests.count == before)
+    }
+
+    @Test func removeAsksThenDeletes() async throws {
+        let world = try World(stubs: [Self.feedURL: .body(Data(Self.csv.utf8))])
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
+        _ = try await world.run(["run", "example-feed"])
+        let declined = try await world.run(["remove", "example-feed"], answer: false)
+        #expect(declined.exit == 1 && declined.asked.count == 1 && declined.output.contains("Not removed."))
+        #expect(try PluginStore(dataDirectory: world.data).installedIDs() == ["example-feed"])
+        let removed = try await world.run(["remove", "example-feed"], answer: true)
+        #expect(removed.exit == nil && removed.output.contains("Removed example-feed"))
+        #expect(try PluginStore(dataDirectory: world.data).installedIDs().isEmpty)
+        #expect(world.secrets.accounts.isEmpty)
+        let store = SuggestionStore(dataDirectory: world.data)
+        #expect(SourceRegistry.newestCatalogFile(in: store.sourceFolder("example-feed")) == nil)
+        let again = try await world.run(["remove", "example-feed", "--yes"])
+        #expect(again.exit == 1 && again.errors.contains("No plugin example-feed is installed."))
+    }
+}
