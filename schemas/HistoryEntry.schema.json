@@ -671,6 +671,26 @@
       ],
       "type" : "object"
     },
+    "OpeningSourceUID" : {
+      "additionalProperties" : false,
+      "description" : "An opening and the source's own ID for it, as the one-time match of an older room gives.",
+      "properties" : {
+        "openingID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "sourceUID" : {
+          "description" : "The source's own ID for the opening.",
+          "pattern" : "\\S",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "openingID",
+        "sourceUID"
+      ],
+      "type" : "object"
+    },
     "PieceAssignment" : {
       "additionalProperties" : false,
       "description" : "A catalog piece put on an item: its ID, and its kind and size when it was chosen.",
@@ -1122,6 +1142,26 @@
           "required" : [
             "glazed",
             "openingID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "sourceUIDs" : {
+              "items" : {
+                "$ref" : "#/$defs/OpeningSourceUID"
+              },
+              "minItems" : 1,
+              "type" : "array"
+            },
+            "type" : {
+              "const" : "sourceUIDs"
+            }
+          },
+          "required" : [
+            "sourceUIDs",
             "type"
           ],
           "type" : "object"

@@ -149,6 +149,8 @@ public struct MagicPlanImporter: Sendable {
         /// Listed by this room in the file, rather than added from a neighbor's listing.
         var listed: Bool
         var symbol: String
+        /// The floor-level `<symbolInstance>`'s `uid` its wall item names, when it has one (decision 895).
+        var sourceUID: String?
     }
 
     private func importFloor(
@@ -241,7 +243,8 @@ public struct MagicPlanImporter: Sendable {
             var opening = DraftOpening(
                 kind: kind, wallIndex: item.wallIndex, offset: span.offset, width: span.width, sill: 0, height: 0,
                 toCeiling: false, sillUnconfirmed: false, heightUnconfirmed: false,
-                proposal: proposal(for: item), listed: true, symbol: item.symbolID)
+                proposal: proposal(for: item), listed: true, symbol: item.symbolID,
+                sourceUID: item.symbolInstanceID.flatMap { floor.instances[$0]?.uid }.flatMap { $0.isEmpty ? nil : $0 })
             let values = item.symbolInstanceID.flatMap { floor.symbolValues[$0] } ?? [:]
             // An edited value that is present but not a finite number ("nan", "inf"), or a negative sill, is a problem.
             let editedHeight = values["wallItemHeight"].flatMap(MagicPlanPlanFile.finite)
@@ -469,6 +472,7 @@ public struct MagicPlanImporter: Sendable {
             if let swing = renamed[index].swing { proposals.swings[id] = swing }
             renamed[index].swing = nil
             if let source = tags[tag] {
+                renamed[index].sourceUID = source.sourceUID
                 if source.sillUnconfirmed { unconfirmed.append(.sill(openingID: id)) }
                 if source.heightUnconfirmed { unconfirmed.append(.height(openingID: id)) }
             }

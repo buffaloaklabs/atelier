@@ -37,6 +37,9 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     case coverings([OpeningCovering]?)
     /// Says whether a door or closet door has glass a covering can go on (decision 881). Not a gap.
     case glazed(openingID: String, glazed: Bool)
+    /// Gives openings the source's own IDs (decision 896): the one-time match of an older MagicPlan room's openings to
+    /// the plan's, which the person confirms. Sets `sourceUID` on each named opening and nothing else. Not a gap.
+    case sourceUIDs([OpeningSourceUID])
 
     /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).
     public static let standardDoorHeight = 2.032
@@ -45,12 +48,12 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight, surfaces, coverings
-        case glazed
+        case glazed, sourceUIDs
     }
 
     enum Tag: String, Codable, CaseIterable {
         case mainEntry, door, addWayIn, confirmWall, confirmOpening, confirmFixedFeature, measurement, ceilingHeight
-        case ceilingPeak, surfaces, coverings, glazed
+        case ceilingPeak, surfaces, coverings, glazed, sourceUIDs
     }
 
     public init(from decoder: any Decoder) throws {
@@ -88,6 +91,8 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
         case .glazed:
             self = .glazed(
                 openingID: try string(.openingID), glazed: try container.decode(Bool.self, forKey: .glazed))
+        case .sourceUIDs:
+            self = .sourceUIDs(try container.decode([OpeningSourceUID].self, forKey: .sourceUIDs))
         }
     }
 
@@ -141,6 +146,9 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
             try container.encode(Tag.glazed, forKey: .type)
             try container.encode(openingID, forKey: .openingID)
             try container.encode(glazed, forKey: .glazed)
+        case .sourceUIDs(let uids):
+            try container.encode(Tag.sourceUIDs, forKey: .type)
+            try container.encode(uids, forKey: .sourceUIDs)
         }
     }
 }
@@ -170,6 +178,8 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     case coveredOpening(openingID: String)
     /// A measured length that is not finite or not positive (a sill may be zero).
     case badLength(String)
+    /// `sourceUIDs` names no opening, names one twice, or gives an empty ID (decision 896).
+    case badSourceUID(String)
     /// The answered room does not validate (an added or corrected opening runs past its wall or overlaps another).
     case invalid([ValidationIssue])
 
@@ -197,6 +207,8 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
             "\(openingID) is the room's main entry, and a closet door cannot be one: choose another main entry first."
         case .coveredOpening(let openingID):
             "\(openingID) has a covering, which needs glass to go on: remove the covering first."
+        case .badSourceUID(let what):
+            "The source IDs are not usable: \(what)."
         case .badLength(let what):
             "The \(what) must be a length greater than zero."
         case .invalid(let issues):
@@ -341,6 +353,16 @@ extension Room {
             }
             room.openings[index].glazed = glazed
             room.schemaVersion = room.lowestSchemaVersion
+        case .sourceUIDs(let uids):
+            var seen = Set<String>()
+            for entry in uids {
+                guard seen.insert(entry.openingID).inserted else { throw .badSourceUID("\(entry.openingID) twice") }
+                guard !entry.sourceUID.trimmingCharacters(in: .whitespaces).isEmpty else {
+                    throw .badSourceUID("\(entry.openingID) has an empty ID")
+                }
+                room.openings[try openingIndex(entry.openingID)].sourceUID = entry.sourceUID
+            }
+            room.schemaVersion = room.lowestSchemaVersion
         }
         return room
     }
@@ -365,5 +387,16 @@ extension Room {
     private func openingIndex(_ id: String) throws(RoomAnswerError) -> Int {
         guard let index = openings.firstIndex(where: { $0.id == id }) else { throw .unknownElement(id) }
         return index
+    }
+}
+
+/// An opening and the source's own ID for it (decision 896), for `RoomAnswer.sourceUIDs`.
+public struct OpeningSourceUID: Codable, Sendable, Equatable {
+    public var openingID: String
+    public var sourceUID: String
+
+    public init(openingID: String, sourceUID: String) {
+        self.openingID = openingID
+        self.sourceUID = sourceUID
     }
 }

@@ -193,6 +193,9 @@
                 .disabled(!model.canChoosePiece)
             Button("Suggest…") { model.openSuggestions() }
                 .disabled(!model.canSuggest)
+            // The layout's proposed window coverings, by MagicPlan uid, for the house project (decision 898).
+            Button("Export Proposed Coverings") { Task { await model.exportProposedCoverings() } }
+                .disabled(!model.canExportCoverings)
             Divider()
             Button("Send to Vision Pro") { Task { await model.sendToVisionPro() } }
                 .disabled(!model.canSend)

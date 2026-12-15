@@ -20,17 +20,17 @@ import Foundation
 /// in front of it, in the room.
 enum CoveringGeometry {
     /// 3″ each side of an outside mount (the house project's rule of thumb).
-    static let outsideSideAllowance = 0.0762
+    static let outsideSideAllowance = CoveringExtent.outsideSideAllowance
     /// 4″ above an outside mount.
-    static let outsideTopAllowance = 0.1016
+    static let outsideTopAllowance = CoveringExtent.outsideTopAllowance
     /// How far a shade is lowered, from its top toward the sill.
     static let shadeLowered = 0.5
     /// A drapery panel's width per side, as a share of the opening's width: a made-up stack ratio.
-    static let draperyStackRatio = 0.25
+    static let draperyStackRatio = CoveringExtent.draperyStackRatio
     /// The narrowest drapery panel.
-    static let draperyMinimumStack = 0.15
+    static let draperyMinimumStack = CoveringExtent.draperyMinimumStack
     /// How far an apron-length drapery falls below the sill: 4″.
-    static let apronDrop = 0.1016
+    static let apronDrop = CoveringExtent.apronDrop
     /// How deep a shade's or blind's panel is drawn.
     static let panelDepth = 0.02
     /// How deep a drapery panel is drawn.

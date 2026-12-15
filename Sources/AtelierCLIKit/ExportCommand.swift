@@ -9,7 +9,7 @@ public struct ExportCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "export",
         abstract: "Write a room and layout for another program to open.",
-        subcommands: [ExportUSDZCommand.self]
+        subcommands: [ExportUSDZCommand.self, ExportCoveringsCommand.self]
     )
 
     public init() {}
@@ -135,6 +135,79 @@ public struct ExportUSDZCommand: ParsableCommand {
             throw ExitCode.failure
         }
         for note in notes { print("Note: \(note)", to: &standardOutput) }
+        print("Wrote \(url.path)", to: &standardOutput)
+    }
+}
+
+/// `atelier export coverings`: a layout's proposed window coverings, keyed by MagicPlan uid, as JSON for the house
+/// project's session to read (decision 898; `docs/coverings-export.md`).
+public struct ExportCoveringsCommand: ParsableCommand {
+    public static let configuration = CommandConfiguration(
+        commandName: "coverings",
+        abstract: "Write a layout's proposed window coverings, by MagicPlan uid, as JSON.",
+        discussion: """
+            Each covering with its type, mount, material, color and the extent it is assumed to take on its wall, in \
+            meters, and any place that extent would run into a neighboring opening or past a wall's end. An opening \
+            with no MagicPlan uid (a room added before openings recorded it) is listed under "unplaced". Exits 1 when \
+            the layout proposes no coverings or the file cannot be written, 2 on a usage or load error.
+            """
+    )
+
+    @Argument(help: "A fixture room, such as living-rect, or a path to a room JSON file.")
+    var room: String
+
+    @Argument(help: "A layout: a variant of the fixture room, such as good, or a path to a layout JSON file.")
+    var layout: String
+
+    @Option(help: "The file to write, ending in .json.")
+    var output: String
+
+    /// Where fixture names are looked up; tests point it at the repo's fixtures.
+    var fixturesRoot: URL?
+
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case room, layout, output
+    }
+
+    public func validate() throws {
+        guard URL(fileURLWithPath: output).pathExtension.lowercased() == "json" else {
+            throw ArgumentParser.ValidationError("--output must end in .json.")
+        }
+    }
+
+    public func run() throws {
+        var output = StandardOutput()
+        var errors = StandardError()
+        try run(output: &output, errors: &errors)
+    }
+
+    func run(output standardOutput: inout some TextOutputStream, errors: inout some TextOutputStream) throws {
+        let loader = InputLoader(fixturesRoot: fixturesRoot)
+        let loadedRoom: Room
+        let loadedLayout: Layout
+        do {
+            loadedRoom = try loader.room(room)
+            loadedLayout = try loader.layout(layout, roomArgument: room, room: loadedRoom)
+        } catch {
+            print(error.description, to: &errors)
+            throw ExitCode(2)
+        }
+        var variant = URL(fileURLWithPath: layout).deletingPathExtension().lastPathComponent
+        if variant.hasSuffix(".layout") { variant.removeLast(".layout".count) }
+        guard let export = CoveringsExport.make(room: loadedRoom, layout: loadedLayout, variant: variant) else {
+            print("The layout proposes no window coverings.", to: &errors)
+            throw ExitCode.failure
+        }
+        let url = URL(fileURLWithPath: output)
+        do {
+            try export.write(to: url)
+        } catch {
+            print("Could not write \(url.path): \(error.localizedDescription)", to: &errors)
+            throw ExitCode.failure
+        }
+        for entry in export.unplaced { print("Note: \(entry.openingID): \(entry.reason)", to: &standardOutput) }
         print("Wrote \(url.path)", to: &standardOutput)
     }
 }

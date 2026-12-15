@@ -162,6 +162,13 @@
             }
         }
 
+        /// `--house-board` (decision 897).
+        @Test func houseBoardFlagParses() throws {
+            let options = try StudioLaunchOptions.parse(["app", "--house-board", "/tmp/board"])
+            #expect(options.houseBoard == URL(fileURLWithPath: "/tmp/board"))
+            #expect(try StudioLaunchOptions.parse(["app"]).houseBoard == nil)
+        }
+
         /// `--coverings`, `--covering-sheet` and `--covering-catalog` (decision 888).
         @Test func coveringFlagsParse() throws {
             let options = try StudioLaunchOptions.parse([

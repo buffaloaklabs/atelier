@@ -180,4 +180,54 @@ struct ExportCommandTests {
         process.waitUntilExit()
         return output.split(separator: "\n").map(String.init)
     }
+
+    private func exportCoverings(_ arguments: [String]) throws -> (output: String, errors: String) {
+        var command = try ExportCoveringsCommand.parse(arguments)
+        command.fixturesRoot = fixturesRoot
+        var output = ""
+        var errors = ""
+        try command.run(output: &output, errors: &errors)
+        return (output, errors)
+    }
+
+    @Test func coveringsAreReachedAndRefuseALayoutThatProposesNone() throws {
+        let command = try AtelierCommand.parseAsRoot([
+            "export", "coverings", "living-rect", "good", "--output", "c.json",
+        ])
+        #expect(command is ExportCoveringsCommand)
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("coverings.json")
+        var errors = ""
+        var output = ""
+        var refused = try ExportCoveringsCommand.parse(["living-rect", "good", "--output", url.path])
+        refused.fixturesRoot = fixturesRoot
+        #expect(throws: ExitCode.failure) { try refused.run(output: &output, errors: &errors) }
+        #expect(errors.contains("proposes no window coverings") && !FileManager.default.fileExists(atPath: url.path))
+        #expect(throws: (any Error).self) {
+            try ExportCoveringsCommand.parse(["living-rect", "good", "--output", "c.txt"]).validate()
+        }
+    }
+
+    @Test func coveringsAreWrittenForALayoutThatProposesThem() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var room = try FixtureCatalog(root: fixturesRoot).room("living-rect").validated()
+        let window = try #require(room.openings.first { $0.kind == .window })
+        for index in room.openings.indices { room.openings[index].sourceUID = "example-uid-\(room.openings[index].id)" }
+        room.schemaVersion = room.lowestSchemaVersion
+        var layout = try FixtureCatalog(root: fixturesRoot).layout(room: "living-rect", variant: "good")
+        layout.proposedCoverings = [
+            OpeningCovering(openingID: window.id, covering: WindowCovering(type: .roman, source: .designer))
+        ]
+        let roomFile = directory.appendingPathComponent("made-up.room.json")
+        let layoutFile = directory.appendingPathComponent("made-up-variant.layout.json")
+        try ContractCoding.encoder.encode(room).write(to: roomFile)
+        try ContractCoding.encoder.encode(layout).write(to: layoutFile)
+        let url = directory.appendingPathComponent("out/coverings.json")
+        let result = try exportCoverings([roomFile.path, layoutFile.path, "--output", url.path])
+        #expect(result.output == "Wrote \(url.path)\n")
+        let back = try ContractCoding.decoder.decode(CoveringsExport.self, from: Data(contentsOf: url))
+        #expect(back.variant == "made-up-variant" && back.openings.map(\.uid) == ["example-uid-\(window.id)"])
+    }
 }

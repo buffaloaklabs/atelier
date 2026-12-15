@@ -1,0 +1,9 @@
+{
+  "read": "made up",
+  "status": "made-up board for tests and screenshots",
+  "choices": {
+    "1": {"type": "wood", "fabric": "Example Basswood", "color": "Example Walnut", "mount": "inside"},
+    "2": {"type": "honeycomb", "fabric": "Example Cell Shade", "color": "Example Ivory"},
+    "3": {"type": "drapery", "fabric": "Example Linen", "color": "Example Oat"}
+  }
+}
