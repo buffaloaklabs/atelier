@@ -8,7 +8,15 @@ Unlike the rest of Drawing Room, which is under the GNU AGPL v3, the following a
 
 - everything in this folder, `docs/plugins/`, including the format and protocol documents;
 - the sample plugins under `samples/`, as they are added, which are dual-licensed: you may use them under either the Apache License 2.0 or the MIT License (`LICENSE-MIT` in this folder), at your option (SPDX `Apache-2.0 OR MIT`), so they can be copied into projects under almost any license, GPLv2-only ones included;
-- `schemas/CatalogLine.schema.json`, the standard catalog format's JSON Schema.
+- `schemas/CatalogLine.schema.json`, the standard catalog format's JSON Schema, and `schemas/PluginManifest.schema.json`, the manifest's.
+
+## Writing a plugin
+
+- `manifest.md` is the author's reference for a tier-1 plugin, a folder with a `plugin.json`: every key, the field mappings, the host's ceilings and URL rules, and `atelier plugins check`.
+- `samples/example-feed/` is a complete made-up plugin with a test case. Start from it.
+- `schemas/CatalogLine.schema.json` is the format a plugin's records end up in; the manifest's mappings fill its fields.
+
+A plugin is installed from a folder or an `https` git address with `atelier plugins install`, which shows its name, license, hosts and terms and asks before it copies anything. Drawing Room enforces the terms a plugin states and does not verify them.
 
 Drawing Room's own code that reads, translates, checks and runs plugins stays under the AGPL. A plugin is a separate work: it talks to Drawing Room only through the documented format, manifest and protocol.
 
