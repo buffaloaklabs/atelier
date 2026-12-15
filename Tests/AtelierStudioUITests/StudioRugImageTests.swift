@@ -284,10 +284,21 @@
             #expect(model.notice?.message == "--wall-image: the room has no wall wall-9.")
         }
 
-        /// A preparer that takes a while, so an edit lands while an image is being prepared.
-        private struct SlowPreparer: SurfaceImagePreparing {
+        /// A preparer held at a gate, so an edit lands while an image is being prepared, however loaded the machine:
+        /// preparing signals that it has begun, then waits to be released before it finishes. It runs detached,
+        /// never on the main actor, so its waits block no edit.
+        private final class GatedPreparer: SurfaceImagePreparing, @unchecked Sendable {
+            private let started = DispatchSemaphore(value: 0)
+            private let released = DispatchSemaphore(value: 0)
+
+            /// Blocks until preparing has begun; call it off the main actor.
+            func waitUntilStarted() { started.wait() }
+
+            func release() { released.signal() }
+
             func prepare(_ source: SurfaceImageSource) throws(SurfaceImageError) -> PreparedSurfaceImage {
-                Thread.sleep(forTimeInterval: 0.3)
+                started.signal()
+                released.wait()
                 return try SurfaceImagePreparer().prepare(source)
             }
         }
@@ -296,7 +307,8 @@
         /// piece takes the image and no second piece is made.
         @Test func aRugGivenAPieceMeanwhileTakesTheImageOnIt() async throws {
             let model = try await openGood()
-            model.surfaceImagePreparer = SlowPreparer()
+            let preparer = GatedPreparer()
+            model.surfaceImagePreparer = preparer
             let rug = try #require(model.session?.layout.item("rug-1"))
             let piece = try PieceCatalog(house: house).add(
                 PieceDraft(name: "Made-up Wool Rug", kind: .rug, size: rug.size))
@@ -304,8 +316,9 @@
             model.selectedItemID = "rug-1"
             let url = try drawnPNG()
             let entering = Task { await model.setRugImage(from: .file(url)) }
-            try await Task.sleep(for: .milliseconds(50))
+            await Task.detached { preparer.waitUntilStarted() }.value
             await model.apply(.setPiece(itemID: "rug-1", piece: PieceAssignment(piece)))
+            preparer.release()
             await entering.value
             await model.waitForQueuedCommits()
             #expect(model.session?.layout.item("rug-1")?.pieceID == piece.id)
