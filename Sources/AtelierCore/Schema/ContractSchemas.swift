@@ -957,7 +957,8 @@ extension CatalogHeader: SchemaDescribed {
                 "termsVersion": .text,
                 "complete": .boolean,
                 "terms": CatalogTerms.reference,
-            ])
+                "fetchedAt": .date,
+            ], optional: ["fetchedAt"])
     }
 }
 

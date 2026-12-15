@@ -125,7 +125,8 @@ extension SuggestionsCommand {
                 read = FeedReadResult(records: catalog.products.map(FeedRecord.init), problems: catalog.problems)
                 complete = header.complete
                 stamp = SourceStamp(
-                    fetchedAt: clock(), refreshDays: header.terms.refreshDays, termsVersion: header.termsVersion)
+                    fetchedAt: header.fetchedAt ?? clock(), refreshDays: header.terms.refreshDays,
+                    termsVersion: header.termsVersion)
             }
             let environment = CommandEnvironment.current
             let profiles = try SuggestionsCommand.profiles(console: console)

@@ -70,16 +70,20 @@ public struct CatalogHeader: Codable, Sendable, Equatable {
     /// (decision 911).
     public var complete: Bool
     public var terms: CatalogTerms
+    /// When the host fetched the file's data, so a file indexed late is stamped by when it was fetched (decision 917).
+    /// Written by the host; a file without it was written before the field existed.
+    public var fetchedAt: Date?
 
     public init(
         formatVersion: Int = CatalogHeader.currentFormatVersion, source: String, termsVersion: String,
-        complete: Bool, terms: CatalogTerms
+        complete: Bool, terms: CatalogTerms, fetchedAt: Date? = nil
     ) {
         self.formatVersion = formatVersion
         self.source = source
         self.termsVersion = termsVersion
         self.complete = complete
         self.terms = terms
+        self.fetchedAt = fetchedAt
     }
 
     /// Whether `source` is a valid source name.

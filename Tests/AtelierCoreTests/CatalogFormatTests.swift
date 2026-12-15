@@ -72,4 +72,47 @@ struct CatalogFormatTests {
         broken["pageURL"] = nil
         #expect(!issues(try JSONSerialization.data(withJSONObject: broken)).isEmpty)
     }
+
+    @Test func aHeaderWithoutFetchedAtStillReads() throws {
+        let old =
+            #"{"type":"header","formatVersion":1,"source":"example-furniture","termsVersion":"1","complete":true,"terms":{"mayStoreProducts":true,"mayKeepPhotos":false,"mayKeepModels":false,"mayShowInApp":true,"automatedAccess":"feed"}}"#
+        guard case .header(let header) = try ContractCoding.decoder.decode(CatalogLine.self, from: Data(old.utf8))
+        else {
+            Issue.record("not a header")
+            return
+        }
+        #expect(header.fetchedAt == nil)
+        let written = String(decoding: try encode(.header(header)), as: UTF8.self)
+        #expect(!written.contains("fetchedAt"))
+    }
+
+    @Test func fetchedAtRoundTripsAndValidates() throws {
+        let fetched = Date(timeIntervalSince1970: 1_797_315_300)
+        var header = Self.header
+        header.fetchedAt = fetched
+        let data = try encode(.header(header))
+        #expect(String(decoding: data, as: UTF8.self).contains("\"fetchedAt\":\"2026-12-15T06:15:00.000Z\""))
+        #expect(try ContractCoding.decoder.decode(CatalogLine.self, from: data) == .header(header))
+        var broken = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        broken["fetchedAt"] = "yesterday"
+        let issues = JSONSchemaValidator.validate(
+            try JSONSerialization.data(withJSONObject: broken), against: CatalogLine.jsonSchema,
+            definitions: ContractSchemas.definitions)
+        #expect(issues.contains { $0.path == "/fetchedAt" }, "\(issues)")
+        #expect(throws: DecodingError.self) {
+            try ContractCoding.decoder.decode(CatalogLine.self, from: JSONSerialization.data(withJSONObject: broken))
+        }
+    }
+
+    @Test func theSchemaNamesFetchedAtAsOptional() throws {
+        let old =
+            #"{"type":"header","formatVersion":1,"source":"example-furniture","termsVersion":"1","complete":true,"terms":{"mayStoreProducts":true,"mayKeepPhotos":false,"mayKeepModels":false,"mayShowInApp":true,"automatedAccess":"feed"}}"#
+        #expect(
+            JSONSchemaValidator.validate(
+                Data(old.utf8), against: CatalogLine.jsonSchema, definitions: ContractSchemas.definitions
+            ).isEmpty)
+        let file = try #require(ContractSchemas.files().first { $0.name == "CatalogLine.schema.json" })
+        let schema = String(decoding: file.data, as: UTF8.self)
+        #expect(schema.contains("fetchedAt"))
+    }
 }
