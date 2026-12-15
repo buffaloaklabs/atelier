@@ -104,6 +104,16 @@ public struct PluginStore: Sendable {
 
     // MARK: Installed plugins
 
+    /// The id of every folder in the store: what a new plugin may not take, whether or not it has a trust record.
+    public func installedIDs() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).filter { name in
+            var isDirectory: ObjCBool = false
+            return !name.hasPrefix(".")
+                && FileManager.default.fileExists(atPath: folder(name).path, isDirectory: &isDirectory)
+                && isDirectory.boolValue
+        }.sorted()
+    }
+
     /// Every installed plugin that has a manifest and a trust record, by id, each with whether its copy is intact. A
     /// folder that cannot be read is skipped; `verify` says why.
     public func installed() throws(PluginInstallError) -> [InstalledPlugin] {
