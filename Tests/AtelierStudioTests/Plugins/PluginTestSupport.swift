@@ -1,3 +1,4 @@
+import AtelierCore
 import Foundation
 import Synchronization
 
@@ -29,4 +30,24 @@ func pluginTestFolder(_ name: String = "plugin-test") throws -> URL {
         path: "\(name)-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
+}
+
+/// A made-up plugin folder under `parent`: a valid manifest and a README, and any extra files.
+@discardableResult
+func writeMadeUpPlugin(
+    in parent: URL, named name: String = "example-plugin", manifest: PluginManifest? = nil,
+    extra: [String: String] = [:]
+) throws -> URL {
+    let folder = parent.appending(path: name, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let manifest = manifest ?? PluginManifestValidatorTests.manifest()
+    try ContractCoding.encoder.encode(manifest).write(to: folder.appending(path: "plugin.json"))
+    try Data("A made-up plugin.\n".utf8).write(to: folder.appending(path: "README.md"))
+    for (path, text) in extra {
+        let file = folder.appending(path: path)
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file)
+    }
+    return folder
 }

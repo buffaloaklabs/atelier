@@ -1,0 +1,303 @@
+import AtelierCore
+import Foundation
+
+/// A plugin copied into a staging folder, validated as far as its shape and not yet installed.
+public struct StagedPlugin: Sendable {
+    public var folder: URL
+    public var manifest: PluginManifest
+    /// The tree hash of `folder`.
+    public var treeHash: String
+    /// SHA-256 of `plugin.json`'s bytes.
+    public var manifestHash: String
+}
+
+/// An installed plugin: its manifest, its read-only copy and what the owner accepted.
+public struct InstalledPlugin: Sendable {
+    public var manifest: PluginManifest
+    public var folder: URL
+    public var record: PluginTrustRecord
+    /// Whether the copy's tree hash still equals the accepted one.
+    public var intact: Bool
+}
+
+/// The plugins on this Mac, `ATELIER_DATA_DIR/plugins/` (decision 915): each plugin's host-owned read-only copy in
+/// `<id>/`, `trust.json` beside them with what the owner accepted, and `settings.json` with the non-secret values of
+/// their settings. A plugin runs only from its copy, and only while the copy's tree hash equals the accepted one. Every
+/// write to `trust.json` or `settings.json` holds an exclusive `flock` on `.lock` and goes through a temporary file.
+public struct PluginStore: Sendable {
+    /// The most files a plugin may hold.
+    public static let maximumFiles = 500
+    /// The most bytes a plugin may hold.
+    public static let maximumBytes = 20 * 1024 * 1024
+
+    public let root: URL
+
+    public init(dataDirectory: URL) {
+        root = dataDirectory.appending(path: "plugins", directoryHint: .isDirectory)
+    }
+
+    public var trustFile: URL { root.appending(path: "trust.json") }
+    public var settingsFile: URL { root.appending(path: "settings.json") }
+    private var lockFile: URL { root.appending(path: ".lock") }
+
+    public func folder(_ id: String) -> URL { root.appending(path: id, directoryHint: .isDirectory) }
+
+    // MARK: Staging and committing
+
+    /// Copies `source` into a fresh staging folder inside `root`: a link or special file, a name that is not ordinary,
+    /// more than 500 files or 20 MiB, or a missing or unreadable `plugin.json` refuses it, and a `.git` folder is
+    /// skipped. Returns the staging folder, the manifest it holds and the tree hash. A failure leaves nothing behind.
+    public func stage(_ source: URL) throws(PluginInstallError) -> StagedPlugin {
+        let fileManager = FileManager.default
+        let sourceRoot = source.standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: sourceRoot.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw .notADirectory(sourceRoot.path)
+        }
+        let staging = root.appending(path: ".staging-\(UUID().uuidString)", directoryHint: .isDirectory)
+        do {
+            try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+            try copy(from: sourceRoot, to: staging)
+            let manifestURL = staging.appending(path: "plugin.json")
+            guard fileManager.fileExists(atPath: manifestURL.path) else { throw PluginInstallError.missingManifest }
+            let data: Data
+            do { data = try Data(contentsOf: manifestURL) } catch {
+                throw PluginInstallError.unreadable(path: "plugin.json", reason: error.localizedDescription)
+            }
+            let manifest: PluginManifest
+            do { manifest = try PluginManifest.read(data) } catch { throw PluginInstallError.invalidManifest(error) }
+            let tree: String
+            do { tree = try TreeHash.of(staging) } catch let error as PluginInstallError { throw error } catch {
+                throw PluginInstallError.unreadable(path: staging.lastPathComponent, reason: error.localizedDescription)
+            }
+            return StagedPlugin(
+                folder: staging, manifest: manifest, treeHash: tree, manifestHash: SHA256Digest.hex(of: data))
+        } catch let error as PluginInstallError {
+            try? fileManager.removeItem(at: staging)
+            throw error
+        } catch {
+            try? fileManager.removeItem(at: staging)
+            throw .unwritable(path: staging.path, reason: error.localizedDescription)
+        }
+    }
+
+    /// Moves a staged plugin to `folder(id)` and makes it read-only: files 0444 and folders 0555. Refuses an invalid id
+    /// and one already installed.
+    public func commit(_ staged: StagedPlugin, id: String) throws(PluginInstallError) {
+        guard CatalogHeader.isValidSource(id), id != MadeUpFeedReader.source else { throw .invalidID(id) }
+        let destination = folder(id)
+        guard !FileManager.default.fileExists(atPath: destination.path) else { throw .idTaken(id) }
+        do {
+            try FileManager.default.moveItem(at: staged.folder, to: destination)
+            try setPermissions(in: destination, readOnly: true)
+        } catch {
+            try? setPermissions(in: destination, readOnly: false)
+            try? FileManager.default.removeItem(at: destination)
+            throw .unwritable(path: destination.path, reason: error.localizedDescription)
+        }
+    }
+
+    /// Removes a staging folder; none is not an error.
+    public func discard(_ staged: StagedPlugin) {
+        try? FileManager.default.removeItem(at: staged.folder)
+    }
+
+    // MARK: Installed plugins
+
+    /// Every installed plugin that has a manifest and a trust record, by id, each with whether its copy is intact. A
+    /// folder that cannot be read is skipped; `verify` says why.
+    public func installed() throws(PluginInstallError) -> [InstalledPlugin] {
+        let trust = try readTrust()
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).sorted()
+        var found: [InstalledPlugin] = []
+        for name in names where !name.hasPrefix(".") {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: folder(name).path, isDirectory: &isDirectory),
+                isDirectory.boolValue,
+                let record = trust.plugins[name], let manifest = try? manifest(in: folder(name))
+            else { continue }
+            let intact = (try? TreeHash.of(folder(name))) == record.treeSHA256
+            found.append(InstalledPlugin(manifest: manifest, folder: folder(name), record: record, intact: intact))
+        }
+        return found
+    }
+
+    /// The plugin `id`, after recomputing its tree hash against what the owner accepted. Throws `notInstalled`,
+    /// `untrusted` (no record) or `changedSinceTrusted` (any byte, name or file differs, `plugin.json` included).
+    public func verify(_ id: String) throws(PluginInstallError) -> InstalledPlugin {
+        guard CatalogHeader.isValidSource(id) else { throw .invalidID(id) }
+        let directory = folder(id)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue
+        else {
+            throw .notInstalled(id)
+        }
+        guard let record = try readTrust().plugins[id] else { throw .untrusted(id) }
+        let tree: String
+        do { tree = try TreeHash.of(directory) } catch { throw .changedSinceTrusted(id) }
+        guard tree == record.treeSHA256 else { throw .changedSinceTrusted(id) }
+        let manifest = try manifest(in: directory)
+        return InstalledPlugin(manifest: manifest, folder: directory, record: record, intact: true)
+    }
+
+    /// Deletes the plugin's copy, making it writable first. A plugin not installed is not an error.
+    public func remove(_ id: String) throws(PluginInstallError) {
+        guard CatalogHeader.isValidSource(id) else { throw .invalidID(id) }
+        let directory = folder(id)
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        do {
+            try setPermissions(in: directory, readOnly: false)
+            try FileManager.default.removeItem(at: directory)
+        } catch {
+            throw .unwritable(path: directory.path, reason: error.localizedDescription)
+        }
+    }
+
+    private func manifest(in directory: URL) throws(PluginInstallError) -> PluginManifest {
+        let data: Data
+        do { data = try Data(contentsOf: directory.appending(path: "plugin.json")) } catch {
+            throw .unreadable(path: "plugin.json", reason: error.localizedDescription)
+        }
+        do { return try PluginManifest.read(data) } catch { throw .invalidManifest(error) }
+    }
+
+    // MARK: The trust file and the settings file
+
+    /// `trust.json`, or an empty one when none is written. A newer `schemaVersion` is refused.
+    public func readTrust() throws(PluginInstallError) -> PluginTrustFile {
+        guard FileManager.default.fileExists(atPath: trustFile.path) else { return PluginTrustFile() }
+        return try readVersioned(PluginTrustFile.self, from: trustFile, current: PluginTrustFile.currentSchemaVersion)
+    }
+
+    /// Reads `trust.json` under the lock, applies `change` and writes it back whole through a temporary file.
+    public func updateTrust(_ change: (inout PluginTrustFile) throws(PluginInstallError) -> Void)
+        throws(PluginInstallError)
+    {
+        try locked { () throws(PluginInstallError) in
+            var file = try readTrust()
+            try change(&file)
+            try write(file, to: trustFile)
+        }
+    }
+
+    /// `settings.json`, or an empty one when none is written.
+    public func readSettings() throws(PluginInstallError) -> PluginSettingValues {
+        guard FileManager.default.fileExists(atPath: settingsFile.path) else { return PluginSettingValues() }
+        return try readVersioned(
+            PluginSettingValues.self, from: settingsFile, current: PluginSettingValues.currentSchemaVersion)
+    }
+
+    public func updateSettings(
+        _ change: (inout PluginSettingValues) throws(PluginInstallError) -> Void
+    ) throws(PluginInstallError) {
+        try locked { () throws(PluginInstallError) in
+            var file = try readSettings()
+            try change(&file)
+            try write(file, to: settingsFile)
+        }
+    }
+
+    private struct SchemaVersion: Decodable { var schemaVersion: Int }
+
+    private func readVersioned<File: Decodable>(
+        _ type: File.Type, from url: URL, current: Int
+    ) throws(PluginInstallError) -> File {
+        do {
+            let data = try Data(contentsOf: url)
+            let version = try JSONDecoder().decode(SchemaVersion.self, from: data).schemaVersion
+            if version > current { throw PluginInstallError.newerTrustVersion(version) }
+            return try ContractCoding.decoder.decode(File.self, from: data)
+        } catch let error as PluginInstallError {
+            throw error
+        } catch {
+            throw .unreadable(path: url.lastPathComponent, reason: error.localizedDescription)
+        }
+    }
+
+    private func write<File: Encodable>(_ file: File, to url: URL) throws(PluginInstallError) {
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try ContractCoding.encoder.encode(file).write(to: url, options: .atomic)
+        } catch {
+            throw .unwritable(path: url.lastPathComponent, reason: error.localizedDescription)
+        }
+    }
+
+    private func locked<Result>(_ body: () throws(PluginInstallError) -> Result) throws(PluginInstallError) -> Result {
+        do { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) } catch {
+            throw .unwritable(path: root.path, reason: error.localizedDescription)
+        }
+        let descriptor = open(lockFile.path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o644)
+        guard descriptor >= 0 else {
+            throw .unwritable(path: lockFile.lastPathComponent, reason: "could not open the lock")
+        }
+        defer { close(descriptor) }
+        while flock(descriptor, LOCK_EX) != 0 {
+            if errno != EINTR { throw .unwritable(path: lockFile.lastPathComponent, reason: "could not take the lock") }
+        }
+        defer { flock(descriptor, LOCK_UN) }
+        return try body()
+    }
+
+    // MARK: Copying and permissions
+
+    private func copy(from source: URL, to destination: URL) throws {
+        let fileManager = FileManager.default
+        guard
+            let enumerator = fileManager.enumerator(
+                at: source,
+                includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey])
+        else { throw PluginInstallError.notADirectory(source.path) }
+        var files = 0
+        var bytes = 0
+        let rootPath = source.path
+        for case let url as URL in enumerator {
+            let relative = String(url.standardizedFileURL.path.dropFirst(rootPath.count + 1))
+            let name = url.lastPathComponent
+            if name == ".git" {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard !relative.isEmpty, !relative.split(separator: "/").contains(".."),
+                !relative.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
+            else { throw PluginInstallError.escapes(relative) }
+            let values = try url.resourceValues(forKeys: [
+                .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey,
+            ])
+            if values.isSymbolicLink == true { throw PluginInstallError.notAPlainFile(relative) }
+            let target = destination.appending(path: relative)
+            if values.isDirectory == true {
+                try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+            } else if values.isRegularFile == true {
+                files += 1
+                bytes += values.fileSize ?? 0
+                if files > Self.maximumFiles { throw PluginInstallError.tooManyFiles(limit: Self.maximumFiles) }
+                if bytes > Self.maximumBytes { throw PluginInstallError.tooLarge(limitBytes: Self.maximumBytes) }
+                try fileManager.copyItem(at: url, to: target)
+                try fileManager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: target.path)
+            } else {
+                throw PluginInstallError.notAPlainFile(relative)
+            }
+        }
+    }
+
+    /// Files 0444 and folders 0555, or files 0644 and folders 0755, through the whole tree.
+    private func setPermissions(in directory: URL, readOnly: Bool) throws {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: directory.path) else { return }
+        var directories = [directory]
+        if let enumerator = fileManager.enumerator(at: directory, includingPropertiesForKeys: [.isDirectoryKey]) {
+            for case let url as URL in enumerator {
+                if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                    directories.append(url)
+                } else {
+                    try fileManager.setAttributes([.posixPermissions: readOnly ? 0o444 : 0o644], ofItemAtPath: url.path)
+                }
+            }
+        }
+        // A folder is made writable before its contents change, and read-only after: deepest last when locking.
+        for url in readOnly ? directories.reversed() : directories {
+            try fileManager.setAttributes([.posixPermissions: readOnly ? 0o555 : 0o755], ofItemAtPath: url.path)
+        }
+    }
+}
