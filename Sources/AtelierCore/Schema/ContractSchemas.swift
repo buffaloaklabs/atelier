@@ -33,7 +33,7 @@ public enum ContractSchemas {
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self,
-            WindowCovering.self, CoveringProduct.self, OpeningCovering.self,
+            WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -737,6 +737,7 @@ extension RoomAnswer: SchemaDescribed {
                 Tag.coverings.rawValue,
                 ["coverings": .array(items: OpeningCovering.reference, minItems: nil)], optional: ["coverings"]),
             .tagged(Tag.glazed.rawValue, ["openingID": .identifier, "glazed": .boolean]),
+            .tagged(Tag.sourceUIDs.rawValue, ["sourceUIDs": .array(items: OpeningSourceUID.reference, minItems: 1)]),
         ])
     }
 }
@@ -1118,6 +1119,18 @@ extension WindowCovering: SchemaDescribed {
                 "What covers a window or a glazed door: its type, mount, opacity, material, color in CIELAB under D65 "
                 + "(absent means the type's default), a plain description, a drapery's length, a product taken from "
                 + "the owner's catalog, and where it came from.")
+    }
+}
+
+extension OpeningSourceUID: SchemaDescribed {
+    public static let schemaName = "OpeningSourceUID"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "openingID": .identifier,
+                "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the opening."),
+            ],
+            description: "An opening and the source's own ID for it, as the one-time match of an older room gives.")
     }
 }
 

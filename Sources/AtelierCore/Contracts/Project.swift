@@ -182,7 +182,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
             surfaces?.hasImage == true ? surfaceImageSchemaVersion : roomSurfacesSchemaVersion
         case .coverings(let coverings) where OpeningCovering.anyLayered(coverings):
             layeredCoveringsSchemaVersion
-        case .coverings, .glazed:
+        case .coverings, .glazed, .sourceUIDs:
             coveringsSchemaVersion
         case .door(_, _, nil):
             passageAnswerSchemaVersion
