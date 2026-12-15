@@ -77,6 +77,7 @@ struct FinishGuardTests {
     ]
     static let coveringForbidden = [
         "WindowCovering", "OpeningCovering", "CoveringType", "proposedCoverings", ".coverings", "glazed",
+        "sourceUID", "CoveringExtent", "CoveringsExport", "HouseBoard",
     ]
     static let forbidden = surfaceForbidden + coveringForbidden
 

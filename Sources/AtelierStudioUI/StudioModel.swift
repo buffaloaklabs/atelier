@@ -148,6 +148,9 @@
         @ObservationIgnored var houseBoardLocation: HouseBoardLocation?
         /// `--house-board`'s folder, which a launch from the command line reads in place of any chosen one.
         @ObservationIgnored var houseBoardFolderOverride: URL?
+        /// The data directory a layout's covering export is written under; `nil` in tests unless set, so tests never
+        /// write the owner's (decision 898).
+        @ObservationIgnored var coveringsExportDirectory: URL?
         /// The window board as last read for the room being annotated (decision 897).
         var houseBoardRead: HouseBoardRead?
         /// Where the studio reads the owner's covering catalogs from; `nil` in tests unless set, so tests never read

@@ -927,6 +927,7 @@
                 model.suggestionStore = SuggestionStore(dataDirectory: DataDirectory.url())
             }
             model.houseBoardFolderOverride = options.houseBoard
+            model.coveringsExportDirectory = DataDirectory.url()
             if let folder = options.coveringCatalog {
                 model.coveringCatalogSource = CoveringCatalogFolder(url: folder)
             } else if options.screenshot == nil {
