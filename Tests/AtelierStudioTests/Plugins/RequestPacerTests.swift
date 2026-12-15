@@ -4,22 +4,6 @@ import Testing
 
 @testable import AtelierStudio
 
-/// A clock the tests move: it advances only when the pacer sleeps, and the sleeps are recorded.
-private final class FakeClock: Sendable {
-    private let state = Mutex((elapsed: Duration.zero, sleeps: [Duration]()))
-    let start = ContinuousClock.now
-
-    var now: ContinuousClock.Instant { start + state.withLock { $0.elapsed } }
-    var sleeps: [Duration] { state.withLock { $0.sleeps } }
-
-    func sleep(_ duration: Duration) {
-        state.withLock {
-            $0.sleeps.append(duration)
-            $0.elapsed += duration
-        }
-    }
-}
-
 @Suite("RequestPacer")
 struct RequestPacerTests {
     @Test func paceSpacesRequests() async throws {
