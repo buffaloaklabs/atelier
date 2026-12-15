@@ -12,11 +12,22 @@
         public static let service = "com.buffaloak.Atelier.Studio"
 
         public let service: String
-        public let account: SecretAccount
+        /// The item's account name: a service's (`tripo-api-key`) or a plugin setting's (`plugin.<id>.<key>`).
+        public let accountName: String
+        /// The item's label in Keychain Access.
+        public let label: String
 
         public init(account: SecretAccount, service: String = KeychainItem.service) {
             self.service = service
-            self.account = account
+            self.accountName = account.rawValue
+            self.label = "Drawing Room: \(account.displayName)"
+        }
+
+        /// The item for a plugin's setting (decision 916): account `plugin.<id>.<key>`, labeled with the plugin.
+        public init(plugin: String, key: String, service: String = KeychainItem.service) {
+            self.service = service
+            self.accountName = PluginSecretAccount.name(plugin: plugin, key: key)
+            self.label = "Drawing Room: \(plugin) \(key)"
         }
 
         /// The attributes that name the item, for a search, an update or a removal.
@@ -24,7 +35,7 @@
             [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service,
-                kSecAttrAccount as String: account.rawValue,
+                kSecAttrAccount as String: accountName,
             ]
         }
 
@@ -33,7 +44,7 @@
             var item = identity
             item[kSecValueData as String] = Data(secret.utf8)
             item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            item[kSecAttrLabel as String] = "Drawing Room: \(account.displayName)"
+            item[kSecAttrLabel as String] = label
             return item
         }
 
@@ -42,7 +53,7 @@
             [
                 kSecValueData as String: Data(secret.utf8),
                 kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-                kSecAttrLabel as String: "Drawing Room: \(account.displayName)",
+                kSecAttrLabel as String: label,
             ]
         }
 
