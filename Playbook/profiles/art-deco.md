@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: art-deco
 title: Art Deco
 kind: style
@@ -15,6 +15,12 @@ sources:
   - id: houzz-deco
     citation: "Amanda Pollard, \"7 Essential Elements for an Art Deco-style Living Room,\" Houzz UK (2018)"
     checked: source
+  - id: livingetc-deco-guide
+    citation: "Livingetc, “Art Deco Interior Design — Everything You Need to Know,” https://www.livingetc.com/trend/art-deco-interior-design-guide"
+    checked: secondhand
+  - id: homes-and-gardens-curtains
+    citation: "Homes & Gardens, “These 16 curtain ideas take the guesswork out of this tricky window treatment to help you totally transform your space,” 2025-07-04, https://www.homesandgardens.com/interior-design/curtain-ideas"
+    checked: secondhand
 tendencies:
   # Paired pieces across the group's axis; the source gives no measure, so the bound is an interpretation, set below
   # classical symmetry's so the two profiles do not ask for the same thing.
@@ -71,3 +77,9 @@ deep seating, and tall cases against the walls.
 - Patterned rugs, Oriental or modernistic, which disturb the floor. (source: new-dimensions)
 - High, wide tables in a seating group, which make it formal and clumsy. (source: new-dimensions)
 - Angular pieces in rigid, cold materials in the seating. (source: homes-and-gardens-deco)
+
+## Window coverings
+
+- Hang full floor-length pinch-pleat drapery in heavy velvet or lustrous silk, in ivory, champagne, or emerald, with brass or chrome hardware, mounted high and wide outside the frame to elongate the window. (source: livingetc-deco-guide)
+- Layer room-darkening drapery over light-filtering sheer panels on the room side of the glass, so the sheer stays against the window and the drapery closes over it. (source: homes-and-gardens-curtains)
+- Keep drapery fabric solid with a contrasting border when the walls or paneling already carry geometric pattern, and keep geometric weaves for plain walls, avoiding rustic weaves or loose florals. (source: homes-and-gardens-deco)

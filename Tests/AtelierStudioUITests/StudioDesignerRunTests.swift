@@ -231,6 +231,31 @@
             #expect(designer.briefs.first?.keptItems.first?.locked == true)
         }
 
+        @Test func suggestCoveringsDefaultsOnAndTurningItOffReachesTheJob() async throws {
+            let designer = StandIn(["none": .layout("good")])
+            let model = await open(designer: designer)
+            model.openDesigner()
+            #expect(model.designerSheet?.suggestCoverings == true)
+            await model.refreshTally()
+            model.designerSheet?.brief = "Movies."
+            await model.startDesign()
+            await model.waitForRun()
+            #expect(designer.receivedCalls.map(\.includeCoverings) == [true])
+
+            model.openDesigner()
+            #expect(model.designerSheet?.suggestCoverings == true)
+            model.designerSheet?.suggestCoverings = false
+            await model.refreshTally()
+            model.designerSheet?.brief = "Movies."
+            await model.startDesign()
+            await model.waitForRun()
+            #expect(designer.receivedCalls.map(\.includeCoverings) == [true, false])
+
+            // The toggle is not remembered between openings.
+            model.openDesigner()
+            #expect(model.designerSheet?.suggestCoverings == true)
+        }
+
         @Test func startIsOffPastTheLaunchsCount() async throws {
             let model = await open(designer: StandIn([:]), calls: StandInLedger(remaining: 1))
             model.openDesigner()

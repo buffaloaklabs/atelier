@@ -51,7 +51,7 @@ public enum ResolvedRun {
         var written = RunInfo(
             name: name ?? destination.root.lastPathComponent, startedAt: info.startedAt, models: info.models,
             cases: info.cases, attachPlanImage: info.attachPlanImage, prompts: info.prompts,
-            derivedFrom: source.root.lastPathComponent, path: path)
+            derivedFrom: source.root.lastPathComponent, path: path, includeCoverings: info.includeCoverings)
         try destination.writeRunInfo(written)
         let cases = Dictionary(info.cases.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var rooms: [String: Room] = [:]
@@ -70,7 +70,8 @@ public enum ResolvedRun {
             }
             var call = recorded.record
             call.path = path
-            let intent = GeneratedIntent.recorded(call, room: room, brief: evalCase.brief)
+            let intent = GeneratedIntent.recorded(
+                call, room: room, brief: evalCase.brief, coverings: info.usesCoverings)
             let generated = await intent.solved(room: room, options: options, seed: seed).generated
             let outcome = CaseOutcome(evalCase: evalCase, generated: generated, attempt: recorded.attempt)
             if let layout = generated.layout, let report = generated.report {

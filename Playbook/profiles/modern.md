@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: modern
 title: Modern / contemporary
 kind: style
@@ -21,6 +21,15 @@ sources:
   - id: float-furniture
     citation: "Oonagh Turner, “Should I 'float' my living room furniture? The how and why of moving your sofa away from the walls,” Livingetc (updated December 1, 2022)"
     checked: source
+  - id: villa-tugendhat
+    citation: "Villa Tugendhat, “The interiors” (Mies van der Rohe’s floor-to-ceiling track curtains), https://www.tugendhat.eu/en/the-interiors/"
+    checked: secondhand
+  - id: moma-farnsworth
+    citation: "The Museum of Modern Art, MoMA Learning, “House Five: The Glass House—Farnsworth House, Plano, Illinois, 1946–51,” in Houses (2006), https://www.moma.org/momaorg/shared/pdfs/moma_learning/docs/CL_5.pdf"
+    checked: secondhand
+  - id: tugendhat-archive-interiors
+    citation: "Villa Tugendhat archive, “The interiors” (Lilly Reich's light curtains at the Weissenhof flat and the curtains at the Tugendhat house), https://archiv.tugendhat.eu/en/the-interiors.html"
+    checked: secondhand
 tendencies:
   - measure: floated
     minimum: 0.75
@@ -69,3 +78,9 @@ materials: [steel, glass, leather, lacquered wood, wool]
 - Heavy furniture and thick, layered carpets. (source: towards-new-architecture)
 - Ornament, fussy trim and surfaces crowded with objects. (source: contemporary-vs-modern)
 - A pair of everything set about an axis only for the sake of symmetry. (source: moma-1932)
+
+## Window coverings
+
+- Hang unornamented floor-to-ceiling drapery on recessed or slim ceiling tracks in gallery white, warm gray, or graphite wool and crisp linen, stacked cleanly clear of the glass. (source: villa-tugendhat)
+- Leave expansive glass bare, and draw plain drapery across it only when privacy is wanted. (source: moma-farnsworth)
+- Use light, plain curtains across the glass to regulate daylight. (source: tugendhat-archive-interiors)

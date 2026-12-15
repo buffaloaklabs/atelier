@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: farmhouse
 title: Farmhouse
 kind: style
@@ -24,6 +24,9 @@ sources:
   - id: livingetc-farmhouse
     citation: "Lucy Lindfield, “What You Need to Know About Farmhouse-Style Interior Design,” Livingetc (April 6, 2026)"
     checked: source
+  - id: homes-and-gardens-farmhouse-curtains
+    citation: "Homes & Gardens, “Farmhouse curtain ideas – 15 beautiful yet rustic window treatments,” 2022-12-22, https://www.homesandgardens.com/interior-design/farmhouse-curtain-ideas"
+    checked: secondhand
 tendencies:
   # The hearth as the room's focus (hunker-origins, country-houses-farm).
   - measure: naturalFocalZones
@@ -78,3 +81,9 @@ only a little, and this profile sets targets only on that. Named for the style; 
 - Fussiness: ornament and pieces that serve no purpose. (source: livingetc-farmhouse)
 - A small formal parlor favored over the room the family lives in. (source: country-houses-farm)
 - Expensive cabinet pieces where a plain table under a cloth would serve. (source: womans-home-decoration)
+
+## Window coverings
+
+- Dress windows in honest natural fabrics such as soft linen, plain cotton, or ticking-stripe and subtle-check weaves in warm white, cream, or sage, hung with a relaxed gather or gentle pleat on matte black iron or natural wood rods. (source: homes-and-gardens-farmhouse-curtains)
+- Fit inside-mounted tailored linen Roman shades or wood blinds, alone or under light drapery on the room side, or use relaxed sill-length cotton curtains in kitchens and breakfast nooks where easy daylight matters. (source: homes-and-gardens-farmhouse-curtains)
+- Leave utilitarian windows bare when daylight and fresh air take priority, and avoid stiff formal pleats and glossy fabrics. (source: livingetc-farmhouse)

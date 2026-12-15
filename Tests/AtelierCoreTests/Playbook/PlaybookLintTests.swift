@@ -94,6 +94,19 @@ struct PlaybookLintTests {
 
         let personal = Playbook(files: [], profiles: [], personal: profile, warnings: [])
         #expect(lint(personal).count == 2)
+
+        let coveringProfile = ProfileTestSupport.profile(
+            coveringGuidance: [
+                GuidanceEntry(text: "Mount rods 4 inches above the frame.", sourceID: nil),
+                GuidanceEntry(text: "Hang drapery two feet past the casing.", sourceID: nil),
+            ])
+        let coveringFindings = lint(Playbook(files: [], profiles: [coveringProfile], personal: nil, warnings: []))
+        #expect(coveringFindings.map(\.kind) == [.digit, .numberWord])
+        #expect(coveringFindings.map(\.entry) == ["covering guidance 1", "covering guidance 2"])
+        #expect(coveringFindings.allSatisfy { $0.field == "text" && $0.path == "profiles/test-style.md" })
+
+        let personalCoverings = Playbook(files: [], profiles: [], personal: coveringProfile, warnings: [])
+        #expect(lint(personalCoverings).count == 2)
     }
 
     @Test func aPlaceholderMustNameARealThreshold() {
@@ -152,6 +165,10 @@ struct PlaybookLintTests {
         for profile in playbook.profiles {
             #expect(profile.arrangement.count >= 3, "\(profile.id)")
             #expect(profile.avoid.count >= 2, "\(profile.id)")
+            #expect(profile.schemaVersion == 2, "\(profile.id)")
+            let coveringGuidance = profile.coveringGuidance ?? []
+            #expect((2...4).contains(coveringGuidance.count), "\(profile.id)")
+            #expect(coveringGuidance.allSatisfy { $0.sourceID != nil }, "\(profile.id)")
         }
     }
 

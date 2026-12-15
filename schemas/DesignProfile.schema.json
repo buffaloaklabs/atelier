@@ -204,7 +204,7 @@
   },
   "$schema" : "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties" : false,
-  "description" : "A design direction: targets on how a layout is arranged, and guidance for the model that proposes one. A profile file writes every field but arrangement and avoid in its YAML front matter; those come from the body's ## Arrangement and ## Avoid sections.",
+  "description" : "A design direction: targets on how a layout is arranged, and guidance for the model that proposes one. A profile file writes every field but arrangement, avoid and coveringGuidance in its YAML front matter; those come from the body's ## Arrangement, ## Avoid and ## Window coverings sections.",
   "properties" : {
     "allowsAngledFurniture" : {
       "type" : "boolean"
@@ -219,6 +219,12 @@
       "type" : "array"
     },
     "avoid" : {
+      "items" : {
+        "$ref" : "#/$defs/GuidanceEntry"
+      },
+      "type" : "array"
+    },
+    "coveringGuidance" : {
       "items" : {
         "$ref" : "#/$defs/GuidanceEntry"
       },

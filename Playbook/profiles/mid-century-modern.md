@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: mid-century-modern
 title: Mid-century modern
 kind: style
@@ -21,6 +21,9 @@ sources:
   - id: modern-rooms
     citation: "Edgar Kaufmann Jr., Modern Rooms of the Last Fifty Years (Museum of Modern Art, 1947)"
     checked: source
+  - id: cooper-hewitt-casements
+    citation: "Susan Brown, “Casements with More Structural Interest,” Cooper Hewitt, Smithsonian Design Museum, 2013-11-04, https://www.cooperhewitt.org/2013/11/04/casements-with-more-structural-interest/"
+    checked: secondhand
 tendencies:
   - measure: storageWalls
     maximum: 1
@@ -65,3 +68,9 @@ materials: [teak, walnut, wool, brass]
 - A tall chest or cabinet standing out in the room, wasting the floor around it. (source: tomorrows-house)
 - Case pieces scattered over several walls where one run of storage would serve. (source: tomorrows-house)
 - A path that crosses one group to reach another. (source: easier-living)
+
+## Window coverings
+
+- Respect expansive glass and timber framing: leave large view windows bare where privacy allows, or fit discreet inside-mounted roller shades or walnut and teak wood blinds. (source: tomorrows-house)
+- Hang light-filtering open-weave linen casement curtains on slim ceiling or traverse tracks, floor-length on unobstructed window walls and sill-length above windows where low cases stand underneath. (source: cooper-hewitt-casements)
+- Favor clean pinch-pleat or ripple-fold headings in natural beige, muted olive, or mustard weaves, and avoid heavy swags or ruffles. (source: tomorrows-house)

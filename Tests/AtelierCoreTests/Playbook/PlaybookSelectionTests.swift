@@ -12,6 +12,7 @@ struct PlaybookSelectionTests {
             case .roomType(let path, _, let entry), .general(let path, _, let entry): "\(path)/\(entry.id)"
             case .arrangement(let guidance): "arrangement: \(guidance.text)"
             case .avoid(let guidance): "avoid: \(guidance.text)"
+            case .coveringGuidance(let guidance): "coveringGuidance: \(guidance.text)"
             }
         }
     }
@@ -194,5 +195,69 @@ struct PlaybookSelectionTests {
                 #expect(!selection.entries.isEmpty)
             }
         }
+    }
+
+    @Test func windowCoveringsAreOmittedByDefaultAndIncludedWhenAsked() throws {
+        let directory = try Support.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Support.copy(Support.shipped.appendingPathComponent("general.md"), to: directory, as: "general.md")
+        try Support.copy(
+            Support.extra.appendingPathComponent("with-coverings.md"), to: directory,
+            as: "profiles/with-coverings.md")
+        let personalText =
+            try String(contentsOf: Support.extra.appendingPathComponent("personal.md"), encoding: .utf8)
+            + "\n\n## Window coverings\n\n- Honeycomb shades in bedrooms. (unsourced)\n"
+        // The personal profile lives outside the playbook folder, which would read it as a playbook file.
+        let personalDirectory = try Support.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: personalDirectory) }
+        let personalURL = personalDirectory.appendingPathComponent("personal.md")
+        try Data(personalText.utf8).write(to: personalURL)
+
+        let playbook = try Playbook.load(from: directory, personalProfile: personalURL)
+        let profile = try #require(playbook.profile(id: "made-up-with-coverings"))
+        #expect(profile.coveringGuidance?.count == 2)
+
+        // Compare with covering guidance removed: the default selection is byte-for-byte identical.
+        var strippedProfile = profile
+        strippedProfile.coveringGuidance = nil
+        var strippedPersonal = try #require(playbook.personal)
+        strippedPersonal.coveringGuidance = nil
+        var strippedPlaybook = playbook
+        strippedPlaybook.profiles = [strippedProfile]
+        strippedPlaybook.personal = strippedPersonal
+
+        let baseline = PlaybookSelection.select(from: strippedPlaybook, roomType: .livingRoom, profile: strippedProfile)
+        let defaultSelection = PlaybookSelection.select(from: playbook, roomType: .livingRoom, profile: profile)
+        #expect(defaultSelection.coveringGuidance.isEmpty)
+        #expect(defaultSelection.personal?.coveringGuidance == nil)
+        #expect(
+            defaultSelection.text(constants: .standard, catalog: .standard)
+                == baseline.text(constants: .standard, catalog: .standard))
+        #expect(!defaultSelection.text(constants: .standard, catalog: .standard).contains("Window coverings:"))
+
+        // When asked, both the design profile's and the personal profile's covering entries appear.
+        let withCoveringGuidance = PlaybookSelection.select(
+            from: playbook, roomType: .livingRoom, profile: profile, includeCoveringGuidance: true)
+        #expect(withCoveringGuidance.coveringGuidance == profile.coveringGuidance)
+        #expect(withCoveringGuidance.personal?.coveringGuidance == playbook.personal?.coveringGuidance)
+        let rendered = withCoveringGuidance.text(constants: .standard, catalog: .standard)
+        #expect(rendered.contains("Window coverings:"))
+        #expect(rendered.contains("- Hang light-filtering linen curtains to the floor on slender wood rods."))
+        #expect(rendered.contains("- Honeycomb shades in bedrooms."))
+
+        // Under a tighter budget, personal covering entries drop from the end before arrangement entries.
+        var longPersonal = try #require(playbook.personal)
+        longPersonal.coveringGuidance = (1...20).map {
+            GuidanceEntry(text: "Covering preference \(String(repeating: "x", count: $0)).", sourceID: nil)
+        }
+        var longPlaybook = playbook
+        longPlaybook.personal = longPersonal
+        let trimmed = PlaybookSelection.select(
+            from: longPlaybook, roomType: .livingRoom, profile: nil, budgetTokens: 150,
+            includeCoveringGuidance: true)
+        #expect(trimmed.estimatedTokens <= 150)
+        #expect(trimmed.personal?.arrangement == longPersonal.arrangement)
+        #expect((trimmed.personal?.coveringGuidance?.count ?? 0) < 20)
+        #expect(trimmed.personalEntriesLeftOut > 0)
     }
 }

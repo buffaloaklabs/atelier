@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: rustic
 title: Rustic
 kind: style
@@ -30,6 +30,12 @@ sources:
   - id: homes-and-gardens-cabin
     citation: "Kaitlin Madden, “Cabin decor ideas – 15 ways to create a cozy, rustic space,” Homes & Gardens, updated 2022-07-20"
     checked: source
+  - id: homes-and-gardens-country-curtains
+    citation: "Andrea Childs, “Country curtain ideas for living rooms – window dressings for rural settings,” Homes & Gardens, 2022-02-12, https://www.homesandgardens.com/interior-design/country-curtain-ideas-for-living-rooms"
+    checked: secondhand
+  - id: homes-and-gardens-farmhouse-curtains
+    citation: "Homes & Gardens, “Farmhouse curtain ideas – 15 beautiful yet rustic window treatments,” 2022-12-22, https://www.homesandgardens.com/interior-design/farmhouse-curtain-ideas"
+    checked: secondhand
 tendencies:
   # The hearth as the room's center (Stickley, Houzz). Read only where a conversation or reading zone holds a seat.
   - measure: naturalFocalZones
@@ -95,3 +101,9 @@ and the targets keep to that: the room gathers at the hearth, dining sits close 
 - A matched suite set out in mirrored pairs. (source: houzz-rustic-cabin)
 - A radiator or a screen taking the hearth's place as the focus. (source: craftsman-homes-hearth)
 - Polished, finished-looking furniture where pieces made from the material at hand would do. (source: log-cabins-and-cottages)
+
+## Window coverings
+
+- Leave high gable or private forest-view windows bare so timber framing and scenery stay unobstructed, or hang sturdy curtains of unbleached homespun linen, brushed wool, or cabin plaid in oatmeal, forest green, fieldstone gray, or rust on plain iron or wood rods. (source: homes-and-gardens-cabin)
+- Fit inside-mounted natural wood blinds, alone or under warm room-darkening wool or heavy linen drapery on the room side, for evening coziness and winter insulation. (source: homes-and-gardens-country-curtains)
+- Keep window hardware and headings plain and unadorned, avoiding glossy silk and formal ornate headings. (source: homes-and-gardens-farmhouse-curtains)

@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: traditional
 title: Traditional
 kind: style
@@ -18,6 +18,9 @@ sources:
   - id: chairish-traditional
     citation: "Chairish, “Traditional Interior Design Guide: Expert Tips & Timeless Ideas,” The Chairish Blog, January 9, 2025"
     checked: source
+  - id: homes-and-gardens-layering
+    citation: "Homes & Gardens, “How to layer window treatments like an interior designer,” 2025-03-18, https://www.homesandgardens.com/interior-design/window-treatments/how-to-layer-window-treatments"
+    checked: secondhand
 tendencies:
   # De Wolfe, ch. XI: "wherever there is a lone chair there is a small table to hold a reading-light"; every seat, where
   # Classical symmetry asks for two in three.
@@ -82,3 +85,9 @@ the hearth's axis, this profile asks for a room that is balanced, full and lit a
 - A piano or any single large piece placed so that it dominates the room. (source: de-wolfe-ch11)
 - A sparse room stripped to a few pieces, as a minimal contemporary room is. (source: chairish-traditional)
 - Surfaces littered with ornaments that are not used. (source: de-wolfe-ch10)
+
+## Window coverings
+
+- Hang tailored pinch-pleat drapery to the floor in rich silk, velvet, damask, glazed chintz, or printed linen in cream, burgundy, or deep navy, mounted high and wide on brass or turned wood rods. (source: chairish-traditional)
+- Layer a light-filtering sheer, tailored Roman shade, or stained wood blind close to the pane beneath lined drapery on the room side, so harsh glare softens by day and the room feels warm and enclosed at night. (source: homes-and-gardens-layering)
+- Avoid bare vinyl blinds, stark unlined synthetic panels, and gloomy over-draped festoons that shut out daylight and air. (source: chairish-traditional)

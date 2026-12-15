@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: retro
 title: Retro (sixties and seventies)
 kind: style
@@ -21,6 +21,15 @@ sources:
   - id: mental-floss-shag
     citation: "Jake Rossen, “Fuzzy Memory: Why Shag Carpeting Fell Out of Fashion,” Mental Floss, October 6, 2025"
     checked: source
+  - id: cooper-hewitt-casements
+    citation: "Susan Brown, “Casements with More Structural Interest,” Cooper Hewitt, Smithsonian Design Museum, 2013-11-04, https://www.cooperhewitt.org/2013/11/04/casements-with-more-structural-interest/"
+    checked: secondhand
+  - id: vam-post-war-textiles
+    citation: "“Post-war textiles,” Victoria and Albert Museum, last updated April 17, 2024, https://www.vam.ac.uk/articles/post-war-textiles"
+    checked: secondhand
+  - id: cranbrook-magnum
+    citation: "Jack Lenor Larsen and Win Andersen, Magnum (1970), Cranbrook Art Museum, https://cranbrookartmuseum.org/artwork/jack-lenor-larsen-win-andersen/"
+    checked: secondhand
 tendencies:
   # The conversation pit and the modular group that stood in for it sit out in the room, a room without walls, with
   # the seats in it; the sources give no share, so three in four lounge seats off the walls is an interpretation that
@@ -70,3 +79,9 @@ materials: [shag wool, velvet, molded plastic, chrome, walnut veneer]
 - Seats strung along the walls facing across an empty middle of the room. (source: another-conversation-pit)
 - A path that runs along the group's open edge, where people passing stand over those seated. (source: time-fall-of-the-pit)
 - Tall, upright formal seating that breaks the group's low line. (source: moma-italy-1972)
+
+## Window coverings
+
+- Hang floor-to-ceiling open-weave linen casement curtains on clean ceiling tracks to filter daylight across wide glass without breaking the room's low horizontal line. (source: cooper-hewitt-casements)
+- Hang drapery in large-scale, boldly colored fabric, as the late sixties moved from delicate prints to bigger motifs. (source: vam-post-war-textiles)
+- Favor rich texture and bold, lively color in drapery fabric over pale, delicate treatments. (source: cranbrook-magnum)

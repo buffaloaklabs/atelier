@@ -69,6 +69,13 @@ public enum RunPooling {
                         first: names[i], second: names[j],
                         detail: "playbook \(first.usesPlaybook ? "on" : "off") and \(run.usesPlaybook ? "on" : "off")")
                 }
+                if first.usesCoverings != run.usesCoverings {
+                    throw .settingsDiffer(
+                        first: names[i], second: names[j],
+                        detail:
+                            "coverings \(first.usesCoverings ? "on" : "off") and "
+                            + "\(run.usesCoverings ? "on" : "off")")
+                }
                 if profile == nil, Set(first.profileSet) != Set(run.profileSet) {
                     throw .settingsDiffer(
                         first: names[i], second: names[j],

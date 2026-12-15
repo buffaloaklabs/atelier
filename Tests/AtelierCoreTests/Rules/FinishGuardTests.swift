@@ -72,24 +72,36 @@ struct FinishGuardTests {
         "Sources/AtelierEvals",
         "Sources/AtelierStudio/Designer",
     ]
-    static let forbidden = [
+    static let surfaceForbidden = [
         "RoomSurfaces", "SurfaceFinish", "proposedSurfaces", ".surfaces", "SurfaceImage", "surfaceImage",
+    ]
+    static let coveringForbidden = [
         "WindowCovering", "OpeningCovering", "CoveringType", "proposedCoverings", ".coverings", "glazed",
+    ]
+    static let forbidden = surfaceForbidden + coveringForbidden
+
+    /// The designer's prompt section and wire conversion are the only files in `guardedFolders` that may name
+    /// coverings (decision 892); the critic and judge still strip them.
+    static let coveringExemptPaths: Set<String> = [
+        "Sources/AtelierDesigner/Prompts/CoveringsPromptSection.swift",
+        "Sources/AtelierDesigner/Wire/CoveringConversion.swift",
     ]
 
     @Test func noReaderNamesFinishes() throws {
         let repo = fixturesRoot.deletingLastPathComponent()
         var found: [String] = []
         for folder in Self.guardedFolders {
-            let enumerator = FileManager.default.enumerator(
-                at: repo.appending(path: folder), includingPropertiesForKeys: nil)
+            let folderURL = repo.appending(path: folder)
+            let enumerator = FileManager.default.enumerator(at: folderURL, includingPropertiesForKeys: nil)
             while let url = enumerator?.nextObject() as? URL {
                 guard url.pathExtension == "swift" else { continue }
+                let isCoveringExempt = Self.coveringExemptPaths.contains { url.path.hasSuffix("/\($0)") }
+                let names = isCoveringExempt ? Self.surfaceForbidden : Self.forbidden
                 // `AtelierDesigner` may strip proposals for a prompt, and nothing else.
                 let text = try String(contentsOf: url, encoding: .utf8)
                     .replacingOccurrences(of: "withoutProposedSurfaces", with: "")
                     .replacingOccurrences(of: "withoutProposals", with: "")
-                for name in Self.forbidden where text.contains(name) {
+                for name in names where text.contains(name) {
                     found.append("\(folder)/\(url.lastPathComponent): \(name)")
                 }
             }

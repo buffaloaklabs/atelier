@@ -31,14 +31,14 @@ final class DesignJobTests: @unchecked Sendable {
 
     private func run(
         _ profileIDs: [String?], designer: StandInDesigner, keptItems: [PlacedItem] = [],
-        profiles: [String: DesignProfile] = [:], hooks: DesignJob.Hooks = .init(),
+        includeCoverings: Bool = false, profiles: [String: DesignProfile] = [:], hooks: DesignJob.Hooks = .init(),
         events: Events = Events()
     ) async -> DesignRunRecord {
         let date = date
         return await DesignJob.run(
             DesignRequest(
                 roomSlug: "living-rect", briefText: "A reading corner, and movies at night.", profileIDs: profileIDs,
-                modelName: "made-up:model", keptItems: keptItems),
+                modelName: "made-up:model", keptItems: keptItems, includeCoverings: includeCoverings),
             room: room, store: store, library: library, designer: designer, playbook: nil, profiles: profiles,
             now: { date }, timeZone: pacific, hooks: hooks, progress: events.append)
     }
@@ -243,6 +243,41 @@ final class DesignJobTests: @unchecked Sendable {
         #expect(attempt.failure?.message.contains("made-up-other-room") == true)
         #expect(attempt.made != nil)
     }
+
+    @Test func includeCoveringsReachesDesignCalling() async throws {
+        let designer = StandInDesigner(["japandi": .layout("style-japandi"), "none": .layout("good")])
+        _ = await run(["japandi", nil], designer: designer, includeCoverings: true)
+        #expect(designer.receivedCalls.map(\.includeCoverings) == [true, true])
+
+        _ = await run([nil], designer: designer, includeCoverings: false)
+        #expect(designer.receivedCalls.last?.includeCoverings == false)
+    }
+
+    @Test func proposedCoveringsAreSavedOnTheLayout() async throws {
+        let coverings = [
+            OpeningCovering(
+                openingID: "window-1",
+                covering: WindowCovering(
+                    type: .drapery, mount: .outside, opacity: .lightFiltering, material: "linen",
+                    color: LabColor(srgbHex: "#F2EDE4"), length: .floor, source: .designer))
+        ]
+        var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        layout.proposedCoverings = coverings
+        var broken = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
+        broken.proposedCoverings = coverings
+
+        let designer = StandInDesigner(["none": .made(layout), "japandi": .made(broken)])
+        let record = await run([nil, "japandi"], designer: designer, includeCoverings: true)
+        #expect(record.attempts.map(\.ending) == [.saved, .saved])
+
+        let saved = try store.layout(variant: "none-20261205-1432")
+        #expect(saved.proposedCoverings == coverings)
+        #expect(saved.schemaVersion == 5)
+
+        let repaired = try store.layout(variant: "japandi-20261205-1432")
+        #expect(repaired.proposedCoverings == coverings)
+        #expect(repaired.schemaVersion == 5)
+    }
 }
 
 /// A designer that answers each style from a script: a fixture layout, a layout, a failure, a refusal, or a hold that
@@ -262,6 +297,7 @@ final class StandInDesigner: DesignCalling {
         var mostInFlight = 0
         var sawCancel = 0
         var briefs: [DesignBrief] = []
+        var receivedCalls: [DesignCall] = []
     }
 
     private let answers: [String: Answer]
@@ -287,6 +323,7 @@ final class StandInDesigner: DesignCalling {
     var mostInFlight: Int { state.withLock { $0.mostInFlight } }
     var sawCancel: Int { state.withLock { $0.sawCancel } }
     var briefs: [DesignBrief] { state.withLock { $0.briefs } }
+    var receivedCalls: [DesignCall] { state.withLock { $0.receivedCalls } }
 
     func waitForCalls(_ count: Int) async throws {
         for _ in 0..<500 where calls < count { try await Task.sleep(for: .milliseconds(10)) }
@@ -304,6 +341,7 @@ final class StandInDesigner: DesignCalling {
             state.inFlight += 1
             state.mostInFlight = max(state.mostInFlight, state.inFlight)
             state.briefs.append(call.brief)
+            state.receivedCalls.append(call)
         }
         defer { state.withLock { $0.inFlight -= 1 } }
         progress(.waitingForModel)

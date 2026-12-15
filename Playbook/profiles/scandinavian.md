@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: scandinavian
 title: Scandinavian
 kind: style
@@ -24,6 +24,9 @@ sources:
   - id: livingetc-rules
     citation: "James Cunningham, “7 Scandinavian Design Rules That Almost No One Else Follows in Their Homes, but Really Should,” Livingetc, 2026-06-16"
     checked: source
+  - id: livingetc-scandi-windows
+    citation: "James Cunningham, “8 Scandi-Inspired Window Treatments That Will Make Your Home Feel Calmer, Brighter, and More Grounded,” Livingetc, 2026-06-12, https://www.livingetc.com/advice/scandi-inspired-window-treatments"
+    checked: secondhand
 tendencies:
   # Many small lamps, after Louis Poulsen's islands of light and Wiking's lamps by the sofa; the density is an
   # interpretation, set above Japandi's ceiling so the two cannot both be met.
@@ -83,3 +86,9 @@ materials: [birch, pine, ash, wool, linen, sheepskin]
 - A single bright fixture in the middle of the ceiling as the room's only light. (source: wiking-homes-and-gardens)
 - A bare bulb that glares; a lamp should hide its source and give soft light. (source: scandinavian-design-1961)
 - Storage added as a freestanding object out in the room. (source: livingetc-rules)
+
+## Window coverings
+
+- Leave windows bare where privacy allows so sills stay open for plants and small lamps, or hang sheer and light-filtering linen curtains in chalk white, pale oatmeal, or dove gray that blend calmly into the wall. (source: livingetc-scandi-windows)
+- Mount airy floor-skimming curtains on slender minimal rods extended past the frame so drawn-back fabric clears the glass, or fit light linen Roman shades, pale wood blinds, or pale roller shades where privacy or summer sleeping darkness is needed. (source: livingetc-scandi-windows)
+- Avoid heavy, dark, opaque draperies and ornate headings that steal daylight from the room. (source: beauty-for-all)

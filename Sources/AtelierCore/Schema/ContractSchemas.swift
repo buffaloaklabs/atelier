@@ -826,11 +826,13 @@ extension DesignProfile: SchemaDescribed {
                 "materials": .array(items: .text, minItems: nil),
                 "arrangement": .array(items: GuidanceEntry.reference, minItems: nil),
                 "avoid": .array(items: GuidanceEntry.reference, minItems: nil),
+                "coveringGuidance": .array(items: GuidanceEntry.reference, minItems: nil),
             ],
-            optional: ["living"],
+            optional: ["living", "coveringGuidance"],
             description: "A design direction: targets on how a layout is arranged, and guidance for the model that "
-                + "proposes one. A profile file writes every field but arrangement and avoid in its YAML front "
-                + "matter; those come from the body's ## Arrangement and ## Avoid sections.")
+                + "proposes one. A profile file writes every field but arrangement, avoid and coveringGuidance in its "
+                + "YAML front matter; those come from the body's ## Arrangement, ## Avoid and ## Window coverings "
+                + "sections.")
     }
 }
 
@@ -1123,7 +1125,9 @@ extension OpeningCovering: SchemaDescribed {
     public static let schemaName = "OpeningCovering"
     public static var jsonSchema: JSONSchema {
         .record(
-            ["openingID": .identifier, "covering": WindowCovering.reference],
-            description: "A window's or glazed door's covering.")
+            ["openingID": .identifier, "covering": WindowCovering.reference, "over": WindowCovering.reference],
+            optional: ["over"],
+            description:
+                "A window's or glazed door's covering, and optionally a drapery hung over it on the room side.")
     }
 }

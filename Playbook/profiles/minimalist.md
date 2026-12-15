@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: minimalist
 title: Minimalist
 kind: style
@@ -21,6 +21,9 @@ sources:
   - id: good-design
     citation: "Dieter Rams, ten principles for good design, as Vitsœ publishes them (vitsoe.com, “Good design”)"
     checked: source
+  - id: livingetc-minimalist-curtains
+    citation: "Livingetc, “Are curtains good for minimalist homes? The rules minimalist interior designers live by when dressing windows,” 2023-08-29, https://www.livingetc.com/advice/are-curtains-good-for-minimalist-homes"
+    checked: secondhand
 tendencies:
   # The clear floor is shared with Japandi, and no source gives it a degree, so the bound is Japandi's.
   - measure: openFloor
@@ -71,3 +74,9 @@ materials: [white plaster, concrete, pale stone, steel, glass]
 - Decorative pieces bought for show, and objects left out instead of in closed cabinets. (source: manual-of-the-dwelling)
 - Anything that is not needed; what stays should be neutral and restrained. (source: good-design)
 - Pieces turned off the room's directions, and groups that drift out of line. (source: livingetc-minimalist-living-rooms)
+
+## Window coverings
+
+- Leave clean architectural windows bare where privacy allows, or fit sleek inside-mounted roller shades or tailored flat Roman shades in white or pale gray, using matte black only as sheer solar mesh or to match black frames, so raised shades disappear cleanly. (source: livingetc-minimalist-curtains)
+- Where fabric is wanted to soften hard plaster or concrete, hang sheer or light-filtering linen and voile panels from ceiling to floor in a wave fold matching the wall color. (source: livingetc-minimalist-curtains)
+- Avoid heavy, sagging, ornate, or patterned drapery and decorative hardware that breaks the room's quiet grid. (source: livingetc-minimalist-curtains)

@@ -17,6 +17,8 @@ public struct IntentGenerator: Sendable {
     /// The design playbook whose selection and profile go into the prompt (`PlaybookSection`); `nil` sends the prompt
     /// as it was before the playbook existed.
     public var playbook: Playbook?
+    /// Whether to ask the model for window coverings (`CoveringsPromptSection`).
+    public var coverings: Bool
 
     public init(
         modelName: String,
@@ -24,7 +26,8 @@ public struct IntentGenerator: Sendable {
         reasoning: ContextOptions.ReasoningLevel? = nil,
         attachPlanImage: Bool = true,
         planImages: (any PlanImageProviding)? = nil,
-        playbook: Playbook? = nil
+        playbook: Playbook? = nil,
+        coverings askForCoverings: Bool = false
     ) {
         self.modelName = modelName
         self.model = model
@@ -32,6 +35,7 @@ public struct IntentGenerator: Sendable {
         self.attachPlanImage = attachPlanImage
         self.planImages = planImages
         self.playbook = playbook
+        coverings = askForCoverings
     }
 
     /// A generator for the model `descriptor` makes, named by the descriptor. Throws what making the model throws.
@@ -40,11 +44,12 @@ public struct IntentGenerator: Sendable {
         reasoning: ContextOptions.ReasoningLevel? = nil,
         attachPlanImage: Bool = true,
         planImages: (any PlanImageProviding)? = nil,
-        playbook: Playbook? = nil
+        playbook: Playbook? = nil,
+        coverings: Bool = false
     ) throws {
         self.init(
             modelName: descriptor.name, model: try descriptor.make(), reasoning: reasoning,
-            attachPlanImage: attachPlanImage, planImages: planImages, playbook: playbook)
+            attachPlanImage: attachPlanImage, planImages: planImages, playbook: playbook, coverings: coverings)
         classifyFailure = descriptor.classifyFailure
     }
 
@@ -64,7 +69,8 @@ public struct IntentGenerator: Sendable {
             record.failure = refusal
             return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: record)
         }
-        let (instructions, text) = IntentPrompt.build(room: room, brief: brief, playbook: playbook)
+        let (instructions, text) = IntentPrompt.build(
+            room: room, brief: brief, playbook: playbook, coverings: coverings)
         let image = DirectLayoutGenerator.planImage(
             room: room, brief: brief, attach: attachPlanImage, planImages: planImages,
             canSee: model.capabilities.contains(.vision))
@@ -77,12 +83,34 @@ public struct IntentGenerator: Sendable {
             }
         }
         let session = LanguageModelSession(model: model, instructions: instructions)
+        var generated: GeneratedIntent
+        if coverings {
+            guard
+                let response = await respond(
+                    IntentProposalWithCoverings.self, to: prompt, in: session, record: &record)
+            else {
+                return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: record, profile: profile)
+            }
+            generated = GeneratedIntent.converting(response.content, room: room, brief: brief, record: record)
+        } else {
+            guard let response = await respond(IntentProposal.self, to: prompt, in: session, record: &record) else {
+                return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: record, profile: profile)
+            }
+            generated = GeneratedIntent.converting(response.content, room: room, brief: brief, record: record)
+        }
+        generated.profile = profile
+        return generated
+    }
+
+    private func respond<Answer: Generable>(
+        _ type: Answer.Type, to prompt: Prompt, in session: LanguageModelSession, record: inout GenerationRecord
+    ) async -> LanguageModelSession.Response<Answer>? {
         let clock = ContinuousClock()
         let start = clock.now
-        let response: LanguageModelSession.Response<IntentProposal>
+        let response: LanguageModelSession.Response<Answer>
         do {
             response = try await session.respond(
-                to: prompt, generating: IntentProposal.self,
+                to: prompt, generating: Answer.self,
                 contextOptions: ContextOptions(includeSchemaInPrompt: true, reasoningLevel: reasoning))
         } catch {
             record.latencySeconds = durationSeconds(clock.now - start)
@@ -90,7 +118,7 @@ public struct IntentGenerator: Sendable {
             if let kind = classifyFailure?(error) { failure.kind = kind }
             record.failure = failure
             record.rawJSON = raw ?? DirectLayoutGenerator.lastResponse(in: session) ?? ""
-            return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: record, profile: profile)
+            return nil
         }
         record.latencySeconds = durationSeconds(clock.now - start)
         record.inputTokens = response.usage.input.totalTokenCount
@@ -98,9 +126,7 @@ public struct IntentGenerator: Sendable {
         record.outputTokens = response.usage.output.totalTokenCount
         record.reasoningTokens = response.usage.output.reasoningTokenCount
         record.rawJSON = response.rawContent.jsonString
-        var generated = GeneratedIntent.converting(response.content, room: room, brief: brief, record: record)
-        generated.profile = profile
-        return generated
+        return response
     }
 }
 
@@ -111,8 +137,24 @@ extension GeneratedIntent {
     public static func converting(
         _ proposal: IntentProposal, room: Room, brief: DesignBrief, record: GenerationRecord
     ) -> GeneratedIntent {
+        converting(proposal.converted(for: room, brief: brief), room: room, brief: brief, record: record)
+    }
+
+    /// `proposal` and its window coverings converted for `brief` in `room` (validated).
+    public static func converting(
+        _ proposal: IntentProposalWithCoverings, room: Room, brief: DesignBrief, record: GenerationRecord
+    ) -> GeneratedIntent {
+        let (converted, convertedCoverings, coveringIssues) = proposal.convertedWithCoverings(for: room, brief: brief)
+        var result = converting(converted, room: room, brief: brief, record: record)
+        result.record.issues += coveringIssues
+        result.convertedCoverings = convertedCoverings
+        return result
+    }
+
+    private static func converting(
+        _ converted: ConvertedIntent, room: Room, brief: DesignBrief, record: GenerationRecord
+    ) -> GeneratedIntent {
         var record = record
-        let converted = proposal.converted(for: room, brief: brief)
         record.issues = converted.issues
         guard !converted.intent.items.isEmpty else {
             let first = converted.issues.first.map { ", the first at \($0.path): \($0.problem)" } ?? ""
@@ -139,24 +181,32 @@ extension GeneratedIntent {
     }
 
     /// The intent a recorded call's answer states, converted again for `brief` in `room` (validated) by this build: the
-    /// model's answer (`record.rawJSON`) decoded as an `IntentProposal` and converted as `IntentGenerator` converts a
-    /// fresh one, keeping the call's model, start, latency and tokens. What the earlier conversion and solve added to the
-    /// record (issues, failure, `solverSeconds`) is dropped and made again. A record whose answer does not decode (a
-    /// call that failed, or an answer the model got wrong) is returned as recorded with no intent, without
-    /// `solverSeconds`, so nothing is solved.
-    public static func recorded(_ record: GenerationRecord, room: Room, brief: DesignBrief) -> GeneratedIntent {
+    /// model's answer (`record.rawJSON`) decoded as an `IntentProposal` (or `IntentProposalWithCoverings` when
+    /// `coverings` is true) and converted as `IntentGenerator` converts a fresh one, keeping the call's model, start,
+    /// latency and tokens. What the earlier conversion and solve added to the record (issues, failure, `solverSeconds`)
+    /// is dropped and made again. A record whose answer does not decode (a call that failed, or an answer the model got
+    /// wrong) is returned as recorded with no intent, without `solverSeconds`, so nothing is solved.
+    public static func recorded(
+        _ record: GenerationRecord, room: Room, brief: DesignBrief, coverings: Bool = false
+    ) -> GeneratedIntent {
         var call = record
         call.issues = []
         call.failure = nil
         call.solverSeconds = nil
-        guard !record.rawJSON.isEmpty, record.failure.map({ $0.kind == .answer }) ?? true,
-            let proposal = try? IntentProposal(GeneratedContent(json: record.rawJSON))
-        else {
+        guard !record.rawJSON.isEmpty, record.failure.map({ $0.kind == .answer }) ?? true else {
             var kept = record
             kept.solverSeconds = nil
             return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: kept)
         }
-        return converting(proposal, room: room, brief: brief, record: call)
+        if coverings, let proposal = try? IntentProposalWithCoverings(GeneratedContent(json: record.rawJSON)) {
+            return converting(proposal, room: room, brief: brief, record: call)
+        }
+        if !coverings, let proposal = try? IntentProposal(GeneratedContent(json: record.rawJSON)) {
+            return converting(proposal, room: room, brief: brief, record: call)
+        }
+        var kept = record
+        kept.solverSeconds = nil
+        return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: kept)
     }
 }
 
@@ -176,6 +226,8 @@ public struct GeneratedIntent: Sendable {
     /// The design profile the brief named, which the solver works within and the report is evaluated under; `nil` for
     /// none.
     public var profile: DesignProfile?
+    /// Validated window coverings converted from the model's answer, applied to the solver's layout.
+    public var convertedCoverings: ConvertedCoverings?
 
     public init(
         intent: DesignIntent?,
@@ -183,7 +235,8 @@ public struct GeneratedIntent: Sendable {
         record: GenerationRecord,
         droppedItemIDs: [String] = [],
         droppedRelations: [Int] = [],
-        profile: DesignProfile? = nil
+        profile: DesignProfile? = nil,
+        convertedCoverings: ConvertedCoverings? = nil
     ) {
         self.intent = intent
         self.keptItems = keptItems
@@ -191,6 +244,7 @@ public struct GeneratedIntent: Sendable {
         self.droppedItemIDs = droppedItemIDs
         self.droppedRelations = droppedRelations
         self.profile = profile
+        self.convertedCoverings = convertedCoverings
     }
 }
 
@@ -256,8 +310,9 @@ extension GeneratedIntent {
                 kind: .answer, message: "The solver placed no layout: \(Self.reasons(output, intent: intent))")
             return SolvedIntent(generated: result(nil, nil, dropped: nil), output: output)
         }
-        let report = RuleCatalog.standard.evaluate(room: room, layout: best.layout, profile: profile)
-        return SolvedIntent(generated: result(best.layout, report, dropped: best.droppedItemIDs), output: output)
+        let finalLayout = convertedCoverings?.applying(to: best.layout) ?? best.layout
+        let report = RuleCatalog.standard.evaluate(room: room, layout: finalLayout, profile: profile)
+        return SolvedIntent(generated: result(finalLayout, report, dropped: best.droppedItemIDs), output: output)
     }
 
     /// Why the solver returned no layout, in one line. A failed relation is named by its kind and items, since its

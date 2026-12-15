@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: mediterranean
 title: Mediterranean
 kind: style
@@ -21,6 +21,9 @@ sources:
   - id: homes-and-gardens-mediterranean
     citation: "Pippa Blenkinsop, “Mediterranean decor – 11 ways to embrace this relaxed look at home,” Homes & Gardens, 2022-04-17"
     checked: source
+  - id: livingetc-mediterranean-guide
+    citation: "Livingetc, “Mediterranean Interior Design — Everything You Need To Know,” 2026-04-14, https://www.livingetc.com/advice/mediterranean-interior-design"
+    checked: secondhand
 tendencies:
   # Every source asks for few pieces with space around each; the sources give no figure, so 0.72, between no
   # profile's usual reading and Japandi's emptier floor, is an interpretation.
@@ -84,3 +87,9 @@ arrangement. Named for the style; not affiliated with or endorsed by anyone.
 - Crowding: a larger piece needs space free of small objects around it. (source: italian-renaissance-eberlein)
 - Filling the room with too many things, where restraint is the style. (source: spanish-house-newcomb)
 - Small ornaments scattered over every surface. (source: spanish-interiors-byne)
+
+## Window coverings
+
+- Temper harsh midday sun with walnut or whitewashed wood blinds or relaxed linen Roman shades fitted inside the frame, so air and filtered light still move through. (source: livingetc-mediterranean-guide)
+- Hang lightweight, breezy linen or sheer cotton drapery in whitewash, warm cream, or sun-faded earth tones on simple wrought-iron rods so curtains stir in the breeze. (source: livingetc-mediterranean-guide)
+- Keep deep plastered or arched window reveals clean, even bare where overhangs shade the glass, and avoid heavy, light-choking draperies that shut out the garden. (source: livingetc-mediterranean-guide)

@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: transitional
 title: Transitional
 kind: style
@@ -24,6 +24,9 @@ sources:
   - id: houzz-gaskill
     citation: "Laura Gaskill, \"Your Guide to Transitional Style,\" Houzz, 2019-05-22"
     checked: source
+  - id: homes-and-gardens-layering
+    citation: "Homes & Gardens, “How to layer window treatments like an interior designer,” 2025-03-18, https://www.homesandgardens.com/interior-design/window-treatments/how-to-layer-window-treatments"
+    checked: secondhand
 tendencies:
   # Balanced on the focal point, but the sources ask for some asymmetry and for pieces answering each other by weight
   # rather than as matched pairs; the band between Bohemian's cap and classical symmetry's floor is an interpretation.
@@ -83,3 +86,9 @@ pieces; what they say of arrangement is balance without strict mirroring, a well
 - Mirror-image pairs throughout, which reads as formal traditional rather than transitional. (source: livingetc-living)
 - Lighting the room from a single flat source overhead. (source: livingetc-living)
 - Ornate, fussy pieces and decoration. (source: houzz-gaskill)
+
+## Window coverings
+
+- Layer clean-lined inside-mounted shades, such as tailored Roman, honeycomb, or neutral roller shades, beneath straight floor-length linen or cotton-blend drapery in cream, greige, or warm gray. (source: homes-and-gardens-layering)
+- Choose tonal solids or quiet, subtle weaves with neat pinch or ripple-fold pleats on simple brushed-nickel or dark bronze rods, mounted high to draw the eye upward without heavy ornament. (source: chairish-guide)
+- Avoid ornate traditional treatments, fussy tassels, and stark bare windows that leave a balanced room feeling cold. (source: houzz-gaskill)

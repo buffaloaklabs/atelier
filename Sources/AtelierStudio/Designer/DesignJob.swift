@@ -15,10 +15,12 @@ public struct DesignRequest: Sendable, Equatable {
     public var keptItems: [PlacedItem]
     /// Whether the plan's image goes to a model that can see it.
     public var attachPlanImage: Bool
+    /// Whether to ask the model to propose window coverings.
+    public var includeCoverings: Bool
 
     public init(
         roomSlug: String, briefText: String, profileIDs: [String?], modelName: String, path: DesignPath = .intent,
-        keptItems: [PlacedItem] = [], attachPlanImage: Bool = true
+        keptItems: [PlacedItem] = [], attachPlanImage: Bool = true, includeCoverings: Bool = false
     ) {
         self.roomSlug = roomSlug
         self.briefText = briefText
@@ -27,6 +29,7 @@ public struct DesignRequest: Sendable, Equatable {
         self.path = path
         self.keptItems = keptItems
         self.attachPlanImage = attachPlanImage
+        self.includeCoverings = includeCoverings
     }
 }
 
@@ -130,7 +133,8 @@ public enum DesignJob {
                         styled.profileID = request.profileIDs[index]
                         let call = DesignCall(
                             room: room.room, brief: styled, modelName: request.modelName, path: request.path,
-                            attachPlanImage: request.attachPlanImage, playbook: playbook)
+                            attachPlanImage: request.attachPlanImage, playbook: playbook,
+                            includeCoverings: request.includeCoverings)
                         group.addTask {
                             // The card's elapsed time is the wall clock's; `now` names the layouts, and `--now`
                             // fixes it for screenshots.

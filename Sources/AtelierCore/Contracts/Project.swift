@@ -60,10 +60,10 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// 820), a line of a later kind version 7 (decisions 836 and 837), a door's answer that says its `leaves` (a pair
 /// of doors) version 8 (decision 860), a door's answer that makes the opening a passage, with no swing, version 9
 /// (decision 862) and a coverings line (a `coverings` or `glazed` answer or a `setCoverings` edit) version 10 (decision
-/// 883), so an older build refuses any of them as written by a newer version rather than as malformed.
+/// 883) and a coverings line holding a drapery over a covering version 11 (decision 902), so an older build refuses any of them as written by a newer version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = 10
+    public static let currentSchemaVersion = 11
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -77,6 +77,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The version a coverings line is written at: a `coverings` or `glazed` answer or a `setCoverings` edit (decision
     /// 883).
     public static let coveringsSchemaVersion = 10
+    /// The version a coverings line holding a drapery over a covering is written at (decision 902).
+    public static let layeredCoveringsSchemaVersion = 11
     /// The version a finishes line holding an image is written at (decision 820).
     public static let surfaceImageSchemaVersion = 6
     /// The version a `place`, `add` or `setPiece` line of a later kind is written at (`FurnitureKind.laterKinds`, decisions
@@ -178,6 +180,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         switch answer {
         case .surfaces(let surfaces):
             surfaces?.hasImage == true ? surfaceImageSchemaVersion : roomSurfacesSchemaVersion
+        case .coverings(let coverings) where OpeningCovering.anyLayered(coverings):
+            layeredCoveringsSchemaVersion
         case .coverings, .glazed:
             coveringsSchemaVersion
         case .door(_, _, nil):
@@ -200,6 +204,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         case .setPiece(_, let piece?) where piece.kind.isLaterKind: laterKindSchemaVersion
         case .setSurfaces(let surfaces) where surfaces?.hasImage == true: surfaceImageSchemaVersion
         case .setSurfaces: roomSurfacesSchemaVersion
+        case .setCoverings(let coverings) where OpeningCovering.anyLayered(coverings): layeredCoveringsSchemaVersion
         case .setCoverings: coveringsSchemaVersion
         case .setPiece: pieceSchemaVersion
         case .place(let item) where item.pieceID != nil: pieceSchemaVersion

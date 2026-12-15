@@ -26,20 +26,30 @@ public struct PromptSection: Sendable, Equatable {
 /// The prompt that asks a model for a complete layout with coordinates (spec section 8, the direct path).
 public enum DirectLayoutPrompt {
     /// The instructions (the model's role, the language, that its coordinates will be measured, and the coordinate
-    /// conventions) and the prompt (`sections(room:brief:playbook:)`, rendered).
+    /// conventions) and the prompt (`sections(room:brief:playbook:coverings:)`, rendered).
     public static func build(
-        room: Room, brief: DesignBrief, playbook: Playbook? = nil
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
     ) -> (instructions: String, prompt: String) {
-        (instructions, PromptSection.render(sections(room: room, brief: brief, playbook: playbook)))
+        (
+            instructions,
+            PromptSection.render(sections(room: room, brief: brief, playbook: playbook, coverings: coverings))
+        )
+    }
+
+    /// The answer format as JSON Schema: `LayoutProposal`'s generation schema (or with window coverings when
+    /// `coverings` is true), whose guides the model reads, with sorted keys.
+    public static func schemaText(coverings: Bool) -> String {
+        let schema = coverings ? LayoutProposalWithCoverings.generationSchema : LayoutProposal.generationSchema
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(schema) else { return "" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// The answer format as JSON Schema: `LayoutProposal`'s generation schema, whose guides the model reads, with sorted
     /// keys. The session sends the model this schema with every call.
     public static var schemaText: String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(LayoutProposal.generationSchema) else { return "" }
-        return String(decoding: data, as: UTF8.self)
+        schemaText(coverings: false)
     }
 
     /// The instructions every direct-layout call carries.
@@ -56,10 +66,13 @@ public enum DirectLayoutPrompt {
 
     /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `brief`, `requirements`,
     /// `rules`, then, with a `playbook`, the sections `PlaybookSection` gives for the brief's room type and profile
-    /// (`playbook`, `profile`, `personal`, each when it has something to say), then `furniture` and `procedure`. With
-    /// `playbook` `nil` the sections are the ones this prompt had before the playbook existed, byte for byte, whatever
-    /// the brief's `profileID`.
-    public static func sections(room: Room, brief: DesignBrief, playbook: Playbook? = nil) -> [PromptSection] {
+    /// (`playbook`, `profile`, `personal`, each when it has something to say), then `coverings` (only when
+    /// `coverings` is true), then `furniture` and `procedure`. With `playbook` `nil` and `coverings` `false`, the
+    /// sections are the ones this prompt had before the playbook existed, byte for byte, whatever the brief's
+    /// `profileID`.
+    public static func sections(
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+    ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         if !brief.keptItems.isEmpty {
             sections.append(
@@ -69,8 +82,14 @@ public enum DirectLayoutPrompt {
             PromptSection(id: "brief", title: "The brief", body: brief.text),
             PromptSection(id: "requirements", title: "Requirements", body: requirements(brief)),
         ]
-        return PlaybookSection.inserting(
-            into: sections + fixedSections, brief: brief, playbook: playbook, forIntent: false)
+        let (withPlaybook, selection) = PlaybookSection.inserting(
+            into: sections + fixedSections, brief: brief, playbook: playbook, forIntent: false,
+            includeCoveringGuidance: coverings)
+        guard coverings else { return withPlaybook }
+        var result = withPlaybook
+        let index = result.firstIndex { $0.id == "furniture" } ?? result.endIndex
+        result.insert(CoveringsPromptSection.section(room: room, selection: selection), at: index)
+        return result
     }
 
     /// The sections every case's prompt ends with, the same whatever the room and brief: `rules`, `furniture` and
@@ -93,14 +112,20 @@ public enum DirectLayoutPrompt {
     /// Everything a direct-layout call tells the model that does not depend on the case: the instructions, the fixed
     /// sections, the image note and the answer format's schema. An eval run stores it, with its digest, so runs made
     /// with different prompts can be told apart.
-    public static var templateText: String {
+    public static func templateText(coverings: Bool) -> String {
         "=== instructions ===\n\(instructions)\n=== fixed sections ===\n\(PromptSection.render(fixedSections))\n"
-            + "=== image note ===\n\(imageNote)\n=== schema ===\n\(schemaText)\n"
+            + "=== image note ===\n\(imageNote)\n=== schema ===\n\(schemaText(coverings: coverings))\n"
+    }
+
+    public static var templateText: String {
+        templateText(coverings: false)
     }
 
     /// The instructions and prompt one case sends, as an eval run stores them.
-    public static func caseText(room: Room, brief: DesignBrief, playbook: Playbook? = nil) -> String {
-        let (instructions, prompt) = build(room: room, brief: brief, playbook: playbook)
+    public static func caseText(
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+    ) -> String {
+        let (instructions, prompt) = build(room: room, brief: brief, playbook: playbook, coverings: coverings)
         return "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
     }
 

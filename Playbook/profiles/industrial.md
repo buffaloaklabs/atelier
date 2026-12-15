@@ -1,5 +1,5 @@
 ---
-schemaVersion: 1
+schemaVersion: 2
 id: industrial
 title: Industrial
 kind: style
@@ -69,3 +69,9 @@ targets hold.
 - Solid partitions where furniture could divide the space and still let it change. (source: loft-apartment-style)
 - Pieces so small they get lost in the room's volume. (source: loft-apartment-style)
 - Clutter on the floor and the surfaces. (source: industrial-interior-design)
+
+## Window coverings
+
+- Leave steel-framed or factory-style windows bare where privacy allows, or fit inside-mounted roller shades, including sheer solar-screen weaves, in concrete gray, charcoal, or canvas linen matching the wall or mullion color so tall views stay unobstructed. (source: loft-apartment-style)
+- Where bare glass needs softening or acoustic warmth, hang simple unornamented floor-length drapery, ripple-fold if hung from a ceiling track, in heavy raw linen or coarse cotton. (source: loft-apartment-style)
+- Use clean-lined dark wood blinds where precise glare control is needed, and avoid ruffled, scalloped, or heavily patterned curtains. (source: high-tech)

@@ -13,6 +13,9 @@ import Foundation
 ///   or `apronDrop` below the sill.
 /// - `none` draws nothing.
 ///
+/// A drapery over a covering (decision 902) is drawn the same way, `layeredDraperyOffset` from the wall, which is past
+/// every panel of the covering under it, so the two never share a surface.
+///
 /// An inside mount sits in the wall's thickness, behind the wall line; an outside mount, a door's and a drapery's sit
 /// in front of it, in the room.
 enum CoveringGeometry {
@@ -36,10 +39,25 @@ enum CoveringGeometry {
     static let insideInset = 0.01
     /// How far a drapery stops above the floor.
     static let floorClearance = 0.01
+    /// How far from the wall's face a drapery over another covering starts: past a drapery's own depth (0.01 + 0.05),
+    /// plus a centimeter so its panels never z-fight with the covering under it.
+    static let layeredDraperyOffset = 0.07
 
     /// The panels of `covering` in `room`, empty for `none` or an opening the room lacks.
     static func panels(for covering: OpeningCovering, in room: Room) -> [Prism] {
-        guard covering.covering.type != .none, let opening = room.opening(covering.openingID),
+        panels(of: covering.covering, openingID: covering.openingID, in: room, draperyNear: 0.01)
+    }
+
+    /// The panels of the drapery over `covering`, empty when it has none.
+    static func overPanels(for covering: OpeningCovering, in room: Room) -> [Prism] {
+        guard let over = covering.over, over.type == .drapery, covering.covering.type != .none else { return [] }
+        return panels(of: over, openingID: covering.openingID, in: room, draperyNear: layeredDraperyOffset)
+    }
+
+    private static func panels(
+        of covering: WindowCovering, openingID: String, in room: Room, draperyNear near: Double
+    ) -> [Prism] {
+        guard covering.type != .none, let opening = room.opening(openingID),
             let wall = room.wall(opening.wallID)
         else { return [] }
         let along = wall.segment.direction
@@ -63,15 +81,14 @@ enum CoveringGeometry {
         let frameTop = min(opening.sillHeight + opening.height, wallTop)
         let outsideTop = min(frameTop + outsideTopAllowance, wallTop)
 
-        if covering.covering.type == .drapery {
+        if covering.type == .drapery {
             let stack = max(draperyMinimumStack, opening.width * draperyStackRatio)
             let bottom: Double =
-                switch covering.covering.length {
+                switch covering.length {
                 case .sill: sill
                 case .apron: max(floorClearance, sill - apronDrop)
                 case .floor, nil: floorClearance
                 }
-            let near = 0.01
             let far = near + draperyDepth
             return [
                 box(from: left - stack, to: left, nearer: near, farther: far, bottom: bottom, top: outsideTop),
@@ -79,7 +96,7 @@ enum CoveringGeometry {
             ].compactMap { $0 }
         }
 
-        switch covering.covering.mount {
+        switch covering.mount {
         case .outside:
             let top = outsideTop
             let bottom = top - shadeLowered * (top - sill)

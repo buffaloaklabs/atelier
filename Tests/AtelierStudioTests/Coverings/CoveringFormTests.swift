@@ -167,3 +167,62 @@ struct CoveringFormTests {
         #expect(try reopened.covering().get() == hex)
     }
 }
+
+/// The covering sheet's two layers: a covering and a drapery over it (decision 903).
+struct LayeredCoveringFormTests {
+    private let roman = WindowCovering(
+        type: .roman, mount: .inside, material: "linen", color: LabColor(l: 88, a: 1, b: 8), source: .lab)
+    private let drapery = WindowCovering(
+        type: .drapery, mount: .outside, opacity: .lightFiltering, material: "linen",
+        color: LabColor(l: 91, a: 1, b: 6), description: "warm white linen drapery, floor length", length: .floor,
+        source: .lab)
+
+    @Test func bothLayersRoundTripThroughTheForm() throws {
+        let form = LayeredCoveringForm(covering: roman, over: drapery)
+        #expect(form.hasOver)
+        let layers = try form.layers().get()
+        #expect(layers.covering == roman)
+        #expect(layers.over == drapery)
+    }
+
+    @Test func theCheckboxOffRemovesTheDrapery() throws {
+        var form = LayeredCoveringForm(covering: roman, over: drapery)
+        form.hasOver = false
+        #expect(try form.layers().get().over == nil)
+        form.hasOver = true
+        #expect(form.over?.type == .drapery)
+        #expect(try form.layers().get().over?.type == .drapery)
+    }
+
+    @Test func aNoneBaseTakesNoDrapery() throws {
+        var form = LayeredCoveringForm(covering: roman, over: drapery)
+        #expect(form.canLayer)
+        form.base.type = .none
+        #expect(!form.canLayer)
+        let layers = try form.layers().get()
+        #expect(layers.covering.type == .none)
+        #expect(layers.over == nil)
+    }
+
+    @Test func theDraperyIsAlwaysADraperyAndAProblemWithItIsReported() throws {
+        var form = LayeredCoveringForm(covering: roman)
+        form.hasOver = true
+        form.over?.type = .roller
+        #expect(try form.layers().get().over?.type == .drapery)
+        form.over?.l = "52,3"
+        form.over?.a = "0"
+        form.over?.b = "0"
+        #expect(throws: CoveringFormError.self) { try form.layers().get() }
+    }
+
+    @Test func anEditedDesignerDraperyTakesLabAndAnUntouchedOneKeepsItsSource() throws {
+        var designer = drapery
+        designer.source = .designer
+        var form = LayeredCoveringForm(covering: roman, over: designer)
+        #expect(try form.layers().get().over?.source == .designer)
+        form.over?.material = "wool"
+        let edited = try #require(try form.layers().get().over)
+        #expect(edited.material == "wool")
+        #expect(edited.source == .lab)
+    }
+}

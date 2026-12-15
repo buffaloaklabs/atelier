@@ -63,3 +63,30 @@ struct CoveringTextTests {
         #expect(CoveringText.allowedMounts(for: door) == [.inside, .outside, .onDoor])
     }
 }
+
+struct LayeredCoveringTextTests {
+    private let roman = WindowCovering(type: .roman, mount: .inside, material: "linen", source: .lab)
+    private let drapery = WindowCovering(
+        type: .drapery, material: "linen", description: "warm white linen drapery, floor length", length: .floor,
+        source: .lab)
+
+    @Test func chipDescribesBothLayers() {
+        #expect(
+            CoveringText.chip(roman, over: drapery)
+                == "Roman, inside mount · linen; under warm white linen drapery, floor length")
+        var plain = drapery
+        plain.description = nil
+        #expect(
+            CoveringText.chip(roman, over: plain) == "Roman, inside mount · linen; under linen drapery, floor length")
+        #expect(CoveringText.chip(roman, over: nil) == CoveringText.chip(roman))
+        #expect(CoveringText.chip(nil, over: drapery) == "Not set")
+    }
+
+    @Test func aProposalIsTheRoomsOnlyWhenBothLayersMatch() {
+        #expect(
+            CoveringText.proposed(roman, over: drapery, room: roman, roomOver: drapery).hasSuffix("· same as the room"))
+        #expect(
+            !CoveringText.proposed(roman, over: drapery, room: roman, roomOver: nil).hasSuffix("· same as the room"))
+        #expect(CoveringText.proposed(nil, over: nil, room: roman, roomOver: drapery) == "As the room")
+    }
+}
