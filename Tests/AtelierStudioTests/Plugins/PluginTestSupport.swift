@@ -51,3 +51,14 @@ func writeMadeUpPlugin(
     }
     return folder
 }
+
+/// A wall clock the tests move by hand.
+final class StepClock: Sendable {
+    private let current: Mutex<Date>
+
+    init(_ start: Date = Date(timeIntervalSince1970: 1_797_315_300)) { current = Mutex(start) }
+
+    var now: Date { current.withLock { $0 } }
+
+    func advance(_ seconds: TimeInterval) { current.withLock { $0 = $0.addingTimeInterval(seconds) } }
+}
