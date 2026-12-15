@@ -126,7 +126,12 @@ struct PluginManifestValidatorTests {
         }
         #expect(errors("^([0-9.]+) [A-Z]{3}$").isEmpty)
         #expect(!errors("^([0-9.]+) [A-Z]{3}$", group: 2).isEmpty)
-        #expect(errors("(?:[0-9]+)x([0-9]+)", group: 1).isEmpty)
+        // One unbounded repeat is the most a pattern gets, however many bounded ones it has.
+        #expect(errors("(?:[0-9]{1,3})x([0-9]+)", group: 1).isEmpty)
+        for bad in [".*.*.*.*.*x", "[a-z]+\\d+", "a{2,}b*", "(?:[0-9]+)x([0-9]+)"] {
+            let found = errors(bad, group: 0)
+            #expect(found.contains { $0.message.contains("unbounded") }, "\(bad): \(found)")
+        }
         #expect(!errors("[").isEmpty)
     }
 

@@ -326,13 +326,15 @@ extension UInt8 {
 }
 
 /// The shapes a pattern may not take, since the host runs patterns it did not write: a backreference, a lookaround, and
-/// a quantified group that holds a quantifier or an alternative, which are how a matcher backtracks without end.
+/// a quantified group that holds a quantifier or an alternative, and more than one unbounded repeat anywhere, which are
+/// how a matcher backtracks without end.
 enum PatternShape {
     /// Why `pattern` is refused, as a clause that continues "the pattern …", or `nil`.
     static func problem(in pattern: String) -> String? {
         let characters = Array(pattern)
         // Per open group: whether it holds a quantifier or an alternative.
         var stack: [Bool] = []
+        var unbounded = 0
         var index = 0
         while index < characters.count {
             let character = characters[index]
@@ -373,6 +375,13 @@ enum PatternShape {
                 // The `?` that opens a group's kind, as in `(?:`, is not a quantifier either.
                 if character == "?", index > 0, characters[index - 1] == "(" { break }
                 if !stack.isEmpty { stack[stack.count - 1] = true }
+                // `.*.*.*x` backtracks in polynomial time without any group: one unbounded repeat is the most a
+                // pattern gets, whatever surrounds it.
+                if character == "*" || character == "+" || (character == "{" && isUnboundedBrace(characters, at: index))
+                {
+                    unbounded += 1
+                    if unbounded > 1 { return "has more than one unbounded repeat (`*`, `+` or `{n,}`)" }
+                }
             case "|":
                 if !stack.isEmpty { stack[stack.count - 1] = true }
             case ")":
@@ -392,6 +401,14 @@ enum PatternShape {
             index += 1
         }
         return nil
+    }
+
+    /// Whether the `{` at `index` opens `{n,}`, a repeat with no upper bound.
+    private static func isUnboundedBrace(_ characters: [Character], at index: Int) -> Bool {
+        guard isQuantifierBrace(characters, at: index),
+            let close = characters[index...].firstIndex(of: "}")
+        else { return false }
+        return characters[close - 1] == ","
     }
 
     /// Whether the `{` at `index` opens `{n}`, `{n,}` or `{n,m}`.
