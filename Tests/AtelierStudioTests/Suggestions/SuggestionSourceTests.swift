@@ -19,7 +19,9 @@ struct SuggestionSourceTests {
         let terms = SuggestionSourceTerms(
             mayStoreProducts: true, mayKeepPhotos: false, mayShowInApp: false, refreshDays: 1)
         #expect(
-            terms.words == "products kept, photos deleted once judged, not shown in the app, refreshed within 1 day")
+            terms.words
+                == "products kept, photos deleted once judged, not shown in the app, refreshed within 1 day, models not kept"
+        )
         let read = Date(timeIntervalSince1970: 1_797_000_000)
         #expect(!terms.isStale(lastRead: read, now: read.addingTimeInterval(3_600)))
         #expect(terms.isStale(lastRead: read, now: read.addingTimeInterval(90_000)))
