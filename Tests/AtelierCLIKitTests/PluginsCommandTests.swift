@@ -361,4 +361,37 @@ struct PluginsCommandTests {
         let again = try await world.run(["remove", "example-feed", "--yes"])
         #expect(again.exit == 1 && again.errors.contains("No plugin example-feed is installed."))
     }
+
+    @Test func setAndTightenRefuseAChangedCopy() async throws {
+        let world = try World()
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        let readme = PluginStore(dataDirectory: world.data).folder("example-feed").appending(
+            path: "tests/basic/feed.csv")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: readme.path)
+        try Data("changed".utf8).write(to: readme)
+        let set = try await world.run(["set", "example-feed", "storeID", "--value", "1"])
+        #expect(set.exit == 1 && set.errors.contains("changed since you accepted it"))
+        let tighten = try await world.run(["tighten", "example-feed", "--no-photos"])
+        #expect(tighten.exit == 1 && tighten.errors.contains("changed since you accepted it"))
+        #expect(try PluginStore(dataDirectory: world.data).readSettings().values.isEmpty)
+    }
+
+    @Test func aCommandWithNothingBoundFailsClearlyAndReachesNothing() async throws {
+        // No stand-in is bound here, and the defaults are unbound: the run stops before any network or Keychain.
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let captured = CapturedConsole()
+        let environment = CommandEnvironment(
+            variables: ["ATELIER_DATA_DIR": data.path], knownModels: [],
+            resolveModel: { _ in throw ArgumentParser.ValidationError("No model here.") })
+        #expect(PluginsCommand.transport == nil && PluginsCommand.secrets == nil && PluginsCommand.sourceFetcher == nil)
+        var exit: Int32?
+        do {
+            try await CommandEnvironment.$current.withValue(environment) {
+                try await PluginsCommand.execute(["run", "example-feed"], console: captured.console)
+            }
+        } catch let code as ExitCode { exit = code.rawValue }
+        #expect(exit == 1 && captured.errorText.contains("No network transport"))
+    }
 }

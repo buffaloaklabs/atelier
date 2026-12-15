@@ -20,15 +20,28 @@ public struct PluginsCommand: AsyncParsableCommand {
 
     public init() {}
 
-    /// What fetches a plugin's feed: `URLSessionTransport` on macOS. Tests bind a `StandInTransport`
-    /// (`everyPluginsCommandTestBindsTheStandIns`).
-    @TaskLocal public static var transport: (any HTTPTransport)? = ListingCommand.liveTransport
+    /// What fetches a plugin's feed. Unbound by default: the executable binds the live one with `withLiveParts` (on
+    /// macOS `URLSessionTransport`), and tests bind a `StandInTransport` (`everyPluginsCommandTestBindsTheStandIns`), so
+    /// a test that forgets to bind one fails with "no transport" and reaches no network.
+    @TaskLocal public static var transport: (any HTTPTransport)? = nil
 
-    /// Where plugins' secrets are kept: the Keychain on macOS. Tests bind an `InMemoryPluginSecrets`.
-    @TaskLocal public static var secrets: (any PluginSecretStore)? = PluginsCommand.liveSecrets
+    /// Where plugins' secrets are kept: unbound by default, the Keychain on macOS through `withLiveParts`. Tests bind
+    /// an `InMemoryPluginSecrets`.
+    @TaskLocal public static var secrets: (any PluginSecretStore)? = nil
 
-    /// What checks a git address out: `GitCheckout` on macOS. Tests bind a `StandInSourceFetcher`.
-    @TaskLocal public static var sourceFetcher: (any PluginSourceFetching)? = PluginsCommand.liveFetcher
+    /// What checks a git address out: unbound by default, `GitCheckout` on macOS through `withLiveParts`. Tests bind a
+    /// `StandInSourceFetcher`.
+    @TaskLocal public static var sourceFetcher: (any PluginSourceFetching)? = nil
+
+    /// Runs `body` with the live network, Keychain and git bound: the executable's entry, as `StudioModel`'s services
+    /// are bound by the app. Nothing else binds them, so no test reaches a live part by forgetting a stand-in.
+    public static func withLiveParts<Result: Sendable>(_ body: @Sendable () async -> Result) async -> Result {
+        await $transport.withValue(ListingCommand.liveTransport) {
+            await $secrets.withValue(liveSecrets) {
+                await $sourceFetcher.withValue(liveFetcher) { await body() }
+            }
+        }
+    }
 
     /// Asks a yes-or-no question; `nil` when there is no terminal to ask on.
     @TaskLocal public static var confirm: @Sendable (String) -> Bool? = ListingCommand.askOnTerminal
@@ -106,24 +119,22 @@ public struct PluginsCommand: AsyncParsableCommand {
     /// The secret store, or an exit 1 that says there is none on this platform.
     static func requireSecrets(console: Console) throws -> any PluginSecretStore {
         guard let secrets else {
-            console.error("This platform keeps no plugin secrets.")
+            console.error("No plugin secret store is available (none on this platform, or none bound).")
             throw ExitCode(1)
         }
         return secrets
     }
 
-    /// The plugin `id`'s installed record, or an exit 1 naming the problem.
+    /// The plugin `id`, verified: its copy must still equal what the owner accepted. An exit 1 names the problem.
     static func installedPlugin(_ id: String, store: PluginStore, console: Console) throws -> InstalledPlugin {
-        let all: [InstalledPlugin]
-        do { all = try store.installed() } catch {
-            console.error(error.description)
+        do { return try store.verify(id) } catch {
+            if case .notInstalled = error {
+                console.error("No plugin \(id) is installed.")
+            } else {
+                console.error(error.description)
+            }
             throw ExitCode(1)
         }
-        guard let plugin = all.first(where: { $0.manifest.id == id }) else {
-            console.error("No plugin \(id) is installed.")
-            throw ExitCode(1)
-        }
-        return plugin
     }
 
     /// The settings of `plugin` that are required and have no value.

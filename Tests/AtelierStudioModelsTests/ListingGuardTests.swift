@@ -87,6 +87,14 @@ struct ListingGuardTests {
             guard runs.firstMatch(in: text, range: range) != nil else { continue }
             if !text.contains("StandIn" + "Transport") { found.append("\(name): no stand-in transport") }
             if !text.contains("InMemory" + "PluginSecrets") { found.append("\(name): no in-memory secrets") }
+            // The command's defaults are unbound, but a file that runs it still binds all three parts by name.
+            if text.contains("PluginsCommand" + ".execute") {
+                for part in ["transport", "secrets", "sourceFetcher"]
+                where !text.contains("PluginsCommand.$" + part + ".withValue") {
+                    found.append("\(name): does not bind PluginsCommand.\(part)")
+                }
+                if !text.contains("StandIn" + "SourceFetcher") { found.append("\(name): no stand-in source fetcher") }
+            }
         }
         #expect(found.isEmpty, "\(found)")
     }

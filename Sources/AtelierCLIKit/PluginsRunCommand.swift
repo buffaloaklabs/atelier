@@ -35,7 +35,8 @@ extension PluginsCommand {
                 throw ExitCode(2)
             }
             guard let transport = PluginsCommand.transport else {
-                console.error("This platform has no network transport for a plugin run.")
+                console.error(
+                    "No network transport is available for a plugin run (none on this platform, or none bound).")
                 throw ExitCode(1)
             }
             let secrets = try PluginsCommand.requireSecrets(console: console)
