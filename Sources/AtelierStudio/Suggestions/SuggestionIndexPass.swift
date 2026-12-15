@@ -37,6 +37,11 @@ public struct SuggestionIndexPass: Sendable {
     public var source: any SuggestionSource
     public var records: [FeedRecord]
     public var problems: [String]
+    /// Whether `records` are the whole of the source's catalog; only then may the pass drop products the source no
+    /// longer lists (decision 911).
+    public var complete: Bool
+    /// What each record's source entry is stamped with: when it was fetched, when it expires and under which terms.
+    public var stamp: SourceStamp?
     public var judge: any ProductJudging
     public var kindProposer: (any KindProposing)?
     public var transport: (any HTTPTransport)?
@@ -49,7 +54,8 @@ public struct SuggestionIndexPass: Sendable {
 
     public init(
         store: SuggestionStore, source: any SuggestionSource, records: [FeedRecord], problems: [String] = [],
-        judge: any ProductJudging, kindProposer: (any KindProposing)?, transport: (any HTTPTransport)?, limit: Int?,
+        complete: Bool = true, stamp: SourceStamp? = nil, judge: any ProductJudging, kindProposer: (any KindProposing)?,
+        transport: (any HTTPTransport)?, limit: Int?,
         photoPause: Duration = .seconds(1),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() }
@@ -58,6 +64,8 @@ public struct SuggestionIndexPass: Sendable {
         self.source = source
         self.records = records
         self.problems = problems
+        self.complete = complete
+        self.stamp = stamp
         self.judge = judge
         self.kindProposer = kindProposer
         self.transport = transport
@@ -75,7 +83,8 @@ public struct SuggestionIndexPass: Sendable {
         info.problems = problems
         try log.write(info)
         var products = SuggestionNormalizer.normalize(
-            records, source: source.id, into: try store.products(), seenAt: now())
+            records, source: source.id, into: try store.products(), seenAt: now(), complete: complete,
+            stamp: stamp)
         try store.write(products: products)
         let judged = try store.judgments()
 

@@ -13,7 +13,7 @@ extension SuggestionsCommand {
                 Reads the suggestion index in the data directory and matches the item: exactly its kind, within the \
                 size tolerances, off-style hidden unless asked, its budget when --max-price is given, ranked by size, \
                 taste and a weak style term (decision 870); the best 12 are checked by the rules as the piece on the \
-                item. Makes no model call. Exit 0 with suggestions, 1 with none, 2 on a usage or load error.
+                item. Products whose terms have expired are hidden unless --include-expired. Makes no model call. Exit 0 with suggestions, 1 with none, 2 on a usage or load error.
                 """
         )
 
@@ -42,6 +42,9 @@ extension SuggestionsCommand {
 
         @Flag(help: "With --max-price, include products with no price in US dollars.")
         var includeUnpriced = false
+
+        @Flag(help: "Include products whose every source entry has expired, their price marked (expired).")
+        var includeExpired = false
 
         public init() {}
 
@@ -73,11 +76,16 @@ extension SuggestionsCommand {
                 console.error("No suggestion index yet; run `atelier suggestions index <source>` first.")
                 throw ExitCode(2)
             }
+            let clock = SuggestionsCommand.clock
+            let now = clock()
+            // Expired products are purged at the start of a command; asking to see them leaves them be.
+            if !includeExpired { try SuggestionsCommand.purgeExpired(store: store, console: console) }
             let products: [SuggestionProduct]
             let judgments: [String: SuggestionJudgmentLine]
             let dismissed: Set<String>
             do {
-                products = try store.products()
+                products = SuggestionSources.unexpired(
+                    try store.products(), now: now, includeExpired: includeExpired)
                 judgments = try store.judgments()
                 dismissed = try store.dismissed(profileID: chosen?.id)
             } catch {
@@ -112,13 +120,19 @@ extension SuggestionsCommand {
                 console.output("\(index + 1). \(product.name)\(product.maker.map { " · \($0)" } ?? "")")
                 console.output(
                     "   \(SuggestionText.size(candidate)) (\(SuggestionText.difference(candidate, item: item.size)))"
-                        + " · \(SuggestionText.price(product)) · \(product.sources.first?.source ?? "")")
+                        + " · \(SuggestionText.price(product))\(Self.expiredMark(product, now: now))"
+                        + " · \(product.sources.first?.source ?? "")")
                 console.output("   \(SuggestionText.why(candidate, profile: chosen))")
                 console.output("   \(candidate.fit.map(PieceFitText.verdict) ?? "Not checked")")
                 console.output("   \(product.pageURL)")
             }
             let hidden = SuggestionText.hidden(list.hidden)
             if !hidden.isEmpty { console.output("Hidden: \(hidden).") }
+        }
+
+        /// " (expired)" when every source entry of `product` has expired, so its price is not current.
+        static func expiredMark(_ product: SuggestionProduct, now: Date) -> String {
+            product.sources.allSatisfy { $0.isExpired(at: now) } ? " (expired)" : ""
         }
 
         /// `--profile`, which must name a loaded profile (else exit 2), or the layout's own when it names one.

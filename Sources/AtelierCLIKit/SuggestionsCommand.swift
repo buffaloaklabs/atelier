@@ -29,6 +29,32 @@ public struct SuggestionsCommand: AsyncParsableCommand {
     /// The pause between two photo downloads while indexing; tests bind zero.
     @TaskLocal public static var photoPause: Duration = .seconds(1)
 
+    /// The time the commands take as now; tests bind a fixed one, and `nil` is the clock's.
+    @TaskLocal public static var now: Date?
+
+    /// The clock the commands read: the bound time, else the system's.
+    static var clock: @Sendable () -> Date {
+        guard let fixed = now else { return { Date() } }
+        return { fixed }
+    }
+
+    /// Drops the expired products at the start of a command and says so on one line when it dropped anything
+    /// (decision 913).
+    static func purgeExpired(store: SuggestionStore, console: Console) throws {
+        let summary: SourcePurgeSummary
+        do {
+            summary = try store.purgeExpired(now: clock())
+        } catch {
+            console.error(error.description)
+            throw ExitCode(1)
+        }
+        guard !summary.isEmpty else { return }
+        console.output(
+            "Dropped \(summary.productsDropped) expired products (\(summary.sourceEntriesDropped) source entries, "
+                + "\(summary.photosDeleted) photos, \(summary.judgmentsDeleted) judgments, "
+                + "\(summary.filesDeleted) catalog files).")
+    }
+
     /// Parses `arguments` as a suggestions subcommand other than `bakeoff` and runs it, writing to `console`: the
     /// tests' way in.
     static func execute(_ arguments: [String], console: Console) async throws {

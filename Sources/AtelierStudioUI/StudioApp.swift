@@ -923,7 +923,13 @@
                         message: "The suggestion script could not be read: \(error.localizedDescription)")
                 }
             } else {
-                model.suggestionStore = SuggestionStore(dataDirectory: DataDirectory.url())
+                let store = SuggestionStore(dataDirectory: DataDirectory.url())
+                model.suggestionStore = store
+                // Expired products are purged once at launch, off the main actor (decision 913); a screenshot
+                // launch changes nothing in the owner's data.
+                if options.screenshot == nil {
+                    Task.detached(priority: .utility) { _ = try? store.purgeExpired(now: Date()) }
+                }
             }
             if let folder = options.coveringCatalog {
                 model.coveringCatalogSource = CoveringCatalogFolder(url: folder)

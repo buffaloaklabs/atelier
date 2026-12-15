@@ -53,7 +53,7 @@ public struct SourceRegistry: Sendable {
     }
 
     /// The newest catalog file in `folder`: the greatest name, since files are named by date.
-    static func newestCatalogFile(in folder: URL) -> URL? {
+    public static func newestCatalogFile(in folder: URL) -> URL? {
         ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.lastPathComponent.hasSuffix(PluginSource.fileSuffix) }
             .max { $0.lastPathComponent < $1.lastPathComponent }
