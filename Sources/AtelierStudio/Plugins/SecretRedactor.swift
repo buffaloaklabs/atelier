@@ -21,6 +21,11 @@ public struct SecretRedactor: Sendable {
                     found.insert(Self.lowercasingEscapes(encoded))
                 }
             }
+            let substituted = Self.urlEncoded(secret)
+            if substituted != secret {
+                found.insert(substituted)
+                found.insert(Self.lowercasingEscapes(substituted))
+            }
             found.formUnion(Self.base64Forms(of: secret))
         }
         forms = found.filter { $0.count >= Self.minimumSecretLength }.sorted { ($0.count, $0) > ($1.count, $1) }
@@ -36,6 +41,15 @@ public struct SecretRedactor: Sendable {
 
     public func contains(_ text: String) -> Bool {
         forms.contains { text.contains($0) }
+    }
+
+    /// How a value is written inside a URL by `PluginSettings.substitute(url:)`: every character but the unreserved
+    /// ones (letters, digits, `-`, `_`, `.`, `~`) is percent-encoded, and a value of only dots has them encoded too.
+    public static func urlEncoded(_ value: String) -> String {
+        let unreserved = CharacterSet(
+            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
+        let text = value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+        return text.allSatisfy { $0 == "." } ? text.replacingOccurrences(of: ".", with: "%2E") : text
     }
 
     /// `%5F` as `%5f`, for text that wrote its escapes in lowercase.

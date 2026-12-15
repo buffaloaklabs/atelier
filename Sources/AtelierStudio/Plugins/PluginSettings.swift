@@ -104,11 +104,9 @@ public struct ResolvedSettings: Sendable, Equatable {
         return result
     }
 
-    /// Every character but the unreserved ones is percent-encoded, and a value of only dots has them encoded too.
+    /// The one encoding a value takes inside a URL, shared with `SecretRedactor` so the redactor removes exactly what a
+    /// substitution writes.
     private static func encoded(_ value: String) -> String {
-        let unreserved = CharacterSet(
-            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
-        let text = value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
-        return text.allSatisfy { $0 == "." } ? text.replacingOccurrences(of: ".", with: "%2E") : text
+        SecretRedactor.urlEncoded(value)
     }
 }

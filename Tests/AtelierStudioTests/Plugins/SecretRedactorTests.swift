@@ -47,4 +47,18 @@ struct SecretRedactorTests {
         let redactor = SecretRedactor(secrets: ["first-secret", "second-secret"])
         #expect(redactor.redact("a first-secret b second-secret c") == "a [redacted] b [redacted] c")
     }
+
+    @Test func redactsWhatASubstitutionWritesIntoAnAddress() throws {
+        // `a-b/c+d~e.f_g` is written `a-b%2Fc%2Bd~e.f_g` by the URL substitution, which the other encodings miss.
+        let secret = "a-b/c+d~e.f_g"
+        let secrets = InMemoryPluginSecrets()
+        try secrets.save(secret, plugin: "example-feed", key: "feedToken")
+        let settings = try ResolvedSettings.resolve(
+            manifest: PluginSettingsTests.manifest, plain: [:], secrets: secrets)
+        let url = settings.substitute(url: "https://feeds.example.com/x.csv?token={feedToken}")
+        #expect(url.contains("a-b%2Fc%2Bd~e.f_g"))
+        let redactor = SecretRedactor(secrets: [secret])
+        #expect(redactor.contains(url))
+        #expect(redactor.redact(url) == "https://feeds.example.com/x.csv?token=[redacted]")
+    }
 }
