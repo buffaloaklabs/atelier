@@ -380,18 +380,18 @@ The sixteen shipped profiles. Their targets are profile data, in each file, not 
 | `eclectic-bohemian` | `style` | `openFloor` 0.45–0.75, `symmetry` ≤ 0.6, `rugs` ≥ 2, `rugsOffDirections` ≥ 1, `plants` ≥ 3, `angledPieces` ≥ 0.15, `lowness` ≥ 0.5 | rugs off the room's directions, angled furniture |
 | `japandi` | `style` | `openFloor` ≥ 0.78, `lowness` ≥ 0.8, `lampsPerTenSquareMeters` ≤ 1.0, `plants` ≤ 1, `tallPieces` 0, `rugs` ≤ 1 | nothing |
 | `mid-century-modern` | `style` | `storageWalls` ≤ 1, `casesUnderWindows` ≥ 1, `naturalFocalZones` ≥ 1, `diningGap` ≥ 2.0 m, `lowness` ≥ 0.7 | nothing |
-| `art-deco` (candidate) | `style` | `symmetry` ≥ 0.75, `lowness` ≥ 0.5, `tallPiecesAgainstWalls` 1 | nothing |
-| `coastal` (candidate) | `style` | `naturalFocalZones` ≥ 1, `openFloor` ≥ 0.7, `lowness` ≥ 0.6, `tallPiecesAgainstWalls` ≥ 1 | nothing |
-| `farmhouse` (candidate) | `style` | `naturalFocalZones` ≥ 1, `floated` ≤ 0.34, `diningGap` ≤ 1.5 m | nothing |
-| `industrial` (candidate) | `style` | `floated` ≥ 0.66 | nothing |
-| `mediterranean` (candidate) | `style` | `openFloor` ≥ 0.72, `floated` ≤ 0.34, `angledPieces` 0, `naturalFocalZones` ≥ 1, `rugs` ≤ 1, `plants` ≥ 2 | nothing |
-| `minimalist` (candidate) | `style` | `openFloor` ≥ 0.78, `symmetry` ≥ 0.7, `angledPieces` 0, `tallPiecesAgainstWalls` ≥ 1, `storageWalls` ≤ 1 | nothing |
-| `modern` (candidate) | `style` | `floated` ≥ 0.75, `openFloor` ≥ 0.7, `symmetry` ≤ 0.5, `rugs` ≤ 1, `lowness` ≥ 0.6 | nothing |
-| `retro` (candidate) | `style` | `floated` ≥ 0.75, `seatingGroups` ≤ 1, `lowness` ≥ 0.85, `rugs` ≥ 1 | nothing |
-| `rustic` (candidate) | `style` | `naturalFocalZones` ≥ 1, `diningGap` ≤ 1.5 m, `symmetry` ≤ 0.8, `rugs` ≥ 1, `seatingGroups` ≤ 1, `lowness` ≤ 0.6 | nothing |
-| `scandinavian` (candidate) | `style` | `lampsPerTenSquareMeters` ≥ 1.2, `seatsServed` ≥ 0.67, `openFloor` ≥ 0.7, `plants` ≥ 2, `tallPiecesAgainstWalls` 1 | nothing |
-| `traditional` (candidate) | `style` | `seatsServed` ≥ 1, `lampsPerTenSquareMeters` ≥ 1.2, `symmetry` ≥ 0.5, `naturalFocalZones` ≥ 1, `rugs` ≥ 1, `tallPiecesAgainstWalls` 1 | nothing |
-| `transitional` (candidate) | `style` | `symmetry` 0.6–0.85, `openFloor` ≥ 0.7, `lowness` 0.4–0.7, `seatsServed` ≥ 0.5 | nothing |
+| `art-deco` | `style` | `symmetry` ≥ 0.75, `lowness` ≥ 0.5, `tallPiecesAgainstWalls` 1 | nothing |
+| `coastal` | `style` | `naturalFocalZones` ≥ 1, `openFloor` ≥ 0.7, `lowness` ≥ 0.6, `tallPiecesAgainstWalls` ≥ 1 | nothing |
+| `farmhouse` | `style` | `naturalFocalZones` ≥ 1, `floated` ≤ 0.34, `diningGap` ≤ 1.5 m | nothing |
+| `industrial` | `style` | `floated` ≥ 0.66 | nothing |
+| `mediterranean` | `style` | `openFloor` ≥ 0.72, `floated` ≤ 0.34, `angledPieces` 0, `naturalFocalZones` ≥ 1, `rugs` ≤ 1, `plants` ≥ 2 | nothing |
+| `minimalist` | `style` | `openFloor` ≥ 0.78, `symmetry` ≥ 0.7, `angledPieces` 0, `tallPiecesAgainstWalls` ≥ 1, `storageWalls` ≤ 1 | nothing |
+| `modern` | `style` | `floated` ≥ 0.75, `openFloor` ≥ 0.7, `symmetry` ≤ 0.5, `rugs` ≤ 1, `lowness` ≥ 0.6 | nothing |
+| `retro` | `style` | `floated` ≥ 0.75, `seatingGroups` ≤ 1, `lowness` ≥ 0.85, `rugs` ≥ 1 | nothing |
+| `rustic` | `style` | `naturalFocalZones` ≥ 1, `diningGap` ≤ 1.5 m, `symmetry` ≤ 0.8, `rugs` ≥ 1, `seatingGroups` ≤ 1, `lowness` ≤ 0.6 | nothing |
+| `scandinavian` | `style` | `lampsPerTenSquareMeters` ≥ 1.2, `seatsServed` ≥ 0.67, `openFloor` ≥ 0.7, `plants` ≥ 2, `tallPiecesAgainstWalls` 1 | nothing |
+| `traditional` | `style` | `seatsServed` ≥ 1, `lampsPerTenSquareMeters` ≥ 1.2, `symmetry` ≥ 0.5, `naturalFocalZones` ≥ 1, `rugs` ≥ 1, `tallPiecesAgainstWalls` 1 | nothing |
+| `transitional` | `style` | `symmetry` 0.6–0.85, `openFloor` ≥ 0.7, `lowness` 0.4–0.7, `seatsServed` ≥ 0.5 | nothing |
 
 ### The yaws a profile allows
 

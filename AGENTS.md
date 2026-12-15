@@ -304,7 +304,8 @@ Fixtures/listings/        Made-up product pages (`*.html`, hosts under `example.
 Fixtures/intents/         A hand-written design intent per eval case, `<case>.intent.json`; `atelier fixtures` validates each
 Playbook/                 The shipped design playbook: `general.md` and one file per room type, entries citing their
                           sources, numbers only as `{threshold:<ruleID>/<key>}`; `profiles/`, sixteen profiles
-                          (twelve of them candidates, decision 851), none named for a person. The owner's override is `ATELIER_DATA_DIR/playbook/`
+                          (twelve added by decision 851, all sixteen shown to steer by decision 852), none named
+                          for a person. The owner's override is `ATELIER_DATA_DIR/playbook/`
 Tests/Support/Playbook/   Made-up playbook files for the loader, lint, selection and command tests
 schemas/                  Generated JSON Schemas, one per top-level contract; never edit by hand
 Apps/AtelierMac/          XcodeGen spec (`project.yml`) for Drawing Room, the studio app: `AtelierMacApp` runs
