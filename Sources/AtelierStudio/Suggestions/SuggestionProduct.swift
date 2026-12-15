@@ -1,14 +1,36 @@
 import AtelierCore
 import Foundation
 
-/// A source's record of a product: which source, and its own ID there.
+/// A source's record of a product: which source, and its own ID there, and when the host last fetched it and when that
+/// expires (decision 911). Two refs are equal when their source and item ID are, whatever their stamps, so a refreshed
+/// record never looks like a new source entry.
 public struct ProductSourceRef: Codable, Sendable, Equatable, Hashable {
     public var source: String
     public var itemID: String
+    /// When the host fetched this record in a pass; `nil` for a record read before stamps existed.
+    public var fetchedAt: Date?
+    /// `fetchedAt` plus the source's `refreshDays`; `nil` when the terms set no limit.
+    public var expiresAt: Date?
+    /// The version of the source's terms the record was fetched under.
+    public var termsVersion: String?
 
-    public init(source: String, itemID: String) {
+    public init(
+        source: String, itemID: String, fetchedAt: Date? = nil, expiresAt: Date? = nil, termsVersion: String? = nil
+    ) {
         self.source = source
         self.itemID = itemID
+        self.fetchedAt = fetchedAt
+        self.expiresAt = expiresAt
+        self.termsVersion = termsVersion
+    }
+
+    public static func == (lhs: ProductSourceRef, rhs: ProductSourceRef) -> Bool {
+        lhs.source == rhs.source && lhs.itemID == rhs.itemID
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(source)
+        hasher.combine(itemID)
     }
 }
 

@@ -1,0 +1,15 @@
+# Catalog plugins: the format and the protocol
+
+Drawing Room reads merchants' catalogs through plugins (decisions 910 to 914). A plugin translates a merchant's own format into Drawing Room's standard catalog format, either as a declarative manifest that Drawing Room runs or as a separate program that speaks a JSON protocol.
+
+## License
+
+Unlike the rest of Drawing Room, which is under the GNU AGPL v3, the following are under the Apache License 2.0 (`LICENSE` in this folder; decision 929), so anyone may write, share or sell a plugin under any license, with Apache 2.0's patent grant:
+
+- everything in this folder, `docs/plugins/`, including the format and protocol documents;
+- the sample plugins under `samples/`, as they are added, which are dual-licensed: you may use them under either the Apache License 2.0 or the MIT License (`LICENSE-MIT` in this folder), at your option (SPDX `Apache-2.0 OR MIT`), so they can be copied into projects under almost any license, GPLv2-only ones included;
+- `schemas/CatalogLine.schema.json`, the standard catalog format's JSON Schema.
+
+Drawing Room's own code that reads, translates, checks and runs plugins stays under the AGPL. A plugin is a separate work: it talks to Drawing Room only through the documented format, manifest and protocol.
+
+Copyright 2026 Buffaloak LLC. Licensed under the Apache License, Version 2.0; you may not use these files except in compliance with the License. You may obtain a copy of the License at <https://www.apache.org/licenses/LICENSE-2.0>. Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.

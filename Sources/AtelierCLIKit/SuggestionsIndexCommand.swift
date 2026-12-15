@@ -45,7 +45,7 @@ extension SuggestionsCommand {
                 Reads the newest .csv the owner put under suggestions/sources/<source>/ in the data directory (or \
                 --feed), normalizes it into suggestions/products.json, asks the kind model for each product whose \
                 category the source's table does not map, and judges each piece of furniture's style once with \
-                --model, downloading its photo first, one at a time. Only the made-up feed has a reader yet. Each \
+                --model, downloading its photo first, one at a time. Reads the made-up feed and any catalog (.catalog.jsonl) installed under its own source folder. Each \
                 call is a line in suggestions/passes/<date>-<source>/calls.jsonl; the ledger gets one entry per \
                 model per pass. A throttle waits 60 s, doubling to 960 s, and the third in a row at 960 s stops the \
                 pass; run it again to resume. pcc runs only through the signed CLI (`just suggestions …`). Exit 0 \
@@ -53,7 +53,7 @@ extension SuggestionsCommand {
                 """
         )
 
-        @Argument(help: "The source: made-up.")
+        @Argument(help: "The source: made-up, or a catalog's source ID.")
         var source: String
 
         @Option(help: "The feed file to read, in place of the newest under suggestions/sources/<source>/.")
@@ -81,10 +81,11 @@ extension SuggestionsCommand {
         }
 
         func execute(console: Console) async throws {
-            guard let reader = SuggestionSources.source(id: source) else {
+            let registry = SourceRegistry.load(store: SuggestionsCommand.store)
+            guard let reader = registry.source(id: source) else {
                 console.error(
                     "No reader for the source '\(source)'; the sources are "
-                        + "\(SuggestionSources.all.map(\.id).joined(separator: ", ")).")
+                        + "\(registry.sources.map(\.id).joined(separator: ", ")).")
                 throw ExitCode(2)
             }
             guard reader.terms.mayStoreProducts else {
@@ -100,6 +101,7 @@ extension SuggestionsCommand {
                         + "\(StyleJudgePrompt.versions.upperBound), not \(promptVersion).")
             }
             let store = SuggestionsCommand.store
+            try SuggestionsCommand.purgeExpired(store: store, console: console)
             let feedFile = try feedURL(store: store, source: reader, console: console)
             let data: Data
             do {
@@ -108,7 +110,23 @@ extension SuggestionsCommand {
                 console.error("The feed \(feedFile.path) could not be read: \(error.localizedDescription)")
                 throw ExitCode(1)
             }
-            let read = reader.read(data)
+            let clock = SuggestionsCommand.clock
+            var read = reader.read(data)
+            var complete = true
+            var stamp: SourceStamp?
+            if reader is PluginSource {
+                // A catalog file's header says whether it lists the whole catalog and how long its terms keep it.
+                let catalog = CatalogReader.read(data, expectedSource: source)
+                guard let header = catalog.header else {
+                    console.error(
+                        "The catalog \(feedFile.path) has no readable header: \(catalog.problems.first ?? "empty").")
+                    throw ExitCode(1)
+                }
+                read = FeedReadResult(records: catalog.products.map(FeedRecord.init), problems: catalog.problems)
+                complete = header.complete
+                stamp = SourceStamp(
+                    fetchedAt: clock(), refreshDays: header.terms.refreshDays, termsVersion: header.termsVersion)
+            }
             let environment = CommandEnvironment.current
             let profiles = try SuggestionsCommand.profiles(console: console)
             let judgeDescriptor = try environment.descriptor(model)
@@ -126,9 +144,10 @@ extension SuggestionsCommand {
             try await SuggestionsCommand.summarizeCrashedPasses(store, ledger: ledger, console: console)
             let log = try SuggestionPassLog.create(in: store, source: source, date: Date())
             let pass = SuggestionIndexPass(
-                store: store, source: reader, records: read.records, problems: read.problems, judge: judge,
-                kindProposer: proposer, transport: SuggestionsCommand.transport, limit: limit,
-                photoPause: SuggestionsCommand.photoPause)
+                store: store, source: reader, records: read.records, problems: read.problems,
+                complete: complete, stamp: stamp, judge: judge, kindProposer: proposer,
+                transport: SuggestionsCommand.transport, limit: limit, photoPause: SuggestionsCommand.photoPause,
+                now: clock)
             let summary = try await pass.run(log: log)
             try await SuggestionsCommand.summarize(
                 log, ledger: ledger, note: "suggestions index \(log.folder.lastPathComponent)")
@@ -156,6 +175,7 @@ extension SuggestionsCommand {
         private func feedURL(store: SuggestionStore, source: any SuggestionSource, console: Console) throws -> URL {
             if let feed { return URL(fileURLWithPath: feed) }
             let folder = store.sourceFolder(source.id)
+            if source is PluginSource, let newest = SourceRegistry.newestCatalogFile(in: folder) { return newest }
             let files =
                 ((try? FileManager.default.contentsOfDirectory(
                     at: folder,
@@ -203,10 +223,16 @@ extension SuggestionsCommand {
 
         func execute(console: Console) throws {
             let store = SuggestionsCommand.store
+            try SuggestionsCommand.purgeExpired(store: store, console: console)
+            let registry = SourceRegistry.load(store: store)
+            func registryProblems() {
+                for problem in registry.problems { console.output("Source problem: \(problem)") }
+            }
             guard store.hasIndex else {
                 console.output(
                     "No suggestion index yet; run `atelier suggestions index <source>` (`just suggestions index "
                         + "made-up` for the made-up feed).")
+                registryProblems()
                 return
             }
             let products: [SuggestionProduct]
@@ -223,12 +249,15 @@ extension SuggestionsCommand {
             let sources = Set(products.flatMap { $0.sources.map(\.source) }).sorted()
             console.output("Suggestion index: \(products.count) products from \(sources.joined(separator: ", ")).")
             let passes = SuggestionPassLog.all(in: store).compactMap { try? $0.info() }
-            for id in sources {
-                guard let source = SuggestionSources.source(id: id) else {
+            let unindexed = registry.sources.map(\.id).filter { !sources.contains($0) }.sorted()
+            for id in sources + unindexed {
+                guard let source = registry.source(id: id) else {
                     console.output("  Source \(id): no reader in this build.")
                     continue
                 }
                 var line = "  Source \(id): \(source.terms.words)"
+                if let version = source.terms.termsVersion { line += "; terms version \(version)" }
+                if !sources.contains(id) { line += "; not indexed yet" }
                 if let last = passes.last(where: { $0.source == id }),
                     source.terms.isStale(lastRead: last.startedAt, now: Date())
                 {
@@ -236,6 +265,7 @@ extension SuggestionsCommand {
                 }
                 console.output(line + ".")
             }
+            registryProblems()
             var byKind: [FurnitureKind: [SuggestionProduct]] = [:]
             for product in products { if let kind = product.kind { byKind[kind, default: []].append(product) } }
             for kind in FurnitureKind.allCases {

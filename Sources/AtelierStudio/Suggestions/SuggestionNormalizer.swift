@@ -51,12 +51,16 @@ public enum SuggestionNormalizer {
     /// `existing` with `records`, the latest file of `source`, read in: each record updates its product or makes one;
     /// a record sharing a strong identifier with another source's product joins it, under that product's ID, its own
     /// ID kept as an alias; a product `source` no longer lists loses that source, and is dropped when it has no other.
-    /// A price sighting dated `seenAt` is added when the price changed.
+    /// A price sighting dated `seenAt` is added when the price changed. With `complete` false (a limited, canceled or
+    /// failed pass) nothing is dropped: the records upsert and every other entry stays (decision 911). With a `stamp`,
+    /// each record's source entry takes its fetch time, expiry and terms version.
     public static func normalize(
-        _ records: [FeedRecord], source: String, into existing: [SuggestionProduct], seenAt: Date
+        _ records: [FeedRecord], source: String, into existing: [SuggestionProduct], seenAt: Date,
+        complete: Bool = true, stamp: SourceStamp? = nil
     ) -> [SuggestionProduct] {
         let listed = Set(records.map(\.itemID))
         var products = existing.compactMap { product -> SuggestionProduct? in
+            guard complete else { return product }
             var product = product
             product.sources.removeAll { $0.source == source && !listed.contains($0.itemID) }
             return product.sources.isEmpty ? nil : product
@@ -69,7 +73,9 @@ public enum SuggestionNormalizer {
                 ?? products.firstIndex { $0.id == id || $0.aliases.contains(id) }
                 ?? products.firstIndex { ProductIdentifier.sameProduct($0.identifiers, record.identifiers) }
             guard let index else {
-                products.append(newProduct(record, id: id, seenAt: seenAt))
+                var made = newProduct(record, id: id, seenAt: seenAt)
+                applying(stamp, to: &made, ref: ref)
+                products.append(made)
                 continue
             }
             var product = products[index]
@@ -94,9 +100,17 @@ public enum SuggestionNormalizer {
             }
             addSighting(record, to: &product, seenAt: seenAt)
             for (field, value) in record.evidence { product.evidence["\(source).\(field)"] = value }
+            applying(stamp, to: &product, ref: ref)
             products[index] = product
         }
         return products
+    }
+
+    private static func applying(_ stamp: SourceStamp?, to product: inout SuggestionProduct, ref: ProductSourceRef) {
+        guard let stamp, let index = product.sources.firstIndex(of: ref) else { return }
+        product.sources[index].fetchedAt = stamp.fetchedAt
+        product.sources[index].expiresAt = stamp.expiresAt
+        product.sources[index].termsVersion = stamp.termsVersion
     }
 
     private static func newProduct(_ record: FeedRecord, id: String, seenAt: Date) -> SuggestionProduct {
@@ -130,5 +144,24 @@ public enum SuggestionNormalizer {
             product.size = size
         }
         return product
+    }
+}
+
+/// What the host stamps on each source entry of a pass: when it fetched them, how long the terms keep them fresh, and
+/// the terms' version (decision 911).
+public struct SourceStamp: Sendable, Equatable {
+    public var fetchedAt: Date
+    public var refreshDays: Int?
+    public var termsVersion: String?
+
+    public init(fetchedAt: Date, refreshDays: Int?, termsVersion: String?) {
+        self.fetchedAt = fetchedAt
+        self.refreshDays = refreshDays
+        self.termsVersion = termsVersion
+    }
+
+    /// `fetchedAt` plus `refreshDays` days; `nil` without `refreshDays`.
+    public var expiresAt: Date? {
+        refreshDays.map { fetchedAt.addingTimeInterval(Double($0) * 86_400) }
     }
 }

@@ -10,3 +10,8 @@ details.
 
 It builds on third-party packages under their own licenses (Apache License 2.0 and MIT), listed in
 THIRD_PARTY_LICENSES.md.
+
+The catalog plugin format and protocol (`docs/plugins/`, including its sample plugins, and
+`schemas/CatalogLine.schema.json`) are instead under the Apache License 2.0, in `docs/plugins/LICENSE`, and its sample plugins under
+the Apache License 2.0 or the MIT License (`docs/plugins/LICENSE-MIT`) at the user's option, so that plugins may be
+written under any license.

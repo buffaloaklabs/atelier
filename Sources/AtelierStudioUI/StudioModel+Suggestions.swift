@@ -77,7 +77,8 @@
             suggestionTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let read: Result<SuggestionList, SuggestionStoreError>
                 do throws(SuggestionStoreError) {
-                    let products = SuggestionSources.showableInApp(try store.products())
+                    let products = SuggestionSources.showable(
+                        try store.products(), registry: SourceRegistry.load(store: store), now: Date())
                     let judgments = try store.judgments()
                     let dismissed = try store.dismissed(profileID: query.profile?.id)
                     read = .success(

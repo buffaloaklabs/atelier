@@ -73,6 +73,10 @@ struct SuggestionUseTests {
         let shown = SuggestionMatcherTests.product("a")
         var unknown = SuggestionMatcherTests.product("b")
         unknown.sources = [ProductSourceRef(source: "some-network", itemID: "b")]
-        #expect(SuggestionSources.showableInApp([shown, unknown]).map(\.id) == ["a"])
+        #expect(
+            SuggestionSources.showable(
+                [shown, unknown], registry: SourceRegistry(sources: [MadeUpFeedSource()]), now: Date()
+            ).map(
+                \.id) == ["a"])
     }
 }
