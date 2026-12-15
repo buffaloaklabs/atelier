@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierCore
+    import AppKit
     import AtelierStudio
     import SwiftUI
 
@@ -95,8 +96,18 @@
         @State private var problem: String?
         @State private var saved = false
         @State private var spent: Money?
+        /// The house project's window-board folder on this Mac, kept in the app's defaults and never in git (decision
+        /// 897).
+        let boardLocation: HouseBoardLocation
+        @State private var boardFolder: URL?
+        @State private var boardProblem: String?
 
-        init(dataDirectory: URL, spending: (any GenerationSpending)?, secrets: any SecretStore) {
+        init(
+            dataDirectory: URL, spending: (any GenerationSpending)?, secrets: any SecretStore,
+            boardLocation: HouseBoardLocation = HouseBoardLocation(defaults: .standard)
+        ) {
+            self.boardLocation = boardLocation
+            _boardFolder = State(initialValue: boardLocation.chosenURL)
             self.dataDirectory = dataDirectory
             self.spending = spending
             self.secrets = secrets
@@ -141,6 +152,30 @@
                             .keyboardShortcut(.defaultAction)
                     }
                 }
+                Section("House project") {
+                    LabeledContent("Window board folder") {
+                        Text(boardFolder?.path ?? "None chosen")
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    if let boardProblem {
+                        Text(boardProblem).font(.callout).foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack {
+                        Text("Read only, to propose window coverings. Kept on this Mac.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Clear", role: .destructive) {
+                            boardLocation.clear()
+                            boardFolder = nil
+                            boardProblem = nil
+                        }
+                        .disabled(!boardLocation.hasChoice)
+                        Button("Choose…") { chooseBoardFolder() }
+                    }
+                }
             }
             .formStyle(.grouped)
             .frame(width: 460)
@@ -154,6 +189,23 @@
             }
             .onChange(of: draft) { saved = false }
         }
+
+        private func chooseBoardFolder() {
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.allowsMultipleSelection = false
+            panel.prompt = "Choose"
+            panel.message = "Choose the house project's window-board folder."
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            do {
+                try boardLocation.choose(url)
+                boardFolder = url
+                boardProblem = nil
+            } catch {
+                boardProblem = "The folder could not be remembered: \(error.localizedDescription)"
+            }
+        }
     }
 
     /// Settings' Generation pane as a sheet over the window, for `--generation-settings` (decision 451): a screenshot
@@ -165,7 +217,10 @@
             VStack(spacing: 0) {
                 GenerationSettingsView(
                     dataDirectory: DataDirectory.url(), spending: model.listingServices?.spending,
-                    secrets: StudioLaunch.secrets)
+                    secrets: StudioLaunch.secrets,
+                    // A screenshot never shows the owner's chosen folder: a throwaway suite holds none.
+                    boardLocation: HouseBoardLocation(
+                        defaults: UserDefaults(suiteName: "atelier-settings-shot-\(UUID().uuidString)") ?? .standard))
                 HStack {
                     Spacer()
                     Button("Done") { model.showsGenerationSettings = false }

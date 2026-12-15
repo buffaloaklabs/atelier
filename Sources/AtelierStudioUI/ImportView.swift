@@ -517,6 +517,7 @@
                     note: "These openings reach the ceiling. To lower the ceiling below one, lower its height first; "
                         + "or set the room's highest point.")
             }
+            HouseCoveringsCard(model: model, state: state)
         }
 
         @ViewBuilder

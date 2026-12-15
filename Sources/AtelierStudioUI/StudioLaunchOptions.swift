@@ -52,6 +52,10 @@
         var coveringSheet: CoveringSheetLaunch?
         /// `--covering-catalog <folder>`: read covering catalogs from this folder in place of the standard one.
         var coveringCatalog: URL?
+        /// `--house-board <folder>`: read the house project's window board (`windows.json`, `choices.json`) from this
+        /// made-up folder, shown on a room's checklist (decision 897). A launch from the command line never reads the
+        /// folder chosen in Settings.
+        var houseBoard: URL?
         /// `--style-gallery`: open the style gallery at launch, so a screenshot shows it.
         var styleGallery = false
         /// `--show-3d`: show the room in 3D in the canvas's place, so a screenshot shows it (decision 834). Needs
@@ -632,6 +636,7 @@
                     guard let sheet = CoveringSheetLaunch(text) else { throw .invalidValue(argument, text) }
                     options.coveringSheet = sheet
                 case "--covering-catalog": options.coveringCatalog = try fileURL(for: argument)
+                case "--house-board": options.houseBoard = try fileURL(for: argument)
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
                 case "--piece-model": options.pieceModel = try value(for: argument)

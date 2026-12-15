@@ -144,6 +144,12 @@
         var coveringSheet: CoveringSheetState?
         /// Whether a room's coverings or door glass are being written to `room.json` (decision 888).
         var isWritingCoverings = false
+        /// This Mac's house project window-board folder, set by the app for a plain launch only (decision 897).
+        @ObservationIgnored var houseBoardLocation: HouseBoardLocation?
+        /// `--house-board`'s folder, which a launch from the command line reads in place of any chosen one.
+        @ObservationIgnored var houseBoardFolderOverride: URL?
+        /// The window board as last read for the room being annotated (decision 897).
+        var houseBoardRead: HouseBoardRead?
         /// Where the studio reads the owner's covering catalogs from; `nil` in tests unless set, so tests never read
         /// the owner's data folder (decision 886).
         @ObservationIgnored var coveringCatalogSource: (any CoveringCatalogSource)?

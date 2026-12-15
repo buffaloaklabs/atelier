@@ -300,6 +300,7 @@
             if options.readsHouseLocation {
                 let services = StudioLaunch.services
                 model.houseLocation = location
+                model.houseBoardLocation = HouseBoardLocation(defaults: .standard)
                 if let cloud = services.cloudFiles { model.houseCloud = cloud }
                 if let container = services.appCloudContainer { model.appCloudContainer = container }
                 model.switchHouse = { [weak self] house in self?.switchHouse(to: house, location: location) }
@@ -925,6 +926,7 @@
             } else {
                 model.suggestionStore = SuggestionStore(dataDirectory: DataDirectory.url())
             }
+            model.houseBoardFolderOverride = options.houseBoard
             if let folder = options.coveringCatalog {
                 model.coveringCatalogSource = CoveringCatalogFolder(url: folder)
             } else if options.screenshot == nil {

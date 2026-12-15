@@ -1,0 +1,9 @@
+{
+  "windows": [
+    {"n": 1, "key": "EX-1", "uid": "17156075.00000005", "name": "Example Front Window", "type": "casement", "w": 47, "h": 60, "mount": "inside"},
+    {"n": 2, "key": "EX-2", "uid": "b54cda26.00000006", "name": "Example Side Window", "type": "hung", "w": 39, "h": 48, "mount": "outside"},
+    {"n": 3, "key": "EX-3", "name": "Example Unplaced Window", "type": "fixed", "w": 24, "h": 24, "mount": "inside"}
+  ],
+  "groups": [],
+  "extras": []
+}
