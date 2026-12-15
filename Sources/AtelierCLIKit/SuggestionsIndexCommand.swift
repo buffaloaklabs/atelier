@@ -81,7 +81,7 @@ extension SuggestionsCommand {
         }
 
         func execute(console: Console) async throws {
-            let registry = SourceRegistry.load(store: SuggestionsCommand.store)
+            let registry = SourceRegistry.loadInstalled(store: SuggestionsCommand.store)
             guard let reader = registry.source(id: source) else {
                 console.error(
                     "No reader for the source '\(source)'; the sources are "
@@ -125,7 +125,7 @@ extension SuggestionsCommand {
                 read = FeedReadResult(records: catalog.products.map(FeedRecord.init), problems: catalog.problems)
                 complete = header.complete
                 stamp = SourceStamp(
-                    fetchedAt: header.fetchedAt ?? clock(), refreshDays: header.terms.refreshDays,
+                    fetchedAt: header.fetchedAt ?? clock(), refreshDays: reader.terms.refreshDays,
                     termsVersion: header.termsVersion)
             }
             let environment = CommandEnvironment.current
@@ -225,7 +225,7 @@ extension SuggestionsCommand {
         func execute(console: Console) throws {
             let store = SuggestionsCommand.store
             try SuggestionsCommand.purgeExpired(store: store, console: console)
-            let registry = SourceRegistry.load(store: store)
+            let registry = SourceRegistry.loadInstalled(store: store)
             func registryProblems() {
                 for problem in registry.problems { console.output("Source problem: \(problem)") }
             }

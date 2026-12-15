@@ -14,8 +14,29 @@ public struct SourceRegistry: Sendable {
         self.problems = problems
     }
 
-    /// The registry of `store`: the made-up source, then the installed catalogs by ID.
+    /// The registry of `store` with no owner's tightenings: the made-up source, then the installed catalogs by ID.
     public static func load(store: SuggestionStore) -> SourceRegistry {
+        load(store: store, trust: nil)
+    }
+
+    /// The registry with the tightenings of `plugins/trust.json`, which sits beside the suggestion index (decision 915).
+    /// A trust file that cannot be read is a problem the registry names, and its tightenings are not applied.
+    public static func loadInstalled(store: SuggestionStore) -> SourceRegistry {
+        let plugins = PluginStore(dataDirectory: store.root.deletingLastPathComponent())
+        do {
+            return load(store: store, trust: try plugins.readTrust())
+        } catch {
+            var registry = load(store: store, trust: nil)
+            registry.problems.append(
+                "plugins/trust.json: \(error.description) The owner's tightenings are not applied.")
+            return registry
+        }
+    }
+
+    /// The registry of `store`: the made-up source, then the installed catalogs by ID. A source with a record in
+    /// `trust` has the record's tightenings applied to its header's terms; one without (a catalog file placed by hand)
+    /// has the header's alone.
+    public static func load(store: SuggestionStore, trust: PluginTrustFile?) -> SourceRegistry {
         var sources: [any SuggestionSource] = [MadeUpFeedSource()]
         var problems: [String] = []
         let root = store.root.appending(path: "sources", directoryHint: .isDirectory)
@@ -43,7 +64,7 @@ public struct SourceRegistry: Sendable {
                         + "\(id); the folder is ignored.")
                 continue
             }
-            sources.append(PluginSource(id: id, header: header))
+            sources.append(PluginSource(id: id, header: header, tightenings: trust?.plugins[id]?.tightenings))
         }
         return SourceRegistry(sources: sources, problems: problems)
     }

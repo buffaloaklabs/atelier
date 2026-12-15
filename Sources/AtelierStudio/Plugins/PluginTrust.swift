@@ -72,16 +72,26 @@ public struct TermsTightenings: Codable, Sendable, Equatable {
     /// Whether no tightening is set.
     public var isEmpty: Bool { self == TermsTightenings() }
 
-    /// The manifest's terms, then every tightening applied through `stricter(than:)`: the version and the attribution
-    /// stay the manifest's.
-    public func effectiveTerms(of manifest: PluginTerms) -> SuggestionSourceTerms {
-        let accepted = SuggestionSourceTerms(manifest.catalogTerms, termsVersion: manifest.termsVersion)
-        let ceiling = SuggestionSourceTerms(
+    /// The terms these tightenings allow at most: a field with no tightening allows everything, so `stricter(than:)` with
+    /// this takes the other side whole. A loosening in a hand-edited file allows no more than none does.
+    public var ceiling: SuggestionSourceTerms {
+        SuggestionSourceTerms(
             mayStoreProducts: storeProducts != false, mayKeepPhotos: keepPhotos != false,
             mayShowInApp: showInApp != false, refreshDays: refreshDays.flatMap { $0 >= 1 ? $0 : nil },
             mayKeepModels: keepModels != false, removalDeadlineDays: removalDeadlineDays.flatMap { $0 >= 1 ? $0 : nil },
             automatedAccess: automatedAccess ?? .allowed, attribution: nil, termsVersion: nil)
-        return accepted.stricter(than: ceiling)
+    }
+
+    /// `terms` with every tightening applied: the stricter of the two, field by field. The version and the attribution
+    /// stay `terms`'.
+    public func applied(to terms: SuggestionSourceTerms) -> SuggestionSourceTerms {
+        terms.stricter(than: ceiling)
+    }
+
+    /// The manifest's terms, then every tightening applied through `stricter(than:)`: the version and the attribution
+    /// stay the manifest's.
+    public func effectiveTerms(of manifest: PluginTerms) -> SuggestionSourceTerms {
+        applied(to: SuggestionSourceTerms(manifest.catalogTerms, termsVersion: manifest.termsVersion))
     }
 }
 

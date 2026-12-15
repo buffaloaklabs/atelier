@@ -311,3 +311,14 @@ public struct PluginStore: Sendable {
         }
     }
 }
+
+extension PluginStore {
+    /// The manifest in plugin `id`'s copy, read without checking the tree hash: for removal, which must find the
+    /// plugin's declared secrets even when the copy no longer matches what was accepted.
+    public func unverifiedManifest(_ id: String) -> PluginManifest? {
+        guard CatalogHeader.isValidSource(id),
+            let data = try? Data(contentsOf: folder(id).appending(path: "plugin.json"))
+        else { return nil }
+        return try? PluginManifest.read(data)
+    }
+}
