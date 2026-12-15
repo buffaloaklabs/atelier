@@ -81,10 +81,11 @@ extension SuggestionsCommand {
         }
 
         func execute(console: Console) async throws {
-            guard let reader = SuggestionSources.source(id: source) else {
+            let registry = SourceRegistry.load(store: SuggestionsCommand.store)
+            guard let reader = registry.source(id: source) else {
                 console.error(
                     "No reader for the source '\(source)'; the sources are "
-                        + "\(SuggestionSources.all.map(\.id).joined(separator: ", ")).")
+                        + "\(registry.sources.map(\.id).joined(separator: ", ")).")
                 throw ExitCode(2)
             }
             guard reader.terms.mayStoreProducts else {
@@ -220,11 +221,12 @@ extension SuggestionsCommand {
             }
             let profiles = try SuggestionsCommand.profiles(console: console)
             let hash = StyleJudgePrompt.hash(profiles: profiles, version: promptVersion)
+            let registry = SourceRegistry.load(store: store)
             let sources = Set(products.flatMap { $0.sources.map(\.source) }).sorted()
             console.output("Suggestion index: \(products.count) products from \(sources.joined(separator: ", ")).")
             let passes = SuggestionPassLog.all(in: store).compactMap { try? $0.info() }
             for id in sources {
-                guard let source = SuggestionSources.source(id: id) else {
+                guard let source = registry.source(id: id) else {
                     console.output("  Source \(id): no reader in this build.")
                     continue
                 }
