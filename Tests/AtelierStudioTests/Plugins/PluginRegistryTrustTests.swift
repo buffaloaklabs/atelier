@@ -73,10 +73,41 @@ struct PluginRegistryTrustTests {
         }
         let source = try #require(SourceRegistry.loadInstalled(store: store).source(id: "example-furniture"))
         #expect(!source.terms.mayShowInApp)
-        // A trust file from a newer build is a named problem, and its tightenings are not applied.
+        // A trust file from a newer build is a named problem, and the plugin's source is not loaded: failing closed.
+        // The plugin has a copy under `plugins/`.
+        let copy = PluginStore(dataDirectory: data).folder("example-furniture")
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
         try Data("{\"schemaVersion\": 9, \"plugins\": {}}".utf8).write(to: PluginStore(dataDirectory: data).trustFile)
         let registry = SourceRegistry.loadInstalled(store: store)
         #expect(registry.problems.contains { $0.contains("trust.json") })
+        #expect(registry.problems.contains { $0.contains("example-furniture") })
+        #expect(registry.source(id: "example-furniture") == nil)
+        #expect(registry.source(id: "made-up") != nil)
+    }
+
+    @Test func aHandPlacedSourceStillLoadsWhenTheTrustFileCannotBeRead() throws {
+        let store = try Self.store()
+        let data = store.root.deletingLastPathComponent()
+        let plugins = PluginStore(dataDirectory: data)
+        try FileManager.default.createDirectory(at: plugins.root, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: plugins.trustFile)
+        let registry = SourceRegistry.loadInstalled(store: store)
         #expect(registry.source(id: "example-furniture") != nil)
+        #expect(registry.problems.contains { $0.contains("trust.json") })
+    }
+
+    @Test func aCopyWithNoTrustRecordIsRefused() throws {
+        let store = try Self.store()
+        let data = store.root.deletingLastPathComponent()
+        let plugins = PluginStore(dataDirectory: data)
+        try FileManager.default.createDirectory(
+            at: plugins.folder("example-furniture"), withIntermediateDirectories: true)
+        // The trust file is readable and names another plugin only.
+        try plugins.updateTrust {
+            $0 = PluginTrustFile(plugins: ["other": Self.trust(TermsTightenings()).plugins.values.first!])
+        }
+        let registry = SourceRegistry.loadInstalled(store: store)
+        #expect(registry.source(id: "example-furniture") == nil)
+        #expect(registry.problems.contains { $0.contains("no trust record") })
     }
 }
