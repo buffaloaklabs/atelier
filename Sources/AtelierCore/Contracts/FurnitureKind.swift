@@ -19,6 +19,8 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     case rug
     case floorLamp
     case tableLamp
+    /// A sconce: a lamp hung on a wall, at the height of a person's face or higher (decision 930).
+    case wallLamp
     case ceilingLight
     case plant
     case bed
@@ -37,11 +39,11 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     case mirror
     case other
 
-    /// The kinds added after the first versions of the files that carry a kind (decisions 836 and 837, amended): a build
+    /// The kinds added after the first versions of the files that carry a kind (decisions 836, 837 and 930, amended): a build
     /// before them cannot decode one. A file holding one is written at a version those builds refuse as newer, rather
     /// than one they read as malformed: a layout at 4, a piece catalog at 3, a history line at 7, a design intent, a
     /// brief and a studio run record at 2. A file without one is written as before.
-    public static let laterKinds: Set<FurnitureKind> = [.shelvingUnit, .crib]
+    public static let laterKinds: Set<FurnitureKind> = [.shelvingUnit, .crib, .wallLamp]
 
     /// Whether this is one of `laterKinds`.
     public var isLaterKind: Bool { Self.laterKinds.contains(self) }
@@ -50,6 +52,15 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     public var isSeating: Bool {
         switch self {
         case .sofa, .loveseat, .sectional, .armchair, .bench, .deskChair, .diningChair: true
+        default: false
+        }
+    }
+
+    /// A lamp a person reads or works by: a floor, table or wall lamp. A ceiling light is ambient light, not a lamp
+    /// (`lightingLayers`).
+    public var isLamp: Bool {
+        switch self {
+        case .floorLamp, .tableLamp, .wallLamp: true
         default: false
         }
     }
@@ -63,7 +74,7 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     /// Round or flat things (rugs, plants, lamps, ceiling lights) have no front.
     public var hasFront: Bool {
         switch self {
-        case .rug, .plant, .floorLamp, .tableLamp, .ceilingLight: false
+        case .rug, .plant, .floorLamp, .tableLamp, .wallLamp, .ceilingLight: false
         default: true
         }
     }
@@ -96,6 +107,7 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
         case .rug: (1.5...3.7, 1.2...2.8, 0.005...0.02)
         case .floorLamp: (0.3...0.5, 0.3...0.5, 1.5...1.8)
         case .tableLamp: (0.2...0.4, 0.2...0.4, 0.4...0.7)
+        case .wallLamp: (0.1...0.3, 0.08...0.25, 0.15...0.5)
         case .ceilingLight: (0.3...0.8, 0.3...0.8, 0.1...0.6)
         case .plant: (0.3...0.8, 0.3...0.8, 0.5...1.8)
         case .bed: (1.0...2.1, 2.0...2.25, 0.5...1.3)

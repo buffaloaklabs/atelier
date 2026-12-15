@@ -13,9 +13,9 @@ struct LaterKindVersionTests {
             placedBy: .designer, zoneID: nil, rationale: nil)
     }
 
-    @Test func theLaterKindsAreTheShelvingUnitAndTheCrib() {
-        #expect(FurnitureKind.laterKinds == [.shelvingUnit, .crib])
-        #expect(FurnitureKind.allCases.filter(\.isLaterKind) == [.shelvingUnit, .crib])
+    @Test func theLaterKindsAreTheShelvingUnitTheCribAndTheWallLamp() {
+        #expect(FurnitureKind.laterKinds == [.shelvingUnit, .crib, .wallLamp])
+        #expect(FurnitureKind.allCases.filter(\.isLaterKind) == [.shelvingUnit, .wallLamp, .crib])
     }
 
     @Test func aLayoutWithALaterKindIsVersionFour() throws {

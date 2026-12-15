@@ -766,6 +766,21 @@ struct PoseProposerTests {
         #expect(proposal.reason?.contains("chair-1") == true, "\(proposal.reason ?? "")")
     }
 
+    /// A wall lamp (decision 930) hangs on a wall with its center at `wallLampCenterHeight`, a wall item's pose and no
+    /// other.
+    @Test func aWallLampHangsOnAWallAtItsOwnHeight() throws {
+        let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))
+        let lamp = I.intentItem("wall-lamp-1", .wallLamp, zone: "media", mount: .wall)
+        let size = ItemSize(width: 0.2, depth: 0.15, height: 0.3)
+        let proposal = poses(lamp, size: size, [], placed: [], in: room)
+        #expect(!proposal.poses.isEmpty)
+        for pose in proposal.poses {
+            let hung = try standing(lamp, size, pose, [], room)
+            #expect(hung.mount == .wall)
+            #expect(isClose(hung.elevation + size.height / 2, room.constants.wallLampCenterHeight))
+        }
+    }
+
     @Test func aCeilingLightHangsOverItsZoneUnderTheCeiling() throws {
         let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))
         let sofa = F.item(

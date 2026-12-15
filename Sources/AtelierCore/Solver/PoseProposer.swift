@@ -246,7 +246,7 @@ struct Proposer {
     }
 
     /// The elevation of the item's bottom at `point`: 0 on the floor; a wall-mounted item centered at
-    /// `RuleConstants.wallMountCenterHeight`; a ceiling light under the ceiling; any other surface item on the top of
+    /// `RuleConstants.wallMountCenterHeight` (a wall lamp at `wallLampCenterHeight`); a ceiling light under the ceiling; any other surface item on the top of
     /// the highest placed floor or surface item (not a rug or ceiling light) whose footprint holds the point, or `nil`
     /// for none.
     func elevation(at point: Vec2) -> Double? {
@@ -254,7 +254,7 @@ struct Proposer {
         case .floor:
             return 0
         case .wall:
-            return MountedPlacement.wallElevation(height: size.height, constants: c)
+            return MountedPlacement.wallElevation(kind: item.kind, height: size.height, constants: c)
         case .surface:
             if item.kind == .ceilingLight { return max(0, room.room.ceilingHeight - size.height) }
             return support(at: point).map { $0.elevation + $0.size.height }

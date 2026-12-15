@@ -5,8 +5,8 @@ import Foundation
 /// - `lowness`: 1 − the mean, over the floor-mounted lounge seats, ottomans, coffee tables, side tables and console
 ///   tables, of each one's height's position in its kind's `typicalSize.height` range, clamped to 0…1; `nil` when the
 ///   layout has none of them.
-/// - `lampsPerTenSquareMeters`: the floor and table lamps per 10 m² of the outline.
-/// - `ceilingLightShare`: the ceiling lights over all lights (floor and table lamps and ceiling lights); `nil` with no
+/// - `lampsPerTenSquareMeters`: the floor, table and wall lamps per 10 m² of the outline.
+/// - `ceilingLightShare`: the ceiling lights over all lights (floor, table and wall lamps and ceiling lights); `nil` with no
 ///   light.
 /// - `rugs`: the number of rugs.
 /// - `rugsOffDirections`: the rugs whose yaw is more than `RoomDirections.mergeTolerance` from every one of the room's
@@ -25,7 +25,7 @@ enum PieceTendencies {
         }
         let lowness = positions.isEmpty ? nil : 1 - positions.reduce(0, +) / Double(positions.count)
 
-        let lamps = items.filter { $0.kind == .floorLamp || $0.kind == .tableLamp }.count
+        let lamps = items.filter { $0.kind.isLamp }.count
         let ceilingLights = items.filter { $0.kind == .ceilingLight }.count
         let density = input.area > 1e-12 ? Double(lamps) / input.area * 10 : nil
 

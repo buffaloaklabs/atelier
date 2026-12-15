@@ -1,7 +1,14 @@
 import Foundation
 
-/// The room has an ambient light (a ceiling fixture), and every reading or work seat has a floor or table lamp within
-/// 1.2 m. Reading and work seats are the lounge seats of reading and work zones, and every desk chair. Pass or fail.
+/// The room has an ambient light (a ceiling fixture), and every reading or work seat has a floor, table or wall lamp
+/// within 1.2 m. Reading and work seats are the lounge seats of reading and work zones, and every desk chair. Pass or
+/// fail.
+///
+/// A wall lamp (a sconce, decision 930) serves the task layer, the same as a floor or table lamp: it hangs at the height
+/// of a seated or standing person's face and lights what is beside it, a reading chair or a bed, which is what the
+/// rule's lamp is for. It is not the ambient layer, which this rule reads from a ceiling fixture alone, so a room with
+/// wall lamps and no ceiling light still fails for want of ambient light. Its distance to a seat is measured as any
+/// lamp's, footprint to footprint on the plan.
 /// Not applicable to a layout with no seats and no floor furniture (lights and wall pieces only): nothing a person uses
 /// there needs light.
 public struct LightingLayersRule: DesignRule {
@@ -9,7 +16,8 @@ public struct LightingLayersRule: DesignRule {
     public let name = "Lighting layers"
     public let severity = Severity.soft(weight: 1)
     public let rationale =
-        "A room needs general light to move around in, and task light where people read or work."
+        "A room needs general light to move around in, and task light where people read or work. A wall lamp is task "
+        + "light, never the general light."
 
     public init() {}
 
@@ -24,7 +32,7 @@ public struct LightingLayersRule: DesignRule {
         guard !seats.isEmpty || !context.floorItems.isEmpty else {
             return [notApplicable("No furniture or seats to light.")]
         }
-        let lamps = items.filter { $0.kind == .floorLamp || $0.kind == .tableLamp }
+        let lamps = items.filter { $0.kind.isLamp }
         var measurements: [RuleMeasurement] = []
         var unlit: [PlacedItem] = []
         for seat in seats {

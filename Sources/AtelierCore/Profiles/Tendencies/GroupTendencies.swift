@@ -22,7 +22,7 @@ import Foundation
 ///   centers lie within `conversationDistanceAcceptable.upperBound` of each other, transitively; the number of groups,
 ///   0 with no lounge seat.
 /// - `seatsServed`: the share of lounge seats with a coffee, side or console table or a nightstand whose footprint is
-///   within `seatTableReach` of the seat's, and a floor or table lamp within `lampReach`, footprint to footprint, as
+///   within `seatTableReach` of the seat's, and a floor, table or wall lamp within `lampReach`, footprint to footprint, as
 ///   `lightingLayers` measures it; `nil` with no lounge seat.
 enum GroupTendencies {
     static func measure(_ input: TendencyInput) -> [(TendencyMeasure, Double?)] {
@@ -111,7 +111,7 @@ enum GroupTendencies {
         let constants = input.constants
         let tableKinds: Set<FurnitureKind> = [.coffeeTable, .sideTable, .consoleTable, .nightstand]
         let tables = input.items.filter { tableKinds.contains($0.kind) }.map(\.footprint.shape)
-        let lamps = input.items.filter { $0.kind == .floorLamp || $0.kind == .tableLamp }.map(\.footprint.shape)
+        let lamps = input.items.filter { $0.kind.isLamp }.map(\.footprint.shape)
         let served = input.loungeSeats.filter { seat in
             let shape = seat.footprint.shape
             return tables.contains { $0.distance(to: shape) <= constants.seatTableReach }
