@@ -104,6 +104,25 @@ struct FeedTranslatorTests {
         #expect(result.products.map(\.itemID) == ["A2"] && result.invalidRows == 1)
     }
 
+    @Test func aRowTooLongForACatalogLineIsDroppedAndCounted() {
+        let feed = Self.feed(fields: ["description": .column("about")])
+        let huge = String(repeating: "x", count: CatalogReader.maximumLineBytes + 10)
+        let csv =
+            "id,title,link,about\nA1,Example,https://shop.example.com/p/1,\(huge)\nA2,Example,https://shop.example.com/p/2,ok\n"
+        let result = Self.translate(csv, feed: feed)
+        #expect(result.products.map(\.itemID) == ["A2"] && result.invalidRows == 1 && result.rows == 2)
+        #expect(result.problems.contains { $0.contains("over") && $0.contains("skipped") })
+        // What it wrote reads back whole.
+        let header = CatalogHeader(
+            source: "example-feed", termsVersion: "2026-12-01", complete: true,
+            terms: CatalogTerms(
+                mayStoreProducts: true, mayKeepPhotos: false, mayKeepModels: false, mayShowInApp: true,
+                refreshDays: 7, automatedAccess: .feed),
+            fetchedAt: Self.fetched)
+        let data = try? CatalogWriter.encode(header: header, products: result.products)
+        #expect(CatalogReader.read(data ?? Data(), expectedSource: "example-feed").problems.isEmpty)
+    }
+
     @Test func aPatternThatDoesNotMatchLeavesTheFieldOut() {
         let feed = Self.feed(fields: [
             "offers.amount": .spec(FieldSpec(column: "price", pattern: "^([0-9.]+) USD$", group: 1))

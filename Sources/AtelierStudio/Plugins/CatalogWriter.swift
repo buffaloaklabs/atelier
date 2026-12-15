@@ -16,6 +16,13 @@ public enum CatalogWriter {
         return data
     }
 
+    /// The bytes of `product`'s line, without its line feed; `nil` when it cannot be encoded.
+    public static func lineBytes(of product: CatalogProduct) -> Int? {
+        let encoder = ContractCoding.encoder
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(CatalogLine.product(product)))?.count
+    }
+
     /// Writes `data` to `file` through a temporary file in the same folder, flushed, then a rename, so a reader sees the
     /// old file or the new one and a failure leaves no partial file named like a catalog.
     public static func write(_ data: Data, to file: URL) throws {

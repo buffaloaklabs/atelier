@@ -122,6 +122,13 @@ public enum FeedTranslator {
                     result.invalidRows += 1
                     continue
                 }
+                if let size = CatalogWriter.lineBytes(of: product), size > CatalogReader.maximumLineBytes {
+                    problem(
+                        "Line \(row.line): the product is \(size) bytes as a catalog line, over \(CatalogReader.maximumLineBytes); skipped."
+                    )
+                    result.invalidRows += 1
+                    continue
+                }
                 guard seen.insert(product.itemID).inserted else {
                     problem("Line \(row.line): the item \(product.itemID) is listed twice; the first is kept.")
                     continue
