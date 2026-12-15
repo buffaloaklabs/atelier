@@ -1,17 +1,38 @@
 import Foundation
 
+/// What a transport does with a redirect (decision 916).
+public enum RedirectHandling: Sendable, Equatable {
+    /// Follows it, to a public address only, dropping `Authorization` when the host changes: what every request did
+    /// before plugins, and the default.
+    case followPublic
+    /// Follows nothing: the 3xx answer comes back with its `location` header, for the caller to judge each hop.
+    case report
+}
+
 /// One HTTP request: what `HTTPTransport.data(for:)` sends.
 public struct HTTPRequest: Sendable, Equatable {
     public var url: URL
     public var method: String
     public var headers: [String: String]
     public var body: Data?
+    public var redirects: RedirectHandling
+    /// The most bytes the body may hold, refused by the declared length and by the bytes received (`.tooLarge`); `nil`
+    /// for no cap.
+    public var maximumBytes: Int64?
+    /// The longest the request may take, when shorter than the transport's own limits.
+    public var timeoutSeconds: Double?
 
-    public init(url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil) {
+    public init(
+        url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil,
+        redirects: RedirectHandling = .followPublic, maximumBytes: Int64? = nil, timeoutSeconds: Double? = nil
+    ) {
         self.url = url
         self.method = method
         self.headers = headers
         self.body = body
+        self.redirects = redirects
+        self.maximumBytes = maximumBytes
+        self.timeoutSeconds = timeoutSeconds
     }
 }
 

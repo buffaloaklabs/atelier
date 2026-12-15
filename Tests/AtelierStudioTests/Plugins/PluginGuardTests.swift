@@ -1,8 +1,9 @@
 import Foundation
 import Testing
 
-/// Phase 1 of the catalog plugins reads files only: nothing under `Sources/AtelierStudio/Plugins/` reaches the
-/// network, spawns a process or touches the Keychain (decision 912). The guard grows with each phase.
+/// Nothing under `Sources/AtelierStudio/Plugins/` reaches the network, spawns a process or touches the Keychain
+/// (decisions 912, 915 and 916): fetching, secrets and git live in `AtelierListing` behind the seams, and this folder
+/// is pure over them. The guard grows with each phase.
 @Suite("PluginGuard")
 struct PluginGuardTests {
     static var pluginSources: URL {
@@ -23,6 +24,8 @@ struct PluginGuardTests {
         // Spelled in pieces so this file does not name them itself.
         let forbidden = [
             "URL" + "Session", "Pro" + "cess(", "posix_" + "spawn", "Sec" + "urity", "Key" + "chain", "Web" + "Kit",
+            "import Net" + "work", "NW" + "Connection", "NW" + "Listener", "/usr/bin/" + "git", "Sec" + "Item",
+            "NS" + "Task", "dlo" + "pen",
         ]
         var found: [String] = []
         for (name, text) in files {

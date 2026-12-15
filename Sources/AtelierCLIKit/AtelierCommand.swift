@@ -27,6 +27,7 @@ public struct AtelierCommand: AsyncParsableCommand {
             PlaybookCommand.self,
             ProfilesCommand.self,
             SuggestionsCommand.self,
+            PluginsCommand.self,
         ]
     )
 

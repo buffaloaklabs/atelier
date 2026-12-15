@@ -14,8 +14,34 @@ public struct SourceRegistry: Sendable {
         self.problems = problems
     }
 
-    /// The registry of `store`: the made-up source, then the installed catalogs by ID.
+    /// The registry of `store` with no owner's tightenings: the made-up source, then the installed catalogs by ID.
     public static func load(store: SuggestionStore) -> SourceRegistry {
+        load(store: store, trust: nil)
+    }
+
+    /// The registry with the tightenings of `plugins/trust.json`, which sits beside the suggestion index (decision 915).
+    /// It fails closed: a trust file that cannot be read loads no source that has a copy under `plugins/`, and each
+    /// refusal is a problem the registry names. Only the made-up source and catalog files placed by hand, which have no
+    /// copy, load then.
+    public static func loadInstalled(store: SuggestionStore) -> SourceRegistry {
+        let plugins = PluginStore(dataDirectory: store.root.deletingLastPathComponent())
+        let installed = Set(plugins.installedIDs())
+        do {
+            return load(store: store, trust: try plugins.readTrust(), pluginIDs: installed)
+        } catch {
+            var registry = load(store: store, trust: nil, pluginIDs: installed, trustUnreadable: true)
+            registry.problems.append("plugins/trust.json: \(error.description) No installed plugin's source is loaded.")
+            return registry
+        }
+    }
+
+    /// The registry of `store`: the made-up source, then the installed catalogs by ID. A source with a record in
+    /// `trust` has the record's tightenings applied to its header's terms. A source with a copy in `pluginIDs` and no
+    /// record, or whose record cannot be read (`trustUnreadable`), is refused: only a catalog file placed by hand, with
+    /// no copy, has the header's terms alone.
+    public static func load(
+        store: SuggestionStore, trust: PluginTrustFile?, pluginIDs: Set<String> = [], trustUnreadable: Bool = false
+    ) -> SourceRegistry {
         var sources: [any SuggestionSource] = [MadeUpFeedSource()]
         var problems: [String] = []
         let root = store.root.appending(path: "sources", directoryHint: .isDirectory)
@@ -43,7 +69,12 @@ public struct SourceRegistry: Sendable {
                         + "\(id); the folder is ignored.")
                 continue
             }
-            sources.append(PluginSource(id: id, header: header))
+            if pluginIDs.contains(id) && (trustUnreadable || trust?.plugins[id] == nil) {
+                let why = trustUnreadable ? "the trust record cannot be read" : "it has no trust record"
+                problems.append("\(id): the plugin's copy is installed but \(why); the source is not loaded.")
+                continue
+            }
+            sources.append(PluginSource(id: id, header: header, tightenings: trust?.plugins[id]?.tightenings))
         }
         return SourceRegistry(sources: sources, problems: problems)
     }

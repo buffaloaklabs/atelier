@@ -54,11 +54,13 @@
         }
 
         static func header(
-            source: String, complete: Bool = true, refreshDays: Int = 7, attribution: String? = nil
+            source: String, complete: Bool = true, refreshDays: Int = 7, attribution: String? = nil,
+            fetchedAt: String? = nil
         ) -> String {
+            let fetched = fetchedAt.map { #""fetchedAt":"\#($0)","# } ?? ""
             let credit = attribution.map { #","attribution":"\#($0)""# } ?? ""
             return
-                #"{"type":"header","formatVersion":1,"source":"\#(source)","termsVersion":"2026-12-01","complete":\#(complete),"terms":{"mayStoreProducts":true,"mayKeepPhotos":false,"mayKeepModels":false,"mayShowInApp":true,"refreshDays":\#(refreshDays),"automatedAccess":"feed"\#(credit)}}"#
+                #"{"type":"header","formatVersion":1,"source":"\#(source)","termsVersion":"2026-12-01",\#(fetched)"complete":\#(complete),"terms":{"mayStoreProducts":true,"mayKeepPhotos":false,"mayKeepModels":false,"mayShowInApp":true,"refreshDays":\#(refreshDays),"automatedAccess":"feed"\#(credit)}}"#
         }
 
         static func sofa(_ id: String) -> String {
@@ -149,6 +151,21 @@
                 named: "2026-12-03.catalog.jsonl", source: "example-furniture", data: data)
             _ = try await Self.run(["index", "example-furniture", "--no-kind-model"], data: data, model: model)
             #expect(try store.products().count == 1)
+        }
+
+        @Test func indexStampsWithTheFilesFetchedAt() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            // The file was fetched three days before the pass (the pass's clock is `now`).
+            let fetched = ISO8601DateFormatter().string(from: Self.now.addingTimeInterval(-3 * Self.day))
+            try Self.writeCatalog(
+                [Self.header(source: "example-furniture", fetchedAt: fetched), Self.sofa("EX-1")],
+                named: "20261201-000000.catalog.jsonl", source: "example-furniture", data: data)
+            let model = SuggestionsIndexCommandTests.model(profiles: try BakeoffCommandSupport.profileIDs(data: data))
+            _ = try await Self.run(["index", "example-furniture", "--no-kind-model"], data: data, model: model)
+            let entry = try #require(try SuggestionStore(dataDirectory: data).products().first?.sources.first)
+            #expect(entry.fetchedAt == Self.now.addingTimeInterval(-3 * Self.day))
+            #expect(entry.expiresAt == Self.now.addingTimeInterval(4 * Self.day))
         }
     }
 #endif

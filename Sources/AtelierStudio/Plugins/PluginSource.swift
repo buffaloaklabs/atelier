@@ -11,9 +11,12 @@ public struct PluginSource: SuggestionSource {
     public let terms: SuggestionSourceTerms
     public var fileExtensions: [String] { ["jsonl"] }
 
-    public init(id: String, header: CatalogHeader) {
+    /// A source with the header's terms, and with the owner's `tightenings` applied when the source is an installed
+    /// plugin (decision 915), so a tightening made after the last run takes effect at once.
+    public init(id: String, header: CatalogHeader, tightenings: TermsTightenings? = nil) {
         self.id = id
-        self.terms = SuggestionSourceTerms(header.terms, termsVersion: header.termsVersion)
+        let stated = SuggestionSourceTerms(header.terms, termsVersion: header.termsVersion)
+        self.terms = tightenings?.applied(to: stated) ?? stated
     }
 
     /// The records of a catalog file, every one forced to this source; the file's problems are the reader's.

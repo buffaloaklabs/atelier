@@ -1,0 +1,429 @@
+import AtelierCore
+import Foundation
+
+/// One thing the host found wrong with a manifest, or worth the author's notice.
+public struct ManifestFinding: Sendable, Equatable, CustomStringConvertible {
+    public enum Severity: String, Sendable, Equatable { case error, warning }
+
+    public var severity: Severity
+    /// A JSON Pointer into the manifest.
+    public var path: String
+    public var message: String
+
+    public init(severity: Severity, path: String, message: String) {
+        self.severity = severity
+        self.path = path
+        self.message = message
+    }
+
+    public var description: String { "\(severity.rawValue) \(path.isEmpty ? "/" : path): \(message)" }
+}
+
+/// The host's rules for a tier-1 manifest (decision 915), beyond the shape `PluginManifest.read` checks: ids, hosts,
+/// ceilings, slots, mappings and patterns. A manifest with an error finding is never installed.
+public enum PluginManifestValidator {
+    /// The catalog fields a Phase 2 mapping may fill, besides `evidence.<key>`.
+    public static let mappingTargets: Set<String> = [
+        "itemID", "name", "maker", "pageURL", "category", "description", "identifiers.gtin", "identifiers.mpn",
+        "identifiers.asin", "identifiers.sku", "dimensions.width", "dimensions.depth", "dimensions.height",
+        "offers.amount", "offers.currency", "photos",
+    ]
+    /// The mappings every feed must give.
+    public static let requiredTargets = ["itemID", "name", "pageURL"]
+
+    private static let forbiddenHeaders: Set<String> = [
+        "host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "expect",
+    ]
+
+    /// Every finding for `manifest`; `installedIDs` are the plugins already installed, whose ids it may not take.
+    public static func validate(_ manifest: PluginManifest, installedIDs: Set<String> = []) -> [ManifestFinding] {
+        var findings: [ManifestFinding] = []
+        func error(_ path: String, _ message: String) {
+            findings.append(ManifestFinding(severity: .error, path: path, message: message))
+        }
+        func warning(_ path: String, _ message: String) {
+            findings.append(ManifestFinding(severity: .warning, path: path, message: message))
+        }
+
+        validateIdentity(manifest, installedIDs: installedIDs, error: error)
+        validateTerms(manifest, error: error)
+        validateNetwork(manifest.network, error: error)
+        let settingKeys = validateSettings(manifest.settings, error: error)
+
+        guard manifest.tier == 1 else { return findings }
+        guard let feed = manifest.feed else {
+            error("/feed", "is required for a tier 1 plugin")
+            return findings
+        }
+        if manifest.terms.automatedAccess == .none {
+            error("/terms/automatedAccess", "none means nothing may fetch this feed; use feed or allowed")
+        }
+        let hosts = Set(manifest.network.hosts.map(HostNames.normalized))
+        validateFeedURL(feed.url, hosts: hosts, settingKeys: settingKeys, error: error)
+        for (name, value) in feed.headers.sorted(by: { $0.key < $1.key }) {
+            let path = "/feed/headers/\(name)"
+            if name.isEmpty || !name.utf8.allSatisfy({ $0.isASCIIAlphanumeric || $0 == 45 }) {
+                error(path, "is not a valid header name")
+            } else if forbiddenHeaders.contains(name.lowercased()) {
+                error(path, "the host sets this header itself")
+            }
+            if value.contains(where: { $0 == "\n" || $0 == "\r" }) { error(path, "may not hold a line break") }
+            validateSlots(in: value, at: path, settingKeys: settingKeys, error: error)
+        }
+        switch feed.format {
+        case .csv, .tsv: break
+        case .xml, .json: error("/feed/format", "\(feed.format.rawValue) is not supported by this version")
+        }
+        if let delimiter = feed.delimiter {
+            if delimiter.count != 1 || delimiter == "\"" || delimiter == "\n" || delimiter == "\r" {
+                error("/feed/delimiter", "must be one character, not a quote or a line break")
+            }
+        }
+        validateFields(feed, error: error)
+        let used = slotNames(in: ([feed.url] + feed.headers.values).joined(separator: " "))
+        for setting in manifest.settings where !used.contains(setting.key) {
+            warning("/settings", "\(setting.key) is declared but no URL or header uses it")
+        }
+        return findings
+    }
+
+    /// The limits a run takes: the manifest's, else the defaults, never above a ceiling.
+    public static func effectiveLimits(
+        _ network: PluginNetwork
+    ) -> (requestsPerSecond: Double, maxBytes: Int64, maxRecords: Int, timeoutSeconds: Double) {
+        func positive<T: Comparable & SignedNumeric>(_ value: T?, _ fallback: T, _ ceiling: T) -> T {
+            guard let value, value > 0 else { return fallback }
+            return min(value, ceiling)
+        }
+        return (
+            positive(
+                network.requestsPerSecond, PluginCeilings.defaultRequestsPerSecond, PluginCeilings.requestsPerSecond),
+            positive(network.maxBytes, PluginCeilings.defaultMaxBytes, PluginCeilings.maxBytes),
+            positive(network.maxRecords, PluginCeilings.defaultMaxRecords, PluginCeilings.maxRecords),
+            positive(network.timeoutSeconds, PluginCeilings.defaultTimeoutSeconds, PluginCeilings.timeoutSeconds)
+        )
+    }
+
+    // MARK: Identity, terms, network, settings
+
+    private static func validateIdentity(
+        _ manifest: PluginManifest, installedIDs: Set<String>, error: (String, String) -> Void
+    ) {
+        if !CatalogHeader.isValidSource(manifest.id) {
+            error("/id", "must be 1 to \(CatalogHeader.maximumSourceLength) of a-z, 0-9 and hyphen")
+        } else if manifest.id == MadeUpFeedReader.source {
+            error("/id", "\(MadeUpFeedReader.source) is the built-in source's name")
+        } else if installedIDs.contains(manifest.id) {
+            error("/id", "a plugin with this id is installed; remove it first")
+        }
+        if manifest.name.trimmingCharacters(in: .whitespaces).isEmpty { error("/name", "must not be empty") }
+        if manifest.version.trimmingCharacters(in: .whitespaces).isEmpty { error("/version", "must not be empty") }
+        if manifest.license.trimmingCharacters(in: .whitespaces).isEmpty {
+            error("/license", "must name the plugin's license as an SPDX expression")
+        } else if manifest.license.count > 64 {
+            error("/license", "must be at most 64 characters")
+        }
+        if manifest.tier == 2 {
+            error("/tier", "program plugins need a later Drawing Room")
+        } else if manifest.tier != 1 {
+            error("/tier", "must be 1")
+        }
+    }
+
+    private static func validateTerms(_ manifest: PluginManifest, error: (String, String) -> Void) {
+        let terms = manifest.terms
+        if terms.termsVersion.trimmingCharacters(in: .whitespaces).isEmpty {
+            error("/terms/termsVersion", "must not be empty")
+        }
+        if let days = terms.refreshDays, days < 1 { error("/terms/refreshDays", "must be at least 1") }
+        if let days = terms.removalDeadlineDays, days < 1 {
+            error("/terms/removalDeadlineDays", "must be at least 1")
+        }
+    }
+
+    private static func validateNetwork(_ network: PluginNetwork, error: (String, String) -> Void) {
+        if network.hosts.isEmpty { error("/network/hosts", "must name at least one host") }
+        var seen: Set<String> = []
+        for (index, host) in network.hosts.enumerated() {
+            let path = "/network/hosts/\(index)"
+            if let problem = HostNames.declarationProblem(host) {
+                error(path, "\(host.isEmpty ? "the host" : host) \(problem)")
+            } else if !seen.insert(host).inserted {
+                error(path, "\(host) is declared twice")
+            }
+        }
+        if let rate = network.requestsPerSecond, rate <= 0 || rate > PluginCeilings.requestsPerSecond {
+            error("/network/requestsPerSecond", "must be above 0 and at most \(Int(PluginCeilings.requestsPerSecond))")
+        }
+        if let bytes = network.maxBytes, bytes <= 0 || bytes > PluginCeilings.maxBytes {
+            error("/network/maxBytes", "must be above 0 and at most \(PluginCeilings.maxBytes)")
+        }
+        if let records = network.maxRecords, records <= 0 || records > PluginCeilings.maxRecords {
+            error("/network/maxRecords", "must be above 0 and at most \(PluginCeilings.maxRecords)")
+        }
+        if let seconds = network.timeoutSeconds, seconds <= 0 || seconds > PluginCeilings.timeoutSeconds {
+            error("/network/timeoutSeconds", "must be above 0 and at most \(Int(PluginCeilings.timeoutSeconds))")
+        }
+    }
+
+    /// The declared keys; each key that breaks the pattern or repeats is an error.
+    private static func validateSettings(_ settings: [PluginSetting], error: (String, String) -> Void) -> Set<String> {
+        var keys: Set<String> = []
+        for (index, setting) in settings.enumerated() {
+            let path = "/settings/\(index)/key"
+            guard isSettingKey(setting.key) else {
+                error(path, "must be a letter then up to 31 letters or digits")
+                continue
+            }
+            if !keys.insert(setting.key).inserted { error(path, "\(setting.key) is declared twice") }
+            if setting.label.trimmingCharacters(in: .whitespaces).isEmpty {
+                error("/settings/\(index)/label", "must not be empty")
+            }
+        }
+        return keys
+    }
+
+    static func isSettingKey(_ key: String) -> Bool {
+        guard let first = key.utf8.first, first.isASCIILetter, key.utf8.count <= 32 else { return false }
+        return key.utf8.allSatisfy { $0.isASCIIAlphanumeric }
+    }
+
+    // MARK: The feed's URL and slots
+
+    private static let slotPattern = try! NSRegularExpression(pattern: "\\{([^{}]*)\\}")
+
+    /// The names in every `{name}` slot of `text`.
+    static func slotNames(in text: String) -> Set<String> {
+        let range = NSRange(text.startIndex..., in: text)
+        return Set(
+            slotPattern.matches(in: text, range: range).compactMap { match in
+                Range(match.range(at: 1), in: text).map { String(text[$0]) }
+            })
+    }
+
+    private static func validateSlots(
+        in text: String, at path: String, settingKeys: Set<String>, error: (String, String) -> Void
+    ) {
+        for name in slotNames(in: text).sorted() where !settingKeys.contains(name) {
+            error(path, "the slot {\(name)} names no declared setting")
+        }
+        let stripped = slotPattern.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        if stripped.contains("{") || stripped.contains("}") { error(path, "has an unmatched brace") }
+    }
+
+    private static func validateFeedURL(
+        _ text: String, hosts: Set<String>, settingKeys: Set<String>, error: (String, String) -> Void
+    ) {
+        let path = "/feed/url"
+        guard let schemeEnd = text.range(of: "://") else {
+            error(path, "must be an https address")
+            return
+        }
+        let scheme = String(text[..<schemeEnd.lowerBound])
+        if scheme.contains("{") { error(path, "a slot in the scheme is refused") }
+        let rest = text[schemeEnd.upperBound...]
+        let authority = rest.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+        if authority.contains("{") || authority.contains("}") {
+            error(path, "a slot in the host or port is refused")
+            return
+        }
+        validateSlots(in: text, at: path, settingKeys: settingKeys, error: error)
+        guard scheme.lowercased() == "https" else {
+            error(path, "must be https")
+            return
+        }
+        if authority.contains("@") {
+            error(path, "may not carry a user name or password")
+            return
+        }
+        var host = String(authority)
+        if let colon = host.firstIndex(of: ":") {
+            let port = host[host.index(after: colon)...]
+            host = String(host[..<colon])
+            if port != "443" { error(path, "may use port 443 only") }
+        }
+        if HostNames.isIPLiteral(host) {
+            error(path, "may not name an IP address")
+        } else if !hosts.contains(HostNames.normalized(host)) {
+            error(path, "the host \(host) is not in network.hosts")
+        }
+        let placeholder = slotPattern.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "x")
+        if URL(string: placeholder) == nil { error(path, "is not a valid address") }
+        if text.contains("#") { error(path, "may not carry a fragment") }
+    }
+
+    // MARK: Field mappings
+
+    private static func validateFields(_ feed: PluginFeed, error: (String, String) -> Void) {
+        for target in requiredTargets where feed.fields[target] == nil {
+            error("/feed/fields/\(target)", "must be mapped")
+        }
+        for (target, mapping) in feed.fields.sorted(by: { $0.key < $1.key }) {
+            let path = "/feed/fields/\(target)"
+            guard isTarget(target) else {
+                error(path, "is not a field this version fills")
+                continue
+            }
+            guard case .spec(let spec) = mapping else {
+                if case .column(let name) = mapping, name.trimmingCharacters(in: .whitespaces).isEmpty {
+                    error(path, "names an empty column")
+                }
+                continue
+            }
+            let sources = [spec.column != nil, spec.columns != nil, spec.constant != nil].filter { $0 }.count
+            if sources != 1 { error(path, "must name exactly one of column, columns or constant") }
+            if spec.columns?.isEmpty == true { error(path, "columns must not be empty") }
+            if (spec.columns != nil || spec.split != nil) && target != "photos" {
+                error(path, "columns and split apply to photos only")
+            }
+            if spec.unit != nil && !target.hasPrefix("dimensions.") { error(path, "unit applies to a dimension only") }
+            if spec.split?.isEmpty == true { error(path, "split must not be empty") }
+            if let group = spec.group, group < 0 { error(path, "group must not be negative") }
+            if spec.group != nil && spec.pattern == nil { error(path, "group needs a pattern") }
+            if let pattern = spec.pattern { validatePattern(pattern, group: spec.group, at: path, error: error) }
+        }
+    }
+
+    private static func isTarget(_ target: String) -> Bool {
+        if mappingTargets.contains(target) { return true }
+        guard target.hasPrefix("evidence.") else { return false }
+        let key = target.dropFirst("evidence.".count)
+        return !key.isEmpty && key.utf8.count <= 32
+            && key.utf8.allSatisfy { $0.isASCIIAlphanumeric || $0 == 95 || $0 == 45 }
+    }
+
+    /// A pattern the translator may run: short, compiling, with the capture group asked for, and none of the shapes
+    /// that make a matcher backtrack without end.
+    private static func validatePattern(
+        _ pattern: String, group: Int?, at path: String, error: (String, String) -> Void
+    ) {
+        guard pattern.count <= PluginCeilings.patternLength else {
+            error(path, "the pattern is longer than \(PluginCeilings.patternLength) characters")
+            return
+        }
+        if let problem = PatternShape.problem(in: pattern) {
+            error(path, "the pattern \(problem)")
+            return
+        }
+        guard let expression = try? NSRegularExpression(pattern: pattern) else {
+            error(path, "the pattern does not compile")
+            return
+        }
+        let wanted = group ?? (expression.numberOfCaptureGroups > 0 ? 1 : 0)
+        if wanted > expression.numberOfCaptureGroups {
+            error(
+                path, "the pattern has \(expression.numberOfCaptureGroups) capture groups; group \(wanted) is asked for"
+            )
+        }
+    }
+}
+
+extension UInt8 {
+    var isASCIILetter: Bool { (self >= 65 && self <= 90) || (self >= 97 && self <= 122) }
+    var isASCIIAlphanumeric: Bool { isASCIILetter || (self >= 48 && self <= 57) }
+}
+
+/// The shapes a pattern may not take, since the host runs patterns it did not write: a backreference, a lookaround, and
+/// a quantified group that holds a quantifier or an alternative, and more than one unbounded repeat anywhere, which are
+/// how a matcher backtracks without end.
+enum PatternShape {
+    /// Why `pattern` is refused, as a clause that continues "the pattern …", or `nil`.
+    static func problem(in pattern: String) -> String? {
+        let characters = Array(pattern)
+        // Per open group: whether it holds a quantifier or an alternative.
+        var stack: [Bool] = []
+        var unbounded = 0
+        var index = 0
+        while index < characters.count {
+            let character = characters[index]
+            switch character {
+            case "\\":
+                if index + 1 < characters.count {
+                    let next = characters[index + 1]
+                    if next.isNumber && next != "0" { return "uses a backreference" }
+                    if next == "k" { return "uses a named backreference" }
+                }
+                index += 2
+                continue
+            case "[":
+                // A class: skip to its closing bracket, honoring escapes and a leading `]`.
+                index += 1
+                if index < characters.count, characters[index] == "^" { index += 1 }
+                if index < characters.count, characters[index] == "]" { index += 1 }
+                while index < characters.count, characters[index] != "]" {
+                    index += characters[index] == "\\" ? 2 : 1
+                }
+                index += 1
+                continue
+            case "(":
+                if index + 2 < characters.count, characters[index + 1] == "?" {
+                    let kind = characters[index + 2]
+                    if kind == "=" || kind == "!" { return "uses a lookahead" }
+                    if kind == "<", index + 3 < characters.count,
+                        characters[index + 3] == "=" || characters[index + 3] == "!"
+                    {
+                        return "uses a lookbehind"
+                    }
+                }
+                stack.append(false)
+            case "*", "+", "?", "{":
+                if character == "{" && !isQuantifierBrace(characters, at: index) { break }
+                // A `?` right after a quantifier makes it lazy; it is not a second quantifier.
+                if character == "?", index > 0, "*+?}".contains(characters[index - 1]) { break }
+                // The `?` that opens a group's kind, as in `(?:`, is not a quantifier either.
+                if character == "?", index > 0, characters[index - 1] == "(" { break }
+                if !stack.isEmpty { stack[stack.count - 1] = true }
+                // `.*.*.*x` backtracks in polynomial time without any group: one unbounded repeat is the most a
+                // pattern gets, whatever surrounds it.
+                if character == "*" || character == "+" || (character == "{" && isUnboundedBrace(characters, at: index))
+                {
+                    unbounded += 1
+                    if unbounded > 1 { return "has more than one unbounded repeat (`*`, `+` or `{n,}`)" }
+                }
+            case "|":
+                if !stack.isEmpty { stack[stack.count - 1] = true }
+            case ")":
+                let complex = stack.popLast() ?? false
+                if index + 1 < characters.count {
+                    let next = characters[index + 1]
+                    let quantified =
+                        next == "*" || next == "+" || next == "?"
+                        || (next == "{" && isQuantifierBrace(characters, at: index + 1))
+                    if quantified && complex { return "repeats a group that holds a quantifier or an alternative" }
+                }
+                // What a group holds is held by the group around it too.
+                if complex, !stack.isEmpty { stack[stack.count - 1] = true }
+            default:
+                break
+            }
+            index += 1
+        }
+        return nil
+    }
+
+    /// Whether the `{` at `index` opens `{n,}`, a repeat with no upper bound.
+    private static func isUnboundedBrace(_ characters: [Character], at index: Int) -> Bool {
+        guard isQuantifierBrace(characters, at: index),
+            let close = characters[index...].firstIndex(of: "}")
+        else { return false }
+        return characters[close - 1] == ","
+    }
+
+    /// Whether the `{` at `index` opens `{n}`, `{n,}` or `{n,m}`.
+    private static func isQuantifierBrace(_ characters: [Character], at index: Int) -> Bool {
+        var cursor = index + 1
+        var digits = 0
+        while cursor < characters.count, characters[cursor].isNumber {
+            cursor += 1
+            digits += 1
+        }
+        guard digits > 0 else { return false }
+        if cursor < characters.count, characters[cursor] == "," {
+            cursor += 1
+            while cursor < characters.count, characters[cursor].isNumber { cursor += 1 }
+        }
+        return cursor < characters.count && characters[cursor] == "}"
+    }
+}

@@ -14,8 +14,9 @@ public enum FeedCSV {
         case unterminatedQuote(line: Int)
     }
 
-    /// The rows of `text`, a blank line skipped; an unclosed quote ends the reading with the rows before it.
-    public static func rows(_ text: String) -> (rows: [Row], problem: Problem?) {
+    /// The rows of `text`, a blank line skipped; an unclosed quote ends the reading with the rows before it. Fields are
+    /// separated by `delimiter`, a comma by default and a tab for a TSV feed; it may not be a quote or a line break.
+    public static func rows(_ text: String, delimiter: Unicode.Scalar = ",") -> (rows: [Row], problem: Problem?) {
         var rows: [Row] = []
         var fields: [String] = []
         var field = ""
@@ -52,7 +53,7 @@ public enum FeedCSV {
             case "\"":
                 quoted = true
                 fieldStarted = true
-            case ",":
+            case delimiter:
                 fields.append(field)
                 field = ""
                 fieldStarted = true

@@ -48,15 +48,23 @@ public final class StandInTransport: HTTPTransport {
         return stub
     }
 
+    /// A stand-in answers as the live transport does: a body over `maximumBytes`, or a declared length over it, is
+    /// `.tooLarge`. It follows no redirect in either mode; a 3xx stub comes back as it is, for the caller to follow.
     public func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
+        let response: HTTPResponse
         switch try answer(request) {
         case .file(let url):
             guard let data = try? Data(contentsOf: url) else { throw .unreachable("the stand-in file is missing") }
-            return HTTPResponse(status: 200, body: data)
-        case .body(let data, let status, let headers): return HTTPResponse(status: status, headers: headers, body: data)
-        case .declaring(let length): return HTTPResponse(status: 200, body: Data(count: Int(min(length, 1024))))
+            response = HTTPResponse(status: 200, body: data)
+        case .body(let data, let status, let headers):
+            response = HTTPResponse(status: status, headers: headers, body: data)
+        case .declaring(let length):
+            if let limit = request.maximumBytes, length > limit { throw .tooLarge(limit: limit) }
+            response = HTTPResponse(status: 200, body: Data(count: Int(min(length, 1024))))
         case .failure(let error): throw error
         }
+        if let limit = request.maximumBytes, Int64(response.body.count) > limit { throw .tooLarge(limit: limit) }
+        return response
     }
 
     public func download(

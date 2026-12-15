@@ -7,7 +7,9 @@
     /// identity's user agent and a 60 s request timeout. Downloads stream to a file and stop past the limit, by the
     /// declared length and by the bytes received. Only public addresses are fetched, a redirect included, and a
     /// redirect to another host drops the `Authorization` header; a request ends after 2 minutes and a download after
-    /// 10 whatever the server sends (decision 459). No test uses it (`ListingGuardTests`).
+    /// 10 whatever the server sends (decision 459). A request may also ask to have redirects reported, not followed, to
+    /// cap its body and to end sooner (decision 916): the plugin host judges each hop itself. No test uses it
+    /// (`ListingGuardTests`).
     public struct URLSessionTransport: HTTPTransport {
         public static let requestTimeout: TimeInterval = 60
         /// The longest a request may take in all.
@@ -30,14 +32,26 @@
 
         public func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
             guard PublicAddress.isAllowed(request.url) else { throw .unreachable(Self.notPublic) }
-            let guardian = RedirectGuard()
+            let guardian = RedirectGuard(mode: request.redirects)
             var urlRequest = URLRequest(url: request.url)
             urlRequest.httpMethod = request.method
             urlRequest.httpBody = request.body
             for (name, value) in request.headers { urlRequest.setValue(value, forHTTPHeaderField: name) }
+            var limit = Self.requestLimit
+            if let seconds = request.timeoutSeconds, seconds > 0, seconds.isFinite {
+                limit = min(limit, .seconds(seconds))
+                urlRequest.timeoutInterval = min(Self.requestTimeout, seconds)
+            }
             do {
-                let (data, response) = try await Self.limited(Self.requestLimit) { [session, urlRequest] in
-                    try await session.data(for: urlRequest, delegate: guardian)
+                let (data, response): (Data, URLResponse)
+                if let cap = request.maximumBytes {
+                    (data, response) = try await Self.limited(limit) { [session, urlRequest] in
+                        try await Self.capped(urlRequest, session: session, delegate: guardian, maximumBytes: cap)
+                    }
+                } else {
+                    (data, response) = try await Self.limited(limit) { [session, urlRequest] in
+                        try await session.data(for: urlRequest, delegate: guardian)
+                    }
                 }
                 if guardian.refused { throw TransportError.unreachable(Self.notPublic) }
                 guard let http = response as? HTTPURLResponse else {
@@ -69,6 +83,22 @@
         }
 
         private static let notPublic = "it is not a public web address"
+
+        /// The body of `request` read up to `maximumBytes`: refused by the declared length before reading, and by the
+        /// bytes received while reading.
+        private static func capped(
+            _ request: URLRequest, session: URLSession, delegate: RedirectGuard, maximumBytes: Int64
+        ) async throws -> (Data, URLResponse) {
+            let (bytes, response) = try await session.bytes(for: request, delegate: delegate)
+            if response.expectedContentLength > maximumBytes { throw TransportError.tooLarge(limit: maximumBytes) }
+            var body = Data()
+            for try await byte in bytes {
+                body.append(byte)
+                if Int64(body.count) > maximumBytes { throw TransportError.tooLarge(limit: maximumBytes) }
+                if body.count % (1 << 20) == 0 { try Task.checkCancellation() }
+            }
+            return (body, response)
+        }
 
         /// `body`'s result, or `.timedOut` once `limit` passes, whatever `body` is waiting on.
         private static func limited<Value: Sendable>(
@@ -145,9 +175,34 @@
         }
     }
 
-    /// Refuses a redirect to an address that is not public, and drops `Authorization` from one to another host.
+    /// What a transport does with one redirect.
+    enum RedirectDecision: Equatable {
+        case follow
+        case followDroppingAuthorization
+        /// Ends the request at the redirect: with `refused`, as an error; without, the 3xx answer is the result.
+        case stop(refused: Bool)
+
+        /// The pure rule: `.report` stops at every redirect and returns it; `.followPublic` follows a public `target`,
+        /// dropping `Authorization` when its host differs from `original`'s, and refuses any other.
+        static func decide(mode: RedirectHandling, target: URL, original: URL) -> RedirectDecision {
+            switch mode {
+            case .report: return .stop(refused: false)
+            case .followPublic:
+                guard PublicAddress.isAllowed(target) else { return .stop(refused: true) }
+                return target.host?.lowercased() == original.host?.lowercased()
+                    ? .follow : .followDroppingAuthorization
+            }
+        }
+    }
+
+    /// Applies `RedirectDecision` to each redirect of a task.
     final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
         private let refusal = Mutex(false)
+        private let mode: RedirectHandling
+
+        init(mode: RedirectHandling = .followPublic) {
+            self.mode = mode
+        }
 
         var refused: Bool { refusal.withLock { $0 } }
 
@@ -155,17 +210,21 @@
             _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
             newRequest request: URLRequest
         ) async -> URLRequest? {
-            guard let target = request.url, Self.allows(target) else {
+            guard let target = request.url, let original = task.originalRequest?.url else {
                 refusal.withLock { $0 = true }
                 return nil
             }
-            var next = request
-            if target.host?.lowercased() != task.originalRequest?.url?.host?.lowercased() {
+            switch RedirectDecision.decide(mode: mode, target: target, original: original) {
+            case .follow:
+                return request
+            case .followDroppingAuthorization:
+                var next = request
                 next.setValue(nil, forHTTPHeaderField: "Authorization")
+                return next
+            case .stop(let refused):
+                if refused { refusal.withLock { $0 = true } }
+                return nil
             }
-            return next
         }
-
-        static func allows(_ url: URL) -> Bool { PublicAddress.isAllowed(url) }
     }
 #endif
