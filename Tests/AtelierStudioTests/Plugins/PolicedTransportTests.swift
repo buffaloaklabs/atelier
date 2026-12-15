@@ -201,4 +201,28 @@ struct PolicedTransportTests {
         }
         #expect(base.requests.isEmpty)
     }
+
+    @Test func oneDeadlineCoversEveryRedirectHop() async throws {
+        let base = StandInTransport([
+            "https://feeds.example.com/a": Self.redirect(to: "https://feeds.example.com/b"),
+            "https://feeds.example.com/b": Self.redirect(to: "https://feeds.example.com/c"),
+            "https://feeds.example.com/c": .body(Data("done".utf8)),
+        ])
+        // The pacer waits 20 fake seconds between requests: the second hop starts at 20 s of the 30, and a third would
+        // start at 40 s, past the deadline, so it is never sent.
+        let clock = FakeClock()
+        let transport = PolicedTransport(
+            base: base, gate: URLGate(hosts: ["feeds.example.com"]),
+            pacer: clock.pacer(requestsPerSecond: 0.05), limits: (1_000_000, 30),
+            redactor: SecretRedactor(secrets: []), secretHeaderNames: [], clock: { clock.now })
+        do {
+            _ = try await transport.data(for: HTTPRequest(url: Self.url("https://feeds.example.com/a")))
+            Issue.record("the deadline did not hold")
+        } catch {
+            #expect(error == .timedOut)
+        }
+        #expect(base.requests.count == 2)
+        // The second hop was given what was left of the deadline, not a fresh 30 seconds.
+        #expect(base.requests[1].timeoutSeconds.map { $0 <= 10.5 } == true)
+    }
 }

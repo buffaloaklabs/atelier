@@ -90,6 +90,36 @@
             #expect(transport.requests.count == 3)
         }
 
+        @Test func aPluginsPhotosAreFetchedUnderItsManifestPolicy() async throws {
+            // The plugin declares feeds.example.com and img.example.com; a photo on another host is refused before any
+            // request, and one on a declared host goes through.
+            let world = try PluginsCommandTests.World()
+            defer { world.clean() }
+            _ = try await world.run(["install", try world.plugin().path, "--yes"])
+            let header =
+                #"{"type":"header","formatVersion":1,"source":"example-feed","termsVersion":"2026-12-01","complete":true,"terms":{"mayStoreProducts":true,"mayKeepPhotos":true,"mayKeepModels":false,"mayShowInApp":true,"refreshDays":7,"automatedAccess":"feed"}}"#
+            func sofa(_ id: String, _ photo: String) -> String {
+                #"{"type":"product","source":"example-feed","itemID":"\#(id)","name":"Example Sofa \#(id)","pageURL":"https://shop.example.com/p/\#(id)","category":"Furniture > Living Room > Sofas","photos":[{"url":"\#(photo)"}]}"#
+            }
+            let folder = world.data.appending(path: "suggestions/sources/example-feed")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let lines = [
+                header, sofa("A1", "https://cdn.example.net/1.jpg"), sofa("A2", "https://img.example.com/2.jpg"),
+            ]
+            try Data((lines.joined(separator: "\n") + "\n").utf8).write(
+                to: folder.appending(path: "2026-12-01.catalog.jsonl"))
+            let model = Self.model(profiles: try BakeoffCommandSupport.profileIDs(data: world.data))
+            let transport = StandInTransport([
+                "https://cdn.example.net/1.jpg": .body(Data([1, 2, 3])),
+                "https://img.example.com/2.jpg": .body(Data([4, 5, 6])),
+            ])
+            let result = try await Self.run(
+                ["index", "example-feed", "--no-kind-model"], data: world.data, model: model, transport: transport)
+            #expect(result.outputText.contains("Status: finished"), "\(result.outputText)")
+            #expect(transport.requests.map(\.url.absoluteString) == ["https://img.example.com/2.jpg"])
+            #expect(result.outputText.contains("1 photos did not download"), "\(result.outputText)")
+        }
+
         @Test func indexCountsOnePassEntryPerModel() async throws {
             let data = try Self.dataDirectory()
             defer { try? FileManager.default.removeItem(at: data) }

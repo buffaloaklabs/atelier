@@ -1,7 +1,7 @@
 import Foundation
 
 /// A transport that runs a plugin's requests under the host's policy (decision 916), over any other transport: GET
-/// only, every hop (the first request and each redirect) judged by the `URLGate` and paced, the body and time capped,
+/// only, every hop (the first request and each redirect) judged by the `URLGate` and paced, the body capped and one total deadline across all hops,
 /// secret headers dropped when a redirect changes the host, and every failure's text passed through the redactor. The
 /// base transport is asked to report redirects, never follow them, so no hop escapes the gate.
 public struct PolicedTransport: HTTPTransport {
@@ -12,13 +12,16 @@ public struct PolicedTransport: HTTPTransport {
     private let timeoutSeconds: Double
     private let redactor: SecretRedactor
     private let secretHeaderNames: Set<String>
+    private let clock: @Sendable () -> ContinuousClock.Instant
 
     /// `secretHeaderNames` are the headers that carry a secret (any case); they are dropped from a request that
     /// follows a redirect to another host.
     public init(
         base: any HTTPTransport, gate: URLGate, pacer: RequestPacer, limits: (maxBytes: Int64, timeoutSeconds: Double),
-        redactor: SecretRedactor, secretHeaderNames: Set<String>
+        redactor: SecretRedactor, secretHeaderNames: Set<String>,
+        clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
+        self.clock = clock
         self.base = base
         self.gate = gate
         self.pacer = pacer
@@ -37,6 +40,7 @@ public struct PolicedTransport: HTTPTransport {
         let cap = min(request.maximumBytes ?? maxBytes, maxBytes)
         let timeout = min(request.timeoutSeconds ?? timeoutSeconds, timeoutSeconds)
         var current = request
+        let started = clock()
         for hop in 0...PluginCeilings.maximumRedirects {
             if case .refused(let why) = gate.verdict(forFetching: current.url) { throw refusal(why) }
             do {
@@ -44,10 +48,15 @@ public struct PolicedTransport: HTTPTransport {
             } catch {
                 throw .canceled
             }
+            // One deadline covers every hop and the pacing between them: a hop gets what is left of it.
+            let elapsed = started.duration(to: clock())
+            let spent = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+            let remaining = timeout - spent
+            guard remaining > 0 else { throw .timedOut }
             let response = try await send(
                 HTTPRequest(
                     url: current.url, headers: current.headers, redirects: .report, maximumBytes: cap,
-                    timeoutSeconds: timeout))
+                    timeoutSeconds: remaining))
             guard Self.isRedirect(response.status),
                 let location = response.headers.first(where: { $0.key.lowercased() == "location" })?.value
             else {
