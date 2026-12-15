@@ -116,7 +116,7 @@ struct SourceRegistryTests {
             [
                 product("a", source: "example-credit"), product("b", source: "example-open"),
                 product("c", source: "made-up"), product("d", source: "unregistered"),
-            ], registry: registry)
+            ], registry: registry, now: Date())
         #expect(shown.map(\.id) == ["b", "c"])
     }
 }

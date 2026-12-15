@@ -74,7 +74,9 @@ struct SuggestionUseTests {
         var unknown = SuggestionMatcherTests.product("b")
         unknown.sources = [ProductSourceRef(source: "some-network", itemID: "b")]
         #expect(
-            SuggestionSources.showable([shown, unknown], registry: SourceRegistry(sources: [MadeUpFeedSource()])).map(
+            SuggestionSources.showable(
+                [shown, unknown], registry: SourceRegistry(sources: [MadeUpFeedSource()]), now: Date()
+            ).map(
                 \.id) == ["a"])
     }
 }

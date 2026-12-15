@@ -96,19 +96,6 @@ public struct MadeUpFeedSource: SuggestionSource {
     public func read(_ data: Data) -> FeedReadResult { MadeUpFeedReader.read(data) }
 }
 
-/// What the studio may show of the index.
-public enum SuggestionSources {
-    /// The products the studio may show: those with a source in `registry` whose terms the studio may show
-    /// (decisions 874 and 913).
-    public static func showable(
-        _ products: [SuggestionProduct], registry: SourceRegistry
-    ) -> [SuggestionProduct] {
-        products.filter { product in
-            product.sources.contains { registry.source(id: $0.source)?.terms.showableInStudio == true }
-        }
-    }
-}
-
 extension Array where Element == String {
     fileprivate func appending(_ word: String?) -> [String] { word.map { self + [$0] } ?? self }
 }
