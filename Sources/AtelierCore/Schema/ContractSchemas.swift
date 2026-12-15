@@ -16,6 +16,7 @@ public enum ContractSchemas {
         (DesignProfile.schemaName, DesignProfile.jsonSchema),
         (PieceList.schemaName, PieceList.jsonSchema),
         (CatalogEntry.schemaName, CatalogEntry.jsonSchema),
+        (CatalogLine.schemaName, CatalogLine.jsonSchema),
     ]
 
     /// Every schema-described type by name, for resolving `ref`s.
@@ -34,6 +35,8 @@ public enum ContractSchemas {
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self,
             WindowCovering.self, CoveringProduct.self, OpeningCovering.self,
+            CatalogTerms.self, CatalogHeader.self, CatalogOffer.self, CatalogMedia.self, CatalogOption.self,
+            CatalogIdentifier.self, FeedDimensionsText.self, CatalogVariant.self, CatalogProduct.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -919,6 +922,137 @@ extension CatalogEntry: SchemaDescribed {
                 "modelHand",
             ],
             description: "catalog/<id>/entry.json in the data directory: one product in the local model catalog.")
+    }
+}
+
+// MARK: - Catalog files
+
+extension CatalogTerms: SchemaDescribed {
+    public static let schemaName = "CatalogTerms"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "mayStoreProducts": .boolean, "mayKeepPhotos": .boolean, "mayKeepModels": .boolean,
+                "mayShowInApp": .boolean,
+                "refreshDays": .integer,
+                "removalDeadlineDays": .integer,
+                "automatedAccess": .cases(of: AutomatedAccess.self),
+                "attribution": .text,
+            ], optional: ["refreshDays", "removalDeadlineDays", "attribution"],
+            description: "What a source's terms allow, as the host wrote them into a catalog file's header.")
+    }
+}
+
+extension CatalogHeader: SchemaDescribed {
+    public static let schemaName = "CatalogHeader"
+    public static var jsonSchema: JSONSchema {
+        .tagged(
+            "header",
+            [
+                "formatVersion": .integer,
+                "source": .string(enum: nil, pattern: CatalogHeader.sourcePattern, description: nil),
+                "termsVersion": .text,
+                "complete": .boolean,
+                "terms": CatalogTerms.reference,
+            ])
+    }
+}
+
+extension CatalogOffer: SchemaDescribed {
+    public static let schemaName = "CatalogOffer"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "amount": .string(enum: nil, pattern: "^[0-9]+(\\.[0-9]+)?$", description: "A plain decimal."),
+                "currency": .string(enum: nil, pattern: "^[A-Z]{3}$", description: nil),
+                "availability": .text,
+                "seenAt": .date,
+            ], optional: ["availability", "seenAt"])
+    }
+}
+
+extension CatalogMedia: SchemaDescribed {
+    public static let schemaName = "CatalogMedia"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["url": .text, "license": .text, "format": .text, "detail": .text],
+            optional: ["license", "format", "detail"])
+    }
+}
+
+extension CatalogOption: SchemaDescribed {
+    public static let schemaName = "CatalogOption"
+    public static var jsonSchema: JSONSchema {
+        .record(["name": .text, "values": .array(items: .text, minItems: nil)])
+    }
+}
+
+extension CatalogIdentifier: SchemaDescribed {
+    public static let schemaName = "CatalogIdentifier"
+    public static var jsonSchema: JSONSchema {
+        .record(["kind": .cases(of: Kind.self), "value": .text])
+    }
+}
+
+extension FeedDimensionsText: SchemaDescribed {
+    public static let schemaName = "FeedDimensionsText"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["width": .text, "depth": .text, "height": .text], optional: ["width", "depth", "height"],
+            description: "Each axis as written with its unit, such as 84 in; a bare number is refused.")
+    }
+}
+
+extension CatalogVariant: SchemaDescribed {
+    public static let schemaName = "CatalogVariant"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "choices": .object(
+                    properties: [:], required: [], additionalProperties: true,
+                    description: "Option name to the chosen value."),
+                "identifiers": .array(items: CatalogIdentifier.reference, minItems: nil),
+                "offers": .array(items: CatalogOffer.reference, minItems: nil),
+                "photos": .array(items: CatalogMedia.reference, minItems: nil),
+                "dimensions": FeedDimensionsText.reference,
+            ], optional: ["identifiers", "offers", "photos", "dimensions"])
+    }
+}
+
+extension CatalogProduct: SchemaDescribed {
+    public static let schemaName = "CatalogProduct"
+    public static var jsonSchema: JSONSchema {
+        let strings = JSONSchema.object(properties: [:], required: [], additionalProperties: true, description: nil)
+        return .tagged(
+            "product",
+            [
+                "source": .string(enum: nil, pattern: CatalogHeader.sourcePattern, description: nil),
+                "itemID": .text, "name": .text, "pageURL": .text,
+                "identifiers": .array(items: CatalogIdentifier.reference, minItems: nil),
+                "maker": .text, "category": .text, "description": .text,
+                "dimensions": FeedDimensionsText.reference,
+                "offers": .array(items: CatalogOffer.reference, minItems: nil),
+                "photos": .array(items: CatalogMedia.reference, minItems: nil),
+                "models": .array(items: CatalogMedia.reference, minItems: nil),
+                "options": .array(items: CatalogOption.reference, minItems: nil),
+                "variants": .array(items: CatalogVariant.reference, minItems: nil),
+                "evidence": strings, "extra": strings,
+            ],
+            optional: [
+                "identifiers", "maker", "category", "description", "dimensions", "offers", "photos", "models",
+                "options", "variants", "evidence", "extra",
+            ])
+    }
+}
+
+extension CatalogLine: SchemaDescribed {
+    public static let schemaName = "CatalogLine"
+    public static var jsonSchema: JSONSchema {
+        .oneOf([
+            CatalogHeader.reference,
+            CatalogProduct.reference,
+            .tagged(Tag.delete.rawValue, ["source": .identifier, "itemID": .text]),
+        ])
     }
 }
 
