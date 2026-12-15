@@ -96,7 +96,7 @@ enum Palette {
         case .tvStand, .bookshelf, .shelvingUnit, .dresser, .wardrobe, .sideboard: .storage
         case .bed, .crib: .beds
         case .rug: .rugs
-        case .floorLamp, .tableLamp, .ceilingLight: .lighting
+        case .floorLamp, .tableLamp, .wallLamp, .ceilingLight: .lighting
         case .plant: .plants
         case .tv: .screens
         case .wallArt, .mirror: .decor

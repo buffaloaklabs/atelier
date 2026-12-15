@@ -22,7 +22,7 @@ struct ItemFactoryTests {
 
     @Test func onlyFloorKindsAreAddable() {
         #expect(ItemFactory.addableKinds.contains(.sofa))
-        for kind in [FurnitureKind.tv, .tableLamp, .ceilingLight, .wallArt, .mirror] {
+        for kind in [FurnitureKind.tv, .tableLamp, .wallLamp, .ceilingLight, .wallArt, .mirror] {
             #expect(!ItemFactory.addableKinds.contains(kind))
         }
     }
@@ -92,13 +92,27 @@ struct ItemFactoryTests {
         #expect(abs(light.elevation - 2.13) < 1e-9 && abs(light.size.height - 0.31) < 1e-9)
     }
 
+    /// A wall lamp (decision 930) hangs on the nearest wall, its center `wallLampCenterHeight` up, facing the room.
+    @Test func aWallLampHangsOnTheNearestWallAtItsOwnHeight() throws {
+        let (room, layout) = try livingRect()
+        let lamp = try mounted(.wallLamp, at: Vec2(x: 0.1, z: 0.95), in: layout, room: room)
+        #expect(lamp.id == "wall-lamp-1" && lamp.name == "Wall lamp" && lamp.mount == .wall)
+        #expect(lamp.yawDegrees == 90)
+        let center = lamp.elevation + lamp.size.height / 2
+        #expect(abs(center - room.constants.wallLampCenterHeight) < 1e-9)
+        #expect(lamp.position.x - lamp.size.depth / 2 < 0.05 && lamp.position.x > lamp.size.depth / 2)
+        let art = try mounted(.wallArt, at: Vec2(x: 0.1, z: 0.95), in: layout, room: room)
+        #expect(abs(art.elevation + art.size.height / 2 - room.constants.wallMountCenterHeight) < 1e-9)
+    }
+
     @Test func everyMountedItemLeavesTheLayoutValid() throws {
         let (room, good) = try livingRect()
         var withoutTV = good
         withoutTV.items.removeAll { $0.id == "tv-1" }
         let cases: [(FurnitureKind, Vec2, Layout)] = [
             (.tableLamp, Vec2(x: 1.4, z: 3.2), good), (.wallArt, Vec2(x: 1.8, z: 4.8), good),
-            (.mirror, Vec2(x: 0.1, z: 4.3), good), (.ceilingLight, Vec2(x: 2.6, z: 1.5), good),
+            (.mirror, Vec2(x: 0.1, z: 4.3), good), (.wallLamp, Vec2(x: 0.1, z: 0.95), good),
+            (.ceilingLight, Vec2(x: 2.6, z: 1.5), good),
             (.tv, Vec2(x: 1.775, z: 0.225), withoutTV), (.tv, Vec2(x: 4.2, z: 1.0), withoutTV),
         ]
         for (kind, point, layout) in cases {
@@ -112,7 +126,7 @@ struct ItemFactoryTests {
     }
 
     @Test func theMountedKindsAreTheOnesNotAddedAtTheMiddle() {
-        #expect(Set(ItemFactory.mountedKinds) == [.tv, .tableLamp, .ceilingLight, .wallArt, .mirror])
+        #expect(Set(ItemFactory.mountedKinds) == [.tv, .tableLamp, .wallLamp, .ceilingLight, .wallArt, .mirror])
         #expect(Set(ItemFactory.mountedKinds).isDisjoint(with: ItemFactory.addableKinds))
     }
 }

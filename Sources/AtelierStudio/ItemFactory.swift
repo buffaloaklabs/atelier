@@ -4,9 +4,9 @@ import Foundation
 /// New items a person adds by hand (decision 257).
 public enum ItemFactory {
     /// The kinds a person may add by hand in M4: every kind placed on the floor (not `tv`, `tableLamp`,
-    /// `ceilingLight`, `wallArt` or `mirror`, which need a support, the ceiling or a wall chosen).
+    /// `wallLamp`, `ceilingLight`, `wallArt` or `mirror`, which need a support, the ceiling or a wall chosen).
     public static let addableKinds: [FurnitureKind] = FurnitureKind.allCases.filter {
-        ![.tv, .tableLamp, .ceilingLight, .wallArt, .mirror].contains($0)
+        ![.tv, .tableLamp, .wallLamp, .ceilingLight, .wallArt, .mirror].contains($0)
     }
 
     /// A new item of `kind` at `position`: the middle of `kind.typicalSize`, yaw 0, floor-mounted, unlocked,
@@ -24,7 +24,7 @@ public enum ItemFactory {
     }
 
     /// The kinds added on a wall, a piece or the ceiling, by a click on the plan (decision 314).
-    public static let mountedKinds: [FurnitureKind] = [.tv, .tableLamp, .ceilingLight, .wallArt, .mirror]
+    public static let mountedKinds: [FurnitureKind] = [.tv, .tableLamp, .wallLamp, .ceilingLight, .wallArt, .mirror]
 
     /// Why a click placed no mounted item.
     public enum MountedRefusal: Error, Sendable, Equatable, CustomStringConvertible {
@@ -39,7 +39,7 @@ public enum ItemFactory {
         }
     }
 
-    /// A new item of a mounted kind placed by a click at `point` (decision 314): art or a mirror on the nearest wall;
+    /// A new item of a mounted kind placed by a click at `point` (decision 314): art, a mirror or a wall lamp on the nearest wall;
     /// a lamp on the piece clicked, which must be one of `MountedPlacement.surfaceKinds`; a TV on such a piece, or on
     /// the nearest wall when no piece is under the click; a ceiling light at the drop `pendantHeadClearance` scores
     /// ideal. Sized at the middle of `kind.typicalSize` (the ceiling light's height cut to the room), with the ID,
@@ -56,7 +56,8 @@ public enum ItemFactory {
         let constants = room.constants
         func hang() -> PlacedItem {
             let wall = MountedPlacement.nearestWall(to: point, in: room.room)
-            let pose = MountedPlacement.onWall(wall, near: point, size: item.size, constants: constants, in: room.room)
+            let pose = MountedPlacement.onWall(
+                wall, near: point, size: item.size, kind: kind, constants: constants, in: room.room)
             var hung = item
             hung.position = pose.position
             hung.yawDegrees = pose.yawDegrees
@@ -65,7 +66,7 @@ public enum ItemFactory {
             return hung
         }
         switch kind {
-        case .wallArt, .mirror:
+        case .wallArt, .mirror, .wallLamp:
             return .success(hang())
         case .ceilingLight:
             let drop = MountedPlacement.ceilingLight(

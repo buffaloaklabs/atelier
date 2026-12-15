@@ -27,6 +27,7 @@
             case .rug: "rectangle.pattern.checkered"
             case .floorLamp: "lamp.floor"
             case .tableLamp: "lamp.table"
+            case .wallLamp: "light.beacon.min"
             case .ceilingLight: "lamp.ceiling"
             case .plant: "leaf"
             case .bed: "bed.double"

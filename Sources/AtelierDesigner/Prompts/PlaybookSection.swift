@@ -284,7 +284,7 @@ public enum PlaybookSection {
                 + "other form one group)"
         case .seatsServed:
             return "\(share(tendency)) of the lounge seats with a table within "
-                + "\(PromptFormat.meters(c.seatTableReach)) and a floor or table lamp within "
+                + "\(PromptFormat.meters(c.seatTableReach)) and a floor, table or wall lamp within "
                 + PromptFormat.meters(c.lampReach)
         case .lowness:
             return "a lowness of \(share(tendency)) among the lounge seats, ottomans and low tables, where 100% means "
