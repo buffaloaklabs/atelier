@@ -19,10 +19,10 @@ public struct PluginInstallPlan: Sendable {
 /// validates, `accept` commits the host's read-only copy and records the owner's acceptance. A git source is checked out
 /// into a folder inside the plugin store, copied through the same staging as a folder, and the checkout removed.
 public struct PluginInstaller: Sendable {
-    private let store: PluginStore
-    private let fetcher: any PluginSourceFetching
-    private let now: @Sendable () -> Date
-    private let programs: (any PluginProgramHosting)?
+    let store: PluginStore
+    let fetcher: any PluginSourceFetching
+    let now: @Sendable () -> Date
+    let programs: (any PluginProgramHosting)?
     /// The ids of the folders under `suggestions/sources/`, which a plugin may not take: its catalog files would land in
     /// or beside another source's.
     private let sourcesRoot: URL
@@ -42,12 +42,19 @@ public struct PluginInstaller: Sendable {
     /// Stages `source` (fetching a git one first), validates its manifest and returns what the owner is asked to
     /// accept. Nothing is installed.
     public func prepare(_ source: PluginInstallSource) async throws(PluginInstallError) -> PluginInstallPlan {
-        let staged: StagedPlugin
-        let origin: PluginOrigin
+        let (staged, origin) = try await stage(source)
+        try await probeSandbox(for: staged)
+        return PluginInstallPlan(
+            manifest: staged.manifest, findings: findings(for: staged, replacing: nil), treeHash: staged.treeHash,
+            origin: origin, staged: staged)
+    }
+
+    /// Copies `source` into a staging folder, checking a git address out first, and says where it came from. Shared
+    /// with `PluginUpdater` (decision 990).
+    func stage(_ source: PluginInstallSource) async throws(PluginInstallError) -> (StagedPlugin, PluginOrigin) {
         switch source {
         case .folder(let folder):
-            staged = try store.stage(folder)
-            origin = .folder(folder.path)
+            return (try store.stage(folder), .folder(folder.path))
         case .git(let url):
             let checkout = store.root.appending(path: ".checkout-\(UUID().uuidString)", directoryHint: .isDirectory)
             do {
@@ -57,26 +64,32 @@ public struct PluginInstaller: Sendable {
             }
             defer { try? FileManager.default.removeItem(at: checkout) }
             let result = try await fetcher.fetch(.https(url), into: checkout)
-            staged = try store.stage(result.folder)
-            origin = .git(url: url.absoluteString, commit: result.commit)
+            return (try store.stage(result.folder), .git(url: url.absoluteString, commit: result.commit))
         }
-        if staged.manifest.tier == 2 {
-            switch await programs?.probeSandbox() ?? .unavailable("no program host is bound") {
-            case .available: break
-            case .unavailable(let why):
-                store.discard(staged)
-                throw .sandboxUnavailable(why)
-            }
+    }
+
+    /// For a program plugin, refuses (and discards the staged copy) when the sandbox is not available here.
+    func probeSandbox(for staged: StagedPlugin) async throws(PluginInstallError) {
+        guard staged.manifest.tier == 2 else { return }
+        switch await programs?.probeSandbox() ?? .unavailable("no program host is bound") {
+        case .available: break
+        case .unavailable(let why):
+            store.discard(staged)
+            throw .sandboxUnavailable(why)
         }
+    }
+
+    /// The validator's and the program's findings on a staged manifest. The ids already taken are the installed
+    /// plugins and the folders under `suggestions/sources/`, apart from `replacing`, the plugin an update replaces,
+    /// whose own id and source folder are its to keep.
+    func findings(for staged: StagedPlugin, replacing: String?) -> [ManifestFinding] {
         let folders = ((try? FileManager.default.contentsOfDirectory(atPath: sourcesRoot.path)) ?? []).filter {
             !$0.hasPrefix(".")
         }
-        let taken = Set(store.installedIDs()).union(folders)
-        return PluginInstallPlan(
-            manifest: staged.manifest,
-            findings: PluginManifestValidator.validate(staged.manifest, installedIDs: taken)
-                + ProgramFiles.findings(for: staged.manifest, in: staged.folder),
-            treeHash: staged.treeHash, origin: origin, staged: staged)
+        var taken = Set(store.installedIDs()).union(folders)
+        if let replacing { taken.remove(replacing) }
+        return PluginManifestValidator.validate(staged.manifest, installedIDs: taken)
+            + ProgramFiles.findings(for: staged.manifest, in: staged.folder)
     }
 
     /// Commits the staged plugin and records the owner's acceptance: hosts, terms version, hashes and origin. A plan with

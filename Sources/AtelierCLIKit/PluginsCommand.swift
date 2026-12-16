@@ -17,7 +17,9 @@ public struct PluginsCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "plugins",
         abstract: "Install, check, run and remove catalog plugins.",
-        subcommands: [List.self, Install.self, Check.self, Run.self, Remove.self, SetValue.self, Tighten.self]
+        subcommands: [
+            List.self, Install.self, Update.self, Check.self, Run.self, Remove.self, SetValue.self, Tighten.self,
+        ]
     )
 
     public init() {}
@@ -139,6 +141,7 @@ public struct PluginsCommand: AsyncParsableCommand {
         switch command {
         case let list as List: try list.execute(console: console)
         case let install as Install: try await install.execute(console: console)
+        case let update as Update: try await update.execute(console: console)
         case let check as Check: try await check.execute(console: console)
         case let run as Run: try await run.execute(console: console)
         case let remove as Remove: try remove.execute(console: console)

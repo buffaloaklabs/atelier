@@ -102,6 +102,15 @@ extension SuggestionStore {
         return summary
     }
 
+    /// Deletes the photos of every product that lists `id` among its sources, and returns how many files went: what a
+    /// source whose terms no longer let photos be kept asks (decision 991). A photo is only for judging, so a product
+    /// judged again downloads it again.
+    public func deletePhotos(ofSource id: String) throws(SuggestionStoreError) -> Int {
+        guard hasIndex else { return 0 }
+        let ids = Set(try products().filter { $0.sources.contains { $0.source == id } }.map(\.id))
+        return deletePhotos(of: ids)
+    }
+
     /// Rewrites `judgments.jsonl` without the lines of `productIDs`, every other line byte for byte; returns how many
     /// lines went. Through a temporary file and a rename.
     public func removeJudgments(of productIDs: Set<String>) throws(SuggestionStoreError) -> Int {

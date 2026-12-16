@@ -1,0 +1,97 @@
+import ArgumentParser
+import AtelierCore
+import AtelierStudio
+import Foundation
+
+extension PluginsCommand {
+    /// `atelier plugins update` (decision 990).
+    public struct Update: AsyncParsableCommand {
+        public static let configuration = CommandConfiguration(
+            commandName: "update",
+            abstract: "Update an installed plugin from its source, after you read what changed.",
+            discussion: """
+                Reads the plugin again from the folder or https git address it was installed from (or --from), \
+                checks it as install does and shows what changed: its version, the manifest fields, the hosts, the \
+                settings, the terms in words, the tier, the program and the hash of its files. Nothing changes until \
+                you answer yes (or pass --yes). Your settings, secrets and tightenings are kept where the new version \
+                still declares them; a dropped setting's value and a dropped secret are deleted. The products already \
+                fetched are kept, under the new terms where those are stricter. An update that changes nothing says \
+                so and writes nothing. Exit 0 when updated or unchanged, 1 when refused, invalid or declined, 2 on a \
+                usage error.
+                """
+        )
+
+        @Argument(help: "The plugin's id.")
+        var id: String
+
+        @Option(help: "A folder holding plugin.json, or an https:// git address, in place of the recorded source.")
+        var from: String?
+
+        @Flag(help: "Update without asking.")
+        var yes = false
+
+        public init() {}
+
+        public func run() async throws { try await execute(console: .standard) }
+
+        func execute(console: Console) async throws {
+            var source: PluginInstallSource?
+            if let from {
+                do { source = try PluginInstallSource.parse(from) } catch {
+                    console.error(error.description)
+                    throw ExitCode(2)
+                }
+            }
+            let store = PluginsCommand.pluginStore
+            let updater = PluginUpdater(
+                store: store, fetcher: PluginsCommand.sourceFetcher ?? NoFetcher(), now: PluginsCommand.clock,
+                secrets: PluginsCommand.secrets, suggestionStore: PluginsCommand.suggestionStore,
+                programs: PluginsCommand.programHost)
+            let plan: PluginUpdatePlan
+            do { plan = try await updater.prepare(id: id, from: source) } catch {
+                console.error(error.description)
+                throw ExitCode(1)
+            }
+            for line in PluginUpdateSummary.lines(plan) { console.output(line) }
+            if plan.isUnchanged {
+                updater.discard(plan)
+                console.output("Nothing changed; \(id) is as you accepted it.")
+                return
+            }
+            if plan.hasErrors {
+                updater.discard(plan)
+                console.error("The new version's manifest has errors; nothing is updated.")
+                throw ExitCode(1)
+            }
+            if !yes {
+                let question =
+                    plan.manifest.tier == 2
+                    ? "Trust this program to run on this Mac, in the sandbox? [y/N]" : "Update? [y/N]"
+                guard let answer = PluginsCommand.confirm(question) else {
+                    updater.discard(plan)
+                    console.error("There is no terminal to ask on; pass --yes to update.")
+                    throw ExitCode(1)
+                }
+                guard answer else {
+                    updater.discard(plan)
+                    console.output("Not updated.")
+                    throw ExitCode(1)
+                }
+            }
+            let outcome: PluginUpdateOutcome
+            do { outcome = try updater.accept(plan) } catch {
+                updater.discard(plan)
+                console.error(error.description)
+                throw ExitCode(1)
+            }
+            console.output("Updated \(id) to \(outcome.installed.manifest.version).")
+            for line in PluginUpdateSummary.outcomeLines(outcome) { console.output(line) }
+            for setting in plan.changes.settingsAdded where setting.required {
+                console.output("Set \(setting.key) with `atelier plugins set \(id) \(setting.key)`.")
+            }
+            for key in plan.changes.settingsTurnedSecret + plan.changes.settingsTurnedPlain {
+                console.output("Set \(key) again with `atelier plugins set \(id) \(key)`.")
+            }
+        }
+    }
+}

@@ -31,6 +31,8 @@ public enum PluginInstallError: Error, Sendable, Equatable, CustomStringConverti
     case checkoutFailed(String)
     /// A program plugin cannot be installed because the sandbox is not available here (decision 960).
     case sandboxUnavailable(String)
+    /// An update's source holds another plugin (decision 990).
+    case differentID(installed: String, found: String)
 
     public var description: String {
         switch self {
@@ -51,12 +53,15 @@ public enum PluginInstallError: Error, Sendable, Equatable, CustomStringConverti
         case .notInstalled(let id): "No plugin \(id) is installed."
         case .untrusted(let id): "The plugin \(id) has no trust record; install it again."
         case .changedSinceTrusted(let id):
-            "The plugin \(id) changed since you accepted it, so it will not run. Remove it and install it again."
+            "The plugin \(id) changed since you accepted it, so it will not run. Update it from its source with "
+                + "`atelier plugins update \(id)`, or remove it and install it again."
         case .newerTrustVersion(let version):
             "The trust file holds version \(version), written by a newer Drawing Room; update this one to read it."
         case .unreadable(let path, let reason): "\(path) could not be read: \(reason)"
         case .unwritable(let path, let reason): "\(path) could not be written: \(reason)"
         case .checkoutFailed(let why): "The plugin could not be fetched: \(why)"
+        case .differentID(let installed, let found):
+            "The source holds the plugin \(found), not \(installed); an update keeps the plugin's id."
         case .sandboxUnavailable(let why):
             "This is a program plugin, and the sandbox it must run in is not available, so it is not installed: \(why)"
         }

@@ -181,6 +181,53 @@ struct PluginsCommandTests {
         #expect(fetcher.requests.count == 1)
     }
 
+    @Test func updateShowsWhatChangedAndAsks() async throws {
+        let world = try World()
+        defer { world.clean() }
+        let folder = try world.plugin()
+        _ = try await world.run(["install", folder.path, "--yes"])
+        try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
+        let unchanged = try await world.run(["update", "example-feed"])
+        #expect(unchanged.exit == nil && unchanged.asked.isEmpty)
+        #expect(unchanged.output.contains("Nothing changed; example-feed is as you accepted it."))
+        try world.plugin {
+            $0.version = "1.1.0"
+            $0.terms.termsVersion = "2026-12-15"
+            $0.settings = [PluginSetting(key: "feedToken", label: "Feed token", secret: true, required: true)]
+            $0.feed?.headers = [:]
+        }
+        let declined = try await world.run(["update", "example-feed"], answer: false)
+        #expect(declined.exit == 1 && declined.asked == ["Update? [y/N]"])
+        for text in [
+            "Example Feed 1.0.0 -> 1.1.0", "manifest fields changed:", "/terms/termsVersion", "/version",
+            "setting removed: storeID", "terms were:", "terms version 2026-12-01", "terms version 2026-12-15",
+            "files hash:", "Asking because the terms version changed, its files changed.", "Not updated.",
+        ] {
+            #expect(declined.output.contains(text), "\(text) in \(declined.output)")
+        }
+        #expect(try PluginStore(dataDirectory: world.data).verify("example-feed").manifest.version == "1.0.0")
+        let noTerminal = try await world.run(["update", "example-feed"], answer: nil)
+        #expect(noTerminal.exit == 1 && noTerminal.errors.contains("--yes"))
+        let accepted = try await world.run(["update", "example-feed", "--yes"], answer: nil)
+        #expect(accepted.exit == nil && accepted.asked.isEmpty, "\(accepted.errors)")
+        #expect(accepted.output.contains("Updated example-feed to 1.1.0."))
+        #expect(accepted.output.contains("Settings the new version dropped: storeID."))
+        #expect(try PluginStore(dataDirectory: world.data).verify("example-feed").manifest.version == "1.1.0")
+        #expect(world.secrets.hasSecret(plugin: "example-feed", key: "feedToken"))
+    }
+
+    @Test func updateRefusesWhatItCannotRead() async throws {
+        let world = try World()
+        defer { world.clean() }
+        #expect(try await world.run(["update", "example-feed", "--yes"]).exit == 1)
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        let badSource = try await world.run(["update", "example-feed", "--from", "http://git.example.com/x.git"])
+        #expect(badSource.exit == 2)
+        let other = try world.plugin(named: "other") { $0.id = "example-other" }
+        let wrongID = try await world.run(["update", "example-feed", "--from", other.path, "--yes"])
+        #expect(wrongID.exit == 1 && wrongID.errors.contains("holds the plugin example-other"))
+    }
+
     @Test func listShowsTermsAndWhatIsMissing() async throws {
         let world = try World()
         defer { world.clean() }

@@ -87,6 +87,18 @@ public struct PluginStore: Sendable {
         guard CatalogHeader.isValidSource(id), id != MadeUpFeedReader.source else { throw .invalidID(id) }
         let destination = folder(id)
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw .idTaken(id) }
+        try place(staged, at: destination)
+    }
+
+    /// Moves a staged update to a hidden folder beside the installed copy and makes it read-only, as `commit` does, for
+    /// `replace` to swap in (decision 990). Returns the folder.
+    public func commitIncoming(_ staged: StagedPlugin) throws(PluginInstallError) -> URL {
+        let destination = root.appending(path: ".incoming-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try place(staged, at: destination)
+        return destination
+    }
+
+    private func place(_ staged: StagedPlugin, at destination: URL) throws(PluginInstallError) {
         do {
             try FileManager.default.moveItem(at: staged.folder, to: destination)
             try setPermissions(in: destination, readOnly: true)
@@ -102,22 +114,70 @@ public struct PluginStore: Sendable {
         }
     }
 
-    /// Removes a staging folder; none is not an error.
-    /// Removes staging folders left by an install that was never accepted or discarded (a quit or a crash) once they are
-    /// older than `age` seconds, and returns how many went (decision 958).
+    /// Swaps the installed copy of `id` with `incoming` in one step and records `record` (decision 990), both under the
+    /// lock on `trust.json`, so a run sees the old copy with its record or the new one with its record, and between the
+    /// two a copy whose hash does not match, which it refuses. When the record cannot be written the copies are swapped
+    /// back. Afterwards `incoming` holds the old copy, for `discardFolder` to delete.
+    public func replace(_ id: String, with incoming: URL, record: PluginTrustRecord) throws(PluginInstallError) {
+        guard CatalogHeader.isValidSource(id), id != MadeUpFeedReader.source else { throw .invalidID(id) }
+        let installed = folder(id)
+        try locked { () throws(PluginInstallError) in
+            var file = try readTrust()
+            guard file.plugins[id] != nil, FileManager.default.fileExists(atPath: installed.path) else {
+                throw .notInstalled(id)
+            }
+            try Self.swap(incoming, installed)
+            file.plugins[id] = record
+            do throws(PluginInstallError) { try write(file, to: trustFile) } catch {
+                try? Self.swap(incoming, installed)
+                throw error
+            }
+        }
+    }
+
+    /// Exchanges two folders' names atomically.
+    private static func swap(_ first: URL, _ second: URL) throws(PluginInstallError) {
+        #if canImport(Darwin)
+            guard renamex_np(first.path, second.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw .unwritable(path: second.path, reason: String(cString: strerror(errno)))
+            }
+        #else
+            // No atomic exchange here: three renames, the gap a run refuses as a changed copy.
+            let aside = first.deletingLastPathComponent().appending(path: ".swap-\(UUID().uuidString)")
+            do {
+                try FileManager.default.moveItem(at: second, to: aside)
+                try FileManager.default.moveItem(at: first, to: second)
+                try FileManager.default.moveItem(at: aside, to: first)
+            } catch {
+                throw .unwritable(path: second.path, reason: error.localizedDescription)
+            }
+        #endif
+    }
+
+    /// Deletes a read-only folder the store made (an old copy after `replace`, or an incoming one never swapped in).
+    public func discardFolder(_ url: URL) {
+        try? setPermissions(in: url, readOnly: false)
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Removes staging folders left by an install that was never accepted or discarded (a quit or a crash), and the
+    /// hidden copies an update left (decision 990), once they are older than `age` seconds, and returns how many went
+    /// (decision 958).
     @discardableResult
     public func sweepStaging(olderThan age: TimeInterval, now: Date = Date()) -> Int {
         var removed = 0
         for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        where name.hasPrefix(".staging-") {
+        where name.hasPrefix(".staging-") || name.hasPrefix(".incoming-") {
             let url = root.appending(path: name, directoryHint: .isDirectory)
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             guard let modified, now.timeIntervalSince(modified) > age else { continue }
+            try? setPermissions(in: url, readOnly: false)
             if (try? FileManager.default.removeItem(at: url)) != nil { removed += 1 }
         }
         return removed
     }
 
+    /// Removes a staging folder; none is not an error.
     public func discard(_ staged: StagedPlugin) {
         try? FileManager.default.removeItem(at: staged.folder)
     }

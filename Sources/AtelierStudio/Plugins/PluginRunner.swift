@@ -41,7 +41,8 @@ public enum PluginRunError: Error, Sendable, Equatable, CustomStringConvertible 
         switch self {
         case .notInstalled(let id): "No plugin \(id) is installed."
         case .changedSinceTrusted(let id):
-            "The plugin \(id) changed since you accepted it, so it will not run. Remove it and install it again."
+            "The plugin \(id) changed since you accepted it, so it will not run. Update it from its source with "
+                + "`atelier plugins update \(id)`, or remove it and install it again."
         case .termsForbid(let why): "The plugin's terms do not allow a run: \(why)"
         case .settingMissing(let key): "The setting \(key) has no value."
         case .fetchFailed(let why): "The feed could not be fetched: \(why)"
