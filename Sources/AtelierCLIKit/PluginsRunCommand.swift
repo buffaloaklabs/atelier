@@ -42,7 +42,8 @@ extension PluginsCommand {
             let secrets = try PluginsCommand.requireSecrets(console: console)
             let runner = PluginRunner(
                 store: PluginsCommand.suggestionStore, plugins: PluginsCommand.pluginStore, transport: transport,
-                secrets: secrets, now: PluginsCommand.clock, sleep: PluginsCommand.sleep)
+                secrets: secrets, now: PluginsCommand.clock, sleep: PluginsCommand.sleep,
+                programs: PluginsCommand.programHost)
             let summary: PluginRunSummary
             do { summary = try await runner.run(id, limit: limit) } catch {
                 console.error(error.description)

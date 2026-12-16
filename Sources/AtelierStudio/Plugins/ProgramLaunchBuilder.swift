@@ -22,7 +22,7 @@ public enum ProgramLaunchBuilder {
         if case .unavailable(let why) = await host.probeSandbox() { throw .sandboxUnavailable(why) }
         let problems = ProgramFiles.findings(for: manifest, in: folder).filter { $0.severity == .error }
         if !problems.isEmpty { throw .programRefused(problems.map(\.description).joined(separator: "; ")) }
-        let install = folder.resolvingSymlinksInPath()
+        let install = ProgramFiles.realPath(of: folder)
         let executable = install.appending(path: program.executable)
         if program.interpreter == nil {
             switch await host.signature(of: executable) {
@@ -37,7 +37,7 @@ public enum ProgramLaunchBuilder {
         do {
             try FileManager.default.createDirectory(
                 at: runFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            scratch = runFolder.resolvingSymlinksInPath().appending(path: "scratch", directoryHint: .isDirectory)
+            scratch = ProgramFiles.realPath(of: runFolder).appending(path: "scratch", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(
                 at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         } catch {

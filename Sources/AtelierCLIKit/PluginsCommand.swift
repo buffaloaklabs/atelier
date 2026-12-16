@@ -5,10 +5,12 @@ import Foundation
 
 #if os(macOS)
     import AtelierListing
+    import AtelierPluginHost
 #endif
 
-/// `atelier plugins`: catalog plugins (decisions 915 to 917). A plugin is a folder with a `plugin.json` that Drawing Room
-/// fetches and translates into the standard catalog format; it never runs anything the plugin supplies. The commands
+/// `atelier plugins`: catalog plugins (decisions 915 to 917 and 960 to 969). A tier-1 plugin is a folder with a
+/// `plugin.json` that Drawing Room fetches and translates into the standard catalog format, running nothing the plugin
+/// supplies; a tier-2 plugin is a program Drawing Room runs in a sandbox with no network. The commands
 /// install one from a folder or an https git address, show and tighten its terms, hold its settings and secrets, run it
 /// and remove it with everything it owns.
 public struct PluginsCommand: AsyncParsableCommand {
@@ -33,12 +35,18 @@ public struct PluginsCommand: AsyncParsableCommand {
     /// `StandInSourceFetcher`.
     @TaskLocal public static var sourceFetcher: (any PluginSourceFetching)? = nil
 
+    /// What starts a tier-2 plugin's program (decisions 960 and 965): unbound by default, `SandboxedProgramHost` on macOS
+    /// through `withLiveParts`. Tests bind a `StandInProgramHost`, so no test starts a program or `sandbox-exec`.
+    @TaskLocal public static var programHost: (any PluginProgramHosting)? = nil
+
     /// Runs `body` with the live network, Keychain and git bound: the executable's entry, as `StudioModel`'s services
     /// are bound by the app. Nothing else binds them, so no test reaches a live part by forgetting a stand-in.
     public static func withLiveParts<Result: Sendable>(_ body: @Sendable () async -> Result) async -> Result {
         await $transport.withValue(ListingCommand.liveTransport) {
             await $secrets.withValue(liveSecrets) {
-                await $sourceFetcher.withValue(liveFetcher) { await body() }
+                await $sourceFetcher.withValue(liveFetcher) {
+                    await $programHost.withValue(liveProgramHost) { await body() }
+                }
             }
         }
     }
@@ -63,6 +71,14 @@ public struct PluginsCommand: AsyncParsableCommand {
     static var liveSecrets: (any PluginSecretStore)? {
         #if os(macOS)
             KeychainPluginSecrets()
+        #else
+            nil
+        #endif
+    }
+
+    static var liveProgramHost: (any PluginProgramHosting)? {
+        #if os(macOS)
+            SandboxedProgramHost()
         #else
             nil
         #endif
@@ -101,7 +117,7 @@ public struct PluginsCommand: AsyncParsableCommand {
         switch command {
         case let list as List: try list.execute(console: console)
         case let install as Install: try await install.execute(console: console)
-        case let check as Check: try check.execute(console: console)
+        case let check as Check: try await check.execute(console: console)
         case let run as Run: try await run.execute(console: console)
         case let remove as Remove: try remove.execute(console: console)
         case let set as SetValue: try set.execute(console: console)

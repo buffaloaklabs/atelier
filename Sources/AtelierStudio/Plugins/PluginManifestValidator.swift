@@ -93,11 +93,11 @@ public enum PluginManifestValidator {
 
     /// The interpreters that are shims, which fail inside the sandbox (decision 960): each asks `xcrun` for the real tool,
     /// and `xcrun` needs files the profile does not allow.
-    static let shimInterpreters: Set<String> = [
-        "/usr/bin/python", "/usr/bin/python3", "/usr/bin/pip", "/usr/bin/pip3", "/usr/bin/git", "/usr/bin/clang",
-        "/usr/bin/clang++", "/usr/bin/gcc", "/usr/bin/g++", "/usr/bin/make", "/usr/bin/swift", "/usr/bin/swiftc",
-        "/usr/bin/xcrun",
-    ]
+    static let shimInterpreters: Set<String> = Set(
+        [
+            "python", "python3", "pip", "pip3", "git", "clang", "clang++", "gcc", "g++", "make", "swift", "swiftc",
+            "xcrun",
+        ].map { "/usr/bin/" + $0 })
 
     /// Whether `path` is a normalized absolute path: no `.`, `..` or empty segment and no control character.
     static func isNormalizedAbsolute(_ path: String) -> Bool {

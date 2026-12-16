@@ -34,6 +34,7 @@ struct PluginsCommandTests {
         var transport: StandInTransport
         var secrets = InMemoryPluginSecrets()
         var fetcher = StandInSourceFetcher()
+        var host = StandInProgramHost()
 
         init(stubs: [String: StandInTransport.Stub] = [:]) throws {
             data = try temporaryDirectory()
@@ -89,15 +90,18 @@ struct PluginsCommandTests {
                 try await PluginsCommand.$transport.withValue(transport) {
                     try await PluginsCommand.$secrets.withValue(secrets) {
                         try await PluginsCommand.$sourceFetcher.withValue(fetcher) {
-                            try await PluginsCommand.$confirm.withValue({ question in
-                                asked.withLock { $0.append(question) }
-                                return answer
-                            }) {
-                                try await PluginsCommand.$secretLine.withValue({ secretLine }) {
-                                    try await PluginsCommand.$now.withValue(PluginsCommandTests.now) {
-                                        try await PluginsCommand.$sleep.withValue({ _ in }) {
-                                            try await CommandEnvironment.$current.withValue(environment) {
-                                                try await PluginsCommand.execute(arguments, console: captured.console)
+                            try await PluginsCommand.$programHost.withValue(host) {
+                                try await PluginsCommand.$confirm.withValue({ question in
+                                    asked.withLock { $0.append(question) }
+                                    return answer
+                                }) {
+                                    try await PluginsCommand.$secretLine.withValue({ secretLine }) {
+                                        try await PluginsCommand.$now.withValue(PluginsCommandTests.now) {
+                                            try await PluginsCommand.$sleep.withValue({ _ in }) {
+                                                try await CommandEnvironment.$current.withValue(environment) {
+                                                    try await PluginsCommand.execute(
+                                                        arguments, console: captured.console)
+                                                }
                                             }
                                         }
                                     }
@@ -385,7 +389,9 @@ struct PluginsCommandTests {
         let environment = CommandEnvironment(
             variables: ["ATELIER_DATA_DIR": data.path], knownModels: [],
             resolveModel: { _ in throw ArgumentParser.ValidationError("No model here.") })
-        #expect(PluginsCommand.transport == nil && PluginsCommand.secrets == nil && PluginsCommand.sourceFetcher == nil)
+        #expect(
+            PluginsCommand.transport == nil && PluginsCommand.secrets == nil && PluginsCommand.sourceFetcher == nil
+                && PluginsCommand.programHost == nil)
         var exit: Int32?
         do {
             try await CommandEnvironment.$current.withValue(environment) {
@@ -393,5 +399,122 @@ struct PluginsCommandTests {
             }
         } catch let code as ExitCode { exit = code.rawValue }
         #expect(exit == 1 && captured.errorText.contains("No network transport"))
+    }
+
+    // MARK: Program plugins (tier 2)
+
+    /// The made-up program's side of the conversation: hello, a check reply, or two products and done.
+    static let programScript: StandInProgramHost.Script = { index, line in
+        let hello =
+            #"{"type":"hello","protocol":1,"formatVersion":1,"id":"example-feed","version":"1.0.0","capabilities":["read","check"]}"#
+        switch index {
+        case 0: return [.line(hello)]
+        case 1:
+            if line.contains("\"type\":\"check\"") { return [.line(#"{"type":"check","ok":true}"#)] }
+            return (1...2).map {
+                .line(
+                    #"{"type":"product","itemID":"P\#($0)","name":"Example Chair \#($0)","pageURL":"https://shop.example.com/p/\#($0)"}"#
+                )
+            } + [.line(#"{"type":"done","count":2,"complete":true,"fetches":0}"#)]
+        default: return []
+        }
+    }
+
+    /// A program plugin folder: a script, and one test case whose recorded exchange is empty (the stand-in host is the
+    /// program here) and whose expected products are the two the script makes.
+    static func programPlugin(_ world: World, tests: Bool = true) throws -> URL {
+        let folder = try world.plugin(named: "program") {
+            $0.tier = 2
+            $0.feed = nil
+            $0.program = PluginProgram(executable: "bin/plugin", interpreter: "/bin/sh")
+        }
+        try FileManager.default.removeItem(at: folder.appending(path: "tests"))
+        try FileManager.default.createDirectory(at: folder.appending(path: "bin"), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\n".utf8).write(to: folder.appending(path: "bin/plugin"))
+        if tests {
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: "tests/basic"), withIntermediateDirectories: true)
+            try Data().write(to: folder.appending(path: "tests/basic/responses.jsonl"))
+        }
+        return folder
+    }
+
+    @Test func installingAProgramShowsItsSandboxAndAsksForTrust() async throws {
+        var world = try World()
+        defer { world.clean() }
+        world.host = StandInProgramHost(script: Self.programScript)
+        let folder = try Self.programPlugin(world)
+        let declined = try await world.run(["install", folder.path], answer: false)
+        #expect(
+            declined.exit == 1 && declined.asked == ["Trust this program to run on this Mac, in the sandbox? [y/N]"])
+        for text in ["a script, run by /bin/sh (bin/plugin)", "no network", "of CPU", "tier 2"] {
+            #expect(declined.output.contains(text), "\(text): \(declined.output)")
+        }
+        #expect(world.host.quarantineCleared.isEmpty)
+        let accepted = try await world.run(["install", folder.path])
+        #expect(accepted.exit == nil && accepted.output.contains("Installed example-feed."))
+        #expect(world.host.quarantineCleared.count == 1)
+    }
+
+    @Test func aProgramIsNotInstalledWithoutTheSandbox() async throws {
+        var world = try World()
+        defer { world.clean() }
+        world.host = StandInProgramHost(probe: .unavailable("the sandbox is not here"), script: Self.programScript)
+        let result = try await world.run(["install", try Self.programPlugin(world).path, "--yes"])
+        #expect(result.exit == 1 && result.errors.contains("sandbox") && result.errors.contains("not installed"))
+        #expect(try PluginStore(dataDirectory: world.data).installedIDs().isEmpty)
+        #expect(world.host.launches.isEmpty && world.host.quarantineCleared.isEmpty)
+    }
+
+    @Test func checkingAProgramFolderAsksBeforeItRunsAnything() async throws {
+        var world = try World()
+        defer { world.clean() }
+        world.host = StandInProgramHost(script: Self.programScript)
+        let folder = try Self.programPlugin(world)
+        let declined = try await world.run(["check", folder.path], answer: false)
+        #expect(declined.exit == 1 && declined.asked == ["Run it? [y/N]"] && declined.output.contains("Not run."))
+        #expect(world.host.launches.isEmpty && world.host.signatureChecks.isEmpty)
+        let noTerminal = try await world.run(["check", folder.path], answer: nil)
+        #expect(noTerminal.exit == 1 && noTerminal.errors.contains("--trust") && world.host.launches.isEmpty)
+        let trusted = try await world.run(["check", folder.path, "--trust"])
+        #expect(
+            trusted.exit == nil && trusted.asked.isEmpty && trusted.output.contains("Case basic"), "\(trusted.output)")
+        #expect(trusted.output.contains("Case (check)") && !trusted.output.contains("columns read"))
+        #expect(world.host.launches.count == 2)
+    }
+
+    @Test func checkingAnInstalledProgramNeedsNoQuestionButItsCopyMustBeIntact() async throws {
+        var world = try World()
+        defer { world.clean() }
+        world.host = StandInProgramHost(script: Self.programScript)
+        _ = try await world.run(["install", try Self.programPlugin(world).path, "--yes"])
+        let checked = try await world.run(["check", "example-feed"])
+        #expect(checked.exit == nil && checked.asked.isEmpty, "\(checked.output) \(checked.errors)")
+        let written = try await world.run(["check", "example-feed", "--write-expected"])
+        #expect(written.exit == 2)
+        let file = PluginStore(dataDirectory: world.data).folder("example-feed").appending(path: "bin/plugin")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        try Data("#!/bin/sh\necho owned\n".utf8).write(to: file)
+        let launches = world.host.launches.count
+        let changed = try await world.run(["check", "example-feed"])
+        #expect(changed.exit == 1 && changed.errors.contains("changed since you accepted it"))
+        #expect(world.host.launches.count == launches)
+    }
+
+    @Test func runningAProgramWritesTheSnapshotLikeAFeedsAndWithoutAHostItRefuses() async throws {
+        var world = try World()
+        defer { world.clean() }
+        world.host = StandInProgramHost(script: Self.programScript)
+        _ = try await world.run(["install", try Self.programPlugin(world).path, "--yes"])
+        try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
+        let run = try await world.run(["run", "example-feed"])
+        #expect(
+            run.exit == nil && run.output.contains("2 products") && run.output.contains("complete"),
+            "\(run.output) \(run.errors)")
+        let registry = SourceRegistry.load(store: SuggestionStore(dataDirectory: world.data))
+        #expect(registry.source(id: "example-feed") != nil)
+        world.host = StandInProgramHost(probe: .unavailable("gone"), script: Self.programScript)
+        let refused = try await world.run(["run", "example-feed"])
+        #expect(refused.exit == 1 && refused.errors.contains("sandbox"))
     }
 }

@@ -104,12 +104,12 @@ struct ProgramRunnerTests {
         } catch {
             #expect(error == .sandboxUnavailable("no program host is bound"))
         }
-        let blind = StandInProgramHost(probe: .unavailable("sandbox-exec is gone"), script: goodScript())
+        let blind = StandInProgramHost(probe: .unavailable("the sandbox is gone"), script: goodScript())
         do {
             _ = try await rig.runner(host: blind).run("example-program")
             Issue.record("ran without the sandbox")
         } catch {
-            #expect(error == .sandboxUnavailable("sandbox-exec is gone") && blind.launches.isEmpty)
+            #expect(error == .sandboxUnavailable("the sandbox is gone") && blind.launches.isEmpty)
         }
         #expect(host.launches.isEmpty)
     }
@@ -314,7 +314,9 @@ struct ProgramInstallTests {
         #expect(throws: PluginInstallError.self) { try installer.accept(plan) }
         installer.discard(plan)
         // An interpreter that is not here, and one that is a link.
-        for interpreter in ["/opt/nowhere/bin/ruby", "/tmp"] {
+        let link = scratch.appending(path: "sh-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: URL(fileURLWithPath: "/bin/sh"))
+        for interpreter in ["/opt/nowhere/bin/ruby", link.path] {
             var broken = ProgramFixture.manifest { $0.id = "c-interp" }
             broken.program?.interpreter = interpreter
             let name = "c-interp-\(interpreter.count)"

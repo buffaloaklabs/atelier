@@ -40,7 +40,8 @@ extension PluginsCommand {
             }
             let store = PluginsCommand.pluginStore
             let installer = PluginInstaller(
-                store: store, fetcher: PluginsCommand.sourceFetcher ?? NoFetcher(), now: PluginsCommand.clock)
+                store: store, fetcher: PluginsCommand.sourceFetcher ?? NoFetcher(), now: PluginsCommand.clock,
+                programs: PluginsCommand.programHost)
             let plan: PluginInstallPlan
             do { plan = try await installer.prepare(parsed) } catch {
                 console.error(error.description)
@@ -54,6 +55,20 @@ extension PluginsCommand {
             console.output("  hosts it may reach: \(manifest.network.hosts.joined(separator: ", "))")
             console.output("  terms: \(PluginsCommand.termsLine(terms))")
             if let credit = manifest.terms.attribution { console.output("  attribution: \(credit)") }
+            if let program = manifest.program {
+                console.output(
+                    "  program: "
+                        + (program.interpreter.map { "a script, run by \($0)" }
+                            ?? "a compiled program, which must be signed")
+                        + " (\(program.executable))")
+                console.output(
+                    "  it runs in a sandbox on this Mac: it reads only its own folder, writes only a scratch folder, and has "
+                        + "no network; Drawing Room fetches for it from the hosts above")
+                console.output(
+                    "  its limits: \(PluginCeilings.programCPUSeconds) s of CPU, "
+                        + "\(PluginCeilings.programMemoryBytes / (1024 * 1024)) MiB of memory, "
+                        + "\(Int(program.maxRunSeconds.map(Double.init) ?? PluginCeilings.maxRunSeconds)) s in all")
+            }
             let secrets = manifest.settings.filter(\.secret).map(\.key)
             if !manifest.settings.isEmpty {
                 console.output("  settings: \(manifest.settings.map(\.key).joined(separator: ", "))")
@@ -68,7 +83,10 @@ extension PluginsCommand {
                 throw ExitCode(1)
             }
             if !yes {
-                guard let answer = PluginsCommand.confirm("Install? [y/N]") else {
+                let question =
+                    manifest.tier == 2
+                    ? "Trust this program to run on this Mac, in the sandbox? [y/N]" : "Install? [y/N]"
+                guard let answer = PluginsCommand.confirm(question) else {
                     installer.discard(plan)
                     console.error("There is no terminal to ask on; pass --yes to install.")
                     throw ExitCode(1)

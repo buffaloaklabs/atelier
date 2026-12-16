@@ -89,11 +89,31 @@ struct ListingGuardTests {
             if !text.contains("InMemory" + "PluginSecrets") { found.append("\(name): no in-memory secrets") }
             // The command's defaults are unbound, but a file that runs it still binds all three parts by name.
             if text.contains("PluginsCommand" + ".execute") {
-                for part in ["transport", "secrets", "sourceFetcher"]
+                for part in ["transport", "secrets", "sourceFetcher", "programHost"]
                 where !text.contains("PluginsCommand.$" + part + ".withValue") {
                     found.append("\(name): does not bind PluginsCommand.\(part)")
                 }
                 if !text.contains("StandIn" + "SourceFetcher") { found.append("\(name): no stand-in source fetcher") }
+                if !text.contains("StandIn" + "ProgramHost") { found.append("\(name): no stand-in program host") }
+            }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
+    @Test func noTestStartsAProgramButTheOwnersGatedOne() throws {
+        // A tier-2 plugin's program starts only in `AtelierPluginHost` (decisions 960 and 965): no test names the live host
+        // or `sandbox-exec`, except the owner's own check, which runs only when `ATELIER_RUN_SANDBOX_TESTS=1`.
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() {
+            if name == "OwnersSandboxTests.swift" {
+                if !text.contains("ATELIER_RUN_SANDBOX" + "_TESTS") || !text.contains(".enabled(" + "if:") {
+                    found.append("\(name): not gated on the owner's variable")
+                }
+                continue
+            }
+            for forbidden in ["SandboxedProgram" + "Host(", "sandbox" + "-exec", "sandbox" + "_exec"]
+            where text.contains(forbidden) {
+                found.append("\(name): \(forbidden)")
             }
         }
         #expect(found.isEmpty, "\(found)")

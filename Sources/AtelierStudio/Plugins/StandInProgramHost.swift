@@ -22,11 +22,11 @@ public final class StandInProgramHost: PluginProgramHosting {
         var launches: [ProgramLaunch] = []
         var quarantine: [URL] = []
         var signatureChecks: [URL] = []
-        var processes: [StandInProcess] = []
+        var processes: [StandInRunningProgram] = []
     }
 
     private let state = Mutex(State())
-    private let script: Script
+    private let makeScript: @Sendable () -> Script
     private let probe: SandboxProbe
     private let signature: ProgramSignature
     private let exit: ProgramExit
@@ -44,14 +44,27 @@ public final class StandInProgramHost: PluginProgramHosting {
         self.exit = exit
         self.launchFailure = launchFailure
         self.exitsOnlyAfter = ignoresShutdown
-        self.script = script
+        self.makeScript = { script }
+    }
+
+    /// A host whose each program gets a script of its own, for one that remembers what it was asked.
+    public init(
+        probe: SandboxProbe = .available, signature: ProgramSignature = .valid, exit: ProgramExit = ProgramExit(),
+        makeScript: @escaping @Sendable () -> Script
+    ) {
+        self.probe = probe
+        self.signature = signature
+        self.exit = exit
+        self.launchFailure = nil
+        self.exitsOnlyAfter = false
+        self.makeScript = makeScript
     }
 
     public var launches: [ProgramLaunch] { state.withLock { $0.launches } }
     public var quarantineCleared: [URL] { state.withLock { $0.quarantine } }
     public var signatureChecks: [URL] { state.withLock { $0.signatureChecks } }
     /// Every process started, for what it was written and how it was ended.
-    public var processes: [StandInProcess] { state.withLock { $0.processes } }
+    public var processes: [StandInRunningProgram] { state.withLock { $0.processes } }
 
     public func probeSandbox() async -> SandboxProbe { probe }
 
@@ -66,7 +79,7 @@ public final class StandInProgramHost: PluginProgramHosting {
 
     public func launch(_ launch: ProgramLaunch) async throws(ProgramLaunchError) -> any ProgramProcess {
         if let launchFailure { throw launchFailure }
-        let process = StandInProcess(script: script, exit: exit, ignoresShutdown: exitsOnlyAfter)
+        let process = StandInRunningProgram(script: makeScript(), exit: exit, ignoresShutdown: exitsOnlyAfter)
         state.withLock {
             $0.launches.append(launch)
             $0.processes.append(process)
@@ -77,8 +90,11 @@ public final class StandInProgramHost: PluginProgramHosting {
     /// A script that replays a recorded exchange (decision 967): `exchange` is the lines of an `exchange.jsonl`, each
     /// `>` then a host line or `<` then a program line. The program's lines after a host line are said when it is
     /// written, and a host line that differs from the recorded one ends the program's output, which the session reports
-    /// as a closed pipe, and is kept in `mismatches`.
-    public static func replaying(_ exchange: String, mismatches: MismatchLog = MismatchLog()) -> Script {
+    /// as a closed pipe, and is kept in `mismatches`. A lenient replay (`strict: false`) does not compare host lines, for a
+    /// run whose request differs from the recorded one in what the program does not read.
+    public static func replaying(
+        _ exchange: String, strict: Bool = true, mismatches: MismatchLog = MismatchLog()
+    ) -> Script {
         var expected: [(host: String, replies: [Reply])] = []
         for raw in exchange.split(separator: "\n", omittingEmptySubsequences: true) {
             let line = String(raw)
@@ -95,7 +111,7 @@ public final class StandInProgramHost: PluginProgramHosting {
                 mismatches.add("the host wrote line \(index + 1), beyond the recorded exchange")
                 return [.close]
             }
-            guard steps[index].host == line.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            guard !strict || steps[index].host == line.trimmingCharacters(in: .whitespacesAndNewlines) else {
                 mismatches.add("host line \(index + 1) differs from the recording")
                 return [.close]
             }
@@ -113,7 +129,7 @@ public final class StandInProgramHost: PluginProgramHosting {
 }
 
 /// The made-up program a `StandInProgramHost` starts.
-public final class StandInProcess: ProgramProcess {
+public final class StandInRunningProgram: ProgramProcess {
     private struct State {
         var written: [String] = []
         var queue: [Reply] = []

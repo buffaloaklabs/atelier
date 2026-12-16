@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+#
+# A made-up tier-2 plugin: it speaks the host protocol (docs/plugins/manifest.md) on stdin and stdout, asks the host to
+# fetch each page of a made-up product API, and sends one product for every line. The API answers in lines of
+# `id|name|price`, and a line `next=<page>` when there is another page. It has no network of its own and sees no secret:
+# the host fills `{apiKey}` into the request header after the program has asked.
+
+send() { printf '%s\n' "$1"; }
+
+read -r host_hello || exit 1
+send '{"type":"hello","protocol":1,"formatVersion":1,"id":"example-sh-api","version":"0.1.0","capabilities":["read","check"]}'
+
+read -r request || exit 1
+case "$request" in
+  *'"type":"check"'*)
+    send '{"type":"check","ok":true,"message":"ready"}'
+    read -r shutdown
+    exit 0
+    ;;
+esac
+
+store=$(printf '%s' "$request" | sed -n 's/.*"storeID":"\([^"]*\)".*/\1/p')
+page=1
+count=0
+fetches=0
+while [ -n "$page" ]; do
+  send "{\"type\":\"fetch\",\"id\":\"page-$page\",\"method\":\"GET\",\"url\":\"https://api.example.com/v1/items?store=$store&page=$page\",\"headers\":{\"Authorization\":\"Bearer {apiKey}\"}}"
+  read -r response || exit 1
+  fetches=$((fetches + 1))
+  body=$(printf '%s' "$response" | sed -n 's/.*"body":"\(.*\)","headers".*/\1/p')
+  rows=$(printf '%s' "$body" | awk '{ gsub(/\\n/, "\n"); print }')
+  page=""
+  while IFS='|' read -r id name price; do
+    case "$id" in
+      "") ;;
+      next=*) page=${id#next=} ;;
+      *)
+        send "{\"type\":\"product\",\"itemID\":\"$id\",\"name\":\"$name\",\"pageURL\":\"https://shop.example.com/p/$id\",\"category\":\"Furniture > Living Room\",\"offers\":[{\"amount\":\"$price\",\"currency\":\"USD\"}]}"
+        count=$((count + 1))
+        ;;
+    esac
+  done <<ROWS
+$rows
+ROWS
+done
+
+send "{\"type\":\"done\",\"count\":$count,\"complete\":true,\"fetches\":$fetches}"
+read -r shutdown
+exit 0

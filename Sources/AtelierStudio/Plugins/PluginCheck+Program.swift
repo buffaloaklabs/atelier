@@ -44,7 +44,9 @@ extension PluginCheck {
         }
         var results: [PluginCheckReport.Case] = []
         let root = casesFolder ?? folder.appending(path: "tests")
-        results.append(await checkRun(manifest: manifest, folder: folder, host: host, elapsed: elapsed))
+        results.append(
+            await checkRun(
+                manifest: manifest, folder: folder, host: host, record: writeFiles ? root : nil, elapsed: elapsed))
         for name in programCaseNames(in: root) {
             results.append(
                 await programCase(
@@ -89,11 +91,12 @@ extension PluginCheck {
     private static func failed(_ name: String, _ why: String) -> PluginCheckReport.Case {
         PluginCheckReport.Case(
             name: name, rows: 0, products: 0, invalidRows: 0, mappedColumns: [], unmappedColumns: [], problems: [why],
-            compared: false, difference: why)
+            compared: false, difference: why, isProgram: true)
     }
 
     private static func checkRun(
-        manifest: PluginManifest, folder: URL, host: any PluginProgramHosting, elapsed: @escaping @Sendable () -> Double
+        manifest: PluginManifest, folder: URL, host: any PluginProgramHosting, record: URL?,
+        elapsed: @escaping @Sendable () -> Double
     ) async -> PluginCheckReport.Case {
         let prepared: PreparedProgram
         do { prepared = try await ProgramLaunchBuilder.make(manifest: manifest, folder: folder, host: host) } catch {
@@ -102,11 +105,15 @@ extension PluginCheck {
         defer { prepared.cleanUp() }
         let outcome = await session(
             manifest: manifest, host: host, prepared: prepared, settings: [:], transport: StandInTransport(),
-            record: false, elapsed: elapsed
+            record: record != nil, elapsed: elapsed
         ).run(.check)
+        if let record, outcome.failure == nil {
+            try? Data((outcome.transcript.joined(separator: "\n") + "\n").utf8).write(
+                to: record.appending(path: "check.exchange.jsonl"), options: .atomic)
+        }
         var report = PluginCheckReport.Case(
             name: "(check)", rows: 0, products: 0, invalidRows: 0, mappedColumns: [], unmappedColumns: [],
-            problems: outcome.problems, compared: false, difference: nil)
+            problems: outcome.problems, compared: false, difference: nil, isProgram: true)
         if let failure = outcome.failure {
             report.difference = "the run failed: \(failure)."
         } else if outcome.checkNotOffered {
@@ -154,7 +161,8 @@ extension PluginCheck {
         }
         var report = PluginCheckReport.Case(
             name: name, rows: outcome.rows, products: outcome.products.count, invalidRows: outcome.invalidRows,
-            mappedColumns: [], unmappedColumns: [], problems: outcome.problems, compared: false, difference: nil)
+            mappedColumns: [], unmappedColumns: [], problems: outcome.problems, compared: false, difference: nil,
+            isProgram: true)
         if let failure = outcome.failure {
             report.difference = "the run failed: \(failure)."
         } else if !outcome.reachedEnd {

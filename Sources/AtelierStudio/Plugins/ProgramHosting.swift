@@ -9,12 +9,17 @@ public struct ProgramLimits: Sendable, Equatable {
     public var memoryBytes: Int64
     /// The bytes the scratch folder may hold.
     public var scratchBytes: Int64
+    /// The longest the program may live, in seconds: the session's own timers come first, and this is the host's backstop
+    /// for a program the session cannot reach (a write that never returns).
+    public var wallSeconds: Int
 
     public init(
         cpuSeconds: Int = PluginCeilings.programCPUSeconds, fileBytes: Int64 = PluginCeilings.programFileBytes,
         openFiles: Int = PluginCeilings.programOpenFiles, memoryBytes: Int64 = PluginCeilings.programMemoryBytes,
-        scratchBytes: Int64 = PluginCeilings.programScratchBytes
+        scratchBytes: Int64 = PluginCeilings.programScratchBytes,
+        wallSeconds: Int = Int(PluginCeilings.maxRunSeconds) + 60
     ) {
+        self.wallSeconds = wallSeconds
         self.cpuSeconds = cpuSeconds
         self.fileBytes = fileBytes
         self.openFiles = openFiles

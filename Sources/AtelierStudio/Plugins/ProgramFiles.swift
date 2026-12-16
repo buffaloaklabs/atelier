@@ -35,9 +35,18 @@ public enum ProgramFiles {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: interpreter, isDirectory: &isDirectory), !isDirectory.boolValue
         else { return "\(interpreter) is not a file on this Mac" }
-        let real = URL(fileURLWithPath: interpreter).resolvingSymlinksInPath().path
+        let real = realPath(of: URL(fileURLWithPath: interpreter)).path
         if real != interpreter { return "\(interpreter) is a link to \(real); name the real path" }
         return nil
+    }
+
+    /// `url` with every link resolved, as `realpath` does it: the profile's paths must be the real ones the sandbox
+    /// matches, and `URL.resolvingSymlinksInPath` strips a leading `/private`, which would name a link instead. A path
+    /// that does not exist is returned as written.
+    public static func realPath(of url: URL) -> URL {
+        guard let resolved = realpath(url.path, nil) else { return url }
+        defer { free(resolved) }
+        return URL(fileURLWithPath: String(cString: resolved))
     }
 
     /// Whether the first bytes of `file` are a Mach-O or universal binary's magic number.
