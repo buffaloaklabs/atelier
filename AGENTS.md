@@ -190,7 +190,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           owner), `PluginSecretStore` with `InMemoryPluginSecrets` and `PluginSettings` (`{key}` slots filled
                           only into the feed's URL and headers), `PluginRunner` with `CatalogWriter` and `CatalogFileName`
                           (fetch, translate, write a full merged snapshot, complete only when the feed was read to its end),
-                          `PluginRemoval` (data, secrets, copy, trust, in an order a rerun finishes), `PluginUpdater` and `PluginUpdateSummary` (an installed plugin read again, what changed, the copy swapped in one step with its trust record, settings and secrets the new version dropped deleted, stricter terms applied to the fetched data; decisions 990, 991, 993 and 994), `PluginRefresh` (which plugins `plugins refresh` runs; decision 995), `StoredTerms` (terms applied to a source's stored data, and what they would delete, for `update` and `tighten`; decisions 992 and 994) and `PluginCheck` (the
+                          `PluginRemoval` (data, secrets, copy, trust, in an order a rerun finishes), `PluginUpdater` and `PluginUpdateSummary` (an installed plugin read again, what changed, the copy swapped in one step with its trust record, settings and secrets the new version dropped deleted, stricter terms applied to the fetched data; decisions 990, 991, 993 and 994), `PluginRefresh` (which plugins `plugins refresh` runs; decision 995), `SentPageRouter` and `SentPageReader` (a page the owner sends, from a site one `from: "user"` plugin reads, read from what was captured with no request, merged into that plugin's catalog as incomplete and indexed with no model, its row told; `WaitingListingStore` calls it for each page it collects; decision 999), `StoredTerms` (terms applied to a source's stored data, and what they would delete, for `update` and `tighten`; decisions 992 and 994) and `PluginCheck` (the
                           offline test cases: `feed.csv`, `feed.tsv`, `feed.json`, `feed.xml` and a saved `page.html`); the Catalogs pane's shared logic (decision 950): `PluginSummary` (a plugin's row, which
                           `plugins list` reads too), `PluginInstallSummary` (the lines an install shows), `TermsTightening`,
                           `PluginSettingEntry` and `PluginServices` (the live parts the pane is handed), and `CatalogsDemo` (the
@@ -354,7 +354,8 @@ Fixtures/plugins/         Made-up catalog plugins on `example.com` hosts, `Apach
                           `example-xml-feed`, `example-pages` (JSON-LD pages from a sitemap), `example-graphql-feed` (a POSTed
                           GraphQL feed paged in its body, with deletes), `example-expired` (a catalog file past its refresh) and
                           `example-bad-manifest` (refused for several reasons; decisions 944 and 945) and `example-sh-api`, a tier-2 `/bin/sh`
-                          program with recorded responses and exchanges (decision 968)
+                          program with recorded responses and exchanges (decision 968), and `example-user-pages`, which reads only
+                          the pages the owner sends, with a saved page (decision 999)
 Fixtures/intents/         A hand-written design intent per eval case, `<case>.intent.json`; `atelier fixtures` validates each
 Playbook/                 The shipped design playbook: `general.md` and one file per room type, entries citing their
                           sources, numbers only as `{threshold:<ruleID>/<key>}`; `profiles/`, sixteen profiles

@@ -24,6 +24,7 @@ public enum PluginRefresh {
         if let key = plugin.missingSettings.first {
             return .cannot("set \(key) first with `atelier plugins set \(plugin.id) \(key)`")
         }
+        if plugin.readsSentPages { return .cannot("it reads only the pages you send, and fetches nothing") }
         if !plugin.terms.mayStoreProducts { return .cannot("its terms do not allow keeping its products") }
         if plugin.terms.automatedAccess == .none { return .cannot("its terms do not allow automated access") }
         if all { return .due("every plugin was asked for") }

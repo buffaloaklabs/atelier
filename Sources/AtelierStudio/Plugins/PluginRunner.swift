@@ -38,6 +38,8 @@ public enum PluginRunError: Error, Sendable, Equatable, CustomStringConvertible 
     case programFailed(String)
     /// A run or an update of the plugin is under way (decision 993).
     case busy(String)
+    /// The plugin reads only the pages the owner sends, so there is nothing to run (decision 999).
+    case sentPagesOnly(String)
 
     public var description: String {
         switch self {
@@ -56,6 +58,8 @@ public enum PluginRunError: Error, Sendable, Equatable, CustomStringConvertible 
         case .programRefused(let why): "The program will not run: \(why)"
         case .programFailed(let why): "The program failed: \(why)"
         case .busy(let id): "A run or an update of the plugin \(id) is under way; try again when it ends."
+        case .sentPagesOnly(let id):
+            "The plugin \(id) reads only the pages you send to Drawing Room from its site, so there is nothing to run."
         }
     }
 }
@@ -112,6 +116,8 @@ public struct PluginRunner: Sendable {
             }
         }
         let manifest = installed.manifest
+        // A plugin that reads the pages the owner sends fetches nothing, so it has no run (decision 999).
+        if manifest.feed?.pages?.from == .user { throw .sentPagesOnly(id) }
         let terms = installed.record.tightenings.effectiveTerms(of: manifest.terms)
         guard terms.mayStoreProducts else { throw .termsForbid("they do not allow keeping its products") }
         guard terms.automatedAccess != .none else { throw .termsForbid("they do not allow automated access") }
@@ -283,7 +289,7 @@ public struct PluginRunner: Sendable {
     }
 
     /// The newest catalog file's products, or none when the source has no readable file.
-    private static func previousSnapshot(in folder: URL, source: String) -> [CatalogProduct] {
+    static func previousSnapshot(in folder: URL, source: String) -> [CatalogProduct] {
         guard let file = SourceRegistry.newestCatalogFile(in: folder), let data = try? Data(contentsOf: file) else {
             return []
         }

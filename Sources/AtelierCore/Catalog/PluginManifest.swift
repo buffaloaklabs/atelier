@@ -425,6 +425,9 @@ public struct PluginPages: Codable, Sendable, Equatable {
         case feed
         /// The feed is an XML sitemap.
         case sitemap
+        /// The pages the owner sends to Drawing Room from the plugin's hosts, read from what was captured and never
+        /// fetched (decision 999). `feed.url` names the site and is never fetched either.
+        case user
     }
     public enum Extract: String, Codable, Sendable, CaseIterable { case jsonld }
 

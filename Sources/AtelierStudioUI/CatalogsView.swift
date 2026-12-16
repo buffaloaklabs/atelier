@@ -155,6 +155,11 @@
                         .secondary)
                 }
                 LabeledContent("May reach") { Text(row.hosts.joined(separator: ", ")).foregroundStyle(.secondary) }
+                // Two plugins that read the same site's sent pages: neither gets them (decision 999).
+                ForEach(row.sharedPageHostWords, id: \.self) { line in
+                    Text(line).font(.callout).foregroundStyle(colors.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Terms")
                     Text(PluginSummaryText.terms(row.terms))

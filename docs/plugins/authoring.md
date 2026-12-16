@@ -138,6 +138,10 @@ For tier 2 a case holds the responses the program's requests get; see "Tier 2" b
 
 Good cases are small and awkward. Ten rows that each break one thing teach you more than ten thousand ordinary ones: a row with no size, a size with no unit, a price in another currency, an unmapped category, a page link on another host, a photo on an undeclared host, a duplicate `itemID`, and for JSON or XML a record with a missing branch.
 
+### A source that allows no automated access
+
+Some sources allow no feed and no crawl, only a person browsing. A plugin can still carry their terms and read the pages its user sends to Drawing Room from Safari: set `"automatedAccess": "none"` and `"pages": { "from": "user", "extract": "jsonld", "maxPages": 1 }`, give `feed.url` as the site's address and `format` as `json`, and map any extra fields from the page's JSON-LD product (`"evidence.material": "material"`). Drawing Room fetches nothing: each page is read from what was captured and added to the plugin's catalog. Test it with a saved page, `tests/<case>/page.html`, which `plugins check` reads exactly as a sent page is read. `Fixtures/plugins/example-user-pages/` in the Drawing Room repository is a complete example. Only one installed plugin may read a given host; if two do, the pages go to neither.
+
 ## Tier 2, a program
 
 Start from `Fixtures/plugins/example-sh-api/` in the Drawing Room repository, a complete made-up `/bin/sh` program with its recorded tests.

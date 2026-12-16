@@ -209,7 +209,8 @@ public struct PluginUpdater: Sendable {
                     secretKeys: newSecrets + leftover,
                     program: plan.manifest.program.map {
                         AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter)
-                    }, acceptedTerms: plan.manifest.terms)
+                    }, acceptedTerms: plan.manifest.terms,
+                    installedAt: current.installedAt ?? current.acceptedAt)
             }
         } catch {
             // A failed swap back leaves the old accepted copy in `incoming`: it is never deleted (decision 993).

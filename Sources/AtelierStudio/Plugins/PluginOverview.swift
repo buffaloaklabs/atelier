@@ -42,6 +42,11 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
     public var lastRun: LastRun?
     public var expiredProducts: Int
     public var settings: [SettingStatus]
+    /// Whether the plugin reads the pages the owner sends (`from: "user"`) and fetches nothing (decision 999).
+    public var readsSentPages = false
+    /// The hosts whose sent pages reach no catalog because another installed plugin reads them too, each with that
+    /// plugin's name (decision 999).
+    public var sharedPageHosts: [String: [String]] = [:]
 
     /// The required settings that have no value.
     public var missingSettings: [String] { settings.filter { $0.required && !$0.isSet }.map(\.key) }
@@ -83,14 +88,41 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
                 manifestTerms: plugin.manifest.terms, tightenings: plugin.record.tightenings,
                 origin: plugin.record.origin.words, intact: plugin.intact, lastRun: last,
                 expiredProducts: products.flatMap(\.sources).filter { $0.source == id && $0.isExpired(at: now) }.count,
-                settings: statuses)
+                settings: statuses, readsSentPages: plugin.manifest.feed?.pages?.from == .user,
+                sharedPageHosts: sharedHosts(of: plugin, among: plugins))
         }
     }
 }
 
 extension PluginSummary {
+    /// The page hosts `plugin` reads that another installed `from: "user"` plugin reads too, with their names.
+    static func sharedHosts(of plugin: InstalledPlugin, among plugins: [InstalledPlugin]) -> [String: [String]] {
+        func readers(_ candidate: InstalledPlugin) -> Bool {
+            candidate.manifest.tier == 1 && candidate.manifest.feed?.pages?.from == .user
+        }
+        guard readers(plugin) else { return [:] }
+        var shared: [String: [String]] = [:]
+        for host in plugin.manifest.network.hosts.map(HostNames.normalized) {
+            let others = plugins.filter {
+                $0.manifest.id != plugin.manifest.id && readers($0)
+                    && $0.manifest.network.hosts.map(HostNames.normalized).contains(host)
+            }.map(\.manifest.name).sorted()
+            if !others.isEmpty { shared[host] = others }
+        }
+        return shared
+    }
+
+    /// What the Catalogs pane says of hosts two plugins read: their sent pages reach neither (decision 999).
+    public var sharedPageHostWords: [String] {
+        sharedPageHosts.keys.sorted().map { host in
+            "Pages you send from \(host) go to no catalog: \(sharedPageHosts[host]!.joined(separator: " and ")) "
+                + "reads them too."
+        }
+    }
+
     /// "Feed (tier 1)", or "Program (tier 2): a script run by /bin/sh, in a sandbox" (decision 976).
     public var kindWords: String {
+        if readsSentPages { return "Pages you send (tier 1): nothing is fetched" }
         guard tier == 2 else { return "Feed (tier \(tier))" }
         let how = program.map { $0.interpreter.map { "a script run by \($0)" } ?? "a compiled program" } ?? "a program"
         return "Program (tier 2): \(how), in a sandbox"

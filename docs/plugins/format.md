@@ -97,6 +97,8 @@ Drawing Room reads a file a line at a time, so one bad line costs one line. A li
 
 Every file Drawing Room writes is a full snapshot of the source: the last snapshot, plus what the pass read, minus its deletes. A pass that read the source to its end, with at most half its records invalid and no limit given, writes `complete: true`, and products it did not list are dropped. A pass cut short (a limit, a cap, a failure part way) writes `complete: false`, upserts what it read and drops nothing. Drawing Room keeps the newest three catalog files of a source and leaves any file with another name alone.
 
+A plugin that reads the pages the owner sends (`from: "user"` in `manifest.md`) writes a snapshot each time pages are added: `complete: false`, the last snapshot with the new pages' products upserted, so nothing is ever dropped by it.
+
 Drawing Room stamps each product it indexes with the header's `fetchedAt` and `termsVersion`, and with an expiry `refreshDays` after `fetchedAt`.
 
 ## Versioning

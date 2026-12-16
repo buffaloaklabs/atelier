@@ -117,14 +117,15 @@ public struct PluginInstaller: Sendable {
             try? store.remove(id)
             throw .unreadable(path: id, reason: error.localizedDescription)
         }
+        let acceptedAt = now()
         let record = PluginTrustRecord(
             manifestSHA256: plan.staged.manifestHash, treeSHA256: treeHash,
             acceptedTermsVersion: plan.manifest.terms.termsVersion, acceptedHosts: plan.manifest.network.hosts,
-            acceptedAt: now(), origin: plan.origin,
+            acceptedAt: acceptedAt, origin: plan.origin,
             secretKeys: plan.manifest.settings.filter(\.secret).map(\.key),
             program: plan.manifest.program.map {
                 AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter)
-            }, acceptedTerms: plan.manifest.terms)
+            }, acceptedTerms: plan.manifest.terms, installedAt: acceptedAt)
         do {
             try store.updateTrust { $0.plugins[id] = record }
         } catch {
