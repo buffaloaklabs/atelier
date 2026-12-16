@@ -42,6 +42,11 @@
             #expect(await waiting == .lineTooLong)
         }
 
+        @Test func theFileLimitIsSixtyFourMebibytesInTheShellsBlocks() {
+            #expect(SandboxedProgramHost.fileBlocks(PluginCeilings.programFileBytes) == 65_536)
+            #expect(SandboxedProgramHost.fileBlocks(1) == 1)
+        }
+
         @Test func aCanceledWaitReturnsAtOnce() async {
             let queue = EventQueue()
             let task = Task { await queue.next(within: 30) }
