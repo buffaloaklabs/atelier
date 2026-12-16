@@ -49,10 +49,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             throw ExitCode(1)
         }
         guard !summary.isEmpty else { return }
-        console.output(
-            "Dropped \(summary.productsDropped) expired products (\(summary.sourceEntriesDropped) source entries, "
-                + "\(summary.photosDeleted) photos, \(summary.judgmentsDeleted) judgments, "
-                + "\(summary.filesDeleted) catalog files).")
+        console.output(summary.purgeWords)
     }
 
     /// Parses `arguments` as a suggestions subcommand other than `bakeoff` and runs it, writing to `console`: the

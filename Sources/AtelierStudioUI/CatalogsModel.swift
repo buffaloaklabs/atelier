@@ -351,9 +351,7 @@
             problem = nil
             do throws(PluginRunError) {
                 let summary = try PluginRemoval(store: suggestions, plugins: store, secrets: secrets).remove(row.id)
-                removed =
-                    "Removed \(row.name): \(summary.productsDropped) products, \(summary.photosDeleted) photos, "
-                    + "\(summary.judgmentsDeleted) judgments and \(summary.filesDeleted) catalog files deleted."
+                removed = "Removed \(row.name): \(summary.removalWords)."
                 runResults[row.id] = nil
             } catch {
                 problem = "\(error.description) Removing again finishes the job."

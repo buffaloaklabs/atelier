@@ -48,9 +48,7 @@ extension PluginsCommand {
                 console.error(error.description)
                 throw ExitCode(1)
             }
-            console.output(
-                "Removed \(id): \(summary.productsDropped) products, \(summary.photosDeleted) photos, "
-                    + "\(summary.judgmentsDeleted) judgments and \(summary.filesDeleted) catalog files deleted.")
+            console.output("Removed \(id): \(summary.removalWords).")
         }
     }
 }

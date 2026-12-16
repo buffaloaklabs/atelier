@@ -76,6 +76,23 @@ public struct SourcePurgeSummary: Sendable, Equatable {
 
     /// Whether nothing was deleted.
     public var isEmpty: Bool { self == SourcePurgeSummary() }
+
+    /// What a removal deleted: "3 products, 2 photos, 3 judgments and 1 catalog files deleted", naming the sizes read
+    /// from pages before the catalog files when any went (decision 985).
+    public var removalWords: String {
+        "\(productsDropped) products, \(photosDeleted) photos, \(judgmentsDeleted) judgments"
+            + (pageSizesDeleted > 0 ? ", \(pageSizesDeleted) sizes read from pages" : "")
+            + " and \(filesDeleted) catalog files deleted"
+    }
+
+    /// What a purge dropped: "Dropped 1 expired products (2 source entries, 1 photos, 1 judgments, 1 catalog files)."
+    /// with the sizes read from pages when any went (decision 985).
+    public var purgeWords: String {
+        "Dropped \(productsDropped) expired products (\(sourceEntriesDropped) source entries, "
+            + "\(photosDeleted) photos, \(judgmentsDeleted) judgments, "
+            + (pageSizesDeleted > 0 ? "\(pageSizesDeleted) sizes read from pages, " : "")
+            + "\(filesDeleted) catalog files)."
+    }
 }
 
 extension SuggestionStore {

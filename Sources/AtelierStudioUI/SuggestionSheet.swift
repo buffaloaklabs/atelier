@@ -273,7 +273,7 @@
                     .accessibilityElement(children: .combine)
                 }
             } else {
-                Text("Not checked").foregroundStyle(.secondary)
+                Text("Fit not checked").foregroundStyle(.secondary)
             }
         }
 

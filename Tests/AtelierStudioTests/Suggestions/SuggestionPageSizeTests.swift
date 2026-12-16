@@ -71,6 +71,12 @@ struct SuggestionPageSizeTests {
         try fixture.store.recordPageSize(Self.record("made-up", "other"))
         let summary = try fixture.store.removeSource("example-furniture")
         #expect(summary.pageSizesDeleted == 2)
+        #expect(summary.removalWords.contains(", 2 sizes read from pages and "))
+        #expect(summary.purgeWords.contains("2 sizes read from pages, "))
+        #expect(!SourcePurgeSummary(productsDropped: 1).removalWords.contains("sizes read from pages"))
+        #expect(
+            SourcePurgeSummary(productsDropped: 1, filesDeleted: 1).removalWords
+                == "1 products, 0 photos, 0 judgments and 1 catalog files deleted")
         #expect(try fixture.store.pageSizes().map(\.source) == ["made-up"])
     }
 
