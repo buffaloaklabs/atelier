@@ -7,7 +7,7 @@ Drawing Room (codename Atelier) designs room layouts that deterministic design r
 ## Project structure
 
 ```
-Package.swift             One SwiftPM package: AtelierCore, AtelierDesigner, AtelierDesignerTestSupport, AtelierDevModels,
+Package.swift             One SwiftPM package: AtelierCore, AtelierDesigner, AtelierDesignerTestSupport, AtelierPluginTestSupport, AtelierDevModels,
                           AtelierEvals, AtelierUSD, AtelierCLIKit, atelier, AtelierStudio, AtelierStudioUI,
                           AtelierStudioModels, AtelierObjectCapture, AtelierListing, DrawingRoomLink, AtelierVisionKit,
                           CMeshOptimizer, CDraco
@@ -62,6 +62,8 @@ Sources/AtelierDesigner/  Model-facing `@Generable` wire types, their validating
                           loop and `ReportFormatter`; `StyleJudge`, `StyleJudgePrompt` and `StyleJudgmentWire`, the
                           suggestions bake-off's style judge (decision 784)
 Sources/AtelierDesignerTestSupport/  `ScriptedLanguageModel`, the model every unit test uses instead of a real one
+Sources/AtelierPluginTestSupport/  `MockCatalogPlugin`: a made-up catalog plugin (manifest, folder, feed, stand-in network, install and run) the plugin
+                          tests share (decision 935)
 Sources/AtelierDevModels/ macOS only: the `claude`, `codex` and `agy` (Antigravity's, for Gemini) CLIs as language
                           models, `ModelRegistry` (name to model, `pcc` and `on-device` included; decision 781) and `StandInLanguageModel`
                           (`stand-in`: made-up, free answers to the suggestion index's judge and kind proposer; decision 934)

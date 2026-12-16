@@ -35,6 +35,9 @@ let package = Package(
         .target(name: "AtelierCore", dependencies: [.product(name: "Yams", package: "Yams")]),
         .target(name: "AtelierDesigner", dependencies: ["AtelierCore"]),
         .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
+        // `MockCatalogPlugin`: a made-up catalog plugin and its stand-in network, shared by the plugin tests of
+        // `AtelierStudioTests` and `AtelierCLIKitTests` (decision 935).
+        .target(name: "AtelierPluginTestSupport", dependencies: ["AtelierCore", "AtelierStudio"]),
         .target(name: "AtelierEvals", dependencies: ["AtelierCore", "AtelierDesigner"]),
         // The only target that imports USDKit: a room and a layout as a USDZ file for Quick Look; and a piece's models
         // converted and simplified (decisions 437 and 438),
@@ -125,7 +128,7 @@ let package = Package(
         .testTarget(
             name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore", "CMeshOptimizer", "CDraco"],
             resources: [.copy("Resources")]),
-        .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
+        .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio", "AtelierPluginTestSupport"]),
         .testTarget(name: "DrawingRoomLinkTests", dependencies: ["DrawingRoomLink", "AtelierCore"]),
         .testTarget(
             name: "AtelierVisionKitTests", dependencies: ["AtelierVisionKit", "DrawingRoomLink", "AtelierCore"]),
@@ -149,7 +152,7 @@ let package = Package(
         .testTarget(
             name: "AtelierCLIKitTests",
             dependencies: [
-                "AtelierCLIKit", "AtelierDesignerTestSupport", "AtelierUSD",
+                "AtelierCLIKit", "AtelierDesignerTestSupport", "AtelierPluginTestSupport", "AtelierUSD",
                 // For `eval run` against stand-in CLIs; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
             ]
