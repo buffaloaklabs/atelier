@@ -244,6 +244,29 @@
             #expect(CatalogsModel.clearWords.contains("does not bring back data"))
         }
 
+        @Test func aQuestionAnsweredAfterAnotherTighteningChangesNothing() async throws {
+            let f = try fixture()
+            try await installed(f)
+            _ = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            f.model.run("example-lamps")
+            await f.model.waitForIdle()
+            let store = SuggestionStore(dataDirectory: f.data)
+            let count = try store.products().count
+            f.model.tighten("example-lamps", TermsTightening.Request(noStore: true))
+            await f.model.waitForIdle()
+            #expect(f.model.tighteningQuestion != nil)
+            // Meanwhile the terms are tightened another way, recorded at once.
+            _ = try TermsTightening.record(
+                TermsTightenings(showInApp: false), for: "example-lamps", plugins: PluginStore(dataDirectory: f.data),
+                suggestions: store, now: Self.fetched)
+            f.model.confirmTighten()
+            await f.model.waitForIdle()
+            #expect(f.model.problem?.contains("tightened again") == true)
+            #expect(try store.products().count == count)
+            let record = try PluginStore(dataDirectory: f.data).readTrust().plugins["example-lamps"]
+            #expect(record?.tightenings == TermsTightenings(showInApp: false))
+        }
+
         @Test func removingNeedsConfirmationAndDeletesWhatThePluginOwns() async throws {
             let f = try fixture()
             try await installed(f)

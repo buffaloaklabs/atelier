@@ -41,6 +41,8 @@ public enum PluginInstallError: Error, Sendable, Equatable, CustomStringConverti
     case updateInterrupted(String, oldCopy: String, reason: String)
     /// A run or an update of the plugin is under way (decision 993).
     case busy(String)
+    /// The plugin's tightenings changed while the owner was asked about another (decision 1005).
+    case tighteningsChanged(String)
 
     public var description: String {
         switch self {
@@ -75,6 +77,8 @@ public enum PluginInstallError: Error, Sendable, Equatable, CustomStringConverti
             "The update of \(id) could not be recorded or undone (\(reason)), so the plugin will not run until "
                 + "`atelier plugins update \(id)` is run again, which does not need the old copy. The copy you "
                 + "accepted before is left at \(oldCopy) for now; Drawing Room deletes it an hour from now."
+        case .tighteningsChanged(let id):
+            "The terms of \(id) were tightened again while you were asked, so nothing was changed or deleted; try again."
         case .busy(let id):
             "A run or an update of the plugin \(id) is under way; try again when it ends."
         case .differentID(let installed, let found):

@@ -189,15 +189,22 @@ extension TermsTightening {
     /// Records `tightenings` for plugin `id` in `trust.json` and applies them to what it already stored, as an update's
     /// stricter terms are (decision 992). The one way the CLI and the Catalogs pane save a tightening. Nothing is written
     /// when they equal what is recorded.
+    /// With `expecting`, the tightenings the owner saw when asked: when the record's differ, nothing is written or
+    /// deleted (`tighteningsChanged`), so a question answered late cannot undo a tightening made meanwhile (decision
+    /// 1005).
     public static func record(
-        _ tightenings: TermsTightenings, for id: String, plugins: PluginStore, suggestions: SuggestionStore, now: Date
+        _ tightenings: TermsTightenings, for id: String, plugins: PluginStore, suggestions: SuggestionStore, now: Date,
+        expecting: TermsTightenings? = nil
     ) throws(PluginInstallError) -> StoredTermsEffect {
-        guard try plugins.readTrust().plugins[id]?.tightenings != tightenings else { return StoredTermsEffect() }
+        let recorded = try plugins.readTrust().plugins[id]?.tightenings
+        if let expecting, recorded != expecting { throw .tighteningsChanged(id) }
+        guard recorded != tightenings else { return StoredTermsEffect() }
         // Not while a run of the plugin fetches, which would write a catalog file after the deletion (decision 996).
         let lock = try plugins.lockPlugin(id)
         defer { lock.release() }
         try plugins.updateTrust { file throws(PluginInstallError) in
             guard file.plugins[id] != nil else { throw .notInstalled(id) }
+            if let expecting, file.plugins[id]?.tightenings != expecting { throw .tighteningsChanged(id) }
             file.plugins[id]?.tightenings = tightenings
         }
         return StoredTerms.enforce(id, suggestions: suggestions, now: now)

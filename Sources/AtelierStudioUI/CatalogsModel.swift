@@ -272,6 +272,8 @@
             var id: String
             var name: String
             var tightenings: TermsTightenings
+            /// The tightenings recorded when the question was asked; confirming refuses if they changed (decision 1005).
+            var base: TermsTightenings
             /// What it deletes, with the counts.
             var words: String
         }
@@ -293,6 +295,7 @@
             let suggestions = suggestions
             let at = now()
             let name = row.name
+            let base = row.tightenings
             tighteningTask = Task { [weak self] in
                 let loss = await Task.detached {
                     TermsTightening.preview(tightened, for: id, suggestions: suggestions, now: at)
@@ -300,9 +303,9 @@
                 guard let self, !Task.isCancelled else { return }
                 if let words = loss.words {
                     self.tighteningQuestion = TighteningQuestion(
-                        id: id, name: name, tightenings: tightened, words: words)
+                        id: id, name: name, tightenings: tightened, base: base, words: words)
                 } else {
-                    await self.record(tightened, for: id)
+                    await self.record(tightened, for: id, expecting: base)
                 }
             }
         }
@@ -311,13 +314,15 @@
         func confirmTighten() {
             guard let question = tighteningQuestion else { return }
             tighteningQuestion = nil
-            tighteningTask = Task { [weak self] in await self?.record(question.tightenings, for: question.id) }
+            tighteningTask = Task { [weak self] in
+                await self?.record(question.tightenings, for: question.id, expecting: question.base)
+            }
         }
 
         func cancelTighten() { tighteningQuestion = nil }
 
         /// Writes the tightening and applies it to stored data off the main actor, then says what went.
-        private func record(_ tightenings: TermsTightenings, for id: String) async {
+        private func record(_ tightenings: TermsTightenings, for id: String, expecting: TermsTightenings? = nil) async {
             let store = store
             let suggestions = suggestions
             let at = now()
@@ -325,7 +330,8 @@
                 do throws(PluginInstallError) {
                     return .success(
                         try TermsTightening.record(
-                            tightenings, for: id, plugins: store, suggestions: suggestions, now: at))
+                            tightenings, for: id, plugins: store, suggestions: suggestions, now: at,
+                            expecting: expecting))
                 } catch {
                     return .failure(error)
                 }

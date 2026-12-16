@@ -44,6 +44,19 @@ struct PluginRemovalTests {
         return World(rig: rig, other: other)
     }
 
+    @Test func removalWaitsForNoRun() async throws {
+        let world = try await Self.world()
+        defer { world.rig.clean() }
+        let rig = world.rig
+        let held = try rig.plugins.lockPlugin("example-feed")
+        let removal = PluginRemoval(store: rig.store, plugins: rig.plugins, secrets: rig.secrets)
+        #expect(throws: PluginRunError.busy("example-feed")) { try removal.remove("example-feed") }
+        #expect(world.exists(rig.plugins.folder("example-feed")) && world.exists(rig.folder))
+        held.release()
+        _ = try removal.remove("example-feed")
+        #expect(!world.exists(rig.plugins.root.appending(path: ".run-example-feed.lock")))
+    }
+
     @Test func removalDeletesAPluginsEverything() async throws {
         let world = try await Self.world()
         defer { world.rig.clean() }
