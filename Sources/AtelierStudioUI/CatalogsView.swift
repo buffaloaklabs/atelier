@@ -109,6 +109,12 @@
             }
         }
 
+        /// An origin without its long folder path: "folder …/example-feed".
+        static func shortOrigin(_ origin: String) -> String {
+            guard origin.hasPrefix("folder "), let slash = origin.lastIndex(of: "/") else { return origin }
+            return "folder …" + origin[slash...]
+        }
+
         private func chooseFolder() {
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
@@ -126,7 +132,8 @@
         @ViewBuilder private func plugin(_ row: PluginSummary) -> some View {
             Section {
                 LabeledContent("Plugin") {
-                    Text("Tier \(row.tier) · \(row.license) · \(row.origin)").foregroundStyle(.secondary)
+                    Text("Tier \(row.tier) · \(row.license) · \(Self.shortOrigin(row.origin))").foregroundStyle(
+                        .secondary)
                 }
                 LabeledContent("May reach") { Text(row.hosts.joined(separator: ", ")).foregroundStyle(.secondary) }
                 LabeledContent("Terms") {

@@ -167,7 +167,9 @@
                 let line: String
                 do throws(PluginRunError) {
                     let summary = try await runner.run(id)
-                    line = PluginSummaryText.runLine(summary)
+                    line =
+                        PluginSummaryText.runLine(summary)
+                        + " Index it with `atelier suggestions index \(id)` to offer its products in Suggest…."
                 } catch {
                     if case .settingMissing(let key) = error {
                         line = "\(error.description) Enter it under Settings below, then run again (\(key))."
