@@ -29,6 +29,35 @@
             }
         }
 
+        /// A loader that waits until `open()` before handing out its page, so a test can act during a read.
+        final class GatedPageLoader: ProductPageLoading {
+            let page: ProductPage
+            let gate: AsyncStream<Void>
+            let opener: AsyncStream<Void>.Continuation
+            let asked = Mutex(0)
+
+            init(_ page: ProductPage) {
+                self.page = page
+                (gate, opener) = AsyncStream<Void>.makeStream()
+            }
+
+            func open() { opener.yield() }
+
+            func load(_ url: URL, progress: @escaping @Sendable (PageLoadProgress) -> Void) async throws(PageLoadError)
+                -> ProductPage
+            {
+                asked.withLock { $0 += 1 }
+                for await _ in gate { break }
+                return page
+            }
+        }
+
+        /// A dataset lookup that counts the listings it was given.
+        final class CountingDatasets: DatasetLooking {
+            let looked = Mutex(0)
+            func lookUp(_ listing: ProductListing, at date: Date) async { looked.withLock { $0 += 1 } }
+        }
+
         private let house: House
 
         init() throws {
@@ -44,7 +73,7 @@
         /// The small fixture house on `living-rect/good`, `sofa-1` selected, the made-up index installed with an
         /// affiliate link on `MU-0102`, listing services whose page loader is `loader`, and Suggest… open.
         private func open(
-            _ loader: RecordingPageLoader
+            _ loader: any ProductPageLoading, datasets: (any DatasetLooking)? = nil
         ) async throws -> (StudioModel, SuggestionStore) {
             let model = StudioModel(house: house, playbook: nil)
             let store = SuggestionStore(dataDirectory: try temporaryDirectory())
@@ -73,6 +102,7 @@
                 catalogURL: try temporaryDirectory().appending(path: "catalog")
             ).services
             services.pageLoader = loader
+            services.datasets = datasets
             model.listingServices = services
             model.selectRoom("living-rect")
             await model.waitForVariants()
@@ -125,12 +155,95 @@
             #expect(!state.sizeUnknown.contains { $0.product.id == candidate.product.id })
             #expect(state.sizeReadMessage?.hasPrefix("Read ") == true)
             #expect(state.sizeReadMessage?.contains(candidate.product.name) == true)
-            // Within the tolerances it is listed, checked, with where its size came from.
-            if let listed = state.candidates.first(where: { $0.product.id == candidate.product.id }) {
-                #expect(listed.pageSize == record && listed.fit != nil)
-            } else {
-                #expect(state.hidden.sizeMismatch > 0)
+            // 90″ × 38″ × 34″ is within the tolerances of sofa-1's 2.2 × 0.95 × 0.85 m: listed, checked, and saying
+            // where its size came from.
+            #expect(state.sizeReadMessage?.hasSuffix("it is listed with sofa-1's suggestions.") == true)
+            let listed = try #require(state.candidates.first { $0.product.id == candidate.product.id })
+            #expect(listed.pageSize == record && listed.fit != nil)
+        }
+
+        /// A size read imports nothing, so the dataset-match measurement never sees it (decision 989).
+        @Test func aSizeReadIsNotLookedUpInTheDatasets() async throws {
+            let datasets = CountingDatasets()
+            let (model, _) = try await open(
+                RecordingPageLoader(.success(try Self.page("product-group"))), datasets: datasets)
+            model.readSuggestionSize(try unknown(model, item: "MU-0102").product.id)
+            await model.waitForSizeReads()
+            #expect(datasets.looked.withLock { $0 } == 0)
+        }
+
+        @Test func aSecondClickDuringAReadIsRefused() async throws {
+            let loader = GatedPageLoader(try Self.page("product-group"))
+            let (model, _) = try await open(loader)
+            let id = try unknown(model, item: "MU-0102").product.id
+            #expect(model.readSuggestionSize(id))
+            #expect(!model.readSuggestionSize(id))
+            loader.open()
+            await model.waitForSizeReads()
+            #expect(loader.asked.withLock { $0 } == 1)
+        }
+
+        /// The source removed while the page loads: the late read keeps nothing and says why (decision 987).
+        @Test func aReadEndingAfterItsSourceWasRemovedKeepsNothing() async throws {
+            let loader = GatedPageLoader(try Self.page("product-group"))
+            let (model, store) = try await open(loader)
+            let id = try unknown(model, item: "MU-0102").product.id
+            model.readSuggestionSize(id)
+            _ = try store.removeSource("made-up")
+            loader.open()
+            await model.waitForSizeReads()
+            #expect(model.sizeReads[id]?.status == SuggestionSizeRead.notListed)
+            #expect(try store.pageSizes().isEmpty)
+        }
+
+        /// Not Interested during a read cancels it: nothing is kept or said (decision 989).
+        @Test func notInterestedCancelsTheRead() async throws {
+            let loader = GatedPageLoader(try Self.page("product-group"))
+            let (model, store) = try await open(loader)
+            let id = try unknown(model, item: "MU-0102").product.id
+            model.readSuggestionSize(id)
+            model.dismissSuggestion(id)
+            #expect(model.sizeReads[id] == nil)
+            loader.open()
+            await model.waitForSizeReads()
+            #expect(try store.pageSizes().allSatisfy { $0.itemID != "MU-0102" })
+            #expect(model.suggestionSheet?.sizeReadMessage == nil)
+            #expect(model.notice == nil)
+        }
+
+        @Test func aFailedReadWithTheSheetDownPostsANotice() async throws {
+            let (model, _) = try await open(
+                RecordingPageLoader(.failure(.blocked(site: "shop.example.com", status: 403))))
+            let candidate = try unknown(model, item: "MU-0102")
+            model.readSuggestionSize(candidate.product.id)
+            model.closeSuggestions()
+            await model.waitForSizeReads()
+            #expect(model.notice?.message.hasPrefix("The size of \(candidate.product.name) could not be read") == true)
+        }
+
+        /// Only an https page is read (decision 989).
+        @Test func anHTTPPageIsRefusedWithAReason() async throws {
+            let loader = RecordingPageLoader(.success(try Self.page("product-group")))
+            let (model, store) = try await open(loader)
+            let candidate = try unknown(model, item: "MU-0103")
+            try store.updateProducts { products in
+                products.map { product in
+                    var product = product
+                    if product.id == candidate.product.id {
+                        product.pageURL = product.pageURL.replacingOccurrences(of: "https:", with: "http:")
+                    }
+                    return product
+                }
             }
+            model.refreshSuggestions()
+            await model.waitForSuggestions()
+            #expect(!model.readSuggestionSize(candidate.product.id))
+            #expect(loader.asked.withLock { $0 }.isEmpty)
+            guard case .failed(let hint, let reason)? = model.sizeReads[candidate.product.id]?.status else {
+                Issue.record("The read was not refused")
+                return
+            }
+            #expect(hint == "Not a secure page" && reason.contains("https"))
         }
 
         @Test func aPageWithNoSizeFailsAndTheProductStaysUnknown() async throws {

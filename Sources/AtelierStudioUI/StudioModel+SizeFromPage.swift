@@ -10,16 +10,18 @@
             listingServices != nil && suggestionStore != nil && sizeReads[productID]?.isReading != true
         }
 
-        /// Read Size from Page (decisions 981 and 982): the product's page, never its affiliate link, read by Add from
-        /// Product Page…'s first step with no extraction model, so Core alone reads the size. The read goes on when the
-        /// sheet goes down; a size found is kept in the index (decision 983) and the sheet over the same item is read
-        /// again, else a notice says what was read. `services` stands in for the model's own, for a scripted launch.
+        /// Read Size from Page (decisions 981 and 982): the product's `https` page, never its affiliate link, read by Add
+        /// from Product Page…'s first step with no extraction model and no dataset lookup, so Core alone reads the size
+        /// and the read is not counted as an import (decision 989). The read goes on when the sheet goes down; a size
+        /// found is kept in the index while a product still lists it (decisions 983 and 987), any open sheet is read
+        /// again, and the line or a notice says what was read. Not Interested on the product cancels the read.
+        /// `services` stands in for the model's own, for a scripted launch.
         @discardableResult
         func readSuggestionSize(_ productID: String, services given: ListingServices? = nil) -> Bool {
             guard let state = suggestionSheet, let store = suggestionStore,
                 let candidate = state.sizeUnknown.first(where: { $0.product.id == productID })
             else { return false }
-            guard let services = given ?? listingServices else {
+            guard var services = given ?? listingServices else {
                 notice = Notice(message: "Reading a page needs Drawing Room's listing services.")
                 return false
             }
@@ -27,15 +29,14 @@
             let product = candidate.product
             let target = state.target
             let item = state.item
-            guard let url = URL(string: product.pageURL), url.scheme == "https" || url.scheme == "http",
-                url.host() != nil
-            else {
+            guard let url = URL(string: product.pageURL), url.host() != nil, url.scheme == "https" else {
                 sizeReads[productID] = SuggestionSizeRead(
                     productID: productID, name: product.name, target: target,
-                    status: .failed(
-                        hint: "Not a web address", reason: PageLoadError.notAWebAddress.description))
+                    status: SuggestionSizeRead.notSecure(product.pageURL))
                 return false
             }
+            // A size read imports nothing, so the dataset-match measurement does not count it (decision 989).
+            services.datasets = nil
             sizeReads[productID] = SuggestionSizeRead(productID: productID, name: product.name, target: target)
             suggestionSheet?.sizeReadMessage = nil
             let folder = Self.newListingFolder()
@@ -44,6 +45,12 @@
                 let outcome: Result<PageSizeRecord, SizeReadFailure>
                 do throws(ListingFailure) {
                     let review = try await job.read(extractionModel: nil)
+                    // Not Interested canceled it: nothing is kept and nothing is said.
+                    guard !Task.isCancelled else {
+                        try? FileManager.default.removeItem(at: folder)
+                        self?.sizeReadCanceled(productID)
+                        return
+                    }
                     if let record = SuggestionPageSizeReading.record(
                         from: review.listing.dimensions, product: product, readAt: Date())
                     {
@@ -52,6 +59,11 @@
                         outcome = .failure(.status(SuggestionSizeRead.noSize))
                     }
                 } catch {
+                    if Task.isCancelled {
+                        try? FileManager.default.removeItem(at: folder)
+                        self?.sizeReadCanceled(productID)
+                        return
+                    }
                     outcome = .failure(.status(SuggestionSizeRead.failed(error)))
                 }
                 try? FileManager.default.removeItem(at: folder)
@@ -71,7 +83,9 @@
         ) async -> Result<PageSizeRecord, SizeReadFailure> {
             await Task.detached(priority: .userInitiated) { () -> Result<PageSizeRecord, SizeReadFailure> in
                 do throws(SuggestionStoreError) {
-                    try store.recordPageSize(record)
+                    guard try store.recordPageSize(record) else {
+                        return .failure(.status(SuggestionSizeRead.notListed))
+                    }
                     return .success(record)
                 } catch {
                     return .failure(
@@ -95,16 +109,28 @@
                     listed: SuggestionMatcher.isWithinTolerance(size, item: item), heldOut: size.heldOut)
                 if sheetUp {
                     suggestionSheet?.sizeReadMessage = message
-                    refreshSuggestions()
                 } else {
                     notice = Notice(message: message)
                 }
+                // Any sheet up, over this item or another, is read again, so none offers the read twice (decision 989).
+                if suggestionSheet != nil { refreshSuggestions() }
             case .failure(.status(let status)):
                 sizeReads[product.id]?.status = status
                 if !sheetUp, case .failed(_, let reason) = status {
                     notice = Notice(message: "The size of \(product.name) could not be read: \(reason)")
                 }
             }
+        }
+
+        /// Cancels the read of `productID`, as Not Interested does (decision 989).
+        func cancelSizeRead(_ productID: String) {
+            sizeReadTasks[productID]?.cancel()
+            sizeReads[productID] = nil
+        }
+
+        private func sizeReadCanceled(_ productID: String) {
+            sizeReadTasks[productID] = nil
+            sizeReads[productID] = nil
         }
 
         /// Waits for every Read Size from Page under way, for tests and screenshots.

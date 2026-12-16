@@ -94,7 +94,7 @@
                 Text("Reading the index…").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if state.candidates.isEmpty {
-                Text(SuggestionText.empty(state.hidden, kind: state.item.kind))
+                Text(SuggestionText.empty(state.hidden, kind: state.item.kind, includingSizeUnknown: false))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

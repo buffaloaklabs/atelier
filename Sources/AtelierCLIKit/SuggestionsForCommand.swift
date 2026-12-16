@@ -13,7 +13,7 @@ extension SuggestionsCommand {
                 Reads the suggestion index in the data directory and matches the item: exactly its kind, within the \
                 size tolerances, off-style hidden unless asked, its budget when --max-price is given, ranked by size, \
                 taste and a weak style term (decision 870); the best 12 are checked by the rules as the piece on the \
-                item. A size read from a product's page in the studio stands in for a size the source does not give (decision 984). Products whose size is unknown are counted, and listed apart with --include-size-unknown (decision 980). Products whose terms have expired are hidden unless --include-expired, which shows those still within their grace of a week (decision 957); a source's required credit is printed under its products. Makes no model call. Exit 0 with suggestions, 1 with none, 2 on a usage or load error.
+                item. A size read from a product's page in the studio stands in for a size the source does not give (decision 984). Products whose size is unknown are counted, and listed apart with --include-size-unknown (decision 980), which exits 0 when it lists any (decision 989). Products whose terms have expired are hidden unless --include-expired, which shows those still within their grace of a week (decision 957); a source's required credit is printed under its products. Makes no model call. Exit 0 with suggestions, 1 with none, 2 on a usage or load error.
                 """
         )
 
@@ -108,8 +108,11 @@ extension SuggestionsCommand {
                     + "\(SuggestionText.size(item.size)), \(style)"
                     + (budget.map { ", up to \($0.words)" } ?? "") + ":")
             guard !list.candidates.isEmpty else {
-                console.output(SuggestionText.empty(list.hidden, kind: item.kind))
+                console.output(
+                    SuggestionText.empty(list.hidden, kind: item.kind, includingSizeUnknown: !includeSizeUnknown))
                 printSizeUnknown(list, now: now, registry: registry, profile: chosen, console: console)
+                // With --include-size-unknown, a list of products whose size is unknown is still a list (decision 989).
+                if includeSizeUnknown, !list.sizeUnknown.isEmpty { return }
                 throw ExitCode(1)
             }
             let prepared: PreparedRoom

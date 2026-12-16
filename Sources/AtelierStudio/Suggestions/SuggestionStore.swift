@@ -93,7 +93,9 @@ public struct SuggestionStore: Sendable {
         return try body()
     }
 
-    /// Reads the products, applies `change` and writes the result, all under the lock, and returns what it wrote.
+    /// Reads the products, applies `change` and writes the result, all under the lock, and returns what it wrote. A size
+    /// read from a page whose source entry no product lists any more is dropped with it (decision 988); a page-size
+    /// file that cannot be read or written is left as it is and never fails the change.
     @discardableResult
     public func updateProducts(
         _ change: ([SuggestionProduct]) -> [SuggestionProduct]
@@ -101,6 +103,8 @@ public struct SuggestionStore: Sendable {
         try locked { () throws(SuggestionStoreError) -> [SuggestionProduct] in
             let next = change(try products())
             try write(products: next)
+            let listed = Set(next.flatMap { $0.sources.map(PageSizeKey.init) })
+            _ = try? removePageSizesLocked { !listed.contains($0.key) }
             return next
         }
     }

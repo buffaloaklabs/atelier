@@ -31,9 +31,16 @@ struct SuggestionPageSizeTests {
         #expect(record?.pageURL == "https://shop.example.com/daybed")
     }
 
+    /// Writes `records` straight to `page-sizes.json`, as an earlier build might have left them.
+    static func writeSizes(_ records: [PageSizeRecord], to store: SuggestionStore) throws {
+        try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+        try ContractCoding.encoder.encode(PageSizesFile(sizes: records)).write(to: store.pageSizesFile)
+    }
+
     @Test func aRecordIsKeptAndReplacedBySourceAndItem() throws {
         let store = SuggestionStore(dataDirectory: try temporaryDirectory())
         #expect(try store.pageSizes().isEmpty)
+        try store.write(products: ["a", "b"].map { SuggestionMatcherTests.product($0, width: nil, depth: nil) })
         try store.recordPageSize(Self.record("made-up", "a"))
         try store.recordPageSize(Self.record("made-up", "b"))
         try store.recordPageSize(Self.record("made-up", "a", width: 2.0))
@@ -41,6 +48,75 @@ struct SuggestionPageSizeTests {
         #expect(sizes.map(\.itemID) == ["a", "b"])
         #expect(sizes.first?.width == 2.0)
         #expect(sizes.first?.readAt == Self.read)
+    }
+
+    /// A read that ends after its entry left the index keeps nothing (decision 987).
+    @Test func aSizeIsNotKeptForAnEntryNoProductLists() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.write(products: [SuggestionMatcherTests.product("a", width: nil, depth: nil)])
+        #expect(try store.recordPageSize(Self.record("made-up", "gone")) == false)
+        #expect(try store.recordPageSize(Self.record("example-furniture", "a")) == false)
+        #expect(!FileManager.default.fileExists(atPath: store.pageSizesFile.path))
+        // With the source removed during the read, the late write keeps nothing.
+        let fixture = try SourceExpiryTests.fixture(furnitureExpiresAt: SourceExpiryTests.day8)
+        _ = try fixture.store.removeSource("example-furniture")
+        #expect(try fixture.store.recordPageSize(Self.record("example-furniture", "gone2")) == false)
+        #expect(try fixture.store.pageSizes().isEmpty)
+    }
+
+    /// A pass that drops an entry drops its page size; one that keeps it keeps it (decision 988).
+    @Test func updatingProductsDropsTheSizesOfEntriesNoLongerListed() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.write(products: ["a", "b"].map { SuggestionMatcherTests.product($0, width: nil, depth: nil) })
+        try store.recordPageSize(Self.record("made-up", "a"))
+        try store.recordPageSize(Self.record("made-up", "b"))
+        try store.updateProducts { $0 }
+        #expect(try store.pageSizes().count == 2)
+        try store.updateProducts { products in products.filter { $0.id != "b" } }
+        #expect(try store.pageSizes().map(\.itemID) == ["a"])
+        // A page-size file that cannot be read never fails the change.
+        try Data("not json".utf8).write(to: store.pageSizesFile)
+        #expect(try store.updateProducts { _ in [] }.isEmpty)
+    }
+
+    /// A purge does its deletions whatever the page-size file holds, and leaves an unreadable one, saying so
+    /// (decision 989).
+    @Test func anUnreadableFileNeverBlocksThePurge() throws {
+        let fixture = try SourceExpiryTests.fixture(furnitureExpiresAt: SourceExpiryTests.day8)
+        try Data("not json".utf8).write(to: fixture.store.pageSizesFile)
+        let summary = try fixture.store.purgeExpired(now: SourceExpiryTests.day8, graceDays: { _ in 0 })
+        #expect(summary.productsDropped == 1 && summary.judgmentsDeleted == 1)
+        #expect(try fixture.store.products().map(\.id) == ["shared", "other"])
+        #expect(FileManager.default.fileExists(atPath: fixture.store.pageSizesFile.path))
+        #expect(summary.pageSizesProblem?.contains("left as it is") == true)
+        #expect(summary.purgeWords.contains("left as it is"))
+    }
+
+    /// A removal deletes an unreadable or newer page-size file, since it deletes everything the source owns
+    /// (decision 989).
+    @Test func anUnreadableOrNewerFileIsDeletedByARemoval() throws {
+        for bytes in ["not json", #"{"schemaVersion": 2, "sizes": []}"#] {
+            let later = SourceExpiryTests.day8.addingTimeInterval(86_400 * 30)
+            let fixture = try SourceExpiryTests.fixture(furnitureExpiresAt: later)
+            try Data(bytes.utf8).write(to: fixture.store.pageSizesFile)
+            let summary = try fixture.store.removeSource("example-furniture")
+            #expect(summary.productsDropped == 1)
+            #expect(!FileManager.default.fileExists(atPath: fixture.store.pageSizesFile.path))
+            #expect(summary.removalWords.contains("It was deleted"))
+        }
+    }
+
+    /// With no `products.json`, a removal still deletes the source's page sizes (decision 989).
+    @Test func aRemovalDeletesPageSizesWithNoIndex() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try Self.writeSizes(
+            [Self.record("example-furniture", "a"), Self.record("made-up", "b")], to: store)
+        #expect(!store.hasIndex)
+        let summary = try store.removeSource("example-furniture")
+        #expect(summary.pageSizesDeleted == 1)
+        #expect(try store.pageSizes().map(\.source) == ["made-up"])
+        // An expiry purge with no index leaves the file alone.
+        #expect(try store.purgeExpired(now: SourceExpiryTests.day8).isEmpty)
     }
 
     @Test func aNewerFileIsRefused() throws {
@@ -65,10 +141,12 @@ struct SuggestionPageSizeTests {
     @Test func removingASourceDropsItsSizes() throws {
         let later = SourceExpiryTests.day8.addingTimeInterval(86_400 * 30)
         let fixture = try SourceExpiryTests.fixture(furnitureExpiresAt: later)
-        try fixture.store.recordPageSize(Self.record("example-furniture", "gone2"))
-        // A size of the source no product lists any more goes too.
-        try fixture.store.recordPageSize(Self.record("example-furniture", "dropped-earlier"))
-        try fixture.store.recordPageSize(Self.record("made-up", "other"))
+        // A size of the source no product lists any more goes too, as an earlier build may have left one.
+        try Self.writeSizes(
+            [
+                Self.record("example-furniture", "gone2"), Self.record("example-furniture", "dropped-earlier"),
+                Self.record("made-up", "other"),
+            ], to: fixture.store)
         let summary = try fixture.store.removeSource("example-furniture")
         #expect(summary.pageSizesDeleted == 2)
         #expect(summary.removalWords.contains(", 2 sizes read from pages and "))

@@ -87,10 +87,11 @@ public struct SuggestionPageSizes: Sendable {
     }
 
     /// `product` with its page size in place when its own is not matchable, and the record applied; `product` as it is
-    /// and `nil` when its own size stands or no page was read.
+    /// and `nil` when its own size stands, no page was read, or the product's page is no longer the one read
+    /// (decision 989).
     public func applied(to product: SuggestionProduct) -> (product: SuggestionProduct, record: PageSizeRecord?) {
         if product.size?.isMatchable == true { return (product, nil) }
-        guard let record = record(for: product) else { return (product, nil) }
+        guard let record = record(for: product), record.pageURL == product.pageURL else { return (product, nil) }
         var sized = product
         sized.size = SuggestionPageSizeReading.size(of: record, kind: product.kind)
         return (sized, record)
@@ -141,12 +142,19 @@ extension SuggestionStore {
         }
     }
 
-    /// Keeps `record`, in place of any earlier one of the same source and item, under the index's lock.
-    public func recordPageSize(_ record: PageSizeRecord) throws(SuggestionStoreError) {
-        try locked { () throws(SuggestionStoreError) in
+    /// Keeps `record`, in place of any earlier one of the same source and item, under the index's lock, while some
+    /// product still lists its source and item; returns `false` and writes nothing when none does, as after the
+    /// source was removed or the entry dropped during the read (decision 987).
+    @discardableResult
+    public func recordPageSize(_ record: PageSizeRecord) throws(SuggestionStoreError) -> Bool {
+        try locked { () throws(SuggestionStoreError) -> Bool in
+            guard try products().contains(where: { $0.sources.contains { PageSizeKey($0) == record.key } }) else {
+                return false
+            }
             var sizes = try pageSizes().filter { $0.key != record.key }
             sizes.append(record)
             try writePageSizes(sizes)
+            return true
         }
     }
 

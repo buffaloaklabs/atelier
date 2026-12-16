@@ -41,6 +41,18 @@ public struct SuggestionSizeRead: Sendable, Equatable {
         }
     }
 
+    /// A product whose page is not `https`, which a size read never loads (decision 989).
+    public static func notSecure(_ address: String) -> ImportRowStatus {
+        .failed(
+            hint: "Not a secure page",
+            reason: "Drawing Room reads a size only from an https page, and this product's page is \(address).")
+    }
+
+    /// A read that ended after its product's source entry left the index, so its size was not kept (decision 987).
+    public static let notListed = ImportRowStatus.failed(
+        hint: "No longer listed",
+        reason: "The product is no longer in the suggestion index, so the size read from its page was not kept.")
+
     /// A page that was read and gave no width and depth.
     public static let noSize = ImportRowStatus.failed(hint: "No size on the page", reason: SuggestionText.noSizeOnPage)
 }

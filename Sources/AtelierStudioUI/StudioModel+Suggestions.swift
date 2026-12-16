@@ -243,6 +243,7 @@
         /// Not Interested: the product hidden under the layout's style, written to the index's feedback.
         func dismissSuggestion(_ productID: String) {
             guard var state = suggestionSheet, let store = suggestionStore else { return }
+            cancelSizeRead(productID)
             do throws(SuggestionStoreError) {
                 try store.dismiss(productID: productID, profileID: state.profile?.id)
             } catch {

@@ -267,6 +267,22 @@ struct SuggestionMatcherTests {
         #expect(own?.product.size?.width == 2.25 && own?.pageSize == nil)
     }
 
+    /// A record stands only while the product's page is the one read (decision 989).
+    @Test func aPageSizeLapsesWhenTheProductsPageChanges() {
+        var product = Self.product("moved", width: nil, depth: nil)
+        let sizes = SuggestionPageSizes([
+            PageSizeRecord(
+                source: "made-up", itemID: "moved", productID: "moved", width: 2.2, depth: 0.95, height: nil,
+                pageURL: product.pageURL, readAt: Date())
+        ])
+        #expect(sizes.applied(to: product).record != nil)
+        product.pageURL = "https://shop.example.com/another-page"
+        #expect(sizes.applied(to: product).record == nil)
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.sofa, profile: nil), products: [product], judgments: [:], pageSizes: sizes)
+        #expect(list.candidates.isEmpty && list.sizeUnknown.first?.pageSize == nil)
+    }
+
     @Test func aHeldOutPageSizeStaysUnknown() {
         let products = [Self.product("huge", width: nil, depth: nil)]
         let sizes = SuggestionPageSizes([

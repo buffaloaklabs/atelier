@@ -75,6 +75,24 @@
             #expect(!asked.contains("2 size unknown"), "\(asked)")
         }
 
+        /// With only unsized sofas, the flag lists them, says so once and exits 0; without it the list is empty and
+        /// exits 1 (decision 989).
+        @Test func onlyUnsizedProductsAreAListWithTheFlag() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            try store.write(products: try store.products().filter { $0.kind != .sofa || $0.size?.isMatchable != true })
+            let asked = try await Self.run(
+                ["for", "living-rect", "good", "sofa-1", "--include-size-unknown"], data: data
+            ).outputText
+            #expect(asked.contains("No sofa of a known size."), "\(asked)")
+            #expect(asked.contains("Size unknown (2):"), "\(asked)")
+            #expect(!asked.contains("size unknown."), "counted once: \(asked)")
+            await #expect(throws: ExitCode(1)) {
+                _ = try await Self.run(["for", "living-rect", "good", "sofa-1"], data: data)
+            }
+        }
+
         /// A size read from the daybed's page makes it a sized suggestion, printed with where it came from (decision 984).
         @Test func aSizeReadFromThePageIsUsed() async throws {
             let data = try Self.dataDirectory()

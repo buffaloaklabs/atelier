@@ -131,11 +131,21 @@ public enum SuggestionText {
         return reasons.joined(separator: ", ")
     }
 
-    /// Why a list is empty, from what was hidden: "The index has no sofa yet.", or the filters that hid them.
-    public static func empty(_ hidden: SuggestionHiddenCounts, kind: FurnitureKind) -> String {
+    /// Why a list is empty, from what was hidden: "The index has no sofa yet.", or the filters that hid them. Without
+    /// `includingSizeUnknown`, for a list that shows those apart, they are left out: "No sofa of a known size: of 12
+    /// in the index, 2 another size." or, with nothing else hidden, "No sofa of a known size."
+    public static func empty(
+        _ hidden: SuggestionHiddenCounts, kind: FurnitureKind, includingSizeUnknown: Bool = true
+    ) -> String {
         let words = ItemFactory.words(kind).lowercased()
         guard hidden.ofKind > 0 else { return "The index has no \(words) yet." }
-        return "No \(words) suggestions: of \(hidden.ofKind) in the index, \(self.hidden(hidden))."
+        let reasons = self.hidden(hidden, includingSizeUnknown: includingSizeUnknown)
+        if !includingSizeUnknown, hidden.sizeUnknown > 0 {
+            return reasons.isEmpty
+                ? "No \(words) of a known size."
+                : "No \(words) of a known size: of \(hidden.ofKind) in the index, \(reasons)."
+        }
+        return "No \(words) suggestions: of \(hidden.ofKind) in the index, \(reasons)."
     }
 
     // MARK: Sizes read from pages (decisions 980 to 984)
@@ -166,7 +176,8 @@ public enum SuggestionText {
 
     /// The section's explanation, under its heading.
     public static let sizeUnknownNote =
-        "The source gives no size for these. Read Size from Page reads one product's page, once, and checks it."
+        "The source gives no size for these, or one far outside the kind's usual size. Read Size from Page reads a "
+        + "product's page and checks the size it gives."
 
     /// What a read found, for the sheet or a notice: "Read 7′ 2″ × 3′ 2″ × 2′ 7″ from the page of Marrow & Co Daybed
     /// Sofa; it is listed with sofa-1's suggestions." or "…; it is another size than sofa-1, so it is hidden."

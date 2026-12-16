@@ -61,12 +61,16 @@ public struct SourcePurgeSummary: Sendable, Equatable {
     public var judgmentsDeleted: Int
     /// Sizes read from pages for the entries dropped (decision 985).
     public var pageSizesDeleted: Int
+    /// Why `page-sizes.json` could not be pruned, and what was done with it: a removal deletes it, a purge leaves it
+    /// (decision 989); `nil` when nothing went wrong.
+    public var pageSizesProblem: String?
 
     public init(
         productsDropped: Int = 0, sourceEntriesDropped: Int = 0, filesDeleted: Int = 0, photosDeleted: Int = 0,
-        judgmentsDeleted: Int = 0, pageSizesDeleted: Int = 0
+        judgmentsDeleted: Int = 0, pageSizesDeleted: Int = 0, pageSizesProblem: String? = nil
     ) {
         self.pageSizesDeleted = pageSizesDeleted
+        self.pageSizesProblem = pageSizesProblem
         self.productsDropped = productsDropped
         self.sourceEntriesDropped = sourceEntriesDropped
         self.filesDeleted = filesDeleted
@@ -83,6 +87,7 @@ public struct SourcePurgeSummary: Sendable, Equatable {
         "\(productsDropped) products, \(photosDeleted) photos, \(judgmentsDeleted) judgments"
             + (pageSizesDeleted > 0 ? ", \(pageSizesDeleted) sizes read from pages" : "")
             + " and \(filesDeleted) catalog files deleted"
+            + (pageSizesProblem.map { ". \($0)" } ?? "")
     }
 
     /// What a purge dropped: "Dropped 1 expired products (2 source entries, 1 photos, 1 judgments, 1 catalog files)."
@@ -92,6 +97,7 @@ public struct SourcePurgeSummary: Sendable, Equatable {
             + "\(photosDeleted) photos, \(judgmentsDeleted) judgments, "
             + (pageSizesDeleted > 0 ? "\(pageSizesDeleted) sizes read from pages, " : "")
             + "\(filesDeleted) catalog files)."
+            + (pageSizesProblem.map { " \($0)." } ?? "")
     }
 }
 
@@ -117,7 +123,7 @@ extension SuggestionStore {
     /// Removes a source: all its entries and every size read from its pages, then, as `purgeExpired` does, the products
     /// left bare with their photos and judgments, and every catalog file of the source (decisions 913 and 985).
     public func removeSource(_ id: String) throws(SuggestionStoreError) -> SourcePurgeSummary {
-        var summary = try purge(deletingCatalogFiles: false) { $0.source == id }
+        var summary = try purge(deletingCatalogFiles: false, removal: true) { $0.source == id }
         summary.filesDeleted += try deleteCatalogFiles(of: id)
         return summary
     }
@@ -154,21 +160,54 @@ extension SuggestionStore {
     // MARK: Internals
 
     private func purge(
-        deletingCatalogFiles: Bool = true, dropping drop: (ProductSourceRef) -> Bool
+        deletingCatalogFiles: Bool = true, removal: Bool = false, dropping drop: (ProductSourceRef) -> Bool
     ) throws(SuggestionStoreError) -> SourcePurgeSummary {
         try locked { () throws(SuggestionStoreError) -> SourcePurgeSummary in
-            try purgeLocked(deletingCatalogFiles: deletingCatalogFiles, dropping: drop)
+            var droppedKeys: Set<PageSizeKey> = []
+            var summary = try purgeProductsLocked(
+                deletingCatalogFiles: deletingCatalogFiles, droppedKeys: &droppedKeys, dropping: drop)
+            // Page sizes last, so a page-size file that cannot be read never keeps the products, photos, judgments
+            // or catalog files the terms say must go (decision 989). A page size goes with its entry, and a removed
+            // source's go even when no product lists them or no index is written (decision 985).
+            if removal || !droppedKeys.isEmpty {
+                prunePageSizesLocked(into: &summary, removal: removal) { record in
+                    droppedKeys.contains(record.key)
+                        || drop(ProductSourceRef(source: record.source, itemID: record.itemID))
+                }
+            }
+            return summary
         }
     }
 
-    private func purgeLocked(
-        deletingCatalogFiles: Bool, dropping drop: (ProductSourceRef) -> Bool
+    /// Drops the page sizes `drop` names. When the file cannot be read or written, a removal deletes it, since removing
+    /// a source deletes everything it owns, and a purge leaves it; either way the summary says so.
+    private func prunePageSizesLocked(
+        into summary: inout SourcePurgeSummary, removal: Bool, dropping drop: (PageSizeRecord) -> Bool
+    ) {
+        do {
+            summary.pageSizesDeleted = try removePageSizesLocked(where: drop)
+        } catch {
+            guard removal else {
+                summary.pageSizesProblem = "\(error.description) It was left as it is"
+                return
+            }
+            do {
+                try FileManager.default.removeItem(at: pageSizesFile)
+                summary.pageSizesProblem = "\(error.description) It was deleted, with every size read from a page"
+            } catch let deletion {
+                summary.pageSizesProblem =
+                    "\(error.description) It could not be deleted either: \(deletion.localizedDescription)"
+            }
+        }
+    }
+
+    private func purgeProductsLocked(
+        deletingCatalogFiles: Bool, droppedKeys: inout Set<PageSizeKey>, dropping drop: (ProductSourceRef) -> Bool
     ) throws(SuggestionStoreError) -> SourcePurgeSummary {
         guard hasIndex else { return SourcePurgeSummary() }
         var summary = SourcePurgeSummary()
         var kept: [SuggestionProduct] = []
         var droppedIDs: Set<String> = []
-        var droppedKeys: Set<PageSizeKey> = []
         // Per source, its entries before and how many of them go.
         var entries: [String: Int] = [:]
         var dropped: [String: Int] = [:]
@@ -189,10 +228,6 @@ extension SuggestionStore {
             } else {
                 kept.append(product)
             }
-        }
-        // A page size goes with its entry, and a removed source's go even when no product lists them (decision 985).
-        summary.pageSizesDeleted = try removePageSizesLocked { record in
-            droppedKeys.contains(record.key) || drop(ProductSourceRef(source: record.source, itemID: record.itemID))
         }
         guard summary.sourceEntriesDropped > 0 else { return summary }
         try write(products: kept)
