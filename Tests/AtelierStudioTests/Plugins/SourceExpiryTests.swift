@@ -58,10 +58,10 @@ struct SourceExpiryTests {
         #expect(!ProductSourceRef(source: "made-up", itemID: "1").isExpired(at: .distantFuture))
     }
 
-    @Test func anAttributionSourceIsHiddenInTheStudio() throws {
+    @Test func anAttributionSourceIsShownInTheStudio() throws {
         let registry = try Self.registry()
         let credited = Self.product("c", sources: [Self.ref("example-credit", "1", expiresAt: Self.day8)])
-        #expect(SuggestionSources.showable([credited], registry: registry, now: Self.day1).isEmpty)
+        #expect(SuggestionSources.showable([credited], registry: registry, now: Self.day1).count == 1)
         #expect(SuggestionSources.unexpired([credited], now: Self.day1).count == 1)
         #expect(SuggestionSources.unexpired([credited], now: Self.day8).isEmpty)
     }

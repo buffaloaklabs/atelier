@@ -22,8 +22,8 @@ public enum SuggestionSources {
     }
 
     /// The products the studio may show: with an unexpired entry (unless `includeExpired`) whose source is in
-    /// `registry` and whose terms the studio may show, which is to say shown in the app and requiring no attribution
-    /// until the studio displays one (decision 913).
+    /// `registry` and whose terms the studio may show, which is to say shown in the app (decisions 913 and 951); an
+    /// attribution the terms require is displayed with the product.
     public static func showable(
         _ products: [SuggestionProduct], registry: SourceRegistry, now: Date, includeExpired: Bool = false
     ) -> [SuggestionProduct] {

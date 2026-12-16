@@ -70,11 +70,11 @@ struct SourceTermsTests {
         #expect(access(.allowed).stricter(than: access(.allowed)).automatedAccess == .allowed)
     }
 
-    @Test func anAttributionHidesTheSourceInTheStudio() {
+    @Test func anAttributionIsShownWithTheSourceNotHidingIt() {
         var terms = Self.open
         #expect(terms.showableInStudio)
         terms.attribution = "Products from Example Furniture"
-        #expect(!terms.showableInStudio)
+        #expect(terms.showableInStudio)
         terms.mayShowInApp = false
         terms.attribution = nil
         #expect(!terms.showableInStudio)

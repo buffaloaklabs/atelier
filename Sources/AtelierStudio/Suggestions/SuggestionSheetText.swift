@@ -51,10 +51,15 @@ public enum SuggestionSheetText {
     }
 
     /// The line under the list: "Products from a made-up feed. Prices as last seen; check the page." Names the
-    /// sources.
-    public static func footer(sources: [String]) -> String {
+    /// sources; a source whose terms require a credit is credited in its own words (`credits`, decision 951).
+    public static func footer(sources: [String], credits: [String] = []) -> String {
         let names = Set(sources).sorted()
-        let feed = names == ["made-up"] ? "a made-up feed" : names.joined(separator: ", ")
-        return "Products from \(feed). Prices as last seen; check the page."
+        let line: String
+        if !credits.isEmpty {
+            line = credits.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: ". ")
+        } else {
+            line = "Products from " + (names == ["made-up"] ? "a made-up feed" : names.joined(separator: ", "))
+        }
+        return "\(line). Prices as last seen; check the page."
     }
 }
