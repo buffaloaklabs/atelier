@@ -43,9 +43,64 @@ struct PluginManifestValidatorTests {
         }
     }
 
-    @Test func tierTwoIsRefusedWithAWords() {
+    @Test func aTierTwoManifestNeedsAProgramAndNoFeed() {
         let found = Self.errors(Self.manifest { $0.tier = 2 })
-        #expect(found.contains { $0.path == "/tier" && $0.message.contains("later Drawing Room") })
+        #expect(found.contains { $0.path == "/program" && $0.message.contains("required") })
+        #expect(found.contains { $0.path == "/feed" })
+        #expect(Self.errors(Self.manifest { $0.tier = 3 }).contains { $0.path == "/tier" })
+        let stray = Self.errors(Self.manifest { $0.program = PluginProgram(executable: "bin/plugin") })
+        #expect(stray.contains { $0.path == "/program" })
+    }
+
+    static func program(_ edit: (inout PluginProgram) -> Void = { _ in }) -> PluginManifest {
+        var program = PluginProgram(executable: "bin/plugin", interpreter: "/bin/sh")
+        edit(&program)
+        return Self.manifest {
+            $0.tier = 2
+            $0.feed = nil
+            $0.settings = [PluginSetting(key: "storeID", label: "Store")]
+            $0.program = program
+        }
+    }
+
+    @Test func aCleanProgramManifestHasNoFinding() {
+        #expect(PluginManifestValidator.validate(Self.program()) == [])
+        #expect(PluginManifestValidator.validate(Self.program { $0.interpreter = nil }) == [])
+    }
+
+    @Test func theProgramsPathsAreChecked() {
+        for executable in ["", "/bin/sh", "../x", "bin//x", "bin/./x", "a/../b", "plugin.json"] {
+            let found = Self.errors(Self.program { $0.executable = executable })
+            #expect(found.contains { $0.path == "/program/executable" }, "\(executable): \(found)")
+        }
+        for interpreter in [
+            "sh", "/bin/../bin/sh", "/bin//sh", "/bin/", "/", "/bin/./sh", "/usr/bin/python3", "/usr/bin/git",
+        ] {
+            let found = Self.errors(Self.program { $0.interpreter = interpreter })
+            #expect(found.contains { $0.path == "/program/interpreter" }, "\(interpreter): \(found)")
+        }
+        #expect(
+            Self.errors(Self.program { $0.interpreter = "/opt/homebrew/Cellar/python@3.12/3.12.1/bin/python3.12" })
+                .isEmpty)
+    }
+
+    @Test func aProgramsRunTimeIsUnderTheCeiling() {
+        for seconds in [0, -5, 3601] {
+            #expect(
+                Self.errors(Self.program { $0.maxRunSeconds = seconds }).contains {
+                    $0.path == "/program/maxRunSeconds"
+                })
+        }
+        #expect(Self.errors(Self.program { $0.maxRunSeconds = 3600 }).isEmpty)
+    }
+
+    @Test func aProgramStillNeedsHostsAndAllowedAccess() {
+        var manifest = Self.program()
+        manifest.terms.automatedAccess = .none
+        manifest.network.hosts = []
+        let found = Self.errors(manifest)
+        #expect(
+            found.contains { $0.path == "/terms/automatedAccess" } && found.contains { $0.path == "/network/hosts" })
     }
 
     @Test func hostsAreCheckedLikeAddresses() {

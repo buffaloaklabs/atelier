@@ -32,4 +32,31 @@ public enum PluginCeilings {
     public static let patternLength = 200
     /// The most redirects one request may follow.
     public static let maximumRedirects = 5
+
+    // MARK: A program's limits (decisions 960 and 963)
+
+    /// The CPU time a program may use, in seconds (`RLIMIT_CPU`).
+    public static let programCPUSeconds = 600
+    /// The largest file a program may write, in bytes (`RLIMIT_FSIZE`).
+    public static let programFileBytes: Int64 = 64 * 1024 * 1024
+    /// The most files a program may have open (`RLIMIT_NOFILE`).
+    public static let programOpenFiles = 64
+    /// The most resident memory a program and its children may hold together, in bytes.
+    public static let programMemoryBytes: Int64 = 1024 * 1024 * 1024
+    /// The most bytes the scratch folder may hold.
+    public static let programScratchBytes: Int64 = 512 * 1024 * 1024
+    /// The longest a program may take to say `hello`, in seconds.
+    public static let helloSeconds = 10.0
+    /// The longest `check` may take, in seconds.
+    public static let checkSeconds = 60.0
+    /// The longest a `read` may go without a message from the program, in seconds, not counting a fetch the host is
+    /// making for it.
+    public static let silenceSeconds = 120.0
+    /// How long the host waits after `cancel`, and again after SIGTERM, before the next step, in seconds.
+    public static let cancelGraceSeconds = 5.0
+    /// The largest response body the host sends a program, in bytes (a line holds at most `ProgramProtocol.maximumLine`).
+    public static let programResponseBytes = 512 * 1024
+    /// The most lines of a program's standard error kept, and the most bytes read of it.
+    public static let programErrorLines = 20
+    public static let programErrorBytes = 64 * 1024
 }

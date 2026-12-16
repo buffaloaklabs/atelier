@@ -31,7 +31,7 @@ public enum PluginManifestValidator {
     /// The mappings every feed must give.
     public static let requiredTargets = ["itemID", "name", "pageURL"]
 
-    private static let forbiddenHeaders: Set<String> = [
+    static let forbiddenHeaders: Set<String> = [
         "host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "expect",
     ]
 
@@ -50,7 +50,11 @@ public enum PluginManifestValidator {
         validateNetwork(manifest.network, error: error)
         let settingKeys = validateSettings(manifest.settings, error: error)
 
-        guard manifest.tier == 1 else { return findings }
+        if manifest.tier == 2 {
+            validateProgram(manifest, error: error)
+            return findings
+        }
+        if manifest.program != nil { error("/program", "belongs to a tier 2 plugin") }
         guard let feed = manifest.feed else {
             error("/feed", "is required for a tier 1 plugin")
             return findings
@@ -85,6 +89,60 @@ public enum PluginManifestValidator {
             warning("/settings", "\(setting.key) is declared but no URL or header uses it")
         }
         return findings
+    }
+
+    /// The interpreters that are shims, which fail inside the sandbox (decision 960): each asks `xcrun` for the real tool,
+    /// and `xcrun` needs files the profile does not allow.
+    static let shimInterpreters: Set<String> = [
+        "/usr/bin/python", "/usr/bin/python3", "/usr/bin/pip", "/usr/bin/pip3", "/usr/bin/git", "/usr/bin/clang",
+        "/usr/bin/clang++", "/usr/bin/gcc", "/usr/bin/g++", "/usr/bin/make", "/usr/bin/swift", "/usr/bin/swiftc",
+        "/usr/bin/xcrun",
+    ]
+
+    /// Whether `path` is a normalized absolute path: no `.`, `..` or empty segment and no control character.
+    static func isNormalizedAbsolute(_ path: String) -> Bool {
+        guard path.hasPrefix("/"), path.count > 1, !path.hasSuffix("/"), path.utf8.count <= 1024 else { return false }
+        guard !path.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else { return false }
+        return !path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+            .contains { $0.isEmpty || $0 == "." || $0 == ".." }
+    }
+
+    /// Whether `path` is a relative path that stays inside the folder: no leading slash, `.`, `..` or empty segment.
+    static func isInsideRelative(_ path: String) -> Bool {
+        guard !path.isEmpty, !path.hasPrefix("/"), path.utf8.count <= 256 else { return false }
+        guard !path.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else { return false }
+        return !path.split(separator: "/", omittingEmptySubsequences: false)
+            .contains { $0.isEmpty || $0 == "." || $0 == ".." }
+    }
+
+    /// The rules of a tier-2 manifest (decision 960).
+    private static func validateProgram(_ manifest: PluginManifest, error: (String, String) -> Void) {
+        if manifest.feed != nil { error("/feed", "belongs to a tier 1 plugin; a program fetches through the host") }
+        if manifest.terms.automatedAccess == .none {
+            error("/terms/automatedAccess", "none means nothing may fetch for this plugin; use feed or allowed")
+        }
+        guard let program = manifest.program else {
+            error("/program", "is required for a tier 2 plugin")
+            return
+        }
+        if !isInsideRelative(program.executable) {
+            error("/program/executable", "must be a path inside the plugin's folder")
+        } else if program.executable == "plugin.json" {
+            error("/program/executable", "may not be the manifest")
+        }
+        if let interpreter = program.interpreter {
+            if !isNormalizedAbsolute(interpreter) {
+                error("/program/interpreter", "must be an absolute path with no `.`, `..` or empty part")
+            } else if shimInterpreters.contains(interpreter) {
+                error(
+                    "/program/interpreter",
+                    "\(interpreter) is a shim that needs Xcode's tools, which the sandbox denies; name the real interpreter's path"
+                )
+            }
+        }
+        if let seconds = program.maxRunSeconds, seconds < 1 || Double(seconds) > PluginCeilings.maxRunSeconds {
+            error("/program/maxRunSeconds", "must be 1 to \(Int(PluginCeilings.maxRunSeconds))")
+        }
     }
 
     /// The largest JSON or XML response parsed: the manifest's, never above the ceiling, and never above `maxBytes`.
@@ -129,11 +187,7 @@ public enum PluginManifestValidator {
         } else if manifest.license.count > 64 {
             error("/license", "must be at most 64 characters")
         }
-        if manifest.tier == 2 {
-            error("/tier", "program plugins need a later Drawing Room")
-        } else if manifest.tier != 1 {
-            error("/tier", "must be 1")
-        }
+        if manifest.tier != 1 && manifest.tier != 2 { error("/tier", "must be 1 or 2") }
     }
 
     private static func validateTerms(_ manifest: PluginManifest, error: (String, String) -> Void) {

@@ -235,7 +235,7 @@ struct PluginsCommandTests {
         #expect(missing.exit == 2)
         #expect(try PluginStore(dataDirectory: world.data).installedIDs().isEmpty)
         let bad = try await world.run(["check", try world.plugin(named: "bad") { $0.tier = 2 }.path])
-        #expect(bad.exit == 1 && bad.output.contains("program plugins need a later Drawing Room"))
+        #expect(bad.exit == 1 && bad.output.contains("is required for a tier 2 plugin"))
     }
 
     @Test func checkAnInstalledPluginById() async throws {
