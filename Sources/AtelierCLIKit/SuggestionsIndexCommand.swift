@@ -153,6 +153,14 @@ extension SuggestionsCommand {
             // A plugin's photos are fetched under its manifest's policy, as its feed was: declared hosts, redirects
             // checked, the caps (decision 916). A catalog file placed by hand has no manifest and keeps the transport.
             var photoTransport = SuggestionsCommand.transport
+            if reader.terms.automatedAccess == .none {
+                // Terms that allow no automated access allow no photo download either: such products are judged from
+                // their text alone (decision 1001).
+                photoTransport = nil
+                console.output(
+                    "The source's terms allow no automated access, so no photo is fetched; its products are judged "
+                        + "from their text.")
+            }
             if let base = photoTransport {
                 do {
                     photoTransport =

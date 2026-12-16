@@ -62,6 +62,37 @@
             return captured
         }
 
+        /// A sent-pages plugin's products are judged from their text: terms with no automated access fetch no photo
+        /// (decision 1001). Over a stand-in network that records every request.
+        @Test func aSourceWithNoAutomatedAccessFetchesNoPhoto() async throws {
+            let data = try temporaryDirectory()
+            defer {
+                try? PluginStore(dataDirectory: data).remove("example-user-pages")
+                try? FileManager.default.removeItem(at: data)
+            }
+            let fixture = BakeoffCommandSupport.playbookRoot.deletingLastPathComponent()
+                .appending(path: "Fixtures/plugins/example-user-pages")
+            let installed = Date(timeIntervalSince1970: 1_797_315_300)
+            let installer = PluginInstaller(
+                store: PluginStore(dataDirectory: data), fetcher: StandInSourceFetcher(), now: { installed })
+            _ = try installer.accept(try await installer.prepare(.folder(fixture)))
+            let html = try String(contentsOf: fixture.appending(path: "tests/basic/page.html"), encoding: .utf8)
+            let block = html.components(separatedBy: "<script type=\"application/ld+json\">")[1]
+                .components(separatedBy: "</script>")[0]
+            let page = ProductPage(finalURL: "https://pages.example.com/p/up-7", jsonLD: [block])
+            let notes = SentPageRouter.route(
+                [SentPage(id: UUID(), page: page, sentAt: installed.addingTimeInterval(60))], dataDirectory: data,
+                now: installed.addingTimeInterval(120))
+            #expect(notes.values.first == "Added to Example User Pages's catalog.")
+            let transport = StandInTransport()
+            let model = Self.model(profiles: try BakeoffCommandSupport.profileIDs(data: data))
+            let captured = try await Self.run(
+                ["index", "example-user-pages"], data: data, model: model, transport: transport)
+            #expect(captured.outputText.contains("no photo is fetched"), "\(captured.outputText) \(captured.errorText)")
+            #expect(captured.outputText.contains("Status: finished"), "\(captured.outputText)")
+            #expect(transport.requests.isEmpty)
+        }
+
         @Test func indexJudgesTheMadeUpFeed() async throws {
             let data = try Self.dataDirectory()
             defer { try? FileManager.default.removeItem(at: data) }
