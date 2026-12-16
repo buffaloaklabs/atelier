@@ -214,6 +214,36 @@
             #expect(f.model.rows.first?.terms.refreshDays == 7)
         }
 
+        @Test func aTighteningThatDeletesStoredDataAsksFirst() async throws {
+            let f = try fixture()
+            try await installed(f)
+            _ = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            f.model.run("example-lamps")
+            await f.model.waitForIdle()
+            let store = SuggestionStore(dataDirectory: f.data)
+            let count = try store.products().count
+            #expect(count > 0)
+            f.model.tighten("example-lamps", TermsTightening.Request(noStore: true))
+            await f.model.waitForIdle()
+            let question = try #require(f.model.tighteningQuestion)
+            #expect(question.words.contains("accepting deletes its \(count) stored listings"))
+            let words = CatalogsModel.tighteningWords(question)
+            #expect(words.hasPrefix("Accepting deletes") && words.contains("does not bring it back"))
+            #expect(try store.products().count == count)
+            #expect(f.model.rows.first?.terms.mayStoreProducts == true)
+            f.model.cancelTighten()
+            #expect(f.model.tighteningQuestion == nil)
+            #expect(try store.products().count == count)
+            f.model.tighten("example-lamps", TermsTightening.Request(noStore: true))
+            await f.model.waitForIdle()
+            f.model.confirmTighten()
+            await f.model.waitForIdle()
+            #expect(try store.products().isEmpty)
+            #expect(f.model.rows.first?.terms.mayStoreProducts == false)
+            #expect(f.model.runResults["example-lamps"]?.contains("Products are no longer kept") == true)
+            #expect(CatalogsModel.clearWords.contains("does not bring back data"))
+        }
+
         @Test func removingNeedsConfirmationAndDeletesWhatThePluginOwns() async throws {
             let f = try fixture()
             try await installed(f)

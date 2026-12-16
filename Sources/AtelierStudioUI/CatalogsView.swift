@@ -18,6 +18,7 @@
         var body: some View {
             Form {
                 if let row = model.removal { removalSection(row) }
+                if let question = model.tighteningQuestion { tighteningSection(question) }
                 installSection
                 if model.rows.isEmpty {
                     Section {
@@ -52,6 +53,20 @@
                     Spacer()
                     Button("Cancel") { model.cancelRemove() }.keyboardShortcut(.cancelAction)
                     Button("Remove", role: .destructive) { model.confirmRemove() }
+                }
+            }
+        }
+
+        /// The question before a tightening that deletes stored data (decision 997): what it deletes, with the counts,
+        /// and that clearing the tightening later does not bring it back.
+        private func tighteningSection(_ question: CatalogsModel.TighteningQuestion) -> some View {
+            Section {
+                Text("Make the terms of \(question.name) stricter?").font(.headline)
+                Text(CatalogsModel.tighteningWords(question)).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { model.cancelTighten() }.keyboardShortcut(.cancelAction)
+                    Button("Delete and Tighten", role: .destructive) { model.confirmTighten() }
                 }
             }
         }
@@ -265,7 +280,8 @@
                     .disabled(Int(entries["\(row.id).refresh"] ?? "") == nil)
                 }
                 HStack {
-                    Text("Terms only ever become stricter.").font(.caption).foregroundStyle(.secondary)
+                    Text(CatalogsModel.clearWords).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button("Clear My Changes") {
                         entries["\(row.id).refresh"] = nil
