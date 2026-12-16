@@ -49,6 +49,7 @@ public struct PluginRemoval: Sendable {
             try plugins.remove(id)
             try plugins.updateTrust { $0.plugins[id] = nil }
             try plugins.updateSettings { $0.values[id] = nil }
+            plugins.removeLockFile(id)
         } catch {
             throw .storeFailed(error.description)
         }

@@ -495,6 +495,12 @@ public final class PluginLock: Sendable {
 }
 
 extension PluginStore {
+    /// Deletes plugin `id`'s lock file, for its removal (decision 1000); none is not an error.
+    public func removeLockFile(_ id: String) {
+        guard CatalogHeader.isValidSource(id) else { return }
+        try? FileManager.default.removeItem(at: root.appending(path: ".run-\(id).lock"))
+    }
+
     /// Takes plugin `id`'s lock without waiting; `busy` when a run or an update of it holds it.
     public func lockPlugin(_ id: String) throws(PluginInstallError) -> PluginLock {
         guard CatalogHeader.isValidSource(id) else { throw .invalidID(id) }

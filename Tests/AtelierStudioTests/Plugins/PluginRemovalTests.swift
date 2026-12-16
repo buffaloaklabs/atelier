@@ -58,6 +58,8 @@ struct PluginRemovalTests {
         #expect(try rig.plugins.readTrust().plugins["example-feed"] == nil)
         #expect(try rig.plugins.readSettings().values["example-feed"] == nil)
         #expect(rig.secrets.accounts.isEmpty)
+        // The run left the plugin's lock file; removal deletes it (decision 1000).
+        #expect(!world.exists(rig.plugins.root.appending(path: ".run-example-feed.lock")))
         // Its product and its photo and judgment are gone; the shared one stays, with the other source only.
         let products = try rig.store.products()
         #expect(Set(products.map(\.id)) == ["shared", "theirs", "madeup"])

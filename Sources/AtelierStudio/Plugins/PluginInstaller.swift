@@ -98,24 +98,24 @@ public struct PluginInstaller: Sendable {
         guard !plan.hasErrors else { throw .invalid(plan.findings) }
         let id = plan.manifest.id
         try store.commit(plan.staged, id: id)
-        var treeHash = plan.treeHash
-        if plan.manifest.tier == 2 {
-            // The owner has accepted the program: only now is the quarantine mark cleared from the host's own copy, and
-            // what is recorded is the hash of the copy as it stands (decision 964).
-            do {
+        let treeHash = plan.treeHash
+        // The owner has accepted the plugin: only now is a program's quarantine mark cleared from the host's own copy
+        // (decision 964); then, for either tier, the copy must still be the one the owner was shown, since the staged
+        // folder sat writable while they read (decision 1000).
+        do {
+            if plan.manifest.tier == 2 {
                 guard let programs else { throw PluginInstallError.sandboxUnavailable("no program host is bound") }
                 try programs.clearQuarantine(in: store.folder(id))
-                treeHash = try TreeHash.of(store.folder(id))
-                guard treeHash == plan.treeHash else {
-                    throw PluginInstallError.changedSinceTrusted(id)
-                }
-            } catch let error as PluginInstallError {
-                try? store.remove(id)
-                throw error
-            } catch {
-                try? store.remove(id)
-                throw .unreadable(path: id, reason: error.localizedDescription)
             }
+            guard try TreeHash.of(store.folder(id)) == plan.treeHash else {
+                throw PluginInstallError.changedSinceTrusted(id)
+            }
+        } catch let error as PluginInstallError {
+            try? store.remove(id)
+            throw error
+        } catch {
+            try? store.remove(id)
+            throw .unreadable(path: id, reason: error.localizedDescription)
         }
         let record = PluginTrustRecord(
             manifestSHA256: plan.staged.manifestHash, treeSHA256: treeHash,
