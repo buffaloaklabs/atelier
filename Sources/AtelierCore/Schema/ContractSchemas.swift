@@ -1035,7 +1035,7 @@ extension CatalogProduct: SchemaDescribed {
             "product",
             [
                 "source": .string(enum: nil, pattern: CatalogHeader.sourcePattern, description: nil),
-                "itemID": .text, "name": .text, "pageURL": .text,
+                "itemID": .text, "name": .text, "pageURL": .text, "affiliateURL": .text,
                 "identifiers": .array(items: CatalogIdentifier.reference, minItems: nil),
                 "maker": .text, "category": .text, "description": .text,
                 "dimensions": FeedDimensionsText.reference,
@@ -1047,7 +1047,8 @@ extension CatalogProduct: SchemaDescribed {
                 "evidence": strings, "extra": strings,
             ],
             optional: [
-                "identifiers", "maker", "category", "description", "dimensions", "offers", "photos", "models",
+                "affiliateURL", "identifiers", "maker", "category", "description", "dimensions", "offers", "photos",
+                "models",
                 "options", "variants", "evidence", "extra",
             ])
     }

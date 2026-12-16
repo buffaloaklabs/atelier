@@ -45,6 +45,19 @@
             #expect(text.contains("Hidden:"), "\(text)")
         }
 
+        @Test func anAffiliateLinkIsPrintedBesideThePageLinkWhenAProductHasOne() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            var products = try store.products()
+            let index = try #require(products.firstIndex { $0.name.contains("Low Linen Sofa") })
+            products[index].affiliateURL = "https://track.example.com/click/low-linen"
+            try store.write(products: products)
+            let text = try await Self.run(["for", "living-rect", "good", "sofa-1"], data: data).outputText
+            #expect(text.contains("Affiliate link: https://track.example.com/click/low-linen"), "\(text)")
+            #expect(text.components(separatedBy: "Affiliate link:").count == 2, "only the one that has one: \(text)")
+        }
+
         @Test func aBudgetHidesDearerAndUnpricedSofas() async throws {
             let data = try Self.dataDirectory()
             defer { try? FileManager.default.removeItem(at: data) }

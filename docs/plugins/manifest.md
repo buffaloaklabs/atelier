@@ -97,6 +97,7 @@ The fields a mapping may fill:
 | Field | Notes |
 |---|---|
 | `itemID`, `name`, `pageURL` | Required (a pages plugin needs `pageURL` alone). A row without one is skipped. `pageURL` must be a public `https` address with no IP address or credentials; it may be on any host, since it is a link and is never fetched. |
+| `affiliateURL` | An address the owner may open in place of `pageURL`, such as a network's tracking link. `pageURL` stays the product's identity link; this one is optional, public `https` or `http` like `pageURL`, may be on any host (nothing fetches it), and one that is refused is dropped with the record kept. `atelier suggestions for` prints it. |
 | `maker`, `category`, `description` | Text as written. `category` is the path (`Furniture > Living Room > Sofas`). |
 | `identifiers.gtin`, `.mpn`, `.asin`, `.sku` | An identifier; `mpn` is read with the `maker`. |
 | `dimensions.width`, `.depth`, `.height` | A size with its unit (`86 in`, `213 cm`). A bare number takes the unit; with no unit to give it, it is dropped. |

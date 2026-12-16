@@ -81,6 +81,7 @@ enum PageProductReader {
     static func merged(feed stub: CatalogProduct, page: CatalogProduct) -> CatalogProduct {
         var product = page
         product.pageURL = stub.pageURL
+        product.affiliateURL = stub.affiliateURL
         if !stub.itemID.isEmpty { product.itemID = stub.itemID }
         if !stub.name.isEmpty { product.name = stub.name }
         product.maker = stub.maker ?? page.maker

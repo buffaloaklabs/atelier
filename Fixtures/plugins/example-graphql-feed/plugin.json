@@ -97,7 +97,8 @@
       "evidence.salePrice": "salePrice.amount",
       "evidence.lastUpdated": "lastUpdated",
       "evidence.expirationDate": "expirationDate",
-      "deleted": "isDeleted"
+      "deleted": "isDeleted",
+      "affiliateURL": "linkCode.clickUrl"
     }
   }
 }

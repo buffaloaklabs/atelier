@@ -130,6 +130,9 @@
     "CatalogProduct" : {
       "additionalProperties" : false,
       "properties" : {
+        "affiliateURL" : {
+          "type" : "string"
+        },
         "category" : {
           "type" : "string"
         },

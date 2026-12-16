@@ -34,6 +34,8 @@ public struct FeedRecord: Codable, Sendable, Equatable {
     public var description: String
     public var price: Money?
     public var pageURL: String
+    /// A web address the owner may open in place of `pageURL` (decision 946); `nil` when none or not http or https.
+    public var affiliateURL: String?
     public var photoURLs: [String]
     /// The source's own style, material and color fields, verbatim.
     public var evidence: [String: String]
@@ -41,8 +43,9 @@ public struct FeedRecord: Codable, Sendable, Equatable {
     public init(
         source: String, itemID: String, identifiers: [ProductIdentifier], name: String, maker: String?,
         category: String?, dimensionFields: FeedDimensions, description: String, price: Money?, pageURL: String,
-        photoURLs: [String], evidence: [String: String]
+        photoURLs: [String], evidence: [String: String], affiliateURL: String? = nil
     ) {
+        self.affiliateURL = affiliateURL
         self.source = source
         self.itemID = itemID
         self.identifiers = identifiers

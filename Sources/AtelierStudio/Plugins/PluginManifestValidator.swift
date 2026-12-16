@@ -26,7 +26,7 @@ public enum PluginManifestValidator {
     public static let mappingTargets: Set<String> = [
         "itemID", "name", "maker", "pageURL", "category", "description", "identifiers.gtin", "identifiers.mpn",
         "identifiers.asin", "identifiers.sku", "dimensions.width", "dimensions.depth", "dimensions.height",
-        "offers.amount", "offers.currency", "photos", "deleted",
+        "offers.amount", "offers.currency", "photos", "deleted", "affiliateURL",
     ]
     /// The mappings every feed must give.
     public static let requiredTargets = ["itemID", "name", "pageURL"]

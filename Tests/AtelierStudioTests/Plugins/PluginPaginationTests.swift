@@ -205,6 +205,33 @@ struct PluginPaginationTests {
         #expect(rig.files().isEmpty)
     }
 
+    @Test func aSecretWithQuotesAndBackslashesIsRedactedWhereAServerEchoesTheBody() async throws {
+        let secret = #"se"cr\et/tok1"#
+        let escaped = try String(
+            decoding: JSONSerialization.data(withJSONObject: [secret]), as: UTF8.self
+        ).dropFirst(2).dropLast(2)
+        let echo = "invalid body {\"company\": \"\(escaped)\"}"
+        let errors = try JSONSerialization.data(withJSONObject: ["errors": [["message": echo]]])
+        for stub in [
+            StandInTransport.Stub.body(errors), .failure(.unreachable("could not send \(escaped)")),
+        ] {
+            let rig = try PluginRunnerTests.Rig(
+                transport: StandInTransport(["https://feeds.example.com/query": stub]), hasSecret: false,
+                manifest: Self.manifest(Self.graphQL))
+            defer { rig.clean() }
+            try rig.secrets.save(secret, plugin: "example-feed", key: "feedToken")
+            do {
+                _ = try await rig.runner().run("example-feed")
+                Issue.record("the run read an error as a page")
+            } catch {
+                let text = "\(error)"
+                #expect(text.contains("[redacted]") && !text.contains("tok1") && !text.contains("se\"cr"), "\(text)")
+            }
+            let body = String(decoding: rig.transport.requests[0].body ?? Data(), as: UTF8.self)
+            #expect(body.contains(#"se\"cr\\et"#), "the body carries the secret JSON-escaped")
+        }
+    }
+
     @Test func aGraphQLErrorOnALaterPageEndsTheRunIncomplete() async throws {
         let errors = Data(#"{"errors":[{"message":"rate limited"}]}"#.utf8)
         let rig = try PluginRunnerTests.Rig(

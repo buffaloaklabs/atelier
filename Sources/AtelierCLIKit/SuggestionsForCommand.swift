@@ -125,6 +125,7 @@ extension SuggestionsCommand {
                 console.output("   \(SuggestionText.why(candidate, profile: chosen))")
                 console.output("   \(candidate.fit.map(PieceFitText.verdict) ?? "Not checked")")
                 console.output("   \(product.pageURL)")
+                if let affiliate = product.affiliateURL { console.output("   Affiliate link: \(affiliate)") }
             }
             let hidden = SuggestionText.hidden(list.hidden)
             if !hidden.isEmpty { console.output("Hidden: \(hidden).") }

@@ -366,6 +366,15 @@ public enum FeedTranslator {
                 }
                 photos.append(CatalogMedia(url: text))
             }
+            var affiliate: String?
+            if let text = first("affiliateURL") {
+                if let url = URL(string: text), !redactor.contains(text), case .allowed = URLGate.verdict(forLink: url)
+                {
+                    affiliate = text
+                } else {
+                    problem("\(line): the affiliate link is not usable; dropped.")
+                }
+            }
             var evidence: [String: String] = [:]
             for target in effectiveFields.keys where target.hasPrefix("evidence.") {
                 if let text = first(target) { evidence[String(target.dropFirst("evidence.".count))] = text }
@@ -375,7 +384,7 @@ public enum FeedTranslator {
                     source: source, itemID: itemID, name: name, pageURL: page, identifiers: identifiers,
                     maker: first("maker"), category: first("category"), description: first("description"),
                     dimensions: dimensions.isEmpty ? nil : dimensions, offers: offers, photos: photos,
-                    evidence: evidence))
+                    evidence: evidence, affiliateURL: affiliate))
         }
 
         /// The mappings, with a sitemap's `loc` as its pages' address when none is given.

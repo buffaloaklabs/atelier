@@ -85,6 +85,8 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
     /// Each price seen, oldest first; a sighting is added only when the price changed.
     public var prices: [PriceSighting]
     public var pageURL: String
+    /// An address the owner may open in place of `pageURL`, such as a tracking link (decision 946).
+    public var affiliateURL: String?
     /// The source's main photo's address.
     public var photoURL: String?
     /// Each source's own fields, `<source>.<field>` to the value as written: style, material, color.
@@ -94,8 +96,9 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
         id: String, aliases: [String] = [], sources: [ProductSourceRef], identifiers: [ProductIdentifier],
         name: String, maker: String?, category: String?, kindReading: SuggestionKindReading,
         kindProposed: Bool = false, size: ProductSize?, prices: [PriceSighting], pageURL: String, photoURL: String?,
-        evidence: [String: String] = [:]
+        evidence: [String: String] = [:], affiliateURL: String? = nil
     ) {
+        self.affiliateURL = affiliateURL
         self.id = id
         self.aliases = aliases
         self.sources = sources

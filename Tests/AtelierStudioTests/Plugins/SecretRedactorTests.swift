@@ -62,3 +62,23 @@ struct SecretRedactorTests {
         #expect(redactor.redact(url) == "https://feeds.example.com/x.csv?token=[redacted]")
     }
 }
+
+@Suite("SecretRedactor JSON forms")
+struct SecretRedactorJSONTests {
+    static let secret = #"ab"cd\ef/12é"#
+
+    @Test func aSecretEchoedInsideJSONIsRedactedOnceOrTwiceEscaped() throws {
+        let redactor = SecretRedactor(secrets: [Self.secret])
+        let once = try String(
+            decoding: JSONSerialization.data(withJSONObject: [Self.secret]), as: UTF8.self
+        ).dropFirst(2).dropLast(2)
+        let twice = try String(
+            decoding: JSONSerialization.data(withJSONObject: [String(once)]), as: UTF8.self
+        ).dropFirst(2).dropLast(2)
+        for text in [String(once), String(twice), #"ab\"cd\\ef/12é"#, #"ab\"cd\\ef\/12é"#] {
+            let redacted = redactor.redact("bad body {\"token\": \"\(text)\"}")
+            #expect(redacted.contains("[redacted]") && !redacted.contains("cd"), "\(text) -> \(redacted)")
+        }
+        #expect(redactor.contains(String(once)))
+    }
+}

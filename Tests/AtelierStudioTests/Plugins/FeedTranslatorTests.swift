@@ -378,3 +378,39 @@ struct FeedTranslatorDocumentTests {
         #expect(result.products.allSatisfy { $0.itemID.isEmpty && $0.name.isEmpty })
     }
 }
+
+@Suite("FeedTranslator affiliate links")
+struct FeedTranslatorAffiliateTests {
+    @Test func anAffiliateLinkIsCarriedSeparatelyFromThePageLink() {
+        let fields: [String: FieldMapping] = [
+            "itemID": .column("id"), "name": .column("title"), "pageURL": .column("link"),
+            "affiliateURL": .column("track.url"),
+        ]
+        let text = """
+            [{"id":"A","title":"T","link":"https://shop.example.com/a","track":{"url":"https://track.example.com/c/a"}},
+             {"id":"B","title":"T","link":"https://shop.example.com/b","track":{"url":"http://127.0.0.1/x"}},
+             {"id":"C","title":"T","link":"https://shop.example.com/c","track":{"url":"ftp://track.example.com/c"}},
+             {"id":"D","title":"T","link":"https://shop.example.com/d"}]
+            """
+        let result = FeedTranslatorDocumentTests.run(
+            FeedTranslatorDocumentTests.feed(.json, rowPath: "[*]", fields: fields), text)
+        #expect(result.products.map(\.affiliateURL) == ["https://track.example.com/c/a", nil, nil, nil])
+        #expect(result.products.map(\.pageURL).first == "https://shop.example.com/a")
+        #expect(result.problems.filter { $0.contains("affiliate link") }.count == 2)
+        let record = FeedRecord(result.products[0])
+        #expect(
+            record.affiliateURL == "https://track.example.com/c/a" && record.pageURL == "https://shop.example.com/a")
+        var odd = result.products[0]
+        odd.affiliateURL = "javascript:alert(1)"
+        #expect(FeedRecord(odd).affiliateURL == nil)
+    }
+
+    @Test func aCatalogLineRoundTripsAnAffiliateLink() throws {
+        let product = CatalogProduct(
+            source: "example-feed", itemID: "A", name: "T", pageURL: "https://shop.example.com/a",
+            affiliateURL: "https://track.example.com/c/a")
+        let data = try ContractCoding.encoder.encode(CatalogLine.product(product))
+        #expect(String(decoding: data, as: UTF8.self).contains("\"affiliateURL\""))
+        #expect(try ContractCoding.decoder.decode(CatalogLine.self, from: data) == .product(product))
+    }
+}
