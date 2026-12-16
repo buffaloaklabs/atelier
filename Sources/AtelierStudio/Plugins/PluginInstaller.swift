@@ -22,14 +22,16 @@ public struct PluginInstaller: Sendable {
     private let store: PluginStore
     private let fetcher: any PluginSourceFetching
     private let now: @Sendable () -> Date
+    private let programs: (any PluginProgramHosting)?
     /// The ids of the folders under `suggestions/sources/`, which a plugin may not take: its catalog files would land in
     /// or beside another source's.
     private let sourcesRoot: URL
 
     public init(
         store: PluginStore, fetcher: any PluginSourceFetching, now: @escaping @Sendable () -> Date,
-        suggestionStore: SuggestionStore? = nil
+        suggestionStore: SuggestionStore? = nil, programs: (any PluginProgramHosting)? = nil
     ) {
+        self.programs = programs
         self.store = store
         self.fetcher = fetcher
         self.now = now
@@ -58,12 +60,22 @@ public struct PluginInstaller: Sendable {
             staged = try store.stage(result.folder)
             origin = .git(url: url.absoluteString, commit: result.commit)
         }
+        if staged.manifest.tier == 2 {
+            switch await programs?.probeSandbox() ?? .unavailable("no program host is bound") {
+            case .available: break
+            case .unavailable(let why):
+                store.discard(staged)
+                throw .sandboxUnavailable(why)
+            }
+        }
         let folders = ((try? FileManager.default.contentsOfDirectory(atPath: sourcesRoot.path)) ?? []).filter {
             !$0.hasPrefix(".")
         }
         let taken = Set(store.installedIDs()).union(folders)
         return PluginInstallPlan(
-            manifest: staged.manifest, findings: PluginManifestValidator.validate(staged.manifest, installedIDs: taken),
+            manifest: staged.manifest,
+            findings: PluginManifestValidator.validate(staged.manifest, installedIDs: taken)
+                + ProgramFiles.findings(for: staged.manifest, in: staged.folder),
             treeHash: staged.treeHash, origin: origin, staged: staged)
     }
 
@@ -73,8 +85,27 @@ public struct PluginInstaller: Sendable {
         guard !plan.hasErrors else { throw .invalid(plan.findings) }
         let id = plan.manifest.id
         try store.commit(plan.staged, id: id)
+        var treeHash = plan.treeHash
+        if plan.manifest.tier == 2 {
+            // The owner has accepted the program: only now is the quarantine mark cleared from the host's own copy, and
+            // what is recorded is the hash of the copy as it stands (decision 964).
+            do {
+                guard let programs else { throw PluginInstallError.sandboxUnavailable("no program host is bound") }
+                try programs.clearQuarantine(in: store.folder(id))
+                treeHash = try TreeHash.of(store.folder(id))
+                guard treeHash == plan.treeHash else {
+                    throw PluginInstallError.changedSinceTrusted(id)
+                }
+            } catch let error as PluginInstallError {
+                try? store.remove(id)
+                throw error
+            } catch {
+                try? store.remove(id)
+                throw .unreadable(path: id, reason: error.localizedDescription)
+            }
+        }
         let record = PluginTrustRecord(
-            manifestSHA256: plan.staged.manifestHash, treeSHA256: plan.treeHash,
+            manifestSHA256: plan.staged.manifestHash, treeSHA256: treeHash,
             acceptedTermsVersion: plan.manifest.terms.termsVersion, acceptedHosts: plan.manifest.network.hosts,
             acceptedAt: now(), origin: plan.origin,
             secretKeys: plan.manifest.settings.filter(\.secret).map(\.key))
