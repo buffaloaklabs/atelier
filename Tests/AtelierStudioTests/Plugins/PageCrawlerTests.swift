@@ -299,4 +299,23 @@ struct PageCrawlerTests {
         #expect(summary.products == 1 && !summary.complete)
         #expect(!rig.transport.requests.map(\.url.absoluteString).contains(Self.page("category")))
     }
+
+    @Test func theOwnersTighteningBelowAllowedRefusesTheCrawl() async throws {
+        let transport = Self.stubs()
+        let rig = try PluginRunnerTests.Rig(transport: transport, manifest: Self.manifest())
+        defer { rig.clean() }
+        try rig.plugins.updateTrust {
+            $0.plugins["example-feed"]?.tightenings = TermsTightenings(automatedAccess: .feed)
+        }
+        do {
+            _ = try await rig.runner().run("example-feed")
+            Issue.record("a tightened plugin crawled")
+        } catch {
+            guard case .termsForbid = error else {
+                Issue.record("wrong error \(error)")
+                return
+            }
+        }
+        #expect(transport.requests.isEmpty)
+    }
 }
