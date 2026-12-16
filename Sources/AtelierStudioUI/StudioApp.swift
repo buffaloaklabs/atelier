@@ -392,6 +392,16 @@
                         model.setSuggestionFilters(showExpired: true)
                         await model.waitForSuggestions()
                     }
+                    // Over the listing script's made-up page; the read is not waited for, since a hanging page never
+                    // ends (decision 986).
+                    if let item = options.suggestReadSize, let sheet = model.suggestionSheet,
+                        let product = sheet.sizeUnknown.first(where: {
+                            $0.product.sources.contains { $0.itemID == item }
+                        })
+                    {
+                        model.setSizeUnknownShown(true)
+                        model.readSuggestionSize(product.product.id)
+                    }
                 }
             }
             if let saved = options.suggestSaved {

@@ -186,6 +186,46 @@
         "mid-century-modern": "typical"
       },
       "visualWeight": "light"
+    },
+    {
+      "item": "MU-0101",
+      "legs": "exposed",
+      "materials": [
+        "oak",
+        "linen"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "typical",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "light"
+    },
+    {
+      "item": "MU-0102",
+      "legs": "exposed",
+      "materials": [
+        "ash",
+        "wool"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "compatible",
+        "mid-century-modern": "typical"
+      },
+      "visualWeight": "light"
+    }
+  ],
+  "moreFeeds": [
+    "suggestions/made-up-feed-unsized.csv"
+  ],
+  "pageSizes": [
+    {
+      "depth": 1.0,
+      "height": 0.74,
+      "item": "MU-0101",
+      "readAt": "2026-12-14T17:00:00.000Z",
+      "width": 2.3
     }
   ],
   "schemaVersion": 1,

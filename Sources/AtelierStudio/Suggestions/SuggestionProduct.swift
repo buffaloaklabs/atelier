@@ -41,6 +41,8 @@ public struct ProductSize: Codable, Sendable, Equatable {
         case fields
         /// Lettered dimension phrases in the description (`ProductDimensions.phrases(in:)`).
         case text
+        /// The product's page, read when the owner asked (`PageSizeRecord`, decision 983); never in `products.json`.
+        case page
     }
 
     public var width: Double?

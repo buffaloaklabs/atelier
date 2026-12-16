@@ -58,6 +58,70 @@
             #expect(text.components(separatedBy: "Affiliate link:").count == 2, "only the one that has one: \(text)")
         }
 
+        /// The daybed has no size in the feed and the grand lounge sofa's is held out: counted, and listed apart when
+        /// asked (decision 980).
+        @Test func sizeUnknownIsCountedAndListedApartWhenAsked() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let plain = try await Self.run(["for", "living-rect", "good", "sofa-1"], data: data).outputText
+            #expect(plain.contains("2 size unknown"), "\(plain)")
+            #expect(!plain.contains("Size unknown (2)"), "\(plain)")
+            let asked = try await Self.run(
+                ["for", "living-rect", "good", "sofa-1", "--include-size-unknown"], data: data
+            ).outputText
+            let block = try #require(asked.components(separatedBy: "Size unknown (2):").last, "\(asked)")
+            #expect(asked.contains("Size unknown (2):"), "\(asked)")
+            #expect(block.contains("Marrow & Co Daybed Sofa") && block.contains("Grand Lounge Sofa"), "\(asked)")
+            #expect(!asked.contains("2 size unknown"), "\(asked)")
+        }
+
+        /// With only unsized sofas, the flag lists them, says so once and exits 0; without it the list is empty and
+        /// exits 1 (decision 989).
+        @Test func onlyUnsizedProductsAreAListWithTheFlag() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            try store.write(products: try store.products().filter { $0.kind != .sofa || $0.size?.isMatchable != true })
+            let asked = try await Self.run(
+                ["for", "living-rect", "good", "sofa-1", "--include-size-unknown"], data: data
+            ).outputText
+            #expect(asked.contains("No sofa of a known size."), "\(asked)")
+            #expect(asked.contains("Size unknown (2):"), "\(asked)")
+            #expect(!asked.contains("size unknown."), "counted once: \(asked)")
+            await #expect(throws: ExitCode(1)) {
+                _ = try await Self.run(["for", "living-rect", "good", "sofa-1"], data: data)
+            }
+        }
+
+        /// An unreadable page-size file is ignored with one warning, never a failed list (decision 989).
+        @Test func anUnreadablePageSizeFileIsIgnoredWithAWarning() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            try Data("not json".utf8).write(to: store.pageSizesFile)
+            let captured = try await Self.run(["for", "living-rect", "good", "sofa-1"], data: data)
+            #expect(captured.outputText.contains("1. "), "\(captured.outputText)")
+            let warnings = captured.errorText.components(separatedBy: "Sizes read from pages are ignored").count - 1
+            #expect(warnings == 1, "\(captured.errorText)")
+        }
+
+        /// A size read from the daybed's page makes it a sized suggestion, printed with where it came from (decision 984).
+        @Test func aSizeReadFromThePageIsUsed() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            let daybed = try #require(try store.products().first { $0.name.contains("Daybed Sofa") })
+            let ref = try #require(daybed.sources.first)
+            try store.recordPageSize(
+                PageSizeRecord(
+                    source: ref.source, itemID: ref.itemID, productID: daybed.id, width: 2.2, depth: 0.95,
+                    height: 0.8, pageURL: daybed.pageURL, readAt: Date(timeIntervalSince1970: 1_797_120_000)))
+            let text = try await Self.run(["for", "living-rect", "good", "sofa-1"], data: data).outputText
+            #expect(text.contains("Marrow & Co Daybed Sofa"), "\(text)")
+            #expect(text.contains("Size read from its page"), "\(text)")
+            #expect(text.contains("1 size unknown"), "only the held-out sofa is left: \(text)")
+        }
+
         @Test func aBudgetHidesDearerAndUnpricedSofas() async throws {
             let data = try Self.dataDirectory()
             defer { try? FileManager.default.removeItem(at: data) }

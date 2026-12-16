@@ -118,11 +118,12 @@ public enum SuggestionText {
         [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")
     }
 
-    /// What the filters hid, "2 another size, 1 off the style"; empty when nothing was.
-    public static func hidden(_ hidden: SuggestionHiddenCounts) -> String {
+    /// What the filters hid, "2 another size, 1 off the style"; empty when nothing was. Without
+    /// `includingSizeUnknown`, the products whose size is unknown are left out, for a list that shows them apart.
+    public static func hidden(_ hidden: SuggestionHiddenCounts, includingSizeUnknown: Bool = true) -> String {
         var reasons: [String] = []
         if hidden.sizeMismatch > 0 { reasons.append("\(hidden.sizeMismatch) another size") }
-        if hidden.sizeUnknown > 0 { reasons.append("\(hidden.sizeUnknown) size unknown") }
+        if includingSizeUnknown, hidden.sizeUnknown > 0 { reasons.append("\(hidden.sizeUnknown) size unknown") }
         if hidden.offStyle > 0 { reasons.append("\(hidden.offStyle) off the style") }
         if hidden.overBudget > 0 { reasons.append("\(hidden.overBudget) over budget") }
         if hidden.unpriced > 0 { reasons.append("\(hidden.unpriced) unpriced") }
@@ -130,10 +131,79 @@ public enum SuggestionText {
         return reasons.joined(separator: ", ")
     }
 
-    /// Why a list is empty, from what was hidden: "The index has no sofa yet.", or the filters that hid them.
-    public static func empty(_ hidden: SuggestionHiddenCounts, kind: FurnitureKind) -> String {
+    /// Why a list is empty, from what was hidden: "The index has no sofa yet.", or the filters that hid them. Without
+    /// `includingSizeUnknown`, for a list that shows those apart, they are left out: "No sofa of a known size: of 12
+    /// in the index, 2 another size." or, with nothing else hidden, "No sofa of a known size."
+    public static func empty(
+        _ hidden: SuggestionHiddenCounts, kind: FurnitureKind, includingSizeUnknown: Bool = true
+    ) -> String {
         let words = ItemFactory.words(kind).lowercased()
         guard hidden.ofKind > 0 else { return "The index has no \(words) yet." }
-        return "No \(words) suggestions: of \(hidden.ofKind) in the index, \(self.hidden(hidden))."
+        let reasons = self.hidden(hidden, includingSizeUnknown: includingSizeUnknown)
+        if !includingSizeUnknown, hidden.sizeUnknown > 0 {
+            return reasons.isEmpty
+                ? "No \(words) of a known size."
+                : "No \(words) of a known size: of \(hidden.ofKind) in the index, \(reasons)."
+        }
+        return "No \(words) suggestions: of \(hidden.ofKind) in the index, \(reasons)."
+    }
+
+    // MARK: Sizes read from pages (decisions 980 to 984)
+
+    /// Where a candidate's size came from when it was read from its page: "Size read from its page Dec 14"; for one
+    /// held out, "Read from its page Dec 14, far outside its kind's usual size"; `nil` otherwise.
+    public static func pageSize(_ candidate: SuggestionCandidate, timeZone: TimeZone = .current) -> String? {
+        guard let record = candidate.pageSize else { return nil }
+        let day = dayWords(record.readAt, timeZone: timeZone)
+        if candidate.product.size?.heldOut == true {
+            return "Read from its page \(day), far outside its kind's usual size"
+        }
+        return "Size read from its page \(day)"
+    }
+
+    /// The size-unknown section's heading: "Size unknown (3)".
+    public static func sizeUnknownHeading(_ count: Int) -> String { "Size unknown (\(count))" }
+
+    /// The line under the list while the size-unknown section is collapsed or empty: "3 sofas hidden because their
+    /// size is unknown." or "No sofa is hidden for an unknown size."
+    public static func sizeUnknownHidden(_ count: Int, kind: FurnitureKind) -> String {
+        let words = ItemFactory.words(kind).lowercased()
+        if count == 0 { return "No \(words) is hidden for an unknown size." }
+        return count == 1
+            ? "1 \(words) hidden because its size is unknown."
+            : "\(count) \(plural(words)) hidden because their size is unknown."
+    }
+
+    /// The section's explanation, under its heading.
+    public static let sizeUnknownNote =
+        "The source gives no size for these, or one far outside the kind's usual size. Read Size from Page reads a "
+        + "product's page and checks the size it gives."
+
+    /// What a read found, for the sheet or a notice: "Read 7′ 2″ × 3′ 2″ × 2′ 7″ from the page of Marrow & Co Daybed
+    /// Sofa; it is listed with sofa-1's suggestions." or "…; it is another size than sofa-1, so it is hidden."
+    public static func pageSizeRead(
+        _ record: PageSizeRecord, name: String, itemID: String, listed: Bool, heldOut: Bool
+    ) -> String {
+        let size =
+            [record.width, record.depth].map(Length.feetAndInches)
+            + [record.height.map(Length.feetAndInches) ?? "?"]
+        let read = "Read \(size.joined(separator: " × ")) from the page of \(name)"
+        if heldOut { return read + "; it is far outside the kind's usual size, so its size stays unknown." }
+        return listed
+            ? read + "; it is listed with \(itemID)'s suggestions."
+            : read + "; it is another size than \(itemID), so it is hidden."
+    }
+
+    /// The one line said when the sizes read from pages could not be read and are ignored (decision 989).
+    public static func pageSizesIgnored(_ error: SuggestionStoreError) -> String {
+        "Sizes read from pages are ignored: \(error.description)"
+    }
+
+    /// Why a page gave no size: the words a failed read shows.
+    public static let noSizeOnPage = "The page gives no width and depth Drawing Room can read."
+
+    static func plural(_ words: String) -> String {
+        if words.hasSuffix("s") || words.hasSuffix("sh") || words.hasSuffix("ch") { return words + "es" }
+        return words + "s"
     }
 }

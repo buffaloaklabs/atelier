@@ -649,6 +649,9 @@
         @ObservationIgnored var suggestionGeneration = 0
         /// Pieces saved from a suggestion's import, waiting for Use for….
         var savedSuggestions: [SavedSuggestion] = []
+        /// Read Size from Page's reads under way or failed, by product ID (decision 982).
+        var sizeReads: [String: SuggestionSizeRead] = [:]
+        @ObservationIgnored var sizeReadTasks: [String: Task<Void, Never>] = [:]
 
         // MARK: Designer runs (`StudioModel+Designer`)
 

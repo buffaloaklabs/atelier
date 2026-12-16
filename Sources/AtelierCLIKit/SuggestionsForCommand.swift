@@ -13,7 +13,7 @@ extension SuggestionsCommand {
                 Reads the suggestion index in the data directory and matches the item: exactly its kind, within the \
                 size tolerances, off-style hidden unless asked, its budget when --max-price is given, ranked by size, \
                 taste and a weak style term (decision 870); the best 12 are checked by the rules as the piece on the \
-                item. Products whose terms have expired are hidden unless --include-expired, which shows those still within their grace of a week (decision 957); a source's required credit is printed under its products. Makes no model call. Exit 0 with suggestions, 1 with none, 2 on a usage or load error.
+                item. A size read from a product's page in the studio stands in for a size the source does not give (decision 984). Products whose size is unknown are counted, and listed apart with --include-size-unknown (decision 980), which exits 0 when it lists any (decision 989). Products whose terms have expired are hidden unless --include-expired, which shows those still within their grace of a week (decision 957); a source's required credit is printed under its products. Makes no model call. Exit 0 with suggestions, 1 with none, 2 on a usage or load error.
                 """
         )
 
@@ -37,7 +37,7 @@ extension SuggestionsCommand {
         @Flag(help: "Show products judged off the style.")
         var showOffStyle = false
 
-        @Flag(help: "Include products whose size is unknown or held out as a likely misreading.")
+        @Flag(help: "List products whose size is unknown or held out as a likely misreading, in a block of their own.")
         var includeSizeUnknown = false
 
         @Flag(help: "With --max-price, include products with no price in US dollars.")
@@ -94,18 +94,26 @@ extension SuggestionsCommand {
                 console.error(error.description)
                 throw ExitCode(2)
             }
+            // An unreadable page-size file is a cache of reads that can be redone: ignored, with one warning (decision 989).
+            let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
+            if let pageSizesProblem { console.error(pageSizesProblem) }
             let budget = maxPrice.map { Money(amount: Decimal($0), currency: "USD") }
             let query = SuggestionQuery(
                 item: item, profile: chosen, budget: budget, dismissed: dismissed, showOffStyle: showOffStyle,
-                includeSizeUnknown: includeSizeUnknown, includeUnpriced: includeUnpriced)
-            let list = SuggestionMatcher.candidates(query, products: products, judgments: judgments)
+                includeUnpriced: includeUnpriced)
+            let list = SuggestionMatcher.candidates(
+                query, products: products, judgments: judgments, pageSizes: pageSizes)
             let style = chosen.map { "under \($0.title)" } ?? "with no profile"
             console.output(
                 "Suggestions for \(item.id), \(ItemFactory.words(item.kind).lowercased()) "
                     + "\(SuggestionText.size(item.size)), \(style)"
                     + (budget.map { ", up to \($0.words)" } ?? "") + ":")
             guard !list.candidates.isEmpty else {
-                console.output(SuggestionText.empty(list.hidden, kind: item.kind))
+                console.output(
+                    SuggestionText.empty(list.hidden, kind: item.kind, includingSizeUnknown: !includeSizeUnknown))
+                printSizeUnknown(list, now: now, registry: registry, profile: chosen, console: console)
+                // With --include-size-unknown, a list of products whose size is unknown is still a list (decision 989).
+                if includeSizeUnknown, !list.sizeUnknown.isEmpty { return }
                 throw ExitCode(1)
             }
             let prepared: PreparedRoom
@@ -124,6 +132,7 @@ extension SuggestionsCommand {
                     "   \(SuggestionText.size(candidate)) (\(SuggestionText.difference(candidate, item: item.size)))"
                         + " · \(SuggestionText.price(product))\(Self.expiredMark(product, now: now))"
                         + " · \(product.sources.first?.source ?? "")")
+                if let read = SuggestionText.pageSize(candidate) { console.output("   \(read)") }
                 if let credit = product.sources.first.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
                     console.output("   \(credit)")
                 }
@@ -132,8 +141,32 @@ extension SuggestionsCommand {
                 console.output("   \(product.pageURL)")
                 if let affiliate = product.affiliateURL { console.output("   Affiliate link: \(affiliate)") }
             }
-            let hidden = SuggestionText.hidden(list.hidden)
+            let hidden = SuggestionText.hidden(list.hidden, includingSizeUnknown: !includeSizeUnknown)
             if !hidden.isEmpty { console.output("Hidden: \(hidden).") }
+            printSizeUnknown(list, now: now, registry: registry, profile: chosen, console: console)
+        }
+
+        /// With `--include-size-unknown`, the products whose size is unknown as a block of their own, ranked by style
+        /// and taste and never checked (decision 980).
+        private func printSizeUnknown(
+            _ list: SuggestionList, now: Date, registry: SourceRegistry, profile: DesignProfile?, console: Console
+        ) {
+            guard includeSizeUnknown, !list.sizeUnknown.isEmpty else { return }
+            console.output("")
+            console.output(SuggestionText.sizeUnknownHeading(list.sizeUnknown.count) + ":")
+            for (index, candidate) in list.sizeUnknown.enumerated() {
+                let product = candidate.product
+                console.output("\(index + 1). \(product.name)\(product.maker.map { " · \($0)" } ?? "")")
+                console.output(
+                    "   \(SuggestionText.size(candidate)) · \(SuggestionText.price(product))"
+                        + "\(Self.expiredMark(product, now: now)) · \(product.sources.first?.source ?? "")")
+                if let read = SuggestionText.pageSize(candidate) { console.output("   \(read)") }
+                if let credit = product.sources.first.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
+                    console.output("   \(credit)")
+                }
+                console.output("   \(SuggestionText.why(candidate, profile: profile))")
+                console.output("   \(product.pageURL)")
+            }
         }
 
         /// " (expired)" when every source entry of `product` has expired, so its price is not current.
