@@ -9,6 +9,8 @@ public final class StandInProgramHost: PluginProgramHosting {
         case line(String)
         case raw(Data)
         case tooLong
+        /// The host's queue of unread output overflowed.
+        case overflow
         /// The program says nothing: the next wait ends silent whatever its length.
         case silent
         /// Standard output ends.
@@ -32,13 +34,15 @@ public final class StandInProgramHost: PluginProgramHosting {
     private let exit: ProgramExit
     private let launchFailure: ProgramLaunchError?
     private let exitsOnlyAfter: Bool
+    private let stalls: Set<Int>
 
     /// `ignoresShutdown`: the made-up program ignores `shutdown` and SIGTERM and stays running until killed.
     public init(
         probe: SandboxProbe = .available, signature: ProgramSignature = .valid, exit: ProgramExit = ProgramExit(),
-        launchFailure: ProgramLaunchError? = nil, ignoresShutdown: Bool = false,
+        launchFailure: ProgramLaunchError? = nil, ignoresShutdown: Bool = false, stallsWrites: Set<Int> = [],
         script: @escaping Script = { _, _ in [] }
     ) {
+        self.stalls = stallsWrites
         self.probe = probe
         self.signature = signature
         self.exit = exit
@@ -57,6 +61,7 @@ public final class StandInProgramHost: PluginProgramHosting {
         self.exit = exit
         self.launchFailure = nil
         self.exitsOnlyAfter = false
+        self.stalls = []
         self.makeScript = makeScript
     }
 
@@ -79,7 +84,8 @@ public final class StandInProgramHost: PluginProgramHosting {
 
     public func launch(_ launch: ProgramLaunch) async throws(ProgramLaunchError) -> any ProgramProcess {
         if let launchFailure { throw launchFailure }
-        let process = StandInRunningProgram(script: makeScript(), exit: exit, ignoresShutdown: exitsOnlyAfter)
+        let process = StandInRunningProgram(
+            script: makeScript(), exit: exit, ignoresShutdown: exitsOnlyAfter, stalls: stalls)
         state.withLock {
             $0.launches.append(launch)
             $0.processes.append(process)
@@ -138,6 +144,7 @@ public final class StandInRunningProgram: ProgramProcess {
         var stdinClosed = false
         var sentShutdown = false
         var closed = false
+        var attempts = 0
     }
     public typealias Reply = StandInProgramHost.Reply
 
@@ -146,7 +153,10 @@ public final class StandInRunningProgram: ProgramProcess {
     private let exit: ProgramExit
     private let ignoresShutdown: Bool
 
-    init(script: @escaping StandInProgramHost.Script, exit: ProgramExit, ignoresShutdown: Bool) {
+    private let stalls: Set<Int>
+
+    init(script: @escaping StandInProgramHost.Script, exit: ProgramExit, ignoresShutdown: Bool, stalls: Set<Int> = []) {
+        self.stalls = stalls
         self.script = script
         self.exit = exit
         self.ignoresShutdown = ignoresShutdown
@@ -157,10 +167,12 @@ public final class StandInRunningProgram: ProgramProcess {
     public var wasTerminated: Bool { state.withLock { $0.terminated } }
     public var wasKilled: Bool { state.withLock { $0.killed } }
 
-    public func write(_ line: Data) async -> Bool {
+    public func write(_ line: Data, within seconds: Double) async -> Bool {
         let text = String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines)
         let index = state.withLock { state -> Int? in
             guard !state.stdinClosed else { return nil }
+            state.attempts += 1
+            if stalls.contains(state.attempts - 1) { return nil }
             state.written.append(text)
             return state.written.count - 1
         }
@@ -185,6 +197,7 @@ public final class StandInRunningProgram: ProgramProcess {
         case .line(let text)?: return .line(Data(text.utf8))
         case .raw(let data)?: return .line(data)
         case .tooLong?: return .lineTooLong
+        case .overflow?: return .overflow
         case .close?:
             state.withLock { $0.closed = true }
             return .closed

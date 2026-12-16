@@ -189,7 +189,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           only into the feed's URL and headers), `PluginRunner` with `CatalogWriter` and `CatalogFileName`
                           (fetch, translate, write a full merged snapshot, complete only when the feed was read to its end),
                           `PluginRemoval` (data, secrets, copy, trust, in an order a rerun finishes) and `PluginCheck` (the
-                          offline test cases: `feed.csv`, `feed.tsv`, `feed.json`, `feed.xml` and a saved `page.html`); nothing here names the network, a process or the Keychain (`PluginGuardTests`); Phase 4 runs a tier-2 plugin, a program (decisions 960 to 968), still with no process here: `ProgramMessage` and
+                          offline test cases: `feed.csv`, `feed.tsv`, `feed.json`, `feed.xml` and a saved `page.html`); nothing here names the network, a process or the Keychain (`PluginGuardTests`); Phase 4 runs a tier-2 plugin, a program (decisions 960 to 975), still with no process here: `ProgramMessage` and
                           `HostMessage` (the protocol, version 1), `ProgramSession` (the handshake, the host's fetches for the
                           program through the one `PolicedTransport`, the product checks, the timers and the end of a run, over
                           the seam), `ProgramSandboxProfile` (the generated `sandbox-exec` profile and the environment),

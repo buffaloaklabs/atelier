@@ -101,19 +101,30 @@ struct ListingGuardTests {
     }
 
     @Test func noTestStartsAProgramButTheOwnersGatedOne() throws {
-        // A tier-2 plugin's program starts only in `AtelierPluginHost` (decisions 960 and 965): no test names the live host
-        // or `sandbox-exec`, except the owner's own check, which runs only when `ATELIER_RUN_SANDBOX_TESTS=1`.
+        // A tier-2 plugin's program starts only in `AtelierPluginHost` (decisions 960 and 965): no test names the live host,
+        // its internals, `sandbox-exec` or a way to the live parts, except the owner's own check, which holds one suite
+        // and nothing else, and runs only when `ATELIER_RUN_SANDBOX_TESTS=1` (decision 970).
+        let forbidden = [
+            "SandboxedProgram" + "Host(", "SandboxedProgram" + "Host.run(", "Running" + "Program(",
+            "with" + "LiveParts",
+            "liveProgram" + "Host", "sandbox" + "-exec", "sandbox" + "_exec", "ProgramGroups" + ".killAll",
+        ]
         var found: [String] = []
         for (name, text) in try Self.testFiles() {
             if name == "OwnersSandboxTests.swift" {
-                if !text.contains("ATELIER_RUN_SANDBOX" + "_TESTS") || !text.contains(".enabled(" + "if:") {
-                    found.append("\(name): not gated on the owner's variable")
+                let suites = text.components(separatedBy: "@Suite(").count - 1
+                let gated = text.contains("ATELIER_RUN_SANDBOX" + "_TESTS") && text.contains(".enabled(" + "if:")
+                // A test outside the suite would sit at the file's first indent level, under `#if`.
+                let outside = text.split(separator: "\n").contains { $0.hasPrefix("    @Test") }
+                if suites != 1 || !gated || outside {
+                    found.append("\(name): not exactly one suite, gated on the owner's variable")
                 }
                 continue
             }
-            for forbidden in ["SandboxedProgram" + "Host(", "sandbox" + "-exec", "sandbox" + "_exec"]
-            where text.contains(forbidden) {
-                found.append("\(name): \(forbidden)")
+            for word in forbidden where text.contains(word) { found.append("\(name): \(word)") }
+            // The CLI-model tests spawn `/bin/sleep` to test process groups; no other test spawns directly.
+            if name != "SubprocessTests.swift", text.contains("posix" + "_spawn(") {
+                found.append("\(name): posix_spawn")
             }
         }
         #expect(found.isEmpty, "\(found)")

@@ -108,7 +108,10 @@ public struct PluginInstaller: Sendable {
             manifestSHA256: plan.staged.manifestHash, treeSHA256: treeHash,
             acceptedTermsVersion: plan.manifest.terms.termsVersion, acceptedHosts: plan.manifest.network.hosts,
             acceptedAt: now(), origin: plan.origin,
-            secretKeys: plan.manifest.settings.filter(\.secret).map(\.key))
+            secretKeys: plan.manifest.settings.filter(\.secret).map(\.key),
+            program: plan.manifest.program.map {
+                AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter)
+            })
         do {
             try store.updateTrust { $0.plugins[id] = record }
         } catch {

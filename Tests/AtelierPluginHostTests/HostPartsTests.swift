@@ -84,7 +84,13 @@
             try Data(count: 1000).write(to: folder.appending(path: "a/one"))
             try Data(count: 24).write(to: folder.appending(path: "two"))
             #expect(RunningProgram.bytes(in: folder.path) == 1024)
-            #expect(RunningProgram.residentBytes(ofGroup: 1) == 0 || RunningProgram.residentBytes(ofGroup: 1) >= 0)
+            let measured = RunningProgram.measure(folder: folder.path)
+            #expect(
+                measured.entries == 3 && !measured.exceeds(bytes: 2000, entries: 10)
+                    && measured.exceeds(bytes: 100, entries: 10))
+            #expect(measured.exceeds(bytes: 5000, entries: 2))
+            #expect(RunningProgram.residentBytes(ofGroup: getpgrp()) > 0, "this test process is in its own group")
+            #expect(RunningProgram.residentBytes(ofGroup: 99_999_999) == 0)
         }
     }
 #endif

@@ -62,8 +62,9 @@ extension PluginsCommand {
                             ?? "a compiled program, which must be signed")
                         + " (\(program.executable))")
                 console.output(
-                    "  it runs in a sandbox on this Mac: it reads only its own folder, writes only a scratch folder, and has "
-                        + "no network; Drawing Room fetches for it from the hosts above")
+                    "  it runs in a sandbox on this Mac: it writes only a scratch folder, has no network, and Drawing Room "
+                        + "fetches for it from the hosts above")
+                for line in PluginsCommand.programReach(program) { console.output(line) }
                 console.output(
                     "  its limits: \(PluginCeilings.programCPUSeconds) s of CPU, "
                         + "\(PluginCeilings.programMemoryBytes / (1024 * 1024)) MiB of memory, "

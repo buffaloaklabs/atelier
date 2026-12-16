@@ -38,6 +38,7 @@ struct ProgramCheckTests {
                     )
                 ]
             case 2:
+                guard line.contains("\"type\":\"response\"") else { return [] }
                 return [.line(Fixture.product("EX-1")), .line(Fixture.done(count: 1, fetches: 1))]
             default: return []
             }
@@ -102,7 +103,8 @@ struct ProgramCheckTests {
         let none = await PluginCheck.runProgram(
             folder: folder,
             host: StandInProgramHost { index, line in
-                index == 0 ? [.line(hello)] : Self.program()(index, line)
+                if index == 0 { return [.line(hello)] }
+                return line.contains("\"type\":\"shutdown\"") ? [] : Self.program()(index, line)
             }, ownerTrusts: true)
         #expect(none.isClean && none.cases[0].problems.contains { $0.contains("offers no check") }, "\(none)")
         let crash = await PluginCheck.runProgram(

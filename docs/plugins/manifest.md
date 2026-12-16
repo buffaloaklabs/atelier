@@ -174,7 +174,7 @@ When a merchant needs logic a manifest cannot say (a signed request, a cursor th
 | Key | Meaning |
 |---|---|
 | `executable` | The program, a path inside the plugin's folder. |
-| `interpreter` | For a script: an absolute path that is its own real path (not a link), such as `/bin/sh`. The owner reads it when installing. Never `/usr/bin/python3` or another Xcode shim: those fail inside the sandbox. Absent for a compiled program, which must be a Mach-O file signed at least ad hoc. |
+| `interpreter` | For a script: a path whose real location is in `/bin`, `/usr/bin` or a Homebrew keg (`/opt/homebrew/Cellar/<formula>/<version>/` or `/usr/local/Cellar/...`); it may be written as the link Homebrew makes (`/opt/homebrew/bin/python3.12`). Anything else, a path under a home folder included, is refused. Never `/usr/bin/python3` or another Xcode shim: those fail inside the sandbox. Absent for a compiled program, which must be a Mach-O file signed at least ad hoc. |
 | `allowsPost` | Whether the program may ask for a `POST` (default false). |
 | `maxRunSeconds` | The longest a run may take, at most 3,600. |
 
@@ -182,7 +182,7 @@ When a merchant needs logic a manifest cannot say (a signed request, a cursor th
 
 ### The sandbox
 
-The program can read its own folder and the system's, write only a scratch folder that is its working directory and is deleted afterward, and has no network. It starts with no `HOME` and an environment of `PATH`, `LANG`, `TMPDIR` and `DRAWING_ROOM_PLUGIN`. It is limited to 600 seconds of CPU, 64 MiB for a file, 64 open files, 1 GiB of memory and 512 MiB of scratch space, and runs in its own process group, which is ended with it. If the sandbox is not available on the Mac, a program plugin is not installed, checked or run.
+The program can read and run its own folder, `/bin`, `/usr/bin`, `/usr/lib` and `/usr/libexec` (never `/usr/local`) and its interpreter's Homebrew keg, see the names of the folders above them and no more, write only a scratch folder that is its working directory and is deleted afterward, and has no network. It starts with no `HOME` and an environment of `PATH`, `LANG`, `TMPDIR` and `DRAWING_ROOM_PLUGIN`. It is limited to 600 seconds of CPU, 64 MiB for a file, 64 open files, 1 GiB of memory and 512 MiB (and 100,000 entries) of scratch space, 10,000 fetches and 2 GB of answers a run, and runs in its own process group, which is ended with it together with every process it started, even one that left the group. Anything the program leaves running is ended with the run. If the sandbox is not available on the Mac, a program plugin is not installed, checked or run.
 
 ### The protocol (version 1)
 
@@ -205,6 +205,10 @@ host    {"type":"shutdown"}
 - **Records.** `header` (optional) restates `source`, `termsVersion` and `terms`; any difference from the manifest's fails the run. `product` is a catalog line (see `schemas/CatalogLine.schema.json`, `type` `product`): `source` is forced to the manifest `id`, each offer's `seenAt` to the fetch time, a missing or unknown field costs that product alone, and the host never guesses one. `delete` is `{"itemID": "..."}`. `problem` is `{"message": "..."}` for something skipped; `error` is `{"kind":"auth"|"rateLimited"|"unavailable"|"badRequest"|"internal","message":"...","fatal":true|false}`, and a fatal one ends the run. `progress` and `state` are accepted and ignored in version 1.
 - **`done`** is `{"type":"done","count":N,"complete":true,"fetches":M}`: `count` is the `product` and `delete` messages sent, and `fetches` the responses the program read. The snapshot is `complete` only if they match what Drawing Room saw, `complete` is true, and the program exits 0 after `shutdown`; otherwise the products read are kept and the snapshot is incomplete, so no product is dropped.
 - **Time.** `hello` within 10 seconds; `check` within 60; a `read` may be silent for 120 seconds (time Drawing Room spends fetching does not count) and run `maxRunSeconds` in all. When Drawing Room ends a run it sends `cancel`, waits 5 seconds, sends SIGTERM, waits 5 more and sends SIGKILL.
+
+### What a program can learn
+
+Besides what a fetch returns, a program can read the machine's host name and the account name and home path (macOS lets every process do so), and what is in the folders above. It can send what it learns, and the settings' non-secret values, to a declared host in a fetch, since that is the one channel it has. A secret is never given to it. Drawing Room does not hide the host name or the account name.
 
 ### Testing a program offline
 

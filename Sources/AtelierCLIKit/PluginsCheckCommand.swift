@@ -36,7 +36,10 @@ extension PluginsCommand {
 
         public init() {}
 
-        public func run() async throws { try await execute(console: .standard) }
+        public func run() async throws {
+            nonisolated(unsafe) let command = self
+            try await PluginsCommand.interruptible { try await command.execute(console: .standard) }
+        }
 
         func execute(console: Console) async throws {
             let folder = try resolve(console: console)
@@ -81,8 +84,13 @@ extension PluginsCommand {
                     throw ExitCode(1)
                 }
                 console.output(
-                    "\(manifest.name) is a program. Checking it runs it in the sandbox on this Mac, with no network, "
-                        + "over the recorded responses in its tests.")
+                    "\(manifest.name) is a program"
+                        + (manifest.program?.interpreter.map { ", run by \($0)" } ?? ", a compiled one")
+                        + " (\(manifest.program?.executable ?? "")). Checking it runs it in the sandbox on this Mac, with no "
+                        + "network, over the recorded responses in its tests.")
+                if let program = manifest.program {
+                    for line in PluginsCommand.programReach(program) { console.output(line) }
+                }
                 guard let answer = PluginsCommand.confirm("Run it? [y/N]") else {
                     console.error("There is no terminal to ask on; pass --trust to run it.")
                     throw ExitCode(1)

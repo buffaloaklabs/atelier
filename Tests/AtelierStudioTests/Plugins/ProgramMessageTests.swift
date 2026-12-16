@@ -124,6 +124,7 @@ struct ProgramMessageTests {
 @Suite("ProgramSandboxProfile")
 struct ProgramSandboxProfileTests {
     let install = "/opt/plugins/example-program"
+    let home = "/" + "Users/someone"
     let scratch = "/var/folders/ab/run-1/scratch"
 
     @Test func theProfileDeniesByDefaultAndTheNetworkAndWritesOnlyScratch() throws {
@@ -138,7 +139,7 @@ struct ProgramSandboxProfileTests {
         #expect(!profile.contains("network-outbound") && !profile.contains("(allow default)"))
     }
 
-    @Test func anInterpreterOutsideTheSystemGetsItsPrefix() throws {
+    @Test func anInterpreterIsGrantedItsHomebrewKegAndNothingBroader() throws {
         let path = "/opt/homebrew/Cellar/python@3.12/3.12.1/bin/python3.12"
         let prefix = try #require(ProgramSandboxProfile.interpreterPrefix(for: path))
         #expect(prefix == "/opt/homebrew/Cellar/python@3.12/3.12.1")
@@ -148,11 +149,39 @@ struct ProgramSandboxProfileTests {
         #expect(ProgramSandboxProfile.interpreterPrefix(for: "/bin/sh") == nil)
         #expect(ProgramSandboxProfile.interpreterPrefix(for: "/usr/bin/ruby") == nil)
         #expect(
-            ProgramSandboxProfile.interpreterPrefix(for: "/Library/Developer/CommandLineTools/usr/bin/python3")
-                == "/Library/Developer/CommandLineTools")
-        #expect(ProgramSandboxProfile.interpreterPrefix(for: "/opt/tool") == nil)
-        #expect(ProgramSandboxProfile.interpreterPrefix(for: "/opt/tools/py") == "/opt/tools")
-        #expect(ProgramSandboxProfile.interpreterPrefix(for: "/usr/local/bin/node") == "/usr/local")
+            ProgramSandboxProfile.interpreterPrefix(for: "/usr/local/Cellar/node/22.1.0/bin/node")
+                == "/usr/local/Cellar/node/22.1.0")
+        // Never a home folder, and never a parent of a keg.
+        for refused in ["\(home)/bin/python3", "\(home)/tool", "\(home)/.cargo/bin/deno", "/opt/tool"] {
+            #expect(ProgramSandboxProfile.interpreterPrefix(for: refused) == nil, "\(refused)")
+            #expect(!ProgramSandboxProfile.isAllowedRealInterpreter(refused), "\(refused)")
+            #expect(!ProgramSandboxProfile.isAllowedInterpreterName(refused), "\(refused)")
+        }
+        #expect(ProgramSandboxProfile.interpreterPrefix(for: "/opt/homebrew/Cellar/python@3.12") == nil)
+        #expect(ProgramSandboxProfile.interpreterPrefix(for: "/opt/homebrew/Cellar/python@3.12/3.12.1") == nil)
+        #expect(
+            ProgramSandboxProfile.isAllowedRealInterpreter("/bin/sh")
+                && ProgramSandboxProfile.isAllowedRealInterpreter(path))
+        #expect(!ProgramSandboxProfile.isAllowedRealInterpreter("/opt/homebrew/bin/python3"), "a link, not a real path")
+        #expect(ProgramSandboxProfile.isAllowedInterpreterName("/opt/homebrew/bin/python3"))
+        #expect(ProgramSandboxProfile.isAllowedInterpreterName("/opt/homebrew/opt/python@3.12/bin/python3.12"))
+        #expect(!ProgramSandboxProfile.isAllowedInterpreterName("\(home)/bin/python3"))
+        let summary = ProgramSandboxProfile.readableSummary(interpreterPrefix: prefix).joined(separator: "; ")
+        #expect(summary.contains(prefix) && summary.contains("/usr/lib") && !summary.contains("/usr/local"))
+    }
+
+    @Test func ancestorsMayBeLookedAtNotListedAndUsrLocalIsNeverRead() throws {
+        let profile = try ProgramSandboxProfile.make(
+            installFolder: "\(home)/Library/plugins/example-program", scratchFolder: scratch, interpreterPrefix: nil)
+        let lines = profile.split(separator: "\n").map(String.init)
+        let metadata = try #require(lines.first { $0.hasPrefix("(allow file-read-metadata") })
+        #expect(metadata.contains("(literal \"\(home)/Library\")") && metadata.contains("(literal \"/" + "Users\")"))
+        for line in lines where line.hasPrefix("(allow file-read*") || line.hasPrefix("(allow file-read-data") {
+            #expect(!line.contains("(literal \"\(home)"), "\(line)")
+            #expect(!line.contains("(literal \"/var"), "\(line)")
+        }
+        #expect(!profile.contains("(subpath \"/usr\")") && !profile.contains("/usr/local"))
+        #expect(profile.contains("(subpath \"/usr/lib\")"))
     }
 
     @Test func pathsAreEscapedAndBadOnesRefused() throws {

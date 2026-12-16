@@ -131,9 +131,23 @@ public struct ProgramSession: Sendable {
 
         func fail(_ text: String) { if failure == nil { failure = redactor.redact(text) } }
         var transcript: [String] = []
+        var writeFailed = false
+        var replyBytes = 0
+        var noise = 0
+        /// A write the program must take within the run's own timers: what is left of the run, and the silence limit.
         func send(_ line: Data) async -> Bool {
-            transcript.append("> " + String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines))
-            return await process.write(line)
+            if record {
+                transcript.append("> " + String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines))
+            }
+            let left = totalSeconds - (elapsed() - started)
+            guard left > 0 else {
+                writeFailed = true
+                return false
+            }
+            let sent = await process.write(
+                line, within: min(isCheck ? PluginCeilings.checkSeconds : PluginCeilings.silenceSeconds, left))
+            if !sent { writeFailed = true }
+            return sent
         }
 
         // The handshake.
@@ -142,7 +156,7 @@ public struct ProgramSession: Sendable {
         } else {
             switch await receive(process, within: PluginCeilings.helloSeconds, started: started, requestID: nil) {
             case .message(.hello(let version, let format, let id, let programVersion, let capabilities), let raw):
-                transcript.append("< " + String(decoding: raw, as: UTF8.self))
+                if record { transcript.append("< " + String(decoding: raw, as: UTF8.self)) }
                 if version != ProgramProtocol.version || format != ProgramProtocol.formatVersion {
                     fail(
                         "the program speaks protocol \(version) and format \(format); this build speaks \(ProgramProtocol.version) and \(ProgramProtocol.formatVersion)"
@@ -184,7 +198,7 @@ public struct ProgramSession: Sendable {
             case .failure(let why):
                 fail(why)
             case .message(let message, let raw):
-                transcript.append("< " + String(decoding: raw, as: UTF8.self))
+                if record { transcript.append("< " + String(decoding: raw, as: UTF8.self)) }
                 switch message {
                 case .hello: fail("the program said hello twice")
                 case .check(let ok, let text):
@@ -196,8 +210,18 @@ public struct ProgramSession: Sendable {
                     sawDone = true
                     doneComplete = true
                 case .fetch(let id, let method, let url, let headers, let body):
+                    if outcome.fetches >= PluginCeilings.programMaxFetches
+                        || replyBytes >= PluginCeilings.programMaxResponseBytes
+                    {
+                        outcome.stoppedAtMaximum = true
+                        stoppedEarly = true
+                        outcome.note(
+                            "The run stopped: the program asked for more than the host sends one program in a run.")
+                        break
+                    }
                     let reply = await answer(
                         fetch: id, method: method, url: url, headers: headers, body: body)
+                    replyBytes += reply.count
                     outcome.fetches += 1
                     if await !send(reply) { fail("the program closed its input while a fetch was open") }
                 case .header(let source, let termsVersion, let terms):
@@ -236,11 +260,15 @@ public struct ProgramSession: Sendable {
                         outcome.note(
                             "Record \(outcome.rows): the item \(clip(itemID)) is listed twice; skipped.")
                     }
-                case .state(let cursor): outcome.state = cursor
-                case .progress: break
+                case .state(let cursor):
+                    noise += 1
+                    outcome.state = cursor
+                case .progress: noise += 1
                 case .problem(let text):
+                    noise += 1
                     outcome.note("The program: \(redactor.redact(text))")
                 case .error(_, let text, let fatal):
+                    noise += 1
                     outcome.note("The program: \(redactor.redact(text))")
                     if fatal { fail("the program reported a fatal error: \(text)") }
                 case .done(let count, let complete, let fetches):
@@ -259,12 +287,31 @@ public struct ProgramSession: Sendable {
                     }
                 }
             }
+            if noise > PluginCeilings.programMaxNoiseMessages {
+                fail(
+                    "the program sent more than \(PluginCeilings.programMaxNoiseMessages) progress, problem, state and error messages"
+                )
+            }
             if Task.isCancelled, failure == nil { fail("the run was canceled") }
         }
 
         // The end: a polite request, then the signals.
         let polite: HostMessage = (sawDone && failure == nil) ? .shutdown : .cancel
-        _ = await send(polite.encoded())
+        if !writeFailed { _ = await send(polite.encoded()) }
+        if sawDone, failure == nil, !writeFailed {
+            // After `done` the program says nothing more: a second message, `done` or not, fails the run.
+            drain: while true {
+                switch await process.nextEvent(within: PluginCeilings.cancelGraceSeconds) {
+                case .line:
+                    fail("the program sent a message after done")
+                    break drain
+                case .lineTooLong, .overflow:
+                    fail("the program wrote more after done than the host reads")
+                    break drain
+                case .closed, .silent: break drain
+                }
+            }
+        }
         let exit = await finish(process)
         if let exit {
             for line in standardErrorLines(exit.standardError) {
@@ -307,6 +354,8 @@ public struct ProgramSession: Sendable {
             return .failure("the program said nothing for \(Int(seconds)) seconds")
         case .closed: return .failure("the program ended its output without saying done")
         case .lineTooLong: return .failure("the program wrote a line longer than \(ProgramProtocol.maximumLine) bytes")
+        case .overflow:
+            return .failure("the program wrote more than the host holds unread, and was ended")
         case .line(let data):
             do {
                 return .message(try ProgramMessage.parse(data, requestID: requestID), data)
@@ -475,10 +524,8 @@ public struct ProgramSession: Sendable {
         }
         var headersOut = response.headers.mapValues { redactor.redact($0) }
         headersOut = headersOut.filter { !redactor.contains($0.key) }
-        var bodyOut = response.body
-        if let text = String(data: bodyOut, encoding: .utf8), redactor.contains(text) {
-            bodyOut = Data(redactor.redact(text).utf8)
-        }
+        // Redacted as bytes, so a body that is not UTF-8 (an error page in Latin-1) leaks no key either (decision 970).
+        let bodyOut = redactor.redact(response.body)
         let line = HostMessage.response(id: id, status: response.status, headers: headersOut, body: bodyOut).encoded()
         if line.count > ProgramProtocol.maximumLine {
             return HostMessage.fetchError(id: id, kind: .tooLarge, message: "the response does not fit in one line")

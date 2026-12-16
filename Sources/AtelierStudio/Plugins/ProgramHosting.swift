@@ -92,6 +92,8 @@ public enum ProgramEvent: Sendable, Equatable {
     case lineTooLong
     /// Standard output ended.
     case closed
+    /// The program wrote faster than the host reads and its output was cut off: the run ends incomplete.
+    case overflow
     /// Nothing came within the time asked for.
     case silent
 }
@@ -122,8 +124,9 @@ public struct ProgramExit: Sendable, Equatable {
 
 /// A running program (decision 965).
 public protocol ProgramProcess: Sendable {
-    /// Writes `line`, which already ends in a line feed, to the program's standard input; false when it is closed.
-    func write(_ line: Data) async -> Bool
+    /// Writes `line`, which already ends in a line feed, to the program's standard input within `seconds`; false when it
+    /// is closed, the time passes (the program does not read) or the task is canceled (decision 970).
+    func write(_ line: Data, within seconds: Double) async -> Bool
     /// The next thing the program wrote, or `.silent` when nothing came in `seconds`, and at once when the task is
     /// canceled.
     func nextEvent(within seconds: Double) async -> ProgramEvent

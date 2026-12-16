@@ -30,13 +30,22 @@ public enum ProgramFiles {
         return found
     }
 
-    /// Why `interpreter` is not a regular file that is its own real path; `nil` when it is.
+    /// Why `interpreter` may not run a program; `nil` when it may (decision 970). It must be written as an allowed name,
+    /// be a regular file, and resolve (every link followed) to a real path in `/bin`, `/usr/bin` or a Homebrew keg.
     public static func interpreterProblem(_ interpreter: String) -> String? {
+        guard ProgramSandboxProfile.isAllowedInterpreterName(interpreter) else {
+            return "\(interpreter) is not in /bin, /usr/bin or a Homebrew folder, the only places an interpreter may be"
+        }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: interpreter, isDirectory: &isDirectory), !isDirectory.boolValue
         else { return "\(interpreter) is not a file on this Mac" }
         let real = realPath(of: URL(fileURLWithPath: interpreter)).path
-        if real != interpreter { return "\(interpreter) is a link to \(real); name the real path" }
+        guard ProgramSandboxProfile.isAllowedRealInterpreter(real) else {
+            return "\(interpreter) leads to \(real), which is not in /bin, /usr/bin or a Homebrew keg"
+        }
+        if PluginManifestValidator.shimInterpreters.contains(real) {
+            return "\(real) is a shim that needs Xcode's tools"
+        }
         return nil
     }
 

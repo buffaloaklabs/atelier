@@ -62,4 +62,13 @@ struct PluginHostGuardTests {
         #expect(declaration.contains("ulimit") && declaration.contains("exec"))
         #expect(!declaration.contains("\\(") && !declaration.contains("launch."))
     }
+
+    @Test func aBareProcessIsUsedOnlyForTheHostsOwnShortCommands() throws {
+        var count = 0
+        for (_, text) in try Self.files(under: "AtelierPluginHost") {
+            count += text.components(separatedBy: "Process" + "()").count - 1
+        }
+        // One: `SandboxedProgramHost.run`, which the probe and `codesign` use with fixed arguments.
+        #expect(count == 1)
+    }
 }

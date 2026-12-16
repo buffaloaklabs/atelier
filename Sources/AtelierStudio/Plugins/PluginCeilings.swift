@@ -59,4 +59,15 @@ public enum PluginCeilings {
     /// The most lines of a program's standard error kept, and the most bytes read of it.
     public static let programErrorLines = 20
     public static let programErrorBytes = 64 * 1024
+    /// The most fetches a program may ask for in a run, and the most bytes the host sends it in answers; a run that
+    /// reaches either ends incomplete (decision 970).
+    public static let programMaxFetches = 10_000
+    public static let programMaxResponseBytes = 2_000_000_000
+    /// The most `progress`, `problem`, `state` and `error` messages in a run.
+    public static let programMaxNoiseMessages = 10_000
+    /// The most output the host holds unread, in lines and bytes (decision 970).
+    public static let programMaxQueuedLines = 1_024
+    public static let programMaxQueuedBytes = 16 * 1024 * 1024
+    /// The most files and folders a scratch folder may hold.
+    public static let programScratchEntries = 100_000
 }

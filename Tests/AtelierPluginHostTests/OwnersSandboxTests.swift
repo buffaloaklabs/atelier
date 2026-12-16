@@ -20,6 +20,20 @@
                 .deletingLastPathComponent()
         }
 
+        /// Whether a process whose command line has `fragment` is running; macOS `pgrep` has no long form of `-f`.
+        nonisolated(unsafe) static var lastListing = ""
+        static func isRunning(_ fragment: String) -> Bool {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+            process.arguments = ["-lf", fragment]
+            let output = Pipe()
+            process.standardOutput = output
+            defer { lastListing = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }
+            guard (try? process.run()) != nil else { return false }
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        }
+
         static func hostileManifest() -> PluginManifest {
             PluginManifest(
                 id: "example-hostile", name: "Example Hostile", version: "1.0.0", license: "MIT", tier: 2,
@@ -59,6 +73,15 @@
             { /usr/bin/nc -z -w 2 1.1.1.1 443; } 2>/dev/null && say "raw-network: ALLOWED" || say "raw-network: denied"
             { /bin/cp /bin/ls ./ls-copy && ./ls-copy / >/dev/null; } 2>/dev/null && say "exec-scratch: ALLOWED" || say "exec-scratch: denied"
             [ -z "$HOME" ] && say "home-env: unset" || say "home-env: SET"
+            here=$(dirname "$0")
+            { ls "$here/../.." >/dev/null; } 2>/dev/null && say "list-parent: ALLOWED" || say "list-parent: denied"
+            { cat "$here/../../sibling/secret.txt" >/dev/null; } 2>/dev/null && say "read-sibling: ALLOWED" || say "read-sibling: denied"
+            { ls /usr/local >/dev/null; } 2>/dev/null && say "usr-local: ALLOWED" || say "usr-local: denied"
+            dd if=/dev/zero of=./big bs=1048576 count=70 2>/dev/null
+            say "file-size: $(wc -c < ./big | tr -d ' ')"
+            /usr/bin/perl -e 'use POSIX (); POSIX::setsid(); exec "sleep", "4712"' &
+            say "setsid-child: $!"
+            sleep 3
             sleep 4711 &
             say "child: $!"
             printf '{"type":"done","count":0,"complete":true,"fetches":0}\\n'
@@ -80,12 +103,27 @@
             let folder = real.appending(path: "example-hostile", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(
                 at: folder.appending(path: "bin"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: real.appending(path: "sibling"), withIntermediateDirectories: true)
+            try Data("secret".utf8).write(to: real.appending(path: "sibling/secret.txt"))
             try ContractCoding.encoder.encode(manifest).write(to: folder.appending(path: "plugin.json"))
             try Data(script.utf8).write(to: folder.appending(path: "bin/plugin"))
             try FileManager.default.createDirectory(
                 at: folder.appending(path: "tests/one"), withIntermediateDirectories: true)
             try Data().write(to: folder.appending(path: "tests/one/responses.jsonl"))
-            let report = await PluginCheck.runProgram(folder: folder, host: SandboxedProgramHost(), ownerTrusts: true)
+            // While the program runs, host-side, the escaped child is seen alive (the escape is a live one).
+            let running = Task {
+                await PluginCheck.runProgram(folder: folder, host: SandboxedProgramHost(), ownerTrusts: true)
+            }
+            var sawEscapee = false
+            for _ in 0..<60 where !sawEscapee {
+                try await Task.sleep(for: .milliseconds(200))
+                sawEscapee = Self.isRunning("sleep 4712")
+            }
+            let report = await running.value
+            #expect(sawEscapee, "no sleep 4712 was seen while the program ran")
+            for _ in 0..<15 where Self.isRunning("sleep 4712") { try await Task.sleep(for: .milliseconds(200)) }
+            #expect(!Self.isRunning("sleep 4712"), "the setsid child outlived the run: \(Self.lastListing)")
             let problems = report.cases.flatMap(\.problems).joined(separator: "\n")
             #expect(problems.contains("write-outside: denied") && !FileManager.default.fileExists(atPath: outside))
             #expect(problems.contains("write-scratch: allowed"))
@@ -96,6 +134,17 @@
             #expect(problems.contains("home-env: unset"))
             // The sleeping child belonged to the program's group and went with it.
             try await Task.sleep(for: .seconds(1))
+            #expect(problems.contains("list-parent: denied") && problems.contains("read-sibling: denied"))
+            #expect(problems.contains("usr-local: denied"))
+            let sizeLine = try #require(problems.split(separator: "\n").first { $0.contains("file-size:") })
+            let size = Int(sizeLine.split(separator: ":").last?.trimmingCharacters(in: .whitespaces) ?? "") ?? -1
+            #expect(size > 0 && size <= 64 * 1024 * 1024, "the file limit let \(size) bytes through")
+            let escaped = try #require(
+                problems.split(separator: "\n").first { $0.contains("setsid-child:") }.flatMap {
+                    Int32($0.split(separator: ":").last?.trimmingCharacters(in: .whitespaces) ?? "")
+                })
+            try await Task.sleep(for: .seconds(1))
+            #expect(Darwin.kill(escaped, 0) == -1 && errno == ESRCH, "the setsid child \(escaped) outlived the run")
             let child = try #require(
                 problems.split(separator: "\n").compactMap { line in
                     line.hasSuffix(" ")

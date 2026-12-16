@@ -23,6 +23,7 @@ public enum ProgramLaunchBuilder {
         let problems = ProgramFiles.findings(for: manifest, in: folder).filter { $0.severity == .error }
         if !problems.isEmpty { throw .programRefused(problems.map(\.description).joined(separator: "; ")) }
         let install = ProgramFiles.realPath(of: folder)
+        let interpreter = program.interpreter.map { ProgramFiles.realPath(of: URL(fileURLWithPath: $0)).path }
         let executable = install.appending(path: program.executable)
         if program.interpreter == nil {
             switch await host.signature(of: executable) {
@@ -47,9 +48,9 @@ public enum ProgramLaunchBuilder {
         do {
             let profile = try ProgramSandboxProfile.make(
                 installFolder: install.path, scratchFolder: scratch.path,
-                interpreterPrefix: program.interpreter.flatMap(ProgramSandboxProfile.interpreterPrefix(for:)))
+                interpreterPrefix: interpreter.flatMap(ProgramSandboxProfile.interpreterPrefix(for:)))
             let launch = ProgramLaunch(
-                executable: program.interpreter ?? executable.path,
+                executable: interpreter ?? executable.path,
                 arguments: program.interpreter == nil ? [] : [executable.path], installFolder: install.path,
                 scratchFolder: scratch.path, profile: profile,
                 environment: ProgramSandboxProfile.environment(scratchFolder: scratch.path), limits: ProgramLimits())

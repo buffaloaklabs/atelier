@@ -27,7 +27,10 @@ extension PluginsCommand {
 
         public init() {}
 
-        public func run() async throws { try await execute(console: .standard) }
+        public func run() async throws {
+            nonisolated(unsafe) let command = self
+            try await PluginsCommand.interruptible { try await command.execute(console: .standard) }
+        }
 
         func execute(console: Console) async throws {
             guard limit.map({ $0 >= 1 }) ?? true else {

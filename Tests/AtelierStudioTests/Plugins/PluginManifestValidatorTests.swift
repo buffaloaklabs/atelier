@@ -79,9 +79,21 @@ struct PluginManifestValidatorTests {
             let found = Self.errors(Self.program { $0.interpreter = interpreter })
             #expect(found.contains { $0.path == "/program/interpreter" }, "\(interpreter): \(found)")
         }
-        #expect(
-            Self.errors(Self.program { $0.interpreter = "/opt/homebrew/Cellar/python@3.12/3.12.1/bin/python3.12" })
-                .isEmpty)
+        for allowed in [
+            "/opt/homebrew/Cellar/python@3.12/3.12.1/bin/python3.12", "/opt/homebrew/bin/python3.12",
+            "/opt/homebrew/opt/python@3.12/bin/python3.12", "/usr/local/Cellar/node/22.1.0/bin/node",
+            "/usr/local/bin/node", "/usr/bin/ruby",
+        ] {
+            #expect(Self.errors(Self.program { $0.interpreter = allowed }).isEmpty, "\(allowed)")
+        }
+        let home = "/" + "Users/someone"
+        for refused in [
+            "\(home)/bin/python3", "\(home)/.cargo/bin/deno", "/opt/tools/py", "/private/var/x/bin/y", "/tmp/sh",
+        ] {
+            #expect(
+                Self.errors(Self.program { $0.interpreter = refused }).contains { $0.path == "/program/interpreter" },
+                "\(refused)")
+        }
     }
 
     @Test func aProgramsRunTimeIsUnderTheCeiling() {

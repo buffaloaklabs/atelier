@@ -396,4 +396,104 @@ struct ProgramSessionTests {
         let outcome = await Fixture.session(host: host).run(.read(limit: nil, offline: false))
         #expect(outcome.failure?.contains("no such file") == true && outcome.products.isEmpty)
     }
+
+    @Test func aSecondDoneOrAnyMessageAfterDoneFailsTheRun() async throws {
+        let host = StandInProgramHost { index, line in
+            switch index {
+            case 0: [.line(Fixture.hello)]
+            case 1: [.line(Fixture.product("EX-1")), .line(Fixture.done(count: 1))]
+            default: line.contains("shutdown") ? [.line(Fixture.done(count: 1))] : []
+            }
+        }
+        let outcome = await Fixture.session(host: host).run(.read(limit: nil, offline: false))
+        #expect(outcome.failure?.contains("after done") == true && !outcome.reachedEnd)
+        #expect(outcome.products.count == 1)
+    }
+
+    @Test func aWriteThatStallsEndsTheRunAndSendsNothingMore() async throws {
+        // The host's third line is the answer to a fetch; the program does not read it.
+        let host = StandInProgramHost(stallsWrites: [2]) { index, _ in
+            switch index {
+            case 0: [.line(Fixture.hello)]
+            case 1: [.line(#"{"type":"fetch","id":"f","method":"GET","url":"https://api.example.com/x"}"#)]
+            default: []
+            }
+        }
+        let transport = StandInTransport(["https://api.example.com/x": .body(Data("ok".utf8))])
+        let outcome = await Fixture.session(host: host, transport: transport).run(.read(limit: nil, offline: false))
+        #expect(outcome.failure?.contains("closed its input") == true && !outcome.reachedEnd)
+        let process = try #require(host.processes.first)
+        #expect(process.written.count == 2, "hello and read; no cancel into a pipe nobody reads")
+    }
+
+    @Test func aWriteGetsWhatIsLeftOfTheRun() async throws {
+        let clock = Mutex(0.0)
+        let host = StandInProgramHost { index, _ in index == 0 ? [.line(Fixture.hello)] : [] }
+        let manifest = Fixture.manifest { $0.program?.maxRunSeconds = 100 }
+        // The run is already past its limit when the request is to be written.
+        let outcome = await Fixture.session(
+            manifest, host: host,
+            elapsed: {
+                clock.withLock {
+                    $0 += 60
+                    return $0
+                }
+            }
+        ).run(.read(limit: nil, offline: false))
+        #expect(outcome.failure != nil && !outcome.reachedEnd)
+    }
+
+    @Test func anOverflowingProgramEndsTheRunWithAReason() async throws {
+        let host = StandInProgramHost { index, _ in
+            index == 0 ? [.line(Fixture.hello)] : (index == 1 ? [.overflow] : [])
+        }
+        let outcome = await Fixture.session(host: host).run(.read(limit: nil, offline: false))
+        #expect(outcome.failure?.contains("unread") == true && !outcome.reachedEnd)
+    }
+
+    @Test func tooManyProgressMessagesEndTheRun() async throws {
+        let lines = (0...PluginCeilings.programMaxNoiseMessages).map { _ in #"{"type":"progress","done":1}"# }
+        let host = Fixture.host(after: lines)
+        let outcome = await Fixture.session(host: host).run(.read(limit: nil, offline: false))
+        #expect(outcome.failure?.contains("progress, problem") == true && !outcome.reachedEnd)
+    }
+
+    @Test func aProgramThatAsksForMoreFetchesThanTheCeilingIsStoppedIncomplete() async throws {
+        let fetch = #"{"type":"fetch","id":"f","method":"GET","url":"https://api.example.com/x"}"#
+        let host = StandInProgramHost { index, _ in
+            index == 0 ? [.line(Fixture.hello)] : [.line(fetch)]
+        }
+        let transport = StandInTransport(["https://api.example.com/x": .body(Data("ok".utf8))])
+        let outcome = await Fixture.session(host: host, transport: transport).run(.read(limit: nil, offline: false))
+        #expect(outcome.stoppedAtMaximum && !outcome.reachedEnd && outcome.fetches == PluginCeilings.programMaxFetches)
+    }
+
+    @Test func aTranscriptIsKeptOnlyWhenAsked() async throws {
+        let host = Fixture.host(after: [Fixture.done(count: 0)])
+        let outcome = await Fixture.session(host: host).run(.read(limit: nil, offline: false))
+        #expect(outcome.transcript.isEmpty && outcome.reachedEnd)
+    }
+
+    @Test func aBodyThatIsNotUTF8StillLosesTheKey() async throws {
+        var body = Data([0xFF, 0xFE])
+        body.append(Data(Fixture.secret.utf8))
+        body.append(0xE9)
+        let host = StandInProgramHost { index, _ in
+            switch index {
+            case 0: [.line(Fixture.hello)]
+            case 1: [.line(#"{"type":"fetch","id":"f","method":"GET","url":"https://api.example.com/x"}"#)]
+            case 2: [.line(Fixture.done(count: 0, fetches: 1))]
+            default: []
+            }
+        }
+        let transport = StandInTransport(["https://api.example.com/x": .body(body)])
+        _ = await Fixture.session(host: host, transport: transport).run(.read(limit: nil, offline: false))
+        let reply = try #require(host.processes.first?.written.dropFirst(2).first)
+        #expect(reply.contains("bodyBase64") && !reply.contains(Data(Fixture.secret.utf8).base64EncodedString()))
+        let encoded = try #require(
+            (try JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])?["bodyBase64"] as? String)
+        let decoded = try #require(Data(base64Encoded: encoded))
+        #expect(
+            decoded.range(of: Data(Fixture.secret.utf8)) == nil && decoded.range(of: Data("[redacted]".utf8)) != nil)
+    }
 }

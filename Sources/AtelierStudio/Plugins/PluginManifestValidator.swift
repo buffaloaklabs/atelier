@@ -133,6 +133,10 @@ public enum PluginManifestValidator {
         if let interpreter = program.interpreter {
             if !isNormalizedAbsolute(interpreter) {
                 error("/program/interpreter", "must be an absolute path with no `.`, `..` or empty part")
+            } else if !ProgramSandboxProfile.isAllowedInterpreterName(interpreter) {
+                error(
+                    "/program/interpreter",
+                    "must be in /bin, /usr/bin or a Homebrew folder (/opt/homebrew or /usr/local, Cellar, opt or bin)")
             } else if shimInterpreters.contains(interpreter) {
                 error(
                     "/program/interpreter",

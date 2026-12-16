@@ -111,6 +111,23 @@ public struct PluginsCommand: AsyncParsableCommand {
         return readLine()
     }
 
+    /// Ends every program still running at once, for a second interrupt (decision 970).
+    static func killPrograms() {
+        #if os(macOS)
+            ProgramGroups.killAll()
+        #endif
+    }
+
+    /// Runs `work` so that an interrupt cancels it, which ends a running program through its normal path (`cancel`,
+    /// then SIGTERM, then SIGKILL); a second interrupt kills every program group at once (decision 970).
+    static func interruptible(_ work: @escaping @Sendable () async throws -> Void) async throws {
+        try await Interrupt.cancelingOnSignal(
+            onRepeat: {
+                killPrograms()
+                Interrupt.quit(status: 130)
+            }, work)
+    }
+
     /// Parses `arguments` as a plugins subcommand and runs it, writing to `console`: the tests' way in.
     static func execute(_ arguments: [String], console: Console) async throws {
         let command = try parseAsRoot(arguments)
@@ -162,6 +179,19 @@ public struct PluginsCommand: AsyncParsableCommand {
             if setting.secret { return !(secrets?.hasSecret(plugin: plugin.manifest.id, key: setting.key) ?? false) }
             return (plain[setting.key] ?? "").isEmpty
         }.map(\.key)
+    }
+
+    /// What a program may read and run beyond its own folder, for the install and check prompts (decision 970): the
+    /// system's folders and its interpreter's Homebrew folder, and where a linked interpreter really is.
+    static func programReach(_ program: PluginProgram) -> [String] {
+        let real = program.interpreter.map { ProgramFiles.realPath(of: URL(fileURLWithPath: $0)).path }
+        let prefix = real.flatMap(ProgramSandboxProfile.interpreterPrefix(for:))
+        var lines = [
+            "  it may also read: "
+                + ProgramSandboxProfile.readableSummary(interpreterPrefix: prefix).joined(separator: ", ")
+        ]
+        if let real, real != program.interpreter { lines.append("  its interpreter is really \(real)") }
+        return lines
     }
 
     /// A terms line for a person: the effective terms in words, with the version.

@@ -258,6 +258,8 @@ struct ProgramInstallTests {
         #expect(host.quarantineCleared == [plugins.folder("example-program")])
         #expect(installed.record.treeSHA256 == (try TreeHash.of(plugins.folder("example-program"))))
         #expect(installed.record.treeSHA256 == plan.treeHash)
+        #expect(installed.record.program == AcceptedProgram(executable: "bin/plugin", interpreter: "/bin/sh"))
+        #expect(installed.record.program?.kind == "script")
         let mode =
             try FileManager.default.attributesOfItem(
                 atPath: plugins.folder("example-program").appending(path: "bin/plugin").path)[.posixPermissions] as? Int

@@ -9,7 +9,10 @@
     /// test names it except the owner's gated `OwnersSandboxTests`.
     public struct SandboxedProgramHost: PluginProgramHosting {
         static let sandboxExec = "/usr/bin/sandbox-exec"
-        static let shell = "/bin/sh"
+        static let shell = "/bin/bash"
+        /// `ulimit -f` counts 1,024-byte blocks in `/bin/bash`, which the trampoline names itself (decision 970).
+        static func fileBlocks(_ bytes: Int64) -> Int64 { max(bytes / 1024, 1) }
+
         /// The trampoline: the limits as positional parameters, then the command, `exec`ed, so the program is the
         /// process the limits and the group belong to. Nothing the plugin supplies is ever part of this text.
         static let trampoline =
@@ -72,14 +75,20 @@
             let limits = launch.limits
             let arguments =
                 [
-                    "sh", "-c", Self.trampoline, "sh", String(limits.cpuSeconds),
-                    String(max(limits.fileBytes / 512, 1)),
+                    "bash", "-c", Self.trampoline, "bash", String(limits.cpuSeconds),
+                    String(Self.fileBlocks(limits.fileBytes)),
                     String(limits.openFiles), Self.sandboxExec, "-f", profile.path, launch.executable,
                 ] + launch.arguments
             var input: [Int32] = [0, 0]
             var output: [Int32] = [0, 0]
             var errors: [Int32] = [0, 0]
-            guard pipe(&input) == 0, pipe(&output) == 0, pipe(&errors) == 0 else {
+            guard pipe(&input) == 0 else { throw .failed("the program's pipes could not be made") }
+            guard pipe(&output) == 0 else {
+                for descriptor in input { Darwin.close(descriptor) }
+                throw .failed("the program's pipes could not be made")
+            }
+            guard pipe(&errors) == 0 else {
+                for descriptor in input + output { Darwin.close(descriptor) }
                 throw .failed("the program's pipes could not be made")
             }
             var actions: posix_spawn_file_actions_t?
