@@ -1,0 +1,66 @@
+{
+  "manifestVersion": 1,
+  "id": "example-json-api",
+  "name": "Example JSON API",
+  "version": "1.0.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 1,
+  "terms": {
+    "termsVersion": "2026-12-01",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": false,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 7,
+    "removalDeadlineDays": 2,
+    "automatedAccess": "feed",
+    "attribution": "Products from Example JSON API"
+  },
+  "network": {
+    "hosts": [
+      "api.example.com",
+      "img.example.com"
+    ],
+    "requestsPerSecond": 2,
+    "maxBytes": 20000000,
+    "maxRecords": 1000
+  },
+  "settings": [
+    {
+      "key": "apiKey",
+      "label": "API key",
+      "secret": true,
+      "required": true
+    }
+  ],
+  "feed": {
+    "url": "https://api.example.com/v1/products?page=1",
+    "format": "json",
+    "defaultUnit": "in",
+    "headers": {
+      "Authorization": "Bearer {apiKey}",
+      "Accept": "application/json"
+    },
+    "rowPath": "data.products[*]",
+    "pagination": {
+      "type": "next-url-path",
+      "path": "links.next",
+      "maxPages": 20
+    },
+    "fields": {
+      "itemID": "id",
+      "name": "name",
+      "maker": "brand.name",
+      "pageURL": "url",
+      "identifiers.gtin": "gtin",
+      "category": "categories[0]",
+      "photos": "images[*].url",
+      "offers.amount": "price.value",
+      "offers.currency": "price.currency",
+      "dimensions.width": "size.width",
+      "dimensions.depth": "size.depth",
+      "dimensions.height": "size.height",
+      "evidence.material": "material"
+    }
+  }
+}

@@ -37,7 +37,7 @@ public enum PluginCheck {
     public static let checkDate = Date(timeIntervalSince1970: 1_797_292_800)
 
     /// The feed extensions a test case may use.
-    static let feedNames = ["feed.csv", "feed.tsv"]
+    static let feedNames = ["feed.csv", "feed.tsv", "feed.json", "feed.xml", "page.html"]
 
     /// Checks the plugin in `folder`; its test cases are in `cases` when given, else `folder/tests`.
     public static func run(folder: URL, cases casesFolder: URL? = nil) -> PluginCheckReport {
@@ -62,9 +62,9 @@ public enum PluginCheck {
 
     /// The products of a test case as expected-file lines: compact JSON with sorted keys, one product a line.
     public static func expectedLines(
-        feedData: Data, manifest: PluginManifest, feed: PluginFeed
+        feedData: Data, manifest: PluginManifest, feed: PluginFeed, isPage: Bool = false
     ) throws -> [String] {
-        let result = translate(feedData, manifest: manifest, feed: feed)
+        let result = translate(feedData, manifest: manifest, feed: feed, isPage: isPage)
         let encoder = ContractCoding.encoder
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try result.products.map { String(decoding: try encoder.encode(CatalogLine.product($0)), as: UTF8.self) }
@@ -84,10 +84,27 @@ public enum PluginCheck {
 
     // MARK: One case
 
-    private static func translate(_ data: Data, manifest: PluginManifest, feed: PluginFeed) -> TranslationResult {
-        FeedTranslator.translate(
-            data, feed: feed, source: manifest.id, fetchedAt: checkDate, maxRecords: PluginCeilings.maxRecords,
-            gate: URLGate(hosts: manifest.network.hosts), redactor: SecretRedactor(secrets: []))
+    private static func translate(
+        _ data: Data, manifest: PluginManifest, feed: PluginFeed, isPage: Bool = false
+    ) -> TranslationResult {
+        let gate = URLGate(hosts: manifest.network.hosts)
+        if isPage {
+            // A saved product page, read as the crawler reads one, at a made-up address on the first host.
+            let address = URL(string: "https://\(manifest.network.hosts.first ?? "example.com")/page")!
+            switch PageProductReader.read(
+                html: String(decoding: data, as: UTF8.self), pageURL: address, source: manifest.id,
+                fetchedAt: checkDate, gate: gate)
+            {
+            case .product(let product): return TranslationResult(products: [product], rows: 1, reachedEnd: true)
+            case .none(let why):
+                return TranslationResult(problems: ["The page was skipped: \(why)."], rows: 1, invalidRows: 0)
+            }
+        }
+        var accumulator = FeedTranslator.Accumulator(
+            feed: feed, source: manifest.id, fetchedAt: checkDate, gate: gate, redactor: SecretRedactor(secrets: []),
+            pageMode: feed.pages != nil)
+        accumulator.add(data, maxRecords: PluginCeilings.maxRecords)
+        return accumulator.finish(paginationEnded: true)
     }
 
     private static func check(
@@ -98,18 +115,20 @@ public enum PluginCheck {
                 name: name, rows: 0, products: 0, invalidRows: 0, mappedColumns: [], unmappedColumns: [],
                 problems: ["the feed could not be read"], compared: false, difference: nil)
         }
-        let result = translate(data, manifest: manifest, feed: feed)
-        let header = headerColumns(data, feed: feed)
+        let isPage = file.lastPathComponent == "page.html"
+        let result = translate(data, manifest: manifest, feed: feed, isPage: isPage)
+        let header = (feed.format == .csv || feed.format == .tsv) && !isPage ? headerColumns(data, feed: feed) : []
         let unmapped = Set(result.unmappedColumns)
         var report = PluginCheckReport.Case(
             name: name, rows: result.rows, products: result.products.count, invalidRows: result.invalidRows,
-            mappedColumns: header.filter { !unmapped.contains($0) }, unmappedColumns: result.unmappedColumns,
+            mappedColumns: header.isEmpty ? result.mappedPaths : header.filter { !unmapped.contains($0) },
+            unmappedColumns: result.unmappedColumns,
             problems: result.problems, compared: false, difference: nil)
         let expectedFile = root.appending(path: "expected.jsonl")
         if let expected = try? String(contentsOf: expectedFile, encoding: .utf8) {
             report.compared = true
             let wanted = expected.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-            let got = (try? expectedLines(feedData: data, manifest: manifest, feed: feed)) ?? []
+            let got = (try? expectedLines(feedData: data, manifest: manifest, feed: feed, isPage: isPage)) ?? []
             report.difference = firstDifference(expected: wanted, got: got)
         }
         return report

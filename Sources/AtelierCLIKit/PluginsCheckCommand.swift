@@ -11,7 +11,7 @@ extension PluginsCommand {
             abstract: "Check a plugin's manifest and run its test cases offline.",
             discussion: """
                 Validates plugin.json against the host's rules (ids, hosts, ceilings, slots, patterns). Then, for each \
-                tests/<case>/feed.csv (or feed.tsv), or each folder under --fixtures, translates the feed with the \
+                tests/<case>/feed.csv (or feed.tsv, feed.json, feed.xml, or page.html, a saved product page), or each folder under --fixtures, translates the feed with the \
                 manifest's mappings and reports the columns read and unread and the rows skipped; when an \
                 expected.jsonl sits beside the feed, compares the products and names the first line that differs. \
                 Makes no request and needs no install: name a folder or an installed id. Exit 0 when clean, 1 on a \
@@ -78,7 +78,8 @@ extension PluginsCommand {
                     continue
                 }
                 do {
-                    let lines = try PluginCheck.expectedLines(feedData: data, manifest: manifest, feed: feed)
+                    let lines = try PluginCheck.expectedLines(
+                        feedData: data, manifest: manifest, feed: feed, isPage: file.lastPathComponent == "page.html")
                     try Data((lines.joined(separator: "\n") + "\n").utf8).write(
                         to: caseFolder.appending(path: "expected.jsonl"), options: .atomic)
                     console.output(
@@ -119,7 +120,10 @@ extension PluginsCommand {
                     console.output("  no expected.jsonl to compare.")
                 }
             }
-            if report.cases.isEmpty { console.output("No test cases found (tests/<case>/feed.csv).") }
+            if report.cases.isEmpty {
+                console.output(
+                    "No test cases found (a feed.csv, feed.tsv, feed.json, feed.xml or page.html in tests/<case>).")
+            }
             console.output(report.isClean ? "Clean." : "Not clean.")
         }
 

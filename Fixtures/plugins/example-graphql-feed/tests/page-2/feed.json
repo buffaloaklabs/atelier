@@ -1,0 +1,82 @@
+{
+  "data": {
+    "shoppingProducts": {
+      "totalCount": 4,
+      "count": 2,
+      "resultList": [
+        {
+          "id": "GQ-3",
+          "title": "Example Graph Sectional",
+          "description": "A made-up example graph sectional.",
+          "link": "https://shop.example.com/products/gq-3",
+          "linkCode": {
+            "clickUrl": "https://track.example.com/click/gq-3"
+          },
+          "imageLink": "https://img.example.com/gq-3.jpg",
+          "additionalImageLink": [
+            "https://img.example.com/gq-3-b.jpg"
+          ],
+          "price": {
+            "amount": "1499.00",
+            "currency": "USD"
+          },
+          "salePrice": null,
+          "brand": "Example Maker",
+          "gtin": "0000000020003",
+          "mpn": "EX-GQ-3",
+          "productType": [
+            "Furniture > Living Room > Sofas"
+          ],
+          "googleProductCategory": {
+            "name": "Furniture > Sofas"
+          },
+          "color": "Oat",
+          "material": "Example linen",
+          "pattern": null,
+          "productWidth": "84 in",
+          "productLength": "37 in",
+          "productHeight": "34 in",
+          "isDeleted": false,
+          "lastUpdated": "2026-12-14T08:00:00Z",
+          "expirationDate": null
+        },
+        {
+          "id": "GQ-4",
+          "title": "Example Graph Retired Sofa",
+          "description": "A made-up example graph retired sofa.",
+          "link": "https://shop.example.com/products/gq-4",
+          "linkCode": {
+            "clickUrl": "https://track.example.com/click/gq-4"
+          },
+          "imageLink": "https://img.example.com/gq-4.jpg",
+          "additionalImageLink": [
+            "https://img.example.com/gq-4-b.jpg"
+          ],
+          "price": {
+            "amount": "1499.00",
+            "currency": "USD"
+          },
+          "salePrice": null,
+          "brand": "Example Maker",
+          "gtin": "0000000020004",
+          "mpn": "EX-GQ-4",
+          "productType": [
+            "Furniture > Living Room > Sofas"
+          ],
+          "googleProductCategory": {
+            "name": "Furniture > Sofas"
+          },
+          "color": "Oat",
+          "material": "Example linen",
+          "pattern": null,
+          "productWidth": "84 in",
+          "productLength": "37 in",
+          "productHeight": "34 in",
+          "isDeleted": true,
+          "lastUpdated": "2026-12-14T08:00:00Z",
+          "expirationDate": null
+        }
+      ]
+    }
+  }
+}
