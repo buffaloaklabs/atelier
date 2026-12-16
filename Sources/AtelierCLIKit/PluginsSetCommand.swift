@@ -60,11 +60,12 @@ extension PluginsCommand {
                     console.error("\(key) is not a secret: give its value with --value.")
                     throw ExitCode(1)
                 }
-                guard !value.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else {
+                let checked: String
+                do { checked = try PluginSettingEntry.checkedPlain(value, key: key) } catch {
                     console.error("The value may not hold a line break or a control character.")
                     throw ExitCode(1)
                 }
-                do { try store.updateSettings { $0.values[id, default: [:]][key] = value } } catch {
+                do { try store.updateSettings { $0.values[id, default: [:]][key] = checked } } catch {
                     console.error(error.description)
                     throw ExitCode(1)
                 }

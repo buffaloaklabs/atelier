@@ -47,21 +47,7 @@ extension PluginsCommand {
                 throw ExitCode(1)
             }
             let manifest = plan.manifest
-            let terms = SuggestionSourceTerms(manifest.terms.catalogTerms, termsVersion: manifest.terms.termsVersion)
-            console.output("\(manifest.name) \(manifest.version) (id \(manifest.id), tier \(manifest.tier))")
-            console.output("  license: \(manifest.license)")
-            console.output("  from: \(plan.origin.words)")
-            console.output("  hosts it may reach: \(manifest.network.hosts.joined(separator: ", "))")
-            console.output("  terms: \(PluginsCommand.termsLine(terms))")
-            if let credit = manifest.terms.attribution { console.output("  attribution: \(credit)") }
-            let secrets = manifest.settings.filter(\.secret).map(\.key)
-            if !manifest.settings.isEmpty {
-                console.output("  settings: \(manifest.settings.map(\.key).joined(separator: ", "))")
-                if !secrets.isEmpty { console.output("  kept in the Keychain: \(secrets.joined(separator: ", "))") }
-            }
-            console.output("  files hash: \(plan.treeHash)")
-            for finding in plan.findings { console.output("  \(finding)") }
-            console.output("Drawing Room enforces these terms but does not verify them.")
+            for line in PluginInstallSummary.lines(plan) { console.output(line) }
             if plan.hasErrors {
                 installer.discard(plan)
                 console.error("The plugin's manifest has errors; nothing is installed.")

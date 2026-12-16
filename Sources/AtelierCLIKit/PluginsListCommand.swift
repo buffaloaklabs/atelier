@@ -27,51 +27,38 @@ extension PluginsCommand {
 
         func execute(console: Console) throws {
             let store = PluginsCommand.pluginStore
-            let plugins: [InstalledPlugin]
-            do { plugins = try store.installed() } catch {
+            let summaries: [PluginSummary]
+            let now = PluginsCommand.clock()
+            do {
+                summaries = try PluginSummary.read(
+                    store: store, suggestions: PluginsCommand.suggestionStore, secrets: PluginsCommand.secrets, now: now
+                )
+            } catch {
                 console.error(error.description)
                 throw ExitCode(1)
             }
-            let suggestions = PluginsCommand.suggestionStore
-            let products = (try? suggestions.products()) ?? []
-            let now = PluginsCommand.clock()
             var entries: [[String: Any]] = []
             var lines: [String] = []
-            for plugin in plugins {
-                let id = plugin.manifest.id
-                let terms = plugin.record.tightenings.effectiveTerms(of: plugin.manifest.terms)
-                let missing = PluginsCommand.missingSettings(of: plugin, store: store, secrets: PluginsCommand.secrets)
-                let expired = products.flatMap(\.sources).filter { $0.source == id && $0.isExpired(at: now) }.count
+            for plugin in summaries {
+                let id = plugin.id
+                let missing = plugin.missingSettings
                 var entry: [String: Any] = [
-                    "id": id, "name": plugin.manifest.name, "version": plugin.manifest.version,
-                    "tier": plugin.manifest.tier, "license": plugin.manifest.license,
-                    "hosts": plugin.manifest.network.hosts, "terms": terms.words,
-                    "termsVersion": plugin.manifest.terms.termsVersion, "expiredProducts": expired,
-                    "missingSettings": missing, "intact": plugin.intact, "origin": plugin.record.origin.words,
+                    "id": id, "name": plugin.name, "version": plugin.version, "tier": plugin.tier,
+                    "license": plugin.license, "hosts": plugin.hosts, "terms": plugin.terms.words,
+                    "termsVersion": plugin.manifestTerms.termsVersion, "expiredProducts": plugin.expiredProducts,
+                    "missingSettings": missing, "intact": plugin.intact, "origin": plugin.origin,
                 ]
-                var last = "not run yet"
-                if let file = SourceRegistry.newestCatalogFile(in: suggestions.sourceFolder(id)),
-                    let data = try? Data(contentsOf: file)
-                {
-                    let read = CatalogReader.read(data, expectedSource: id)
-                    entry["products"] = read.products.count
-                    entry["complete"] = read.header?.complete ?? false
-                    if let fetched = read.header?.fetchedAt {
-                        entry["fetchedAt"] = PluginsCommand.iso(fetched)
-                        last = "fetched \(PluginsCommand.iso(fetched))"
-                    } else {
-                        last = "fetch time not recorded"
-                    }
-                    last +=
-                        ", \(read.products.count) products, \(read.header?.complete == true ? "complete" : "incomplete")"
+                if let run = plugin.lastRun {
+                    entry["products"] = run.products
+                    entry["complete"] = run.complete
+                    if let fetched = run.fetchedAt { entry["fetchedAt"] = PluginsCommand.iso(fetched) }
                 }
+                let last = PluginSummaryText.lastRun(plugin.lastRun, iso: PluginsCommand.iso)
                 entries.append(entry)
-                lines.append(
-                    "\(id)  \(plugin.manifest.name) \(plugin.manifest.version)  (tier \(plugin.manifest.tier), "
-                        + "\(plugin.manifest.license))")
-                lines.append("  hosts: \(plugin.manifest.network.hosts.joined(separator: ", "))")
-                lines.append("  terms: \(PluginsCommand.termsLine(terms))")
-                lines.append("  last run: \(last); \(expired) expired")
+                lines.append("\(id)  \(plugin.name) \(plugin.version)  (tier \(plugin.tier), \(plugin.license))")
+                lines.append("  hosts: \(plugin.hosts.joined(separator: ", "))")
+                lines.append("  terms: \(PluginsCommand.termsLine(plugin.terms))")
+                lines.append("  last run: \(last); \(plugin.expiredProducts) expired")
                 if !missing.isEmpty {
                     lines.append(
                         "  missing settings: \(missing.joined(separator: ", ")) (set one with "
