@@ -142,6 +142,17 @@ extension SuggestionStore {
         }
     }
 
+    /// The sizes read from pages for matching, and why none could be read: an unreadable or newer `page-sizes.json`
+    /// is a cache of reads that can be redone, so it never breaks a list; the sizes are ignored and the problem is
+    /// said once (decision 989).
+    public func pageSizesForMatching() -> (sizes: SuggestionPageSizes, problem: String?) {
+        do throws(SuggestionStoreError) {
+            return (SuggestionPageSizes(try pageSizes()), nil)
+        } catch {
+            return (.none, SuggestionText.pageSizesIgnored(error))
+        }
+    }
+
     /// Keeps `record`, in place of any earlier one of the same source and item, under the index's lock, while some
     /// product still lists its source and item; returns `false` and writes nothing when none does, as after the
     /// source was removed or the entry dropped during the read (decision 987).

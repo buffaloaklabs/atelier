@@ -201,6 +201,11 @@
                     Text(SuggestionText.sizeUnknownHidden(count, kind: state.item.kind))
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if let problem = state.pageSizesProblem {
+                    Label(problem, systemImage: "exclamationmark.triangle").font(.caption)
+                        .foregroundStyle(colors.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let message = state.sizeReadMessage {
                     Label(message, systemImage: "ruler").font(.caption)
                         .fixedSize(horizontal: false, vertical: true)

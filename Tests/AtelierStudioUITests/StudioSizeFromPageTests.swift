@@ -162,6 +162,23 @@
             #expect(listed.pageSize == record && listed.fit != nil)
         }
 
+        /// An unreadable or newer page-size file is ignored, said once on the sheet, and never breaks the list
+        /// (decision 989).
+        @Test func anUnreadablePageSizeFileIsIgnoredAndSaidOnce() async throws {
+            for bytes in ["not json", #"{"schemaVersion": 2, "sizes": []}"#] {
+                let (model, store) = try await open(RecordingPageLoader(.success(try Self.page("product-group"))))
+                try Data(bytes.utf8).write(to: store.pageSizesFile)
+                model.refreshSuggestions()
+                await model.waitForSuggestions()
+                let state = try #require(model.suggestionSheet)
+                #expect(state.problem == nil)
+                #expect(!state.candidates.isEmpty)
+                #expect(state.pageSizesProblem?.hasPrefix("Sizes read from pages are ignored") == true)
+                // The product sized from its page earlier is size-unknown again.
+                #expect(state.sizeUnknown.contains { $0.product.sources.first?.itemID == "MU-0101" })
+            }
+        }
+
         /// A size read imports nothing, so the dataset-match measurement never sees it (decision 989).
         @Test func aSizeReadIsNotLookedUpInTheDatasets() async throws {
             let datasets = CountingDatasets()

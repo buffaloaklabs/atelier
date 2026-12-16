@@ -194,6 +194,11 @@ public enum SuggestionText {
             : read + "; it is another size than \(itemID), so it is hidden."
     }
 
+    /// The one line said when the sizes read from pages could not be read and are ignored (decision 989).
+    public static func pageSizesIgnored(_ error: SuggestionStoreError) -> String {
+        "Sizes read from pages are ignored: \(error.description)"
+    }
+
     /// Why a page gave no size: the words a failed read shows.
     public static let noSizeOnPage = "The page gives no width and depth Drawing Room can read."
 

@@ -85,17 +85,18 @@ extension SuggestionsCommand {
             let products: [SuggestionProduct]
             let judgments: [String: SuggestionJudgmentLine]
             let dismissed: Set<String>
-            let pageSizes: SuggestionPageSizes
             do {
                 products = SuggestionSources.unexpired(
                     try store.products(), now: now, includeExpired: includeExpired)
                 judgments = try store.judgments()
                 dismissed = try store.dismissed(profileID: chosen?.id)
-                pageSizes = SuggestionPageSizes(try store.pageSizes())
             } catch {
                 console.error(error.description)
                 throw ExitCode(2)
             }
+            // An unreadable page-size file is a cache of reads that can be redone: ignored, with one warning (decision 989).
+            let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
+            if let pageSizesProblem { console.error(pageSizesProblem) }
             let budget = maxPrice.map { Money(amount: Decimal($0), currency: "USD") }
             let query = SuggestionQuery(
                 item: item, profile: chosen, budget: budget, dismissed: dismissed, showOffStyle: showOffStyle,

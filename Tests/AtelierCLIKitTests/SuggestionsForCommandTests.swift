@@ -93,6 +93,18 @@
             }
         }
 
+        /// An unreadable page-size file is ignored with one warning, never a failed list (decision 989).
+        @Test func anUnreadablePageSizeFileIsIgnoredWithAWarning() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            try Data("not json".utf8).write(to: store.pageSizesFile)
+            let captured = try await Self.run(["for", "living-rect", "good", "sofa-1"], data: data)
+            #expect(captured.outputText.contains("1. "), "\(captured.outputText)")
+            let warnings = captured.errorText.components(separatedBy: "Sizes read from pages are ignored").count - 1
+            #expect(warnings == 1, "\(captured.errorText)")
+        }
+
         /// A size read from the daybed's page makes it a sized suggestion, printed with where it came from (decision 984).
         @Test func aSizeReadFromThePageIsUsed() async throws {
             let data = try Self.dataDirectory()

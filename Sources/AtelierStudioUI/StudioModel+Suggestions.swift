@@ -23,6 +23,8 @@
             var showsSizeUnknown = false
             /// What the last Read Size from Page over this item found (decision 982).
             var sizeReadMessage: String?
+            /// Why the sizes read from pages are ignored, when `page-sizes.json` cannot be read (decision 989).
+            var pageSizesProblem: String?
             /// Show products whose every listing has expired, marked (decision 952).
             var showExpired = false
             /// The time the list was read at, which decides what is expired.
@@ -58,6 +60,7 @@
             /// The products shown as expired.
             var expired: Set<String> = []
             var now = Date()
+            var pageSizesProblem: String?
         }
 
         /// Whether Suggest… may open on the selected item: the index is set and a piece may be chosen.
@@ -114,7 +117,8 @@
                         try store.products(), registry: registry, now: now, includeExpired: query.showExpired)
                     let judgments = try store.judgments()
                     let dismissed = try store.dismissed(profileID: query.profile?.id)
-                    let pageSizes = SuggestionPageSizes(try store.pageSizes())
+                    let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
+                    annotations.pageSizesProblem = pageSizesProblem
                     read = .success(
                         SuggestionMatcher.candidates(
                             SuggestionQuery(
@@ -174,6 +178,7 @@
                 state.uncredited = annotations.uncredited
                 state.expired = annotations.expired
                 state.now = annotations.now
+                state.pageSizesProblem = annotations.pageSizesProblem
                 state.isChecking = checking && !list.candidates.isEmpty
                 state.problem = nil
             case .failure(let error):
