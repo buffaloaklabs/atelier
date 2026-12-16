@@ -1,0 +1,63 @@
+{
+  "manifestVersion": 1,
+  "id": "drawingroom-test-catalog",
+  "name": "Drawing Room Test Catalog",
+  "version": "1.0.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 1,
+  "terms": {
+    "termsVersion": "2026-12-01",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": true,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 30,
+    "automatedAccess": "feed"
+  },
+  "network": {
+    "hosts": [
+      "drawingroom-test-catalog.buffaloak.workers.dev"
+    ],
+    "requestsPerSecond": 2,
+    "maxBytes": 5000000,
+    "maxRecords": 500
+  },
+  "feed": {
+    "url": "https://drawingroom-test-catalog.buffaloak.workers.dev/feed.csv",
+    "format": "csv",
+    "defaultUnit": "in",
+    "fields": {
+      "itemID": "id",
+      "name": "title",
+      "description": "description",
+      "pageURL": "link",
+      "maker": "brand",
+      "category": "product_type",
+      "identifiers.gtin": "gtin",
+      "identifiers.mpn": "mpn",
+      "photos": {
+        "columns": [
+          "image_link",
+          "additional_image_link"
+        ],
+        "split": ","
+      },
+      "offers.amount": {
+        "column": "price",
+        "pattern": "^([0-9.]+) [A-Z]{3}$",
+        "group": 1
+      },
+      "offers.currency": {
+        "column": "price",
+        "pattern": "([A-Z]{3})$",
+        "group": 1
+      },
+      "dimensions.width": "product_width",
+      "dimensions.depth": "product_depth",
+      "dimensions.height": "product_height",
+      "evidence.material": "material",
+      "evidence.color": "color",
+      "evidence.style": "style"
+    }
+  }
+}

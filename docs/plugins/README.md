@@ -14,6 +14,7 @@ Unlike the rest of Drawing Room, which is under the GNU AGPL v3, the following a
 
 - `manifest.md` is the author's reference for a tier-1 plugin, a folder with a `plugin.json`: every key, the field mappings, the host's ceilings and URL rules, and `atelier plugins check`.
 - `samples/example-feed/` is a complete made-up plugin with a test case. Start from it.
+- `Tools/TestCatalog/` in the repository is a made-up catalog hosted on a real `https` address, with its plugin, for trying `install`, `run` and `suggestions index` end to end (decision 932); it is under `Apache-2.0 OR MIT` too.
 - `schemas/CatalogLine.schema.json` is the format a plugin's records end up in; the manifest's mappings fill its fields.
 
 A plugin is installed from a folder or an `https` git address with `atelier plugins install`, which shows its name, license, hosts and terms and asks before it copies anything. Drawing Room enforces the terms a plugin states and does not verify them.

@@ -340,6 +340,11 @@ Apps/AtelierVision/       XcodeGen spec (`project.yml`) and sources for Drawing 
 Tools/AtelierSignedCLI/    XcodeGen spec for the CLI as a signed macOS app, which Private Cloud Compute needs
 Tools/SampleStylePhotos/   A script that draws a made-up style photo library under `build/` for `just mac-app-shots`
 Tools/ExtensionIcons/      A script that draws Send to Drawing Room's icons, which are checked in (decision 504)
+Tools/TestCatalog/        A made-up product catalog the owner deploys as a static site (`public/`: `feed.csv` of 44 made-up
+                          products, six drawn photos, `index.html`; `cf deploy`, never run by an agent), and its tier-1
+                          plugin `drawingroom-test-catalog` (`plugin/`), for trying `plugins install`, `run` and
+                          `suggestions index` end to end against a real https address; `Apache-2.0 OR MIT`; its README holds
+                          the commands (decisions 932 and 933)
 Tools/VisionAppIcon/       A script that draws Drawing Room for Vision Pro's layered icon from the Mac icon's layers, which are
                           checked in (decision 863)
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
