@@ -88,6 +88,9 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     /// An image stretched over a rug's whole top (decision 821), for a rug only: every layout and room where the piece
     /// stands shows it, and a rug with a model shows the model instead. No rule, plan or prompt reads it.
     public var surfaceImage: SurfaceImage?
+    /// The catalog source and terms of the suggestion the piece was imported from, when it was (decision 953); nothing
+    /// that measures reads it.
+    public var suggestedFrom: SuggestionOrigin?
 
     public init(
         id: String,
@@ -109,7 +112,8 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         retexture: RetextureRecord? = nil,
         magicPlan: MagicPlanOrigin? = nil,
         heightUnconfirmed: Bool? = nil,
-        surfaceImage: SurfaceImage? = nil
+        surfaceImage: SurfaceImage? = nil,
+        suggestedFrom: SuggestionOrigin? = nil
     ) {
         self.id = id
         self.name = name
@@ -131,6 +135,7 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         self.magicPlan = magicPlan
         self.heightUnconfirmed = heightUnconfirmed
         self.surfaceImage = surfaceImage
+        self.suggestedFrom = suggestedFrom
     }
 }
 
@@ -257,6 +262,7 @@ public struct PieceList: Codable, Sendable, Equatable {
                     issues.add("\(path)/price/currency", "is '\(price.currency)', not three uppercase letters")
                 }
             }
+            piece.suggestedFrom?.check(at: "\(path)/suggestedFrom", into: &issues)
             if let origin = piece.magicPlan {
                 let furnitureID = origin.furnitureID
                 if furnitureID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

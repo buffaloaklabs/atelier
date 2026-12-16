@@ -34,6 +34,7 @@ public enum ContractSchemas {
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
+            SuggestionOrigin.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self,
             WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self,
             CatalogTerms.self, CatalogHeader.self, CatalogOffer.self, CatalogMedia.self, CatalogOption.self,
@@ -641,13 +642,29 @@ extension Piece: SchemaDescribed {
                     description: "The MagicPlan furniture the piece was imported from, as the plan read then."),
                 "heightUnconfirmed": .boolean,
                 "surfaceImage": SurfaceImage.reference,
+                "suggestedFrom": SuggestionOrigin.reference,
             ],
             optional: [
                 "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
                 "selection", "finishes", "mirrored", "retexture",
-                "magicPlan", "heightUnconfirmed", "surfaceImage",
+                "magicPlan", "heightUnconfirmed", "surfaceImage", "suggestedFrom",
             ],
             description: "A real product the owner may put in the house.")
+    }
+}
+
+extension SuggestionOrigin: SchemaDescribed {
+    public static let schemaName = "SuggestionOrigin"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "source": .string(enum: nil, pattern: "^[a-z0-9-]{1,40}$", description: "The catalog source's ID."),
+                "termsVersion": .text,
+                "fetchedAt": .date,
+                "expiresAt": .date,
+            ],
+            optional: ["termsVersion", "fetchedAt", "expiresAt"],
+            description: "The catalog source and terms of the suggestion a piece was imported from.")
     }
 }
 

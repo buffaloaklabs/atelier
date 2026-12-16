@@ -1,0 +1,58 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+/// `Piece.suggestedFrom`: the source and terms of the suggestion a piece was imported from (decision 953).
+struct SuggestionOriginTests {
+    static let origin = SuggestionOrigin(
+        source: "example-furniture", termsVersion: "2026-12-01",
+        fetchedAt: Date(timeIntervalSince1970: 1_797_315_300), expiresAt: Date(timeIntervalSince1970: 1_797_920_100))
+
+    private func piece(_ origin: SuggestionOrigin?, id: String = "harbor-sofa") -> Piece {
+        var piece = PieceTests.harbor
+        piece.id = id
+        piece.suggestedFrom = origin
+        return piece
+    }
+
+    @Test func anOriginRoundTripsAndMatchesTheSchema() throws {
+        let list = PieceList(pieces: [piece(Self.origin), piece(nil, id: "plain-sofa")])
+        let data = try ContractCoding.encoder.encode(list)
+        #expect(try ContractCoding.decoder.decode(PieceList.self, from: data) == list)
+        #expect(try list.validated() == list)
+        #expect(
+            JSONSchemaValidator.validate(data, against: PieceList.jsonSchema, definitions: ContractSchemas.definitions)
+                == [])
+        #expect(list.schemaVersion == 1)
+    }
+
+    @Test func anOlderCatalogStillDecodesAndHoldsNoOrigin() throws {
+        let data = try Data(contentsOf: fixturesRoot.appending(path: "pieces/catalog.json"))
+        let list = try ContractCoding.decoder.decode(PieceList.self, from: data)
+        #expect(list.pieces.allSatisfy { $0.suggestedFrom == nil })
+        #expect(!String(decoding: try ContractCoding.encoder.encode(list), as: UTF8.self).contains("suggestedFrom"))
+        _ = try list.validated()
+    }
+
+    @Test func aBadOriginIsReportedWithItsPath() {
+        let list = PieceList(pieces: [
+            piece(SuggestionOrigin(source: ""), id: "a-sofa"),
+            piece(SuggestionOrigin(source: "Bad Source"), id: "b-sofa"),
+            piece(SuggestionOrigin(source: "ok", termsVersion: String(repeating: "x", count: 81)), id: "c-sofa"),
+            piece(SuggestionOrigin(source: "ok", termsVersion: ""), id: "d-sofa"),
+        ])
+        let paths: [String]
+        do {
+            _ = try list.validated()
+            paths = []
+        } catch {
+            paths = error.issues.map(\.path).filter { $0.contains("suggestedFrom") }
+        }
+        #expect(
+            paths == [
+                "/pieces/0/suggestedFrom/source", "/pieces/1/suggestedFrom/source",
+                "/pieces/2/suggestedFrom/termsVersion", "/pieces/3/suggestedFrom/termsVersion",
+            ])
+    }
+}
