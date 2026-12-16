@@ -29,6 +29,8 @@ public enum PluginInstallError: Error, Sendable, Equatable, CustomStringConverti
     case unwritable(path: String, reason: String)
     /// The source's git checkout failed, with why (never a prompt, never a secret).
     case checkoutFailed(String)
+    /// A program plugin cannot be installed because the sandbox is not available here (decision 960).
+    case sandboxUnavailable(String)
 
     public var description: String {
         switch self {
@@ -55,6 +57,8 @@ public enum PluginInstallError: Error, Sendable, Equatable, CustomStringConverti
         case .unreadable(let path, let reason): "\(path) could not be read: \(reason)"
         case .unwritable(let path, let reason): "\(path) could not be written: \(reason)"
         case .checkoutFailed(let why): "The plugin could not be fetched: \(why)"
+        case .sandboxUnavailable(let why):
+            "This is a program plugin, and the sandbox it must run in is not available, so it is not installed: \(why)"
         }
     }
 }

@@ -40,7 +40,8 @@ extension PluginsCommand {
             }
             let store = PluginsCommand.pluginStore
             let installer = PluginInstaller(
-                store: store, fetcher: PluginsCommand.sourceFetcher ?? NoFetcher(), now: PluginsCommand.clock)
+                store: store, fetcher: PluginsCommand.sourceFetcher ?? NoFetcher(), now: PluginsCommand.clock,
+                programs: PluginsCommand.programHost)
             let plan: PluginInstallPlan
             do { plan = try await installer.prepare(parsed) } catch {
                 console.error(error.description)
@@ -54,7 +55,10 @@ extension PluginsCommand {
                 throw ExitCode(1)
             }
             if !yes {
-                guard let answer = PluginsCommand.confirm("Install? [y/N]") else {
+                let question =
+                    manifest.tier == 2
+                    ? "Trust this program to run on this Mac, in the sandbox? [y/N]" : "Install? [y/N]"
+                guard let answer = PluginsCommand.confirm(question) else {
                     installer.discard(plan)
                     console.error("There is no terminal to ask on; pass --yes to install.")
                     throw ExitCode(1)

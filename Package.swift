@@ -21,6 +21,7 @@ let package = Package(
         .library(name: "AtelierStudioModels", targets: ["AtelierStudioModels"]),
         .library(name: "AtelierObjectCapture", targets: ["AtelierObjectCapture"]),
         .library(name: "AtelierListing", targets: ["AtelierListing"]),
+        .library(name: "AtelierPluginHost", targets: ["AtelierPluginHost"]),
         .library(name: "DrawingRoomLink", targets: ["DrawingRoomLink"]),
         .library(name: "AtelierVisionKit", targets: ["AtelierVisionKit"]),
         .executable(name: "atelier", targets: ["atelier"]),
@@ -75,6 +76,8 @@ let package = Package(
                 .target(name: "AtelierObjectCapture", condition: .when(platforms: [.macOS])),
                 // `atelier listing`'s page loader and, later, its preparer and generator; macOS only (decision 433).
                 .target(name: "AtelierListing", condition: .when(platforms: [.macOS])),
+                // `atelier plugins`' sandboxed program host; macOS only (decision 965).
+                .target(name: "AtelierPluginHost", condition: .when(platforms: [.macOS])),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
@@ -93,6 +96,11 @@ let package = Package(
             ],
             resources: [.copy("ExtractProductPage.js")]
         ),
+        // macOS only, its sources inside `#if os(macOS)`: the only target that starts a plugin's program, in a
+        // `sandbox-exec` profile under limits, behind `AtelierStudio`'s `PluginProgramHosting` (decision 965). Imports
+        // Foundation, Darwin and `AtelierStudio`; no test starts a live program except the owner's gated one
+        // (`PluginHostGuardTests`).
+        .target(name: "AtelierPluginHost", dependencies: ["AtelierStudio"]),
         // Foundation and AtelierCore only: what the studio does that can be tested without SwiftUI.
         .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
         // The anchored viewer's link between the Mac and the headset (decision 523): messages, framing, pairing, the
@@ -129,6 +137,7 @@ let package = Package(
             name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore", "CMeshOptimizer", "CDraco"],
             resources: [.copy("Resources")]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio", "AtelierPluginTestSupport"]),
+        .testTarget(name: "AtelierPluginHostTests", dependencies: ["AtelierPluginHost", "AtelierStudio"]),
         .testTarget(name: "DrawingRoomLinkTests", dependencies: ["DrawingRoomLink", "AtelierCore"]),
         .testTarget(
             name: "AtelierVisionKitTests", dependencies: ["AtelierVisionKit", "DrawingRoomLink", "AtelierCore"]),

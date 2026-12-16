@@ -1,0 +1,5 @@
+> {"formatVersions":[1],"host":"drawing-room/1","protocols":[1],"type":"hello"}
+< {"type":"hello","protocol":1,"formatVersion":1,"id":"example-sh-api","version":"0.1.0","capabilities":["read","check"]}
+> {"id":1,"settings":{"apiKey":{"secret":true,"set":true},"storeID":""},"type":"check"}
+< {"type":"check","ok":true,"message":"ready"}
+> {"type":"shutdown"}

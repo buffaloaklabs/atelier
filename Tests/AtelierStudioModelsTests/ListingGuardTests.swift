@@ -89,11 +89,42 @@ struct ListingGuardTests {
             if !text.contains("InMemory" + "PluginSecrets") { found.append("\(name): no in-memory secrets") }
             // The command's defaults are unbound, but a file that runs it still binds all three parts by name.
             if text.contains("PluginsCommand" + ".execute") {
-                for part in ["transport", "secrets", "sourceFetcher"]
+                for part in ["transport", "secrets", "sourceFetcher", "programHost"]
                 where !text.contains("PluginsCommand.$" + part + ".withValue") {
                     found.append("\(name): does not bind PluginsCommand.\(part)")
                 }
                 if !text.contains("StandIn" + "SourceFetcher") { found.append("\(name): no stand-in source fetcher") }
+                if !text.contains("StandIn" + "ProgramHost") { found.append("\(name): no stand-in program host") }
+            }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
+    @Test func noTestStartsAProgramButTheOwnersGatedOne() throws {
+        // A tier-2 plugin's program starts only in `AtelierPluginHost` (decisions 960 and 965): no test names the live host,
+        // its internals, `sandbox-exec` or a way to the live parts, except the owner's own check, which holds one suite
+        // and nothing else, and runs only when `ATELIER_RUN_SANDBOX_TESTS=1` (decision 970).
+        let forbidden = [
+            "SandboxedProgram" + "Host(", "SandboxedProgram" + "Host.run(", "Running" + "Program(",
+            "with" + "LiveParts",
+            "liveProgram" + "Host", "sandbox" + "-exec", "sandbox" + "_exec", "ProgramGroups" + ".killAll",
+        ]
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() {
+            if name == "OwnersSandboxTests.swift" {
+                let suites = text.components(separatedBy: "@Suite(").count - 1
+                let gated = text.contains("ATELIER_RUN_SANDBOX" + "_TESTS") && text.contains(".enabled(" + "if:")
+                // A test outside the suite would sit at the file's first indent level, under `#if`.
+                let outside = text.split(separator: "\n").contains { $0.hasPrefix("    @Test") }
+                if suites != 1 || !gated || outside {
+                    found.append("\(name): not exactly one suite, gated on the owner's variable")
+                }
+                continue
+            }
+            for word in forbidden where text.contains(word) { found.append("\(name): \(word)") }
+            // The CLI-model tests spawn `/bin/sleep` to test process groups; no other test spawns directly.
+            if name != "SubprocessTests.swift", text.contains("posix" + "_spawn(") {
+                found.append("\(name): posix_spawn")
             }
         }
         #expect(found.isEmpty, "\(found)")

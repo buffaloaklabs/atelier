@@ -81,7 +81,7 @@ struct PluginCheckTests {
         defer { try? FileManager.default.removeItem(at: parent) }
         let folder = try writeMadeUpPlugin(in: parent, manifest: PluginManifestValidatorTests.manifest { $0.tier = 2 })
         let report = PluginCheck.run(folder: folder)
-        #expect(report.findings.contains { $0.path == "/tier" && $0.severity == .error } && !report.isClean)
+        #expect(report.findings.contains { $0.path == "/program" && $0.severity == .error } && !report.isClean)
         #expect(report.cases.isEmpty)
     }
 

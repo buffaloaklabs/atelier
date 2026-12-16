@@ -19,19 +19,22 @@ public struct PluginManifest: Codable, Sendable, Equatable {
     public var version: String
     /// An SPDX license expression for the plugin as a work of its author.
     public var license: String
-    /// 1 for a manifest Drawing Room runs; 2 is a program plugin, which this version refuses.
+    /// 1 for a declarative plugin Drawing Room fetches for; 2 for a program it runs in a sandbox (decision 960).
     public var tier: Int
     public var terms: PluginTerms
     public var network: PluginNetwork
     public var settings: [PluginSetting]
     /// What to fetch and how to read it; tier 2 omits it.
     public var feed: PluginFeed?
+    /// The program a tier-2 plugin is (decision 960); tier 1 omits it.
+    public var program: PluginProgram?
 
     public init(
         manifestVersion: Int = PluginManifest.currentManifestVersion, id: String, name: String, version: String,
         license: String, tier: Int = 1, terms: PluginTerms, network: PluginNetwork, settings: [PluginSetting] = [],
-        feed: PluginFeed? = nil
+        feed: PluginFeed? = nil, program: PluginProgram? = nil
     ) {
+        self.program = program
         self.manifestVersion = manifestVersion
         self.id = id
         self.name = name
@@ -45,7 +48,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case manifestVersion, id, name, version, license, tier, terms, network, settings, feed
+        case manifestVersion, id, name, version, license, tier, terms, network, settings, feed, program
     }
 
     public init(from decoder: any Decoder) throws {
@@ -60,6 +63,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         network = try container.decode(PluginNetwork.self, forKey: .network)
         settings = try container.decodeIfPresent([PluginSetting].self, forKey: .settings) ?? []
         feed = try container.decodeIfPresent(PluginFeed.self, forKey: .feed)
+        program = try container.decodeIfPresent(PluginProgram.self, forKey: .program)
     }
 
     /// The manifest `data` holds, or every problem that refuses it: too large, not JSON, a newer `manifestVersion`, a
@@ -96,6 +100,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
 
     private static let rootKeys: Set<String> = [
         "manifestVersion", "id", "name", "version", "license", "tier", "terms", "network", "settings", "feed",
+        "program",
     ]
     private static let termsKeys: Set<String> = [
         "termsVersion", "mayStoreProducts", "mayKeepPhotos", "mayKeepModels", "mayShowInApp", "refreshDays",
@@ -113,6 +118,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         "type", "maxPages", "path", "param", "sizeParam", "size", "start", "in", "tokenPath", "totalPath",
     ]
     private static let pagesKeys: Set<String> = ["from", "extract", "maxPages"]
+    private static let programKeys: Set<String> = ["executable", "interpreter", "allowsPost", "maxRunSeconds"]
     private static let specKeys: Set<String> = ["column", "columns", "split", "constant", "pattern", "group", "unit"]
 
     /// Each key of `object` the manifest does not have, at any level, as an issue at its path.
@@ -130,6 +136,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         for (index, setting) in ((object["settings"] as? [Any]) ?? []).enumerated() {
             check(setting, known: settingKeys, at: "/settings/\(index)")
         }
+        check(object["program"], known: programKeys, at: "/program")
         if let feed = object["feed"] as? [String: Any] {
             check(feed, known: feedKeys, at: "/feed")
             check(feed["pagination"], known: paginationKeys, at: "/feed/pagination")
@@ -250,6 +257,36 @@ public struct PluginSetting: Codable, Sendable, Equatable {
         label = try container.decode(String.self, forKey: .label)
         secret = try container.decodeIfPresent(Bool.self, forKey: .secret) ?? false
         required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? false
+    }
+}
+
+/// A tier-2 plugin's program (decision 960): what the host runs, and how. A script is run as `interpreter executable`;
+/// a compiled binary (no `interpreter`) is run itself and must be signed.
+public struct PluginProgram: Codable, Sendable, Equatable {
+    /// The program, a path relative to the plugin's folder.
+    public var executable: String
+    /// The interpreter that runs a script: an absolute path that is its own real path, shown in the trust prompt.
+    public var interpreter: String?
+    /// Whether the program may ask the host for a `POST`.
+    public var allowsPost: Bool
+    /// The longest a run may take, in seconds, under the host's ceiling.
+    public var maxRunSeconds: Int?
+
+    public init(executable: String, interpreter: String? = nil, allowsPost: Bool = false, maxRunSeconds: Int? = nil) {
+        self.executable = executable
+        self.interpreter = interpreter
+        self.allowsPost = allowsPost
+        self.maxRunSeconds = maxRunSeconds
+    }
+
+    private enum CodingKeys: String, CodingKey { case executable, interpreter, allowsPost, maxRunSeconds }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        executable = try container.decode(String.self, forKey: .executable)
+        interpreter = try container.decodeIfPresent(String.self, forKey: .interpreter)
+        allowsPost = try container.decodeIfPresent(Bool.self, forKey: .allowsPost) ?? false
+        maxRunSeconds = try container.decodeIfPresent(Int.self, forKey: .maxRunSeconds)
     }
 }
 

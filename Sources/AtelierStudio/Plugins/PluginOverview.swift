@@ -28,6 +28,8 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
     public var name: String
     public var version: String
     public var tier: Int
+    /// What kind of plugin it is, in words: a feed Drawing Room reads, or a program it runs in a sandbox (decision 976).
+    public var program: AcceptedProgram?
     public var license: String
     public var hosts: [String]
     /// The terms in force: the manifest's with the owner's tightenings.
@@ -72,6 +74,10 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
             }
             return PluginSummary(
                 id: id, name: plugin.manifest.name, version: plugin.manifest.version, tier: plugin.manifest.tier,
+                program: plugin.record.program
+                    ?? plugin.manifest.program.map {
+                        AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter)
+                    },
                 license: plugin.manifest.license, hosts: plugin.manifest.network.hosts,
                 terms: plugin.record.tightenings.effectiveTerms(of: plugin.manifest.terms),
                 manifestTerms: plugin.manifest.terms, tightenings: plugin.record.tightenings,
@@ -79,6 +85,15 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
                 expiredProducts: products.flatMap(\.sources).filter { $0.source == id && $0.isExpired(at: now) }.count,
                 settings: statuses)
         }
+    }
+}
+
+extension PluginSummary {
+    /// "Feed (tier 1)", or "Program (tier 2): a script run by /bin/sh, in a sandbox" (decision 976).
+    public var kindWords: String {
+        guard tier == 2 else { return "Feed (tier \(tier))" }
+        let how = program.map { $0.interpreter.map { "a script run by \($0)" } ?? "a compiled program" } ?? "a program"
+        return "Program (tier 2): \(how), in a sandbox"
     }
 }
 

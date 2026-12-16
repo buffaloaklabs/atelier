@@ -90,6 +90,11 @@ public struct PluginStore: Sendable {
         do {
             try FileManager.default.moveItem(at: staged.folder, to: destination)
             try setPermissions(in: destination, readOnly: true)
+            if let program = staged.manifest.program, program.interpreter == nil {
+                // A compiled program is run itself: the one file the host makes executable (decision 964).
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: 0o555], ofItemAtPath: destination.appending(path: program.executable).path)
+            }
         } catch {
             try? setPermissions(in: destination, readOnly: false)
             try? FileManager.default.removeItem(at: destination)

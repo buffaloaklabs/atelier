@@ -40,6 +40,22 @@ public struct SecretRedactor: Sendable {
         return result
     }
 
+    /// `data` with every form of every secret replaced, found as bytes whatever the text's encoding.
+    public func redact(_ data: Data) -> Data {
+        var result = data
+        let marker = Data(Self.replacement.utf8)
+        for form in forms {
+            let pattern = Data(form.utf8)
+            var search = result.startIndex..<result.endIndex
+            while let found = result.range(of: pattern, in: search) {
+                result.replaceSubrange(found, with: marker)
+                let next = found.lowerBound + marker.count
+                search = next..<result.endIndex
+            }
+        }
+        return result
+    }
+
     public func contains(_ text: String) -> Bool {
         forms.contains { text.contains($0) }
     }

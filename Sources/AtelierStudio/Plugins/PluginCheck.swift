@@ -17,6 +17,8 @@ public struct PluginCheckReport: Sendable, Equatable {
         public var compared: Bool
         /// The first difference from `expected.jsonl`, naming its line; `nil` when it matches or none was compared.
         public var difference: String?
+        /// Whether the case ran a program (decision 967), which has no columns to report.
+        public var isProgram = false
     }
 
     /// Why plugin.json could not be read at all; `nil` when it was.

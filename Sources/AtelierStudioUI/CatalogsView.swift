@@ -136,7 +136,7 @@
         @ViewBuilder private func plugin(_ row: PluginSummary) -> some View {
             Section {
                 LabeledContent("Plugin") {
-                    Text("Tier \(row.tier) · \(row.license) · \(Self.shortOrigin(row.origin))").foregroundStyle(
+                    Text("\(row.kindWords) · \(row.license) · \(Self.shortOrigin(row.origin))").foregroundStyle(
                         .secondary)
                 }
                 LabeledContent("May reach") { Text(row.hosts.joined(separator: ", ")).foregroundStyle(.secondary) }

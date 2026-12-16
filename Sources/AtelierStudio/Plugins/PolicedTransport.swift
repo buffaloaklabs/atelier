@@ -21,7 +21,7 @@ public struct PolicedTransport: HTTPTransport {
     public static let maximumBodyBytes = 64 * 1024
 
     /// `secretHeaderNames` are the headers that carry a secret (any case); they are dropped from a request that
-    /// follows a redirect to another host.
+    /// follows a redirect to another host; `"*"` drops every header (a program's, decision 962).
     public init(
         base: any HTTPTransport, gate: URLGate, pacer: RequestPacer, limits: (maxBytes: Int64, timeoutSeconds: Double),
         redactor: SecretRedactor, secretHeaderNames: Set<String>, allowsPost: Bool = false,
@@ -86,7 +86,9 @@ public struct PolicedTransport: HTTPTransport {
             }
             var headers = current.headers
             if HostNames.normalized(target.host ?? "") != HostNames.normalized(current.url.host ?? "") {
-                headers = headers.filter { !secretHeaderNames.contains($0.key.lowercased()) }
+                headers =
+                    secretHeaderNames.contains("*")
+                    ? [:] : headers.filter { !secretHeaderNames.contains($0.key.lowercased()) }
             }
             current = HTTPRequest(url: target, headers: headers)
         }

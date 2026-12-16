@@ -40,7 +40,7 @@ public enum ContractSchemas {
             CatalogTerms.self, CatalogHeader.self, CatalogOffer.self, CatalogMedia.self, CatalogOption.self,
             CatalogIdentifier.self, FeedDimensionsText.self, CatalogVariant.self, CatalogProduct.self,
             PluginManifest.self, PluginTerms.self, PluginNetwork.self, PluginSetting.self, PluginFeed.self,
-            PluginPagination.self, PluginPages.self,
+            PluginPagination.self, PluginPages.self, PluginProgram.self,
             FieldSpec.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
@@ -1133,6 +1133,18 @@ extension PluginSetting: SchemaDescribed {
     }
 }
 
+extension PluginProgram: SchemaDescribed {
+    public static let schemaName = "PluginProgram"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "executable": .text, "interpreter": .text, "allowsPost": .boolean,
+                "maxRunSeconds": .integer,
+            ], optional: ["interpreter", "allowsPost", "maxRunSeconds"],
+            description: "A tier-2 plugin's program: run as `interpreter executable`, or itself when it is signed.")
+    }
+}
+
 extension FieldSpec: SchemaDescribed {
     public static let schemaName = "FieldSpec"
     public static var jsonSchema: JSONSchema {
@@ -1204,8 +1216,8 @@ extension PluginManifest: SchemaDescribed {
                 "license": .plainText(maximum: 64), "tier": .integer,
                 "terms": PluginTerms.reference, "network": PluginNetwork.reference,
                 "settings": .array(items: PluginSetting.reference, minItems: nil),
-                "feed": PluginFeed.reference,
-            ], optional: ["settings", "feed"],
+                "feed": PluginFeed.reference, "program": PluginProgram.reference,
+            ], optional: ["settings", "feed", "program"],
             description: "plugins/<id>/plugin.json: a catalog plugin's manifest (decision 915).")
     }
 }
