@@ -133,7 +133,8 @@
             }
             install = InstallState(source: trimmed, phase: .preparing)
             let installer = PluginInstaller(
-                store: store, fetcher: services?.fetcher ?? NoFetcher(), now: now, suggestionStore: suggestions)
+                store: store, fetcher: services?.fetcher ?? NoFetcher(), now: now, suggestionStore: suggestions,
+                programs: services?.programs)
             task = Task { [weak self] in
                 do throws(PluginInstallError) {
                     let prepared = try await installer.prepare(source)
@@ -156,7 +157,8 @@
         func confirmInstall() {
             guard let plan, case .asking(_, let blocked) = install?.phase, !blocked else { return }
             let installer = PluginInstaller(
-                store: store, fetcher: services?.fetcher ?? NoFetcher(), now: now, suggestionStore: suggestions)
+                store: store, fetcher: services?.fetcher ?? NoFetcher(), now: now, suggestionStore: suggestions,
+                programs: services?.programs)
             do throws(PluginInstallError) {
                 _ = try installer.accept(plan)
                 self.plan = nil
@@ -176,7 +178,8 @@
             task = nil
             if let plan {
                 PluginInstaller(
-                    store: store, fetcher: services?.fetcher ?? NoFetcher(), now: now, suggestionStore: suggestions
+                    store: store, fetcher: services?.fetcher ?? NoFetcher(), now: now, suggestionStore: suggestions,
+                    programs: services?.programs
                 ).discard(plan)
             }
             plan = nil
@@ -197,7 +200,7 @@
             runResults[id] = nil
             let runner = PluginRunner(
                 store: suggestions, plugins: store, transport: services.transport, secrets: services.secrets, now: now,
-                sleep: sleep)
+                sleep: sleep, programs: services.programs)
             let suggestionStore = suggestions
             let clock = now
             let indexer = indexer

@@ -95,6 +95,20 @@ public struct TermsTightenings: Codable, Sendable, Equatable {
     }
 }
 
+/// What a tier-2 plugin's program was when the owner accepted it (decisions 964 and 970): the file, the interpreter and
+/// whether it is a script or a compiled program, for `plugins list` and the Catalogs pane when the copy no longer reads.
+public struct AcceptedProgram: Codable, Sendable, Equatable {
+    public var executable: String
+    public var interpreter: String?
+    public var kind: String
+
+    public init(executable: String, interpreter: String?) {
+        self.executable = executable
+        self.interpreter = interpreter
+        kind = interpreter == nil ? "compiled" : "script"
+    }
+}
+
 /// What the owner accepted when installing a plugin.
 public struct PluginTrustRecord: Codable, Sendable, Equatable {
     /// SHA-256 of `plugin.json` as accepted.
@@ -109,12 +123,15 @@ public struct PluginTrustRecord: Codable, Sendable, Equatable {
     /// The keys of the plugin's secret settings, recorded at install so a removal finds their stored secrets even when
     /// the copy no longer reads.
     public var secretKeys: [String]
+    /// The program the owner accepted, for a tier-2 plugin.
+    public var program: AcceptedProgram?
 
     public init(
         manifestSHA256: String, treeSHA256: String, acceptedTermsVersion: String, acceptedHosts: [String],
         acceptedAt: Date, origin: PluginOrigin, tightenings: TermsTightenings = TermsTightenings(),
-        secretKeys: [String] = []
+        secretKeys: [String] = [], program: AcceptedProgram? = nil
     ) {
+        self.program = program
         self.manifestSHA256 = manifestSHA256
         self.treeSHA256 = treeSHA256
         self.acceptedTermsVersion = acceptedTermsVersion
@@ -127,7 +144,7 @@ public struct PluginTrustRecord: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case manifestSHA256, treeSHA256, acceptedTermsVersion, acceptedHosts, acceptedAt, origin, tightenings,
-            secretKeys
+            secretKeys, program
     }
 
     public init(from decoder: any Decoder) throws {
@@ -140,6 +157,7 @@ public struct PluginTrustRecord: Codable, Sendable, Equatable {
         origin = try container.decode(PluginOrigin.self, forKey: .origin)
         tightenings = try container.decodeIfPresent(TermsTightenings.self, forKey: .tightenings) ?? TermsTightenings()
         secretKeys = try container.decodeIfPresent([String].self, forKey: .secretKeys) ?? []
+        program = try container.decodeIfPresent(AcceptedProgram.self, forKey: .program)
     }
 }
 

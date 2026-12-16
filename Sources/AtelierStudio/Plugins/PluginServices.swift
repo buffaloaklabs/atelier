@@ -9,10 +9,15 @@ public struct PluginServices: Sendable {
     public var secrets: any PluginSecretStore
     /// `nil` on a platform with no git: a git address is then refused.
     public var fetcher: (any PluginSourceFetching)?
+    /// Starts a tier-2 plugin's program; `nil` where none is bound (the app does not yet bind one), which refuses every
+    /// program plugin with a plain reason (decision 976).
+    public var programs: (any PluginProgramHosting)?
 
     public init(
-        transport: any HTTPTransport, secrets: any PluginSecretStore, fetcher: (any PluginSourceFetching)? = nil
+        transport: any HTTPTransport, secrets: any PluginSecretStore, fetcher: (any PluginSourceFetching)? = nil,
+        programs: (any PluginProgramHosting)? = nil
     ) {
+        self.programs = programs
         self.transport = transport
         self.secrets = secrets
         self.fetcher = fetcher

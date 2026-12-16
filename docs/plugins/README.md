@@ -12,7 +12,7 @@ Unlike the rest of Drawing Room, which is under the GNU AGPL v3, the following a
 
 ## Writing a plugin
 
-- `manifest.md` is the author's reference for a tier-1 plugin, a folder with a `plugin.json`: every key, the field mappings, the host's ceilings and URL rules, and `atelier plugins check`.
+- `manifest.md` is the author's reference for a plugin, a folder with a `plugin.json`: every key, the field mappings, the host's ceilings and URL rules, and `atelier plugins check`; and for a tier-2 plugin, a program Drawing Room runs in a sandbox, its manifest, the protocol version 1 it speaks and how to test it. `Fixtures/plugins/example-sh-api/` in the repository is a made-up `/bin/sh` example.
 - `samples/example-feed/` is a complete made-up plugin with a test case. Start from it.
 - `Tools/TestCatalog/` in the repository is a made-up catalog hosted on a real `https` address, with its plugin, for trying `install`, `run` and `suggestions index` end to end (decision 932); it is under `Apache-2.0 OR MIT` too.
 - `schemas/CatalogLine.schema.json` is the format a plugin's records end up in; the manifest's mappings fill its fields.

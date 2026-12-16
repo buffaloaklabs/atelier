@@ -125,6 +125,20 @@ public enum CatalogReader {
         return false
     }
 
+    /// The product one line holds, read exactly as a file's lines are, or why it is refused (a program's `product`
+    /// message, decision 961).
+    static func readProduct(_ line: Data) -> Result<CatalogProduct, ProductRefusal> {
+        guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else {
+            return .failure(ProductRefusal(reason: "is not a JSON object"))
+        }
+        switch parseProduct(object, line: line) {
+        case .read(let product): return .success(product)
+        case .refused(let why): return .failure(ProductRefusal(reason: why))
+        }
+    }
+
+    struct ProductRefusal: Error, Equatable { var reason: String }
+
     private enum ProductParse {
         case read(CatalogProduct)
         case refused(String)

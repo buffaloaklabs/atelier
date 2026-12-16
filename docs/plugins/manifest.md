@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# The tier-1 plugin manifest
+# The plugin manifest, tier 1 and tier 2
 
-A tier-1 catalog plugin is a folder with a `plugin.json` and, if it likes, tests. Drawing Room fetches the plugin's feed, translates it into the standard catalog format and enforces the terms the plugin states. Nothing in the folder is executed. This page is the author's reference; `samples/example-feed/` is a complete example, and `schemas/PluginManifest.schema.json` is the manifest's JSON Schema.
+A tier-1 catalog plugin is a folder with a `plugin.json` and, if it likes, tests. Drawing Room fetches the plugin's feed, translates it into the standard catalog format and enforces the terms the plugin states. Nothing in the folder is executed. A plugin that needs logic can instead be a program (tier 2, below). This page is the author's reference; `samples/example-feed/` is a complete example, and `schemas/PluginManifest.schema.json` is the manifest's JSON Schema.
 
 Every example uses made-up names: hosts on `example.com`, makers that do not exist.
 
@@ -162,6 +162,71 @@ It validates the manifest, translates each case without any request (pagination,
 ## Installing, trust and removal
 
 `atelier plugins install <folder or https git address>` copies the plugin into a read-only folder Drawing Room owns, shows what it is and what it may reach and asks. A git address must be `https`; submodules are not fetched. Acceptance records the hashes of the files, the hosts and the terms version; if any file of the copy later differs, the plugin will not run until it is removed and installed again. `atelier plugins remove <id>` deletes the plugin's products, photos, judgments, catalog files, secrets and settings. Drawing Room enforces the terms a plugin states; it does not verify them.
+
+## Tier 2: a plugin that is a program
+
+When a merchant needs logic a manifest cannot say (a signed request, a cursor the response computes), a plugin may be a program. Drawing Room runs it in a macOS sandbox with **no network of its own**: it asks Drawing Room to fetch, and Drawing Room fetches from the hosts the manifest declares, under the same https, pace, size and time rules as tier 1. `Fixtures/plugins/example-sh-api/` in the repository is a complete made-up example, a `/bin/sh` script.
+
+### The manifest
+
+`"tier": 2`, no `feed`, and a `program`:
+
+| Key | Meaning |
+|---|---|
+| `executable` | The program, a path inside the plugin's folder. |
+| `interpreter` | For a script: a path whose real location is in `/bin`, `/usr/bin` or a Homebrew keg (`/opt/homebrew/Cellar/<formula>/<version>/` or `/usr/local/Cellar/...`); it may be written as the link Homebrew makes (`/opt/homebrew/bin/python3.12`). Anything else, a path under a home folder included, is refused. Never `/usr/bin/python3` or another Xcode shim: those fail inside the sandbox. Absent for a compiled program, which must be a Mach-O file signed at least ad hoc. |
+| `allowsPost` | Whether the program may ask for a `POST` (default false). |
+| `maxRunSeconds` | The longest a run may take, at most 3,600. |
+
+`terms`, `network` (its `hosts`, `requestsPerSecond`, `maxBytes`, `maxRecords` and `timeoutSeconds` govern the fetches made for the program) and `settings` are as in tier 1. A setting marked `secret` is never given to the program: write `{key}` in a fetch's URL, header values or body and Drawing Room fills it in after the program has asked.
+
+### The sandbox
+
+The program can read and run its own folder, `/bin`, `/usr/bin`, `/usr/lib` and `/usr/libexec` (never `/usr/local`) and its interpreter's Homebrew keg, see the names of the folders above them and no more, write only a scratch folder that is its working directory and is deleted afterward, and has no network. It starts with no `HOME` and an environment of `PATH`, `LANG`, `TMPDIR` and `DRAWING_ROOM_PLUGIN`. It is limited to 600 seconds of CPU, 64 MiB for a file, 64 open files, 1 GiB of memory and 512 MiB (and 100,000 entries) of scratch space, 10,000 fetches and 2 GB of answers a run, and runs in its own process group, which is ended with it together with every process it started, even one that left the group. Anything the program leaves running is ended with the run. If the sandbox is not available on the Mac, a program plugin is not installed, checked or run.
+
+### The protocol (version 1)
+
+One JSON object a line on standard input and output, UTF-8, at most 1 MiB a line. Anything else on standard output, or a malformed or out-of-order message, ends the run. Standard error is for logging; Drawing Room keeps at most 20 lines of it, with secrets removed.
+
+```
+host    {"type":"hello","protocols":[1],"formatVersions":[1],"host":"drawing-room/1"}
+program {"type":"hello","protocol":1,"formatVersion":1,"id":"<manifest id>","version":"<manifest version>","capabilities":["read","check"]}
+host    {"type":"read","id":1,"settings":{"storeID":"123","apiKey":{"secret":true,"set":true}},"state":null,"limit":null,"offline":false}
+program {"type":"fetch","id":"p1","method":"GET","url":"https://api.example.com/v1/items?store=123","headers":{"Authorization":"Bearer {apiKey}"}}
+host    {"type":"response","id":"p1","status":200,"headers":{...},"body":"..."}
+program {"type":"product","itemID":"EX-1","name":"Example Harbor Sofa","pageURL":"https://shop.example.com/p/EX-1", ...}
+program {"type":"done","count":1,"complete":true,"fetches":1}
+host    {"type":"shutdown"}
+```
+
+- **Handshake.** The host speaks first. The program's `id` and `version` must be the manifest's, and `protocol` and `formatVersion` 1.
+- **`read`** carries `settings` (each non-secret setting's value; a secret is only `{"secret":true,"set":true|false}`), `limit` (the most records wanted, or null), `offline` (true when Drawing Room is checking the plugin against recorded responses) and `state` (always null in version 1). **`check`** carries `settings` and expects `{"type":"check","ok":true|false,"message":"..."}`; a program that does not list `check` in `capabilities` is not asked.
+- **`fetch`** asks Drawing Room for one request and waits for the answer; one is outstanding at a time. `method` is `GET` (or `POST` when allowed), `url` an https address on a declared host (port 443, no address literal, no credentials), `headers` a map (at most 32), `body` text (a POST's, at most 64 KiB). The answer is `response` (`status`, `headers`, and `body` as text, or `bodyBase64` for bytes that are not text, at most 512 KiB) or `fetchError` with a `kind` of `refused`, `tooLarge`, `timedOut`, `unreachable` or `canceled` and a `message`. A redirect is followed only to a declared host.
+- **Records.** `header` (optional) restates `source`, `termsVersion` and `terms`; any difference from the manifest's fails the run. `product` is a catalog line (see `schemas/CatalogLine.schema.json`, `type` `product`): `source` is forced to the manifest `id`, each offer's `seenAt` to the fetch time, a missing or unknown field costs that product alone, and the host never guesses one. `delete` is `{"itemID": "..."}`. `problem` is `{"message": "..."}` for something skipped; `error` is `{"kind":"auth"|"rateLimited"|"unavailable"|"badRequest"|"internal","message":"...","fatal":true|false}`, and a fatal one ends the run. `progress` and `state` are accepted and ignored in version 1. A run may send at most 10,000 `progress`, `problem`, `state` and `error` messages in all; past that the run fails, so report progress every few hundred records and not for each.
+- **`done`** is `{"type":"done","count":N,"complete":true,"fetches":M}`: `count` is the `product` and `delete` messages sent, and `fetches` the responses the program read. The snapshot is `complete` only if they match what Drawing Room saw, `complete` is true, and the program exits 0 after `shutdown`; otherwise the products read are kept and the snapshot is incomplete, so no product is dropped.
+- **Time.** `hello` within 10 seconds; `check` within 60; a `read` may be silent for 120 seconds (time Drawing Room spends fetching does not count) and run `maxRunSeconds` in all. When Drawing Room ends a run, including after an interrupt, it sends `cancel` (the line gets one second to be written, whatever else is canceled), waits 5 seconds, sends SIGTERM, waits 5 more and sends SIGKILL. A program that writes faster than Drawing Room reads is not failed: its pipe fills and its write waits.
+
+### Interpreters
+
+A Homebrew interpreter may read only its own keg (`Cellar/<formula>/<version>`), not the other kegs it links to or `/opt/homebrew/lib`, so a Python that needs `ssl`, `sqlite3`, `lzma` or `decimal` from another keg will not load them, and may not start if it links one at load time. `/bin/sh`, `/usr/bin/perl` and compiled programs are the supported paths for now; the grant is not widened (decision 977).
+
+### What a program can learn
+
+Besides what a fetch returns, a program can read the machine's host name and the account name and home path (macOS lets every process do so), and what is in the folders above. It can send what it learns, and the settings' non-secret values, to a declared host in a fetch, since that is the one channel it has. A secret is never given to it. Drawing Room does not hide the host name or the account name.
+
+### Testing a program offline
+
+Put a case in `tests/<case>/` with `responses.jsonl` (one `{"url": "...", "status": 200, "headers": {}, "body": "..."}` a line, answered in order for each address), optionally `settings.json` (`{"storeID":"123"}`) and `expected.jsonl`. Then
+
+```sh
+atelier plugins check path/to/plugin --trust
+```
+
+runs the program in the sandbox, asks it to `check` and to `read` once per case over the recorded responses, makes no request, and compares its products with `expected.jsonl`. Without `--trust` Drawing Room asks before it runs anything. `--write-expected` writes `expected.jsonl` from what the program does now (read it before you trust it), and the recordings (`exchange.jsonl`, `check.exchange.jsonl`) that Drawing Room's own tests replay without starting a process.
+
+### Trust
+
+Installing a program shows its name, license, hosts, terms, its interpreter (or that it is a compiled program) and the hash of its files, and asks the owner to trust it once. The hash is checked before every run: if any byte of the installed copy differs, it does not run. Drawing Room does not pin the interpreter's own bytes.
 
 ## License
 

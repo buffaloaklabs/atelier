@@ -31,15 +31,78 @@ extension PluginsCommand {
         @Flag(help: "Write each case's expected.jsonl from what the translator makes now; a plugin folder only.")
         var writeExpected = false
 
+        @Flag(help: "A program plugin: run its program in the sandbox without asking first.")
+        var trust = false
+
         public init() {}
 
-        public func run() async throws { try execute(console: .standard) }
+        public func run() async throws {
+            nonisolated(unsafe) let command = self
+            try await PluginsCommand.interruptible { try await command.execute(console: .standard) }
+        }
 
-        func execute(console: Console) throws {
+        func execute(console: Console) async throws {
             let folder = try resolve(console: console)
             let cases = fixtures.map { URL(fileURLWithPath: $0) }
+            if let manifest = try? PluginManifest.read(Data(contentsOf: folder.appending(path: "plugin.json"))),
+                manifest.tier == 2
+            {
+                try await executeProgram(manifest: manifest, folder: folder, cases: cases, console: console)
+                return
+            }
             if writeExpected { try writeExpectedFiles(folder: folder, cases: cases, console: console) }
             let report = PluginCheck.run(folder: folder, cases: cases)
+            if json {
+                console.output(try Self.jsonText(report))
+            } else {
+                Self.print(report, console: console)
+            }
+            if !report.isClean { throw ExitCode(1) }
+        }
+
+        /// A tier-2 plugin: the program asked to check and to read offline over recorded responses, in the sandbox, once
+        /// the owner has said yes (or it is installed and its copy is what they accepted). Nothing runs before that.
+        private func executeProgram(manifest: PluginManifest, folder: URL, cases: URL?, console: Console) async throws {
+            guard let host = PluginsCommand.programHost else {
+                console.error("No program host is available (none on this platform, or none bound).")
+                throw ExitCode(1)
+            }
+            let store = PluginsCommand.pluginStore
+            let installed =
+                ProgramFiles.realPath(of: folder).path == ProgramFiles.realPath(of: store.folder(manifest.id)).path
+            var trusted = trust
+            if installed {
+                _ = try PluginsCommand.installedPlugin(manifest.id, store: store, console: console)
+                trusted = true
+                if writeExpected {
+                    console.error("--write-expected needs the plugin's own folder, not its installed copy.")
+                    throw ExitCode(2)
+                }
+            } else if !trusted {
+                if case .unavailable(let why) = await host.probeSandbox() {
+                    console.error("The sandbox is not available, so a program plugin cannot be checked: \(why)")
+                    throw ExitCode(1)
+                }
+                console.output(
+                    "\(manifest.name) is a program"
+                        + (manifest.program?.interpreter.map { ", run by \($0)" } ?? ", a compiled one")
+                        + " (\(manifest.program?.executable ?? "")). Checking it runs it in the sandbox on this Mac, with no "
+                        + "network, over the recorded responses in its tests.")
+                if let program = manifest.program {
+                    for line in PluginInstallSummary.programReach(program) { console.output(line) }
+                }
+                guard let answer = PluginsCommand.confirm("Run it? [y/N]") else {
+                    console.error("There is no terminal to ask on; pass --trust to run it.")
+                    throw ExitCode(1)
+                }
+                guard answer else {
+                    console.output("Not run.")
+                    throw ExitCode(1)
+                }
+                trusted = true
+            }
+            let report = await PluginCheck.runProgram(
+                folder: folder, cases: cases, host: host, ownerTrusts: trusted, writeFiles: writeExpected)
             if json {
                 console.output(try Self.jsonText(report))
             } else {
@@ -106,9 +169,11 @@ extension PluginsCommand {
                 console.output(
                     "Case \(item.name): \(item.rows) rows, \(item.products) products, \(item.invalidRows) rows skipped."
                 )
-                console.output(
-                    "  columns read: \(item.mappedColumns.isEmpty ? "none" : item.mappedColumns.joined(separator: ", "))"
-                )
+                if !item.isProgram {
+                    console.output(
+                        "  columns read: \(item.mappedColumns.isEmpty ? "none" : item.mappedColumns.joined(separator: ", "))"
+                    )
+                }
                 if !item.unmappedColumns.isEmpty {
                     console.output("  columns not read: \(item.unmappedColumns.joined(separator: ", "))")
                 }
@@ -116,6 +181,8 @@ extension PluginsCommand {
                 if item.problems.count > 10 { console.output("  and \(item.problems.count - 10) more.") }
                 if item.compared {
                     console.output(item.difference.map { "  expected.jsonl: \($0)" } ?? "  expected.jsonl: matches.")
+                } else if let difference = item.difference {
+                    console.output("  \(difference)")
                 } else {
                     console.output("  no expected.jsonl to compare.")
                 }

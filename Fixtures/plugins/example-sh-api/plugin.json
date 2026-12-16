@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 1,
+  "id": "example-sh-api",
+  "name": "Example Shell API",
+  "version": "0.1.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 2,
+  "terms": {
+    "termsVersion": "2026-12-01",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": false,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 7,
+    "removalDeadlineDays": 2,
+    "automatedAccess": "feed",
+    "attribution": "Products from Example Shell API"
+  },
+  "network": {
+    "hosts": ["api.example.com"],
+    "requestsPerSecond": 2,
+    "maxRecords": 1000
+  },
+  "settings": [
+    {"key": "storeID", "label": "Store number", "required": true},
+    {"key": "apiKey", "label": "API key", "secret": true, "required": true}
+  ],
+  "program": {
+    "executable": "bin/plugin",
+    "interpreter": "/bin/sh"
+  }
+}

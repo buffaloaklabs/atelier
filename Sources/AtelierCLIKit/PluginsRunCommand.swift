@@ -27,7 +27,10 @@ extension PluginsCommand {
 
         public init() {}
 
-        public func run() async throws { try await execute(console: .standard) }
+        public func run() async throws {
+            nonisolated(unsafe) let command = self
+            try await PluginsCommand.interruptible { try await command.execute(console: .standard) }
+        }
 
         func execute(console: Console) async throws {
             guard limit.map({ $0 >= 1 }) ?? true else {
@@ -42,7 +45,8 @@ extension PluginsCommand {
             let secrets = try PluginsCommand.requireSecrets(console: console)
             let runner = PluginRunner(
                 store: PluginsCommand.suggestionStore, plugins: PluginsCommand.pluginStore, transport: transport,
-                secrets: secrets, now: PluginsCommand.clock, sleep: PluginsCommand.sleep)
+                secrets: secrets, now: PluginsCommand.clock, sleep: PluginsCommand.sleep,
+                programs: PluginsCommand.programHost)
             let summary: PluginRunSummary
             do { summary = try await runner.run(id, limit: limit) } catch {
                 console.error(error.description)

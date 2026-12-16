@@ -30,6 +30,12 @@ public enum PluginRunError: Error, Sendable, Equatable, CustomStringConvertible 
     case unreadableFeed(String)
     case nothingReadable(String)
     case storeFailed(String)
+    /// A program plugin cannot run because the sandbox is not available (decision 960).
+    case sandboxUnavailable(String)
+    /// A program plugin's files or signature are not what a run needs, with why.
+    case programRefused(String)
+    /// A program plugin's run failed before it made anything, with why.
+    case programFailed(String)
 
     public var description: String {
         switch self {
@@ -42,6 +48,10 @@ public enum PluginRunError: Error, Sendable, Equatable, CustomStringConvertible 
         case .unreadableFeed(let why): "The feed could not be read: \(why)"
         case .nothingReadable(let why): "The feed holds no product that reads: \(why)"
         case .storeFailed(let why): "The catalog could not be written: \(why)"
+        case .sandboxUnavailable(let why):
+            "The sandbox a program plugin must run in is not available, so it did not run: \(why)"
+        case .programRefused(let why): "The program will not run: \(why)"
+        case .programFailed(let why): "The program failed: \(why)"
         }
     }
 }
@@ -60,11 +70,18 @@ public struct PluginRunner: Sendable {
     private let secrets: any PluginSecretStore
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
+    private let programs: (any PluginProgramHosting)?
+    private let elapsed: @Sendable () -> Double
 
+    /// `programs` runs a tier-2 plugin (decision 965); without one such a plugin does not run.
     public init(
         store: SuggestionStore, plugins: PluginStore, transport: any HTTPTransport, secrets: any PluginSecretStore,
-        now: @escaping @Sendable () -> Date, sleep: @escaping @Sendable (Duration) async throws -> Void
+        now: @escaping @Sendable () -> Date, sleep: @escaping @Sendable (Duration) async throws -> Void,
+        programs: (any PluginProgramHosting)? = nil,
+        elapsed: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }
     ) {
+        self.programs = programs
+        self.elapsed = elapsed
         self.store = store
         self.plugins = plugins
         self.transport = transport
@@ -86,6 +103,7 @@ public struct PluginRunner: Sendable {
         let terms = installed.record.tightenings.effectiveTerms(of: manifest.terms)
         guard terms.mayStoreProducts else { throw .termsForbid("they do not allow keeping its products") }
         guard terms.automatedAccess != .none else { throw .termsForbid("they do not allow automated access") }
+        if manifest.tier == 2 { return try await runProgram(installed, terms: terms, limit: limit) }
         guard let feed = manifest.feed else { throw .unreadableFeed("the plugin names no feed") }
         if feed.pages != nil, terms.automatedAccess != .allowed {
             throw .termsForbid("reading its pages is a crawl, which they do not allow")
@@ -112,6 +130,17 @@ public struct PluginRunner: Sendable {
             limit: limit, fetchedAt: fetchedAt)
         fetcher.previousPages = Set(previous.map(\.pageURL))
         let result = try await fetcher.fetch()
+        return try writeSnapshot(
+            id: id, manifest: manifest, terms: terms, result: result, limit: limit, fetchedAt: fetchedAt,
+            previous: previous, counts: counting.counts, redacted: redacted)
+    }
+
+    /// Merges `result` with the last snapshot and writes the new one (decision 917), the same for a feed and a program.
+    private func writeSnapshot(
+        id: String, manifest: PluginManifest, terms: SuggestionSourceTerms, result: TranslationResult, limit: Int?,
+        fetchedAt: Date, previous: [CatalogProduct], counts: (requests: Int, bytes: Int64),
+        redacted: (String) -> String
+    ) throws(PluginRunError) -> PluginRunSummary {
         guard !result.products.isEmpty || !result.deletes.isEmpty else {
             throw .nothingReadable(redacted(result.problems.first ?? "no row gave an item, a name and a page link"))
         }
@@ -153,11 +182,57 @@ public struct PluginRunner: Sendable {
         } catch {
             throw .storeFailed(redacted(error.localizedDescription))
         }
-        let counts = counting.counts
         return PluginRunSummary(
             file: file, products: products.count, added: after.subtracting(before).count,
             removed: before.subtracting(after).count, complete: complete, requests: counts.requests,
             bytes: counts.bytes, problems: result.problems.map(redacted))
+    }
+
+    // MARK: A program plugin
+
+    /// Runs a tier-2 plugin (decisions 960 to 966): the sandbox probed, the program's files and signature checked, one run
+    /// folder made for its scratch space and removed after, the session run over the one policed transport, and its
+    /// outcome written as a snapshot like a feed's. Never unconfined: no host, or a failed probe, is a refusal.
+    private func runProgram(
+        _ installed: InstalledPlugin, terms: SuggestionSourceTerms, limit: Int?
+    ) async throws(PluginRunError) -> PluginRunSummary {
+        let manifest = installed.manifest
+        let id = manifest.id
+        guard let programs else { throw .sandboxUnavailable("no program host is bound") }
+        let settings = try resolveSettings(manifest)
+        let redactor = SecretRedactor(secrets: settings.secretValues)
+        func redacted(_ text: String) -> String { redactor.redact(text) }
+        let prepared = try await ProgramLaunchBuilder.make(manifest: manifest, folder: installed.folder, host: programs)
+        defer { prepared.cleanUp() }
+        let launch = prepared.launch
+        guard let program = manifest.program else { throw .programRefused("the manifest names no program") }
+
+        let limits = PluginManifestValidator.effectiveLimits(manifest.network)
+        let counting = CountingTransport(base: transport)
+        let policed = PolicedTransport(
+            base: counting, gate: URLGate(hosts: manifest.network.hosts),
+            pacer: RequestPacer(requestsPerSecond: limits.requestsPerSecond, sleep: sleep),
+            limits: (limits.maxBytes, limits.timeoutSeconds), redactor: redactor, secretHeaderNames: ["*"],
+            allowsPost: program.allowsPost)
+        let fetchedAt = now()
+        let previous = Self.previousSnapshot(in: store.sourceFolder(id), source: id)
+        let session = ProgramSession(
+            manifest: manifest, settings: settings, host: programs, launch: launch, transport: policed,
+            redactor: redactor,
+            expectedHeader: CatalogHeader(
+                source: id, termsVersion: manifest.terms.termsVersion, complete: true,
+                terms: manifest.terms.catalogTerms),
+            fetchedAt: fetchedAt, maxRecords: limits.maxRecords, elapsed: elapsed)
+        let outcome = await session.run(.read(limit: limit, offline: false))
+        var result = outcome.translation
+        if let failure = outcome.failure { result.problems.append("The run ended early: \(failure).") }
+        guard !result.products.isEmpty || !result.deletes.isEmpty else {
+            if let failure = outcome.failure { throw .programFailed(redacted(failure)) }
+            throw .nothingReadable(redacted(result.problems.first ?? "the program sent no product that reads"))
+        }
+        return try writeSnapshot(
+            id: id, manifest: manifest, terms: terms, result: result, limit: limit, fetchedAt: fetchedAt,
+            previous: previous, counts: counting.counts, redacted: redacted)
     }
 
     // MARK: Steps

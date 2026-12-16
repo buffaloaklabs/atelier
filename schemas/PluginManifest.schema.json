@@ -193,6 +193,28 @@
       ],
       "type" : "object"
     },
+    "PluginProgram" : {
+      "additionalProperties" : false,
+      "description" : "A tier-2 plugin's program: run as `interpreter executable`, or itself when it is signed.",
+      "properties" : {
+        "allowsPost" : {
+          "type" : "boolean"
+        },
+        "executable" : {
+          "type" : "string"
+        },
+        "interpreter" : {
+          "type" : "string"
+        },
+        "maxRunSeconds" : {
+          "type" : "integer"
+        }
+      },
+      "required" : [
+        "executable"
+      ],
+      "type" : "object"
+    },
     "PluginSetting" : {
       "additionalProperties" : false,
       "description" : "A value the owner supplies once, filling a {key} slot in the feed's URL or headers.",
@@ -297,6 +319,9 @@
     },
     "network" : {
       "$ref" : "#/$defs/PluginNetwork"
+    },
+    "program" : {
+      "$ref" : "#/$defs/PluginProgram"
     },
     "settings" : {
       "items" : {

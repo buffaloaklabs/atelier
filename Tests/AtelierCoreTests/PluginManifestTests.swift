@@ -219,4 +219,30 @@ struct PluginManifestTests {
             data, against: PluginManifest.jsonSchema, definitions: ContractSchemas.definitions)
         #expect(issues.isEmpty, "\(issues)")
     }
+
+    @Test func aProgramReadsDefaultsAndRoundTrips() throws {
+        let data = try Self.object {
+            $0["tier"] = 2
+            $0["feed"] = nil
+            $0["program"] = ["executable": "bin/plugin", "interpreter": "/bin/sh"]
+        }
+        let manifest = try PluginManifest.read(data)
+        #expect(manifest.feed == nil)
+        #expect(manifest.program == PluginProgram(executable: "bin/plugin", interpreter: "/bin/sh"))
+        #expect(manifest.program?.allowsPost == false)
+        #expect(try PluginManifest.read(ContractCoding.encoder.encode(manifest)) == manifest)
+        let schema = JSONSchemaValidator.validate(
+            data, against: PluginManifest.jsonSchema, definitions: ContractSchemas.definitions)
+        #expect(schema.isEmpty, "\(schema)")
+    }
+
+    @Test func aProgramKeyThatIsNotOneIsRefusedAtItsPath() throws {
+        let data = try Self.object { $0["program"] = ["executable": "bin/plugin", "network": true] }
+        do {
+            _ = try PluginManifest.read(data)
+            Issue.record("expected a refusal")
+        } catch {
+            #expect(error.issues.map(\.path) == ["/program/network"])
+        }
+    }
 }

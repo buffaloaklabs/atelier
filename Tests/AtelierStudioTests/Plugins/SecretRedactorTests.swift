@@ -81,4 +81,17 @@ struct SecretRedactorJSONTests {
         }
         #expect(redactor.contains(String(once)))
     }
+
+    @Test func bytesAreRedactedWhateverTheirEncoding() {
+        let redactor = SecretRedactor(secrets: ["tok_9f8e7d6c"])
+        var data = Data([0xFF, 0x00])
+        data.append(Data("tok_9f8e7d6c".utf8))
+        data.append(contentsOf: [0xE9, 0x20])
+        data.append(Data("tok_9f8e7d6c".utf8))
+        let redacted = redactor.redact(data)
+        #expect(redacted.range(of: Data("tok_9f8e7d6c".utf8)) == nil)
+        #expect(
+            redacted == Data([0xFF, 0x00]) + Data("[redacted]".utf8) + Data([0xE9, 0x20]) + Data("[redacted]".utf8))
+        #expect(redactor.redact(Data("nothing here".utf8)) == Data("nothing here".utf8))
+    }
 }

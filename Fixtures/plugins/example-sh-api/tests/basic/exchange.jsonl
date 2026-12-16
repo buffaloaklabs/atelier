@@ -1,0 +1,12 @@
+> {"formatVersions":[1],"host":"drawing-room/1","protocols":[1],"type":"hello"}
+< {"type":"hello","protocol":1,"formatVersion":1,"id":"example-sh-api","version":"0.1.0","capabilities":["read","check"]}
+> {"id":1,"limit":null,"offline":true,"settings":{"apiKey":{"secret":true,"set":true},"storeID":"123"},"state":null,"type":"read"}
+< {"type":"fetch","id":"page-1","method":"GET","url":"https://api.example.com/v1/items?store=123&page=1","headers":{"Authorization":"Bearer {apiKey}"}}
+> {"body":"EX-SH-1|Example Harbor Sofa|1899.00\nEX-SH-2|Example Cedar Armchair|649.00\nnext=2\n","headers":{"Content-Type":"text/plain"},"id":"page-1","status":200,"type":"response"}
+< {"type":"product","itemID":"EX-SH-1","name":"Example Harbor Sofa","pageURL":"https://shop.example.com/p/EX-SH-1","category":"Furniture > Living Room","offers":[{"amount":"1899.00","currency":"USD"}]}
+< {"type":"product","itemID":"EX-SH-2","name":"Example Cedar Armchair","pageURL":"https://shop.example.com/p/EX-SH-2","category":"Furniture > Living Room","offers":[{"amount":"649.00","currency":"USD"}]}
+< {"type":"fetch","id":"page-2","method":"GET","url":"https://api.example.com/v1/items?store=123&page=2","headers":{"Authorization":"Bearer {apiKey}"}}
+> {"body":"EX-SH-3|Example Willow Coffee Table|329.00\n","headers":{"Content-Type":"text/plain"},"id":"page-2","status":200,"type":"response"}
+< {"type":"product","itemID":"EX-SH-3","name":"Example Willow Coffee Table","pageURL":"https://shop.example.com/p/EX-SH-3","category":"Furniture > Living Room","offers":[{"amount":"329.00","currency":"USD"}]}
+< {"type":"done","count":3,"complete":true,"fetches":2}
+> {"type":"shutdown"}
