@@ -155,4 +155,68 @@ struct PluginManifestTests {
         #expect(ContractSchemas.all.contains { $0.name == "PluginManifest" })
         #expect(ContractSchemas.files().contains { $0.name == "PluginManifest.schema.json" })
     }
+
+    @Test func paginationAndPagesReadAndRoundTrip() throws {
+        let data = try Self.object {
+            var feed = $0["feed"] as! [String: Any]
+            feed["format"] = "json"
+            feed["rowPath"] = "data.items"
+            feed["pagination"] = ["type": "next-url-path", "maxPages": 5, "path": "links.next"]
+            feed["pages"] = ["from": "sitemap", "extract": "jsonld", "maxPages": 20]
+            $0["feed"] = feed
+        }
+        let manifest = try PluginManifest.read(data)
+        let feed = try #require(manifest.feed)
+        #expect(feed.rowPath == "data.items")
+        #expect(feed.pagination == PluginPagination(type: .nextURLPath, maxPages: 5, path: "links.next"))
+        #expect(feed.pages == PluginPages(from: .sitemap, extract: .jsonld, maxPages: 20))
+        #expect(try PluginManifest.read(try ContractCoding.encoder.encode(manifest)) == manifest)
+        let issues = JSONSchemaValidator.validate(
+            data, against: PluginManifest.jsonSchema, definitions: ContractSchemas.definitions)
+        #expect(issues.isEmpty, "\(issues)")
+    }
+
+    @Test func unknownKeysInPaginationAndPagesAreRefused() throws {
+        for key in ["pagination", "pages"] {
+            let data = try Self.object {
+                var feed = $0["feed"] as! [String: Any]
+                feed[key] = key == "pagination" ? ["type": "page", "maxPages": 2, "bogus": 1] : ["bogus": 1]
+                $0["feed"] = feed
+            }
+            do {
+                _ = try PluginManifest.read(data)
+                Issue.record("\(key) with an unknown key read")
+            } catch {
+                #expect(error.issues.map(\.path).contains("/feed/\(key)/bogus"))
+            }
+        }
+    }
+
+    @Test func aPostBodyAndABodyCursorReadAndRoundTrip() throws {
+        let data = try Self.object {
+            var feed = $0["feed"] as! [String: Any]
+            feed["format"] = "json"
+            feed["rowPath"] = "data.items[*]"
+            feed["method"] = "POST"
+            feed["errorPath"] = "errors"
+            feed["body"] = ["query": "{ items { id } }", "variables": ["offset": 0, "token": "{feedToken}"]]
+            feed["pagination"] = [
+                "type": "offset", "maxPages": 5, "param": "variables.offset", "in": "body", "size": 100,
+                "totalPath": "data.total",
+            ]
+            $0["feed"] = feed
+        }
+        let manifest = try PluginManifest.read(data)
+        let feed = try #require(manifest.feed)
+        #expect(feed.method == .post && feed.errorPath == "errors")
+        guard case .object(let body)? = feed.body, case .string("{ items { id } }")? = body["query"] else {
+            Issue.record("the body did not read")
+            return
+        }
+        #expect(feed.pagination?.in == .body && feed.pagination?.totalPath == "data.total")
+        #expect(try PluginManifest.read(try ContractCoding.encoder.encode(manifest)) == manifest)
+        let issues = JSONSchemaValidator.validate(
+            data, against: PluginManifest.jsonSchema, definitions: ContractSchemas.definitions)
+        #expect(issues.isEmpty, "\(issues)")
+    }
 }

@@ -105,7 +105,14 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         "hosts", "requestsPerSecond", "maxBytes", "maxRecords", "timeoutSeconds",
     ]
     private static let settingKeys: Set<String> = ["key", "label", "secret", "required"]
-    private static let feedKeys: Set<String> = ["url", "format", "delimiter", "defaultUnit", "headers", "fields"]
+    private static let feedKeys: Set<String> = [
+        "url", "format", "delimiter", "defaultUnit", "headers", "fields", "rowPath", "pagination", "pages", "method",
+        "body", "errorPath",
+    ]
+    private static let paginationKeys: Set<String> = [
+        "type", "maxPages", "path", "param", "sizeParam", "size", "start", "in", "tokenPath", "totalPath",
+    ]
+    private static let pagesKeys: Set<String> = ["from", "extract", "maxPages"]
     private static let specKeys: Set<String> = ["column", "columns", "split", "constant", "pattern", "group", "unit"]
 
     /// Each key of `object` the manifest does not have, at any level, as an issue at its path.
@@ -125,6 +132,8 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         }
         if let feed = object["feed"] as? [String: Any] {
             check(feed, known: feedKeys, at: "/feed")
+            check(feed["pagination"], known: paginationKeys, at: "/feed/pagination")
+            check(feed["pages"], known: pagesKeys, at: "/feed/pages")
             let fields = (feed["fields"] as? [String: Any]) ?? [:]
             for key in fields.keys.sorted() {
                 check(fields[key], known: specKeys, at: "/feed/fields/\(key)")
@@ -245,6 +254,10 @@ public struct PluginSetting: Codable, Sendable, Equatable {
 public struct PluginFeed: Codable, Sendable, Equatable {
     public enum Format: String, Codable, Sendable, CaseIterable { case csv, tsv, xml, json }
     public enum LengthUnit: String, Codable, Sendable, CaseIterable { case `in`, cm, mm, ft, m }
+    public enum Method: String, Codable, Sendable, CaseIterable {
+        case get = "GET"
+        case post = "POST"
+    }
 
     public var url: String
     public var format: Format
@@ -253,22 +266,45 @@ public struct PluginFeed: Codable, Sendable, Equatable {
     /// The unit a bare number takes in a dimension.
     public var defaultUnit: LengthUnit?
     public var headers: [String: String]
-    /// Catalog field name (`itemID`, `identifiers.gtin`, `dimensions.width`) to where its value comes from.
+    /// Catalog field name (`itemID`, `identifiers.gtin`, `dimensions.width`) to where its value comes from: a column
+    /// of a CSV or TSV feed, a path from the record of an XML or JSON one.
     public var fields: [String: FieldMapping]
+    /// An XML or JSON feed's path to its records (decision 940); never on a CSV or TSV feed.
+    public var rowPath: String?
+    /// `GET` (the default) or `POST` (decision 945).
+    public var method: Method?
+    /// The JSON body of a `POST`, in which `{key}` slots of declared settings are filled inside string values.
+    public var body: PluginJSON?
+    /// A path in the response that, when it reads something, makes the response an error (GraphQL's `errors`).
+    public var errorPath: String?
+    /// How to reach the feed's next page (decision 941).
+    public var pagination: PluginPagination?
+    /// Product pages the feed or a sitemap lists, read for their JSON-LD (decision 943).
+    public var pages: PluginPages?
 
     public init(
         url: String, format: Format, delimiter: String? = nil, defaultUnit: LengthUnit? = nil,
-        headers: [String: String] = [:], fields: [String: FieldMapping] = [:]
+        headers: [String: String] = [:], fields: [String: FieldMapping] = [:], rowPath: String? = nil,
+        pagination: PluginPagination? = nil, pages: PluginPages? = nil, method: Method? = nil, body: PluginJSON? = nil,
+        errorPath: String? = nil
     ) {
+        self.method = method
+        self.body = body
+        self.errorPath = errorPath
         self.url = url
         self.format = format
         self.delimiter = delimiter
         self.defaultUnit = defaultUnit
         self.headers = headers
         self.fields = fields
+        self.rowPath = rowPath
+        self.pagination = pagination
+        self.pages = pages
     }
 
-    private enum CodingKeys: String, CodingKey { case url, format, delimiter, defaultUnit, headers, fields }
+    private enum CodingKeys: String, CodingKey {
+        case url, format, delimiter, defaultUnit, headers, fields, rowPath, pagination, pages, method, body, errorPath
+    }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -278,6 +314,89 @@ public struct PluginFeed: Codable, Sendable, Equatable {
         defaultUnit = try container.decodeIfPresent(LengthUnit.self, forKey: .defaultUnit)
         headers = try container.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
         fields = try container.decodeIfPresent([String: FieldMapping].self, forKey: .fields) ?? [:]
+        rowPath = try container.decodeIfPresent(String.self, forKey: .rowPath)
+        pagination = try container.decodeIfPresent(PluginPagination.self, forKey: .pagination)
+        pages = try container.decodeIfPresent(PluginPages.self, forKey: .pages)
+        method = try container.decodeIfPresent(Method.self, forKey: .method)
+        body = try container.decodeIfPresent(PluginJSON.self, forKey: .body)
+        errorPath = try container.decodeIfPresent(String.self, forKey: .errorPath)
+    }
+}
+
+/// How a feed continues past its first response (decision 941). `maxPages` is required and under the host's ceiling.
+public struct PluginPagination: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable, CaseIterable {
+        /// The response's `Link` header names the next page with `rel="next"`.
+        case linkHeader = "link-header"
+        /// A path in the response body holds the next page's address.
+        case nextURLPath = "next-url-path"
+        /// The host sets a query parameter to the number of records read so far.
+        case offset
+        /// The host sets a query parameter to the page number.
+        case page
+        /// A path in the response holds a token the host writes at `param` for the next request (decision 945).
+        case token
+    }
+    /// Where `param` points: a query parameter of the URL, or a dotted path into the request's JSON body.
+    public enum Target: String, Codable, Sendable, CaseIterable { case url, body }
+
+    public var type: Kind
+    /// The most pages one run reads.
+    public var maxPages: Int
+    /// `next-url-path`: the path in the body (same language as a field's) to the next address.
+    public var path: String?
+    /// `offset` and `page`: the query parameter the host sets.
+    public var param: String?
+    /// `offset` and `page`: a query parameter that carries `size`, set by the host when both are given.
+    public var sizeParam: String?
+    /// `offset` and `page`: the records a page holds; a page with fewer is the last.
+    public var size: Int?
+    /// `page`: the number of the first page; 1 when absent.
+    public var start: Int?
+    /// Where `param` and `sizeParam` point; the URL when absent.
+    public var `in`: Target?
+    /// `token`: the path in the response to the next page's token.
+    public var tokenPath: String?
+    /// `offset`: the path in the response to the total number of records; the offset stops when it reaches it.
+    public var totalPath: String?
+
+    public init(
+        type: Kind, maxPages: Int, path: String? = nil, param: String? = nil, sizeParam: String? = nil,
+        size: Int? = nil, start: Int? = nil, in target: Target? = nil, tokenPath: String? = nil,
+        totalPath: String? = nil
+    ) {
+        self.in = target
+        self.tokenPath = tokenPath
+        self.totalPath = totalPath
+        self.type = type
+        self.maxPages = maxPages
+        self.path = path
+        self.param = param
+        self.sizeParam = sizeParam
+        self.size = size
+        self.start = start
+    }
+}
+
+/// Product pages read for the JSON-LD `Product` or `ProductGroup` they carry (decision 943).
+public struct PluginPages: Codable, Sendable, Equatable {
+    public enum Source: String, Codable, Sendable, CaseIterable {
+        /// The feed's records give the pages' addresses (`pageURL`).
+        case feed
+        /// The feed is an XML sitemap.
+        case sitemap
+    }
+    public enum Extract: String, Codable, Sendable, CaseIterable { case jsonld }
+
+    public var from: Source
+    public var extract: Extract
+    /// The most requests a crawl makes, sitemaps included.
+    public var maxPages: Int
+
+    public init(from: Source, extract: Extract = .jsonld, maxPages: Int) {
+        self.from = from
+        self.extract = extract
+        self.maxPages = maxPages
     }
 }
 
@@ -328,5 +447,44 @@ public struct FieldSpec: Codable, Sendable, Equatable {
         self.pattern = pattern
         self.group = group
         self.unit = unit
+    }
+}
+
+/// Any JSON value, for a request body a manifest writes (decision 945).
+public enum PluginJSON: Codable, Sendable, Equatable {
+    case null
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+    case array([PluginJSON])
+    case object([String: PluginJSON])
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([PluginJSON].self) {
+            self = .array(value)
+        } else {
+            self = .object(try container.decode([String: PluginJSON].self))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case .bool(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        case .string(let value): try container.encode(value)
+        case .array(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
+        }
     }
 }

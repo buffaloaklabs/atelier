@@ -4,6 +4,14 @@
       "additionalProperties" : false,
       "description" : "A feed to fetch and how its columns map to catalog fields.",
       "properties" : {
+        "body" : {
+          "additionalProperties" : true,
+          "description" : "A JSON value: the body of a POST, with {key} slots filled inside strings.",
+          "properties" : {
+
+          },
+          "type" : "object"
+        },
         "defaultUnit" : {
           "enum" : [
             "in",
@@ -15,6 +23,9 @@
           "type" : "string"
         },
         "delimiter" : {
+          "type" : "string"
+        },
+        "errorPath" : {
           "type" : "string"
         },
         "fields" : {
@@ -41,6 +52,22 @@
 
           },
           "type" : "object"
+        },
+        "method" : {
+          "enum" : [
+            "GET",
+            "POST"
+          ],
+          "type" : "string"
+        },
+        "pages" : {
+          "$ref" : "#/$defs/PluginPages"
+        },
+        "pagination" : {
+          "$ref" : "#/$defs/PluginPagination"
+        },
+        "rowPath" : {
+          "type" : "string"
         },
         "url" : {
           "type" : "string"
@@ -80,6 +107,86 @@
       },
       "required" : [
         "hosts"
+      ],
+      "type" : "object"
+    },
+    "PluginPages" : {
+      "additionalProperties" : false,
+      "description" : "Product pages the feed or a sitemap lists, read for their JSON-LD (decision 943).",
+      "properties" : {
+        "extract" : {
+          "enum" : [
+            "jsonld"
+          ],
+          "type" : "string"
+        },
+        "from" : {
+          "enum" : [
+            "feed",
+            "sitemap"
+          ],
+          "type" : "string"
+        },
+        "maxPages" : {
+          "type" : "integer"
+        }
+      },
+      "required" : [
+        "extract",
+        "from",
+        "maxPages"
+      ],
+      "type" : "object"
+    },
+    "PluginPagination" : {
+      "additionalProperties" : false,
+      "description" : "How a feed continues past its first response; maxPages is required (decision 941).",
+      "properties" : {
+        "in" : {
+          "enum" : [
+            "url",
+            "body"
+          ],
+          "type" : "string"
+        },
+        "maxPages" : {
+          "type" : "integer"
+        },
+        "param" : {
+          "type" : "string"
+        },
+        "path" : {
+          "type" : "string"
+        },
+        "size" : {
+          "type" : "integer"
+        },
+        "sizeParam" : {
+          "type" : "string"
+        },
+        "start" : {
+          "type" : "integer"
+        },
+        "tokenPath" : {
+          "type" : "string"
+        },
+        "totalPath" : {
+          "type" : "string"
+        },
+        "type" : {
+          "enum" : [
+            "link-header",
+            "next-url-path",
+            "offset",
+            "page",
+            "token"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "maxPages",
+        "type"
       ],
       "type" : "object"
     },

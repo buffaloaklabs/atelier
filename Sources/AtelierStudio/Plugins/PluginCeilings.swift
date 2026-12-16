@@ -12,6 +12,13 @@ public enum PluginCeilings {
     /// The most records one run may read.
     public static let maxRecords = 1_000_000
 
+    /// The most pages a feed's pagination may read.
+    public static let maxFeedPages = 1_000
+    /// The most requests a page crawl may make, sitemaps included.
+    public static let maxCrawledPages = 2_000
+    /// The longest a run may take, in seconds, across all its requests.
+    public static let maxRunSeconds = 3_600.0
+
     public static let defaultRequestsPerSecond = 1.0
     public static let defaultMaxBytes: Int64 = 200_000_000
     public static let defaultMaxRecords = 50_000
