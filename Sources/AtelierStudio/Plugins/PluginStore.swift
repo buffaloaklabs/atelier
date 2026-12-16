@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 
 /// A plugin copied into a staging folder, validated as far as its shape and not yet installed.
 public struct StagedPlugin: Sendable {
@@ -91,12 +92,16 @@ public struct PluginStore: Sendable {
     }
 
     /// Moves a staged update to a hidden folder beside the installed copy and makes it read-only, as `commit` does, for
-    /// `replace` to swap in (decision 990). Returns the folder.
+    /// `replace` to swap in (decision 990). The folder is named `.incoming-<id>-<uuid>`, so the sweep can tell whose
+    /// update it belongs to (decision 993). Returns the folder.
     public func commitIncoming(_ staged: StagedPlugin) throws(PluginInstallError) -> URL {
-        let destination = root.appending(path: ".incoming-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let destination = root.appending(
+            path: "\(Self.incomingPrefix)\(staged.manifest.id)-\(UUID().uuidString)", directoryHint: .isDirectory)
         try place(staged, at: destination)
         return destination
     }
+
+    static let incomingPrefix = ".incoming-"
 
     private func place(_ staged: StagedPlugin, at destination: URL) throws(PluginInstallError) {
         do {
@@ -114,26 +119,58 @@ public struct PluginStore: Sendable {
         }
     }
 
-    /// Swaps the installed copy of `id` with `incoming` in one step and records `record` (decision 990), both under the
-    /// lock on `trust.json`, so a run sees the old copy with its record or the new one with its record, and between the
-    /// two a copy whose hash does not match, which it refuses. When the record cannot be written the copies are swapped
-    /// back. Afterwards `incoming` holds the old copy, for `discardFolder` to delete.
-    public func replace(_ id: String, with incoming: URL, record: PluginTrustRecord) throws(PluginInstallError) {
+    /// Swaps the installed copy of `id` with `incoming` in one step and records the owner's acceptance, both under the
+    /// lock on `trust.json` (decisions 990 and 993). A compare-and-swap: the record in the file must still be `expected`
+    /// apart from its tightenings, or nothing changes (`changedDuringUpdate`); the record written is `build` of the record
+    /// in the file, so a tightening the owner made while asked is carried forward. A run sees the old copy with its record
+    /// or the new with its, or between the two a hash mismatch it refuses. When the record cannot be written the copies
+    /// are swapped back; when that fails too, `updateInterrupted` names where the old copy is, and it must not be deleted.
+    /// Afterwards `incoming` holds the old copy, for `discardFolder` to delete. Returns the record written.
+    @discardableResult
+    public func replace(
+        _ id: String, with incoming: URL, expecting expected: PluginTrustRecord,
+        build: (PluginTrustRecord) -> PluginTrustRecord
+    ) throws(PluginInstallError) -> PluginTrustRecord {
         guard CatalogHeader.isValidSource(id), id != MadeUpFeedReader.source else { throw .invalidID(id) }
         let installed = folder(id)
-        try locked { () throws(PluginInstallError) in
+        return try locked { () throws(PluginInstallError) -> PluginTrustRecord in
             var file = try readTrust()
-            guard file.plugins[id] != nil, FileManager.default.fileExists(atPath: installed.path) else {
+            guard let current = file.plugins[id], FileManager.default.fileExists(atPath: installed.path) else {
                 throw .notInstalled(id)
             }
+            var compared = current
+            compared.tightenings = expected.tightenings
+            guard compared == expected else { throw .changedDuringUpdate(id) }
+            let record = build(current)
             try Self.swap(incoming, installed)
             file.plugins[id] = record
-            do throws(PluginInstallError) { try write(file, to: trustFile) } catch {
-                try? Self.swap(incoming, installed)
+            do throws(PluginInstallError) {
+                if Self.faults?.failTrustWrite == true {
+                    throw .unwritable(path: trustFile.lastPathComponent, reason: "a test's fault")
+                }
+                try write(file, to: trustFile)
+            } catch {
+                do throws(PluginInstallError) {
+                    if Self.faults?.failSwapBack == true {
+                        throw .unwritable(path: installed.path, reason: "a test's fault")
+                    }
+                    try Self.swap(incoming, installed)
+                } catch let swapBack {
+                    throw .updateInterrupted(id, oldCopy: incoming.path, reason: swapBack.description)
+                }
                 throw error
             }
+            return record
         }
     }
+
+    /// Faults the tests inject into `replace`: the trust write failing, and the swap back failing after it.
+    struct Faults: Sendable {
+        var failTrustWrite = false
+        var failSwapBack = false
+    }
+
+    @TaskLocal static var faults: Faults?
 
     /// Exchanges two folders' names atomically.
     private static func swap(_ first: URL, _ second: URL) throws(PluginInstallError) {
@@ -167,10 +204,20 @@ public struct PluginStore: Sendable {
     public func sweepStaging(olderThan age: TimeInterval, now: Date = Date()) -> Int {
         var removed = 0
         for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        where name.hasPrefix(".staging-") || name.hasPrefix(".incoming-") {
+        where name.hasPrefix(".staging-") || name.hasPrefix(Self.incomingPrefix) {
             let url = root.appending(path: name, directoryHint: .isDirectory)
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             guard let modified, now.timeIntervalSince(modified) > age else { continue }
+            // An incoming copy belongs to the update of its plugin: while that update holds the plugin's lock it is
+            // still in use, and is left (decision 993).
+            var held: PluginLock?
+            if name.hasPrefix(Self.incomingPrefix) {
+                let rest = name.dropFirst(Self.incomingPrefix.count)
+                guard rest.count > 37 else { continue }
+                guard let lock = try? lockPlugin(String(rest.dropLast(37))) else { continue }
+                held = lock
+            }
+            defer { held?.release() }
             try? setPermissions(in: url, readOnly: false)
             if (try? FileManager.default.removeItem(at: url)) != nil { removed += 1 }
         }
@@ -420,5 +467,45 @@ extension PluginStore {
             pacer: RequestPacer(requestsPerSecond: limits.requestsPerSecond, sleep: sleep),
             limits: (limits.maxBytes, limits.timeoutSeconds), redactor: SecretRedactor(secrets: []),
             secretHeaderNames: [])
+    }
+}
+
+/// A plugin's own lock, `plugins/.run-<id>.lock` (decision 993): a run holds it while it fetches and writes, and an
+/// update while it swaps and cleans up, so neither starts while the other is under way. Released by `release` or when
+/// the object goes.
+public final class PluginLock: Sendable {
+    private let descriptor: Mutex<Int32?>
+
+    init(descriptor: Int32) { self.descriptor = Mutex(descriptor) }
+
+    public func release() {
+        descriptor.withLock { held in
+            guard let fd = held else { return }
+            flock(fd, LOCK_UN)
+            close(fd)
+            held = nil
+        }
+    }
+
+    deinit { release() }
+}
+
+extension PluginStore {
+    /// Takes plugin `id`'s lock without waiting; `busy` when a run or an update of it holds it.
+    public func lockPlugin(_ id: String) throws(PluginInstallError) -> PluginLock {
+        guard CatalogHeader.isValidSource(id) else { throw .invalidID(id) }
+        do { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) } catch {
+            throw .unwritable(path: root.path, reason: error.localizedDescription)
+        }
+        let path = root.appending(path: ".run-\(id).lock").path
+        let fd = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard fd >= 0 else { throw .unwritable(path: ".run-\(id).lock", reason: "could not open the lock") }
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            if errno == EINTR { continue }
+            close(fd)
+            if errno == EWOULDBLOCK { throw .busy(id) }
+            throw .unwritable(path: ".run-\(id).lock", reason: "could not take the lock")
+        }
+        return PluginLock(descriptor: fd)
     }
 }

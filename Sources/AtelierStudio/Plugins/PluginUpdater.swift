@@ -4,7 +4,7 @@ import Foundation
 /// Why an update asks the owner again (decision 990). Every update whose files changed asks; the reasons say what to
 /// read before answering.
 public enum PluginUpdateReason: String, Sendable, Equatable, CaseIterable {
-    case hosts, termsVersion, terms, tier, program, files, changedCopy
+    case hosts, termsVersion, terms, tier, program, files, changedCopy, deletesData
 
     public var words: String {
         switch self {
@@ -15,6 +15,7 @@ public enum PluginUpdateReason: String, Sendable, Equatable, CaseIterable {
         case .program: "the program changed"
         case .files: "its files changed"
         case .changedCopy: "the installed copy had changed since you accepted it"
+        case .deletesData: "accepting deletes data it fetched"
         }
     }
 }
@@ -32,8 +33,9 @@ public struct PluginUpdateChanges: Sendable, Equatable {
     /// Settings kept by key whose secret flag flipped: their saved value is deleted, since it was kept in the other place.
     public var settingsTurnedSecret: [String]
     public var settingsTurnedPlain: [String]
-    /// The terms the manifests state, with their versions; `oldTerms` is `nil` when the installed manifest does not
-    /// read, and then only the accepted version is known.
+    /// The terms the manifests state, with their versions. `oldTerms` are the ones the owner accepted, from the trust
+    /// record, or from the installed manifest while the copy is intact; `nil` when neither is known, and then only the
+    /// accepted version is (decision 994).
     public var oldTerms: SuggestionSourceTerms?
     public var oldTermsVersion: String
     public var newTerms: SuggestionSourceTerms
@@ -67,6 +69,8 @@ public struct PluginUpdatePlan: Sendable {
     public var changes: PluginUpdateChanges
     /// Why the owner is asked; empty only when nothing changed.
     public var reasons: [PluginUpdateReason]
+    /// What accepting would delete from the data the plugin already fetched (decision 994).
+    public var dataLoss: StoredDataLoss
 
     public var hasErrors: Bool { findings.contains { $0.severity == .error } }
     /// The new files are the files the owner accepted, and the installed copy still is: nothing to write.
@@ -142,84 +146,112 @@ public struct PluginUpdater: Sendable {
         try await installer.probeSandbox(for: staged)
         let oldManifest = store.unverifiedManifest(id)
         let intact = (try? TreeHash.of(store.folder(id))) == record.treeSHA256
-        let changes = Self.changes(from: oldManifest, record: record, to: staged.manifest, hash: staged.treeHash)
+        let changes = Self.changes(
+            from: oldManifest, intact: intact, record: record, to: staged.manifest, hash: staged.treeHash)
+        let loss =
+            StoredTerms.afterUpdate(
+                id, terms: staged.manifest.terms, tightenings: record.tightenings, suggestions: suggestions
+            ).map { StoredTerms.preview(id, terms: $0, suggestions: suggestions, now: installer.now()) }
+            ?? StoredDataLoss()
+        var reasons = Self.reasons(changes, intact: intact)
+        if !loss.isEmpty { reasons.append(.deletesData) }
         return PluginUpdatePlan(
             id: id, record: record, oldManifest: oldManifest, intact: intact, manifest: staged.manifest,
             findings: installer.findings(for: staged, replacing: id), treeHash: staged.treeHash, origin: origin,
-            staged: staged, changes: changes,
-            reasons: Self.reasons(changes, record: record, oldManifest: oldManifest, intact: intact))
+            staged: staged, changes: changes, reasons: reasons, dataLoss: loss)
     }
 
     /// Swaps the new copy in and records the owner's acceptance, then drops the settings and secrets the new version no
-    /// longer declares and applies stricter terms to the data already fetched. A plan with an error throws `invalid`;
-    /// an unchanged plan writes nothing. Once the copy is swapped the update is done, and what could not be cleaned up
-    /// is in the outcome's problems.
+    /// longer declares and applies its terms to the data already fetched. A plan with an error throws `invalid`. The
+    /// plugin's lock is held throughout, so no run is under way (`busy`). The staged copy is hashed again before the swap
+    /// and the trust record compared and swapped in one step (decision 993). An unchanged plan swaps nothing but still
+    /// finishes the cleanup an interrupted update left (decision 994). Once the copy is swapped the update is done, and
+    /// what could not be cleaned up is in the outcome's problems.
     public func accept(_ plan: PluginUpdatePlan) throws(PluginInstallError) -> PluginUpdateOutcome {
         guard !plan.hasErrors else { throw .invalid(plan.findings) }
         let id = plan.id
+        let lock = try store.lockPlugin(id)
+        defer { lock.release() }
         guard !plan.isUnchanged else {
             store.discard(plan.staged)
             let installed = try store.verify(id)
-            return PluginUpdateOutcome(
-                installed: installed, settingsDropped: [], secretsDeleted: [], stored: StoredTermsEffect(),
-                problems: [])
+            return cleanUp(id: id, manifest: installed.manifest, record: installed.record, also: [])
         }
-        let before = SourceRegistry.loadInstalled(store: suggestions).source(id: id)?.terms
         let incoming = try store.commitIncoming(plan.staged)
-        var treeHash = plan.treeHash
-        if plan.manifest.tier == 2 {
-            // As at install: quarantine is cleared only now the owner said yes, then the copy hashed again (decision 964).
-            do {
+        // As at install: quarantine is cleared only now the owner said yes (decision 964); then, for either tier, the
+        // copy must still be the one the owner was shown (decision 993).
+        do {
+            if plan.manifest.tier == 2 {
                 guard let programs = installer.programs else {
                     throw PluginInstallError.sandboxUnavailable("no program host is bound")
                 }
                 try programs.clearQuarantine(in: incoming)
-                treeHash = try TreeHash.of(incoming)
-                guard treeHash == plan.treeHash else { throw PluginInstallError.changedSinceTrusted(id) }
-            } catch let error as PluginInstallError {
-                store.discardFolder(incoming)
-                throw error
-            } catch {
-                store.discardFolder(incoming)
-                throw .unreadable(path: id, reason: error.localizedDescription)
             }
+            guard try TreeHash.of(incoming) == plan.treeHash else { throw PluginInstallError.changedSinceTrusted(id) }
+        } catch let error as PluginInstallError {
+            store.discardFolder(incoming)
+            throw error
+        } catch {
+            store.discardFolder(incoming)
+            throw .unreadable(path: id, reason: error.localizedDescription)
         }
         let newSecrets = plan.manifest.settings.filter(\.secret).map(\.key)
         let oldSecrets = Set(plan.record.secretKeys).union(plan.oldManifest?.settings.filter(\.secret).map(\.key) ?? [])
         // Until the dropped secrets are deleted the record names them too, so a removal after a crash still finds them.
         let leftover = oldSecrets.subtracting(newSecrets).sorted()
-        var record = PluginTrustRecord(
-            manifestSHA256: plan.staged.manifestHash, treeSHA256: treeHash,
-            acceptedTermsVersion: plan.manifest.terms.termsVersion, acceptedHosts: plan.manifest.network.hosts,
-            acceptedAt: installer.now(), origin: plan.origin, tightenings: plan.record.tightenings,
-            secretKeys: newSecrets + leftover,
-            program: plan.manifest.program.map {
-                AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter)
-            })
-        do { try store.replace(id, with: incoming, record: record) } catch {
-            store.discardFolder(incoming)
+        let record: PluginTrustRecord
+        do {
+            record = try store.replace(id, with: incoming, expecting: plan.record) { current in
+                PluginTrustRecord(
+                    manifestSHA256: plan.staged.manifestHash, treeSHA256: plan.treeHash,
+                    acceptedTermsVersion: plan.manifest.terms.termsVersion, acceptedHosts: plan.manifest.network.hosts,
+                    acceptedAt: installer.now(), origin: plan.origin, tightenings: current.tightenings,
+                    secretKeys: newSecrets + leftover,
+                    program: plan.manifest.program.map {
+                        AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter)
+                    }, acceptedTerms: plan.manifest.terms)
+            }
+        } catch {
+            // A failed swap back leaves the old accepted copy in `incoming`: it is never deleted (decision 993).
+            if case .updateInterrupted = error {} else { store.discardFolder(incoming) }
             throw error
         }
         // `incoming` now holds the old copy.
         store.discardFolder(incoming)
-        var problems: [String] = []
+        var outcome = cleanUp(id: id, manifest: plan.manifest, record: record, also: Set(leftover))
+        outcome.settingsDropped =
+            plan.changes.settingsDropped
+            + outcome.settingsDropped.filter { !plan.changes.settingsDropped.contains($0) }
+        return outcome
+    }
 
-        // Settings: a plain value whose key is no longer a plain setting goes from `settings.json`, and a secret whose
-        // key is no longer a secret setting goes from the secret store.
-        let plainKeys = Set(plan.manifest.settings.filter { !$0.secret }.map(\.key))
-        var settingsDropped = plan.changes.settingsDropped
+    /// What an accepted update leaves to do, idempotent so an unchanged update finishes what an interrupted one left
+    /// (decision 994): a plain value whose key is no longer a plain setting goes from `settings.json`; a secret whose key
+    /// is no longer a secret setting (those `record` lists, and `also`) goes from the secret store, the record then
+    /// naming only what is left; and the manifest's terms are applied to the stored data.
+    private func cleanUp(
+        id: String, manifest: PluginManifest, record: PluginTrustRecord, also: Set<String>
+    ) -> PluginUpdateOutcome {
+        var problems: [String] = []
+        var record = record
+        let plainKeys = Set(manifest.settings.filter { !$0.secret }.map(\.key))
+        let newSecrets = manifest.settings.filter(\.secret).map(\.key)
+        var settingsDropped: [String] = []
         do {
-            try store.updateSettings { file in
-                guard var values = file.values[id] else { return }
-                for key in values.keys where !plainKeys.contains(key) {
-                    values[key] = nil
-                    if !settingsDropped.contains(key) { settingsDropped.append(key) }
+            let saved = try store.readSettings().values[id] ?? [:]
+            let stray = saved.keys.filter { !plainKeys.contains($0) }.sorted()
+            if !stray.isEmpty {
+                try store.updateSettings { file in
+                    guard var values = file.values[id] else { return }
+                    for key in stray { values[key] = nil }
+                    file.values[id] = values.isEmpty ? nil : values
                 }
-                file.values[id] = values.isEmpty ? nil : values
+                settingsDropped = stray
             }
         } catch {
             problems.append("The saved values of dropped settings could not be deleted: \(error.description)")
         }
+        let leftover = Set(record.secretKeys).union(also).subtracting(newSecrets).sorted()
         var secretsDeleted: [String] = []
         var secretsLeft: [String] = []
         for key in leftover {
@@ -239,19 +271,19 @@ public struct PluginUpdater: Sendable {
         if !secretsLeft.isEmpty {
             problems.append(
                 "The secret \(secretsLeft.joined(separator: ", ")) the new version no longer uses could not be deleted; "
-                    + "removing the plugin deletes it.")
+                    + "`atelier plugins update \(id)` tries again, and removing the plugin deletes it.")
         }
-        record.secretKeys = newSecrets + secretsLeft
-        if !leftover.isEmpty {
-            do { try store.updateTrust { $0.plugins[id]?.secretKeys = record.secretKeys } } catch {
+        let keys = newSecrets + secretsLeft
+        if keys != record.secretKeys {
+            record.secretKeys = keys
+            do { try store.updateTrust { $0.plugins[id]?.secretKeys = keys } } catch {
                 problems.append(error.description)
             }
         }
-        let stored = StoredTerms.applyManifest(
-            plan.manifest.terms, to: id, before: before, suggestions: suggestions, now: installer.now())
+        let stored = StoredTerms.applyManifest(manifest.terms, to: id, suggestions: suggestions, now: installer.now())
         problems += stored.problems
         return PluginUpdateOutcome(
-            installed: InstalledPlugin(manifest: plan.manifest, folder: store.folder(id), record: record, intact: true),
+            installed: InstalledPlugin(manifest: manifest, folder: store.folder(id), record: record, intact: true),
             settingsDropped: settingsDropped, secretsDeleted: secretsDeleted, stored: stored, problems: problems)
     }
 
@@ -262,17 +294,24 @@ public struct PluginUpdater: Sendable {
 
     // MARK: What changed
 
+    /// What changed. The old side is what the owner accepted: hosts, terms, tier and program from the trust record
+    /// (the installed manifest's terms only while the copy is intact and the record predates `acceptedTerms`), and the
+    /// record's secret keys counted among the old settings, so every secret the update deletes is announced (decision
+    /// 994).
     static func changes(
-        from old: PluginManifest?, record: PluginTrustRecord, to new: PluginManifest, hash: String
+        from old: PluginManifest?, intact: Bool, record: PluginTrustRecord, to new: PluginManifest, hash: String
     ) -> PluginUpdateChanges {
         let oldHosts = Set(record.acceptedHosts)
         let newHosts = Set(new.network.hosts)
-        let oldSettings = Dictionary(
+        var oldSettings = Dictionary(
             (old?.settings ?? []).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        for key in record.secretKeys {
+            oldSettings[key, default: PluginSetting(key: key, label: key, secret: true)].secret = true
+        }
         let newKeys = Set(new.settings.map(\.key))
-        let oldProgram =
-            record.program
-            ?? old?.program.map { AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter) }
+        let trusted = intact ? old : nil
+        let newProgram = new.program.map { AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter) }
+        let oldTerms = record.acceptedTerms ?? trusted?.terms
         return PluginUpdateChanges(
             oldVersion: old?.version, newVersion: new.version,
             changedFields: old.map { ManifestDiff.changedPaths(from: $0, to: new) },
@@ -285,33 +324,30 @@ public struct PluginUpdater: Sendable {
             settingsTurnedPlain: new.settings.filter { setting in
                 oldSettings[setting.key].map { $0.secret && !setting.secret } ?? false
             }.map(\.key),
-            oldTerms: old.map { SuggestionSourceTerms($0.terms.catalogTerms, termsVersion: $0.terms.termsVersion) },
+            oldTerms: oldTerms.map { SuggestionSourceTerms($0.catalogTerms, termsVersion: $0.termsVersion) },
             oldTermsVersion: record.acceptedTermsVersion,
             newTerms: SuggestionSourceTerms(new.terms.catalogTerms, termsVersion: new.terms.termsVersion),
-            oldTier: old?.tier ?? (record.program == nil ? 1 : 2), newTier: new.tier, oldProgram: oldProgram,
-            newProgram: new.program,
-            programChanged: old.map { $0.program != new.program }
-                ?? (oldProgram
-                    != new.program.map { AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter) }),
+            oldTier: trusted?.tier ?? (record.program == nil ? 1 : 2), newTier: new.tier,
+            oldProgram: record.program, newProgram: new.program,
+            programChanged: trusted.map { $0.program != new.program } ?? (record.program != newProgram),
             oldHash: record.treeSHA256, newHash: hash)
     }
 
-    static func reasons(
-        _ changes: PluginUpdateChanges, record: PluginTrustRecord, oldManifest: PluginManifest?, intact: Bool
-    ) -> [PluginUpdateReason] {
+    static func reasons(_ changes: PluginUpdateChanges, intact: Bool) -> [PluginUpdateReason] {
         var reasons: [PluginUpdateReason] = []
         if !changes.hostsAdded.isEmpty || !changes.hostsRemoved.isEmpty { reasons.append(.hosts) }
         if changes.oldTermsVersion != changes.newTerms.termsVersion { reasons.append(.termsVersion) }
-        if changes.oldTerms.map({ $0 != changes.newTerms }) ?? true { reasons.append(.terms) }
+        // A version change alone is not a terms change.
+        if var old = changes.oldTerms {
+            old.termsVersion = changes.newTerms.termsVersion
+            if old != changes.newTerms { reasons.append(.terms) }
+        } else {
+            reasons.append(.terms)
+        }
         if changes.oldTier != changes.newTier { reasons.append(.tier) }
         if changes.programChanged { reasons.append(.program) }
         if changes.oldHash != changes.newHash { reasons.append(.files) }
         if !intact { reasons.append(.changedCopy) }
-        // A version change alone is not a terms change: drop `.terms` when only the version differs.
-        if reasons.contains(.terms), var old = changes.oldTerms {
-            old.termsVersion = changes.newTerms.termsVersion
-            if old == changes.newTerms { reasons.removeAll { $0 == .terms } }
-        }
         return reasons
     }
 }

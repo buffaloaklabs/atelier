@@ -125,12 +125,16 @@ public struct PluginTrustRecord: Codable, Sendable, Equatable {
     public var secretKeys: [String]
     /// The program the owner accepted, for a tier-2 plugin.
     public var program: AcceptedProgram?
+    /// The terms the owner accepted, as the manifest stated them (decision 994); `nil` in a record written before the
+    /// field, when only `acceptedTermsVersion` is known.
+    public var acceptedTerms: PluginTerms?
 
     public init(
         manifestSHA256: String, treeSHA256: String, acceptedTermsVersion: String, acceptedHosts: [String],
         acceptedAt: Date, origin: PluginOrigin, tightenings: TermsTightenings = TermsTightenings(),
-        secretKeys: [String] = [], program: AcceptedProgram? = nil
+        secretKeys: [String] = [], program: AcceptedProgram? = nil, acceptedTerms: PluginTerms? = nil
     ) {
+        self.acceptedTerms = acceptedTerms
         self.program = program
         self.manifestSHA256 = manifestSHA256
         self.treeSHA256 = treeSHA256
@@ -144,7 +148,7 @@ public struct PluginTrustRecord: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case manifestSHA256, treeSHA256, acceptedTermsVersion, acceptedHosts, acceptedAt, origin, tightenings,
-            secretKeys, program
+            secretKeys, program, acceptedTerms
     }
 
     public init(from decoder: any Decoder) throws {
@@ -158,6 +162,7 @@ public struct PluginTrustRecord: Codable, Sendable, Equatable {
         tightenings = try container.decodeIfPresent(TermsTightenings.self, forKey: .tightenings) ?? TermsTightenings()
         secretKeys = try container.decodeIfPresent([String].self, forKey: .secretKeys) ?? []
         program = try container.decodeIfPresent(AcceptedProgram.self, forKey: .program)
+        acceptedTerms = try container.decodeIfPresent(PluginTerms.self, forKey: .acceptedTerms)
     }
 }
 

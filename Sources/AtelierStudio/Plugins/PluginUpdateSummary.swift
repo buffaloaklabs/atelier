@@ -88,6 +88,7 @@ public enum PluginUpdateSummary {
         }
         lines.append("  files hash: \(changes.oldHash) -> \(changes.newHash)")
         for finding in plan.findings { lines.append("  \(finding)") }
+        if let loss = plan.dataLoss.words { lines.append("  \(loss)") }
         if !plan.reasons.isEmpty {
             lines.append("Asking because \(plan.reasons.map(\.words).joined(separator: ", ")).")
         }
@@ -119,8 +120,7 @@ public enum PluginUpdateSummary {
             lines.append("Its terms no longer let photos be kept: \(stored.photosDeleted) photos were deleted.")
         }
         if let purged = stored.purged, !purged.isEmpty {
-            lines.append(
-                "Its shorter removal deadline dropped \(purged.sourceEntriesDropped) expired listings.")
+            lines.append("\(purged.sourceEntriesDropped) expired listings past its removal deadline were dropped.")
         }
         lines += outcome.problems
         return lines

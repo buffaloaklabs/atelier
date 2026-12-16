@@ -124,7 +124,7 @@ public struct PluginInstaller: Sendable {
             secretKeys: plan.manifest.settings.filter(\.secret).map(\.key),
             program: plan.manifest.program.map {
                 AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter)
-            })
+            }, acceptedTerms: plan.manifest.terms)
         do {
             try store.updateTrust { $0.plugins[id] = record }
         } catch {

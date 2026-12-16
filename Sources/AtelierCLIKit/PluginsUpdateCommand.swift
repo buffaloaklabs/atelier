@@ -16,7 +16,9 @@ extension PluginsCommand {
                 you answer yes (or pass --yes). Your settings, secrets and tightenings are kept where the new version \
                 still declares them; a dropped setting's value and a dropped secret are deleted. The products already \
                 fetched are kept, under the new terms where those are stricter. An update that changes nothing says \
-                so and writes nothing. Exit 0 when updated or unchanged, 1 when refused, invalid or declined, 2 on a \
+                so; it still finishes what an interrupted update left (dropped settings and secrets, terms applied to stored \
+                data). --yes does not accept an update that adds a host or changes the tier: answer the question, or \
+                add --accept-new-hosts-and-tier. Exit 0 when updated or unchanged, 1 when refused, invalid or declined, 2 on a \
                 usage error.
                 """
         )
@@ -27,8 +29,11 @@ extension PluginsCommand {
         @Option(help: "A folder holding plugin.json, or an https:// git address, in place of the recorded source.")
         var from: String?
 
-        @Flag(help: "Update without asking.")
+        @Flag(help: "Update without asking, unless the update adds a host or changes the tier.")
         var yes = false
+
+        @Flag(help: "With --yes, also accept an update that adds a host or changes the tier.")
+        var acceptNewHostsAndTier = false
 
         public init() {}
 
@@ -54,13 +59,28 @@ extension PluginsCommand {
             }
             for line in PluginUpdateSummary.lines(plan) { console.output(line) }
             if plan.isUnchanged {
-                updater.discard(plan)
+                // Nothing to ask; what an interrupted update left undone is finished (decision 994).
+                let outcome: PluginUpdateOutcome
+                do { outcome = try updater.accept(plan) } catch {
+                    console.error(error.description)
+                    throw ExitCode(1)
+                }
                 console.output("Nothing changed; \(id) is as you accepted it.")
+                for line in PluginUpdateSummary.outcomeLines(outcome) { console.output(line) }
                 return
             }
             if plan.hasErrors {
                 updater.discard(plan)
                 console.error("The new version's manifest has errors; nothing is updated.")
+                throw ExitCode(1)
+            }
+            let widens = plan.reasons.contains(.tier) || !plan.changes.hostsAdded.isEmpty
+            if yes, widens, !acceptNewHostsAndTier {
+                // A script's yes does not reach a new host or a program it never ran (decision 993).
+                updater.discard(plan)
+                console.error(
+                    "The update adds a host or changes the tier, which --yes does not accept; answer the question, or "
+                        + "pass --accept-new-hosts-and-tier with --yes.")
                 throw ExitCode(1)
             }
             if !yes {

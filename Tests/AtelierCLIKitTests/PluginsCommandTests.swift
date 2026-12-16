@@ -234,6 +234,22 @@ struct PluginsCommandTests {
         #expect(try store.products().isEmpty)
     }
 
+    @Test func updateWithYesRefusesANewHostUnlessAcceptedByName() async throws {
+        let world = try World()
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        try world.plugin { $0.network.hosts.append("cdn.example.com") }
+        let refused = try await world.run(["update", "example-feed", "--yes"], answer: nil)
+        #expect(refused.exit == 1 && refused.errors.contains("--accept-new-hosts-and-tier"), "\(refused.errors)")
+        #expect(try PluginStore(dataDirectory: world.data).verify("example-feed").manifest.network.hosts.count == 2)
+        let asked = try await world.run(["update", "example-feed"], answer: true)
+        #expect(asked.exit == nil && asked.asked == ["Update? [y/N]"], "\(asked.errors)")
+        try world.plugin { $0.network.hosts.append(contentsOf: ["cdn.example.com", "media.example.com"]) }
+        let named = try await world.run(
+            ["update", "example-feed", "--yes", "--accept-new-hosts-and-tier"], answer: nil)
+        #expect(named.exit == nil && named.output.contains("Updated example-feed"), "\(named.errors)")
+    }
+
     @Test func updateRefusesWhatItCannotRead() async throws {
         let world = try World()
         defer { world.clean() }

@@ -19,36 +19,109 @@ public struct StoredTermsEffect: Sendable, Equatable {
     public var isEmpty: Bool { self == StoredTermsEffect() }
 }
 
-/// Stricter terms applied to the data a source already fetched, shared by `plugins update` (decision 991) and the
-/// owner's tightenings, in the CLI and the Catalogs pane (decision 992): comparing the source's effective terms before
-/// and after, storing turned off removes the source's data, photos turned off deletes its products' photos, and a
-/// shorter grace (a shorter removal deadline) purges what is now past it. Looser terms change nothing stored.
+/// What applying terms would delete from a source's stored data, counted before anything is deleted (decision 994).
+public struct StoredDataLoss: Sendable, Equatable {
+    /// Every stored product of the source goes, because its terms no longer let products be kept.
+    public var removesAll = false
+    /// The source's listings that go, products whose only source it is, and their photos, judgments and catalog files.
+    public var listings = 0
+    public var products = 0
+    public var photos = 0
+    public var judgments = 0
+    public var catalogFiles = 0
+    /// Listings past the new grace, when the removal deadline is shorter.
+    public var expiredListings = 0
+
+    public init() {}
+
+    public var isEmpty: Bool { self == StoredDataLoss() }
+
+    /// The loss in a sentence, or `nil` when there is none.
+    public var words: String? {
+        if removesAll {
+            return "accepting deletes its \(listings) stored listings: \(products) products, \(photos) photos, "
+                + "\(judgments) style judgments and \(catalogFiles) catalog files"
+        }
+        var parts: [String] = []
+        if photos > 0 { parts.append("\(photos) photos") }
+        if expiredListings > 0 {
+            parts.append(
+                "\(expiredListings) expired listings past the new removal deadline (\(products) products, "
+                    + "\(judgments) style judgments)")
+        }
+        return parts.isEmpty ? nil : "accepting deletes " + parts.joined(separator: " and ")
+    }
+}
+
+/// Terms applied to the data a source already fetched, shared by `plugins update` (decisions 991 and 994) and the
+/// owner's tightenings, in the CLI and the Catalogs pane (decision 992). It reads the terms in force alone, so applying
+/// them again does nothing more: where they do not let products be kept, the source's data is removed; where they do
+/// not let photos be kept, its products' photos are deleted (a photo another source may keep stays); and its listings
+/// past the grace (the week of decision 957, capped by the removal deadline) are purged. `preview` counts what this
+/// would delete under terms not yet in force, for the question before an update.
 public enum StoredTerms {
-    /// Compares `before`, the source's effective terms from the registry before the change, with the registry's now,
-    /// and applies the difference. A source the registry does not know (never run) has nothing stored.
-    public static func enforce(
-        _ id: String, before: SuggestionSourceTerms?, suggestions: SuggestionStore, now: Date
-    ) -> StoredTermsEffect {
+    /// Applies the source's terms in force, as the registry reads them now. A source the registry does not know (never
+    /// run) has nothing stored.
+    public static func enforce(_ id: String, suggestions: SuggestionStore, now: Date) -> StoredTermsEffect {
         var effect = StoredTermsEffect()
-        guard let before else { return effect }
         let registry = SourceRegistry.loadInstalled(store: suggestions)
-        guard let after = registry.source(id: id)?.terms else { return effect }
+        guard let terms = registry.source(id: id)?.terms else { return effect }
         do {
-            if before.mayStoreProducts && !after.mayStoreProducts {
-                effect.removed = try suggestions.removeSource(id)
+            if !terms.mayStoreProducts {
+                let stored = try suggestions.products().contains { $0.sources.contains { $0.source == id } }
+                if stored || SourceRegistry.newestCatalogFile(in: suggestions.sourceFolder(id)) != nil {
+                    effect.removed = try suggestions.removeSource(id)
+                }
                 return effect
             }
-            if before.mayKeepPhotos && !after.mayKeepPhotos {
-                effect.photosDeleted = try suggestions.deletePhotos(ofSource: id)
+            if !terms.mayKeepPhotos {
+                effect.photosDeleted = try suggestions.deletePhotos(ofSource: id, registry: registry)
             }
-            let graceBefore = min(Int(SuggestionConstants.expiredGraceDays.value), before.removalDeadlineDays ?? .max)
-            if registry.graceDays(of: id) < graceBefore {
-                effect.purged = try suggestions.purgeExpired(now: now, registry: registry)
-            }
+            let purged = try suggestions.purgeExpired(source: id, now: now, graceDays: registry.graceDays(of: id))
+            if !purged.isEmpty { effect.purged = purged }
         } catch {
-            effect.problems.append("\(id): the stricter terms could not be applied to its data: \(error.description)")
+            effect.problems.append("\(id): its terms could not be applied to its data: \(error.description)")
         }
         return effect
+    }
+
+    /// What `enforce` would delete if `terms` were the source's terms in force, counted without deleting; nothing when
+    /// the source has nothing stored.
+    public static func preview(
+        _ id: String, terms: SuggestionSourceTerms, suggestions: SuggestionStore, now: Date
+    ) -> StoredDataLoss {
+        var loss = StoredDataLoss()
+        let registry = SourceRegistry.loadInstalled(store: suggestions)
+        guard registry.source(id: id) != nil, let products = try? suggestions.products() else { return loss }
+        let judged = (try? suggestions.judgments()) ?? [:]
+        let mine = products.filter { $0.sources.contains { $0.source == id } }
+        func onlyMine(_ keep: (ProductSourceRef) -> Bool) -> Set<String> {
+            Set(mine.filter { product in !product.sources.contains { $0.source != id || keep($0) } }.map(\.id))
+        }
+        if !terms.mayStoreProducts {
+            let gone = onlyMine { _ in false }
+            loss.removesAll = true
+            loss.listings = mine.count
+            loss.products = gone.count
+            loss.photos = suggestions.photoFiles(of: gone)
+            loss.judgments = gone.filter { judged[$0] != nil }.count
+            loss.catalogFiles =
+                ((try? FileManager.default.contentsOfDirectory(atPath: suggestions.sourceFolder(id).path)) ?? [])
+                .filter { $0.hasSuffix(PluginSource.fileSuffix) }.count
+            return loss
+        }
+        if !terms.mayKeepPhotos, let owners = try? suggestions.photoOwners(ofSource: id, registry: registry) {
+            loss.photos = suggestions.photoFiles(of: owners)
+        }
+        let grace = min(Int(SuggestionConstants.expiredGraceDays.value), terms.removalDeadlineDays ?? .max)
+        if grace < registry.graceDays(of: id) {
+            let pastGrace: (ProductSourceRef) -> Bool = { $0.isPastGrace(at: now, graceDays: grace) }
+            loss.expiredListings = mine.flatMap(\.sources).filter { $0.source == id && pastGrace($0) }.count
+            let gone = onlyMine { !pastGrace($0) }
+            loss.products = gone.count
+            loss.judgments = gone.filter { judged[$0] != nil }.count
+        }
+        return loss
     }
 
     /// A source's effective terms as the registry reads them now; `nil` when it has no catalog file.
@@ -56,11 +129,11 @@ public enum StoredTerms {
         SourceRegistry.loadInstalled(store: suggestions).source(id: id)?.terms
     }
 
-    /// An update's new manifest terms applied to what `id` already fetched (decision 991): each catalog file's header
+    /// A manifest's terms applied to what `id` already fetched (decisions 991 and 994): each catalog file's header
     /// takes the stricter of its terms and `terms` (its own terms version kept, since its data was fetched under it), so
-    /// the registry, the grace and Suggest… read them at once, as they read a tightening; then `enforce`.
+    /// the registry, the grace and Suggest… read them at once, as they read a tightening; then `enforce`. Idempotent.
     public static func applyManifest(
-        _ terms: PluginTerms, to id: String, before: SuggestionSourceTerms?, suggestions: SuggestionStore, now: Date
+        _ terms: PluginTerms, to id: String, suggestions: SuggestionStore, now: Date
     ) -> StoredTermsEffect {
         var rewritten = 0
         var problems: [String] = []
@@ -75,11 +148,18 @@ public enum StoredTerms {
                 problems.append("\(id)/\(name): the header could not be rewritten: \(error.localizedDescription)")
             }
         }
-        var effect =
-            rewritten > 0 ? enforce(id, before: before, suggestions: suggestions, now: now) : StoredTermsEffect()
+        var effect = enforce(id, suggestions: suggestions, now: now)
         effect.headersRewritten = rewritten
         effect.problems = problems + effect.problems
         return effect
+    }
+
+    /// The terms the registry will read for `id` once `terms` are a manifest's and `tightenings` the owner's: the
+    /// stricter of what is in force now and those (decision 994). `nil` when the source has no catalog file.
+    public static func afterUpdate(
+        _ id: String, terms: PluginTerms, tightenings: TermsTightenings, suggestions: SuggestionStore
+    ) -> SuggestionSourceTerms? {
+        current(id, suggestions: suggestions)?.stricter(than: tightenings.effectiveTerms(of: terms))
     }
 
     /// Rewrites `file`'s header with the stricter of its terms and `terms`, when that differs; the rest of the file
@@ -113,12 +193,11 @@ extension TermsTightening {
         _ tightenings: TermsTightenings, for id: String, plugins: PluginStore, suggestions: SuggestionStore, now: Date
     ) throws(PluginInstallError) -> StoredTermsEffect {
         guard try plugins.readTrust().plugins[id]?.tightenings != tightenings else { return StoredTermsEffect() }
-        let before = StoredTerms.current(id, suggestions: suggestions)
         try plugins.updateTrust { file throws(PluginInstallError) in
             guard file.plugins[id] != nil else { throw .notInstalled(id) }
             file.plugins[id]?.tightenings = tightenings
         }
-        return StoredTerms.enforce(id, before: before, suggestions: suggestions, now: now)
+        return StoredTerms.enforce(id, suggestions: suggestions, now: now)
     }
 
     /// What applying a tightening did to stored data, in sentences; empty when it did nothing.

@@ -53,7 +53,7 @@ struct StoredTermsTests {
     @Test func aLaterTighteningOfAnotherFieldDoesNotRepeatTheDeletion() async throws {
         let rig = try Rig()
         defer { rig.clean() }
-        let mock = try await PluginUpdaterTests.installRunAndIndex(rig) { _ in }
+        let mock = try await PluginUpdaterTests.installRunAndIndex(rig) { $0.terms.mayKeepPhotos = true }
         #expect(try Self.tighten(rig, mock.id, TermsTightenings(keepModels: false)).isEmpty)
         #expect(try Self.tighten(rig, mock.id, TermsTightenings(keepModels: false)).isEmpty)
         #expect(try !rig.suggestions.products().isEmpty && PluginUpdaterTests.photoCount(rig) > 0)

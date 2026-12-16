@@ -36,6 +36,8 @@ public enum PluginRunError: Error, Sendable, Equatable, CustomStringConvertible 
     case programRefused(String)
     /// A program plugin's run failed before it made anything, with why.
     case programFailed(String)
+    /// A run or an update of the plugin is under way (decision 993).
+    case busy(String)
 
     public var description: String {
         switch self {
@@ -53,6 +55,7 @@ public enum PluginRunError: Error, Sendable, Equatable, CustomStringConvertible 
             "The sandbox a program plugin must run in is not available, so it did not run: \(why)"
         case .programRefused(let why): "The program will not run: \(why)"
         case .programFailed(let why): "The program failed: \(why)"
+        case .busy(let id): "A run or an update of the plugin \(id) is under way; try again when it ends."
         }
     }
 }
@@ -92,6 +95,14 @@ public struct PluginRunner: Sendable {
     }
 
     public func run(_ id: String, limit: Int? = nil) async throws(PluginRunError) -> PluginRunSummary {
+        // The plugin's lock is held for the whole run, so an update cannot swap the copy under it (decision 993).
+        let lock: PluginLock
+        do { lock = try plugins.lockPlugin(id) } catch {
+            if case .busy = error { throw .busy(id) }
+            if case .invalidID = error { throw .notInstalled(id) }
+            throw .storeFailed(error.description)
+        }
+        defer { lock.release() }
         let installed: InstalledPlugin
         do { installed = try plugins.verify(id) } catch {
             switch error {
@@ -133,14 +144,15 @@ public struct PluginRunner: Sendable {
         let result = try await fetcher.fetch()
         return try writeSnapshot(
             id: id, manifest: manifest, terms: terms, result: result, limit: limit, fetchedAt: fetchedAt,
-            previous: previous, counts: counting.counts, redacted: redacted)
+            previous: previous, counts: counting.counts, redacted: redacted,
+            acceptedHash: installed.record.treeSHA256)
     }
 
     /// Merges `result` with the last snapshot and writes the new one (decision 917), the same for a feed and a program.
     private func writeSnapshot(
         id: String, manifest: PluginManifest, terms: SuggestionSourceTerms, result: TranslationResult, limit: Int?,
         fetchedAt: Date, previous: [CatalogProduct], counts: (requests: Int, bytes: Int64),
-        redacted: (String) -> String
+        redacted: (String) -> String, acceptedHash: String
     ) throws(PluginRunError) -> PluginRunSummary {
         guard !result.products.isEmpty || !result.deletes.isEmpty else {
             throw .nothingReadable(redacted(result.problems.first ?? "no row gave an item, a name and a page link"))
@@ -150,7 +162,12 @@ public struct PluginRunner: Sendable {
 
         // The feed took time; the plugin may have been removed or its copy changed meanwhile, and a removed plugin's
         // late write must not bring its catalog folder back (decision 958).
-        do { _ = try plugins.verify(id) } catch {
+        do throws(PluginInstallError) {
+            // The copy must still be the one the run started with, not merely one the owner accepted.
+            guard try plugins.verify(id).record.treeSHA256 == acceptedHash else {
+                throw PluginInstallError.changedSinceTrusted(id)
+            }
+        } catch {
             switch error {
             case .notInstalled: throw .notInstalled(id)
             case .changedSinceTrusted: throw .changedSinceTrusted(id)
@@ -233,7 +250,8 @@ public struct PluginRunner: Sendable {
         }
         return try writeSnapshot(
             id: id, manifest: manifest, terms: terms, result: result, limit: limit, fetchedAt: fetchedAt,
-            previous: previous, counts: counting.counts, redacted: redacted)
+            previous: previous, counts: counting.counts, redacted: redacted,
+            acceptedHash: installed.record.treeSHA256)
     }
 
     // MARK: Steps

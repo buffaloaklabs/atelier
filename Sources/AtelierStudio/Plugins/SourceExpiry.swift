@@ -102,13 +102,38 @@ extension SuggestionStore {
         return summary
     }
 
-    /// Deletes the photos of every product that lists `id` among its sources, and returns how many files went: what a
-    /// source whose terms no longer let photos be kept asks (decision 991). A photo is only for judging, so a product
-    /// judged again downloads it again.
-    public func deletePhotos(ofSource id: String) throws(SuggestionStoreError) -> Int {
-        guard hasIndex else { return 0 }
-        let ids = Set(try products().filter { $0.sources.contains { $0.source == id } }.map(\.id))
-        return deletePhotos(of: ids)
+    /// The products whose photos `deletePhotos(ofSource:registry:)` deletes: every product that lists `id`, apart from
+    /// one another of whose sources `registry` lets keep photos (decision 994).
+    public func photoOwners(ofSource id: String, registry: SourceRegistry) throws(SuggestionStoreError) -> Set<String> {
+        guard hasIndex else { return [] }
+        return Set(
+            try products().filter { product in
+                product.sources.contains { $0.source == id }
+                    && !product.sources.contains {
+                        $0.source != id && (registry.source(id: $0.source)?.terms.mayKeepPhotos ?? false)
+                    }
+            }.map(\.id))
+    }
+
+    /// Deletes the photos of `photoOwners(ofSource:registry:)`, and returns how many files went: what a source whose
+    /// terms no longer let photos be kept asks (decisions 991 and 994). A photo is only for judging, so a product judged
+    /// again downloads it again.
+    public func deletePhotos(ofSource id: String, registry: SourceRegistry) throws(SuggestionStoreError) -> Int {
+        deletePhotos(of: try photoOwners(ofSource: id, registry: registry))
+    }
+
+    /// The photo files `ids` have, counted and not deleted.
+    public func photoFiles(of ids: Set<String>) -> Int {
+        ((try? FileManager.default.contentsOfDirectory(atPath: photos.path)) ?? []).filter {
+            ids.contains(($0 as NSString).deletingPathExtension)
+        }.count
+    }
+
+    /// `purgeExpired(now:graceDays:)` for one source's entries only.
+    public func purgeExpired(source id: String, now: Date, graceDays: Int) throws(SuggestionStoreError)
+        -> SourcePurgeSummary
+    {
+        try purge { $0.source == id && $0.isPastGrace(at: now, graceDays: graceDays) }
     }
 
     /// Rewrites `judgments.jsonl` without the lines of `productIDs`, every other line byte for byte; returns how many

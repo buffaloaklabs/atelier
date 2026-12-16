@@ -122,7 +122,7 @@ struct PluginUpdaterTests {
         #expect(
             try FileManager.default.contentsOfDirectory(atPath: rig.plugins.root.path).filter {
                 $0.hasPrefix(".")
-            }.allSatisfy { $0 == ".lock" })
+            }.allSatisfy { $0 == ".lock" || $0.hasPrefix(".run-") })
     }
 
     @Test func aSettingWhoseSecretFlagFlippedLosesItsValue() async throws {
