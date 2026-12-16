@@ -193,11 +193,23 @@ extension TermsTightening {
         _ tightenings: TermsTightenings, for id: String, plugins: PluginStore, suggestions: SuggestionStore, now: Date
     ) throws(PluginInstallError) -> StoredTermsEffect {
         guard try plugins.readTrust().plugins[id]?.tightenings != tightenings else { return StoredTermsEffect() }
+        // Not while a run of the plugin fetches, which would write a catalog file after the deletion (decision 996).
+        let lock = try plugins.lockPlugin(id)
+        defer { lock.release() }
         try plugins.updateTrust { file throws(PluginInstallError) in
             guard file.plugins[id] != nil else { throw .notInstalled(id) }
             file.plugins[id]?.tightenings = tightenings
         }
         return StoredTerms.enforce(id, suggestions: suggestions, now: now)
+    }
+
+    /// What recording `tightenings` for plugin `id` would delete from its stored data, counted without deleting: the
+    /// question the Catalogs pane asks before a tightening that deletes (decision 997).
+    public static func preview(
+        _ tightenings: TermsTightenings, for id: String, suggestions: SuggestionStore, now: Date
+    ) -> StoredDataLoss {
+        guard let current = StoredTerms.current(id, suggestions: suggestions) else { return StoredDataLoss() }
+        return StoredTerms.preview(id, terms: tightenings.applied(to: current), suggestions: suggestions, now: now)
     }
 
     /// What applying a tightening did to stored data, in sentences; empty when it did nothing.

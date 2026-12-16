@@ -58,4 +58,24 @@ struct StoredTermsTests {
         #expect(try Self.tighten(rig, mock.id, TermsTightenings(keepModels: false)).isEmpty)
         #expect(try !rig.suggestions.products().isEmpty && PluginUpdaterTests.photoCount(rig) > 0)
     }
+
+    @Test func aTighteningWaitsForNoRunAndPreviewsItsLoss() async throws {
+        let rig = try Rig()
+        defer { rig.clean() }
+        let mock = try await PluginUpdaterTests.installRunAndIndex(rig) { _ in }
+        let count = try rig.suggestions.products().count
+        let loss = TermsTightening.preview(
+            TermsTightenings(storeProducts: false), for: mock.id, suggestions: rig.suggestions,
+            now: PluginUpdaterTests.now)
+        #expect(loss.removesAll && loss.products == count)
+        let held = try rig.plugins.lockPlugin(mock.id)
+        #expect(throws: PluginInstallError.busy(mock.id)) {
+            try Self.tighten(rig, mock.id, TermsTightenings(storeProducts: false))
+        }
+        #expect(try rig.plugins.readTrust().plugins[mock.id]?.tightenings == TermsTightenings())
+        #expect(try rig.suggestions.products().count == count)
+        held.release()
+        _ = try Self.tighten(rig, mock.id, TermsTightenings(storeProducts: false))
+        #expect(try rig.suggestions.products().isEmpty)
+    }
 }

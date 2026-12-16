@@ -334,7 +334,11 @@ struct PluginUpdateSafetyTests {
         #expect(rig.plugins.sweepStaging(olderThan: 3_600, now: later) == 0)
         #expect(FileManager.default.fileExists(atPath: first.path))
         held.release()
-        #expect(rig.plugins.sweepStaging(olderThan: 3_600, now: later) == 1)
+        // A copy in the form before decision 993 names no plugin, and is swept too.
+        let oldForm = rig.plugins.root.appending(path: ".incoming-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: oldForm, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: oldForm.path)
+        #expect(rig.plugins.sweepStaging(olderThan: 3_600, now: later) == 2)
         #expect(Self.hidden(rig).isEmpty)
     }
 

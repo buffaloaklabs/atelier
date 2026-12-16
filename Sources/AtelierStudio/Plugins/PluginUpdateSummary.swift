@@ -18,6 +18,11 @@ public enum PluginUpdateSummary {
         }
         guard !plan.isUnchanged else {
             lines.append("  files hash: \(plan.treeHash), the one you accepted")
+            // Finishing an interrupted update, or a tightening made before decision 992, can still delete data.
+            if let loss = plan.dataLoss.words {
+                lines.append("  the terms in force are not yet applied to its data: \(loss)")
+                lines.append("Asking because \(PluginUpdateReason.deletesData.words).")
+            }
             return lines
         }
         if let fields = changes.changedFields {

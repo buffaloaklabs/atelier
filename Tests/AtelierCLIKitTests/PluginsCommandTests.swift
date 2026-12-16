@@ -240,13 +240,13 @@ struct PluginsCommandTests {
         _ = try await world.run(["install", try world.plugin().path, "--yes"])
         try world.plugin { $0.network.hosts.append("cdn.example.com") }
         let refused = try await world.run(["update", "example-feed", "--yes"], answer: nil)
-        #expect(refused.exit == 1 && refused.errors.contains("--accept-new-hosts-and-tier"), "\(refused.errors)")
+        #expect(refused.exit == 1 && refused.errors.contains("--accept-new-reach"), "\(refused.errors)")
         #expect(try PluginStore(dataDirectory: world.data).verify("example-feed").manifest.network.hosts.count == 2)
         let asked = try await world.run(["update", "example-feed"], answer: true)
         #expect(asked.exit == nil && asked.asked == ["Update? [y/N]"], "\(asked.errors)")
         try world.plugin { $0.network.hosts.append(contentsOf: ["cdn.example.com", "media.example.com"]) }
         let named = try await world.run(
-            ["update", "example-feed", "--yes", "--accept-new-hosts-and-tier"], answer: nil)
+            ["update", "example-feed", "--yes", "--accept-new-reach"], answer: nil)
         #expect(named.exit == nil && named.output.contains("Updated example-feed"), "\(named.errors)")
     }
 
@@ -268,6 +268,43 @@ struct PluginsCommandTests {
         #expect(second.output.contains("example-feed: not due, fresh until") && second.output.contains("Nothing"))
         let forced = try await world.run(["refresh", "--all"])
         #expect(forced.output.contains("example-feed: due, every plugin was asked for."))
+    }
+
+    @Test func anUnchangedUpdateAsksBeforeItDeletesWhatAnOldTighteningLeft() async throws {
+        let world = try World(stubs: [Self.feedURL: .body(Data(Self.csv.utf8))])
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
+        _ = try await world.run(["refresh"])
+        let store = SuggestionStore(dataDirectory: world.data)
+        #expect(try store.products().count == 2)
+        // A `--no-store` made before decision 992, which kept what was stored.
+        try PluginStore(dataDirectory: world.data).updateTrust {
+            $0.plugins["example-feed"]?.tightenings = TermsTightenings(storeProducts: false)
+        }
+        let declined = try await world.run(["update", "example-feed"], answer: false)
+        #expect(declined.exit == 1 && declined.asked == ["Apply the terms and delete it? [y/N]"])
+        #expect(declined.output.contains("accepting deletes its 2 stored listings"), "\(declined.output)")
+        #expect(declined.output.contains("Nothing was deleted."))
+        #expect(try store.products().count == 2)
+        let accepted = try await world.run(["update", "example-feed"], answer: true)
+        #expect(accepted.exit == nil && accepted.output.contains("Nothing changed"), "\(accepted.errors)")
+        #expect(try store.products().isEmpty)
+    }
+
+    @Test func updateWithYesRefusesAChangedProgram() async throws {
+        var world = try World()
+        defer { world.clean() }
+        world.host = StandInProgramHost(script: Self.programScript)
+        let folder = try Self.programPlugin(world)
+        _ = try await world.run(["install", folder.path, "--yes"])
+        var manifest = try PluginManifest.read(Data(contentsOf: folder.appending(path: "plugin.json")))
+        manifest.program?.executable = "bin/other"
+        try FileManager.default.copyItem(
+            at: folder.appending(path: "bin/plugin"), to: folder.appending(path: "bin/other"))
+        try ContractCoding.encoder.encode(manifest).write(to: folder.appending(path: "plugin.json"))
+        let refused = try await world.run(["update", "example-feed", "--yes"], answer: nil)
+        #expect(refused.exit == 1 && refused.errors.contains("changes the program"), "\(refused.output)")
     }
 
     @Test func updateRefusesWhatItCannotRead() async throws {

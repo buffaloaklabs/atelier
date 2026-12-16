@@ -72,8 +72,9 @@ public enum PluginInstallError: Error, Sendable, Equatable, CustomStringConverti
             "The plugin \(id) changed while you were asked (another update, or its record was rewritten); nothing was "
                 + "updated. Run `atelier plugins update \(id)` again."
         case .updateInterrupted(let id, let oldCopy, let reason):
-            "The update of \(id) could not be recorded or undone (\(reason)). The copy you accepted before is kept at "
-                + "\(oldCopy); the plugin will not run until `atelier plugins update \(id)` is run again."
+            "The update of \(id) could not be recorded or undone (\(reason)), so the plugin will not run until "
+                + "`atelier plugins update \(id)` is run again, which does not need the old copy. The copy you "
+                + "accepted before is left at \(oldCopy) for now; Drawing Room deletes it an hour from now."
         case .busy(let id):
             "A run or an update of the plugin \(id) is under way; try again when it ends."
         case .differentID(let installed, let found):

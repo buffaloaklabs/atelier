@@ -213,9 +213,13 @@ public struct PluginStore: Sendable {
             var held: PluginLock?
             if name.hasPrefix(Self.incomingPrefix) {
                 let rest = name.dropFirst(Self.incomingPrefix.count)
-                guard rest.count > 37 else { continue }
-                guard let lock = try? lockPlugin(String(rest.dropLast(37))) else { continue }
-                held = lock
+                // `.incoming-<uuid>`, the form before decision 993, names no plugin and no update can hold it.
+                if rest.count > 37 {
+                    guard let lock = try? lockPlugin(String(rest.dropLast(37))) else { continue }
+                    held = lock
+                } else if rest.count != 36 {
+                    continue
+                }
             }
             defer { held?.release() }
             try? setPermissions(in: url, readOnly: false)
@@ -501,9 +505,10 @@ extension PluginStore {
         let fd = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o644)
         guard fd >= 0 else { throw .unwritable(path: ".run-\(id).lock", reason: "could not open the lock") }
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
-            if errno == EINTR { continue }
+            let failure = errno
+            if failure == EINTR { continue }
             close(fd)
-            if errno == EWOULDBLOCK { throw .busy(id) }
+            if failure == EWOULDBLOCK { throw .busy(id) }
             throw .unwritable(path: ".run-\(id).lock", reason: "could not take the lock")
         }
         return PluginLock(descriptor: fd)
