@@ -439,6 +439,11 @@ extension PluginManifestValidator {
             guard let value else { return }
             if pagination.in == .body {
                 validatePath(value, in: feed.format, at: "\(base)/\(key)", allowEmpty: false, error: error)
+                if let steps = try? RecordPath(value).steps,
+                    steps.isEmpty || steps.contains(where: { if case .name = $0 { false } else { true } })
+                {
+                    error("\(base)/\(key)", "must be dotted names into the body")
+                }
             } else if queryName.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) == nil {
                 error("\(base)/\(key)", "must be a query parameter name")
             }

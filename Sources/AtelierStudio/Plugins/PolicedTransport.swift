@@ -13,14 +13,19 @@ public struct PolicedTransport: HTTPTransport {
     private let redactor: SecretRedactor
     private let secretHeaderNames: Set<String>
     private let clock: @Sendable () -> ContinuousClock.Instant
+    private let allowsPost: Bool
+
+    /// The largest request body a POST may carry.
+    public static let maximumBodyBytes = 64 * 1024
 
     /// `secretHeaderNames` are the headers that carry a secret (any case); they are dropped from a request that
     /// follows a redirect to another host.
     public init(
         base: any HTTPTransport, gate: URLGate, pacer: RequestPacer, limits: (maxBytes: Int64, timeoutSeconds: Double),
-        redactor: SecretRedactor, secretHeaderNames: Set<String>,
+        redactor: SecretRedactor, secretHeaderNames: Set<String>, allowsPost: Bool = false,
         clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
+        self.allowsPost = allowsPost
         self.clock = clock
         self.base = base
         self.gate = gate
@@ -34,8 +39,15 @@ public struct PolicedTransport: HTTPTransport {
     /// GET with `.report`, following up to `PluginCeilings.maximumRedirects` redirects: each hop's `location`, resolved
     /// against the current address, goes through the gate and the pacer.
     public func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
-        guard request.method.uppercased() == "GET", request.body == nil else {
-            throw .unreachable("only a GET without a body is allowed")
+        let isPost = request.method.uppercased() == "POST"
+        if isPost {
+            guard allowsPost, let body = request.body, body.count <= Self.maximumBodyBytes else {
+                throw .unreachable("a POST is not allowed here, or its body is missing or too large")
+            }
+        } else {
+            guard request.method.uppercased() == "GET", request.body == nil else {
+                throw .unreachable("only a GET without a body, or the feed's own POST, is allowed")
+            }
         }
         let cap = min(request.maximumBytes ?? maxBytes, maxBytes)
         let timeout = min(request.timeoutSeconds ?? timeoutSeconds, timeoutSeconds)
@@ -55,14 +67,15 @@ public struct PolicedTransport: HTTPTransport {
             guard remaining > 0 else { throw .timedOut }
             let response = try await send(
                 HTTPRequest(
-                    url: current.url, headers: current.headers, redirects: .report, maximumBytes: cap,
-                    timeoutSeconds: remaining))
+                    url: current.url, method: isPost ? "POST" : "GET", headers: current.headers,
+                    body: current.body, redirects: .report, maximumBytes: cap, timeoutSeconds: remaining))
             guard Self.isRedirect(response.status),
                 let location = response.headers.first(where: { $0.key.lowercased() == "location" })?.value
             else {
                 try checkSize(response, cap: cap)
                 return response
             }
+            guard !isPost else { throw .unreachable("the server redirected a POST, which is not followed") }
             guard hop < PluginCeilings.maximumRedirects else {
                 throw .unreachable("the server redirected more than \(PluginCeilings.maximumRedirects) times")
             }
