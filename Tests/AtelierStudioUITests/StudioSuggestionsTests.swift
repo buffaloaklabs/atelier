@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierCore
+    import AtelierPluginTestSupport
     import Foundation
     import Testing
 
@@ -35,6 +36,35 @@
             model.selectVariant("good")
             model.selectedItemID = "sofa-1"
             return (model, store)
+        }
+
+        /// `openGood()` plus a made-up catalog plugin, "Example Lamps", run `daysAgo` days before now and indexed with
+        /// the host's stamp, so its products are current or expired as the sheet reads them.
+        private func openWithPlugin(
+            daysAgo: Int, attribution: String? = "Products from Example Lamps"
+        ) async throws -> (StudioModel, SuggestionStore, URL) {
+            let (model, store) = try await openGood()
+            let data = store.root.deletingLastPathComponent()
+            var mock = MockCatalogPlugin(id: "example-lamps", name: "Example Lamps")
+            mock.attribution = attribution
+            let ran = Date().addingTimeInterval(-Double(daysAgo) * 86_400)
+            let scratch = try temporaryDirectory()
+            try await mock.installAndRun(dataDirectory: data, scratch: scratch, at: ran)
+            let file = try #require(SourceRegistry.newestCatalogFile(in: store.sourceFolder("example-lamps")))
+            let bytes = try Data(contentsOf: file)
+            let header = try #require(CatalogReader.read(bytes, expectedSource: "example-lamps").header)
+            let source = PluginSource(id: "example-lamps", header: header)
+            try store.write(
+                products: SuggestionNormalizer.normalize(
+                    source.read(bytes).records, source: "example-lamps", into: try store.products(), seenAt: ran,
+                    stamp: SourceStamp(fetchedAt: ran, refreshDays: 30, termsVersion: "2026-12-01")))
+            return (model, store, data)
+        }
+
+        private func lampProducts(_ model: StudioModel) -> [SuggestionCandidate] {
+            (model.suggestionSheet?.candidates ?? []).filter {
+                $0.product.sources.contains { $0.source == "example-lamps" }
+            }
         }
 
         @Test func suggestIsOffWithoutAnIndex() async throws {
@@ -103,6 +133,86 @@
             model.importSuggestion(first.product.id)
             #expect(model.notice != nil)
             #expect(model.listingRows.isEmpty)
+        }
+
+        @Test func aSuggestionShowsItsSourcesCredit() async throws {
+            let (model, _, _) = try await openWithPlugin(daysAgo: 1)
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let lamps = lampProducts(model)
+            #expect(!lamps.isEmpty)
+            let state = try #require(model.suggestionSheet)
+            for candidate in lamps { #expect(state.credits[candidate.product.id] == ["Products from Example Lamps"]) }
+            #expect(state.footerCredits == ["Products from Example Lamps"])
+            // The made-up feed's products owe no credit.
+            let madeUp = state.candidates.filter { $0.product.sources.allSatisfy { $0.source == "made-up" } }
+            #expect(!madeUp.isEmpty && madeUp.allSatisfy { state.credits[$0.product.id]?.isEmpty == true })
+        }
+
+        @Test func expiredProductsAreHiddenUntilShownAndThenMarked() async throws {
+            let (model, _, _) = try await openWithPlugin(daysAgo: 40)
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            #expect(lampProducts(model).isEmpty)
+            model.setSuggestionFilters(showExpired: true)
+            await model.waitForSuggestions()
+            let state = try #require(model.suggestionSheet)
+            let lamps = lampProducts(model)
+            #expect(!lamps.isEmpty && state.showExpired)
+            for candidate in lamps {
+                #expect(SuggestionAttribution.isExpired(candidate.product, now: state.now))
+                #expect(SuggestionText.price(candidate.product, now: state.now).hasSuffix(", expired"))
+            }
+            model.setSuggestionFilters(showExpired: false)
+            await model.waitForSuggestions()
+            #expect(lampProducts(model).isEmpty)
+        }
+
+        @Test func aSourceWithNoCreditShowsNone() async throws {
+            let (model, _, _) = try await openWithPlugin(daysAgo: 1, attribution: nil)
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            #expect(!lampProducts(model).isEmpty)
+            #expect(model.suggestionSheet?.footerCredits.isEmpty == true)
+        }
+
+        @Test func aPieceSavedFromASuggestionRecordsItsSourceAndTerms() async throws {
+            let (model, _, _) = try await openWithPlugin(daysAgo: 1)
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let candidate = try #require(lampProducts(model).first)
+            let registry = SourceRegistry.loadInstalled(store: try #require(model.suggestionStore))
+            let origin = try #require(
+                SuggestionOrigin.make(from: candidate.product, registry: registry, now: Date()))
+            #expect(origin.source == "example-lamps" && origin.termsVersion == "2026-12-01")
+            #expect(origin.fetchedAt != nil && origin.expiresAt != nil)
+            // The import's row, ended with a piece saved.
+            let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            var row = StudioModel.ListingRow(
+                url: URL(string: "https://example.com/p/1")!, name: "x", phase: .placing,
+                workFolder: try temporaryDirectory())
+            row.target = SuggestionTarget(roomSlug: "living-rect", variant: "good", itemID: "sofa-1")
+            row.origin = origin
+            model.listingRows.insert(row, at: 0)
+            model.listingPlacingEnded(row.id, saved: true, piece: piece)
+            let stored = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            #expect(stored.suggestedFrom == origin)
+            #expect(model.savedSuggestions.first?.credit == "Products from Example Lamps")
+            #expect(model.suggestionOriginWords(of: stored)?.contains("From example-lamps, terms 2026-12-01") == true)
+            #expect(model.suggestionOriginWords(of: stored)?.contains("Products from Example Lamps") == true)
+            // The catalog on disk holds it, and an older reader's file would not.
+            #expect(try model.pieceCatalog.piece("harbor-sofa")?.suggestedFrom == origin)
+        }
+
+        @Test func aPiecesOriginSaysSoWhenItsPluginIsGone() async throws {
+            let (model, _, _) = try await openWithPlugin(daysAgo: 1)
+            var piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            piece.suggestedFrom = SuggestionOrigin(source: "example-gone", termsVersion: "1")
+            #expect(model.suggestionOriginWords(of: piece)?.hasSuffix("This source is no longer installed.") == true)
+            piece.suggestedFrom = SuggestionOrigin(source: "made-up")
+            #expect(model.suggestionOriginWords(of: piece) == "From made-up")
+            piece.suggestedFrom = nil
+            #expect(model.suggestionOriginWords(of: piece) == nil)
         }
 
         @Test func useForIsOneUndoableStep() async throws {

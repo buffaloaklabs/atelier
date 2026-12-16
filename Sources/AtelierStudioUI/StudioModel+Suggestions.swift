@@ -18,6 +18,14 @@
             var budgetProblem: String?
             var showOffStyle = false
             var includeSizeUnknown = false
+            /// Show products whose every listing has expired, marked (decision 952).
+            var showExpired = false
+            /// The time the list was read at, which decides what is expired.
+            var now = Date()
+            /// The credit each product's sources require, by product ID (decision 951).
+            var credits: [String: [String]] = [:]
+            /// The credits of the whole list, each once, for the footer.
+            var footerCredits: [String] = []
             var isLoading = true
             var isChecking = false
             var problem: String?
@@ -29,6 +37,15 @@
             var pieceID: String
             var name: String
             var target: SuggestionTarget
+            /// The credit its source requires, when the piece came from a source that has one (decision 951).
+            var credit: String?
+        }
+
+        /// What a reading adds to its list: the credits to show with it and when it was read.
+        struct SuggestionAnnotations: Sendable {
+            var credits: [String: [String]] = [:]
+            var footerCredits: [String] = []
+            var now = Date()
         }
 
         /// Whether Suggest… may open on the selected item: the index is set and a piece may be chosen.
@@ -76,9 +93,13 @@
             let checker = pieceFitChecker
             suggestionTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let read: Result<SuggestionList, SuggestionStoreError>
+                var annotations = SuggestionAnnotations()
                 do throws(SuggestionStoreError) {
+                    let registry = SourceRegistry.loadInstalled(store: store)
+                    let now = Date()
+                    annotations.now = now
                     let products = SuggestionSources.showable(
-                        try store.products(), registry: SourceRegistry.loadInstalled(store: store), now: Date())
+                        try store.products(), registry: registry, now: now, includeExpired: query.showExpired)
                     let judgments = try store.judgments()
                     let dismissed = try store.dismissed(profileID: query.profile?.id)
                     read = .success(
@@ -88,11 +109,20 @@
                                 dismissed: dismissed, tastePieces: pieces, showOffStyle: query.showOffStyle,
                                 includeSizeUnknown: query.includeSizeUnknown),
                             products: products, judgments: judgments))
+                    if case .success(let list) = read {
+                        let shown = list.candidates.map(\.product)
+                        for product in shown {
+                            annotations.credits[product.id] = SuggestionAttribution.credits(
+                                for: product, registry: registry, now: now, includeExpired: query.showExpired)
+                        }
+                        annotations.footerCredits = SuggestionAttribution.footerCredits(
+                            for: shown, registry: registry, now: now, includeExpired: query.showExpired)
+                    }
                 } catch {
                     read = .failure(error)
                 }
                 guard !Task.isCancelled else { return }
-                await self?.receiveSuggestions(read, generation: generation, checking: true)
+                await self?.receiveSuggestions(read, generation: generation, checking: true, annotations: annotations)
                 guard case .success(let list) = read, !list.candidates.isEmpty else { return }
                 // The shortlist through the picker's checker, `PieceFit` by default (decision 870).
                 let shortlist = list.candidates.prefix(SuggestionConstants.shortlist).map { candidate in
@@ -108,12 +138,13 @@
                 guard !Task.isCancelled else { return }
                 await self?.receiveSuggestions(
                     .success(SuggestionList(candidates: checked, hidden: list.hidden)), generation: generation,
-                    checking: false)
+                    checking: false, annotations: annotations)
             }
         }
 
         private func receiveSuggestions(
-            _ read: Result<SuggestionList, SuggestionStoreError>, generation: Int, checking: Bool
+            _ read: Result<SuggestionList, SuggestionStoreError>, generation: Int, checking: Bool,
+            annotations: SuggestionAnnotations
         ) {
             guard suggestionGeneration == generation, var state = suggestionSheet else { return }
             state.isLoading = false
@@ -121,6 +152,9 @@
             case .success(let list):
                 state.candidates = list.candidates
                 state.hidden = list.hidden
+                state.credits = annotations.credits
+                state.footerCredits = annotations.footerCredits
+                state.now = annotations.now
                 state.isChecking = checking && !list.candidates.isEmpty
                 state.problem = nil
             case .failure(let error):
@@ -143,11 +177,14 @@
             suggestionSheet = nil
         }
 
-        /// The two filters the sheet offers: off-style products, and products whose size is unknown.
-        func setSuggestionFilters(showOffStyle: Bool? = nil, includeSizeUnknown: Bool? = nil) {
+        /// The filters the sheet offers: off-style products, products whose size is unknown, and expired ones.
+        func setSuggestionFilters(
+            showOffStyle: Bool? = nil, includeSizeUnknown: Bool? = nil, showExpired: Bool? = nil
+        ) {
             guard var state = suggestionSheet else { return }
             if let showOffStyle { state.showOffStyle = showOffStyle }
             if let includeSizeUnknown { state.includeSizeUnknown = includeSizeUnknown }
+            if let showExpired { state.showExpired = showExpired }
             suggestionSheet = state
             refreshSuggestions()
         }
@@ -207,15 +244,39 @@
                 notice = Notice(message: "Importing a product needs Drawing Room's listing services.")
                 return
             }
+            // The source and terms the suggestion carried, kept for the piece the import saves (decision 953).
+            let origin = suggestionStore.flatMap { store in
+                SuggestionOrigin.make(
+                    from: candidate.product, registry: SourceRegistry.loadInstalled(store: store), now: state.now)
+            }
             closeSuggestions()
             guard let row = startListing(url: url, name: candidate.product.name) else { return }
-            updateListingRow(row) { $0.target = state.target }
+            updateListingRow(row) {
+                $0.target = state.target
+                $0.origin = origin
+            }
         }
 
         /// A targeted import's piece is saved: kept for Use for….
-        func suggestionPieceSaved(_ piece: Piece, target: SuggestionTarget) {
+        func suggestionPieceSaved(_ piece: Piece, target: SuggestionTarget, credit: String? = nil) {
             savedSuggestions.removeAll { $0.target == target && $0.pieceID == piece.id }
-            savedSuggestions.insert(SavedSuggestion(pieceID: piece.id, name: piece.name, target: target), at: 0)
+            savedSuggestions.insert(
+                SavedSuggestion(pieceID: piece.id, name: piece.name, target: target, credit: credit), at: 0)
+        }
+
+        /// The words about where a piece imported from a suggestion came from, with its source's credit while the
+        /// source is installed (decisions 951 and 953); `nil` for a piece that did not come from one.
+        func suggestionOriginWords(of piece: Piece) -> String? {
+            guard let origin = piece.suggestedFrom else { return nil }
+            let registry =
+                suggestionStore.map { SourceRegistry.loadInstalled(store: $0) } ?? SourceRegistry(sources: [])
+            return SuggestionOrigin.words(origin, registry: registry)
+        }
+
+        /// The credit a source requires, by its ID, while it is installed.
+        func suggestionCredit(forSource source: String) -> String? {
+            guard let store = suggestionStore else { return nil }
+            return SourceRegistry.loadInstalled(store: store).source(id: source)?.terms.attribution
         }
 
         /// Whether Use for… may act now: its room and layout are the ones open, the item is there and unlocked, the

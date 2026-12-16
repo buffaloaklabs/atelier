@@ -22,6 +22,12 @@
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let credit = saved.credit {
+                        Text(credit)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     HStack(spacing: 6) {
                         Button("Use for \(saved.target.itemID)") { Task { await model.useSaved(saved.id) } }
                             .disabled(!model.canUseSaved(saved))
