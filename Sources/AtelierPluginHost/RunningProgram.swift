@@ -36,6 +36,11 @@
             startMonitor()
         }
 
+        deinit {
+            // Closed here and nowhere else, so a late write can never reach a descriptor number another file reused.
+            Darwin.close(input)
+        }
+
         // MARK: ProgramProcess
 
         func write(_ line: Data) async -> Bool {
@@ -137,7 +142,6 @@
                 }
                 // Anything the program left running in its group goes with it.
                 _ = Darwin.kill(-pid, SIGKILL)
-                Darwin.close(input)
                 let exited = (status & 0x7F) == 0
                 let signal = (status & 0x7F) != 0 && (status & 0x7F) != 0x7F ? (status & 0x7F) : nil
                 state.withLock { state in

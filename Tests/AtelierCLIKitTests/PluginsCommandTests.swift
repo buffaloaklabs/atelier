@@ -501,6 +501,22 @@ struct PluginsCommandTests {
         #expect(world.host.launches.count == launches)
     }
 
+    @Test func removingAProgramDeletesItsReadOnlyCopyAndEverythingItOwns() async throws {
+        var world = try World()
+        defer { world.clean() }
+        world.host = StandInProgramHost(script: Self.programScript)
+        _ = try await world.run(["install", try Self.programPlugin(world).path, "--yes"])
+        try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
+        _ = try await world.run(["run", "example-feed"])
+        let removed = try await world.run(["remove", "example-feed", "--yes"])
+        #expect(removed.exit == nil, "\(removed.errors)")
+        #expect(try PluginStore(dataDirectory: world.data).installedIDs().isEmpty)
+        #expect(!world.secrets.hasSecret(plugin: "example-feed", key: "feedToken"))
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: SuggestionStore(dataDirectory: world.data).sourceFolder("example-feed").path))
+    }
+
     @Test func runningAProgramWritesTheSnapshotLikeAFeedsAndWithoutAHostItRefuses() async throws {
         var world = try World()
         defer { world.clean() }

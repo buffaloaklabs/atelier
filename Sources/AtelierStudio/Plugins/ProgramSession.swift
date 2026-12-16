@@ -40,6 +40,13 @@ public struct ProgramOutcome: Sendable, Equatable {
             && lhs.transcript == rhs.transcript
     }
 
+    /// Adds a problem line, up to `maximumProblems`; a program that sends a million bad products does not make a million lines.
+    mutating func note(_ text: String) {
+        if problems.count < Self.maximumProblems { problems.append(text) }
+    }
+
+    static let maximumProblems = 1_000
+
     /// The outcome as the translation result the runner writes a snapshot from.
     public var translation: TranslationResult {
         var result = TranslationResult(
@@ -226,15 +233,15 @@ public struct ProgramSession: Sendable {
                         outcome.deletes.append(itemID)
                     } else {
                         outcome.invalidRows += 1
-                        outcome.problems.append(
+                        outcome.note(
                             "Record \(outcome.rows): the item \(clip(itemID)) is listed twice; skipped.")
                     }
                 case .state(let cursor): outcome.state = cursor
                 case .progress: break
                 case .problem(let text):
-                    if outcome.problems.count < 200 { outcome.problems.append("The program: \(redactor.redact(text))") }
+                    outcome.note("The program: \(redactor.redact(text))")
                 case .error(_, let text, let fatal):
-                    outcome.problems.append("The program: \(redactor.redact(text))")
+                    outcome.note("The program: \(redactor.redact(text))")
                     if fatal { fail("the program reported a fatal error: \(text)") }
                 case .done(let count, let complete, let fetches):
                     guard !isCheck else {
@@ -243,9 +250,9 @@ public struct ProgramSession: Sendable {
                     }
                     sawDone = true
                     if count != outcome.rows {
-                        outcome.problems.append("The program counted \(count) records; the host read \(outcome.rows).")
+                        outcome.note("The program counted \(count) records; the host read \(outcome.rows).")
                     } else if fetches != outcome.fetches {
-                        outcome.problems.append(
+                        outcome.note(
                             "The program counted \(fetches) responses; the host sent \(outcome.fetches).")
                     } else {
                         doneComplete = complete
@@ -261,16 +268,16 @@ public struct ProgramSession: Sendable {
         let exit = await finish(process)
         if let exit {
             for line in standardErrorLines(exit.standardError) {
-                outcome.problems.append("The program's standard error: \(line)")
+                outcome.note("The program's standard error: \(line)")
             }
             if let hit = exit.limitHit { fail("the program passed its \(hit.rawValue) limit and was ended") }
         }
         let exitedCleanly = exit?.exitedCleanly ?? false
         if failure == nil, sawDone, !exitedCleanly {
             if exit?.signal != nil {
-                outcome.problems.append("The program did not exit after shutdown and had to be ended.")
+                outcome.note("The program did not exit after shutdown and had to be ended.")
             } else {
-                outcome.problems.append(
+                outcome.note(
                     "The program exited with status \(exit?.status.map(String.init) ?? "none") after done.")
             }
         }
@@ -356,46 +363,46 @@ public struct ProgramSession: Sendable {
         let name = "Record \(outcome.rows)"
         guard var object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else {
             outcome.invalidRows += 1
-            outcome.problems.append("\(name): the product does not read; skipped.")
+            outcome.note("\(name): the product does not read; skipped.")
             return
         }
         if let source = object["source"] as? String, source != manifest.id {
-            outcome.problems.append("\(name): the product names the source \(clip(source)); forced to \(manifest.id).")
+            outcome.note("\(name): the product names the source \(clip(source)); forced to \(manifest.id).")
         }
         object["source"] = manifest.id
         guard let forced = try? JSONSerialization.data(withJSONObject: object) else {
             outcome.invalidRows += 1
-            outcome.problems.append("\(name): the product does not write; skipped.")
+            outcome.note("\(name): the product does not write; skipped.")
             return
         }
         var product: CatalogProduct
         switch CatalogReader.readProduct(forced) {
         case .failure(let refusal):
             outcome.invalidRows += 1
-            outcome.problems.append("\(name): \(redactor.redact(refusal.reason))")
+            outcome.note("\(name): \(redactor.redact(refusal.reason))")
             return
         case .success(let read): product = read
         }
         guard seen.insert(product.itemID).inserted else {
             outcome.invalidRows += 1
-            outcome.problems.append("\(name): the item \(clip(product.itemID)) is listed twice; the first is kept.")
+            outcome.note("\(name): the item \(clip(product.itemID)) is listed twice; the first is kept.")
             return
         }
         guard let page = URL(string: product.pageURL), case .allowed = URLGate.verdict(forLink: page) else {
             outcome.invalidRows += 1
-            outcome.problems.append("\(name): the page link is not a public https address; skipped.")
+            outcome.note("\(name): the page link is not a public https address; skipped.")
             return
         }
         if let text = product.affiliateURL,
             !((URL(string: text)).map { URLGate.verdict(forLink: $0).isAllowed } ?? false)
         {
             product.affiliateURL = nil
-            outcome.problems.append("\(name): the affiliate link is not usable; dropped.")
+            outcome.note("\(name): the affiliate link is not usable; dropped.")
         }
         func allowed(_ media: [CatalogMedia], _ what: String) -> [CatalogMedia] {
             media.filter { item in
                 guard let url = URL(string: item.url), case .allowed = gate.verdict(forMedia: url) else {
-                    outcome.problems.append("\(name): a \(what) address is refused; dropped.")
+                    outcome.note("\(name): a \(what) address is refused; dropped.")
                     return false
                 }
                 return true

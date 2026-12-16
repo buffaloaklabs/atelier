@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import Darwin
     import Foundation
     import Testing
 
@@ -59,6 +60,7 @@
             { /bin/cp /bin/ls ./ls-copy && ./ls-copy / >/dev/null; } 2>/dev/null && say "exec-scratch: ALLOWED" || say "exec-scratch: denied"
             [ -z "$HOME" ] && say "home-env: unset" || say "home-env: SET"
             sleep 4711 &
+            say "child: $!"
             printf '{"type":"done","count":0,"complete":true,"fetches":0}\\n'
             read -r shutdown
             exit 0
@@ -94,14 +96,14 @@
             #expect(problems.contains("home-env: unset"))
             // The sleeping child belonged to the program's group and went with it.
             try await Task.sleep(for: .seconds(1))
-            let leftover = Process()
-            leftover.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-            leftover.arguments = ["--full", "sleep 4711"]
-            let pipe = Pipe()
-            leftover.standardOutput = pipe
-            try leftover.run()
-            leftover.waitUntilExit()
-            #expect(leftover.terminationStatus == 1, "a sleep 4711 outlived the run")
+            let child = try #require(
+                problems.split(separator: "\n").compactMap { line in
+                    line.hasSuffix(" ")
+                        ? nil
+                        : line.split(separator: ":").last.flatMap { Int32($0.trimmingCharacters(in: .whitespaces)) }
+                            .flatMap { line.contains("child:") ? $0 : nil }
+                }.first)
+            #expect(Darwin.kill(child, 0) == -1 && errno == ESRCH, "the child \(child) outlived the run")
         }
 
         @Test func aProgramThatSaysNothingIsEndedAtItsRunLimit() async throws {

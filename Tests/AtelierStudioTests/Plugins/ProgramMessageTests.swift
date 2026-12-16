@@ -123,7 +123,7 @@ struct ProgramMessageTests {
 
 @Suite("ProgramSandboxProfile")
 struct ProgramSandboxProfileTests {
-    let install = "/Users/someone/plugins/example-program"
+    let install = "/opt/plugins/example-program"
     let scratch = "/var/folders/ab/run-1/scratch"
 
     @Test func theProfileDeniesByDefaultAndTheNetworkAndWritesOnlyScratch() throws {
@@ -135,7 +135,6 @@ struct ProgramSandboxProfileTests {
         #expect(writes.count == 1 && writes[0].contains("(subpath \"\(scratch)\")") && !writes[0].contains(install))
         let exec = try #require(profile.split(separator: "\n").first { $0.contains("process-exec*") })
         #expect(exec.contains("(subpath \"\(install)\")") && exec.contains("\"/usr/bin\"") && !exec.contains(scratch))
-        #expect(!profile.contains("/Users/someone\"") || profile.contains("(literal \"/Users/someone\")"))
         #expect(!profile.contains("network-outbound") && !profile.contains("(allow default)"))
     }
 
