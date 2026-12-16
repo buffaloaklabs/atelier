@@ -664,6 +664,10 @@
         var showsModelCalls = false
         /// Settings' Generation pane shown as a sheet, for `--generation-settings`.
         var showsGenerationSettings = false
+        /// Settings' Catalogs pane shown as a sheet, for `--catalogs-pane` (decision 954).
+        var showsCatalogs = false
+        /// The Catalogs pane's state over this launch's data directory and live parts; `nil` until the app sets it.
+        @ObservationIgnored var catalogsModel: CatalogsModel?
         /// The ledger's tally as last read, or why it could not be read; `nil` before the first read.
         var callTally: Result<CallTally, CallTallyError>?
         /// The run's job, which `stopRun` cancels, and the task applying its events, which a stop leaves to drain.

@@ -1,0 +1,279 @@
+#if os(macOS)
+    import AppKit
+    import AtelierCore
+    import AtelierStudio
+    import SwiftUI
+
+    /// Settings' Catalogs pane (decision 950): the installed catalog plugins, each with its terms in words, its last
+    /// run and what it still needs, and Install…, Run, the owner's tightenings, its settings and Remove…. Every word is
+    /// formatted in `AtelierStudio`; this view only lays them out. A secret is typed into a secure field, handed to the
+    /// secret store and emptied; it is never read back or shown.
+    struct CatalogsView: View {
+        @Environment(\.studioColors) private var colors
+        @Bindable var model: CatalogsModel
+        @State private var address = ""
+        @State private var entries: [String: String] = [:]
+        @State private var secretEntries: [String: String] = [:]
+
+        var body: some View {
+            Form {
+                installSection
+                if model.rows.isEmpty {
+                    Section {
+                        Text(
+                            "No catalog plugins are installed. A plugin turns a merchant's feed into products Suggest… can offer."
+                        )
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(model.rows) { row in plugin(row) }
+                if let problem = model.problem {
+                    Section {
+                        Text(problem).font(.callout).foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let removed = model.removed {
+                    Section { Text(removed).font(.callout).foregroundStyle(.secondary) }
+                }
+            }
+            .formStyle(.grouped)
+            .frame(width: 560)
+            .onAppear { model.reload() }
+            .confirmationDialog(
+                model.removal.map { "Remove \($0.name)?" } ?? "Remove",
+                isPresented: Binding(get: { model.removal != nil }, set: { if !$0 { model.cancelRemove() } }),
+                titleVisibility: .visible, presenting: model.removal
+            ) { _ in
+                Button("Remove", role: .destructive) { model.confirmRemove() }
+                Button("Cancel", role: .cancel) { model.cancelRemove() }
+            } message: { row in
+                Text(CatalogsModel.removalWords(row))
+            }
+        }
+
+        // MARK: Install
+
+        @ViewBuilder private var installSection: some View {
+            Section("Install") {
+                if let install = model.install {
+                    installFlow(install)
+                } else {
+                    HStack {
+                        TextField(
+                            model.canInstallFromGit ? "Folder or https address" : "Folder", text: $address
+                        )
+                        .onSubmit { model.beginInstall(address) }
+                        .accessibilityLabel("Plugin folder or address")
+                        Button("Choose…") { chooseFolder() }
+                        Button("Review") { model.beginInstall(address) }
+                            .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    Text("You read the plugin's terms and what it may reach before anything is installed.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        @ViewBuilder private func installFlow(_ install: CatalogsModel.InstallState) -> some View {
+            switch install.phase {
+            case .preparing:
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Reading \(install.source)…").foregroundStyle(.secondary)
+                }
+            case .asking(let lines, let blocked):
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if blocked {
+                    Text("The manifest has errors; it cannot be installed.").foregroundStyle(colors.hard)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { model.cancelInstall() }.keyboardShortcut(.cancelAction)
+                    Button("Install") { model.confirmInstall() }
+                        .disabled(blocked)
+                        .keyboardShortcut(.defaultAction)
+                        .help("Accept these terms and hosts")
+                }
+            case .failed(let why):
+                Text(why).foregroundStyle(colors.hard).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("Close") { model.cancelInstall() }
+                }
+            }
+        }
+
+        private func chooseFolder() {
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.allowsMultipleSelection = false
+            panel.prompt = "Choose"
+            panel.message = "Choose a folder holding a plugin's plugin.json."
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            address = url.path
+            model.beginInstall(url.path)
+        }
+
+        // MARK: One plugin
+
+        @ViewBuilder private func plugin(_ row: PluginSummary) -> some View {
+            Section {
+                LabeledContent("Plugin") {
+                    Text("Tier \(row.tier) · \(row.license) · \(row.origin)").foregroundStyle(.secondary)
+                }
+                LabeledContent("May reach") { Text(row.hosts.joined(separator: ", ")).foregroundStyle(.secondary) }
+                LabeledContent("Terms") {
+                    Text(PluginSummaryText.terms(row.terms)).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+                if let credit = row.terms.attribution {
+                    LabeledContent("Credit") { Text(credit).foregroundStyle(.secondary) }
+                }
+                LabeledContent("Last run") {
+                    Text(
+                        PluginSummaryText.lastRun(row.lastRun) {
+                            $0.formatted(date: .abbreviated, time: .shortened)
+                        }
+                            + (row.expiredProducts > 0 ? "; \(row.expiredProducts) expired" : "")
+                    )
+                    .foregroundStyle(row.expiredProducts > 0 ? colors.soft : .secondary)
+                    .multilineTextAlignment(.trailing)
+                }
+                if !row.intact {
+                    Text("Changed since you accepted it, so it will not run. Remove it and install it again.")
+                        .font(.callout).foregroundStyle(colors.hard)
+                }
+                ForEach(row.settings) { setting in settingRow(row, setting) }
+                tightenings(row)
+                if let line = model.runResults[row.id] {
+                    Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Button("Remove…", role: .destructive) { model.askRemove(row.id) }
+                    Spacer()
+                    if model.running.contains(row.id) { ProgressView().controlSize(.small) }
+                    Button("Run") { model.run(row.id) }
+                        .disabled(!row.intact || model.running.contains(row.id) || !row.missingSettings.isEmpty)
+                        .help(
+                            row.missingSettings.isEmpty
+                                ? "Fetch its feed and write its catalog"
+                                : "Enter \(row.missingSettings.joined(separator: ", ")) first")
+                }
+            } header: {
+                Text("\(row.name) \(row.version)").font(.headline)
+            }
+        }
+
+        @ViewBuilder private func settingRow(_ row: PluginSummary, _ setting: PluginSummary.SettingStatus)
+            -> some View
+        {
+            let key = "\(row.id).\(setting.key)"
+            if setting.secret {
+                HStack {
+                    SecureField(
+                        setting.label + (setting.isSet ? " (saved)" : setting.required ? " (needed)" : ""),
+                        text: Binding(get: { secretEntries[key] ?? "" }, set: { secretEntries[key] = $0 })
+                    )
+                    .onSubmit { saveSecret(row, setting) }
+                    Button("Save") { saveSecret(row, setting) }
+                        .disabled((secretEntries[key] ?? "").isEmpty)
+                    Button("Remove") { model.removeSecret(row.id, key: setting.key) }
+                        .disabled(!setting.isSet)
+                }
+                Text("Kept in this Mac's keychain and never shown.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                HStack {
+                    TextField(
+                        setting.label + (setting.required ? " (needed)" : ""),
+                        text: Binding(
+                            get: { entries[key] ?? setting.plainValue ?? "" }, set: { entries[key] = $0 })
+                    )
+                    .onSubmit { model.savePlain(row.id, key: setting.key, value: entries[key] ?? "") }
+                    Button("Save") { model.savePlain(row.id, key: setting.key, value: entries[key] ?? "") }
+                        .disabled(entries[key] == nil || entries[key] == setting.plainValue)
+                }
+            }
+        }
+
+        private func saveSecret(_ row: PluginSummary, _ setting: PluginSummary.SettingStatus) {
+            let key = "\(row.id).\(setting.key)"
+            let value = secretEntries[key] ?? ""
+            // The field is emptied whether or not the value was kept; the model never holds it.
+            secretEntries[key] = nil
+            guard !value.isEmpty else { return }
+            model.saveSecret(row.id, key: setting.key, value: value)
+        }
+
+        @ViewBuilder private func tightenings(_ row: PluginSummary) -> some View {
+            DisclosureGroup("Make the terms stricter") {
+                Toggle(
+                    "Keep photos",
+                    isOn: Binding(
+                        get: { row.terms.mayKeepPhotos },
+                        set: { if !$0 { model.tighten(row.id, .init(noPhotos: true)) } })
+                )
+                .disabled(!row.terms.mayKeepPhotos)
+                Toggle(
+                    "Show in the app",
+                    isOn: Binding(
+                        get: { row.terms.mayShowInApp },
+                        set: { if !$0 { model.tighten(row.id, .init(noShow: true)) } })
+                )
+                .disabled(!row.terms.mayShowInApp)
+                Toggle(
+                    "Keep products",
+                    isOn: Binding(
+                        get: { row.terms.mayStoreProducts },
+                        set: { if !$0 { model.tighten(row.id, .init(noStore: true)) } })
+                )
+                .disabled(!row.terms.mayStoreProducts)
+                HStack {
+                    TextField(
+                        "Refresh within days",
+                        text: Binding(
+                            get: { entries["\(row.id).refresh"] ?? row.terms.refreshDays.map(String.init) ?? "" },
+                            set: { entries["\(row.id).refresh"] = $0 })
+                    )
+                    .frame(maxWidth: 220)
+                    Button("Set") {
+                        if let days = Int(entries["\(row.id).refresh"] ?? "") {
+                            model.tighten(row.id, .init(refreshDays: days))
+                        }
+                    }
+                    .disabled(Int(entries["\(row.id).refresh"] ?? "") == nil)
+                }
+                HStack {
+                    Text("Terms only ever become stricter.").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear My Changes") { model.tighten(row.id, .init(clear: true)) }
+                        .disabled(row.tightenings.isEmpty)
+                }
+            }
+        }
+    }
+
+    /// The Catalogs pane as a sheet over the window, for `--catalogs-pane` (decision 954): a screenshot writes the
+    /// studio's window alone, never the Settings window.
+    struct CatalogsSheet: View {
+        let model: StudioModel
+        let catalogs: CatalogsModel
+
+        var body: some View {
+            VStack(spacing: 0) {
+                CatalogsView(model: catalogs)
+                HStack {
+                    Spacer()
+                    Button("Done") { model.showsCatalogs = false }
+                }
+                .padding([.horizontal, .bottom], 16)
+            }
+        }
+    }
+#endif

@@ -44,6 +44,9 @@
         /// What reads a Nix reading's image in the finish sheet: Vision, from `AtelierListing` (decision 859); `nil`
         /// samples the image's swatch alone.
         public var scanText: (any ScanTextReading)?
+        /// The Catalogs pane's network, secret store and git (decisions 950 and 955), from `AtelierListing`; `nil` lets
+        /// the pane list and tighten plugins but run and install from a git address none.
+        public var plugins: PluginServices?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -55,8 +58,10 @@
             makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)? = nil,
             cloudFiles: (any CloudFiles)? = nil, fileCoordinator: (any FileCoordinating)? = nil,
             makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
-            appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil
+            appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
+            plugins: PluginServices? = nil
         ) {
+            self.plugins = plugins
             self.scanText = scanText
             self.appCloudContainer = appCloudContainer
             self.cloudFiles = cloudFiles
@@ -102,10 +107,16 @@
         static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
             // A screenshot launch never reads the owner's Keychain either: Settings shows no key (the review's M11).
             let scripted = arguments.contains("--listing-script") || arguments.contains("--listing-rows")
-            guard scripted || arguments.contains("--screenshot") || arguments.contains("--listing-inbox") else {
+            guard
+                scripted || arguments.contains("--screenshot") || arguments.contains("--listing-inbox")
+                    || arguments.contains("--catalogs-demo")
+            else {
                 return services
             }
             var replaced = services
+            // Neither the network, the keychain nor git (decisions 954 and 955).
+            replaced.plugins = PluginServices(
+                transport: StandInTransport(), secrets: InMemoryPluginSecrets(), fetcher: StandInSourceFetcher())
             replaced.secrets = scripted ? InMemorySecretStore.withMadeUpKey() : InMemorySecretStore()
             replaced.listingInbox = nil
             // A made-up inbox in its place, named by `--listing-inbox` (decision 507).
@@ -151,9 +162,15 @@
             .defaultSize(width: 1440, height: 900)
             .commands { StudioCommands(launch: StudioLaunch.shared) }
             Settings {
-                GenerationSettingsView(
-                    dataDirectory: DataDirectory.url(), spending: StudioLaunch.services.listing?.spending,
-                    secrets: StudioLaunch.secrets)
+                TabView {
+                    GenerationSettingsView(
+                        dataDirectory: DataDirectory.url(), spending: StudioLaunch.services.listing?.spending,
+                        secrets: StudioLaunch.secrets
+                    )
+                    .tabItem { Label("Generation", systemImage: "wand.and.stars") }
+                    CatalogsView(model: StudioLaunch.catalogs())
+                        .tabItem { Label("Catalogs", systemImage: "books.vertical") }
+                }
             }
         }
     }
@@ -165,6 +182,18 @@
         static let shared = StudioLaunch(arguments: CommandLine.arguments)
         /// What `StudioApp.init(services:)` was given, set before `shared` is first read.
         static var services = StudioServices()
+        /// The Catalogs pane's state: the launch's own when it set one (`--catalogs-demo`), else one over the owner's
+        /// data directory and the app's live plugin services, made on first use.
+        private static var catalogsModel: CatalogsModel?
+        static func catalogs() -> CatalogsModel {
+            if let catalogsModel { return catalogsModel }
+            let made = CatalogsModel(dataDirectory: DataDirectory.url(), services: services.plugins)
+            catalogsModel = made
+            return made
+        }
+
+        static func setCatalogs(_ model: CatalogsModel) { catalogsModel = model }
+
         /// The services' secret store, made once: the given one, else one in memory for the launch.
         static let secrets: any SecretStore = services.secrets ?? InMemorySecretStore()
         /// The bound on a `--screenshot` launch (decision 378), started by `StudioApp.init(services:)` (decision 380).
@@ -357,6 +386,10 @@
                     model.selectedItemID = itemID
                     model.openSuggestions()
                     await model.waitForSuggestions()
+                    if options.suggestShowsExpired {
+                        model.setSuggestionFilters(showExpired: true)
+                        await model.waitForSuggestions()
+                    }
                 }
             }
             if let saved = options.suggestSaved {
@@ -910,10 +943,15 @@
             }
             // The suggestion index (decisions 872 and 873): under `--suggestion-script` a made-up one in a temporary
             // folder, so no launch from the command line reads or writes the owner's; otherwise the data directory's.
-            if let script = options.suggestionScript {
+            // `--catalogs-demo` adds two made-up catalog plugins to a temporary folder, the script's when it has one
+            // (decision 954).
+            var dataFolder: URL?
+            if options.suggestionScript != nil || options.catalogsDemo {
+                dataFolder = FileManager.default.temporaryDirectory.appending(
+                    path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
+            }
+            if let script = options.suggestionScript, let folder = dataFolder {
                 do {
-                    let folder = FileManager.default.temporaryDirectory.appending(
-                        path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
                     let store = SuggestionStore(dataDirectory: folder)
                     try SuggestionScript.read(script).install(
                         into: store, fixturesRoot: try FixtureCatalog().root,
@@ -923,6 +961,8 @@
                     model.notice = .init(
                         message: "The suggestion script could not be read: \(error.localizedDescription)")
                 }
+            } else if let folder = dataFolder {
+                model.suggestionStore = SuggestionStore(dataDirectory: folder)
             } else {
                 let store = SuggestionStore(dataDirectory: DataDirectory.url())
                 model.suggestionStore = store
@@ -932,6 +972,22 @@
                     Task.detached(priority: .utility) { _ = try? store.purgeExpired(now: Date()) }
                 }
             }
+            if options.catalogsDemo, let folder = dataFolder, let store = model.suggestionStore {
+                do {
+                    try CatalogsDemo.install(into: folder, suggestions: store, now: Date())
+                } catch {
+                    model.notice = .init(message: "The catalogs demo could not be made: \(error)")
+                }
+            }
+            // The Catalogs pane over the same data directory the launch reads, with the live parts the app was given
+            // (stand-ins under a screenshot or a demo; decision 955).
+            let catalogs = CatalogsModel(
+                dataDirectory: dataFolder ?? DataDirectory.url(), services: StudioLaunch.services.plugins)
+            model.catalogsModel = catalogs
+            StudioLaunch.setCatalogs(catalogs)
+            if options.catalogsPane { model.showsCatalogs = true }
+            if let folder = options.catalogsInstall { catalogs.beginInstall(folder.path) }
+            if let id = options.catalogsRemove { catalogs.askRemove(id) }
             model.houseBoardFolderOverride = options.houseBoard
             model.coveringsExportDirectory = DataDirectory.url()
             if let folder = options.coveringCatalog {
@@ -1010,6 +1066,8 @@
             StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
             await model?.waitForCoveringCatalogs()
+            StudioLaunch.watchdog?.reached("reading the plugin to install")
+            await model?.catalogsModel?.waitForIdle()
             StudioLaunch.watchdog?.reached("drawing the piece sheet's model")
             await model?.waitForPieceSheetPreview()
             StudioLaunch.watchdog?.reached("decoding the walls' and rugs' images")

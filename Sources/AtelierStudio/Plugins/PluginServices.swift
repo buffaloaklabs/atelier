@@ -1,0 +1,20 @@
+import Foundation
+
+/// The live parts the studio's Catalogs pane needs (decisions 950 and 955), behind the seams the CLI binds too: the
+/// network a run fetches over, where plugins' secrets are kept, and what checks a git address out. `AtelierStudioModels`
+/// fills it with the live transport, secret store and git checkout of `AtelierListing`; a scripted launch and the tests
+/// fill it with stand-ins, so neither reaches the network, the login keychain or git.
+public struct PluginServices: Sendable {
+    public var transport: any HTTPTransport
+    public var secrets: any PluginSecretStore
+    /// `nil` on a platform with no git: a git address is then refused.
+    public var fetcher: (any PluginSourceFetching)?
+
+    public init(
+        transport: any HTTPTransport, secrets: any PluginSecretStore, fetcher: (any PluginSourceFetching)? = nil
+    ) {
+        self.transport = transport
+        self.secrets = secrets
+        self.fetcher = fetcher
+    }
+}
