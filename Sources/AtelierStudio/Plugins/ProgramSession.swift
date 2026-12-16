@@ -20,17 +20,24 @@ public struct ProgramOutcome: Sendable, Equatable {
     public var failure: String?
     /// A `check` reply: whether the program is ready, and what it said.
     public var checked: (ok: Bool, message: String?)?
+    /// Whether a `check` run found the program offers no `check` (decision 967).
+    public var checkNotOffered = false
     /// The responses and refusals the host sent the program.
     public var fetches = 0
     /// The program's last `state` cursor; v1 keeps none (decision 961).
     public var state: String?
+    /// The whole conversation, `> ` for the host's lines and `< ` for the program's, when the session was asked to record
+    /// it (decision 967).
+    public var transcript: [String] = []
 
     public static func == (lhs: ProgramOutcome, rhs: ProgramOutcome) -> Bool {
         lhs.products == rhs.products && lhs.deletes == rhs.deletes && lhs.problems == rhs.problems
             && lhs.rows == rhs.rows && lhs.invalidRows == rhs.invalidRows
-            && lhs.stoppedAtMaximum == rhs.stoppedAtMaximum && lhs.reachedEnd == rhs.reachedEnd
+            && lhs.stoppedAtMaximum == rhs.stoppedAtMaximum && lhs.checkNotOffered == rhs.checkNotOffered
+            && lhs.reachedEnd == rhs.reachedEnd
             && lhs.failure == rhs.failure && lhs.checked?.ok == rhs.checked?.ok
             && lhs.checked?.message == rhs.checked?.message && lhs.fetches == rhs.fetches && lhs.state == rhs.state
+            && lhs.transcript == rhs.transcript
     }
 
     /// The outcome as the translation result the runner writes a snapshot from.
@@ -66,14 +73,17 @@ public struct ProgramSession: Sendable {
     private let responseCap: Int
     private let totalSeconds: Double
     private let elapsed: @Sendable () -> Double
+    private let record: Bool
 
     /// `elapsed` is seconds on a monotonic clock; `expectedHeader` is the host's own header, which a program's `header`
     /// message must agree with.
     public init(
         manifest: PluginManifest, settings: ResolvedSettings, host: any PluginProgramHosting, launch: ProgramLaunch,
         transport: any HTTPTransport, redactor: SecretRedactor, expectedHeader: CatalogHeader, fetchedAt: Date,
-        maxRecords: Int, elapsed: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }
+        maxRecords: Int, record: Bool = false,
+        elapsed: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }
     ) {
+        self.record = record
         self.manifest = manifest
         self.program = manifest.program ?? PluginProgram(executable: "")
         self.settings = settings
@@ -113,13 +123,19 @@ public struct ProgramSession: Sendable {
         }()
 
         func fail(_ text: String) { if failure == nil { failure = redactor.redact(text) } }
+        var transcript: [String] = []
+        func send(_ line: Data) async -> Bool {
+            transcript.append("> " + String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines))
+            return await process.write(line)
+        }
 
         // The handshake.
-        if await !process.write(HostMessage.hello.encoded()) {
+        if await !send(HostMessage.hello.encoded()) {
             fail("the program closed its input before it said hello")
         } else {
             switch await receive(process, within: PluginCeilings.helloSeconds, started: started, requestID: nil) {
-            case .message(.hello(let version, let format, let id, let programVersion, let capabilities)):
+            case .message(.hello(let version, let format, let id, let programVersion, let capabilities), let raw):
+                transcript.append("< " + String(decoding: raw, as: UTF8.self))
                 if version != ProgramProtocol.version || format != ProgramProtocol.formatVersion {
                     fail(
                         "the program speaks protocol \(version) and format \(format); this build speaks \(ProgramProtocol.version) and \(ProgramProtocol.formatVersion)"
@@ -129,7 +145,11 @@ public struct ProgramSession: Sendable {
                 } else if programVersion != manifest.version {
                     fail("the program says version \(clip(programVersion)); its manifest says \(manifest.version)")
                 } else if !capabilities.contains(isCheck ? "check" : "read") {
-                    fail("the program cannot \(isCheck ? "check" : "read")")
+                    if isCheck {
+                        outcome.checkNotOffered = true
+                    } else {
+                        fail("the program cannot read")
+                    }
                 }
             case .message: fail("the program's first message was not hello")
             case .failure(let why): fail(why)
@@ -137,7 +157,7 @@ public struct ProgramSession: Sendable {
         }
 
         // The request.
-        if failure == nil {
+        if failure == nil, !outcome.checkNotOffered {
             let names = settingValues()
             let request: HostMessage
             switch mode {
@@ -145,17 +165,19 @@ public struct ProgramSession: Sendable {
             case .read(let limit, let offline):
                 request = .read(id: requestID, settings: names, limit: limit, offline: offline)
             }
-            if await !process.write(request.encoded()) { fail("the program closed its input") }
+            if await !send(request.encoded()) { fail("the program closed its input") }
         }
 
         // The conversation.
         var stoppedEarly = false
+        if outcome.checkNotOffered { sawDone = true }
         loop: while failure == nil, !sawDone, !stoppedEarly {
             let wait = isCheck ? PluginCeilings.checkSeconds : PluginCeilings.silenceSeconds
             switch await receive(process, within: wait, started: started, requestID: requestID) {
             case .failure(let why):
                 fail(why)
-            case .message(let message):
+            case .message(let message, let raw):
+                transcript.append("< " + String(decoding: raw, as: UTF8.self))
                 switch message {
                 case .hello: fail("the program said hello twice")
                 case .check(let ok, let text):
@@ -170,7 +192,7 @@ public struct ProgramSession: Sendable {
                     let reply = await answer(
                         fetch: id, method: method, url: url, headers: headers, body: body)
                     outcome.fetches += 1
-                    if await !process.write(reply) { fail("the program closed its input while a fetch was open") }
+                    if await !send(reply) { fail("the program closed its input while a fetch was open") }
                 case .header(let source, let termsVersion, let terms):
                     if let why = headerDifference(source: source, termsVersion: termsVersion, terms: terms) {
                         fail("the program's header differs from the manifest's: \(why)")
@@ -235,7 +257,7 @@ public struct ProgramSession: Sendable {
 
         // The end: a polite request, then the signals.
         let polite: HostMessage = (sawDone && failure == nil) ? .shutdown : .cancel
-        _ = await process.write(polite.encoded())
+        _ = await send(polite.encoded())
         let exit = await finish(process)
         if let exit {
             for line in standardErrorLines(exit.standardError) {
@@ -253,6 +275,7 @@ public struct ProgramSession: Sendable {
             }
         }
         outcome.failure = failure
+        if record { outcome.transcript = transcript }
         outcome.reachedEnd = failure == nil && sawDone && doneComplete && exitedCleanly && !isCheck && !stoppedEarly
         return outcome
     }
@@ -260,7 +283,7 @@ public struct ProgramSession: Sendable {
     // MARK: Reading
 
     private enum Received {
-        case message(ProgramMessage)
+        case message(ProgramMessage, Data)
         case failure(String)
     }
 
@@ -279,7 +302,7 @@ public struct ProgramSession: Sendable {
         case .lineTooLong: return .failure("the program wrote a line longer than \(ProgramProtocol.maximumLine) bytes")
         case .line(let data):
             do {
-                return .message(try ProgramMessage.parse(data, requestID: requestID))
+                return .message(try ProgramMessage.parse(data, requestID: requestID), data)
             } catch {
                 return .failure("the program broke the protocol: \(error.description)")
             }

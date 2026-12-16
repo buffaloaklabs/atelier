@@ -189,50 +189,14 @@ public struct PluginRunner: Sendable {
     ) async throws(PluginRunError) -> PluginRunSummary {
         let manifest = installed.manifest
         let id = manifest.id
-        guard let program = manifest.program else { throw .programRefused("the manifest names no program") }
         guard let programs else { throw .sandboxUnavailable("no program host is bound") }
-        if case .unavailable(let why) = await programs.probeSandbox() { throw .sandboxUnavailable(why) }
-        let problems = ProgramFiles.findings(for: manifest, in: installed.folder).filter { $0.severity == .error }
-        if !problems.isEmpty { throw .programRefused(problems.map(\.description).joined(separator: "; ")) }
-        let install = installed.folder.resolvingSymlinksInPath()
-        let executable = install.appending(path: program.executable)
-        if program.interpreter == nil {
-            switch await programs.signature(of: executable) {
-            case .valid: break
-            case .unsigned: throw .programRefused("the compiled program is not signed, not even ad hoc")
-            case .invalid(let why): throw .programRefused("the compiled program's signature is not valid: \(why)")
-            }
-        }
         let settings = try resolveSettings(manifest)
         let redactor = SecretRedactor(secrets: settings.secretValues)
         func redacted(_ text: String) -> String { redactor.redact(text) }
-
-        let runFolder = FileManager.default.temporaryDirectory
-            .appending(path: "drawing-room-run-\(UUID().uuidString)", directoryHint: .isDirectory)
-        let scratch: URL
-        do {
-            try FileManager.default.createDirectory(
-                at: runFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            scratch = runFolder.resolvingSymlinksInPath().appending(path: "scratch", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(
-                at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        } catch {
-            throw .storeFailed("the program's scratch folder could not be made")
-        }
-        defer { try? FileManager.default.removeItem(at: runFolder) }
-        let profile: String
-        do {
-            profile = try ProgramSandboxProfile.make(
-                installFolder: install.path, scratchFolder: scratch.path,
-                interpreterPrefix: program.interpreter.flatMap(ProgramSandboxProfile.interpreterPrefix(for:)))
-        } catch {
-            throw .programRefused(error.description)
-        }
-        let launch = ProgramLaunch(
-            executable: program.interpreter ?? executable.path,
-            arguments: program.interpreter == nil ? [] : [executable.path], installFolder: install.path,
-            scratchFolder: scratch.path, profile: profile,
-            environment: ProgramSandboxProfile.environment(scratchFolder: scratch.path), limits: ProgramLimits())
+        let prepared = try await ProgramLaunchBuilder.make(manifest: manifest, folder: installed.folder, host: programs)
+        defer { prepared.cleanUp() }
+        let launch = prepared.launch
+        guard let program = manifest.program else { throw .programRefused("the manifest names no program") }
 
         let limits = PluginManifestValidator.effectiveLimits(manifest.network)
         let counting = CountingTransport(base: transport)
