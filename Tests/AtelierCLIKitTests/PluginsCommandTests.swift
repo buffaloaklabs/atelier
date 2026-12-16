@@ -216,6 +216,24 @@ struct PluginsCommandTests {
         #expect(world.secrets.hasSecret(plugin: "example-feed", key: "feedToken"))
     }
 
+    @Test func tightenNoStoreDeletesWhatWasStored() async throws {
+        let world = try World(stubs: [
+            Self.feedURL: .body(Data(Self.csv.utf8))
+        ])
+        defer { world.clean() }
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
+        #expect(try await world.run(["run", "example-feed"]).exit == nil)
+        let store = SuggestionStore(dataDirectory: world.data)
+        _ = try CatalogIndexer.index(
+            "example-feed", store: store, registry: SourceRegistry.loadInstalled(store: store), now: Self.now)
+        #expect(try store.products().count == 2)
+        let result = try await world.run(["tighten", "example-feed", "--no-store"])
+        #expect(
+            result.exit == nil && result.output.contains("Products are no longer kept: 2 products"), "\(result.output)")
+        #expect(try store.products().isEmpty)
+    }
+
     @Test func updateRefusesWhatItCannotRead() async throws {
         let world = try World()
         defer { world.clean() }

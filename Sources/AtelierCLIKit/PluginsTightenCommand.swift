@@ -12,7 +12,9 @@ extension PluginsCommand {
             discussion: """
                 Your tightenings are kept beside the plugin's acceptance and combined with its terms field by field, \
                 taking the stricter: you can stop keeping products, photos or models, hide them in the app, shorten \
-                the refresh or removal days, and forbid automated access, never the reverse. Given none of the \
+                the refresh or removal days, and forbid automated access, never the reverse. Data already stored follows at \
+                once: no storing deletes the plugin's products, no photos deletes its photos, and shorter removal days \
+                delete expired products past the new grace. Given none of the \
                 options it prints the effective terms. Exit 0, 1 for a loosening or an unknown plugin, 2 on a usage \
                 error.
                 """
@@ -71,14 +73,18 @@ extension PluginsCommand {
                 if case .belowOne = error { throw ExitCode(2) }
                 throw ExitCode(1)
             }
-            if tightenings != plugin.record.tightenings {
-                do { try store.updateTrust { $0.plugins[id]?.tightenings = tightenings } } catch {
-                    console.error(error.description)
-                    throw ExitCode(1)
-                }
+            let effect: StoredTermsEffect
+            do {
+                effect = try TermsTightening.record(
+                    tightenings, for: id, plugins: store, suggestions: PluginsCommand.suggestionStore,
+                    now: PluginsCommand.clock())
+            } catch {
+                console.error(error.description)
+                throw ExitCode(1)
             }
             console.output(
                 "Effective terms of \(id): \(PluginsCommand.termsLine(tightenings.effectiveTerms(of: terms))).")
+            for line in TermsTightening.effectLines(effect) { console.output(line) }
         }
     }
 }

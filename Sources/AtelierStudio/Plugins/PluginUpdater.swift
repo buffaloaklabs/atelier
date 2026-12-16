@@ -73,21 +73,6 @@ public struct PluginUpdatePlan: Sendable {
     public var isUnchanged: Bool { treeHash == record.treeSHA256 && intact }
 }
 
-/// What the update did to the data a source had already fetched, when its new terms are stricter (decision 991).
-public struct StoredTermsEffect: Sendable, Equatable {
-    /// Catalog files whose header now carries the stricter terms.
-    public var headersRewritten = 0
-    /// The source's data, removed because its terms no longer let products be kept.
-    public var removed: SourcePurgeSummary?
-    /// Photos deleted because its terms no longer let them be kept.
-    public var photosDeleted = 0
-    /// What a shorter removal deadline purged.
-    public var purged: SourcePurgeSummary?
-    public var problems: [String] = []
-
-    public init() {}
-}
-
 /// What an accepted update did.
 public struct PluginUpdateOutcome: Sendable {
     public var installed: InstalledPlugin
@@ -262,7 +247,8 @@ public struct PluginUpdater: Sendable {
                 problems.append(error.description)
             }
         }
-        let stored = applyStoredTerms(id: id, terms: plan.manifest.terms, before: before)
+        let stored = StoredTerms.applyManifest(
+            plan.manifest.terms, to: id, before: before, suggestions: suggestions, now: installer.now())
         problems += stored.problems
         return PluginUpdateOutcome(
             installed: InstalledPlugin(manifest: plan.manifest, folder: store.folder(id), record: record, intact: true),
@@ -272,70 +258,6 @@ public struct PluginUpdater: Sendable {
     /// Removes the staged copy of a plan the owner did not accept.
     public func discard(_ plan: PluginUpdatePlan) {
         store.discard(plan.staged)
-    }
-
-    // MARK: Stored data
-
-    /// Applies the new manifest's terms to what the source already fetched, where they are stricter (decision 991):
-    /// each catalog file's header takes the stricter terms (its own terms version kept, since its data was fetched under
-    /// it), so the registry, the grace and Suggest… read them at once, as they read a tightening. Then, comparing the
-    /// source's effective terms before and after: storing turned off removes the source's data, photos turned off
-    /// deletes its products' photos, and a shorter grace purges what is now past it.
-    func applyStoredTerms(id: String, terms: PluginTerms, before: SuggestionSourceTerms?) -> StoredTermsEffect {
-        var effect = StoredTermsEffect()
-        let stated = SuggestionSourceTerms(terms.catalogTerms, termsVersion: terms.termsVersion)
-        let folder = suggestions.sourceFolder(id)
-        let files = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
-            .filter { $0.hasSuffix(PluginSource.fileSuffix) }.sorted()
-        for name in files {
-            do {
-                if try Self.tightenHeader(of: folder.appending(path: name), to: stated) { effect.headersRewritten += 1 }
-            } catch {
-                effect.problems.append(
-                    "\(id)/\(name): the header could not be rewritten: \(error.localizedDescription)")
-            }
-        }
-        guard effect.headersRewritten > 0, let before else { return effect }
-        let registry = SourceRegistry.loadInstalled(store: suggestions)
-        guard let after = registry.source(id: id)?.terms else { return effect }
-        do {
-            if before.mayStoreProducts && !after.mayStoreProducts {
-                effect.removed = try suggestions.removeSource(id)
-                return effect
-            }
-            if before.mayKeepPhotos && !after.mayKeepPhotos {
-                effect.photosDeleted = try suggestions.deletePhotos(ofSource: id)
-            }
-            let graceBefore = min(Int(SuggestionConstants.expiredGraceDays.value), before.removalDeadlineDays ?? .max)
-            if registry.graceDays(of: id) < graceBefore {
-                effect.purged = try suggestions.purgeExpired(now: installer.now(), registry: registry)
-            }
-        } catch {
-            effect.problems.append("\(id): the stricter terms could not be applied to its data: \(error.description)")
-        }
-        return effect
-    }
-
-    /// Rewrites `file`'s header with the stricter of its terms and `terms`, when that differs; the rest of the file
-    /// byte for byte. Returns whether it wrote. A new attribution replaces the old one, since the source now asks for
-    /// those words.
-    static func tightenHeader(of file: URL, to terms: SuggestionSourceTerms) throws -> Bool {
-        let data = try Data(contentsOf: file)
-        let end = data.firstIndex(of: 0x0A) ?? data.endIndex
-        guard let header = CatalogReader.read(Data(data[..<end]), expectedSource: "").header else { return false }
-        let current = SuggestionSourceTerms(header.terms, termsVersion: header.termsVersion)
-        var stricter = current.stricter(than: terms)
-        stricter.attribution = terms.attribution ?? current.attribution
-        let catalogTerms = CatalogTerms(stricter)
-        guard catalogTerms != header.terms else { return false }
-        var rewritten = header
-        rewritten.terms = catalogTerms
-        let encoder = ContractCoding.encoder
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        var bytes = try encoder.encode(CatalogLine.header(rewritten))
-        bytes.append(data[end...])
-        try CatalogWriter.write(bytes, to: file)
-        return true
     }
 
     // MARK: What changed

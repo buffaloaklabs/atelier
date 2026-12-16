@@ -269,9 +269,11 @@
             guard let row = rows.first(where: { $0.id == id }) else { return }
             do {
                 let tightened = try TermsTightening.apply(request, to: row.tightenings, manifest: row.manifestTerms)
-                if tightened != row.tightenings {
-                    try store.updateTrust { $0.plugins[id]?.tightenings = tightened }
-                }
+                // Data already stored follows the stricter terms at once, as the CLI's `tighten` (decision 992).
+                let effect = try TermsTightening.record(
+                    tightened, for: id, plugins: store, suggestions: suggestions, now: now())
+                let lines = TermsTightening.effectLines(effect)
+                if !lines.isEmpty { runResults[id] = lines.joined(separator: " ") }
             } catch let error as TighteningError {
                 problem = error.description
             } catch {
