@@ -2,7 +2,7 @@
 
 # The plugin manifest, tier 1 and tier 2
 
-A tier-1 catalog plugin is a folder with a `plugin.json` and, if it likes, tests. Drawing Room fetches the plugin's feed, translates it into the standard catalog format and enforces the terms the plugin states. Nothing in the folder is executed. A plugin that needs logic can instead be a program (tier 2, below). This page is the author's reference; `samples/example-feed/` is a complete example, and `schemas/PluginManifest.schema.json` is the manifest's JSON Schema.
+A tier-1 catalog plugin is a folder with a `plugin.json` and, if it likes, tests. Drawing Room fetches the plugin's feed, translates it into the standard catalog format and enforces the terms the plugin states. Nothing in the folder is executed. A plugin that needs logic can instead be a program (tier 2, below). This page is the author's reference; `authoring.md` is the guide from an empty folder to a shared plugin, `samples/example-feed/` is a complete example, and `schemas/PluginManifest.schema.json` is the manifest's JSON Schema.
 
 Every example uses made-up names: hosts on `example.com`, makers that do not exist.
 
@@ -16,11 +16,12 @@ Every example uses made-up names: hosts on `example.com`, makers that do not exi
 | `id` | The plugin's source name: 1 to 40 of `a-z`, `0-9` and hyphen. It is also the folder the plugin's catalog files go in. `made-up` and the id of an installed plugin are refused. |
 | `name`, `version` | For people. |
 | `license` | The plugin's own license, an SPDX expression, at most 64 characters. A plugin is a separate work under its author's license. |
-| `tier` | `1`. `2` (a program) is refused: "program plugins need a later Drawing Room". |
+| `tier` | `1` for a feed Drawing Room fetches, `2` for a program it runs in a sandbox (below). |
 | `terms` | What the source's terms allow; see below. |
 | `network` | The hosts the plugin may reach and its limits. |
 | `settings` | Values the owner supplies once. Optional. |
-| `feed` | What to fetch and how to read it. Required for tier 1. |
+| `feed` | What to fetch and how to read it. Required for tier 1; absent for tier 2. |
+| `program` | The program a tier-2 plugin runs; see Tier 2. |
 
 ### `terms`
 
@@ -36,7 +37,7 @@ Drawing Room writes these into each catalog file's header and enforces them. The
 | `refreshDays` | Days a pass stays fresh; a product past it is hidden and then deleted. Omit for no limit. |
 | `removalDeadlineDays` | Days within which a product the source dropped must be gone. Omit for no deadline. Drawing Room also keeps a product that passed `refreshDays` for up to a week, or this many days when fewer, so its owner can still see it marked as expired. |
 | `automatedAccess` | `none` (only pages the owner sends; a feed plugin may not use it), `feed` (the source's published feed) or `allowed` (a crawl within limits). |
-| `attribution` | Words the source requires near its products. Until the studio displays them, a source with an attribution is hidden in the studio. |
+| `attribution` | Words the source requires near its products. Suggest… shows them under each of the source's products and in its footer. |
 
 ### `network`
 
@@ -185,6 +186,8 @@ When a merchant needs logic a manifest cannot say (a signed request, a cursor th
 The program can read and run its own folder, `/bin`, `/usr/bin`, `/usr/lib` and `/usr/libexec` (never `/usr/local`) and its interpreter's Homebrew keg, see the names of the folders above them and no more, write only a scratch folder that is its working directory and is deleted afterward, and has no network. It starts with no `HOME` and an environment of `PATH`, `LANG`, `TMPDIR` and `DRAWING_ROOM_PLUGIN`. It is limited to 600 seconds of CPU, 64 MiB for a file, 64 open files, 1 GiB of memory and 512 MiB (and 100,000 entries) of scratch space, 10,000 fetches and 2 GB of answers a run, and runs in its own process group, which is ended with it together with every process it started, even one that left the group. Anything the program leaves running is ended with the run. If the sandbox is not available on the Mac, a program plugin is not installed, checked or run.
 
 ### The protocol (version 1)
+
+This is a summary; `protocol.md` is the published specification, every message, field, limit and rule.
 
 One JSON object a line on standard input and output, UTF-8, at most 1 MiB a line. Anything else on standard output, or a malformed or out-of-order message, ends the run. Standard error is for logging; Drawing Room keeps at most 20 lines of it, with secrets removed.
 
