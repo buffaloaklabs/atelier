@@ -105,7 +105,11 @@
         func waitForIdle() async {
             await task?.value
             for run in Array(runTasks.values) { await run.value }
-            await reloadTask?.value
+            // A reading overtaken by a later one is dropped, so wait until the newest has landed.
+            while let current = reloadTask {
+                await current.value
+                if reloadTask == current { break }
+            }
         }
 
         // MARK: Install

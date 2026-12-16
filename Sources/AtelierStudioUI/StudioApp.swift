@@ -992,7 +992,13 @@
             model.catalogsProvider = { StudioLaunch.catalogs() }
             if options.catalogsPane { model.showsCatalogs = true }
             if let folder = options.catalogsInstall { model.catalogs()?.beginInstall(folder.path) }
-            if let id = options.catalogsRemove { model.catalogs()?.askRemove(id) }
+            if let id = options.catalogsRemove, let catalogs = model.catalogs() {
+                // The plugins are read off the main actor, so the question waits for the rows it names.
+                Task {
+                    await catalogs.waitForIdle()
+                    catalogs.askRemove(id)
+                }
+            }
             model.houseBoardFolderOverride = options.houseBoard
             model.coveringsExportDirectory = DataDirectory.url()
             if let folder = options.coveringCatalog {
