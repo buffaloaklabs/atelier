@@ -87,6 +87,9 @@ public struct PluginRunner: Sendable {
         guard terms.mayStoreProducts else { throw .termsForbid("they do not allow keeping its products") }
         guard terms.automatedAccess != .none else { throw .termsForbid("they do not allow automated access") }
         guard let feed = manifest.feed else { throw .unreadableFeed("the plugin names no feed") }
+        if feed.pages != nil, terms.automatedAccess != .allowed {
+            throw .termsForbid("reading its pages is a crawl, which they do not allow")
+        }
 
         let settings = try resolveSettings(manifest)
         let redactor = SecretRedactor(secrets: settings.secretValues)

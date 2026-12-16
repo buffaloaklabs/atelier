@@ -133,7 +133,12 @@ struct FeedFetcher {
             }
             break
         }
-        return accumulator.finish(paginationEnded: ended)
+        let result = accumulator.finish(paginationEnded: ended)
+        guard let pages = feed.pages else { return result }
+        return await PageCrawler(
+            transport: transport, manifest: manifest, feed: feed, pages: pages, gate: gate, redactor: redactor,
+            limits: limits, now: now, limit: limit, fetchedAt: fetchedAt, sitemapIndexSeen: accumulator.sawSitemapIndex
+        ).crawl(result)
     }
 
     private static func key(_ url: URL, _ body: PluginJSON?) -> String {

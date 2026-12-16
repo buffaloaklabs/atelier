@@ -1,0 +1,302 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+enum PageFixtures {
+    static func html(_ json: String...) -> String {
+        "<html><head><title>x</title>"
+            + json.map { "<script type=\"application/ld+json\">\($0)</script>" }.joined()
+            + "<script>var a = 1;</script></head><body><p>Hello</p></body></html>"
+    }
+
+    static let sofa = """
+        {"@context":"https://schema.org","@type":"Product","name":"Example  Page Sofa","sku":"PG-1",
+         "mpn":"HS-84","gtin13":"4006381333931","brand":{"@type":"Brand","name":"Example Maker"},
+         "description":"A made-up sofa.","category":"Furniture > Sofas",
+         "width":{"@type":"QuantitativeValue","value":84,"unitCode":"INH"},
+         "depth":"37 in","height":"34 in",
+         "image":["https://img.example.com/pg1.jpg","https://elsewhere.example.org/x.jpg","/local.jpg"],
+         "offers":{"@type":"Offer","price":"1899.00","priceCurrency":"USD"}}
+        """
+
+    static let group = """
+        {"@context":"https://schema.org","@graph":[{"@type":"Organization","name":"Example Shop"},
+         {"@type":"ProductGroup","name":"Example Page Chair","productGroupID":"PG-2",
+          "hasVariant":[{"@type":"Product","name":"Oat","offers":{"price":"500","priceCurrency":"USD"}},
+                        {"@type":"Product","name":"Slate","offers":{"price":"450.50","priceCurrency":"USD"}}]}]}
+        """
+
+    static func sitemap(_ urls: [String]) -> String {
+        "<?xml version=\"1.0\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">"
+            + urls.map { "<url><loc>\($0)</loc></url>" }.joined() + "</urlset>"
+    }
+}
+
+@Suite("JSON-LD pages")
+struct PageReadingTests {
+    static let gate = URLGate(hosts: ["shop.example.com", "img.example.com"])
+    static let fetched = Date(timeIntervalSince1970: 1_797_315_300)
+
+    static func read(_ html: String, _ address: String = "https://shop.example.com/p/sofa") -> PageProductReader.Reading
+    {
+        PageProductReader.read(
+            html: html, pageURL: URL(string: address)!, source: "example-pages", fetchedAt: fetched, gate: gate)
+    }
+
+    @Test func blocksAreFoundWhateverTheQuotingAndCase() {
+        let html = """
+            <SCRIPT TYPE='application/ld+json'>{"a":1}</SCRIPT><script type=text/javascript>var x;</script>
+            <script id=x type="application/ld+json" >[{"b":2}]</script><script type="application/json">{}</script>
+            """
+        #expect(JSONLDExtractor.blocks(in: html) == [#"{"a":1}"#, #"[{"b":2}]"#])
+        #expect(JSONLDExtractor.blocks(in: "<script type=\"application/ld+json\">never closed").isEmpty)
+        let many = String(repeating: "<script type=\"application/ld+json\">{}</script>", count: 30)
+        #expect(JSONLDExtractor.blocks(in: many).count == JSONLDExtractor.maximumBlocks)
+    }
+
+    @Test func aProductIsReadLikeAListingIsRead() throws {
+        guard case .product(let product) = Self.read(PageFixtures.html(PageFixtures.sofa)) else {
+            Issue.record("no product")
+            return
+        }
+        #expect(product.name == "Example Page Sofa" && product.itemID == "PG-1" && product.maker == "Example Maker")
+        #expect(product.pageURL == "https://shop.example.com/p/sofa" && product.category == "Furniture > Sofas")
+        #expect(product.identifiers.contains(CatalogIdentifier(kind: .gtin, value: "4006381333931")))
+        #expect(product.identifiers.contains(CatalogIdentifier(kind: .mpn, value: "HS-84")))
+        #expect(product.offers.first?.amount == "1899" && product.offers.first?.currency == "USD")
+        let dimensions = try #require(product.dimensions)
+        #expect(
+            [dimensions.width, dimensions.depth, dimensions.height] == ["2.1336 m", "0.9398 m", "0.8636 m"],
+            "\(dimensions)")
+        // A photo on an undeclared host is dropped, and a relative one is resolved against the page.
+        #expect(product.photos.map(\.url) == ["https://img.example.com/pg1.jpg", "https://shop.example.com/local.jpg"])
+    }
+
+    @Test func aProductGroupIsReadWhenThereIsNoProduct() throws {
+        guard case .product(let product) = Self.read(PageFixtures.html(PageFixtures.group)) else {
+            Issue.record("no product")
+            return
+        }
+        #expect(product.name == "Example Page Chair" && product.itemID == "https://shop.example.com/p/sofa")
+        #expect(product.offers.first?.amount == "450.5")
+    }
+
+    @Test func aPageWithoutAProductSaysSo() {
+        for html in [
+            "<html></html>", PageFixtures.html(#"{"@type":"Organization","name":"X"}"#), PageFixtures.html("{bad"),
+        ] {
+            guard case .none = Self.read(html) else {
+                Issue.record("read a product from \(html.prefix(40))")
+                continue
+            }
+        }
+    }
+
+    @Test func theFeedsFieldsWinOverThePages() throws {
+        guard case .product(let page) = Self.read(PageFixtures.html(PageFixtures.sofa)) else { return }
+        var stub = CatalogProduct(
+            source: "example-pages", itemID: "", name: "", pageURL: "https://shop.example.com/p/sofa",
+            maker: "Feed Maker", dimensions: FeedDimensionsText(width: "80 in"))
+        stub.identifiers = [CatalogIdentifier(kind: .sku, value: "FEED-SKU")]
+        let merged = PageProductReader.merged(feed: stub, page: page)
+        #expect(merged.maker == "Feed Maker" && merged.name == "Example Page Sofa" && merged.itemID == "PG-1")
+        #expect(merged.dimensions?.width == "80 in" && merged.dimensions?.depth == "0.9398 m")
+        #expect(merged.identifiers.contains(CatalogIdentifier(kind: .sku, value: "FEED-SKU")))
+        #expect(!merged.identifiers.contains(CatalogIdentifier(kind: .sku, value: "PG-1")))
+    }
+}
+
+@Suite("RobotsRules")
+struct RobotsRulesTests {
+    @Test func theStarGroupAppliesAndTheLongestRuleWins() {
+        let rules = RobotsRules(
+            parsing: """
+                User-agent: otherbot
+                Disallow: /
+
+                User-agent: *
+                Disallow: /cart
+                Disallow: /p/private/
+                Allow: /p/private/open
+                Disallow: /*.pdf$
+                """)
+        #expect(rules.allows("/p/sofa"))
+        #expect(!rules.allows("/cart/1"))
+        #expect(!rules.allows("/p/private/x") && rules.allows("/p/private/open/1"))
+        #expect(!rules.allows("/files/a.pdf") && rules.allows("/files/a.pdf.html"))
+    }
+
+    @Test func noRulesAndEmptyDisallowAllowEverything() {
+        #expect(RobotsRules(parsing: "").allows("/x") && RobotsRules.allowAll.allows("/x"))
+        #expect(RobotsRules(parsing: "User-agent: *\nDisallow:\n").allows("/x"))
+        #expect(!RobotsRules.refuseAll.allows("/x"))
+        #expect(!RobotsRules(parsing: "User-agent: a\nUser-agent: *\nDisallow: /\n# c").allows("/x"))
+    }
+}
+
+@Suite("PageCrawler")
+struct PageCrawlerTests {
+    static let sitemapURL = "https://feeds.example.com/sitemap.xml"
+    static func page(_ name: String) -> String { "https://shop.example.com/p/\(name)" }
+
+    static func manifest(
+        _ from: PluginPages.Source = .sitemap, maxPages: Int = 50, _ edit: (inout PluginManifest) -> Void = { _ in }
+    ) -> PluginManifest {
+        PluginManifestValidatorTests.manifest {
+            $0.id = "example-feed"
+            $0.terms.automatedAccess = .allowed
+            $0.network.hosts = ["feeds.example.com", "shop.example.com", "img.example.com"]
+            $0.network.maxRecords = 100
+            $0.network.requestsPerSecond = 10
+            $0.feed?.url = sitemapURL
+            $0.feed?.format = .xml
+            $0.feed?.headers = ["Authorization": "Bearer {feedToken}"]
+            $0.feed?.fields = [:]
+            $0.feed?.pages = PluginPages(from: from, maxPages: maxPages)
+            edit(&$0)
+        }
+    }
+
+    static func stubs(_ extra: [String: StandInTransport.Stub] = [:], urls: [String]? = nil) -> StandInTransport {
+        var table: [String: StandInTransport.Stub] = [
+            sitemapURL: .body(
+                Data(PageFixtures.sitemap(urls ?? [page("sofa"), page("chair"), page("category")]).utf8)),
+            "https://shop.example.com/robots.txt": .body(Data(), status: 404),
+            page("sofa"): .body(Data(PageFixtures.html(PageFixtures.sofa).utf8)),
+            page("chair"): .body(Data(PageFixtures.html(PageFixtures.group).utf8)),
+            page("category"): .body(Data("<html><body>Sofas</body></html>".utf8)),
+        ]
+        for (key, value) in extra { table[key] = value }
+        return StandInTransport(table)
+    }
+
+    @Test func aSitemapIsCrawledAndANonProductPageIsSkipped() async throws {
+        let transport = Self.stubs()
+        let rig = try PluginRunnerTests.Rig(transport: transport, manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(summary.products == 2 && summary.complete && summary.requests == 5)
+        let read = CatalogReader.read(try Data(contentsOf: summary.file), expectedSource: "example-feed")
+        #expect(read.products.map(\.itemID) == ["PG-1", "https://shop.example.com/p/chair"])
+        #expect(read.header?.complete == true)
+        let requests = transport.requests
+        #expect(requests[0].headers["Authorization"] == "Bearer \(PluginRunnerTests.secret)")
+        #expect(requests.dropFirst().allSatisfy { $0.headers.isEmpty && $0.method == "GET" })
+        #expect(requests.map(\.url.absoluteString).contains("https://shop.example.com/robots.txt"))
+        #expect(summary.problems.contains { $0.contains("no product record") })
+    }
+
+    @Test func aSitemapIndexIsReadOneLevelDeep() async throws {
+        let index =
+            "<sitemapindex><sitemap><loc>https://feeds.example.com/s1.xml</loc></sitemap>"
+            + "<sitemap><loc>https://feeds.example.com/s2.xml</loc></sitemap></sitemapindex>"
+        let transport = Self.stubs(
+            [
+                Self.sitemapURL: .body(Data(index.utf8)),
+                "https://feeds.example.com/s1.xml": .body(Data(PageFixtures.sitemap([Self.page("sofa")]).utf8)),
+                "https://feeds.example.com/s2.xml": .body(Data(PageFixtures.sitemap([Self.page("chair")]).utf8)),
+            ])
+        let rig = try PluginRunnerTests.Rig(transport: transport, manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(summary.products == 2 && summary.complete)
+    }
+
+    @Test func aFeedListsPagesAndItsFieldsWin() async throws {
+        let feedJSON = """
+            {"items":[{"link":"https://shop.example.com/p/sofa","maker":"Feed Maker"},
+                      {"link":"https://shop.example.com/p/chair"}]}
+            """
+        let transport = Self.stubs(["https://feeds.example.com/list.json": .body(Data(feedJSON.utf8))])
+        let manifest = Self.manifest(.feed) {
+            $0.feed?.url = "https://feeds.example.com/list.json"
+            $0.feed?.format = .json
+            $0.feed?.rowPath = "items"
+            $0.feed?.fields = ["pageURL": .column("link"), "maker": .column("maker")]
+        }
+        let rig = try PluginRunnerTests.Rig(transport: transport, manifest: manifest)
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        let read = CatalogReader.read(try Data(contentsOf: summary.file), expectedSource: "example-feed")
+        #expect(summary.complete && read.products.map(\.maker) == ["Feed Maker", nil])
+    }
+
+    @Test func robotsCanForbidAPage() async throws {
+        let robots = "User-agent: *\nDisallow: /p/chair\n"
+        let rig = try PluginRunnerTests.Rig(
+            transport: Self.stubs(["https://shop.example.com/robots.txt": .body(Data(robots.utf8))]),
+            manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(summary.products == 1)
+        #expect(!rig.transport.requests.map(\.url.absoluteString).contains(Self.page("chair")))
+        #expect(summary.problems.contains { $0.contains("robots.txt does not allow") })
+    }
+
+    @Test func aRobotsFileThatFailsRefusesTheHost() async throws {
+        let rig = try PluginRunnerTests.Rig(
+            transport: Self.stubs(["https://shop.example.com/robots.txt": .body(Data(), status: 503)]),
+            manifest: Self.manifest())
+        defer { rig.clean() }
+        await #expect(throws: PluginRunError.self) { _ = try await rig.runner().run("example-feed") }
+        #expect(!rig.transport.requests.map(\.url.absoluteString).contains(Self.page("sofa")))
+    }
+
+    @Test func aPageOnAnUndeclaredHostIsNeverRequested() async throws {
+        let rig = try PluginRunnerTests.Rig(
+            transport: Self.stubs(urls: [Self.page("sofa"), "https://evil.example.org/p/x"]), manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(summary.products == 1)
+        #expect(!rig.transport.requests.contains { $0.url.host == "evil.example.org" })
+    }
+
+    @Test func maxPagesCutsTheCrawlIncomplete() async throws {
+        let rig = try PluginRunnerTests.Rig(transport: Self.stubs(), manifest: Self.manifest(maxPages: 3))
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        // The sitemap is the feed's own request; robots.txt and two pages are the crawl's three.
+        #expect(!summary.complete && summary.requests == 4 && summary.products == 2)
+    }
+
+    @Test func aCrawlWhoseUnreadablePagesAreMostIsIncomplete() async throws {
+        let transport = Self.stubs(
+            [
+                Self.page("chair"): .body(Data(), status: 500),
+                Self.page("category"): .failure(.unreachable("down")),
+            ])
+        let rig = try PluginRunnerTests.Rig(transport: transport, manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(summary.products == 1 && !summary.complete)
+    }
+
+    @Test func aPartialCrawlDropsNothingTheLastCompleteOneListed() async throws {
+        let transport = Self.stubs()
+        let rig = try PluginRunnerTests.Rig(transport: transport, manifest: Self.manifest())
+        defer { rig.clean() }
+        let first = try await rig.runner().run("example-feed")
+        #expect(first.products == 2 && first.complete)
+        rig.clock.advance(60)
+        transport.stub(Self.page("chair"), .body(Data(), status: 500))
+        transport.stub(Self.page("sofa"), .failure(.timedOut))
+        transport.stub(
+            Self.sitemapURL,
+            .body(Data(PageFixtures.sitemap([Self.page("sofa"), Self.page("chair"), Self.page("extra")]).utf8)))
+        transport.stub(
+            Self.page("extra"),
+            .body(Data(PageFixtures.html(PageFixtures.sofa.replacingOccurrences(of: "PG-1", with: "PG-3")).utf8)))
+        let second = try await rig.runner().run("example-feed")
+        #expect(!second.complete && second.products == 3 && second.removed == 0)
+    }
+
+    @Test func aLimitStopsTheCrawl() async throws {
+        let rig = try PluginRunnerTests.Rig(transport: Self.stubs(), manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed", limit: 1)
+        #expect(summary.products == 1 && !summary.complete)
+        #expect(!rig.transport.requests.map(\.url.absoluteString).contains(Self.page("category")))
+    }
+}

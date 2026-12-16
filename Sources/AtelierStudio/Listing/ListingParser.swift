@@ -24,9 +24,7 @@ public enum ListingParser {
         // A ProductGroup (variants of one product, as West Elm's and Pottery Barn's pages give) is read as the product
         // when the page has no Product of its own (decision 450).
         let productNodes = nodes.filter { types(of: $0).contains("Product") }
-        let groups = nodes.filter { types(of: $0).contains("ProductGroup") }
-        let product =
-            chooseProduct(productNodes, canonical: canonical) ?? chooseProduct(groups, canonical: canonical)
+        let product = chooseProductNode(nodes: nodes, canonical: canonical)
         if productNodes.count > 1 {
             notes.append("The page has \(productNodes.count) product records; Drawing Room read the page's own.")
         }
@@ -230,6 +228,14 @@ public enum ListingParser {
             return own
         }
         return products.first { $0["offers"] != nil } ?? products.first
+    }
+
+    /// The product of a page's JSON-LD nodes: the page's own `Product`, else a `ProductGroup` (decision 450). The
+    /// catalog plugins' page reader chooses the same way (decision 943).
+    static func chooseProductNode(nodes: [[String: Any]], canonical: ProductIdentifier?) -> [String: Any]? {
+        let productNodes = nodes.filter { types(of: $0).contains("Product") }
+        let groups = nodes.filter { types(of: $0).contains("ProductGroup") }
+        return chooseProduct(productNodes, canonical: canonical) ?? chooseProduct(groups, canonical: canonical)
     }
 
     static func text(_ value: Any?) -> String? {

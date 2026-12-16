@@ -82,6 +82,8 @@ public enum FeedTranslator {
         var paths: [String: RecordPath] = [:]
         var seen: Set<String> = []
         var allRead = true
+        /// Whether the document was a sitemap index, whose records are sitemaps and not pages.
+        public private(set) var sawSitemapIndex = false
 
         public init(
             feed: PluginFeed, source: String, fetchedAt: Date, gate: URLGate, redactor: SecretRedactor,
@@ -194,7 +196,14 @@ public enum FeedTranslator {
                     return false
                 }
             }
-            guard let rowPath = effectiveRowPath, let path = compiled(rowPath) else {
+            var rowPath = effectiveRowPath
+            if feed.pages?.from == .sitemap, feed.rowPath == nil, case .object(let root) = document,
+                root["sitemapindex"] != nil
+            {
+                rowPath = "sitemapindex.sitemap"
+                sawSitemapIndex = true
+            }
+            guard let rowPath, let path = compiled(rowPath) else {
                 problem("The feed's rowPath does not read as a path.")
                 return false
             }
