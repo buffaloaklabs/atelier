@@ -250,6 +250,26 @@ struct PluginsCommandTests {
         #expect(named.exit == nil && named.output.contains("Updated example-feed"), "\(named.errors)")
     }
 
+    @Test func refreshRunsWhatIsDueAndIndexesIt() async throws {
+        let world = try World(stubs: [Self.feedURL: .body(Data(Self.csv.utf8))])
+        defer { world.clean() }
+        #expect(try await world.run(["refresh"]).output.contains("No plugins are installed."))
+        _ = try await world.run(["install", try world.plugin().path, "--yes"])
+        let blocked = try await world.run(["refresh"])
+        #expect(blocked.exit == nil && blocked.output.contains("example-feed: cannot run: set feedToken first"))
+        try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
+        let first = try await world.run(["refresh"])
+        #expect(first.exit == nil, "\(first.errors)")
+        for text in ["example-feed: due, it was never run.", "2 products", "complete; 2 indexed"] {
+            #expect(first.output.contains(text), "\(text) in \(first.output)")
+        }
+        #expect(try SuggestionStore(dataDirectory: world.data).products().count == 2)
+        let second = try await world.run(["refresh"])
+        #expect(second.output.contains("example-feed: not due, fresh until") && second.output.contains("Nothing"))
+        let forced = try await world.run(["refresh", "--all"])
+        #expect(forced.output.contains("example-feed: due, every plugin was asked for."))
+    }
+
     @Test func updateRefusesWhatItCannotRead() async throws {
         let world = try World()
         defer { world.clean() }
