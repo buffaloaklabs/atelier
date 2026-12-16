@@ -496,4 +496,21 @@ struct ProgramSessionTests {
         #expect(
             decoded.range(of: Data(Fixture.secret.utf8)) == nil && decoded.range(of: Data("[redacted]".utf8)) != nil)
     }
+
+    @Test func aBurstOfFiveThousandProductsCompletes() async throws {
+        let ids = (1...5_000).map { "EX-\($0)" }
+        let host = Fixture.host(after: ids.map { Fixture.product($0) } + [Fixture.done(count: ids.count)])
+        let manifest = Fixture.manifest { $0.network.maxRecords = 10_000 }
+        let outcome = await Fixture.session(manifest, host: host, maxRecords: 10_000).run(
+            .read(limit: nil, offline: false))
+        #expect(outcome.failure == nil && outcome.products.count == 5_000 && outcome.reachedEnd)
+    }
+
+    @Test func theLastLineIsSentEvenWhenTheRunWasCanceled() async throws {
+        let host = StandInProgramHost { index, _ in index == 0 ? [.line(Fixture.hello)] : [.silent] }
+        let task = Task { await Fixture.session(host: host).run(.read(limit: nil, offline: false)) }
+        task.cancel()
+        _ = await task.value
+        #expect(host.processes.first?.written.last == #"{"type":"cancel"}"#)
+    }
 }

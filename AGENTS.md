@@ -195,7 +195,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `plugins list` reads too), `PluginInstallSummary` (the lines an install shows), `TermsTightening`,
                           `PluginSettingEntry` and `PluginServices` (the live parts the pane is handed), and `CatalogsDemo` (the
                           two made-up plugins `--catalogs-demo` installs; decision 954); nothing here names the network, a process
-                          or the Keychain (`PluginGuardTests`); Phase 4 runs a tier-2 plugin, a program (decisions 960 to 976), still with no process here: `ProgramMessage` and
+                          or the Keychain (`PluginGuardTests`); Phase 4 runs a tier-2 plugin, a program (decisions 960 to 977), still with no process here: `ProgramMessage` and
                           `HostMessage` (the protocol, version 1), `ProgramSession` (the handshake, the host's fetches for the
                           program through the one `PolicedTransport`, the product checks, the timers and the end of a run, over
                           the seam), `ProgramSandboxProfile` (the generated `sandbox-exec` profile and the environment),

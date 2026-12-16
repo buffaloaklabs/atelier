@@ -167,7 +167,7 @@ public final class StandInRunningProgram: ProgramProcess {
     public var wasTerminated: Bool { state.withLock { $0.terminated } }
     public var wasKilled: Bool { state.withLock { $0.killed } }
 
-    public func write(_ line: Data, within seconds: Double) async -> Bool {
+    public func write(_ line: Data, within seconds: Double, ignoringCancellation: Bool) async -> Bool {
         let text = String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines)
         let index = state.withLock { state -> Int? in
             guard !state.stdinClosed else { return nil }

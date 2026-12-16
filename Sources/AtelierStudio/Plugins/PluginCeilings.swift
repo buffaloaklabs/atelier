@@ -54,6 +54,8 @@ public enum PluginCeilings {
     public static let silenceSeconds = 120.0
     /// How long the host waits after `cancel`, and again after SIGTERM, before the next step, in seconds.
     public static let cancelGraceSeconds = 5.0
+    /// The deadline of the last `cancel` or `shutdown` line, which ignores the task's cancellation.
+    public static let politeWriteSeconds = 1.0
     /// The largest response body the host sends a program, in bytes (a line holds at most `ProgramProtocol.maximumLine`).
     public static let programResponseBytes = 512 * 1024
     /// The most lines of a program's standard error kept, and the most bytes read of it.

@@ -23,7 +23,11 @@ public enum ProgramLaunchBuilder {
         let problems = ProgramFiles.findings(for: manifest, in: folder).filter { $0.severity == .error }
         if !problems.isEmpty { throw .programRefused(problems.map(\.description).joined(separator: "; ")) }
         let install = ProgramFiles.realPath(of: folder)
+        // Resolved once: this value is judged, granted and executed (decision 977).
         let interpreter = program.interpreter.map { ProgramFiles.realPath(of: URL(fileURLWithPath: $0)).path }
+        if let interpreter, !ProgramSandboxProfile.isAllowedRealInterpreter(interpreter) {
+            throw .programRefused("\(interpreter) is not in /bin, /usr/bin or a Homebrew keg")
+        }
         let executable = install.appending(path: program.executable)
         if program.interpreter == nil {
             switch await host.signature(of: executable) {

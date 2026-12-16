@@ -6,7 +6,7 @@
     /// What a program wrote, in order, handed to one waiter at a time. A reader thread pushes, the session's task waits
     /// with a timeout, and a canceled task is woken at once (`.silent`, which the session reads as the cancel). The
     /// queue holds at most `maxLines` lines and `maxBytes` bytes unread; past that `push` says so and the reader stops,
-    /// so a program cannot make the host hold more than that (decision 970).
+    /// so a program cannot make the host hold more than that (decisions 970 and 977).
     final class EventQueue: Sendable {
         private struct State {
             var items: [ProgramEvent] = []
@@ -27,19 +27,16 @@
             self.maxBytes = maxBytes
         }
 
-        /// Adds `event`. A line that would pass the caps is not added and the queue gets `.overflow` in its place; the
-        /// answer is false then, and the reader must stop.
-        @discardableResult
-        func push(_ event: ProgramEvent) -> Bool {
-            var accepted = true
+        /// Whether another line fits: fewer than `maxLines` unread and room for `size` more bytes, or a waiter that takes it
+        /// at once. The reader waits for this before it pushes, so a full queue pushes back through the pipe on the program
+        /// and never fails a correct one (decision 977).
+        func hasRoom(for size: Int) -> Bool {
+            state.withLock { $0.waiter != nil || ($0.items.count < maxLines && $0.bytes + size <= maxBytes) }
+        }
+
+        /// Adds `event`; the caller has made room.
+        func push(_ event: ProgramEvent) {
             let resume = state.withLock { state -> (CheckedContinuation<ProgramEvent, Never>, ProgramEvent)? in
-                var event = event
-                if case .line(let data) = event, state.waiter == nil,
-                    state.items.count >= maxLines || state.bytes + data.count > maxBytes
-                {
-                    event = .overflow
-                    accepted = false
-                }
                 if let waiter = state.waiter {
                     state.waiter = nil
                     state.timer?.cancel()
@@ -51,7 +48,6 @@
                 return nil
             }
             resume?.0.resume(returning: resume!.1)
-            return accepted
         }
 
         /// The next event, or `.silent` after `seconds` or when the task is canceled.

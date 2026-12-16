@@ -145,7 +145,8 @@ public struct ProgramSession: Sendable {
                 return false
             }
             let sent = await process.write(
-                line, within: min(isCheck ? PluginCeilings.checkSeconds : PluginCeilings.silenceSeconds, left))
+                line, within: min(isCheck ? PluginCeilings.checkSeconds : PluginCeilings.silenceSeconds, left),
+                ignoringCancellation: false)
             if !sent { writeFailed = true }
             return sent
         }
@@ -297,7 +298,16 @@ public struct ProgramSession: Sendable {
 
         // The end: a polite request, then the signals.
         let polite: HostMessage = (sawDone && failure == nil) ? .shutdown : .cancel
-        if !writeFailed { _ = await send(polite.encoded()) }
+        if !writeFailed {
+            // The last line has a deadline of its own and ignores a cancel, so an interrupted run still says `cancel`.
+            if record {
+                transcript.append(
+                    "> " + String(decoding: polite.encoded(), as: UTF8.self).trimmingCharacters(in: .newlines))
+            }
+            let sent = await process.write(
+                polite.encoded(), within: PluginCeilings.politeWriteSeconds, ignoringCancellation: true)
+            if !sent { writeFailed = true }
+        }
         if sawDone, failure == nil, !writeFailed {
             // After `done` the program says nothing more: a second message, `done` or not, fails the run.
             drain: while true {

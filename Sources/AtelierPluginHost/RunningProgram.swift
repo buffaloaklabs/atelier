@@ -73,7 +73,7 @@
 
         // MARK: ProgramProcess
 
-        func write(_ line: Data, within seconds: Double) async -> Bool {
+        func write(_ line: Data, within seconds: Double, ignoringCancellation: Bool) async -> Bool {
             let canceled = Mutex(false)
             return await withTaskCancellationHandler {
                 await withCheckedContinuation { continuation in
@@ -99,7 +99,7 @@
                     }
                 }
             } onCancel: {
-                canceled.withLock { $0 = true }
+                if !ignoringCancellation { canceled.withLock { $0 = true } }
             }
         }
 
@@ -151,7 +151,13 @@
                 reading: while let count = readChunk(output, &chunk) {
                     for item in buffer.append(Data(chunk[0..<count])) {
                         switch item {
-                        case .line(let data): if !events.push(.line(data)) { break reading }
+                        case .line(let data):
+                            // A full queue makes the reader wait, the pipe fills and the program blocks in its write.
+                            while !events.hasRoom(for: data.count) {
+                                if state.withLock({ $0.abandoned }) { break reading }
+                                Thread.sleep(forTimeInterval: 0.005)
+                            }
+                            events.push(.line(data))
                         case .tooLong: events.push(.lineTooLong)
                         }
                     }
@@ -240,7 +246,8 @@
                     let tree = Self.descendants(of: pid)
                     state.withLock { $0.seen.formUnion(tree) }
                     var hit: ProgramLimitHit?
-                    if Self.residentBytes(of: tree.map(\.pid) + Self.groupMembers(pid)) > limits.memoryBytes {
+                    let known = state.withLock { $0.seen }.filter(Self.isStillThe).map(\.pid)
+                    if Self.residentBytes(of: known + tree.map(\.pid) + Self.groupMembers(pid)) > limits.memoryBytes {
                         hit = .memory
                     } else if tick % 4 == 0,
                         Self.measure(folder: scratch, stopAfterBytes: limits.scratchBytes).exceeds(

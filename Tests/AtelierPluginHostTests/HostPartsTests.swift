@@ -47,6 +47,25 @@
             #expect(SandboxedProgramHost.fileBlocks(1) == 1)
         }
 
+        @Test func aFullQueuePushesBackAndLosesNothing() async {
+            let queue = EventQueue(maxLines: 16, maxBytes: 1024 * 1024)
+            let producer = Thread {
+                for index in 0..<5_000 {
+                    let data = Data("\(index)".utf8)
+                    while !queue.hasRoom(for: data.count) { Thread.sleep(forTimeInterval: 0.001) }
+                    queue.push(.line(data))
+                }
+            }
+            producer.start()
+            var received: [String] = []
+            while received.count < 5_000 {
+                guard case .line(let data) = await queue.next(within: 10) else { break }
+                received.append(String(decoding: data, as: UTF8.self))
+                if received.count % 500 == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+            }
+            #expect(received == (0..<5_000).map(String.init))
+        }
+
         @Test func aCanceledWaitReturnsAtOnce() async {
             let queue = EventQueue()
             let task = Task { await queue.next(within: 30) }

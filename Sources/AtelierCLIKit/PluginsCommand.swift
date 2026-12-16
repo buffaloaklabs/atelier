@@ -121,11 +121,16 @@ public struct PluginsCommand: AsyncParsableCommand {
     /// Runs `work` so that an interrupt cancels it, which ends a running program through its normal path (`cancel`,
     /// then SIGTERM, then SIGKILL); a second interrupt kills every program group at once (decision 970).
     static func interruptible(_ work: @escaping @Sendable () async throws -> Void) async throws {
-        try await Interrupt.cancelingOnSignal(
-            onRepeat: {
-                killPrograms()
-                Interrupt.quit(status: 130)
-            }, work)
+        let repeatAction: @Sendable () -> Void = {
+            killPrograms()
+            Interrupt.quit(status: 130)
+        }
+        // SIGINT, SIGTERM and SIGHUP (a closed terminal, `kill`) all take the same road: cancel, then a second kills.
+        try await Interrupt.cancelingOnSignal(SIGINT, onRepeat: repeatAction) {
+            try await Interrupt.cancelingOnSignal(SIGTERM, onRepeat: repeatAction) {
+                try await Interrupt.cancelingOnSignal(SIGHUP, onRepeat: repeatAction, work)
+            }
+        }
     }
 
     /// Parses `arguments` as a plugins subcommand and runs it, writing to `console`: the tests' way in.
