@@ -26,6 +26,8 @@ public struct RecordPath: Sendable, Equatable {
         public var description: String { reason }
     }
 
+    init(steps: [Step]) { self.steps = steps }
+
     public init(_ text: String) throws(Problem) {
         guard text.count <= Self.maximumLength else {
             throw Problem(reason: "is longer than \(Self.maximumLength) characters")

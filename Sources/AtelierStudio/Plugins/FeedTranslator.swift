@@ -17,11 +17,18 @@ public struct TranslationResult: Sendable, Equatable {
     /// Whether every row of the feed was read: false when the reading stopped at `maxRecords`, at a quote never closed
     /// or for any other reason before the end. Only a feed read to its end may stand as a complete snapshot.
     public var reachedEnd: Bool
+    /// The item IDs the feed flagged as deleted (`deleted` mapped to a true value), in file order; none is in `products`.
+    public var deletes: [String]
+    /// The mapped paths of a JSON or XML feed, which have no columns to report.
+    public var mappedPaths: [String]
 
     public init(
         products: [CatalogProduct] = [], problems: [String] = [], rows: Int = 0, invalidRows: Int = 0,
-        unmappedColumns: [String] = [], stoppedAtMaximum: Bool = false, reachedEnd: Bool = false
+        unmappedColumns: [String] = [], stoppedAtMaximum: Bool = false, reachedEnd: Bool = false,
+        deletes: [String] = [], mappedPaths: [String] = []
     ) {
+        self.deletes = deletes
+        self.mappedPaths = mappedPaths
         self.products = products
         self.problems = problems
         self.rows = rows
@@ -42,29 +49,79 @@ public enum FeedTranslator {
         _ data: Data, feed: PluginFeed, source: String, fetchedAt: Date, maxRecords: Int, gate: URLGate,
         redactor: SecretRedactor
     ) -> TranslationResult {
-        var run = Run(feed: feed, source: source, fetchedAt: fetchedAt, gate: gate, redactor: redactor)
-        run.translate(data, maxRecords: maxRecords)
-        return run.finish()
+        var run = Accumulator(feed: feed, source: source, fetchedAt: fetchedAt, gate: gate, redactor: redactor)
+        run.add(data, maxRecords: maxRecords)
+        return run.finish(paginationEnded: true)
     }
 
-    // MARK: One translation
+    // MARK: One translation, over one document or several
 
-    private struct Run {
+    /// What reading one page made of it.
+    public struct PageOutcome: Sendable, Equatable {
+        /// The records the page held, valid or not.
+        public var records: Int
+        /// Whether the page was read to its end: false when `maxRecords` came first, a quote was never closed, the
+        /// document did not read or its `rowPath` reached nothing.
+        public var readToEnd: Bool
+    }
+
+    /// Translates a feed that arrives in pages, or one page alone. Each `add` reads one response with the same
+    /// mappings; a product listed on two pages keeps the first; `maxRecords` is shared. `finish` closes the result with
+    /// whether pagination ended by its own sign. In `pageMode`, which the page crawler uses, only `pageURL` is
+    /// required: an `itemID` or `name` that is not mapped stays empty for the page to fill.
+    public struct Accumulator {
         let feed: PluginFeed
         let source: String
         let fetchedAt: Date
         let gate: URLGate
         let redactor: SecretRedactor
+        let pageMode: Bool
         var result = TranslationResult()
         var suppressed = 0
         var expressions: [String: NSRegularExpression] = [:]
+        var paths: [String: RecordPath] = [:]
+        var seen: Set<String> = []
+        var allRead = true
 
-        init(feed: PluginFeed, source: String, fetchedAt: Date, gate: URLGate, redactor: SecretRedactor) {
+        public init(
+            feed: PluginFeed, source: String, fetchedAt: Date, gate: URLGate, redactor: SecretRedactor,
+            pageMode: Bool = false
+        ) {
             self.feed = feed
             self.source = source
             self.fetchedAt = fetchedAt
             self.gate = gate
             self.redactor = redactor
+            self.pageMode = pageMode
+        }
+
+        /// Reads one response. A JSON or XML feed is parsed here unless `tree` already holds it.
+        @discardableResult
+        public mutating func add(_ data: Data, maxRecords: Int, tree: RecordTree? = nil) -> PageOutcome {
+            let before = result.rows
+            let readToEnd: Bool
+            switch feed.format {
+            case .csv, .tsv: readToEnd = translateCSV(data, maxRecords: maxRecords)
+            case .json, .xml: readToEnd = translateDocument(data, tree: tree, maxRecords: maxRecords)
+            }
+            allRead = allRead && readToEnd
+            return PageOutcome(records: result.rows - before, readToEnd: readToEnd)
+        }
+
+        public mutating func finish(paginationEnded: Bool) -> TranslationResult {
+            if suppressed > 0 { result.problems.append("\(suppressed) more problems are not listed.") }
+            suppressed = 0
+            result.reachedEnd = allRead && paginationEnded
+            return result
+        }
+
+        /// Notes a problem that is not a record's, such as a page that did not load.
+        public mutating func note(_ text: String) { problem(text) }
+
+        /// Counts one record a crawler could not use.
+        public mutating func countInvalid() {
+            result.rows += 1
+            result.invalidRows += 1
         }
 
         mutating func problem(_ text: String) {
@@ -75,22 +132,18 @@ public enum FeedTranslator {
             result.problems.append(redactor.redact(text))
         }
 
-        mutating func finish() -> TranslationResult {
-            if suppressed > 0 { result.problems.append("\(suppressed) more problems are not listed.") }
-            return result
-        }
-
-        mutating func translate(_ data: Data, maxRecords: Int) {
+        /// Whether the CSV was read to its end.
+        private mutating func translateCSV(_ data: Data, maxRecords: Int) -> Bool {
             guard var text = String(data: data, encoding: .utf8) else {
                 problem("The feed is not UTF-8 text.")
-                return
+                return false
             }
             if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
             let delimiter = feed.delimiter?.unicodeScalars.first ?? (feed.format == .tsv ? "\t" : ",")
             let (rows, unterminated) = FeedCSV.rows(text, delimiter: delimiter)
             guard let header = rows.first else {
                 problem("The feed has no header row.")
-                return
+                return false
             }
             var columns: [String: Int] = [:]
             for (index, name) in header.fields.enumerated() {
@@ -98,11 +151,12 @@ public enum FeedTranslator {
                 if columns[key] == nil { columns[key] = index }
             }
             let used = reportMappedColumns(columns)
-            result.unmappedColumns = header.fields.enumerated().compactMap { index, name in
-                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                return used.contains(index) || trimmed.isEmpty ? nil : redactor.redact(trimmed)
+            if result.unmappedColumns.isEmpty {
+                result.unmappedColumns = header.fields.enumerated().compactMap { index, name in
+                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return used.contains(index) || trimmed.isEmpty ? nil : redactor.redact(trimmed)
+                }
             }
-            var seen: Set<String> = []
             var stopped = false
             for row in rows.dropFirst() {
                 if result.products.count >= maxRecords {
@@ -118,27 +172,107 @@ public enum FeedTranslator {
                     result.invalidRows += 1
                     continue
                 }
-                guard let product = product(from: row, columns: columns) else {
-                    result.invalidRows += 1
-                    continue
+                let fields = row.fields
+                take(at: "Line \(row.line)") { name in
+                    columns[Self.key(name)].flatMap { $0 < fields.count ? [fields[$0]] : nil } ?? []
                 }
-                if let size = CatalogWriter.lineBytes(of: product), size > CatalogReader.maximumLineBytes {
-                    problem(
-                        "Line \(row.line): the product is \(size) bytes as a catalog line, over \(CatalogReader.maximumLineBytes); skipped."
-                    )
-                    result.invalidRows += 1
-                    continue
-                }
-                guard seen.insert(product.itemID).inserted else {
-                    problem("Line \(row.line): the item \(product.itemID) is listed twice; the first is kept.")
-                    continue
-                }
-                result.products.append(product)
             }
             if case .unterminatedQuote(let line)? = unterminated {
                 problem("Line \(line): a quote is never closed; the rest of the file is skipped.")
             }
-            result.reachedEnd = !stopped && unterminated == nil
+            return !stopped && unterminated == nil
+        }
+
+        /// Reads the records of a JSON or XML response at `rowPath`.
+        private mutating func translateDocument(_ data: Data, tree: RecordTree?, maxRecords: Int) -> Bool {
+            let document: RecordTree
+            if let tree {
+                document = tree
+            } else {
+                do { document = try RecordTree.document(data, format: feed.format) } catch {
+                    problem("The feed could not be read: \(error)")
+                    return false
+                }
+            }
+            guard let rowPath = effectiveRowPath, let path = compiled(rowPath) else {
+                problem("The feed's rowPath does not read as a path.")
+                return false
+            }
+            // A path that reaches nothing at all is a change in the document, not an empty page.
+            let holder = RecordPath(steps: Array(path.steps.reversed().drop { $0 == .all }.reversed()))
+            guard !holder.nodes(in: document).isEmpty else {
+                problem("The feed has nothing at its rowPath \(rowPath).")
+                return false
+            }
+            var records: [RecordTree] = []
+            for node in path.nodes(in: document) {
+                if case .array(let items) = node { records.append(contentsOf: items) } else { records.append(node) }
+            }
+            noteMappedPaths()
+            for name in result.mappedPaths { _ = compiled(name) }
+            let table = paths
+            var stopped = false
+            for record in records {
+                if result.products.count >= maxRecords {
+                    result.stoppedAtMaximum = true
+                    stopped = true
+                    break
+                }
+                result.rows += 1
+                take(at: "Record \(result.rows)") { name in
+                    table[name]?.strings(in: record) ?? []
+                }
+            }
+            return !stopped
+        }
+
+        /// A sitemap's default records, else the manifest's.
+        var effectiveRowPath: String? {
+            feed.rowPath ?? (feed.pages?.from == .sitemap ? "urlset.url" : nil)
+        }
+
+        private mutating func compiled(_ text: String) -> RecordPath? {
+            if let known = paths[text] { return known }
+            guard let built = try? RecordPath(text) else { return nil }
+            paths[text] = built
+            return built
+        }
+
+        private mutating func noteMappedPaths() {
+            guard result.mappedPaths.isEmpty else { return }
+            var names: Set<String> = []
+            for mapping in effectiveFields.values { names.formUnion(Self.columnNames(of: mapping)) }
+            result.mappedPaths = names.sorted()
+        }
+
+        /// Makes one record into a product, a delete or an invalid row, and counts it.
+        private mutating func take(at place: String, cells: (String) -> [String]) {
+            switch product(at: place, cells: cells) {
+            case .invalid:
+                result.invalidRows += 1
+            case .delete(let id):
+                result.deletes.append(id)
+            case .product(let product):
+                if let size = CatalogWriter.lineBytes(of: product), size > CatalogReader.maximumLineBytes {
+                    problem(
+                        "\(place): the product is \(size) bytes as a catalog line, over \(CatalogReader.maximumLineBytes); skipped."
+                    )
+                    result.invalidRows += 1
+                    return
+                }
+                let identity = product.itemID.isEmpty ? product.pageURL : product.itemID
+                guard seen.insert(identity).inserted else {
+                    problem("\(place): the item \(identity) is listed twice; the first is kept.")
+                    return
+                }
+                result.products.append(product)
+            }
+        }
+
+        private enum Taken {
+            case product(CatalogProduct)
+            case delete(String)
+            case invalid
         }
 
         /// The columns the mappings read, found by name; one a mapping names and the feed lacks is a problem.
@@ -167,25 +301,30 @@ public enum FeedTranslator {
 
         // MARK: A row
 
-        private mutating func product(from row: FeedCSV.Row, columns: [String: Int]) -> CatalogProduct? {
-            let line = row.line
+        private mutating func product(at line: String, cells: (String) -> [String]) -> Taken {
             func values(_ target: String) -> [String] {
-                guard let mapping = feed.fields[target] else { return [] }
-                return fieldValues(mapping, target: target, row: row, columns: columns)
+                guard let mapping = effectiveFields[target] else { return [] }
+                return fieldValues(mapping, target: target, at: line, cells: cells)
             }
             func first(_ target: String) -> String? { values(target).first }
 
-            guard let itemID = first("itemID"), let name = first("name"), let page = first("pageURL") else {
-                problem("Line \(line): no item ID, name or page link; skipped.")
-                return nil
+            if !pageMode, let id = first("itemID"), let flag = first("deleted"), Self.isTrue(flag) {
+                return .delete(id)
             }
+            guard let page = first("pageURL"), pageMode || (first("itemID") != nil && first("name") != nil) else {
+                problem(
+                    pageMode ? "\(line): no page link; skipped." : "\(line): no item ID, name or page link; skipped.")
+                return .invalid
+            }
+            let itemID = first("itemID") ?? ""
+            let name = first("name") ?? ""
             guard let pageURL = URL(string: page), !redactor.contains(page) else {
-                problem("Line \(line): the page link is not usable; skipped.")
-                return nil
+                problem("\(line): the page link is not usable; skipped.")
+                return .invalid
             }
             if case .refused(let why) = URLGate.verdict(forLink: pageURL) {
-                problem("Line \(line): the page link is refused (\(why)); skipped.")
-                return nil
+                problem("\(line): the page link is refused (\(why)); skipped.")
+                return .invalid
             }
             var identifiers: [CatalogIdentifier] = []
             for kind in CatalogIdentifier.Kind.allCases {
@@ -201,37 +340,50 @@ public enum FeedTranslator {
                 if Self.isPlainDecimal(amount) && Self.isCurrencyCode(currency) {
                     offers.append(CatalogOffer(amount: amount, currency: currency, seenAt: fetchedAt))
                 } else {
-                    problem("Line \(line): the price does not read as an amount and a currency code; unpriced.")
+                    problem("\(line): the price does not read as an amount and a currency code; unpriced.")
                 }
             case (nil, nil): break
-            default: problem("Line \(line): the price has an amount or a currency but not both; unpriced.")
+            default: problem("\(line): the price has an amount or a currency but not both; unpriced.")
             }
             var photos: [CatalogMedia] = []
             for text in values("photos") {
                 guard let url = URL(string: text), !redactor.contains(text) else {
-                    problem("Line \(line): a photo address is not usable; dropped.")
+                    problem("\(line): a photo address is not usable; dropped.")
                     continue
                 }
                 if case .refused(let why) = gate.verdict(forMedia: url) {
-                    problem("Line \(line): a photo is refused (\(why)); dropped.")
+                    problem("\(line): a photo is refused (\(why)); dropped.")
                     continue
                 }
                 photos.append(CatalogMedia(url: text))
             }
             var evidence: [String: String] = [:]
-            for target in feed.fields.keys where target.hasPrefix("evidence.") {
+            for target in effectiveFields.keys where target.hasPrefix("evidence.") {
                 if let text = first(target) { evidence[String(target.dropFirst("evidence.".count))] = text }
             }
-            return CatalogProduct(
-                source: source, itemID: itemID, name: name, pageURL: page, identifiers: identifiers,
-                maker: first("maker"), category: first("category"), description: first("description"),
-                dimensions: dimensions.isEmpty ? nil : dimensions, offers: offers, photos: photos, evidence: evidence)
+            return .product(
+                CatalogProduct(
+                    source: source, itemID: itemID, name: name, pageURL: page, identifiers: identifiers,
+                    maker: first("maker"), category: first("category"), description: first("description"),
+                    dimensions: dimensions.isEmpty ? nil : dimensions, offers: offers, photos: photos,
+                    evidence: evidence))
+        }
+
+        /// The mappings, with a sitemap's `loc` as its pages' address when none is given.
+        private var effectiveFields: [String: FieldMapping] {
+            var fields = feed.fields
+            if feed.pages?.from == .sitemap, fields["pageURL"] == nil { fields["pageURL"] = .column("loc") }
+            return fields
+        }
+
+        private static func isTrue(_ text: String) -> Bool {
+            ["true", "1", "yes"].contains(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
         }
 
         /// The values a mapping reads from `row`, trimmed, with empties dropped; a dimension's bare number takes its
         /// unit, and a pattern keeps its group.
         private mutating func fieldValues(
-            _ mapping: FieldMapping, target: String, row: FeedCSV.Row, columns: [String: Int]
+            _ mapping: FieldMapping, target: String, at line: String, cells: (String) -> [String]
         ) -> [String] {
             let spec: FieldSpec
             switch mapping {
@@ -243,7 +395,7 @@ public enum FeedTranslator {
                 raw = [constant]
             } else {
                 for name in (spec.column.map { [$0] } ?? []) + (spec.columns ?? []) {
-                    if let index = columns[Self.key(name)], index < row.fields.count { raw.append(row.fields[index]) }
+                    raw.append(contentsOf: cells(name))
                 }
             }
             var values: [String] = []
@@ -255,19 +407,19 @@ public enum FeedTranslator {
                 }
             }
             if let pattern = spec.pattern {
-                values = values.compactMap { matching($0, pattern: pattern, group: spec.group, line: row.line) }
+                values = values.compactMap { matching($0, pattern: pattern, group: spec.group, at: line) }
             }
             if target.hasPrefix("dimensions.") {
                 let unit = spec.unit ?? feed.defaultUnit
-                values = values.compactMap { withUnit($0, unit: unit, line: row.line) }
+                values = values.compactMap { withUnit($0, unit: unit, at: line) }
             }
             return values
         }
 
-        private mutating func matching(_ value: String, pattern: String, group: Int?, line: Int) -> String? {
+        private mutating func matching(_ value: String, pattern: String, group: Int?, at line: String) -> String? {
             guard value.count <= PluginCeilings.patternInputLimit else {
                 problem(
-                    "Line \(line): a value is longer than \(PluginCeilings.patternInputLimit) characters; its pattern is not run."
+                    "\(line): a value is longer than \(PluginCeilings.patternInputLimit) characters; its pattern is not run."
                 )
                 return nil
             }
@@ -278,12 +430,12 @@ public enum FeedTranslator {
                 expressions[pattern] = built
                 expression = built
             } else {
-                problem("Line \(line): a pattern does not compile; the field is left out.")
+                problem("\(line): a pattern does not compile; the field is left out.")
                 return nil
             }
             let range = NSRange(value.startIndex..., in: value)
             guard let match = expression.firstMatch(in: value, range: range) else {
-                problem("Line \(line): a value does not match its pattern; the field is left out.")
+                problem("\(line): a value does not match its pattern; the field is left out.")
                 return nil
             }
             let index = group ?? (expression.numberOfCaptureGroups > 0 ? 1 : 0)
@@ -296,11 +448,11 @@ public enum FeedTranslator {
 
         /// `84` with an `in` unit is `84 in`; a value that already carries a unit keeps it, and a bare number with no
         /// unit to give it is dropped, since a catalog file refuses one.
-        private mutating func withUnit(_ value: String, unit: PluginFeed.LengthUnit?, line: Int) -> String? {
+        private mutating func withUnit(_ value: String, unit: PluginFeed.LengthUnit?, at line: String) -> String? {
             let hasUnit = value.contains { $0.isLetter || "\"'″′".contains($0) }
             if hasUnit { return value }
             guard let unit else {
-                problem("Line \(line): the size \"\(value)\" has no unit and the feed names none; dropped.")
+                problem("\(line): the size \"\(value)\" has no unit and the feed names none; dropped.")
                 return nil
             }
             return "\(value) \(unit.rawValue)"

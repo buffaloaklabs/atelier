@@ -61,6 +61,7 @@ struct FeedTranslatorTests {
     @Test func aBareDimensionTakesTheDefaultUnitAndAUnitedOneKeepsItsOwn() throws {
         let fields: [String: FieldMapping] = [
             "dimensions.width": .column("w"), "dimensions.depth": .column("d"),
+            "offers.currency": .spec(FieldSpec(constant: "USD")),
             "dimensions.height": .spec(FieldSpec(column: "h", unit: .cm)),
         ]
         let csv = "id,title,link,w,d,h\nA1,Example,https://shop.example.com/p/1,84,213 cm,90\n"
@@ -224,5 +225,156 @@ struct FeedTranslatorTests {
         let result = Self.translate("id,title,link\n" + rows.joined(separator: "\n") + "\n")
         #expect(result.problems.count == FeedTranslator.maximumProblems + 1)
         #expect(result.invalidRows == 400)
+    }
+}
+
+@Suite("FeedTranslator JSON and XML")
+struct FeedTranslatorDocumentTests {
+    static let fetched = Date(timeIntervalSince1970: 1_797_315_300)
+
+    static func feed(_ format: PluginFeed.Format, rowPath: String?, fields: [String: FieldMapping]) -> PluginFeed {
+        PluginFeed(
+            url: "https://feeds.example.com/feed", format: format, defaultUnit: .in, fields: fields, rowPath: rowPath)
+    }
+
+    static func run(_ feed: PluginFeed, _ text: String, maxRecords: Int = 1_000) -> TranslationResult {
+        FeedTranslator.translate(
+            Data(text.utf8), feed: feed, source: "example-doc", fetchedAt: fetched, maxRecords: maxRecords,
+            gate: URLGate(hosts: ["feeds.example.com", "img.example.com"]), redactor: SecretRedactor(secrets: []))
+    }
+
+    static let jsonFields: [String: FieldMapping] = [
+        "itemID": .column("id"), "name": .column("title"), "pageURL": .column("link"),
+        "maker": .column("brand.name"),
+        "category": .spec(FieldSpec(column: "types")),
+        "photos": .spec(FieldSpec(column: "images[*].url")),
+        "offers.amount": .column("price.amount"), "offers.currency": .column("price.currency"),
+        "dimensions.width": .column("size.w"), "deleted": .column("removed"),
+    ]
+
+    static let jsonText = """
+        {"data": {"items": [
+          {"id": "J1", "title": "Example Sofa", "link": "https://shop.example.com/p/1", "brand": {"name": "Example Maker"},
+           "images": [{"url": "https://img.example.com/1.jpg"}, {"url": "https://img.example.com/2.jpg"}],
+           "price": {"amount": "1899.00", "currency": "USD"}, "size": {"w": "84 in"}, "types": ["Furniture"]},
+          {"id": "J2", "title": "Example Chair", "link": "https://shop.example.com/p/2", "size": {"w": 30}},
+          {"id": "J3", "removed": true},
+          {"id": "J4", "title": "No Link"}
+        ]}}
+        """
+
+    @Test func aJSONFeedTranslatesByPath() {
+        let result = Self.run(Self.feed(.json, rowPath: "data.items[*]", fields: Self.jsonFields), Self.jsonText)
+        #expect(result.products.map(\.itemID) == ["J1", "J2"])
+        #expect(result.deletes == ["J3"] && result.invalidRows == 1 && result.rows == 4 && result.reachedEnd)
+        let sofa = result.products[0]
+        #expect(sofa.maker == "Example Maker" && sofa.category == "Furniture")
+        #expect(sofa.photos.map(\.url) == ["https://img.example.com/1.jpg", "https://img.example.com/2.jpg"])
+        #expect(sofa.offers.first?.amount == "1899.00" && sofa.dimensions?.width == "84 in")
+        #expect(result.products[1].dimensions?.width == "30 in")
+        #expect(result.problems.contains { $0.hasPrefix("Record 4:") })
+    }
+
+    @Test func aRowPathWithoutTheStarReadsAnArrayToo() {
+        let withStar = Self.run(Self.feed(.json, rowPath: "data.items[*]", fields: Self.jsonFields), Self.jsonText)
+        let without = Self.run(Self.feed(.json, rowPath: "data.items", fields: Self.jsonFields), Self.jsonText)
+        #expect(withStar.products == without.products)
+    }
+
+    @Test func aFeedReadToItsEndIsReached() {
+        var accumulator = FeedTranslator.Accumulator(
+            feed: Self.feed(.json, rowPath: "data.items", fields: Self.jsonFields), source: "example-doc",
+            fetchedAt: Self.fetched, gate: URLGate(hosts: ["feeds.example.com"]), redactor: SecretRedactor(secrets: []))
+        let page = accumulator.add(Data(Self.jsonText.utf8), maxRecords: 100)
+        #expect(page == .init(records: 4, readToEnd: true))
+        #expect(accumulator.finish(paginationEnded: true).reachedEnd)
+        var cut = accumulator
+        #expect(cut.finish(paginationEnded: false).reachedEnd == false)
+    }
+
+    @Test func aPathThatReachesNothingIsNotTheEnd() {
+        let result = Self.run(Self.feed(.json, rowPath: "data.rows[*]", fields: Self.jsonFields), Self.jsonText)
+        #expect(result.products.isEmpty && !result.reachedEnd)
+        #expect(result.problems.contains { $0.contains("nothing at its rowPath") })
+        let empty = Self.run(
+            Self.feed(.json, rowPath: "data.items[*]", fields: Self.jsonFields), #"{"data":{"items":[]}}"#)
+        #expect(empty.products.isEmpty && empty.reachedEnd)
+    }
+
+    @Test func aDocumentThatDoesNotReadIsAProblemNotAnEnd() {
+        let result = Self.run(Self.feed(.json, rowPath: "a", fields: Self.jsonFields), "{nope")
+        #expect(result.products.isEmpty && !result.reachedEnd && result.problems.count == 1)
+    }
+
+    @Test func anXMLFeedMakesTheSameProductsAsTheCSV() throws {
+        let fields: [String: FieldMapping] = [
+            "itemID": .column("@id"), "name": .column("title"), "pageURL": .column("link"),
+            "photos": .spec(FieldSpec(column: "images.image")),
+            "offers.amount": .column("price"), "offers.currency": .column("price.@currency"),
+            "dimensions.width": .column("width"),
+        ]
+        let xml = """
+            <?xml version="1.0"?>
+            <catalog>
+              <product id="X1"><title>Example Sofa</title><link>https://shop.example.com/p/1</link>
+                <images><image>https://img.example.com/1.jpg</image><image>https://img.example.com/2.jpg</image></images>
+                <price currency="USD">1899.00</price><width>84 in</width></product>
+              <product id="X2"><title>Example Chair</title><link>https://shop.example.com/p/2</link>
+                <images><image>https://img.example.com/3.jpg</image></images></product>
+            </catalog>
+            """
+        let result = Self.run(Self.feed(.xml, rowPath: "catalog.product", fields: fields), xml)
+        #expect(result.products.map(\.itemID) == ["X1", "X2"] && result.reachedEnd)
+        #expect(result.products[0].photos.count == 2 && result.products[1].photos.count == 1)
+        #expect(
+            result.products[0].offers.first?.amount == "1899.00" && result.products[0].offers.first?.currency == "USD")
+        #expect(result.products[0].dimensions?.width == "84 in")
+        #expect(result.mappedPaths.contains("@id"))
+    }
+
+    @Test func aPatternAndAUnitWorkOnPaths() {
+        let fields: [String: FieldMapping] = [
+            "itemID": .column("id"), "name": .column("title"), "pageURL": .column("link"),
+            "offers.amount": .spec(FieldSpec(column: "price", pattern: "^([0-9.]+) [A-Z]{3}$", group: 1)),
+            "offers.currency": .spec(FieldSpec(constant: "USD")),
+            "dimensions.height": .spec(FieldSpec(column: "h", unit: .cm)),
+        ]
+        let text = #"[{"id":"P1","title":"T","link":"https://shop.example.com/p","price":"12.50 USD","h":"80"}]"#
+        let result = Self.run(Self.feed(.json, rowPath: "[*]", fields: fields), text)
+        #expect(
+            result.products.first?.offers.first?.amount == "12.50"
+                && result.products.first?.dimensions?.height == "80 cm")
+    }
+
+    @Test func pagesShareTheirMaximumAndDropDuplicates() {
+        let feed = Self.feed(.json, rowPath: "items", fields: Self.jsonFields)
+        var accumulator = FeedTranslator.Accumulator(
+            feed: feed, source: "example-doc", fetchedAt: Self.fetched, gate: URLGate(hosts: ["feeds.example.com"]),
+            redactor: SecretRedactor(secrets: []))
+        func page(_ ids: [String]) -> Data {
+            let rows = ids.map { #"{"id":"\#($0)","title":"T","link":"https://shop.example.com/\#($0)"}"# }
+            return Data(#"{"items":[\#(rows.joined(separator: ","))]}"#.utf8)
+        }
+        accumulator.add(page(["A", "B"]), maxRecords: 3)
+        accumulator.add(page(["B", "C", "D"]), maxRecords: 3)
+        let result = accumulator.finish(paginationEnded: true)
+        #expect(result.products.map(\.itemID) == ["A", "B", "C"] && result.stoppedAtMaximum && !result.reachedEnd)
+        #expect(result.problems.contains { $0.contains("listed twice") })
+    }
+
+    @Test func aSitemapReadsItsLocsAsPageStubs() {
+        let feed = PluginFeed(
+            url: "https://feeds.example.com/sitemap.xml", format: .xml, pages: PluginPages(from: .sitemap, maxPages: 5))
+        var accumulator = FeedTranslator.Accumulator(
+            feed: feed, source: "example-doc", fetchedAt: Self.fetched, gate: URLGate(hosts: ["feeds.example.com"]),
+            redactor: SecretRedactor(secrets: []), pageMode: true)
+        accumulator.add(
+            Data(
+                """
+                <urlset><url><loc>https://shop.example.com/p/1</loc></url><url><loc>https://shop.example.com/p/2</loc></url></urlset>
+                """.utf8), maxRecords: 10)
+        let result = accumulator.finish(paginationEnded: true)
+        #expect(result.products.map(\.pageURL) == ["https://shop.example.com/p/1", "https://shop.example.com/p/2"])
+        #expect(result.products.allSatisfy { $0.itemID.isEmpty && $0.name.isEmpty })
     }
 }
