@@ -79,6 +79,16 @@ public struct SourceRegistry: Sendable {
         return SourceRegistry(sources: sources, problems: problems)
     }
 
+    /// How many days after its refresh deadline an expired entry of `source` is kept: the host's
+    /// `SuggestionConstants.expiredGraceDays`, capped by the source's own `removalDeadlineDays` when its effective terms
+    /// state one (the owner's tightenings included), and the constant for a source this registry does not know
+    /// (decision 957). `removalDeadlineDays` itself keeps its published meaning.
+    public func graceDays(of source: String) -> Int {
+        let constant = Int(SuggestionConstants.expiredGraceDays.value)
+        guard let days = self.source(id: source)?.terms.removalDeadlineDays else { return constant }
+        return min(constant, days)
+    }
+
     public func source(id: String) -> (any SuggestionSource)? {
         sources.first { $0.id == id }
     }

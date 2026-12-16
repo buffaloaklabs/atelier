@@ -10,6 +10,15 @@ extension ProductSourceRef {
     }
 }
 
+extension ProductSourceRef {
+    /// Whether this entry is past its grace at `now`: `graceDays` after its `expiresAt` (decision 957), the point at which
+    /// the purge removes it and Show expired no longer offers it. Never for an entry with no `expiresAt`.
+    public func isPastGrace(at now: Date, graceDays: Int) -> Bool {
+        guard let expiresAt else { return false }
+        return now >= expiresAt.addingTimeInterval(Double(graceDays) * 86_400)
+    }
+}
+
 /// Where the index's products are filtered for the studio and the CLI (decisions 874 and 913).
 public enum SuggestionSources {
     /// The products with at least one source entry that has not expired at `now`; with `includeExpired`, all of them.
@@ -21,18 +30,25 @@ public enum SuggestionSources {
         return products.filter { product in product.sources.contains { !$0.isExpired(at: now) } }
     }
 
-    /// The products the studio may show: with an unexpired entry (unless `includeExpired`) whose source is in
-    /// `registry` and whose terms the studio may show, which is to say shown in the app and requiring no attribution
-    /// until the studio displays one (decision 913).
+    /// The products the studio may show: with an entry that is current, or with `includeExpired` expired but within its
+    /// grace (decision 957), whose source is in `registry` and whose terms the studio may show, which is to say shown in
+    /// the app (decisions 913 and 951); an attribution the terms require is displayed with the product.
     public static func showable(
         _ products: [SuggestionProduct], registry: SourceRegistry, now: Date, includeExpired: Bool = false
     ) -> [SuggestionProduct] {
         products.filter { product in
-            product.sources.contains { entry in
-                (includeExpired || !entry.isExpired(at: now))
-                    && registry.source(id: entry.source)?.terms.showableInStudio == true
-            }
+            product.sources.contains { isShown($0, registry: registry, now: now, includeExpired: includeExpired) }
         }
+    }
+
+    /// Whether the studio shows `entry` at `now`: its source may be shown, and it is current, or expired and, with
+    /// `includeExpired`, still within its source's grace.
+    public static func isShown(
+        _ entry: ProductSourceRef, registry: SourceRegistry, now: Date, includeExpired: Bool
+    ) -> Bool {
+        guard registry.source(id: entry.source)?.terms.showableInStudio == true else { return false }
+        if !entry.isExpired(at: now) { return true }
+        return includeExpired && !entry.isPastGrace(at: now, graceDays: registry.graceDays(of: entry.source))
     }
 }
 
@@ -60,11 +76,22 @@ public struct SourcePurgeSummary: Sendable, Equatable {
 }
 
 extension SuggestionStore {
-    /// Drops every source entry expired at `now`, and each product left with none, with its photos and judgment lines;
-    /// deletes a source's catalog files when every one of its entries is expired. Rewrites `products.json` once, and
-    /// only when something went. A product another source still lists stays, with its photo and judgment.
-    public func purgeExpired(now: Date) throws(SuggestionStoreError) -> SourcePurgeSummary {
-        try purge { $0.isExpired(at: now) }
+    /// Drops every source entry that is past its grace at `now`, and each product left with none, with its photos and
+    /// judgment lines; deletes a source's catalog files when every one of its entries went. An entry has expired at its
+    /// `expiresAt` (`ProductSourceRef.isExpired(at:)`) and goes `graceDays(source)` days later: between the two a product
+    /// is expired but kept, which is what Suggest…'s Show expired reveals (decision 957). Rewrites `products.json` once,
+    /// under the index's lock, and only when something went. A product another source still lists stays, with its
+    /// photo and judgment.
+    public func purgeExpired(
+        now: Date,
+        graceDays: (String) -> Int = { _ in Int(SuggestionConstants.expiredGraceDays.value) }
+    ) throws(SuggestionStoreError) -> SourcePurgeSummary {
+        try purge { $0.isPastGrace(at: now, graceDays: graceDays($0.source)) }
+    }
+
+    /// `purgeExpired(now:graceDays:)` with each source's grace from `registry`.
+    public func purgeExpired(now: Date, registry: SourceRegistry) throws(SuggestionStoreError) -> SourcePurgeSummary {
+        try purgeExpired(now: now, graceDays: registry.graceDays(of:))
     }
 
     /// Removes a source: all its entries, then, as `purgeExpired` does, the products left bare with their photos and
@@ -108,6 +135,14 @@ extension SuggestionStore {
 
     private func purge(
         deletingCatalogFiles: Bool = true, dropping drop: (ProductSourceRef) -> Bool
+    ) throws(SuggestionStoreError) -> SourcePurgeSummary {
+        try locked { () throws(SuggestionStoreError) -> SourcePurgeSummary in
+            try purgeLocked(deletingCatalogFiles: deletingCatalogFiles, dropping: drop)
+        }
+    }
+
+    private func purgeLocked(
+        deletingCatalogFiles: Bool, dropping drop: (ProductSourceRef) -> Bool
     ) throws(SuggestionStoreError) -> SourcePurgeSummary {
         guard hasIndex else { return SourcePurgeSummary() }
         var summary = SourcePurgeSummary()

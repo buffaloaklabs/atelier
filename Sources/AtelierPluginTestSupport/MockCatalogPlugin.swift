@@ -43,6 +43,11 @@ public struct MockCatalogPlugin: Sendable {
     public var mayShowInApp = true
     /// How many days its products are kept before they expire, or `nil` for never.
     public var refreshDays: Int? = 30
+    /// The credit its terms require near its products, or `nil` for none (decision 951).
+    public var attribution: String?
+    /// Settings the manifest declares. The feed's address names none, so a run needs none of their values, but a
+    /// required one is reported missing by the pane and the CLI.
+    public var settings: [PluginSetting] = []
 
     public init(
         id: String = "mock-catalog", name: String = "Mock Catalog", host: String = "feeds.example.com",
@@ -85,8 +90,10 @@ public struct MockCatalogPlugin: Sendable {
             id: id, name: name, version: "1.0.0", license: "Apache-2.0 OR MIT",
             terms: PluginTerms(
                 termsVersion: "2026-12-01", mayStoreProducts: true, mayKeepPhotos: false, mayKeepModels: false,
-                mayShowInApp: mayShowInApp, refreshDays: refreshDays, automatedAccess: .feed),
+                mayShowInApp: mayShowInApp, refreshDays: refreshDays, automatedAccess: .feed,
+                attribution: attribution),
             network: PluginNetwork(hosts: [host], requestsPerSecond: 10, maxBytes: 1_000_000, maxRecords: 1_000),
+            settings: settings,
             feed: PluginFeed(
                 url: feedAddress, format: .csv, defaultUnit: .in,
                 fields: [

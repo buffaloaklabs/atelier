@@ -1,4 +1,5 @@
 import AtelierCore
+import AtelierPluginTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -370,5 +371,46 @@ struct PluginRunnerTests {
         try Data("kept".utf8).write(to: other.appending(path: "20260101-000000.catalog.jsonl"))
         _ = try await rig.runner().run("example-feed")
         #expect(try FileManager.default.contentsOfDirectory(atPath: other.path) == ["20260101-000000.catalog.jsonl"])
+    }
+}
+
+/// A run re-verifies the plugin right before it writes, so a plugin removed while its feed was fetched leaves no catalog
+/// behind (decision 958).
+@Suite("PluginRunner removal race")
+struct PluginRunnerRemovalRaceTests {
+    @Test func aPluginRemovedDuringTheFetchWritesNothing() async throws {
+        let data = try MockCatalogPlugin.temporaryFolder("race-data")
+        let scratch = try MockCatalogPlugin.temporaryFolder()
+        defer { for url in [data, scratch] { try? FileManager.default.removeItem(at: url) } }
+        let mock = MockCatalogPlugin(id: "example-lamps", name: "Example Lamps")
+        let plugins = PluginStore(dataDirectory: data)
+        let installer = PluginInstaller(store: plugins, fetcher: StandInSourceFetcher(), now: { Date() })
+        _ = try installer.accept(try await installer.prepare(.folder(try mock.write(in: scratch))))
+        let store = SuggestionStore(dataDirectory: data)
+        let base: StandInTransport = mock.transport()
+        let removing = RemovingTransport(base: base) { try? plugins.remove("example-lamps") }
+        let runner = PluginRunner(
+            store: store, plugins: plugins, transport: removing, secrets: InMemoryPluginSecrets(), now: { Date() },
+            sleep: { _ in })
+        await #expect(throws: PluginRunError.notInstalled("example-lamps")) { try await runner.run("example-lamps") }
+        #expect(!FileManager.default.fileExists(atPath: store.sourceFolder("example-lamps").path))
+    }
+}
+
+/// A transport that removes the plugin as its feed is served.
+private struct RemovingTransport: HTTPTransport {
+    var base: StandInTransport
+    var onData: @Sendable () -> Void
+
+    func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
+        let response = try await base.data(for: request)
+        onData()
+        return response
+    }
+
+    func download(
+        _ url: URL, to file: URL, maximumBytes: Int64, progress: @escaping @Sendable (Double) -> Void
+    ) async throws(TransportError) {
+        try await base.download(url, to: file, maximumBytes: maximumBytes, progress: progress)
     }
 }

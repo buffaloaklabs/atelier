@@ -36,6 +36,29 @@ struct PluginManifestValidatorTests {
         #expect(PluginManifestValidator.validate(Self.manifest()) == [])
     }
 
+    @Test func wordsForAPersonAreOneLineAndShort() {
+        let longest = PluginManifestValidator.textLimits
+        func paths(_ edit: (inout PluginManifest) -> Void) -> [String] {
+            Self.errors(Self.manifest(edit)).map(\.path)
+        }
+        #expect(paths { $0.name = "Two\nLines" } == ["/name"])
+        #expect(paths { $0.version = "1.0\u{7}" } == ["/version"])
+        #expect(paths { $0.terms.attribution = "Products from\r\nExample" } == ["/terms/attribution"])
+        #expect(paths { $0.terms.termsVersion = "2026\t12" } == ["/terms/termsVersion"])
+        #expect(paths { $0.settings[0].label = "Feed\ntoken" } == ["/settings/0/label"])
+        #expect(paths { $0.name = String(repeating: "n", count: longest.name + 1) } == ["/name"])
+        #expect(
+            paths { $0.terms.termsVersion = String(repeating: "v", count: longest.termsVersion + 1) } == [
+                "/terms/termsVersion"
+            ])
+        #expect(
+            paths { $0.terms.attribution = String(repeating: "a", count: longest.attribution + 1) } == [
+                "/terms/attribution"
+            ])
+        #expect(paths { $0.terms.attribution = "  " } == ["/terms/attribution"])
+        #expect(paths { $0.terms.attribution = String(repeating: "a", count: longest.attribution) } == [])
+    }
+
     @Test func idsAreChecked() {
         for id in ["made-up", "Bad_ID", String(repeating: "a", count: 41), "example-furniture"] {
             let found = Self.errors(Self.manifest { $0.id = id }, installed: ["example-furniture"])

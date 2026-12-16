@@ -58,30 +58,18 @@ extension PluginsCommand {
             let store = PluginsCommand.pluginStore
             let plugin = try PluginsCommand.installedPlugin(id, store: store, console: console)
             let terms = plugin.manifest.terms
-            var tightenings = clear ? TermsTightenings() : plugin.record.tightenings
-            if noStore { tightenings.storeProducts = false }
-            if noPhotos { tightenings.keepPhotos = false }
-            if noModels { tightenings.keepModels = false }
-            if noShow { tightenings.showInApp = false }
-            try tighten(
-                &tightenings.refreshDays, to: refreshDays, manifest: terms.refreshDays, name: "--refresh-days",
-                console: console)
-            try tighten(
-                &tightenings.removalDeadlineDays, to: removalDays, manifest: terms.removalDeadlineDays,
-                name: "--removal-days", console: console)
-            if let access {
-                let wanted = CatalogTerms.AutomatedAccess(rawValue: access.rawValue) ?? .feed
-                guard Self.rank(wanted) <= Self.rank(terms.automatedAccess) else {
-                    console.error(
-                        "--access \(access.rawValue) would loosen the manifest's \(terms.automatedAccess.rawValue): "
-                            + "tightening only.")
-                    throw ExitCode(1)
-                }
-                if let existing = tightenings.automatedAccess, Self.rank(existing) < Self.rank(wanted) {
-                    // An earlier, stricter tightening stays.
-                } else {
-                    tightenings.automatedAccess = wanted
-                }
+            let tightenings: TermsTightenings
+            do {
+                tightenings = try TermsTightening.apply(
+                    TermsTightening.Request(
+                        noStore: noStore, noPhotos: noPhotos, noModels: noModels, noShow: noShow,
+                        refreshDays: refreshDays, removalDays: removalDays,
+                        access: access.flatMap { CatalogTerms.AutomatedAccess(rawValue: $0.rawValue) }, clear: clear),
+                    to: plugin.record.tightenings, manifest: terms)
+            } catch {
+                console.error(error.description)
+                if case .belowOne = error { throw ExitCode(2) }
+                throw ExitCode(1)
             }
             if tightenings != plugin.record.tightenings {
                 do { try store.updateTrust { $0.plugins[id]?.tightenings = tightenings } } catch {
@@ -91,30 +79,6 @@ extension PluginsCommand {
             }
             console.output(
                 "Effective terms of \(id): \(PluginsCommand.termsLine(tightenings.effectiveTerms(of: terms))).")
-        }
-
-        /// Sets `current` to `requested` when that is stricter than both the manifest and what is already set.
-        private func tighten(
-            _ current: inout Int?, to requested: Int?, manifest: Int?, name: String, console: Console
-        ) throws {
-            guard let requested else { return }
-            guard requested >= 1 else {
-                console.error("\(name) must be at least 1.")
-                throw ExitCode(2)
-            }
-            if let manifest, requested > manifest {
-                console.error("\(name) \(requested) would loosen the manifest's \(manifest): tightening only.")
-                throw ExitCode(1)
-            }
-            current = min(current ?? requested, requested)
-        }
-
-        private static func rank(_ access: CatalogTerms.AutomatedAccess) -> Int {
-            switch access {
-            case .none: 0
-            case .feed: 1
-            case .allowed: 2
-            }
         }
     }
 }

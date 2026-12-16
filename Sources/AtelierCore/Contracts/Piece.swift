@@ -88,6 +88,9 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     /// An image stretched over a rug's whole top (decision 821), for a rug only: every layout and room where the piece
     /// stands shows it, and a rug with a model shows the model instead. No rule, plan or prompt reads it.
     public var surfaceImage: SurfaceImage?
+    /// The catalog source and terms of the suggestion the piece was imported from, when it was (decision 953); nothing
+    /// that measures reads it.
+    public var suggestedFrom: SuggestionOrigin?
 
     public init(
         id: String,
@@ -109,7 +112,8 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         retexture: RetextureRecord? = nil,
         magicPlan: MagicPlanOrigin? = nil,
         heightUnconfirmed: Bool? = nil,
-        surfaceImage: SurfaceImage? = nil
+        surfaceImage: SurfaceImage? = nil,
+        suggestedFrom: SuggestionOrigin? = nil
     ) {
         self.id = id
         self.name = name
@@ -131,6 +135,7 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         self.magicPlan = magicPlan
         self.heightUnconfirmed = heightUnconfirmed
         self.surfaceImage = surfaceImage
+        self.suggestedFrom = suggestedFrom
     }
 }
 
@@ -187,15 +192,18 @@ extension Piece {
 
 /// `<house>/pieces/catalog.json`: the house's catalog of pieces, in the order they were added (decision 305).
 ///
-/// Version 2 adds a rug's `surfaceImage` (decision 821) and version 3 a piece of a later kind
-/// (`FurnitureKind.laterKinds`, decisions 836 and 837). A catalog is written at the lowest version that holds it
-/// (`schemaVersion(for:)`), so a catalog without images or later kinds stays version 1.
+/// Version 2 adds a rug's `surfaceImage` (decision 821), version 3 a piece of a later kind
+/// (`FurnitureKind.laterKinds`, decisions 836 and 837) and version 4 a piece's `suggestedFrom` (decision 953). A catalog
+/// is written at the lowest version that holds it (`schemaVersion(for:)`), so a catalog without images, later kinds or
+/// suggestion origins stays version 1, and an older build refuses one that has them rather than dropping them.
 public struct PieceList: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
 
-    /// The lowest version that holds `pieces`: 3 when any is of a later kind, 2 when any has an image, else 1.
+    /// The lowest version that holds `pieces`: 4 when any records a suggestion's origin, 3 when any is of a later kind,
+    /// 2 when any has an image, else 1.
     public static func schemaVersion(for pieces: [Piece]) -> Int {
-        pieces.contains { $0.kind.isLaterKind } ? 3 : pieces.contains { $0.surfaceImage != nil } ? 2 : 1
+        if pieces.contains(where: { $0.suggestedFrom != nil }) { return 4 }
+        return pieces.contains { $0.kind.isLaterKind } ? 3 : pieces.contains { $0.surfaceImage != nil } ? 2 : 1
     }
 
     public var schemaVersion: Int
@@ -257,6 +265,7 @@ public struct PieceList: Codable, Sendable, Equatable {
                     issues.add("\(path)/price/currency", "is '\(price.currency)', not three uppercase letters")
                 }
             }
+            piece.suggestedFrom?.check(at: "\(path)/suggestedFrom", into: &issues)
             if let origin = piece.magicPlan {
                 let furnitureID = origin.furnitureID
                 if furnitureID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

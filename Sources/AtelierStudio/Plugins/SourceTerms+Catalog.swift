@@ -55,7 +55,7 @@ extension SuggestionSourceTerms {
             termsVersion: pick(termsVersion, other.termsVersion) { max($0, $1) })
     }
 
-    /// Whether the studio may show this source until it displays attribution (decision 913): shown in the app, and
-    /// requiring none.
-    public var showableInStudio: Bool { mayShowInApp && attribution == nil }
+    /// Whether the studio may show this source: shown in the app. A source that requires attribution is shown with its
+    /// credit (decision 951, amending 913, which hid it until the studio displayed one).
+    public var showableInStudio: Bool { mayShowInApp }
 }

@@ -243,6 +243,17 @@ mac-app-shots:
         # offered with Use for sofa-1 in the sidebar (decisions 872 and 873); no launch reads the owner's index.
         shot living-rect-suggest --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1
         shot living-rect-suggest-use-for --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest-saved sofa-1=harbor-sofa
+        # Settings' Catalogs pane over two made-up plugins installed in a temporary data directory (decision 954): the
+        # installed plugins with their terms and what they still need, the install review of the sample plugin, the
+        # removal question, and Suggest… crediting a source and marking the expired products it was asked to show
+        # (decisions 951 and 952). Stand-ins replace the network, the login keychain and git, and the plugins sit in a temporary folder
+        # under `build/`, so no launch reaches a real address or the owner's plugins.
+        rm -rf build/catalogs-shot
+        mkdir -p build/catalogs-shot
+        ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane
+        ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs-install --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane --catalogs-install "$PWD/docs/plugins/samples/example-feed"
+        ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs-remove --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane --catalogs-remove example-home
+        ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-suggest-catalogs --fixture-house "$house" --room living-rect --layout good --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --catalogs-demo --suggest sofa-1 --suggest-show-expired
         # Delete Piece…'s confirmation over the piece chosen for sofa-1, which names where it stands (decision 665).
         shot living-rect-delete-piece --fixture-house "$house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --delete-piece harbor-sofa
         # Delete Room…'s confirmation over living-rect, which counts its layouts and says it goes to the Trash; nothing is

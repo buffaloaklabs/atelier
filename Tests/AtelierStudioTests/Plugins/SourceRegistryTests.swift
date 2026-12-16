@@ -100,7 +100,7 @@ struct SourceRegistryTests {
         #expect(result.problems.count == 1)
     }
 
-    @Test func theStudioShowsOnlyWhatARegisteredSourceAllows() throws {
+    @Test func theStudioShowsAnyRegisteredSourceThatMayBeShownCreditedOrNot() throws {
         let store = try Self.store([
             "example-credit/2026-12-01.catalog.jsonl": Self.header(
                 source: "example-credit", attribution: "Example Co."),
@@ -117,6 +117,6 @@ struct SourceRegistryTests {
                 product("a", source: "example-credit"), product("b", source: "example-open"),
                 product("c", source: "made-up"), product("d", source: "unregistered"),
             ], registry: registry, now: Date())
-        #expect(shown.map(\.id) == ["b", "c"])
+        #expect(shown.map(\.id) == ["a", "b", "c"])
     }
 }

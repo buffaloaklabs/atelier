@@ -664,6 +664,40 @@
         var showsModelCalls = false
         /// Settings' Generation pane shown as a sheet, for `--generation-settings`.
         var showsGenerationSettings = false
+        /// Settings' Catalogs pane shown as a sheet, for `--catalogs-pane` (decision 954).
+        var showsCatalogs = false
+        /// Makes the Catalogs pane's state over this launch's data directory and live parts, once, when first needed
+        /// (decision 958); `nil` until the app sets it.
+        @ObservationIgnored var catalogsProvider: (@MainActor () -> CatalogsModel)?
+        /// The pane's state once made.
+        @ObservationIgnored private(set) var catalogsModel: CatalogsModel?
+        /// The installed sources as last read, so a view never reads them from disk (decision 958); `nil` until asked
+        /// for or after the plugins changed.
+        @ObservationIgnored private var sourceRegistryCache: SourceRegistry?
+        /// Counts the times the plugins changed, so a view that words a source's credit reads again.
+        private(set) var sourceRegistryVersion = 0
+
+        /// The Catalogs pane's state, made on first use.
+        func catalogs() -> CatalogsModel? {
+            if let catalogsModel { return catalogsModel }
+            guard let made = catalogsProvider?() else { return nil }
+            made.onChange = { [weak self] in self?.invalidateSourceRegistry() }
+            catalogsModel = made
+            return made
+        }
+
+        /// The installed sources, read from disk once until the plugins change.
+        func sourceRegistry() -> SourceRegistry {
+            if let sourceRegistryCache { return sourceRegistryCache }
+            let loaded = suggestionStore.map { SourceRegistry.loadInstalled(store: $0) } ?? SourceRegistry(sources: [])
+            sourceRegistryCache = loaded
+            return loaded
+        }
+
+        func invalidateSourceRegistry() {
+            sourceRegistryCache = nil
+            sourceRegistryVersion += 1
+        }
         /// The ledger's tally as last read, or why it could not be read; `nil` before the first read.
         var callTally: Result<CallTally, CallTallyError>?
         /// The run's job, which `stopRun` cancels, and the task applying its events, which a stop leaves to drain.
