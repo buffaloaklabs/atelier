@@ -10,23 +10,27 @@ struct PluginRefreshTests {
 
     static func summary(
         refreshDays: Int? = 7, fetched: Date? = nil, ran: Bool = true, intact: Bool = true,
-        missing: Bool = false, store: Bool = true
+        missing: Bool = false, store: Bool = true, complete: Bool = true, crawls: Bool = false,
+        access: CatalogTerms.AutomatedAccess = .feed
     ) -> PluginSummary {
         let manifest = PluginManifestValidatorTests.manifest()
         var terms = SuggestionSourceTerms(manifest.terms.catalogTerms, termsVersion: manifest.terms.termsVersion)
         terms.refreshDays = refreshDays
         terms.mayStoreProducts = store
-        return PluginSummary(
+        terms.automatedAccess = access
+        var summary = PluginSummary(
             id: "example-furniture", name: "Example Furniture", version: "1.0.0", tier: 1, program: nil,
             license: "MIT", hosts: [], terms: terms, manifestTerms: manifest.terms, tightenings: TermsTightenings(),
             origin: "folder", intact: intact,
-            lastRun: ran ? PluginSummary.LastRun(fetchedAt: fetched, products: 1, complete: true) : nil,
+            lastRun: ran ? PluginSummary.LastRun(fetchedAt: fetched, products: 1, complete: complete) : nil,
             expiredProducts: 0,
             settings: [
                 PluginSummary.SettingStatus(
                     key: "feedToken", label: "Feed token", secret: true, required: true, isSet: !missing,
                     plainValue: nil)
             ])
+        summary.crawlsPages = crawls
+        return summary
     }
 
     @Test func whatIsDue() {
@@ -51,6 +55,24 @@ struct PluginRefreshTests {
             verdict(Self.summary(refreshDays: nil, fetched: Self.now), all: true) == .due("every plugin was asked for"))
         for blocked in [Self.summary(intact: false), Self.summary(missing: true), Self.summary(store: false)] {
             if case .cannot = verdict(blocked, all: true) {} else { Issue.record("\(blocked) can run") }
+        }
+    }
+
+    @Test func anIncompleteLastRunIsDueAndACrawlTightenedToFeedCannotRun() {
+        let fresh = Self.now.addingTimeInterval(-86_400)
+        #expect(
+            PluginRefresh.verdict(Self.summary(fetched: fresh, complete: false), now: Self.now, all: false)
+                == .due("its last run was incomplete"))
+        let tightened = Self.summary(fetched: fresh, crawls: true, access: .feed)
+        if case .cannot = PluginRefresh.verdict(tightened, now: Self.now, all: true) {
+        } else {
+            Issue.record("a crawl its terms forbid is not refused")
+        }
+        if case .notDue = PluginRefresh.verdict(
+            Self.summary(fetched: fresh, crawls: true, access: .allowed), now: Self.now, all: false)
+        {
+        } else {
+            Issue.record("an allowed crawl is refused")
         }
     }
 }

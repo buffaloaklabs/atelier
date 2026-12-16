@@ -27,8 +27,13 @@ public enum PluginRefresh {
         if plugin.readsSentPages { return .cannot("it reads only the pages you send, and fetches nothing") }
         if !plugin.terms.mayStoreProducts { return .cannot("its terms do not allow keeping its products") }
         if plugin.terms.automatedAccess == .none { return .cannot("its terms do not allow automated access") }
+        if plugin.crawlsPages && plugin.terms.automatedAccess != .allowed {
+            return .cannot("reading its pages is a crawl, which its terms in force do not allow")
+        }
         if all { return .due("every plugin was asked for") }
         guard let run = plugin.lastRun else { return .due("it was never run") }
+        // A run cut short wrote a newer file but indexed nothing, so the listings of the last complete run still age.
+        if !run.complete { return .due("its last run was incomplete") }
         guard let fetched = run.fetchedAt else { return .due("its last fetch time is unknown") }
         guard let days = plugin.terms.refreshDays else { return .notDue("its terms set no refresh limit") }
         let expires = fetched.addingTimeInterval(Double(days) * 86_400)

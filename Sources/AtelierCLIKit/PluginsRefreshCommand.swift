@@ -79,6 +79,11 @@ extension PluginsCommand {
                 var line =
                     "\(id): \(summary.products) products (\(summary.added) added, \(summary.removed) removed), "
                     + (summary.complete ? "complete" : "incomplete")
+                if !summary.complete {
+                    line +=
+                        "; not indexed, since an incomplete catalog drops nothing: index it with "
+                        + "`atelier suggestions index \(id)`"
+                }
                 if summary.complete {
                     do throws(SuggestionStoreError) {
                         let indexed = try CatalogIndexer.index(
