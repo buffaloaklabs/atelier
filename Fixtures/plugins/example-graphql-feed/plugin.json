@@ -1,0 +1,104 @@
+{
+  "manifestVersion": 1,
+  "id": "example-graphql-feed",
+  "name": "Example GraphQL Feed",
+  "version": "1.0.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 1,
+  "terms": {
+    "termsVersion": "2026-12-01",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": false,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 7,
+    "removalDeadlineDays": 2,
+    "automatedAccess": "feed",
+    "attribution": "Products from Example Network"
+  },
+  "network": {
+    "hosts": [
+      "ads.example.com",
+      "img.example.com"
+    ],
+    "requestsPerSecond": 1.6,
+    "maxBytes": 200000000,
+    "maxRecords": 100000
+  },
+  "settings": [
+    {
+      "key": "token",
+      "label": "API token",
+      "secret": true,
+      "required": true
+    },
+    {
+      "key": "companyId",
+      "label": "Company ID",
+      "required": true
+    },
+    {
+      "key": "pid",
+      "label": "Publisher ID",
+      "required": true
+    }
+  ],
+  "feed": {
+    "url": "https://ads.example.com/query",
+    "method": "POST",
+    "format": "json",
+    "defaultUnit": "in",
+    "headers": {
+      "Authorization": "Bearer {token}"
+    },
+    "body": {
+      "query": "query Products($companyId: ID!, $limit: Int, $offset: Int) { shoppingProducts(companyId: $companyId, limit: $limit, offset: $offset) { totalCount count resultList { id title description link linkCode(pid: \"{pid}\") { clickUrl } imageLink additionalImageLink price { amount currency } salePrice { amount currency } brand gtin mpn productType googleProductCategory { name } color material pattern productWidth productLength productHeight isDeleted lastUpdated expirationDate } } }",
+      "variables": {
+        "companyId": "{companyId}",
+        "limit": 2,
+        "offset": 0
+      }
+    },
+    "errorPath": "errors",
+    "rowPath": "data.shoppingProducts.resultList[*]",
+    "pagination": {
+      "type": "offset",
+      "maxPages": 500,
+      "param": "variables.offset",
+      "sizeParam": "variables.limit",
+      "size": 2,
+      "in": "body",
+      "totalPath": "data.shoppingProducts.totalCount"
+    },
+    "fields": {
+      "itemID": "id",
+      "name": "title",
+      "description": "description",
+      "pageURL": "link",
+      "maker": "brand",
+      "identifiers.gtin": "gtin",
+      "identifiers.mpn": "mpn",
+      "category": "productType[0]",
+      "photos": {
+        "columns": [
+          "imageLink",
+          "additionalImageLink[*]"
+        ]
+      },
+      "offers.amount": "price.amount",
+      "offers.currency": "price.currency",
+      "dimensions.width": "productWidth",
+      "dimensions.depth": "productLength",
+      "dimensions.height": "productHeight",
+      "evidence.color": "color",
+      "evidence.material": "material",
+      "evidence.pattern": "pattern",
+      "evidence.googleCategory": "googleProductCategory.name",
+      "evidence.salePrice": "salePrice.amount",
+      "evidence.lastUpdated": "lastUpdated",
+      "evidence.expirationDate": "expirationDate",
+      "deleted": "isDeleted",
+      "affiliateURL": "linkCode.clickUrl"
+    }
+  }
+}

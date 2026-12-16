@@ -176,8 +176,12 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           a quantified group that holds a quantifier or an alternative), `HostNames`, `URLGate` (https, declared
                           hosts, no IP literal in any notation, no user name), `RequestPacer`, `SecretRedactor` (a secret, its
                           percent-encoded and its base64 forms), `PolicedTransport` (every hop gated, paced and size-capped over
-                          `HTTPTransport`'s `.report` redirect mode), `FeedTranslator` (CSV and TSV to `CatalogProduct`s by a
-                          manifest's mappings), `PluginStore`, `TreeHash`, `PluginTrust` and `PluginInstallError` (the host-owned
+                          `HTTPTransport`'s `.report` redirect mode), `FeedTranslator` (CSV, TSV, JSON and XML to `CatalogProduct`s by a
+                          manifest's mappings, page by page, with `RecordPath` and `RecordTree`, the path language and the one tree
+                          JSON and XML are read as, no DTD or entity ever read; decisions 940 and 942), `FeedFetcher` (the first
+                          request, a POST body, pagination in the URL or the body and a response's `errorPath`; decisions 941 and
+                          945), `PageCrawler` with `JSONLDExtractor`, `PageProductReader` (over `ListingParser`'s helpers) and
+                          `RobotsRules` (the JSON-LD of the pages a feed or a sitemap lists; decision 943), `PluginStore`, `TreeHash`, `PluginTrust` and `PluginInstallError` (the host-owned
                           read-only copy under `ATELIER_DATA_DIR/plugins/<id>/`, its tree hash, `trust.json` with the owner's
                           tighten-only `TermsTightenings`, and `settings.json`), `PluginInstallSource`, `PluginInstaller` and
                           `PluginSourceFetching` with `StandInSourceFetcher` (a folder or an https git address, accepted by the
@@ -185,7 +189,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           only into the feed's URL and headers), `PluginRunner` with `CatalogWriter` and `CatalogFileName`
                           (fetch, translate, write a full merged snapshot, complete only when the feed was read to its end),
                           `PluginRemoval` (data, secrets, copy, trust, in an order a rerun finishes) and `PluginCheck` (the
-                          offline test cases); nothing here names the network, a process or the Keychain (`PluginGuardTests`)
+                          offline test cases: `feed.csv`, `feed.tsv`, `feed.json`, `feed.xml` and a saved `page.html`); nothing here names the network, a process or the Keychain (`PluginGuardTests`)
 Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the studio's SwiftUI views over
                           `AtelierStudio`. `StudioModel` (the window's state, one `EditSession` per variant;
                           `StudioModel+Editing`, the drag, keys and inspector edits; `StudioModel+Style`, the layout's
@@ -322,6 +326,11 @@ Fixtures/suggestions/     `made-up-feed.csv`: a made-up store feed, made-up make
 Fixtures/listings/        Made-up product pages (`*.html`, hosts under `example.com`, made-up makers) and what the loader
                           reads from each, `pages/<name>.page.json`, so the parser is tested without WebKit (decision 434);
                           `queue/`, three made-up queued pages for the waiting list's tests and screenshots (decision 501)
+Fixtures/plugins/         Made-up catalog plugins on `example.com` hosts, `Apache-2.0 OR MIT`, each with `plugin.json`, `tests/` and
+                          `recorded/` responses the tests serve through `StandInTransport`: `example-json-api` (paginated JSON),
+                          `example-xml-feed`, `example-pages` (JSON-LD pages from a sitemap), `example-graphql-feed` (a POSTed
+                          GraphQL feed paged in its body, with deletes), `example-expired` (a catalog file past its refresh) and
+                          `example-bad-manifest` (refused for several reasons; decisions 944 and 945)
 Fixtures/intents/         A hand-written design intent per eval case, `<case>.intent.json`; `atelier fixtures` validates each
 Playbook/                 The shipped design playbook: `general.md` and one file per room type, entries citing their
                           sources, numbers only as `{threshold:<ruleID>/<key>}`; `profiles/`, sixteen profiles

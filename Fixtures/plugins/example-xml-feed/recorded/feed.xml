@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<catalog>
+  <product id="XF-1">
+    <title>Example Xml Sofa</title>
+    <link>https://shop.example.com/products/xf-1</link>
+    <brand>Example Maker</brand>
+    <category>Furniture > Living Room > Sofas</category>
+    <images><image>https://img.example.com/xf-1.jpg</image><image>https://img.example.com/xf-1-b.jpg</image></images>
+    <price currency="USD">1799.00</price>
+    <size><width unit="in">86</width><depth unit="in">38</depth><height unit="in">31</height></size>
+  </product>
+  <product id="XF-2">
+    <title>Example Xml Chair</title>
+    <link>https://shop.example.com/products/xf-2</link>
+    <brand>Example Maker</brand>
+    <category>Furniture > Living Room > Accent Chairs</category>
+    <images><image>https://img.example.com/xf-2.jpg</image><image>https://img.example.com/xf-2-b.jpg</image></images>
+    <price currency="USD">599.00</price>
+    <size><width unit="in">30</width><depth unit="in">33</depth><height unit="in">32</height></size>
+  </product>
+  <product id="XF-3">
+    <title>Example Xml Table</title>
+    <link>https://shop.example.com/products/xf-3</link>
+    <brand>Example Maker</brand>
+    <category>Furniture > Living Room > Coffee Tables</category>
+    <images><image>https://img.example.com/xf-3.jpg</image><image>https://img.example.com/xf-3-b.jpg</image></images>
+    <price currency="USD">349.00</price>
+    <size><width unit="in">44</width><depth unit="in">22</depth><height unit="in">16</height></size>
+  </product>
+</catalog>

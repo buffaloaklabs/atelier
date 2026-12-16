@@ -95,6 +95,7 @@ public enum SuggestionNormalizer {
                 product.makerKey = record.maker.map(DatasetText.makerKey) ?? ""
                 product.category = record.category
                 product.pageURL = record.pageURL
+                product.affiliateURL = record.affiliateURL
                 product.photoURL = record.photoURLs.first
                 product.size = size(of: record, kind: product.kind)
             }
@@ -119,7 +120,7 @@ public enum SuggestionNormalizer {
             id: id, sources: [ProductSourceRef(source: record.source, itemID: record.itemID)],
             identifiers: record.identifiers, name: record.name, maker: record.maker, category: record.category,
             kindReading: reading, size: size(of: record, kind: reading.kind), prices: [], pageURL: record.pageURL,
-            photoURL: record.photoURLs.first)
+            photoURL: record.photoURLs.first, affiliateURL: record.affiliateURL)
         addSighting(record, to: &product, seenAt: seenAt)
         for (field, value) in record.evidence { product.evidence["\(record.source).\(field)"] = value }
         return product

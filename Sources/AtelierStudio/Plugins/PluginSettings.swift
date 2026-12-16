@@ -88,6 +88,17 @@ public struct ResolvedSettings: Sendable, Equatable {
         fill(template) { $0 }
     }
 
+    /// `body` with each `{key}` slot of a setting filled inside its string values. The result is serialized as JSON, so
+    /// a value is escaped and cannot close a string or add a field; object keys are never read for slots.
+    public func substitute(body: PluginJSON) -> PluginJSON {
+        switch body {
+        case .string(let text): .string(fill(text) { $0 })
+        case .array(let items): .array(items.map { substitute(body: $0) })
+        case .object(let fields): .object(fields.mapValues { substitute(body: $0) })
+        default: body
+        }
+    }
+
     private func fill(_ template: String, _ transform: (String) -> String) -> String {
         var result = ""
         var cursor = template.startIndex

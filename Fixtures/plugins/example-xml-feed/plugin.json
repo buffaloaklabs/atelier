@@ -1,0 +1,45 @@
+{
+  "manifestVersion": 1,
+  "id": "example-xml-feed",
+  "name": "Example XML Feed",
+  "version": "1.0.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 1,
+  "terms": {
+    "termsVersion": "2026-12-01",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": false,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 7,
+    "removalDeadlineDays": 2,
+    "automatedAccess": "feed"
+  },
+  "network": {
+    "hosts": [
+      "feeds.example.com",
+      "img.example.com"
+    ],
+    "maxBytes": 20000000,
+    "maxRecords": 1000
+  },
+  "feed": {
+    "url": "https://feeds.example.com/catalog.xml",
+    "format": "xml",
+    "defaultUnit": "in",
+    "rowPath": "catalog.product",
+    "fields": {
+      "itemID": "@id",
+      "name": "title",
+      "maker": "brand",
+      "pageURL": "link",
+      "category": "category",
+      "photos": "images.image[*]",
+      "offers.amount": "price",
+      "offers.currency": "price.@currency",
+      "dimensions.width": "size.width",
+      "dimensions.depth": "size.depth",
+      "dimensions.height": "size.height"
+    }
+  }
+}

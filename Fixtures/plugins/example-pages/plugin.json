@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 1,
+  "id": "example-pages",
+  "name": "Example Pages",
+  "version": "1.0.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 1,
+  "terms": {
+    "termsVersion": "2026-12-01",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": false,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 14,
+    "removalDeadlineDays": 2,
+    "automatedAccess": "allowed"
+  },
+  "network": {
+    "hosts": [
+      "shop.example.com",
+      "img.example.com"
+    ],
+    "requestsPerSecond": 1,
+    "maxBytes": 5000000,
+    "maxRecords": 500
+  },
+  "feed": {
+    "url": "https://shop.example.com/sitemap.xml",
+    "format": "xml",
+    "fields": {},
+    "pages": {
+      "from": "sitemap",
+      "extract": "jsonld",
+      "maxPages": 100
+    }
+  }
+}

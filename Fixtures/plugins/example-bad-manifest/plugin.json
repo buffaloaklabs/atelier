@@ -1,0 +1,40 @@
+{
+  "manifestVersion": 1,
+  "id": "Bad_ID",
+  "name": "Example Bad Manifest",
+  "version": "1.0.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 1,
+  "terms": {
+    "termsVersion": "2026-12-01",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": false,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 7,
+    "removalDeadlineDays": 2,
+    "automatedAccess": "feed"
+  },
+  "network": {
+    "hosts": [
+      "localhost",
+      "10.0.0.1"
+    ],
+    "requestsPerSecond": 99
+  },
+  "feed": {
+    "url": "https://feeds.example.com/feed.json",
+    "format": "json",
+    "delimiter": ",",
+    "pagination": {
+      "type": "offset",
+      "maxPages": 5000
+    },
+    "fields": {
+      "itemID": "id",
+      "name": "a..b",
+      "pageURL": "link",
+      "bogus": "x"
+    }
+  }
+}

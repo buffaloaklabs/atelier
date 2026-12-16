@@ -1,0 +1,34 @@
+{
+  "manifestVersion": 1,
+  "id": "example-expired",
+  "name": "Example Expired",
+  "version": "1.0.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 1,
+  "terms": {
+    "termsVersion": "2026-12-01",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": false,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 7,
+    "removalDeadlineDays": 2,
+    "automatedAccess": "feed"
+  },
+  "network": {
+    "hosts": [
+      "feeds.example.com"
+    ],
+    "maxRecords": 100
+  },
+  "feed": {
+    "url": "https://feeds.example.com/expired.csv",
+    "format": "csv",
+    "defaultUnit": "in",
+    "fields": {
+      "itemID": "id",
+      "name": "title",
+      "pageURL": "link"
+    }
+  }
+}

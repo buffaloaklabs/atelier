@@ -1,0 +1,63 @@
+{
+  "data": {
+    "products": [
+      {
+        "id": "JA-4",
+        "name": "Example Api Loveseat",
+        "brand": {
+          "name": "Example Maker"
+        },
+        "url": "https://shop.example.com/products/ja-4",
+        "gtin": "0000000010004",
+        "categories": [
+          "Furniture > Living Room > Sofas"
+        ],
+        "images": [
+          {
+            "url": "https://img.example.com/ja-4.jpg"
+          }
+        ],
+        "price": {
+          "value": "1299.00",
+          "currency": "USD"
+        },
+        "size": {
+          "width": 62,
+          "depth": 36,
+          "height": 34
+        },
+        "material": "Example linen"
+      },
+      {
+        "id": "JA-5",
+        "name": "Example Api Ottoman",
+        "brand": {
+          "name": "Example Maker"
+        },
+        "url": "https://shop.example.com/products/ja-5",
+        "gtin": "0000000010005",
+        "categories": [
+          "Furniture > Living Room > Accent Chairs"
+        ],
+        "images": [
+          {
+            "url": "https://img.example.com/ja-5.jpg"
+          }
+        ],
+        "price": {
+          "value": "199.00",
+          "currency": "USD"
+        },
+        "size": {
+          "width": 24,
+          "depth": 24,
+          "height": 17
+        },
+        "material": "Example linen"
+      }
+    ]
+  },
+  "links": {
+    "next": null
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "data": {
+    "products": [
+      {
+        "id": "JA-1",
+        "name": "Example Api Sofa",
+        "brand": {
+          "name": "Example Maker"
+        },
+        "url": "https://shop.example.com/products/ja-1",
+        "gtin": "0000000010001",
+        "categories": [
+          "Furniture > Living Room > Sofas"
+        ],
+        "images": [
+          {
+            "url": "https://img.example.com/ja-1.jpg"
+          }
+        ],
+        "price": {
+          "value": "1899.00",
+          "currency": "USD"
+        },
+        "size": {
+          "width": 84,
+          "depth": 37,
+          "height": 34
+        },
+        "material": "Example linen"
+      },
+      {
+        "id": "JA-2",
+        "name": "Example Api Chair",
+        "brand": {
+          "name": "Example Maker"
+        },
+        "url": "https://shop.example.com/products/ja-2",
+        "gtin": "0000000010002",
+        "categories": [
+          "Furniture > Living Room > Accent Chairs"
+        ],
+        "images": [
+          {
+            "url": "https://img.example.com/ja-2.jpg"
+          }
+        ],
+        "price": {
+          "value": "649.00",
+          "currency": "USD"
+        },
+        "size": {
+          "width": 32,
+          "depth": 34,
+          "height": 33
+        },
+        "material": "Example linen"
+      },
+      {
+        "id": "JA-3",
+        "name": "Example Api Table",
+        "brand": {
+          "name": "Example Maker"
+        },
+        "url": "https://shop.example.com/products/ja-3",
+        "gtin": "0000000010003",
+        "categories": [
+          "Furniture > Living Room > Coffee Tables"
+        ],
+        "images": [
+          {
+            "url": "https://img.example.com/ja-3.jpg"
+          }
+        ],
+        "price": {
+          "value": "399.00",
+          "currency": "USD"
+        },
+        "size": {
+          "width": 48,
+          "depth": 24,
+          "height": 17
+        },
+        "material": "Example linen"
+      }
+    ]
+  },
+  "links": {
+    "next": "https://api.example.com/v1/products?page=2"
+  }
+}

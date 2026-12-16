@@ -27,6 +27,7 @@ public struct SecretRedactor: Sendable {
                 found.insert(Self.lowercasingEscapes(substituted))
             }
             found.formUnion(Self.base64Forms(of: secret))
+            found.formUnion(Self.jsonForms(of: secret))
         }
         forms = found.filter { $0.count >= Self.minimumSecretLength }.sorted { ($0.count, $0) > ($1.count, $1) }
     }
@@ -50,6 +51,38 @@ public struct SecretRedactor: Sendable {
             charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
         let text = value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
         return text.allSatisfy { $0 == "." } ? text.replacingOccurrences(of: ".", with: "%2E") : text
+    }
+
+    /// The secret as it reads inside a JSON string (a request body is JSON, and a server may echo it back): escaped once,
+    /// with and without the `\/` some serializers write, and escaped twice for a body inside a string.
+    private static func jsonForms(of secret: String) -> Set<String> {
+        func escaped(_ text: String) -> String? {
+            guard let data = try? JSONSerialization.data(withJSONObject: [text]),
+                let written = String(data: data, encoding: .utf8), written.count >= 4
+            else { return nil }
+            return String(written.dropFirst(2).dropLast(2))
+        }
+        var forms: Set<String> = []
+        guard let once = escaped(secret) else { return forms }
+        var variants = [once, once.replacingOccurrences(of: "\\/", with: "/")]
+        // A serializer that writes every non-ASCII character as \uXXXX.
+        if secret.unicodeScalars.contains(where: { !$0.isASCII }) {
+            var text = ""
+            for scalar in once.unicodeScalars {
+                if scalar.isASCII {
+                    text.unicodeScalars.append(scalar)
+                } else {
+                    for unit in String(scalar).utf16 { text += String(format: "\\u%04x", unit) }
+                }
+            }
+            variants.append(text)
+        }
+        for variant in variants {
+            forms.insert(variant)
+            if let twice = escaped(variant) { forms.insert(twice) }
+        }
+        forms.remove(secret)
+        return forms
     }
 
     /// `%5F` as `%5f`, for text that wrote its escapes in lowercase.

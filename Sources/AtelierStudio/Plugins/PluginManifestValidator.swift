@@ -26,7 +26,7 @@ public enum PluginManifestValidator {
     public static let mappingTargets: Set<String> = [
         "itemID", "name", "maker", "pageURL", "category", "description", "identifiers.gtin", "identifiers.mpn",
         "identifiers.asin", "identifiers.sku", "dimensions.width", "dimensions.depth", "dimensions.height",
-        "offers.amount", "offers.currency", "photos",
+        "offers.amount", "offers.currency", "photos", "deleted", "affiliateURL",
     ]
     /// The mappings every feed must give.
     public static let requiredTargets = ["itemID", "name", "pageURL"]
@@ -70,21 +70,27 @@ public enum PluginManifestValidator {
             if value.contains(where: { $0 == "\n" || $0 == "\r" }) { error(path, "may not hold a line break") }
             validateSlots(in: value, at: path, settingKeys: settingKeys, error: error)
         }
-        switch feed.format {
-        case .csv, .tsv: break
-        case .xml, .json: error("/feed/format", "\(feed.format.rawValue) is not supported by this version")
-        }
+        validateDocumentFeed(feed, manifest: manifest, settingKeys: settingKeys, error: error, warning: warning)
         if let delimiter = feed.delimiter {
-            if delimiter.count != 1 || delimiter == "\"" || delimiter == "\n" || delimiter == "\r" {
+            if feed.format == .json || feed.format == .xml {
+                error("/feed/delimiter", "applies to a CSV or TSV feed only")
+            } else if delimiter.count != 1 || delimiter == "\"" || delimiter == "\n" || delimiter == "\r" {
                 error("/feed/delimiter", "must be one character, not a quote or a line break")
             }
         }
         validateFields(feed, error: error)
-        let used = slotNames(in: ([feed.url] + feed.headers.values).joined(separator: " "))
+        let used = slotNames(in: ([feed.url] + feed.headers.values).joined(separator: " ")).union(
+            feed.body.map { bodySlots(in: $0, declared: settingKeys) } ?? [])
         for setting in manifest.settings where !used.contains(setting.key) {
             warning("/settings", "\(setting.key) is declared but no URL or header uses it")
         }
         return findings
+    }
+
+    /// The largest JSON or XML response parsed: the manifest's, never above the ceiling, and never above `maxBytes`.
+    public static func documentLimit(_ network: PluginNetwork) -> Int64 {
+        let own = network.maxDocumentBytes.flatMap { $0 > 0 ? $0 : nil } ?? PluginCeilings.maxDocumentBytes
+        return min(own, PluginCeilings.maxDocumentBytes, effectiveLimits(network).maxBytes)
     }
 
     /// The limits a run takes: the manifest's, else the defaults, never above a ceiling.
@@ -160,6 +166,9 @@ public enum PluginManifestValidator {
         }
         if let records = network.maxRecords, records <= 0 || records > PluginCeilings.maxRecords {
             error("/network/maxRecords", "must be above 0 and at most \(PluginCeilings.maxRecords)")
+        }
+        if let bytes = network.maxDocumentBytes, bytes <= 0 || bytes > PluginCeilings.maxDocumentBytes {
+            error("/network/maxDocumentBytes", "must be above 0 and at most \(PluginCeilings.maxDocumentBytes)")
         }
         if let seconds = network.timeoutSeconds, seconds <= 0 || seconds > PluginCeilings.timeoutSeconds {
             error("/network/timeoutSeconds", "must be above 0 and at most \(Int(PluginCeilings.timeoutSeconds))")
@@ -257,14 +266,30 @@ public enum PluginManifestValidator {
     // MARK: Field mappings
 
     private static func validateFields(_ feed: PluginFeed, error: (String, String) -> Void) {
-        for target in requiredTargets where feed.fields[target] == nil {
+        let required: [String]
+        switch feed.pages?.from {
+        case .sitemap?: required = []
+        case .feed?: required = ["pageURL"]
+        case nil: required = requiredTargets
+        }
+        for target in required where feed.fields[target] == nil {
             error("/feed/fields/\(target)", "must be mapped")
         }
+        let isDocument = feed.format == .json || feed.format == .xml
         for (target, mapping) in feed.fields.sorted(by: { $0.key < $1.key }) {
             let path = "/feed/fields/\(target)"
             guard isTarget(target) else {
                 error(path, "is not a field this version fills")
                 continue
+            }
+            if target == "deleted" && feed.pages != nil { error(path, "deleted does not apply to pages") }
+            if isDocument {
+                let names: [String]
+                switch mapping {
+                case .column(let name): names = [name]
+                case .spec(let spec): names = (spec.column.map { [$0] } ?? []) + (spec.columns ?? [])
+                }
+                for name in names { validatePath(name, in: feed.format, at: path, allowEmpty: false, error: error) }
             }
             guard case .spec(let spec) = mapping else {
                 if case .column(let name) = mapping, name.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -283,6 +308,23 @@ public enum PluginManifestValidator {
             if let group = spec.group, group < 0 { error(path, "group must not be negative") }
             if spec.group != nil && spec.pattern == nil { error(path, "group needs a pattern") }
             if let pattern = spec.pattern { validatePattern(pattern, group: spec.group, at: path, error: error) }
+        }
+    }
+
+    /// A path of the feed's own language, with an attribute step only where the format has attributes.
+    static func validatePath(
+        _ text: String, in format: PluginFeed.Format, at path: String, allowEmpty: Bool,
+        error report: (String, String) -> Void
+    ) {
+        if text.isEmpty {
+            if !allowEmpty { report(path, "names an empty path") }
+            return
+        }
+        do {
+            let parsed = try RecordPath(text)
+            if parsed.readsAnAttribute && format != .xml { report(path, "an @attribute step applies to XML only") }
+        } catch {
+            report(path, "the path \(error)")
         }
     }
 
@@ -323,6 +365,200 @@ public enum PluginManifestValidator {
 extension UInt8 {
     var isASCIILetter: Bool { (self >= 65 && self <= 90) || (self >= 97 && self <= 122) }
     var isASCIIAlphanumeric: Bool { isASCIILetter || (self >= 48 && self <= 57) }
+}
+
+// MARK: Documents, bodies, pagination and pages (decisions 940 to 945)
+
+extension PluginManifestValidator {
+    /// The largest request body a manifest may write, as sent.
+    public static let maximumBodyBytes = 64 * 1024
+
+    private static let queryName = try! NSRegularExpression(pattern: "^[A-Za-z_][A-Za-z0-9_.-]{0,31}$")
+    private static let bodySlot = try! NSRegularExpression(pattern: "\\{([A-Za-z][A-Za-z0-9]{0,31})\\}")
+
+    /// The declared setting names in the `{key}` slots of `value`'s strings (an object's keys are not read).
+    static func bodySlots(in value: PluginJSON, declared: Set<String>) -> Set<String> {
+        switch value {
+        case .string(let text):
+            let range = NSRange(text.startIndex..., in: text)
+            return Set(
+                bodySlot.matches(in: text, range: range).compactMap { match in
+                    Range(match.range(at: 1), in: text).map { String(text[$0]) }.flatMap {
+                        declared.contains($0) ? $0 : nil
+                    }
+                })
+        case .array(let items): return items.reduce(into: []) { $0.formUnion(bodySlots(in: $1, declared: declared)) }
+        case .object(let fields):
+            return fields.values.reduce(into: []) { $0.formUnion(bodySlots(in: $1, declared: declared)) }
+        default: return []
+        }
+    }
+
+    static func validateDocumentFeed(
+        _ feed: PluginFeed, manifest: PluginManifest, settingKeys: Set<String>, error: (String, String) -> Void,
+        warning: (String, String) -> Void = { _, _ in }
+    ) {
+        let isDocument = feed.format == .json || feed.format == .xml
+        let isSitemap = feed.pages?.from == .sitemap
+        if isDocument {
+            if let rowPath = feed.rowPath {
+                validatePath(rowPath, in: feed.format, at: "/feed/rowPath", allowEmpty: false, error: error)
+            } else if !isSitemap {
+                error("/feed/rowPath", "is required for a JSON or XML feed")
+            }
+        } else {
+            if feed.rowPath != nil { error("/feed/rowPath", "applies to a JSON or XML feed only") }
+            if feed.errorPath != nil { error("/feed/errorPath", "applies to a JSON or XML feed only") }
+            if feed.method == .post || feed.body != nil {
+                error("/feed/method", "a POST and its body apply to a JSON or XML feed only")
+            }
+        }
+        if let errorPath = feed.errorPath {
+            validatePath(errorPath, in: feed.format, at: "/feed/errorPath", allowEmpty: false, error: error)
+        }
+        switch (feed.method ?? .get, feed.body) {
+        case (.get, .some): error("/feed/body", "needs method POST")
+        case (.post, nil): error("/feed/body", "a POST needs a body")
+        case (.post, .object(let fields)?):
+            let sent = try? ContractCoding.encoder.encode(PluginJSON.object(fields))
+            if (sent?.count ?? 0) > maximumBodyBytes { error("/feed/body", "is larger than 64 KiB") }
+        case (.post, _?): error("/feed/body", "must be a JSON object")
+        case (.get, nil): break
+        }
+        if let body = feed.body { warnOfSlotsInQueries(body, settingKeys: settingKeys, warning: warning) }
+        if let pagination = feed.pagination {
+            validatePagination(pagination, feed: feed, manifest: manifest, error: error)
+        }
+        if let pages = feed.pages { validatePages(pages, feed: feed, manifest: manifest, error: error) }
+    }
+
+    /// A `{name}` in text that has braces of its own, such as a GraphQL query, is a slot when `name` is a declared
+    /// setting, so a selection written `{id}` with no spaces would be filled from a setting called `id`.
+    private static func warnOfSlotsInQueries(
+        _ value: PluginJSON, settingKeys: Set<String>, warning: (String, String) -> Void
+    ) {
+        switch value {
+        case .string(let text):
+            // A slot inside a string literal of the query (`pid: "{pid}"`) is plainly meant; one outside is suspect.
+            var slots: Set<String> = []
+            let range = NSRange(text.startIndex..., in: text)
+            for match in bodySlot.matches(in: text, range: range) {
+                guard let whole = Range(match.range, in: text), let name = Range(match.range(at: 1), in: text),
+                    settingKeys.contains(String(text[name]))
+                else { continue }
+                let insideString = text[..<whole.lowerBound].filter { $0 == "\"" }.count % 2 == 1
+                if !insideString { slots.insert(String(text[name])) }
+            }
+            guard !slots.isEmpty else { return }
+            let stripped = slots.reduce(text) { $0.replacingOccurrences(of: "{\($1)}", with: "") }
+            if stripped.contains("{") || stripped.contains("}") {
+                warning(
+                    "/feed/body",
+                    "\(slots.sorted().map { "{\($0)}" }.joined(separator: ", ")) sits in text with braces of its own, "
+                        + "such as a GraphQL query; it is filled from the setting, so write a selection of that name "
+                        + "with spaces, `{ name }`, or rename the setting")
+            }
+        case .array(let items):
+            for item in items { warnOfSlotsInQueries(item, settingKeys: settingKeys, warning: warning) }
+        case .object(let fields):
+            for item in fields.values { warnOfSlotsInQueries(item, settingKeys: settingKeys, warning: warning) }
+        default: break
+        }
+    }
+
+    private static func validatePagination(
+        _ pagination: PluginPagination, feed: PluginFeed, manifest: PluginManifest, error: (String, String) -> Void
+    ) {
+        let base = "/feed/pagination"
+        if pagination.maxPages < 1 || pagination.maxPages > PluginCeilings.maxFeedPages {
+            error("\(base)/maxPages", "must be 1 to \(PluginCeilings.maxFeedPages)")
+        }
+        if manifest.network.maxRecords == nil {
+            error("/network/maxRecords", "must be written when the feed is paginated")
+        }
+        let isDocument = feed.format == .json || feed.format == .xml
+        func forbid(_ key: String, _ present: Bool) {
+            if present { error("\(base)/\(key)", "does not apply to \(pagination.type.rawValue)") }
+        }
+        func target(_ key: String, _ value: String?) {
+            guard let value else { return }
+            if pagination.in == .body {
+                validatePath(value, in: feed.format, at: "\(base)/\(key)", allowEmpty: false, error: error)
+                if let steps = try? RecordPath(value).steps,
+                    steps.isEmpty || steps.contains(where: { if case .name = $0 { false } else { true } })
+                {
+                    error("\(base)/\(key)", "must be dotted names into the body")
+                }
+            } else if queryName.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) == nil {
+                error("\(base)/\(key)", "must be a query parameter name")
+            }
+        }
+        switch pagination.type {
+        case .linkHeader:
+            forbid("path", pagination.path != nil)
+            forbid("param", pagination.param != nil)
+            forbid("tokenPath", pagination.tokenPath != nil)
+        case .nextURLPath:
+            if let path = pagination.path {
+                validatePath(path, in: feed.format, at: "\(base)/path", allowEmpty: false, error: error)
+            } else {
+                error("\(base)/path", "is required for next-url-path")
+            }
+            if !isDocument { error(base, "next-url-path reads a JSON or XML response") }
+            forbid("param", pagination.param != nil)
+            forbid("tokenPath", pagination.tokenPath != nil)
+        case .offset, .page, .token:
+            if pagination.param == nil { error("\(base)/param", "is required for \(pagination.type.rawValue)") }
+            target("param", pagination.param)
+            target("sizeParam", pagination.sizeParam)
+            forbid("path", pagination.path != nil)
+            if pagination.type == .token {
+                if let tokenPath = pagination.tokenPath {
+                    validatePath(tokenPath, in: feed.format, at: "\(base)/tokenPath", allowEmpty: false, error: error)
+                } else {
+                    error("\(base)/tokenPath", "is required for token")
+                }
+                if !isDocument { error(base, "token reads a JSON or XML response") }
+                forbid("size", pagination.size != nil)
+                forbid("sizeParam", pagination.sizeParam != nil)
+            } else {
+                forbid("tokenPath", pagination.tokenPath != nil)
+            }
+        }
+        if pagination.type != .page { forbid("start", pagination.start != nil) }
+        if let total = pagination.totalPath {
+            if pagination.type == .offset {
+                validatePath(total, in: feed.format, at: "\(base)/totalPath", allowEmpty: false, error: error)
+                if !isDocument { error(base, "totalPath reads a JSON or XML response") }
+            } else {
+                forbid("totalPath", true)
+            }
+        }
+        if let size = pagination.size, size < 1 || size > 10_000 { error("\(base)/size", "must be 1 to 10000") }
+        if pagination.sizeParam != nil && pagination.size == nil {
+            error("\(base)/sizeParam", "needs a size to send")
+        }
+        if let start = pagination.start, start < 0 { error("\(base)/start", "must not be negative") }
+        if pagination.in == .body && (feed.method ?? .get) != .post {
+            error("\(base)/in", "body needs method POST")
+        }
+        if feed.pages != nil { error(base, "pagination and pages do not combine") }
+    }
+
+    private static func validatePages(
+        _ pages: PluginPages, feed: PluginFeed, manifest: PluginManifest, error: (String, String) -> Void
+    ) {
+        let base = "/feed/pages"
+        if pages.maxPages < 1 || pages.maxPages > PluginCeilings.maxCrawledPages {
+            error("\(base)/maxPages", "must be 1 to \(PluginCeilings.maxCrawledPages)")
+        }
+        if manifest.terms.automatedAccess != .allowed {
+            error("/terms/automatedAccess", "reading pages is a crawl and needs allowed")
+        }
+        if manifest.network.maxRecords == nil { error("/network/maxRecords", "must be written when pages are read") }
+        if pages.from == .sitemap && feed.format != .xml { error("/feed/format", "a sitemap is xml") }
+        if (feed.method ?? .get) != .get { error("/feed/method", "a page crawl only reads with GET") }
+    }
 }
 
 /// The shapes a pattern may not take, since the host runs patterns it did not write: a backreference, a lookaround, and

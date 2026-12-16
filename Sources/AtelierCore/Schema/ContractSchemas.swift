@@ -39,6 +39,7 @@ public enum ContractSchemas {
             CatalogTerms.self, CatalogHeader.self, CatalogOffer.self, CatalogMedia.self, CatalogOption.self,
             CatalogIdentifier.self, FeedDimensionsText.self, CatalogVariant.self, CatalogProduct.self,
             PluginManifest.self, PluginTerms.self, PluginNetwork.self, PluginSetting.self, PluginFeed.self,
+            PluginPagination.self, PluginPages.self,
             FieldSpec.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
@@ -1034,7 +1035,7 @@ extension CatalogProduct: SchemaDescribed {
             "product",
             [
                 "source": .string(enum: nil, pattern: CatalogHeader.sourcePattern, description: nil),
-                "itemID": .text, "name": .text, "pageURL": .text,
+                "itemID": .text, "name": .text, "pageURL": .text, "affiliateURL": .text,
                 "identifiers": .array(items: CatalogIdentifier.reference, minItems: nil),
                 "maker": .text, "category": .text, "description": .text,
                 "dimensions": FeedDimensionsText.reference,
@@ -1046,7 +1047,8 @@ extension CatalogProduct: SchemaDescribed {
                 "evidence": strings, "extra": strings,
             ],
             optional: [
-                "identifiers", "maker", "category", "description", "dimensions", "offers", "photos", "models",
+                "affiliateURL", "identifiers", "maker", "category", "description", "dimensions", "offers", "photos",
+                "models",
                 "options", "variants", "evidence", "extra",
             ])
     }
@@ -1090,7 +1092,8 @@ extension PluginNetwork: SchemaDescribed {
                 "requestsPerSecond": .number(minimum: nil, maximum: nil, exclusiveMinimum: 0, description: nil),
                 "maxBytes": .integer, "maxRecords": .integer,
                 "timeoutSeconds": .number(minimum: nil, maximum: nil, exclusiveMinimum: 0, description: nil),
-            ], optional: ["requestsPerSecond", "maxBytes", "maxRecords", "timeoutSeconds"],
+                "maxDocumentBytes": .integer,
+            ], optional: ["requestsPerSecond", "maxBytes", "maxRecords", "timeoutSeconds", "maxDocumentBytes"],
             description: "The hosts a plugin may reach and its limits, under the host's ceilings.")
     }
 }
@@ -1131,8 +1134,39 @@ extension PluginFeed: SchemaDescribed {
             [
                 "url": .text, "format": .cases(of: Format.self), "delimiter": .text,
                 "defaultUnit": .cases(of: LengthUnit.self), "headers": strings, "fields": mappings,
-            ], optional: ["delimiter", "defaultUnit", "headers", "fields"],
+                "rowPath": .text, "pagination": PluginPagination.reference, "pages": PluginPages.reference,
+                "method": .cases(of: Method.self), "errorPath": .text,
+                "body": .object(
+                    properties: [:], required: [], additionalProperties: true,
+                    description: "A JSON value: the body of a POST, with {key} slots filled inside strings."),
+            ],
+            optional: [
+                "delimiter", "defaultUnit", "headers", "fields", "rowPath", "pagination", "pages", "method", "body",
+                "errorPath",
+            ],
             description: "A feed to fetch and how its columns map to catalog fields.")
+    }
+}
+
+extension PluginPagination: SchemaDescribed {
+    public static let schemaName = "PluginPagination"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "type": .cases(of: Kind.self), "maxPages": .integer, "path": .text, "param": .text,
+                "sizeParam": .text, "size": .integer, "start": .integer, "in": .cases(of: Target.self),
+                "tokenPath": .text, "totalPath": .text,
+            ], optional: ["path", "param", "sizeParam", "size", "start", "in", "tokenPath", "totalPath"],
+            description: "How a feed continues past its first response; maxPages is required (decision 941).")
+    }
+}
+
+extension PluginPages: SchemaDescribed {
+    public static let schemaName = "PluginPages"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["from": .cases(of: Source.self), "extract": .cases(of: Extract.self), "maxPages": .integer],
+            description: "Product pages the feed or a sitemap lists, read for their JSON-LD (decision 943).")
     }
 }
 

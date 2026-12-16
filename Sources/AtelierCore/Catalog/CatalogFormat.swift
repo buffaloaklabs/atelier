@@ -246,6 +246,9 @@ public struct CatalogProduct: Codable, Sendable, Equatable {
     public var itemID: String
     public var name: String
     public var pageURL: String
+    /// An address the owner may open instead of `pageURL`, such as a network's tracking link (decision 946). It is
+    /// never the product's identity and never fetched.
+    public var affiliateURL: String?
     public var identifiers: [CatalogIdentifier]
     public var maker: String?
     /// The category path as written.
@@ -264,7 +267,8 @@ public struct CatalogProduct: Codable, Sendable, Equatable {
 
     /// The keys a product line may hold besides `type`; the reader refuses a line with any other.
     public static let knownKeys: Set<String> = [
-        "source", "itemID", "name", "pageURL", "identifiers", "maker", "category", "description", "dimensions",
+        "source", "itemID", "name", "pageURL", "affiliateURL", "identifiers", "maker", "category", "description",
+        "dimensions",
         "offers", "photos", "models", "options", "variants", "evidence", "extra",
     ]
 
@@ -273,8 +277,9 @@ public struct CatalogProduct: Codable, Sendable, Equatable {
         maker: String? = nil, category: String? = nil, description: String? = nil,
         dimensions: FeedDimensionsText? = nil, offers: [CatalogOffer] = [], photos: [CatalogMedia] = [],
         models: [CatalogMedia] = [], options: [CatalogOption] = [], variants: [CatalogVariant] = [],
-        evidence: [String: String] = [:], extra: [String: String] = [:]
+        evidence: [String: String] = [:], extra: [String: String] = [:], affiliateURL: String? = nil
     ) {
+        self.affiliateURL = affiliateURL
         self.source = source
         self.itemID = itemID
         self.name = name
@@ -294,7 +299,8 @@ public struct CatalogProduct: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case source, itemID, name, pageURL, identifiers, maker, category, description, dimensions, offers, photos
+        case source, itemID, name, pageURL, affiliateURL, identifiers, maker, category, description, dimensions, offers,
+            photos
         case models, options, variants, evidence, extra
     }
 
@@ -304,6 +310,7 @@ public struct CatalogProduct: Codable, Sendable, Equatable {
         itemID = try container.decode(String.self, forKey: .itemID)
         name = try container.decode(String.self, forKey: .name)
         pageURL = try container.decode(String.self, forKey: .pageURL)
+        affiliateURL = try container.decodeIfPresent(String.self, forKey: .affiliateURL)
         identifiers = try container.decodeIfPresent([CatalogIdentifier].self, forKey: .identifiers) ?? []
         maker = try container.decodeIfPresent(String.self, forKey: .maker)
         category = try container.decodeIfPresent(String.self, forKey: .category)
@@ -324,6 +331,7 @@ public struct CatalogProduct: Codable, Sendable, Equatable {
         try container.encode(itemID, forKey: .itemID)
         try container.encode(name, forKey: .name)
         try container.encode(pageURL, forKey: .pageURL)
+        try container.encodeIfPresent(affiliateURL, forKey: .affiliateURL)
         if !identifiers.isEmpty { try container.encode(identifiers, forKey: .identifiers) }
         try container.encodeIfPresent(maker, forKey: .maker)
         try container.encodeIfPresent(category, forKey: .category)

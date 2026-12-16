@@ -164,10 +164,10 @@ struct PluginManifestValidatorTests {
         #expect(found.contains { $0.path == "/terms/automatedAccess" })
     }
 
-    @Test func xmlAndJsonAreNotSupportedYet() {
+    @Test func xmlAndJsonNeedARowPath() {
         for format in [PluginFeed.Format.xml, .json] {
             let found = Self.errors(Self.manifest { $0.feed?.format = format })
-            #expect(found.contains { $0.path == "/feed/format" && $0.message.contains("not supported") })
+            #expect(found.contains { $0.path == "/feed/rowPath" && $0.message.contains("required") })
         }
         let clean = Self.errors(Self.manifest { $0.feed?.format = .tsv })
         #expect(clean.isEmpty, "\(clean)")
@@ -196,5 +196,207 @@ struct PluginManifestValidatorTests {
         #expect(noVersion.contains { $0.path == "/terms/termsVersion" })
         let noDays = Self.errors(Self.manifest { $0.terms.refreshDays = 0 })
         #expect(noDays.contains { $0.path == "/terms/refreshDays" })
+    }
+}
+
+@Suite("PluginManifestValidator documents, pagination and pages")
+struct PluginManifestDocumentValidatorTests {
+    static func json(_ edit: (inout PluginManifest) -> Void = { _ in }) -> PluginManifest {
+        PluginManifestValidatorTests.manifest {
+            $0.network.maxRecords = 1_000
+            $0.feed?.format = .json
+            $0.feed?.rowPath = "data.items[*]"
+            $0.feed?.url = "https://feeds.example.com/items?token={feedToken}"
+            $0.feed?.fields = [
+                "itemID": .column("id"), "name": .column("title"), "pageURL": .column("link"),
+                "photos": .spec(FieldSpec(column: "images[*].url")),
+            ]
+            edit(&$0)
+        }
+    }
+
+    static func paths(_ manifest: PluginManifest) -> [String] {
+        PluginManifestValidatorTests.errors(manifest).map(\.path)
+    }
+
+    @Test func aCleanJSONAndXMLManifestHasNoErrors() {
+        #expect(Self.paths(Self.json()) == [])
+        let xml = Self.json {
+            $0.feed?.format = .xml
+            $0.feed?.rowPath = "catalog.product"
+            $0.feed?.fields["itemID"] = .column("@id")
+        }
+        #expect(Self.paths(xml) == [])
+    }
+
+    @Test func rowPathAndPathsAreChecked() {
+        #expect(Self.paths(Self.json { $0.feed?.rowPath = nil }) == ["/feed/rowPath"])
+        #expect(Self.paths(Self.json { $0.feed?.rowPath = "a..b" }) == ["/feed/rowPath"])
+        #expect(Self.paths(Self.json { $0.feed?.fields["name"] = .column("a b") }) == ["/feed/fields/name"])
+        #expect(Self.paths(Self.json { $0.feed?.fields["name"] = .column("@id") }) == ["/feed/fields/name"])
+        let csv = PluginManifestValidatorTests.manifest { $0.feed?.rowPath = "a" }
+        #expect(PluginManifestValidatorTests.errors(csv).map(\.path) == ["/feed/rowPath"])
+        #expect(Self.paths(Self.json { $0.feed?.delimiter = "," }) == ["/feed/delimiter"])
+    }
+
+    @Test func postNeedsABodyAndABodyNeedsPost() {
+        let post = Self.json {
+            $0.feed?.method = .post
+            $0.feed?.body = .object(["query": .string("{ items { id } }"), "token": .string("{feedToken}")])
+        }
+        #expect(Self.paths(post) == [])
+        #expect(Self.paths(Self.json { $0.feed?.method = .post }) == ["/feed/body"])
+        #expect(Self.paths(Self.json { $0.feed?.body = .object([:]) }) == ["/feed/body"])
+        #expect(
+            Self.paths(
+                Self.json {
+                    $0.feed?.method = .post
+                    $0.feed?.body = .string("x")
+                }) == ["/feed/body"])
+        let big = Self.json {
+            $0.feed?.method = .post
+            $0.feed?.body = .object(["q": .string(String(repeating: "x", count: 70_000))])
+        }
+        #expect(Self.paths(big) == ["/feed/body"])
+    }
+
+    @Test func aBodySlotCountsAsUsingItsSetting() {
+        let post = Self.json {
+            $0.feed?.url = "https://feeds.example.com/items"
+            $0.feed?.method = .post
+            $0.feed?.body = .object(["token": .string("{feedToken}")])
+        }
+        let findings = PluginManifestValidator.validate(post)
+        #expect(!findings.contains { $0.message.contains("declared but no URL or header uses it") })
+        let unused = Self.json { $0.feed?.url = "https://feeds.example.com/items" }
+        #expect(
+            PluginManifestValidator.validate(unused).contains { $0.message.contains("declared but no URL or header") })
+    }
+
+    @Test func paginationRulesPerKind() {
+        func manifest(_ pagination: PluginPagination, post: Bool = false) -> PluginManifest {
+            Self.json {
+                $0.feed?.pagination = pagination
+                if post {
+                    $0.feed?.method = .post
+                    $0.feed?.body = .object(["variables": .object([:])])
+                }
+            }
+        }
+        #expect(Self.paths(manifest(.init(type: .linkHeader, maxPages: 5))) == [])
+        #expect(Self.paths(manifest(.init(type: .nextURLPath, maxPages: 5, path: "links.next"))) == [])
+        #expect(Self.paths(manifest(.init(type: .offset, maxPages: 5, param: "offset", size: 100))) == [])
+        #expect(Self.paths(manifest(.init(type: .page, maxPages: 5, param: "page", start: 1))) == [])
+        let body = PluginPagination(
+            type: .offset, maxPages: 5, param: "variables.offset", sizeParam: "variables.limit", size: 100, in: .body,
+            totalPath: "data.total")
+        #expect(Self.paths(manifest(body, post: true)) == [])
+        let token = PluginPagination(
+            type: .token, maxPages: 5, param: "variables.token", in: .body, tokenPath: "data.next")
+        #expect(Self.paths(manifest(token, post: true)) == [])
+        for bad in [
+            PluginPagination(type: .linkHeader, maxPages: 0),
+            PluginPagination(type: .linkHeader, maxPages: 5_000),
+            PluginPagination(type: .nextURLPath, maxPages: 5),
+            PluginPagination(type: .offset, maxPages: 5),
+            PluginPagination(type: .offset, maxPages: 5, param: "bad name"),
+            PluginPagination(type: .offset, maxPages: 5, param: "offset", size: 0),
+            PluginPagination(type: .offset, maxPages: 5, param: "offset", sizeParam: "limit"),
+            PluginPagination(type: .page, maxPages: 5, param: "page", totalPath: "t"),
+            PluginPagination(type: .offset, maxPages: 5, param: "offset", start: 1),
+            PluginPagination(type: .token, maxPages: 5, param: "t"),
+            PluginPagination(type: .linkHeader, maxPages: 5, param: "x"),
+        ] {
+            #expect(!Self.paths(manifest(bad)).isEmpty, "\(bad)")
+        }
+        #expect(Self.paths(manifest(body)).contains("/feed/pagination/in"))
+    }
+
+    @Test func paginationNeedsMaxRecordsWritten() {
+        let found = Self.paths(
+            Self.json {
+                $0.network.maxRecords = nil
+                $0.feed?.pagination = .init(type: .linkHeader, maxPages: 2)
+            })
+        #expect(found == ["/network/maxRecords"])
+    }
+
+    @Test func pagesNeedACrawlsTerms() {
+        func pages(_ from: PluginPages.Source, access: CatalogTerms.AutomatedAccess = .allowed) -> PluginManifest {
+            Self.json {
+                $0.terms.automatedAccess = access
+                $0.feed?.pages = PluginPages(from: from, maxPages: 50)
+                if from == .sitemap {
+                    $0.feed?.format = .xml
+                    $0.feed?.rowPath = nil
+                    $0.feed?.fields = [:]
+                } else {
+                    $0.feed?.fields = ["pageURL": .column("link")]
+                }
+            }
+        }
+        #expect(Self.paths(pages(.sitemap)) == [])
+        #expect(Self.paths(pages(.feed)) == [])
+        #expect(Self.paths(pages(.sitemap, access: .feed)) == ["/terms/automatedAccess"])
+        #expect(Self.paths(pages(.feed, access: .feed)) == ["/terms/automatedAccess"])
+        let json = Self.json {
+            $0.terms.automatedAccess = .allowed
+            $0.feed?.pages = PluginPages(from: .sitemap, maxPages: 50)
+            $0.feed?.fields = [:]
+        }
+        #expect(Self.paths(json).contains("/feed/format"))
+        let noLink = Self.json {
+            $0.terms.automatedAccess = .allowed
+            $0.feed?.pages = PluginPages(from: .feed, maxPages: 50)
+            $0.feed?.fields = [:]
+        }
+        #expect(Self.paths(noLink) == ["/feed/fields/pageURL"])
+        let tooMany = pages(.feed)
+        var many = tooMany
+        many.feed?.pages?.maxPages = 5_000
+        #expect(Self.paths(many) == ["/feed/pages/maxPages"])
+        var combined = tooMany
+        combined.feed?.pagination = .init(type: .linkHeader, maxPages: 2)
+        #expect(Self.paths(combined) == ["/feed/pagination"])
+        var deleted = tooMany
+        deleted.feed?.fields["deleted"] = .column("gone")
+        #expect(Self.paths(deleted) == ["/feed/fields/deleted"])
+    }
+
+    @Test func aDeletedMappingIsATarget() {
+        #expect(Self.paths(Self.json { $0.feed?.fields["deleted"] = .column("isDeleted") }) == [])
+    }
+
+    @Suite("PluginManifestValidator review fixes")
+    struct PluginManifestReviewValidatorTests {
+        @Test func aSlotBesideAQuerysOwnBracesIsWarnedOfAndOneInAStringIsNot() {
+            func findings(_ query: String) -> [ManifestFinding] {
+                PluginManifestValidator.validate(
+                    PluginManifestDocumentValidatorTests.json {
+                        $0.settings.append(PluginSetting(key: "id", label: "Id"))
+                        $0.feed?.url = "https://feeds.example.com/items?token={feedToken}"
+                        $0.feed?.method = .post
+                        $0.feed?.body = .object(["query": .string(query)])
+                    })
+            }
+            let collision = findings("query { items {id} }")
+            #expect(collision.contains { $0.severity == .warning && $0.path == "/feed/body" })
+            #expect(!findings(#"query { items(pid: "{id}") { id } }"#).contains { $0.path == "/feed/body" })
+            #expect(!findings("query { items { id } }").contains { $0.path == "/feed/body" })
+        }
+
+        @Test func theDocumentLimitIsCheckedAndNeverAboveACeiling() {
+            let tooBig = PluginManifestDocumentValidatorTests.json { $0.network.maxDocumentBytes = 100_000_000 }
+            #expect(PluginManifestDocumentValidatorTests.paths(tooBig) == ["/network/maxDocumentBytes"])
+            let zero = PluginManifestDocumentValidatorTests.json { $0.network.maxDocumentBytes = 0 }
+            #expect(PluginManifestDocumentValidatorTests.paths(zero) == ["/network/maxDocumentBytes"])
+            #expect(PluginManifestValidator.documentLimit(PluginNetwork(hosts: ["a.example.com"])) == 64 * 1024 * 1024)
+            #expect(
+                PluginManifestValidator.documentLimit(PluginNetwork(hosts: ["a.example.com"], maxDocumentBytes: 5_000))
+                    == 5_000)
+            #expect(
+                PluginManifestValidator.documentLimit(PluginNetwork(hosts: ["a.example.com"], maxBytes: 1_000_000))
+                    == 1_000_000)
+        }
     }
 }

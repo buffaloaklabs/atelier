@@ -87,6 +87,9 @@ public struct PluginRunner: Sendable {
         guard terms.mayStoreProducts else { throw .termsForbid("they do not allow keeping its products") }
         guard terms.automatedAccess != .none else { throw .termsForbid("they do not allow automated access") }
         guard let feed = manifest.feed else { throw .unreadableFeed("the plugin names no feed") }
+        if feed.pages != nil, terms.automatedAccess != .allowed {
+            throw .termsForbid("reading its pages is a crawl, which they do not allow")
+        }
 
         let settings = try resolveSettings(manifest)
         let redactor = SecretRedactor(secrets: settings.secretValues)
@@ -98,41 +101,28 @@ public struct PluginRunner: Sendable {
             base: counting, gate: URLGate(hosts: manifest.network.hosts),
             pacer: RequestPacer(requestsPerSecond: limits.requestsPerSecond, sleep: sleep),
             limits: (limits.maxBytes, limits.timeoutSeconds), redactor: redactor,
-            secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest))
-        guard let url = URL(string: settings.substitute(url: feed.url)) else {
-            throw .unreadableFeed("the feed's address does not read")
-        }
-        var headers: [String: String] = [:]
-        for (name, value) in feed.headers { headers[name] = settings.substitute(header: value) }
-
-        let response: HTTPResponse
-        do {
-            response = try await policed.data(
-                for: HTTPRequest(
-                    url: url, headers: headers, maximumBytes: limits.maxBytes, timeoutSeconds: limits.timeoutSeconds))
-        } catch {
-            throw .fetchFailed(redacted(error.description))
-        }
-        guard response.status == 200 else { throw .fetchFailed("the server answered with status \(response.status)") }
-        try Self.checkReadable(response.body)
-
+            secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest),
+            allowsPost: feed.method == .post)
         let fetchedAt = now()
-        let result = FeedTranslator.translate(
-            response.body, feed: feed, source: id, fetchedAt: fetchedAt,
-            maxRecords: min(limits.maxRecords, limit ?? .max),
-            gate: URLGate(hosts: manifest.network.hosts), redactor: redactor)
-        guard !result.products.isEmpty else {
+        let previous = Self.previousSnapshot(in: store.sourceFolder(id), source: id)
+        var fetcher = FeedFetcher(
+            transport: policed, manifest: manifest, feed: feed, settings: settings, limits: limits,
+            gate: URLGate(hosts: manifest.network.hosts), redactor: redactor,
+            secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest), now: now,
+            limit: limit, fetchedAt: fetchedAt)
+        fetcher.previousPages = Set(previous.map(\.pageURL))
+        let result = try await fetcher.fetch()
+        guard !result.products.isEmpty || !result.deletes.isEmpty else {
             throw .nothingReadable(redacted(result.problems.first ?? "no row gave an item, a name and a page link"))
         }
         let complete =
             result.reachedEnd && !result.stoppedAtMaximum && limit == nil && result.invalidRows * 2 <= result.rows
 
         let folder = store.sourceFolder(id)
-        let previous = Self.previousSnapshot(in: folder, source: id)
         let products =
             complete
             ? result.products
-            : CatalogSnapshot.merged(previous: previous, upserts: result.products, deletes: [])
+            : CatalogSnapshot.merged(previous: previous, upserts: result.products, deletes: Set(result.deletes))
         let before = Set(previous.map(\.itemID))
         let after = Set(products.map(\.itemID))
         let header = CatalogHeader(
@@ -177,11 +167,14 @@ public struct PluginRunner: Sendable {
     }
 
     /// A web page served in a feed's place, or nothing at all.
-    private static func checkReadable(_ body: Data) throws(PluginRunError) {
+    static func checkReadable(_ body: Data, format: PluginFeed.Format) throws(PluginRunError) {
         guard !body.isEmpty else { throw .unreadableFeed("the response is empty") }
         let head = String(decoding: body.prefix(512), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))).lowercased()
-        if head.hasPrefix("<html") || head.hasPrefix("<!doctype") || head.hasPrefix("<?xml") {
+        let isXML = format == .xml
+        if head.hasPrefix("<html") || head.hasPrefix("<!doctype html") || (!isXML && head.hasPrefix("<!doctype"))
+            || (!isXML && head.hasPrefix("<?xml"))
+        {
             throw .unreadableFeed("the response is a web page or markup, not a feed")
         }
     }
@@ -196,7 +189,7 @@ public struct PluginRunner: Sendable {
 
     /// The headers that carry a secret, so a redirect to another host drops them: the ones whose value fills a secret
     /// setting's slot, and the usual credential headers.
-    private static func secretHeaderNames(
+    static func secretHeaderNames(
         _ feed: PluginFeed, settings: ResolvedSettings, manifest: PluginManifest
     ) -> Set<String> {
         let secretKeys = Set(manifest.settings.filter(\.secret).map(\.key))
