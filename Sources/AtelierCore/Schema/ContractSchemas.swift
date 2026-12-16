@@ -94,6 +94,12 @@ extension JSONSchema {
 
     static let identifier = JSONSchema.string(enum: nil, pattern: "^\\S+$", description: nil)
     static let text = JSONSchema.string(enum: nil, pattern: nil, description: nil)
+    /// One line of 1 to `maximum` characters with no control character (a plugin manifest's words for a person).
+    static func plainText(maximum: Int) -> JSONSchema {
+        .string(
+            enum: nil, pattern: "^[^\\u0000-\\u001f\\u007f]{1,\(maximum)}$",
+            description: "One line, at most \(maximum) characters, with no control character.")
+    }
     static let date = JSONSchema.string(
         enum: nil, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
         description: "ISO 8601 date and time.")
@@ -1087,12 +1093,12 @@ extension PluginTerms: SchemaDescribed {
     public static var jsonSchema: JSONSchema {
         .record(
             [
-                "termsVersion": .text,
+                "termsVersion": .plainText(maximum: 80),
                 "mayStoreProducts": .boolean, "mayKeepPhotos": .boolean, "mayKeepModels": .boolean,
                 "mayShowInApp": .boolean,
                 "refreshDays": .integer, "removalDeadlineDays": .integer,
                 "automatedAccess": .cases(of: CatalogTerms.AutomatedAccess.self),
-                "attribution": .text,
+                "attribution": .plainText(maximum: 200),
             ], optional: ["refreshDays", "removalDeadlineDays", "attribution"],
             description: "What the source's terms allow; the host writes them into each catalog file's header.")
     }
@@ -1118,7 +1124,7 @@ extension PluginSetting: SchemaDescribed {
         .record(
             [
                 "key": .string(enum: nil, pattern: "^[A-Za-z][A-Za-z0-9]{0,31}$", description: nil),
-                "label": .text, "secret": .boolean, "required": .boolean,
+                "label": .plainText(maximum: 80), "secret": .boolean, "required": .boolean,
             ], optional: ["secret", "required"],
             description: "A value the owner supplies once, filling a {key} slot in the feed's URL or headers.")
     }
@@ -1160,7 +1166,8 @@ extension PluginManifest: SchemaDescribed {
             [
                 "manifestVersion": .integer,
                 "id": .string(enum: nil, pattern: CatalogHeader.sourcePattern, description: nil),
-                "name": .text, "version": .text, "license": .text, "tier": .integer,
+                "name": .plainText(maximum: 80), "version": .plainText(maximum: 40),
+                "license": .plainText(maximum: 64), "tier": .integer,
                 "terms": PluginTerms.reference, "network": PluginNetwork.reference,
                 "settings": .array(items: PluginSetting.reference, minItems: nil),
                 "feed": PluginFeed.reference,

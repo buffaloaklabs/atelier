@@ -41,14 +41,15 @@
         }
 
         /// The made-up feed's products, the sofa MU-0001 with its entry expired a day ago.
-        static func dataDirectoryWithAnExpiredSofa() throws -> URL {
+        /// `daysAgo` is how long ago the sofa expired; the purge keeps it for a week of grace (decision 957).
+        static func dataDirectoryWithAnExpiredSofa(daysAgo: Double = 1) throws -> URL {
             let data = try SuggestionsForCommandTests.dataDirectory()
             let store = SuggestionStore(dataDirectory: data)
             var products = try store.products()
             let id = SuggestionNormalizer.productID(source: "made-up", itemID: "MU-0001")
             let index = try #require(products.firstIndex { $0.id == id })
-            products[index].sources[0].fetchedAt = now.addingTimeInterval(-8 * day)
-            products[index].sources[0].expiresAt = now.addingTimeInterval(-day)
+            products[index].sources[0].fetchedAt = now.addingTimeInterval(-(daysAgo + 7) * day)
+            products[index].sources[0].expiresAt = now.addingTimeInterval(-daysAgo * day)
             try store.write(products: products)
             return data
         }
@@ -90,8 +91,18 @@
             #expect(!asked.outputText.contains("Dropped"), "\(asked.outputText)")
         }
 
+        @Test func anExpiredProductInsideItsGraceSurvivesTheStartPurge() async throws {
+            let data = try Self.dataDirectoryWithAnExpiredSofa(daysAgo: 6)
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            let before = try store.products().count
+            let captured = try await Self.run(["status"], data: data)
+            #expect(!captured.outputText.contains("Dropped"), "\(captured.outputText)")
+            #expect(try store.products().count == before)
+        }
+
         @Test func startPurgesExpiredProducts() async throws {
-            let data = try Self.dataDirectoryWithAnExpiredSofa()
+            let data = try Self.dataDirectoryWithAnExpiredSofa(daysAgo: 8)
             defer { try? FileManager.default.removeItem(at: data) }
             let store = SuggestionStore(dataDirectory: data)
             let before = try store.products().count

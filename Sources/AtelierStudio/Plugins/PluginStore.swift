@@ -98,6 +98,21 @@ public struct PluginStore: Sendable {
     }
 
     /// Removes a staging folder; none is not an error.
+    /// Removes staging folders left by an install that was never accepted or discarded (a quit or a crash) once they are
+    /// older than `age` seconds, and returns how many went (decision 958).
+    @discardableResult
+    public func sweepStaging(olderThan age: TimeInterval, now: Date = Date()) -> Int {
+        var removed = 0
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        where name.hasPrefix(".staging-") {
+            let url = root.appending(path: name, directoryHint: .isDirectory)
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            guard let modified, now.timeIntervalSince(modified) > age else { continue }
+            if (try? FileManager.default.removeItem(at: url)) != nil { removed += 1 }
+        }
+        return removed
+    }
+
     public func discard(_ staged: StagedPlugin) {
         try? FileManager.default.removeItem(at: staged.folder)
     }

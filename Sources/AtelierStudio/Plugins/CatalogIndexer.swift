@@ -10,10 +10,10 @@ public struct CatalogIndexResult: Sendable, Equatable {
 
 /// Puts a source's newest catalog file into the suggestion index with no model at all (decision 956): products are
 /// normalized and stamped as `SuggestionIndexPass` does, but no category is proposed a kind, nothing is judged and no
-/// photo is fetched, so a product with an unmapped category stays unmapped and every product stays unjudged, which
-/// Suggest… ranks with a neutral style term. `atelier suggestions index <id>` still judges them. Only a complete
-/// snapshot is indexed, a source whose terms keep no products never is, and a catalog file placed by hand or a source
-/// the registry does not know is refused.
+/// photo is fetched, so a product with an unmapped category stays unmapped (out of every list) and every product stays
+/// unjudged, which Suggest… ranks with a neutral style term. `atelier suggestions index <id>` still judges them. Only a
+/// complete snapshot is indexed, a source whose effective terms keep no products never is, and an id the registry has
+/// no catalog source for is refused. It reads and writes `products.json` under the index's lock (decision 958).
 public enum CatalogIndexer {
     public static func index(
         _ id: String, store: SuggestionStore, registry: SourceRegistry, now: Date
@@ -34,13 +34,15 @@ public enum CatalogIndexer {
         guard header.complete else {
             return CatalogIndexResult(products: 0, skipped: "its catalog is incomplete")
         }
+        let fetched = header.fetchedAt ?? now
         let stamp = SourceStamp(
-            fetchedAt: header.fetchedAt ?? now, refreshDays: source.terms.refreshDays,
+            fetchedAt: fetched, refreshDays: source.terms.refreshDays,
             termsVersion: header.termsVersion)
         let records = catalog.products.map(FeedRecord.init)
-        let products = SuggestionNormalizer.normalize(
-            records, source: id, into: try store.products(), seenAt: stamp.fetchedAt, complete: true, stamp: stamp)
-        try store.write(products: products)
+        try store.updateProducts { existing in
+            SuggestionNormalizer.normalize(
+                records, source: id, into: existing, seenAt: stamp.fetchedAt, complete: true, stamp: stamp)
+        }
         return CatalogIndexResult(products: records.count, skipped: nil)
     }
 }

@@ -109,7 +109,7 @@
             let scripted = arguments.contains("--listing-script") || arguments.contains("--listing-rows")
             guard
                 scripted || arguments.contains("--screenshot") || arguments.contains("--listing-inbox")
-                    || arguments.contains("--catalogs-demo")
+                    || arguments.contains("--catalogs-demo") || arguments.contains("--suggestion-script")
             else {
                 return services
             }
@@ -168,7 +168,7 @@
                         secrets: StudioLaunch.secrets
                     )
                     .tabItem { Label("Generation", systemImage: "wand.and.stars") }
-                    CatalogsView(model: StudioLaunch.catalogs())
+                    CatalogsView(model: StudioLaunch.shared.model?.catalogs() ?? StudioLaunch.catalogs())
                         .tabItem { Label("Catalogs", systemImage: "books.vertical") }
                 }
             }
@@ -182,17 +182,19 @@
         static let shared = StudioLaunch(arguments: CommandLine.arguments)
         /// What `StudioApp.init(services:)` was given, set before `shared` is first read.
         static var services = StudioServices()
-        /// The Catalogs pane's state: the launch's own when it set one (`--catalogs-demo`), else one over the owner's
-        /// data directory and the app's live plugin services, made on first use.
+        /// The Catalogs pane's state: made once, on first use, over the directory the launch reads (`--catalogs-demo`'s
+        /// temporary one, else the owner's data directory) and the app's plugin services (decision 958).
         private static var catalogsModel: CatalogsModel?
+        private static var catalogsDirectory: URL?
         static func catalogs() -> CatalogsModel {
             if let catalogsModel { return catalogsModel }
-            let made = CatalogsModel(dataDirectory: DataDirectory.url(), services: services.plugins)
+            let made = CatalogsModel(
+                dataDirectory: catalogsDirectory ?? DataDirectory.url(), services: services.plugins)
             catalogsModel = made
             return made
         }
 
-        static func setCatalogs(_ model: CatalogsModel) { catalogsModel = model }
+        static func setCatalogsDirectory(_ url: URL) { catalogsDirectory = url }
 
         /// The services' secret store, made once: the given one, else one in memory for the launch.
         static let secrets: any SecretStore = services.secrets ?? InMemorySecretStore()
@@ -969,9 +971,11 @@
                 // Expired products are purged once at launch, off the main actor (decision 913); a screenshot
                 // launch changes nothing in the owner's data.
                 if options.screenshot == nil {
+                    // A staging folder an install left behind when the app quit is swept once it is an hour old.
+                    let plugins = PluginStore(dataDirectory: DataDirectory.url())
+                    Task.detached(priority: .utility) { plugins.sweepStaging(olderThan: 3_600) }
                     Task.detached(priority: .utility) {
-                        _ = try? store.purgeExpired(
-                            now: Date(), removalDays: SourceRegistry.loadInstalled(store: store).removalDeadlines)
+                        _ = try? store.purgeExpired(now: Date(), registry: SourceRegistry.loadInstalled(store: store))
                     }
                 }
             }
@@ -982,15 +986,13 @@
                     model.notice = .init(message: "The catalogs demo could not be made: \(error)")
                 }
             }
-            // The Catalogs pane over the same data directory the launch reads, with the live parts the app was given
-            // (stand-ins under a screenshot or a demo; decision 955).
-            let catalogs = CatalogsModel(
-                dataDirectory: dataFolder ?? DataDirectory.url(), services: StudioLaunch.services.plugins)
-            model.catalogsModel = catalogs
-            StudioLaunch.setCatalogs(catalogs)
+            // The Catalogs pane's state is made when the pane or a flag first needs it, over the same data directory the
+            // launch reads (stand-in live parts under a screenshot or a demo; decisions 955 and 958).
+            StudioLaunch.setCatalogsDirectory(dataFolder ?? DataDirectory.url())
+            model.catalogsProvider = { StudioLaunch.catalogs() }
             if options.catalogsPane { model.showsCatalogs = true }
-            if let folder = options.catalogsInstall { catalogs.beginInstall(folder.path) }
-            if let id = options.catalogsRemove { catalogs.askRemove(id) }
+            if let folder = options.catalogsInstall { model.catalogs()?.beginInstall(folder.path) }
+            if let id = options.catalogsRemove { model.catalogs()?.askRemove(id) }
             model.houseBoardFolderOverride = options.houseBoard
             model.coveringsExportDirectory = DataDirectory.url()
             if let folder = options.coveringCatalog {

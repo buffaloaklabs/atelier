@@ -141,7 +141,7 @@
             // Settings' Catalogs pane (decision 954).
             .background {
                 Color.clear.sheet(isPresented: $model.showsCatalogs) {
-                    if let catalogs = model.catalogsModel { CatalogsSheet(model: model, catalogs: catalogs) }
+                    if let catalogs = model.catalogs() { CatalogsSheet(model: model, catalogs: catalogs) }
                 }
             }
             // The finish sheet, the room's or the layout's floor or walls (decision 768).

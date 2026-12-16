@@ -38,6 +38,11 @@ public enum SuggestionConstants {
     public static let typicalScore = SuggestionConstant(1, imperial: "1", source: "the suggestions design, 5.5")
     public static let compatibleScore = SuggestionConstant(0.5, imperial: "0.5", source: "the suggestions design, 5.5")
 
+    /// How many days after its refresh deadline a source's expired product is kept and offered by Show expired,
+    /// before the purge removes it (decision 957). The host's reading of the terms, not a figure any source states:
+    /// a source's own `removalDeadlineDays`, when it is shorter, and the owner's tightenings cap it.
+    public static let expiredGraceDays = SuggestionConstant(7, imperial: "7 days")
+
     /// How many of the best candidates the rules check (`PieceFit`).
     public static let shortlist = 12
 
@@ -59,5 +64,6 @@ public enum SuggestionConstants {
         ("heightTolerance", heightTolerance), ("heightToleranceShare", heightToleranceShare),
         ("sizeWeight", sizeWeight), ("styleWeight", styleWeight), ("tasteWeight", tasteWeight),
         ("typicalScore", typicalScore), ("compatibleScore", compatibleScore),
+        ("expiredGraceDays", expiredGraceDays),
     ]
 }

@@ -34,7 +34,7 @@ Drawing Room writes these into each catalog file's header and enforces them. The
 | `mayKeepModels` | Whether a model may be kept. |
 | `mayShowInApp` | Whether the studio may show the products. |
 | `refreshDays` | Days a pass stays fresh; a product past it is hidden and then deleted. Omit for no limit. |
-| `removalDeadlineDays` | Days within which a product the source dropped must be gone. Omit for no deadline. |
+| `removalDeadlineDays` | Days within which a product the source dropped must be gone. Omit for no deadline. Drawing Room also keeps a product that passed `refreshDays` for up to a week, or this many days when fewer, so its owner can still see it marked as expired. |
 | `automatedAccess` | `none` (only pages the owner sends; a feed plugin may not use it), `feed` (the source's published feed) or `allowed` (a crawl within limits). |
 | `attribution` | Words the source requires near its products. Until the studio displays them, a source with an attribution is hidden in the studio. |
 

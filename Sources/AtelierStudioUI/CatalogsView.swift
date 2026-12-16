@@ -140,9 +140,11 @@
                         .secondary)
                 }
                 LabeledContent("May reach") { Text(row.hosts.joined(separator: ", ")).foregroundStyle(.secondary) }
-                LabeledContent("Terms") {
-                    Text(PluginSummaryText.terms(row.terms)).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Terms")
+                    Text(PluginSummaryText.terms(row.terms))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let credit = row.terms.attribution {
                     LabeledContent("Credit") { Text(credit).foregroundStyle(.secondary) }
@@ -168,6 +170,8 @@
                 }
                 HStack {
                     Button("Remove…", role: .destructive) { model.askRemove(row.id) }
+                        .disabled(model.running.contains(row.id))
+                        .help(model.running.contains(row.id) ? "Wait for the run to finish" : "Remove this plugin")
                     Spacer()
                     if model.running.contains(row.id) { ProgressView().controlSize(.small) }
                     Button("Run") { model.run(row.id) }
@@ -263,8 +267,11 @@
                 HStack {
                     Text("Terms only ever become stricter.").font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Clear My Changes") { model.tighten(row.id, .init(clear: true)) }
-                        .disabled(row.tightenings.isEmpty)
+                    Button("Clear My Changes") {
+                        entries["\(row.id).refresh"] = nil
+                        model.tighten(row.id, .init(clear: true))
+                    }
+                    .disabled(row.tightenings.isEmpty)
                 }
             }
         }
@@ -281,7 +288,10 @@
                 CatalogsView(model: catalogs)
                 HStack {
                     Spacer()
-                    Button("Done") { model.showsCatalogs = false }
+                    Button("Done") {
+                        catalogs.cancelInstall()
+                        model.showsCatalogs = false
+                    }
                 }
                 .padding([.horizontal, .bottom], 16)
             }

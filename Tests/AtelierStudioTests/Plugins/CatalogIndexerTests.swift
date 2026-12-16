@@ -75,4 +75,37 @@ struct CatalogIndexerTests {
         #expect(unknown.skipped != nil)
         #expect(try store.products().isEmpty)
     }
+
+    @Test func twoIndexersAtOnceNeverLoseEachOthersProducts() async throws {
+        let data = try MockCatalogPlugin.temporaryFolder("indexer-data")
+        let scratch = try MockCatalogPlugin.temporaryFolder()
+        defer { for url in [data, scratch] { try? FileManager.default.removeItem(at: url) } }
+        let plugins = PluginStore(dataDirectory: data)
+        let store = SuggestionStore(dataDirectory: data)
+        var ids: [String] = []
+        for n in 1...4 {
+            let mock = MockCatalogPlugin(
+                id: "example-lamps-\(n)", name: "Example Lamps \(n)",
+                products: (1...5).map { .init(id: "L\(n)-\($0)", name: "Example Sofa \(n)-\($0)") })
+            let installer = PluginInstaller(store: plugins, fetcher: StandInSourceFetcher(), now: { Self.ran })
+            _ = try installer.accept(try await installer.prepare(.folder(try mock.write(in: scratch))))
+            let transport: StandInTransport = mock.transport()
+            _ = try await PluginRunner(
+                store: store, plugins: plugins, transport: transport, secrets: InMemoryPluginSecrets(),
+                now: { Self.ran }, sleep: { _ in }
+            ).run(mock.id)
+            ids.append(mock.id)
+        }
+        let registry = SourceRegistry.loadInstalled(store: store)
+        await withTaskGroup(of: Void.self) { group in
+            for id in ids {
+                group.addTask {
+                    for _ in 0..<5 {
+                        _ = try? CatalogIndexer.index(id, store: store, registry: registry, now: Self.ran)
+                    }
+                }
+            }
+        }
+        #expect(try store.products().count == 20)
+    }
 }

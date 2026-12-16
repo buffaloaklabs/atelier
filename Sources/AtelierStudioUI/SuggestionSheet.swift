@@ -24,7 +24,7 @@
                     Text(
                         SuggestionSheetText.footer(
                             sources: state.candidates.flatMap { $0.product.sources.map(\.source) },
-                            credits: state.footerCredits)
+                            credits: state.footerCredits, uncredited: state.uncredited)
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -127,11 +127,13 @@
                         Text(maker).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(SuggestionText.price(product, now: state.now)).monospacedDigit()
+                    Text(SuggestionText.price(product, expired: state.expired.contains(product.id))).monospacedDigit()
                         .foregroundStyle(
-                            SuggestionAttribution.isExpired(product, now: state.now) ? .secondary : .primary)
+                            state.expired.contains(product.id) ? .secondary : .primary)
                 }
-                if let note = SuggestionAttribution.expiredNote(product, now: state.now) {
+                if state.expired.contains(product.id),
+                    let note = SuggestionAttribution.expiredNote(product, now: state.now)
+                {
                     Text(note).font(.caption).foregroundStyle(colors.soft)
                 }
                 Text(

@@ -95,8 +95,35 @@ final class PieceCatalogTests {
     }
 
     @Test func aNewerCatalogIsRefused() throws {
-        try writeCatalogText(#"{"schemaVersion": 4, "pieces": [], "somethingNew": true}"#)
-        #expect(throws: PieceCatalogError.newerSchemaVersion(found: 4, supported: 3)) { try self.catalog().pieces() }
+        try writeCatalogText(#"{"schemaVersion": 5, "pieces": [], "somethingNew": true}"#)
+        #expect(throws: PieceCatalogError.newerSchemaVersion(found: 5, supported: 4)) { try self.catalog().pieces() }
+    }
+
+    // MARK: A suggestion's origin (decision 953)
+
+    @Test func aPieceWithAnOriginMakesTheCatalogVersionFourAndClearingItGoesBack() throws {
+        let catalog = catalog()
+        try catalog.add(draft("Made-up Sofa", kind: .sofa))
+        let before = try catalogBytes()
+        #expect(try ContractCoding.decoder.decode(PieceList.self, from: before).schemaVersion == 1)
+        var piece = try #require(try catalog.piece("made-up-sofa"))
+        piece.suggestedFrom = SuggestionOrigin(source: "example-furniture", termsVersion: "2026-12-01")
+        try catalog.update(piece)
+        #expect(try ContractCoding.decoder.decode(PieceList.self, from: catalogBytes()).schemaVersion == 4)
+        #expect(try catalog.piece("made-up-sofa")?.suggestedFrom?.source == "example-furniture")
+        piece.suggestedFrom = nil
+        try catalog.update(piece)
+        #expect(try ContractCoding.decoder.decode(PieceList.self, from: catalogBytes()).schemaVersion == 1)
+    }
+
+    @Test func aVersionOneCatalogReadsAndIsWrittenAtVersionFourOnlyOnceItHoldsAnOrigin() throws {
+        try writeCatalogText(
+            #"{"schemaVersion": 1, "pieces": [{"id": "harbor-sofa", "name": "Harbor Sofa", "kind": "sofa", "size": {"width": 2, "depth": 0.9, "height": 0.8}, "status": "considering"}]}"#
+        )
+        let catalog = catalog()
+        #expect(try catalog.pieces().map(\.id) == ["harbor-sofa"])
+        try catalog.setStatus(.owned, of: "harbor-sofa")
+        #expect(try ContractCoding.decoder.decode(PieceList.self, from: catalogBytes()).schemaVersion == 1)
     }
 
     // MARK: A rug's image (decision 821)

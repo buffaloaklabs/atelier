@@ -22,7 +22,7 @@
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let credit = saved.credit {
+                    if let source = saved.source, let credit = model.suggestionCredit(forSource: source) {
                         Text(credit)
                             .font(.caption)
                             .foregroundStyle(.secondary)

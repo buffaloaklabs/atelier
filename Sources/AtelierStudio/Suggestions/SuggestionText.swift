@@ -91,10 +91,17 @@ public enum SuggestionText {
 
     /// The price as the sheet shows it at `now`: as `price(_:timeZone:)` while some source entry of the product is
     /// current, else "$1,899.00, last seen Dec 13, expired" so an expired price never reads as current (decision 952).
-    public static func price(_ product: SuggestionProduct, now: Date, timeZone: TimeZone = .current) -> String {
-        guard SuggestionAttribution.isExpired(product, now: now), let sighting = product.latestPrice else {
-            return price(product, timeZone: timeZone)
-        }
+    public static func price(
+        _ product: SuggestionProduct, now: Date, registry: SourceRegistry? = nil, timeZone: TimeZone = .current
+    ) -> String {
+        price(
+            product, expired: SuggestionAttribution.isExpired(product, now: now, registry: registry),
+            timeZone: timeZone)
+    }
+
+    /// The price with its expiry already decided: "last seen … expired" when `expired`.
+    public static func price(_ product: SuggestionProduct, expired: Bool, timeZone: TimeZone = .current) -> String {
+        guard expired, let sighting = product.latestPrice else { return price(product, timeZone: timeZone) }
         return "\(sighting.price.words), last seen \(dayWords(sighting.seenAt, timeZone: timeZone)), expired"
     }
 

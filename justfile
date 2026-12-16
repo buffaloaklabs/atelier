@@ -246,7 +246,8 @@ mac-app-shots:
         # Settings' Catalogs pane over two made-up plugins installed in a temporary data directory (decision 954): the
         # installed plugins with their terms and what they still need, the install review of the sample plugin, the
         # removal question, and Suggest… crediting a source and marking the expired products it was asked to show
-        # (decisions 951 and 952). No launch reaches the network, the Keychain, git or the owner's plugins.
+        # (decisions 951 and 952). Stand-ins replace the network, the login keychain and git, and the plugins sit in a temporary folder
+        # under `build/`, so no launch reaches a real address or the owner's plugins.
         rm -rf build/catalogs-shot
         mkdir -p build/catalogs-shot
         ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane

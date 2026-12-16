@@ -41,9 +41,17 @@
         /// What a removal deleted, said once after it.
         private(set) var removed: String?
 
+        /// Called after the plugins read again, so what shows a plugin's credit elsewhere can refresh (decision 958).
+        @ObservationIgnored var onChange: (@MainActor () -> Void)?
+
         private var plan: PluginInstallPlan?
         private var task: Task<Void, Never>?
         private var runTasks: [String: Task<Void, Never>] = [:]
+        private var reloadTask: Task<Void, Never>?
+        private var reloadGeneration = 0
+        /// Indexing is one chain: the index's lock keeps two writers from losing each other's products, and this keeps
+        /// the pane's own from queueing behind each other on the lock off the main actor.
+        private let indexer = IndexQueue()
 
         init(
             dataDirectory: URL, services: PluginServices?, now: @escaping @Sendable () -> Date = { Date() },
@@ -53,6 +61,9 @@
             self.services = services
             self.now = now
             self.sleep = sleep
+            let store = PluginStore(dataDirectory: dataDirectory)
+            // A staging folder an earlier launch left behind is swept once, off the main actor.
+            Task.detached { store.sweepStaging(olderThan: 3_600) }
             reload()
         }
 
@@ -62,14 +73,31 @@
         /// Whether a git address may be installed from here.
         var canInstallFromGit: Bool { services?.fetcher != nil }
 
-        /// Reads the installed plugins again.
+        /// Reads the installed plugins again, off the main actor; a reading that is overtaken by a later one is dropped.
         func reload() {
-            do throws(PluginInstallError) {
-                rows = try PluginSummary.read(
-                    store: store, suggestions: suggestions, secrets: services?.secrets, now: now())
-            } catch {
-                rows = []
-                problem = error.description
+            reloadGeneration += 1
+            let generation = reloadGeneration
+            let store = store
+            let suggestions = suggestions
+            let secrets = services?.secrets
+            let at = now()
+            reloadTask = Task { [weak self] in
+                let read = await Task.detached { () -> Result<[PluginSummary], PluginInstallError> in
+                    do throws(PluginInstallError) {
+                        return .success(
+                            try PluginSummary.read(store: store, suggestions: suggestions, secrets: secrets, now: at))
+                    } catch {
+                        return .failure(error)
+                    }
+                }.value
+                guard let self, self.reloadGeneration == generation else { return }
+                switch read {
+                case .success(let rows): self.rows = rows
+                case .failure(let error):
+                    self.rows = []
+                    self.problem = error.description
+                }
+                self.onChange?()
             }
         }
 
@@ -77,6 +105,7 @@
         func waitForIdle() async {
             await task?.value
             for run in Array(runTasks.values) { await run.value }
+            await reloadTask?.value
         }
 
         // MARK: Install
@@ -112,7 +141,9 @@
                     self.install?.phase = .asking(
                         lines: PluginInstallSummary.lines(prepared), blocked: prepared.hasErrors)
                 } catch {
-                    self?.install?.phase = .failed(error.description)
+                    // The same staleness guard as the success path: a cancelled or replaced install shows nothing.
+                    guard let self, !Task.isCancelled, self.install?.source == trimmed else { return }
+                    self.install?.phase = .failed(error.description)
                 }
             }
         }
@@ -152,7 +183,7 @@
 
         /// Fetches the plugin's feed under the host's policy and writes its catalog snapshot, off the main actor.
         func run(_ id: String) {
-            guard !running.contains(id) else { return }
+            guard !running.contains(id), removal?.id != id else { return }
             guard let services else {
                 runResults[id] = "This build cannot fetch a feed."
                 return
@@ -165,6 +196,7 @@
                 sleep: sleep)
             let suggestionStore = suggestions
             let clock = now
+            let indexer = indexer
             runTasks[id] = Task { [weak self] in
                 var line: String
                 do throws(PluginRunError) {
@@ -174,7 +206,7 @@
                     // products rank with a neutral style term until `atelier suggestions index` judges them
                     // (decision 956).
                     if summary.complete {
-                        line += await Self.indexLine(id, store: suggestionStore, now: clock())
+                        line += await Self.indexLine(id, queue: indexer, store: suggestionStore, now: clock())
                     } else {
                         line += " The snapshot is incomplete, so it is not indexed."
                     }
@@ -193,9 +225,25 @@
             }
         }
 
-        /// Indexes `id`'s newest catalog with no model, off the main actor, and says what it did.
-        private static func indexLine(_ id: String, store: SuggestionStore, now: Date) async -> String {
-            let result = await Task.detached { () -> Result<CatalogIndexResult, SuggestionStoreError> in
+        /// Indexes `id`'s newest catalog with no model, one at a time and off the main actor, and says what it did.
+        private static func indexLine(_ id: String, queue: IndexQueue, store: SuggestionStore, now: Date) async
+            -> String
+        {
+            switch await queue.index(id, store: store, now: now) {
+            case .success(let indexed):
+                if let why = indexed.skipped { return " Not indexed: \(why)." }
+                return " Its products are in Suggest… now, not yet judged for style; "
+                    + "`atelier suggestions index \(id)` judges them."
+            case .failure(let error):
+                return " It could not be indexed: \(error.description)"
+            }
+        }
+
+        /// Serializes the pane's indexing: an actor runs one call at a time, and `index` never awaits.
+        private actor IndexQueue {
+            func index(_ id: String, store: SuggestionStore, now: Date) -> Result<
+                CatalogIndexResult, SuggestionStoreError
+            > {
                 do throws(SuggestionStoreError) {
                     return .success(
                         try CatalogIndexer.index(
@@ -203,14 +251,6 @@
                 } catch {
                     return .failure(error)
                 }
-            }.value
-            switch result {
-            case .success(let indexed):
-                if let why = indexed.skipped { return " Not indexed: \(why)." }
-                return " Its products are in Suggest… now, not yet judged for style; "
-                    + "`atelier suggestions index \(id)` judges them."
-            case .failure(let error):
-                return " It could not be indexed: \(error.description)"
             }
         }
 
@@ -284,6 +324,11 @@
 
         func askRemove(_ id: String) {
             removed = nil
+            // Not while it runs: a run's late write must not bring a removed plugin's catalog back.
+            guard !running.contains(id) else {
+                problem = "Wait for the run to finish before removing it."
+                return
+            }
             removal = rows.first { $0.id == id }
         }
 
@@ -292,8 +337,10 @@
         /// The owner's yes: deletes the plugin's products, photos, judgments, catalog files, secrets, settings, copy and
         /// acceptance; pieces imported from its suggestions keep their data.
         func confirmRemove() {
-            guard let row = removal, let secrets = services?.secrets else {
+            guard let row = removal else { return }
+            guard let secrets = services?.secrets else {
                 removal = nil
+                problem = "This build has no secret store, so it cannot remove a plugin's secrets; nothing was removed."
                 return
             }
             removal = nil

@@ -127,6 +127,15 @@ public struct PluginRunner: Sendable {
         let complete =
             result.reachedEnd && !result.stoppedAtMaximum && limit == nil && result.invalidRows * 2 <= result.rows
 
+        // The feed took time; the plugin may have been removed or its copy changed meanwhile, and a removed plugin's
+        // late write must not bring its catalog folder back (decision 958).
+        do { _ = try plugins.verify(id) } catch {
+            switch error {
+            case .notInstalled: throw .notInstalled(id)
+            case .changedSinceTrusted: throw .changedSinceTrusted(id)
+            default: throw .storeFailed(error.description)
+            }
+        }
         let folder = store.sourceFolder(id)
         let previous = Self.previousSnapshot(in: folder, source: id)
         let products =

@@ -4,20 +4,17 @@ import Foundation
 /// What Suggest… owes a source (decisions 951 and 952): the credit its terms require near its products, and the mark on
 /// a product whose every listing has expired. Read from the registry's effective terms, never from a file's words.
 public enum SuggestionAttribution {
-    /// The credits to show for `product`: one per source entry the studio shows at `now` (an expired one only with
-    /// `includeExpired`), in the product's order, with a repeated credit once. A source with no credit adds none.
+    /// The credits to show with `product`: the credit of the source whose data the row shows, which is the product's
+    /// first source entry (the normalizer keeps the first source's name, price and photo), when that source may be shown
+    /// and has a credit; none otherwise. A product merged from a credited and an uncredited source is credited only
+    /// when its first entry's source is the credited one.
     public static func credits(
         for product: SuggestionProduct, registry: SourceRegistry, now: Date, includeExpired: Bool
     ) -> [String] {
-        var seen = Set<String>()
-        var credits: [String] = []
-        for entry in product.sources where includeExpired || !entry.isExpired(at: now) {
-            guard let source = registry.source(id: entry.source), source.terms.showableInStudio,
-                let credit = source.terms.attribution, seen.insert(credit).inserted
-            else { continue }
-            credits.append(credit)
-        }
-        return credits
+        guard let entry = product.sources.first, let source = registry.source(id: entry.source),
+            source.terms.showableInStudio, let credit = source.terms.attribution
+        else { return [] }
+        return [credit]
     }
 
     /// The footer's credits for a list of products: each distinct credit once, in order of first appearance.
@@ -29,15 +26,36 @@ public enum SuggestionAttribution {
             .filter { seen.insert($0).inserted }
     }
 
-    /// Whether every source entry of `product` has expired at `now`, so its price is not current. A product with no
-    /// entry at all is not expired.
-    public static func isExpired(_ product: SuggestionProduct, now: Date) -> Bool {
-        !product.sources.isEmpty && product.sources.allSatisfy { $0.isExpired(at: now) }
+    /// The IDs of the sources whose data the rows of `products` show, in order of first appearance, for the footer's
+    /// line about products that carry no credit.
+    public static func uncreditedSources(
+        in products: [SuggestionProduct], registry: SourceRegistry
+    ) -> [String] {
+        var seen = Set<String>()
+        var uncredited: [String] = []
+        for product in products {
+            guard let id = product.sources.first?.source, seen.insert(id).inserted else { continue }
+            if registry.source(id: id)?.terms.attribution == nil { uncredited.append(id) }
+        }
+        return uncredited
     }
 
-    /// "Expired Dec 8: the source's terms ended its listing; check the page." for an expired product, else `nil`.
-    public static func expiredNote(_ product: SuggestionProduct, now: Date, timeZone: TimeZone = .current) -> String? {
-        guard isExpired(product, now: now) else { return nil }
+    /// Whether `product` shows as expired: every source entry the studio would show (a source it may show, within its
+    /// grace) has expired. With no `registry`, every entry counts. A product with no such entry is not expired.
+    public static func isExpired(_ product: SuggestionProduct, now: Date, registry: SourceRegistry? = nil) -> Bool {
+        let entries = product.sources.filter { entry in
+            guard let registry else { return true }
+            return registry.source(id: entry.source)?.terms.showableInStudio == true
+                && !entry.isPastGrace(at: now, graceDays: registry.graceDays(of: entry.source))
+        }
+        return !entries.isEmpty && entries.allSatisfy { $0.isExpired(at: now) }
+    }
+
+    /// "Expired Dec 8: the source's terms ended this listing; check the page." for an expired product, else `nil`.
+    public static func expiredNote(
+        _ product: SuggestionProduct, now: Date, registry: SourceRegistry? = nil, timeZone: TimeZone = .current
+    ) -> String? {
+        guard isExpired(product, now: now, registry: registry) else { return nil }
         let ended = product.sources.compactMap(\.expiresAt).max()
         let when = ended.map { " \(SuggestionText.dayWords($0, timeZone: timeZone))" } ?? ""
         return "Expired\(when): the source's terms ended this listing; check the page."

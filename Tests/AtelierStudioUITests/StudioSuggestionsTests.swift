@@ -150,7 +150,7 @@
         }
 
         @Test func expiredProductsAreHiddenUntilShownAndThenMarked() async throws {
-            let (model, _, _) = try await openWithPlugin(daysAgo: 40)
+            let (model, _, _) = try await openWithPlugin(daysAgo: 35)
             model.openSuggestions()
             await model.waitForSuggestions()
             #expect(lampProducts(model).isEmpty)
@@ -197,7 +197,8 @@
             model.listingPlacingEnded(row.id, saved: true, piece: piece)
             let stored = try #require(model.pieces.first { $0.id == "harbor-sofa" })
             #expect(stored.suggestedFrom == origin)
-            #expect(model.savedSuggestions.first?.credit == "Products from Example Lamps")
+            #expect(model.savedSuggestions.first?.source == "example-lamps")
+            #expect(model.suggestionCredit(forSource: "example-lamps") == "Products from Example Lamps")
             #expect(model.suggestionOriginWords(of: stored)?.contains("From example-lamps, terms 2026-12-01") == true)
             #expect(model.suggestionOriginWords(of: stored)?.contains("Products from Example Lamps") == true)
             // The catalog on disk holds it, and an older reader's file would not.
@@ -213,6 +214,50 @@
             #expect(model.suggestionOriginWords(of: piece) == "From made-up")
             piece.suggestedFrom = nil
             #expect(model.suggestionOriginWords(of: piece) == nil)
+        }
+
+        @Test func importingASuggestionStampsItsOriginOnTheRow() async throws {
+            let (model, _, data) = try await openWithPlugin(daysAgo: 1)
+            let assets = try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets"))
+            let scripted = try ScriptedListingServices(
+                script: ListingScript(page: "listings/pages/jsonld-product-3dmodel.page.json"),
+                fixtures: try FixtureCatalog(), assets: assets,
+                catalogURL: try temporaryDirectory().appending(path: "catalog"))
+            model.listingServices = scripted.services
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let candidate = try #require(lampProducts(model).first)
+            model.importSuggestion(candidate.product.id)
+            let row = try #require(model.listingRows.first)
+            #expect(model.suggestionSheet == nil)
+            #expect(row.target == SuggestionTarget(roomSlug: "living-rect", variant: "good", itemID: "sofa-1"))
+            #expect(row.origin?.source == "example-lamps" && row.origin?.termsVersion == "2026-12-01")
+            #expect(row.origin?.fetchedAt != nil && row.origin?.expiresAt != nil)
+            await model.waitForListing()
+            _ = data
+        }
+
+        @Test func aLongTermsVersionIsCutNotDroppedWhenAnOriginIsMade() throws {
+            var product = SuggestionProduct(
+                id: "m", sources: [], identifiers: [], name: "Made-up", maker: nil, category: nil,
+                kindReading: .kind(.sofa), size: nil, prices: [], pageURL: "https://example.com/p", photoURL: nil)
+            product.sources = [
+                ProductSourceRef(
+                    source: "example-lamps", itemID: "1", fetchedAt: Date(), expiresAt: nil,
+                    termsVersion: String(repeating: "v", count: 200))
+            ]
+            let origin = try #require(
+                SuggestionOrigin.make(from: product, registry: SourceRegistry(sources: []), now: Date()))
+            #expect(origin.termsVersion?.count == SuggestionOrigin.maximumTermsVersionLength)
+            var piece = try #require(smallFixtureHouseCatalogPiece())
+            piece.suggestedFrom = origin
+            _ = try PieceList(pieces: [piece]).validated()
+        }
+
+        private func smallFixtureHouseCatalogPiece() -> Piece? {
+            Piece(
+                id: "made-up-sofa", name: "Made-up Sofa", kind: .sofa,
+                size: ItemSize(width: 2, depth: 0.9, height: 0.8), status: .considering)
         }
 
         @Test func useForIsOneUndoableStep() async throws {

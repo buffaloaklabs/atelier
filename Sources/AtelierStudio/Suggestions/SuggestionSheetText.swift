@@ -51,14 +51,20 @@ public enum SuggestionSheetText {
     }
 
     /// The line under the list: "Products from a made-up feed. Prices as last seen; check the page." Names the
-    /// sources; a source whose terms require a credit is credited in its own words (`credits`, decision 951).
-    public static func footer(sources: [String], credits: [String] = []) -> String {
+    /// sources; a source whose terms require a credit is credited in its own words (`credits`, decision 951). When some
+    /// rows come from a source with no credit, the line says so rather than letting a credit read as covering them
+    /// (`uncredited` names those sources).
+    public static func footer(sources: [String], credits: [String] = [], uncredited: [String] = []) -> String {
         let names = Set(sources).sorted()
-        let line: String
+        func words(_ ids: [String]) -> String {
+            ids.map { $0 == "made-up" ? "a made-up feed" : $0 }.joined(separator: ", ")
+        }
+        var line: String
         if !credits.isEmpty {
             line = credits.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: ". ")
+            if !uncredited.isEmpty { line += ". Other products are from \(words(uncredited))" }
         } else {
-            line = "Products from " + (names == ["made-up"] ? "a made-up feed" : names.joined(separator: ", "))
+            line = "Products from " + words(names)
         }
         return "\(line). Prices as last seen; check the page."
     }

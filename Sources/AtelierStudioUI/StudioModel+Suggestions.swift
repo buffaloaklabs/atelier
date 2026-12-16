@@ -26,6 +26,9 @@
             var credits: [String: [String]] = [:]
             /// The credits of the whole list, each once, for the footer.
             var footerCredits: [String] = []
+            var uncredited: [String] = []
+            /// The products shown as expired, by ID: every entry the studio shows has expired.
+            var expired: Set<String> = []
             var isLoading = true
             var isChecking = false
             var problem: String?
@@ -37,14 +40,18 @@
             var pieceID: String
             var name: String
             var target: SuggestionTarget
-            /// The credit its source requires, when the piece came from a source that has one (decision 951).
-            var credit: String?
+            /// The source it came from, whose credit the row shows while the source is installed (decision 951).
+            var source: String?
         }
 
         /// What a reading adds to its list: the credits to show with it and when it was read.
         struct SuggestionAnnotations: Sendable {
             var credits: [String: [String]] = [:]
             var footerCredits: [String] = []
+            /// The sources of rows that carry no credit, for a footer that does not let a credit cover them.
+            var uncredited: [String] = []
+            /// The products shown as expired.
+            var expired: Set<String> = []
             var now = Date()
         }
 
@@ -117,6 +124,10 @@
                         }
                         annotations.footerCredits = SuggestionAttribution.footerCredits(
                             for: shown, registry: registry, now: now, includeExpired: query.showExpired)
+                        annotations.uncredited = SuggestionAttribution.uncreditedSources(in: shown, registry: registry)
+                        annotations.expired = Set(
+                            shown.filter { SuggestionAttribution.isExpired($0, now: now, registry: registry) }
+                                .map(\.id))
                     }
                 } catch {
                     read = .failure(error)
@@ -154,6 +165,8 @@
                 state.hidden = list.hidden
                 state.credits = annotations.credits
                 state.footerCredits = annotations.footerCredits
+                state.uncredited = annotations.uncredited
+                state.expired = annotations.expired
                 state.now = annotations.now
                 state.isChecking = checking && !list.candidates.isEmpty
                 state.problem = nil
@@ -245,10 +258,7 @@
                 return
             }
             // The source and terms the suggestion carried, kept for the piece the import saves (decision 953).
-            let origin = suggestionStore.flatMap { store in
-                SuggestionOrigin.make(
-                    from: candidate.product, registry: SourceRegistry.loadInstalled(store: store), now: state.now)
-            }
+            let origin = SuggestionOrigin.make(from: candidate.product, registry: sourceRegistry(), now: state.now)
             closeSuggestions()
             guard let row = startListing(url: url, name: candidate.product.name) else { return }
             updateListingRow(row) {
@@ -258,10 +268,10 @@
         }
 
         /// A targeted import's piece is saved: kept for Use for….
-        func suggestionPieceSaved(_ piece: Piece, target: SuggestionTarget, credit: String? = nil) {
+        func suggestionPieceSaved(_ piece: Piece, target: SuggestionTarget, source: String? = nil) {
             savedSuggestions.removeAll { $0.target == target && $0.pieceID == piece.id }
             savedSuggestions.insert(
-                SavedSuggestion(pieceID: piece.id, name: piece.name, target: target, credit: credit), at: 0)
+                SavedSuggestion(pieceID: piece.id, name: piece.name, target: target, source: source), at: 0)
         }
 
         /// The words about where a piece imported from a suggestion came from, with its source's credit while the
@@ -275,8 +285,8 @@
 
         /// The credit a source requires, by its ID, while it is installed.
         func suggestionCredit(forSource source: String) -> String? {
-            guard let store = suggestionStore else { return nil }
-            return SourceRegistry.loadInstalled(store: store).source(id: source)?.terms.attribution
+            _ = sourceRegistryVersion
+            return sourceRegistry().source(id: source)?.terms.attribution
         }
 
         /// Whether Use for… may act now: its room and layout are the ones open, the item is there and unlocked, the

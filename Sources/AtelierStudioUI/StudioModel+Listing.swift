@@ -861,15 +861,15 @@
         func listingPlacingEnded(_ id: UUID, saved: Bool, piece: Piece? = nil) {
             guard let row = listingRow(id), row.phase == .placing else { return }
             if saved {
-                var credit: String?
                 if let origin = row.origin, var piece {
                     // The piece keeps where it came from; a failure to write it leaves the piece as it was saved.
                     piece.suggestedFrom = origin
                     try? pieceCatalog.update(piece)
                     reloadPieces(readingPlacements: false)
-                    credit = suggestionCredit(forSource: origin.source)
                 }
-                if let target = row.target, let piece { suggestionPieceSaved(piece, target: target, credit: credit) }
+                if let target = row.target, let piece {
+                    suggestionPieceSaved(piece, target: target, source: row.origin?.source)
+                }
                 endListingRow(id)
                 return
             }

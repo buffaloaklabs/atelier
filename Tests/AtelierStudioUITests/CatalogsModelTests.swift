@@ -49,6 +49,7 @@
             f.model.beginInstall(f.folder.path)
             await f.model.waitForIdle()
             f.model.confirmInstall()
+            await f.model.waitForIdle()
         }
 
         @Test func rowsListNothingBeforeAnInstall() throws {
@@ -71,12 +72,11 @@
             #expect(PluginStore(dataDirectory: f.data).installedIDs().isEmpty)
             f.model.cancelInstall()
             #expect(f.model.install == nil && PluginStore(dataDirectory: f.data).installedIDs().isEmpty)
-            // The staged copy is gone too.
+            // The staged copy is gone too: no `.staging-` folder is left in the plugin store.
             let root = PluginStore(dataDirectory: f.data).root
-            let left = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).filter {
-                !$0.hasPrefix(".") || $0.hasPrefix(".staged")
-            }
-            #expect(left.filter { $0 != "trust.json" && $0 != "settings.json" }.isEmpty, "\(left)")
+            let left = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [])
+            #expect(left.filter { $0.hasPrefix(".staging-") }.isEmpty, "\(left)")
+            #expect(left.filter { $0 != "trust.json" && $0 != "settings.json" && $0 != ".lock" }.isEmpty, "\(left)")
         }
 
         @Test func confirmingInstallsAndListsThePlugin() async throws {
@@ -98,6 +98,7 @@
                     return false
                 }())
             f.model.confirmInstall()
+            await f.model.waitForIdle()
             #expect(f.model.rows.isEmpty)
         }
 
@@ -120,7 +121,9 @@
             let refused = try #require(f.model.runResults["example-lamps"])
             #expect(refused.contains("feedToken") && refused.contains("no value"), "\(refused)")
             #expect(f.transport.requests.isEmpty && f.model.rows.first?.lastRun == nil)
-            #expect(f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value"))
+            let kept = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            await f.model.waitForIdle()
+            #expect(kept)
             f.model.run("example-lamps")
             await f.model.waitForIdle()
             let line = try #require(f.model.runResults["example-lamps"])
@@ -139,11 +142,13 @@
             let f = try fixture()
             try await installed(f)
             _ = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            await f.model.waitForIdle()
             let copy = PluginStore(dataDirectory: f.data).folder("example-lamps").appending(
                 path: "tests/basic/feed.csv")
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: copy.path)
             try Data("tampered".utf8).write(to: copy)
             f.model.reload()
+            await f.model.waitForIdle()
             #expect(f.model.rows.first?.intact == false)
             f.model.run("example-lamps")
             await f.model.waitForIdle()
@@ -154,7 +159,9 @@
         @Test func aSecretIsNeverKeptInTheModel() async throws {
             let f = try fixture()
             try await installed(f)
-            #expect(f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value"))
+            let kept = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            await f.model.waitForIdle()
+            #expect(kept)
             #expect(f.secrets.accounts == ["plugin.example-lamps.feedToken"])
             #expect(f.model.rows.first?.missingSettings.isEmpty == true)
             let status = try #require(f.model.rows.first?.settings.first { $0.key == "feedToken" })
@@ -166,13 +173,16 @@
                 contentsOf: PluginStore(dataDirectory: f.data).settingsFile, encoding: .utf8)
             #expect(!(settings ?? "").contains("a-made-up-token-value"))
             f.model.removeSecret("example-lamps", key: "feedToken")
+            await f.model.waitForIdle()
             #expect(f.secrets.accounts.isEmpty && f.model.rows.first?.missingSettings == ["feedToken"])
         }
 
         @Test func aTooShortSecretIsRefusedWithWords() async throws {
             let f = try fixture()
             try await installed(f)
-            #expect(!f.model.saveSecret("example-lamps", key: "feedToken", value: "x"))
+            let kept = f.model.saveSecret("example-lamps", key: "feedToken", value: "x")
+            await f.model.waitForIdle()
+            #expect(!kept)
             #expect(f.model.problem?.contains("at least") == true && f.secrets.accounts.isEmpty)
         }
 
@@ -180,11 +190,14 @@
             let f = try fixture()
             try await installed(f)
             f.model.savePlain("example-lamps", key: "storeID", value: "store 12")
+            await f.model.waitForIdle()
             #expect(f.model.rows.first?.settings.first { $0.key == "storeID" }?.plainValue == "store 12")
             f.model.savePlain("example-lamps", key: "storeID", value: "a\nb")
+            await f.model.waitForIdle()
             #expect(f.model.problem?.contains("line break") == true)
             #expect(f.model.rows.first?.settings.first { $0.key == "storeID" }?.plainValue == "store 12")
             f.model.savePlain("example-lamps", key: "storeID", value: "")
+            await f.model.waitForIdle()
             #expect(f.model.rows.first?.settings.first { $0.key == "storeID" }?.isSet == false)
         }
 
@@ -192,9 +205,11 @@
             let f = try fixture()
             try await installed(f)
             f.model.tighten("example-lamps", TermsTightening.Request(noPhotos: true, refreshDays: 7))
+            await f.model.waitForIdle()
             let row = try #require(f.model.rows.first)
             #expect(!row.terms.mayKeepPhotos && row.terms.refreshDays == 7 && row.manifestTerms.refreshDays == 30)
             f.model.tighten("example-lamps", TermsTightening.Request(refreshDays: 90))
+            await f.model.waitForIdle()
             #expect(f.model.problem?.contains("would loosen") == true)
             #expect(f.model.rows.first?.terms.refreshDays == 7)
         }
@@ -203,6 +218,7 @@
             let f = try fixture()
             try await installed(f)
             _ = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            await f.model.waitForIdle()
             f.model.run("example-lamps")
             await f.model.waitForIdle()
             f.model.askRemove("example-lamps")
@@ -212,12 +228,59 @@
             #expect(f.model.removal == nil && f.model.rows.count == 1 && !f.secrets.accounts.isEmpty)
             f.model.askRemove("example-lamps")
             f.model.confirmRemove()
+            await f.model.waitForIdle()
             #expect(f.model.rows.isEmpty && f.secrets.accounts.isEmpty)
             #expect(f.model.removed?.contains("Removed Example Lamps") == true)
             #expect(
                 !FileManager.default.fileExists(
                     atPath: SuggestionStore(dataDirectory: f.data).sourceFolder("example-lamps").path))
             #expect(PluginStore(dataDirectory: f.data).installedIDs().isEmpty)
+        }
+
+        @Test func aFailedPreparationOfAnEarlierSourceNeverReplacesALaterOne() async throws {
+            let f = try fixture()
+            let empty = try temporaryDirectory()
+            f.model.beginInstall(empty.path)
+            f.model.beginInstall(f.folder.path)
+            await f.model.waitForIdle()
+            guard case .asking? = f.model.install?.phase else {
+                Issue.record("expected the second source's summary, got \(String(describing: f.model.install))")
+                return
+            }
+            #expect(f.model.install?.source == f.folder.path)
+        }
+
+        @Test func aPluginCannotBeRemovedWhileItRunsAndItsLateWriteIsRefused() async throws {
+            let f = try fixture()
+            try await installed(f)
+            _ = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            await f.model.waitForIdle()
+            f.model.run("example-lamps")
+            #expect(f.model.running.contains("example-lamps"))
+            f.model.askRemove("example-lamps")
+            #expect(f.model.removal == nil && f.model.problem?.contains("Wait for the run") == true)
+            await f.model.waitForIdle()
+            f.model.askRemove("example-lamps")
+            #expect(f.model.removal != nil)
+            // While the question is up a run does not start.
+            f.model.run("example-lamps")
+            #expect(!f.model.running.contains("example-lamps"))
+        }
+
+        @Test func removingWithoutSecretServicesSaysWhy() async throws {
+            let data = try temporaryDirectory()
+            let scratch = try temporaryDirectory()
+            let mock = plugin()
+            let folder = try mock.write(in: scratch)
+            let model = CatalogsModel(dataDirectory: data, services: nil, now: { Self.fetched })
+            model.beginInstall(folder.path)
+            await model.waitForIdle()
+            model.confirmInstall()
+            await model.waitForIdle()
+            model.askRemove("example-lamps")
+            model.confirmRemove()
+            #expect(model.problem?.contains("nothing was removed") == true)
+            #expect(model.rows.count == 1)
         }
     }
 #endif

@@ -73,6 +73,38 @@ public struct SuggestionStore: Sendable {
         }
     }
 
+    /// The index's lock, `suggestions/.lock`: every read-modify-write of `products.json` holds it, so two writers (a
+    /// pass, a run's indexing, a purge, a removal) never lose each other's products (decision 958).
+    var lockFile: URL { root.appending(path: ".lock") }
+
+    /// Runs `body` holding an exclusive `flock` on `lockFile`. Not re-entrant: `body` must not call another locked
+    /// operation.
+    func locked<Result>(_ body: () throws(SuggestionStoreError) -> Result) throws(SuggestionStoreError) -> Result {
+        do { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) } catch {
+            throw .unwritable(path: root.path, reason: error.localizedDescription)
+        }
+        let descriptor = open(lockFile.path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o644)
+        guard descriptor >= 0 else { throw .unwritable(path: lockFile.path, reason: "could not open the lock") }
+        defer { close(descriptor) }
+        while flock(descriptor, LOCK_EX) != 0 {
+            if errno != EINTR { throw .unwritable(path: lockFile.path, reason: "could not take the lock") }
+        }
+        defer { flock(descriptor, LOCK_UN) }
+        return try body()
+    }
+
+    /// Reads the products, applies `change` and writes the result, all under the lock, and returns what it wrote.
+    @discardableResult
+    public func updateProducts(
+        _ change: ([SuggestionProduct]) -> [SuggestionProduct]
+    ) throws(SuggestionStoreError) -> [SuggestionProduct] {
+        try locked { () throws(SuggestionStoreError) -> [SuggestionProduct] in
+            let next = change(try products())
+            try write(products: next)
+            return next
+        }
+    }
+
     /// Appends one judgment.
     public func appendJudgment(_ line: SuggestionJudgmentLine) throws(SuggestionStoreError) {
         try JSONLines.append(line, to: judgmentsFile)

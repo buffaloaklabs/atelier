@@ -10,8 +10,11 @@ extension SuggestionOrigin {
             !entry.isExpired(at: now) && registry.source(id: entry.source)?.terms.showableInStudio == true
         }
         guard let entry = shown ?? product.sources.first else { return nil }
+        // A terms version past what a piece records is cut deliberately rather than dropping the whole origin, which
+        // the validator would refuse (manifests keep to the limit; a hand-placed catalog file might not).
+        let version = entry.termsVersion.map { String($0.prefix(SuggestionOrigin.maximumTermsVersionLength)) }
         return SuggestionOrigin(
-            source: entry.source, termsVersion: entry.termsVersion, fetchedAt: entry.fetchedAt,
+            source: entry.source, termsVersion: version?.isEmpty == true ? nil : version, fetchedAt: entry.fetchedAt,
             expiresAt: entry.expiresAt)
     }
 

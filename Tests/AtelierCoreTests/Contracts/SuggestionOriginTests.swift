@@ -24,7 +24,8 @@ struct SuggestionOriginTests {
         #expect(
             JSONSchemaValidator.validate(data, against: PieceList.jsonSchema, definitions: ContractSchemas.definitions)
                 == [])
-        #expect(list.schemaVersion == 1)
+        #expect(list.schemaVersion == 4)
+        #expect(PieceList(pieces: [piece(nil, id: "plain-sofa")]).schemaVersion == 1)
     }
 
     @Test func anOlderCatalogStillDecodesAndHoldsNoOrigin() throws {
@@ -54,5 +55,16 @@ struct SuggestionOriginTests {
                 "/pieces/0/suggestedFrom/source", "/pieces/1/suggestedFrom/source",
                 "/pieces/2/suggestedFrom/termsVersion", "/pieces/3/suggestedFrom/termsVersion",
             ])
+    }
+
+    @Test func aVersionOneCatalogStillReadsAndANewerOneIsRefused() throws {
+        let data = try Data(contentsOf: fixturesRoot.appending(path: "pieces/catalog.json"))
+        let old = try ContractCoding.decoder.decode(PieceList.self, from: data)
+        #expect(old.schemaVersion == 1)
+        _ = try old.validated()
+        #expect(throws: ValidationError.self) { try PieceList(schemaVersion: 5, pieces: []).validated() }
+        // An older build, whose newest version is 3, refuses what holds an origin.
+        let withOrigin = PieceList(pieces: [piece(Self.origin)])
+        #expect(withOrigin.schemaVersion > 3)
     }
 }

@@ -72,7 +72,7 @@ struct PieceTests {
                 "/pieces/0/id", "/pieces/2/id", "/pieces/3/name", "/pieces/4/size/width", "/pieces/5/size/depth",
                 "/pieces/6/modelFile", "/pieces/7/modelFile", "/pieces/8/productURL", "/pieces/9/productURL",
             ])
-        #expect(issues(PieceList(schemaVersion: 4, pieces: [])).map(\.path) == ["/schemaVersion"])
+        #expect(issues(PieceList(schemaVersion: 5, pieces: [])).map(\.path) == ["/schemaVersion"])
         #expect(issues(PieceList(schemaVersion: 0, pieces: [])).map(\.path) == ["/schemaVersion"])
     }
 
@@ -170,7 +170,7 @@ struct PieceTests {
     }
 
     @Test func aCatalogWithAnImageIsVersionTwo() throws {
-        #expect(PieceList.currentSchemaVersion == 3)
+        #expect(PieceList.currentSchemaVersion == 4)
         #expect(PieceList.schemaVersion(for: [PieceTests.harbor]) == 1)
         #expect(PieceList.schemaVersion(for: [PieceTests.harbor, PieceTests.rug]) == 2)
         var cleared = PieceTests.rug
@@ -178,7 +178,7 @@ struct PieceTests {
         let plain = PieceList(pieces: [cleared])
         #expect(plain.schemaVersion == 1)
         #expect(!String(decoding: try ContractCoding.encoder.encode(plain), as: UTF8.self).contains("surfaceImage"))
-        #expect(!issues(PieceList(schemaVersion: 4, pieces: [])).isEmpty)
+        #expect(!issues(PieceList(schemaVersion: 5, pieces: [])).isEmpty)
     }
 
     @Test func theFixtureCatalogEncodesAsBefore() throws {
