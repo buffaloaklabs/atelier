@@ -138,6 +138,12 @@
             .background {
                 Color.clear.sheet(isPresented: $model.showsGenerationSettings) { GenerationSettingsSheet(model: model) }
             }
+            // Settings' Catalogs pane (decision 954).
+            .background {
+                Color.clear.sheet(isPresented: $model.showsCatalogs) {
+                    if let catalogs = model.catalogs() { CatalogsSheet(model: model, catalogs: catalogs) }
+                }
+            }
             // The finish sheet, the room's or the layout's floor or walls (decision 768).
             .background {
                 Color.clear.sheet(isPresented: finishSheetPresented) {

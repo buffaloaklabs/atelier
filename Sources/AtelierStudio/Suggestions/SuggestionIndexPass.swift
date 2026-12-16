@@ -82,11 +82,21 @@ public struct SuggestionIndexPass: Sendable {
             promptHash: judge.promptHash, startedAt: now())
         info.problems = problems
         try log.write(info)
-        var products = SuggestionNormalizer.normalize(
-            records, source: source.id, into: try store.products(), seenAt: now(), complete: complete,
-            stamp: stamp)
-        try store.write(products: products)
+        let seenAt = now()
+        var products = try store.updateProducts { existing in
+            SuggestionNormalizer.normalize(
+                records, source: source.id, into: existing, seenAt: seenAt, complete: complete, stamp: stamp)
+        }
         let judged = try store.judgments()
+        // Kinds the pass proposed, applied to the index as it is when the pass ends rather than as it was when the
+        // pass began, so another writer's fresher stamps and prices stand and a product it dropped stays dropped
+        // (decision 958).
+        var proposedKinds: [String: SuggestionKindReading] = [:]
+        // A product past its refresh deadline is kept for Show expired only: no model call and no photo fetch on it.
+        let passNow = now()
+        func isKeptExpired(_ product: SuggestionProduct) -> Bool {
+            SuggestionAttribution.isExpired(product, now: passNow)
+        }
 
         var state = RunState()
         var status = SuggestionPassStatus.finished
@@ -96,7 +106,9 @@ public struct SuggestionIndexPass: Sendable {
             var index = 0
             while index < products.count, status == .finished {
                 let product = products[index]
-                guard product.kindReading == .unmapped, product.sources.first?.source == source.id else {
+                guard product.kindReading == .unmapped, product.sources.first?.source == source.id,
+                    !isKeptExpired(product)
+                else {
                     index += 1
                     continue
                 }
@@ -121,6 +133,7 @@ public struct SuggestionIndexPass: Sendable {
                         errorKind: outcome.reading == nil ? (outcome.errorKind ?? .other) : nil))
                 if let reading = outcome.reading, reading != .unmapped {
                     products[index] = SuggestionNormalizer.proposing(reading, for: product)
+                    proposedKinds[product.id] = reading
                     state.proposed += 1
                     state.resetWait()
                     info.failures[product.id] = nil
@@ -140,7 +153,7 @@ public struct SuggestionIndexPass: Sendable {
 
         // Then judging.
         var queue = products.indices.filter { index in
-            products[index].kind != nil
+            products[index].kind != nil && !isKeptExpired(products[index])
                 && judged[products[index].id]?.isCurrent(promptHash: judge.promptHash, judgedBy: judge.modelName)
                     != true
         }
@@ -204,7 +217,18 @@ public struct SuggestionIndexPass: Sendable {
         }
         if status == .finished, Task.isCancelled { status = .interrupted }
 
-        try store.write(products: products)
+        if !proposedKinds.isEmpty {
+            products = try store.updateProducts { current in
+                current.map { product in
+                    guard let reading = proposedKinds[product.id], product.kindReading == .unmapped else {
+                        return product
+                    }
+                    return SuggestionNormalizer.proposing(reading, for: product)
+                }
+            }
+        } else {
+            products = try store.products()
+        }
         let judgedNow = try store.judgments()
         let remaining = products.filter {
             $0.kind != nil

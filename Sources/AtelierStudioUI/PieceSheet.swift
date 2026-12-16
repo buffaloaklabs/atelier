@@ -47,6 +47,12 @@
                     }
                     .frame(width: 300)
                 }
+                if let id = state.pieceID, let piece = model.pieces.first(where: { $0.id == id }),
+                    let words = model.suggestionOriginWords(of: piece)
+                {
+                    Text(words).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let problem = state.saveProblem {
                     Text(problem).font(.callout).foregroundStyle(colors.hard)
                 }

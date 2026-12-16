@@ -181,19 +181,6 @@ public struct PluginsCommand: AsyncParsableCommand {
         }.map(\.key)
     }
 
-    /// What a program may read and run beyond its own folder, for the install and check prompts (decision 970): the
-    /// system's folders and its interpreter's Homebrew folder, and where a linked interpreter really is.
-    static func programReach(_ program: PluginProgram) -> [String] {
-        let real = program.interpreter.map { ProgramFiles.realPath(of: URL(fileURLWithPath: $0)).path }
-        let prefix = real.flatMap(ProgramSandboxProfile.interpreterPrefix(for:))
-        var lines = [
-            "  it may also read: "
-                + ProgramSandboxProfile.readableSummary(interpreterPrefix: prefix).joined(separator: ", ")
-        ]
-        if let real, real != program.interpreter { lines.append("  its interpreter is really \(real)") }
-        return lines
-    }
-
     /// A terms line for a person: the effective terms in words, with the version.
     static func termsLine(_ terms: SuggestionSourceTerms) -> String {
         terms.words + (terms.termsVersion.map { "; terms version \($0)" } ?? "")

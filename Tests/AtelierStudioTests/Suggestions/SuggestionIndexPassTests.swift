@@ -223,4 +223,51 @@ struct SuggestionIndexPassTests {
         #expect(first.folder.lastPathComponent == "2026-12-11-made-up")
         #expect(second.folder.lastPathComponent == "2026-12-11-made-up-2")
     }
+
+    @Test func anotherWritersChangesDuringAPassStandAndADroppedProductStaysDropped() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let dropped = SuggestionNormalizer.productID(source: "made-up", itemID: "U1")
+        let renamed = SuggestionNormalizer.productID(source: "made-up", itemID: "S2")
+        let flag = Mutex(false)
+        let judge = StandInProductJudge(promptHash: "hash-1", profileVersions: ["japandi": 1]) { _ in
+            if flag.withLock({
+                let was = $0
+                $0 = true
+                return !was
+            }) {
+                // Another writer, while the pass is judging: renames one product, drops the one the pass proposed a kind
+                // for and adds a new one.
+                _ = try? store.updateProducts { products in
+                    var next = products.filter { $0.id != dropped }
+                    if let index = next.firstIndex(where: { $0.id == renamed }) {
+                        next[index].name = "Renamed by another writer"
+                    }
+                    var added = SuggestionMatcherTests.product("added-meanwhile")
+                    added.sources = [ProductSourceRef(source: "example-lamps", itemID: "A1")]
+                    next.append(added)
+                    return next
+                }
+            }
+            return ProductJudgingOutcome(judgment: SuggestionIndexPassTests.judgment, errorKind: nil)
+        }
+        _ = try await Self.run(Self.pass(store, judge: judge))
+        #expect(flag.withLock { $0 })
+        let products = try store.products()
+        #expect(products.contains { $0.id == "added-meanwhile" })
+        #expect(products.contains { $0.name == "Renamed by another writer" })
+        #expect(!products.contains { $0.id == dropped })
+    }
+
+    @Test func noModelCallIsMadeForAProductWhoseEveryEntryHasExpired() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let recorder = Recorder()
+        // The first pass indexes with stamps that have long expired (refresh after 1 day, fetched long ago).
+        let stamp = SourceStamp(fetchedAt: Date(timeIntervalSince1970: 1_000_000), refreshDays: 1, termsVersion: "1")
+        let pass = SuggestionIndexPass(
+            store: store, source: TermsSource(keepsPhotos: false), records: Self.records(), stamp: stamp,
+            judge: recorder.judge(), kindProposer: Self.sofaProposer, transport: nil, limit: nil, sleep: { _ in })
+        let (summary, _) = try await Self.run(pass)
+        #expect(summary.calls == 0 && summary.judged == 0 && summary.proposed == 0)
+        #expect(recorder.requests.withLock { $0.isEmpty })
+    }
 }

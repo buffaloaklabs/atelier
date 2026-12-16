@@ -23,7 +23,8 @@
                 HStack {
                     Text(
                         SuggestionSheetText.footer(
-                            sources: state.candidates.flatMap { $0.product.sources.map(\.source) })
+                            sources: state.candidates.flatMap { $0.product.sources.map(\.source) },
+                            credits: state.footerCredits, uncredited: state.uncredited)
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -74,6 +75,12 @@
                             set: { model.setSuggestionFilters(includeSizeUnknown: $0) })
                     )
                     .help("Include products whose size is unknown or read doubtfully")
+                    Toggle(
+                        "Show expired",
+                        isOn: Binding(
+                            get: { state.showExpired }, set: { model.setSuggestionFilters(showExpired: $0) })
+                    )
+                    .help("Include products whose source's terms have ended their listing, marked as expired")
                 }
                 .toggleStyle(.checkbox)
                 if let problem = state.budgetProblem {
@@ -120,7 +127,14 @@
                         Text(maker).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(SuggestionText.price(product)).monospacedDigit()
+                    Text(SuggestionText.price(product, expired: state.expired.contains(product.id))).monospacedDigit()
+                        .foregroundStyle(
+                            state.expired.contains(product.id) ? .secondary : .primary)
+                }
+                if state.expired.contains(product.id),
+                    let note = SuggestionAttribution.expiredNote(product, now: state.now)
+                {
+                    Text(note).font(.caption).foregroundStyle(colors.soft)
                 }
                 Text(
                     "\(SuggestionText.size(candidate)) · \(SuggestionText.difference(candidate, item: state.item.size))"
@@ -128,6 +142,9 @@
                 .monospacedDigit()
                 Text(SuggestionText.why(candidate, profile: state.profile))
                     .foregroundStyle(.secondary)
+                if let credits = state.credits[product.id], !credits.isEmpty {
+                    Text(credits.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                }
                 HStack {
                     Text(SuggestionSheetText.fit(candidate, checking: state.isChecking))
                         .foregroundStyle(fitStyle(candidate))

@@ -28,6 +28,18 @@ public enum PluginManifestValidator {
         "identifiers.asin", "identifiers.sku", "dimensions.width", "dimensions.depth", "dimensions.height",
         "offers.amount", "offers.currency", "photos", "deleted", "affiliateURL",
     ]
+    /// How long the manifest's words for a person may be. The owner reads them in the pane, which is the trust gate, so
+    /// they are short and plain: no line break or control character, and `termsVersion` fits what a piece records.
+    public static let textLimits = (name: 80, version: 40, license: 64, termsVersion: 80, attribution: 200, label: 80)
+
+    /// An error when `text` holds a line break or any control character, or is longer than `limit` characters.
+    static func checkText(_ text: String, at path: String, limit: Int, error: (String, String) -> Void) {
+        if text.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) {
+            error(path, "may not hold a line break or a control character")
+        }
+        if text.count > limit { error(path, "must be at most \(limit) characters") }
+    }
+
     /// The mappings every feed must give.
     public static let requiredTargets = ["itemID", "name", "pageURL"]
 
@@ -186,6 +198,9 @@ public enum PluginManifestValidator {
         }
         if manifest.name.trimmingCharacters(in: .whitespaces).isEmpty { error("/name", "must not be empty") }
         if manifest.version.trimmingCharacters(in: .whitespaces).isEmpty { error("/version", "must not be empty") }
+        checkText(manifest.name, at: "/name", limit: textLimits.name, error: error)
+        checkText(manifest.version, at: "/version", limit: textLimits.version, error: error)
+        checkText(manifest.license, at: "/license", limit: textLimits.license, error: error)
         if manifest.license.trimmingCharacters(in: .whitespaces).isEmpty {
             error("/license", "must name the plugin's license as an SPDX expression")
         } else if manifest.license.count > 64 {
@@ -198,6 +213,13 @@ public enum PluginManifestValidator {
         let terms = manifest.terms
         if terms.termsVersion.trimmingCharacters(in: .whitespaces).isEmpty {
             error("/terms/termsVersion", "must not be empty")
+        }
+        checkText(terms.termsVersion, at: "/terms/termsVersion", limit: textLimits.termsVersion, error: error)
+        if let attribution = terms.attribution {
+            if attribution.trimmingCharacters(in: .whitespaces).isEmpty {
+                error("/terms/attribution", "must not be empty when given")
+            }
+            checkText(attribution, at: "/terms/attribution", limit: textLimits.attribution, error: error)
         }
         if let days = terms.refreshDays, days < 1 { error("/terms/refreshDays", "must be at least 1") }
         if let days = terms.removalDeadlineDays, days < 1 {
@@ -246,6 +268,7 @@ public enum PluginManifestValidator {
             if setting.label.trimmingCharacters(in: .whitespaces).isEmpty {
                 error("/settings/\(index)/label", "must not be empty")
             }
+            checkText(setting.label, at: "/settings/\(index)/label", limit: textLimits.label, error: error)
         }
         return keys
     }

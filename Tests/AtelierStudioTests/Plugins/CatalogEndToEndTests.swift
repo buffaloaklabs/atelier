@@ -149,7 +149,7 @@ struct CatalogEndToEndTests {
             SuggestionSources.showable(products, registry: registry, now: expiry.addingTimeInterval(-1)).count == 6)
         #expect(SuggestionSources.showable(products, registry: registry, now: expiry).isEmpty)
         // The purge deletes the products, their judgments and the catalog file with them.
-        let summary = try store.purgeExpired(now: expiry)
+        let summary = try store.purgeExpired(now: expiry, graceDays: { _ in 0 })
         #expect(summary.productsDropped == 6 && summary.judgmentsDeleted == 6 && summary.filesDeleted == 1)
         #expect(try store.products().isEmpty)
         #expect(SourceRegistry.load(store: store).sources.map(\.id) == ["made-up"])

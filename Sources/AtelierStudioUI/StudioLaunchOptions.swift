@@ -212,6 +212,20 @@
         /// `--suggest-saved <item-id>=<piece-id>`: with `--suggestion-script`, offer a catalog piece as saved from a
         /// suggestion's import for the item, as Use for… shows it.
         var suggestSaved: SuggestSaved?
+        /// `--suggest-show-expired`: with `--suggest`, turn Show expired on, so the sheet lists marked products
+        /// (decision 952).
+        var suggestShowsExpired = false
+        /// `--catalogs-demo`: two made-up catalog plugins installed in a temporary data directory, their products
+        /// indexed there (beside the suggestion script's when both are given), so no launch reads or writes the
+        /// owner's plugins and none reaches the network (decision 954).
+        var catalogsDemo = false
+        /// `--catalogs-pane`: with `--catalogs-demo`, show Settings' Catalogs pane as a sheet over the window.
+        var catalogsPane = false
+        /// `--catalogs-install <folder>`: with `--catalogs-pane`, review installing the plugin in the folder, so the
+        /// shot shows what the owner reads before accepting.
+        var catalogsInstall: URL?
+        /// `--catalogs-remove <id>`: with `--catalogs-pane`, ask whether to remove that plugin.
+        var catalogsRemove: String?
 
         struct SuggestSaved: Sendable, Equatable {
             var itemID: String
@@ -481,6 +495,22 @@
                 throw .conflicting("--suggest-saved", "without --suggestion-script")
             }
             if suggest != nil && suggestSaved != nil { throw .conflicting("--suggest", "--suggest-saved") }
+            if suggestShowsExpired && suggest == nil {
+                throw .conflicting("--suggest-show-expired", "without --suggest")
+            }
+            if catalogsDemo && (house != nil || fixtureHouse == nil) {
+                throw .conflicting("--catalogs-demo", house != nil ? "--house" : "without --fixture-house")
+            }
+            if catalogsPane && !catalogsDemo { throw .conflicting("--catalogs-pane", "without --catalogs-demo") }
+            if catalogsInstall != nil && !catalogsPane {
+                throw .conflicting("--catalogs-install", "without --catalogs-pane")
+            }
+            if catalogsRemove != nil && !catalogsPane {
+                throw .conflicting("--catalogs-remove", "without --catalogs-pane")
+            }
+            if catalogsInstall != nil && catalogsRemove != nil {
+                throw .conflicting("--catalogs-install", "--catalogs-remove")
+            }
             if suggest != nil || suggestSaved != nil, room == nil {
                 throw .conflicting(suggest != nil ? "--suggest" : "--suggest-saved", "without --room")
             }
@@ -749,6 +779,11 @@
                 case "--listing-script": options.listingScript = try fileURL(for: argument)
                 case "--suggestion-script": options.suggestionScript = try fileURL(for: argument)
                 case "--suggest": options.suggest = try value(for: argument)
+                case "--suggest-show-expired": options.suggestShowsExpired = true
+                case "--catalogs-demo": options.catalogsDemo = true
+                case "--catalogs-pane": options.catalogsPane = true
+                case "--catalogs-install": options.catalogsInstall = try fileURL(for: argument)
+                case "--catalogs-remove": options.catalogsRemove = try value(for: argument)
                 case "--suggest-saved":
                     let text = try value(for: argument)
                     let parts = text.split(separator: "=", maxSplits: 1).map(String.init)

@@ -55,6 +55,8 @@
             var stashedRetexture: RetextureState?
             /// The item a suggestion's import is for, offered Use for… once its piece is saved (decision 873).
             var target: SuggestionTarget?
+            /// The source and terms of that suggestion, written to the piece once it is saved (decision 953).
+            var origin: SuggestionOrigin?
 
             /// Whether the row waits on the owner or has stopped: nothing runs for it.
             var isIdle: Bool {
@@ -859,7 +861,15 @@
         func listingPlacingEnded(_ id: UUID, saved: Bool, piece: Piece? = nil) {
             guard let row = listingRow(id), row.phase == .placing else { return }
             if saved {
-                if let target = row.target, let piece { suggestionPieceSaved(piece, target: target) }
+                if let origin = row.origin, var piece {
+                    // The piece keeps where it came from; a failure to write it leaves the piece as it was saved.
+                    piece.suggestedFrom = origin
+                    try? pieceCatalog.update(piece)
+                    reloadPieces(readingPlacements: false)
+                }
+                if let target = row.target, let piece {
+                    suggestionPieceSaved(piece, target: target, source: row.origin?.source)
+                }
                 endListingRow(id)
                 return
             }

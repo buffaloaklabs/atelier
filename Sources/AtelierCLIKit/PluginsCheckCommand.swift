@@ -89,7 +89,7 @@ extension PluginsCommand {
                         + " (\(manifest.program?.executable ?? "")). Checking it runs it in the sandbox on this Mac, with no "
                         + "network, over the recorded responses in its tests.")
                 if let program = manifest.program {
-                    for line in PluginsCommand.programReach(program) { console.output(line) }
+                    for line in PluginInstallSummary.programReach(program) { console.output(line) }
                 }
                 guard let answer = PluginsCommand.confirm("Run it? [y/N]") else {
                     console.error("There is no terminal to ask on; pass --trust to run it.")

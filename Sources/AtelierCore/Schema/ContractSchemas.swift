@@ -34,6 +34,7 @@ public enum ContractSchemas {
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
+            SuggestionOrigin.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self,
             WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self,
             CatalogTerms.self, CatalogHeader.self, CatalogOffer.self, CatalogMedia.self, CatalogOption.self,
@@ -94,6 +95,12 @@ extension JSONSchema {
 
     static let identifier = JSONSchema.string(enum: nil, pattern: "^\\S+$", description: nil)
     static let text = JSONSchema.string(enum: nil, pattern: nil, description: nil)
+    /// One line of 1 to `maximum` characters with no control character (a plugin manifest's words for a person).
+    static func plainText(maximum: Int) -> JSONSchema {
+        .string(
+            enum: nil, pattern: "^[^\\u0000-\\u001f\\u007f]{1,\(maximum)}$",
+            description: "One line, at most \(maximum) characters, with no control character.")
+    }
     static let date = JSONSchema.string(
         enum: nil, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
         description: "ISO 8601 date and time.")
@@ -642,13 +649,29 @@ extension Piece: SchemaDescribed {
                     description: "The MagicPlan furniture the piece was imported from, as the plan read then."),
                 "heightUnconfirmed": .boolean,
                 "surfaceImage": SurfaceImage.reference,
+                "suggestedFrom": SuggestionOrigin.reference,
             ],
             optional: [
                 "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
                 "selection", "finishes", "mirrored", "retexture",
-                "magicPlan", "heightUnconfirmed", "surfaceImage",
+                "magicPlan", "heightUnconfirmed", "surfaceImage", "suggestedFrom",
             ],
             description: "A real product the owner may put in the house.")
+    }
+}
+
+extension SuggestionOrigin: SchemaDescribed {
+    public static let schemaName = "SuggestionOrigin"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "source": .string(enum: nil, pattern: "^[a-z0-9-]{1,40}$", description: "The catalog source's ID."),
+                "termsVersion": .text,
+                "fetchedAt": .date,
+                "expiresAt": .date,
+            ],
+            optional: ["termsVersion", "fetchedAt", "expiresAt"],
+            description: "The catalog source and terms of the suggestion a piece was imported from.")
     }
 }
 
@@ -1072,12 +1095,12 @@ extension PluginTerms: SchemaDescribed {
     public static var jsonSchema: JSONSchema {
         .record(
             [
-                "termsVersion": .text,
+                "termsVersion": .plainText(maximum: 80),
                 "mayStoreProducts": .boolean, "mayKeepPhotos": .boolean, "mayKeepModels": .boolean,
                 "mayShowInApp": .boolean,
                 "refreshDays": .integer, "removalDeadlineDays": .integer,
                 "automatedAccess": .cases(of: CatalogTerms.AutomatedAccess.self),
-                "attribution": .text,
+                "attribution": .plainText(maximum: 200),
             ], optional: ["refreshDays", "removalDeadlineDays", "attribution"],
             description: "What the source's terms allow; the host writes them into each catalog file's header.")
     }
@@ -1104,7 +1127,7 @@ extension PluginSetting: SchemaDescribed {
         .record(
             [
                 "key": .string(enum: nil, pattern: "^[A-Za-z][A-Za-z0-9]{0,31}$", description: nil),
-                "label": .text, "secret": .boolean, "required": .boolean,
+                "label": .plainText(maximum: 80), "secret": .boolean, "required": .boolean,
             ], optional: ["secret", "required"],
             description: "A value the owner supplies once, filling a {key} slot in the feed's URL or headers.")
     }
@@ -1189,7 +1212,8 @@ extension PluginManifest: SchemaDescribed {
             [
                 "manifestVersion": .integer,
                 "id": .string(enum: nil, pattern: CatalogHeader.sourcePattern, description: nil),
-                "name": .text, "version": .text, "license": .text, "tier": .integer,
+                "name": .plainText(maximum: 80), "version": .plainText(maximum: 40),
+                "license": .plainText(maximum: 64), "tier": .integer,
                 "terms": PluginTerms.reference, "network": PluginNetwork.reference,
                 "settings": .array(items: PluginSetting.reference, minItems: nil),
                 "feed": PluginFeed.reference, "program": PluginProgram.reference,

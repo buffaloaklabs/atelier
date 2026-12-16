@@ -89,6 +89,30 @@ public enum SuggestionText {
         return "\(sighting.price.words), seen \(formatter.string(from: sighting.seenAt))"
     }
 
+    /// The price as the sheet shows it at `now`: as `price(_:timeZone:)` while some source entry of the product is
+    /// current, else "$1,899.00, last seen Dec 13, expired" so an expired price never reads as current (decision 952).
+    public static func price(
+        _ product: SuggestionProduct, now: Date, registry: SourceRegistry? = nil, timeZone: TimeZone = .current
+    ) -> String {
+        price(
+            product, expired: SuggestionAttribution.isExpired(product, now: now, registry: registry),
+            timeZone: timeZone)
+    }
+
+    /// The price with its expiry already decided: "last seen … expired" when `expired`.
+    public static func price(_ product: SuggestionProduct, expired: Bool, timeZone: TimeZone = .current) -> String {
+        guard expired, let sighting = product.latestPrice else { return price(product, timeZone: timeZone) }
+        return "\(sighting.price.words), last seen \(dayWords(sighting.seenAt, timeZone: timeZone)), expired"
+    }
+
+    static func dayWords(_ date: Date, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "MMM d"
+        return formatter.string(from: date)
+    }
+
     /// An item's size, width × depth × height in feet and inches.
     public static func size(_ size: ItemSize) -> String {
         [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")

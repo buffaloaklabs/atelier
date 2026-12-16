@@ -696,7 +696,8 @@
             isAnySheetOpen || showsStyleGallery || piecePicker != nil
                 || repairProposal != nil || improvementProposal != nil || designerSheet != nil || critiqueSheet != nil
                 || showsCritiqueResult || showsModelCalls || sendState != nil || houseRename != nil
-                || showsGenerationSettings || pendingVariantDeletion != nil || pendingRoomDeletion != nil
+                || showsGenerationSettings || showsCatalogs || pendingVariantDeletion != nil
+                || pendingRoomDeletion != nil
                 || quickLookURL != nil || finishSheet != nil || coveringSheet != nil
         }
 
