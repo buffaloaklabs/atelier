@@ -122,3 +122,7 @@ It validates the manifest, translates each case without any request, reports the
 ## License
 
 This page and the manifest's schema are under the Apache License 2.0 (`LICENSE`), as the rest of `docs/plugins/` is (decision 929).
+
+## Testing a plugin in Drawing Room's own tests
+
+A test in the Drawing Room repository that needs a working plugin builds one with `MockCatalogPlugin` (`Sources/AtelierPluginTestSupport/`; decision 935) instead of writing a folder by hand: its products, its manifest, its feed and a stand-in network that serves it, and `installAndRun` to leave its catalog file in a data directory. Authors outside the repository check a plugin with `atelier plugins check`.

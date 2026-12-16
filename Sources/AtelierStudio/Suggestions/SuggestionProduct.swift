@@ -169,4 +169,13 @@ public struct SuggestionJudgmentLine: Codable, Sendable, Equatable {
         self.photoSHA256 = photoSHA256
         self.date = date
     }
+
+    /// The name of the made-up model, `stand-in` (decision 934): its judgments are never a real model's.
+    public static let standInModel = "stand-in"
+
+    /// Whether this judgment stands for a product judged under `hash` by the model `modelName`: the same prompt, and
+    /// not a stand-in's made-up judgment under a real model's pass, which judges the product again (decision 934).
+    public func isCurrent(promptHash hash: String, judgedBy modelName: String) -> Bool {
+        promptHash == hash && (model != Self.standInModel || modelName == Self.standInModel)
+    }
 }

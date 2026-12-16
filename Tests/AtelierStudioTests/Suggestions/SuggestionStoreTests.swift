@@ -16,6 +16,19 @@ struct SuggestionStoreTests {
             photoSHA256: nil, date: Date(timeIntervalSince1970: 1_797_000_000))
     }
 
+    /// A stand-in's judgment is current only for a stand-in's pass; a real model's pass judges the product again
+    /// (decision 934).
+    @Test func aStandInsJudgmentIsNotARealModelsToSkip() {
+        var line = Self.judgment("p1")
+        #expect(line.model == SuggestionJudgmentLine.standInModel)
+        #expect(line.isCurrent(promptHash: "hash", judgedBy: "stand-in"))
+        #expect(!line.isCurrent(promptHash: "hash", judgedBy: "pcc"))
+        #expect(!line.isCurrent(promptHash: "other", judgedBy: "stand-in"))
+        line.model = "pcc"
+        #expect(line.isCurrent(promptHash: "hash", judgedBy: "pcc"))
+        #expect(line.isCurrent(promptHash: "hash", judgedBy: "on-device"))
+    }
+
     @Test func productsRoundTrip() throws {
         let store = SuggestionStore(dataDirectory: try temporaryDirectory())
         #expect(!store.hasIndex)

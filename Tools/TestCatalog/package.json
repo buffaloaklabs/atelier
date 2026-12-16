@@ -1,0 +1,1 @@
+{"name":"drawingroom-test-catalog","private":true,"scripts":{"deploy":"cf deploy ./public --profile buffaloak"}}
