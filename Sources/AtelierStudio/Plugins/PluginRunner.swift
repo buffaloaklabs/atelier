@@ -104,20 +104,21 @@ public struct PluginRunner: Sendable {
             secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest),
             allowsPost: feed.method == .post)
         let fetchedAt = now()
-        let fetcher = FeedFetcher(
+        let previous = Self.previousSnapshot(in: store.sourceFolder(id), source: id)
+        var fetcher = FeedFetcher(
             transport: policed, manifest: manifest, feed: feed, settings: settings, limits: limits,
             gate: URLGate(hosts: manifest.network.hosts), redactor: redactor,
             secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest), now: now,
             limit: limit, fetchedAt: fetchedAt)
+        fetcher.previousPages = Set(previous.map(\.pageURL))
         let result = try await fetcher.fetch()
-        guard !result.products.isEmpty else {
+        guard !result.products.isEmpty || !result.deletes.isEmpty else {
             throw .nothingReadable(redacted(result.problems.first ?? "no row gave an item, a name and a page link"))
         }
         let complete =
             result.reachedEnd && !result.stoppedAtMaximum && limit == nil && result.invalidRows * 2 <= result.rows
 
         let folder = store.sourceFolder(id)
-        let previous = Self.previousSnapshot(in: folder, source: id)
         let products =
             complete
             ? result.products

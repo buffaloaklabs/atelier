@@ -401,4 +401,177 @@ struct PluginPaginationTests {
         defer { page.clean() }
         await #expect(throws: PluginRunError.self) { _ = try await page.runner().run("example-feed") }
     }
+
+    // MARK: Review fixes (decisions 947 to 949)
+
+    @Test func aShortPageWhoseTotalSaysMoreRemainsContinuesByWhatWasRead() async throws {
+        let transport = StandInTransport([
+            Self.base + "&offset=0&limit=2": Self.page(["A"], extra: #","total":3"#),
+            Self.base + "&offset=1&limit=2": Self.page(["B", "C"], extra: #","total":3"#),
+        ])
+        let rig = try PluginRunnerTests.Rig(
+            transport: transport,
+            manifest: Self.manifest {
+                $0.feed?.pagination = .init(
+                    type: .offset, maxPages: 5, param: "offset", sizeParam: "limit", size: 2, totalPath: "data.total")
+            })
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(try Self.ids(summary) == ["A", "B", "C"] && summary.complete)
+    }
+
+    @Test func noProgressWhileTheTotalSaysMoreRemainsIsIncomplete() async throws {
+        let transport = StandInTransport([
+            Self.base + "&offset=0": Self.page(["A", "B"], extra: #","total":5"#),
+            Self.base + "&offset=2": Self.page([], extra: #","total":5"#),
+        ])
+        let rig = try PluginRunnerTests.Rig(
+            transport: transport,
+            manifest: Self.manifest {
+                $0.feed?.pagination = .init(type: .offset, maxPages: 5, param: "offset", totalPath: "data.total")
+            })
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(!summary.complete && summary.products == 2)
+        #expect(summary.problems.contains { $0.contains("total is 5") })
+    }
+
+    @Test func aTotalThatIsNotAWholeNumberIsReportedAndLeavesTheRunIncomplete() async throws {
+        let transport = StandInTransport([
+            Self.base + "&offset=0": Self.page(["A", "B"], extra: #","total":"1,000""#)
+        ])
+        let rig = try PluginRunnerTests.Rig(
+            transport: transport,
+            manifest: Self.manifest {
+                $0.feed?.pagination = .init(type: .offset, maxPages: 5, param: "offset", totalPath: "data.total")
+            })
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(!summary.complete && summary.problems.contains { $0.contains("not a whole number") })
+    }
+
+    @Test func aTokenWithPlusAndEqualsIsEncodedAndAnEncodedQueryIsLeftAlone() async throws {
+        let url = "https://feeds.example.com/items?token=\(Self.secret)&q=a%2Bb"
+        let transport = StandInTransport([
+            url: Self.page(["A"], extra: #","next":"a+b==""#),
+            url + "&pageToken=a%2Bb%3D%3D": Self.page(["B"], extra: #","next":null"#),
+        ])
+        let rig = try PluginRunnerTests.Rig(
+            transport: transport,
+            manifest: Self.manifest {
+                $0.feed?.url = "https://feeds.example.com/items?token={feedToken}&q=a%2Bb"
+                $0.feed?.pagination = .init(type: .token, maxPages: 5, param: "pageToken", tokenPath: "data.next")
+            })
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(try Self.ids(summary) == ["A", "B"] && summary.complete)
+        #expect(transport.requests[1].url.absoluteString.hasSuffix("q=a%2Bb&pageToken=a%2Bb%3D%3D"))
+    }
+
+    @Test func anXMLFeedsEmptyLastPageIsTheEnd() async throws {
+        func xml(_ ids: [String]) -> StandInTransport.Stub {
+            let rows = ids.map { #"<product id="\#($0)"><t>T</t><l>https://shop.example.com/\#($0)</l></product>"# }
+            return .body(Data(("<?xml version=\"1.0\"?><catalog>" + rows.joined() + "</catalog>").utf8))
+        }
+        let transport = StandInTransport([
+            Self.base + "&offset=0": xml(["X1", "X2"]), Self.base + "&offset=2": xml([]),
+        ])
+        let rig = try PluginRunnerTests.Rig(
+            transport: transport,
+            manifest: Self.manifest {
+                $0.feed?.format = .xml
+                $0.feed?.rowPath = "catalog.product"
+                $0.feed?.fields = ["itemID": .column("@id"), "name": .column("t"), "pageURL": .column("l")]
+                $0.feed?.pagination = .init(type: .offset, maxPages: 5, param: "offset")
+            })
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(try Self.ids(summary) == ["X1", "X2"] && summary.complete)
+    }
+
+    @Test func aResponseOverTheDocumentLimitIsRefusedAndALaterOneEndsTheRunIncomplete() async throws {
+        let big = Self.items((1...40).map { "ID\($0)" })
+        let transport = StandInTransport([Self.base: .body(big)])
+        let rig = try PluginRunnerTests.Rig(
+            transport: transport, manifest: Self.manifest { $0.network.maxDocumentBytes = 1_000 })
+        defer { rig.clean() }
+        await #expect(throws: PluginRunError.self) { _ = try await rig.runner().run("example-feed") }
+        let paged = StandInTransport([
+            Self.base + "&offset=0": Self.page(["A"]), Self.base + "&offset=1": .body(big),
+        ])
+        let second = try PluginRunnerTests.Rig(
+            transport: paged,
+            manifest: Self.manifest {
+                $0.network.maxDocumentBytes = 1_000
+                $0.feed?.pagination = .init(type: .offset, maxPages: 5, param: "offset")
+            })
+        defer { second.clean() }
+        let summary = try await second.runner().run("example-feed")
+        #expect(!summary.complete && summary.products == 1)
+        #expect(summary.problems.contains { $0.contains("document limit") })
+    }
+
+    @Test func aPostBodyIsNotSentToAnotherHost() async throws {
+        let transport = StandInTransport([
+            "https://feeds.example.com/query": Self.page(
+                ["A"], headers: ["Link": #"<https://img.example.com/query>; rel="next""#])
+        ])
+        let rig = try PluginRunnerTests.Rig(
+            transport: transport,
+            manifest: Self.manifest {
+                Self.graphQL(&$0)
+                $0.feed?.pagination = .init(type: .linkHeader, maxPages: 5)
+            })
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(!summary.complete && transport.requests.count == 1)
+        #expect(summary.problems.contains { $0.contains("another host") })
+    }
+
+    @Test func aLinkHeaderIsReadPastCommasInQuotedParameters() {
+        let header =
+            #"<https://feeds.example.com/p?c=1>; rel="prev"; title="a, b", "#
+            + #"<https://feeds.example.com/p?c=3>; title="one, two, rel=\"next\""; rel="next"; x="y,z""#
+        #expect(LinkHeader.next(in: header) == "https://feeds.example.com/p?c=3")
+        #expect(LinkHeader.next(in: #"<a>; rel="prev", <b>; rel="last""#) == nil)
+        #expect(LinkHeader.next(in: #"<a>; rel=next"#) == "a")
+        #expect(LinkHeader.next(in: #"<a?x=1,2>; rel="next""#) == "a?x=1,2")
+    }
+
+    @Test func aCompleteRunAppliesDeletesFromALaterPage() async throws {
+        let link2 = ["Link": #"<https://feeds.example.com/items?c=2>; rel="next""#]
+        let link3 = ["Link": #"<https://feeds.example.com/items?c=3>; rel="next""#]
+        let transport = StandInTransport([
+            Self.base: .body(Self.items(["A", "B"]), status: 200, headers: link2),
+            "https://feeds.example.com/items?c=2": .body(Self.items(["C"]), status: 200, headers: link3),
+            "https://feeds.example.com/items?c=3": .body(Self.items(["B", "A"], deleted: ["B"])),
+        ])
+        let rig = try PluginRunnerTests.Rig(
+            transport: transport,
+            manifest: Self.manifest { $0.feed?.pagination = .init(type: .linkHeader, maxPages: 5) })
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(try Self.ids(summary) == ["A", "C"] && summary.complete)
+    }
+
+    @Test func deletesAreDeduplicatedAndCappedAndAFeedOfOnlyDeletesIsValid() async throws {
+        var accumulator = FeedTranslator.Accumulator(
+            feed: PluginManifestDocumentValidatorTests.json {
+                $0.feed?.fields["deleted"] = .column("gone")
+            }.feed!, source: "example-feed", fetchedAt: Date(), gate: URLGate(hosts: ["feeds.example.com"]),
+            redactor: SecretRedactor(secrets: []))
+        let ids = ["D1", "D2", "D1", "D3", "D4"]
+        accumulator.add(Self.items(ids, deleted: Set(ids)), maxRecords: 2)
+        let result = accumulator.finish(paginationEnded: true)
+        #expect(result.deletes == ["D1", "D2"] && result.deleteOverflow && !result.reachedEnd)
+
+        let rig = try PluginRunnerTests.Rig(
+            transport: StandInTransport([Self.base: .body(Self.items(["A", "B"]))]), manifest: Self.manifest())
+        defer { rig.clean() }
+        _ = try await rig.runner().run("example-feed")
+        rig.clock.advance(60)
+        rig.transport.stub(Self.base, .body(Self.items(["A"], deleted: ["A"])))
+        let only = try await rig.runner().run("example-feed")
+        #expect(only.products == 0)
+    }
 }

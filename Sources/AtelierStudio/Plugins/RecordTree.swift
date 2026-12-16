@@ -64,10 +64,13 @@ public indirect enum RecordTree: Sendable, Equatable {
 
     // MARK: XML
 
-    /// The tree of an XML document, rooted at an object holding the root element under its name. A document with a
-    /// `<!DOCTYPE` or an `<!ENTITY` is refused before it is parsed: a feed has no use for either, and both are how a
-    /// document makes a parser read a file or grow without bound.
+    /// The tree of an XML document, rooted at an object holding the root element under its name. A feed has no use for
+    /// a DTD or an entity, and both are how a document makes a parser read a file or grow without bound, so a document
+    /// is refused, unparsed, when it is not UTF-8 or ASCII (a UTF-16 or UTF-32 byte order mark, a NUL among its first
+    /// bytes, or a declared `encoding` of anything else), or when it holds `<!DOCTYPE` or `<!ENTITY`; and the parser
+    /// is stopped at any declaration it reports, whatever the encoding tricks hid from the scan.
     public static func xml(_ data: Data) throws(Problem) -> RecordTree {
+        if let why = encodingProblem(in: data) { throw Problem(description: why) }
         let lowered = String(decoding: data, as: UTF8.self).lowercased()
         if lowered.contains("<!doctype") || lowered.contains("<!entity") {
             throw Problem(description: "the document has a DTD or an entity declaration, which a feed may not")
@@ -82,6 +85,27 @@ public indirect enum RecordTree: Sendable, Equatable {
         return root
     }
 
+    /// Why `data` may not be read as XML, or `nil`: only UTF-8 (a BOM allowed) and ASCII are.
+    static func encodingProblem(in data: Data) -> String? {
+        let head = [UInt8](data.prefix(256))
+        let notUTF8 = "the document is not UTF-8 text, which a feed's XML must be"
+        if head.starts(with: [0xFE, 0xFF]) || head.starts(with: [0xFF, 0xFE]) { return notUTF8 }
+        if head.starts(with: [0x00, 0x00, 0xFE, 0xFF]) { return notUTF8 }
+        if head.prefix(64).contains(0) { return notUTF8 }
+        let text = String(decoding: head, as: UTF8.self).lowercased()
+        if text.hasPrefix("<?xml") || text.hasPrefix("\u{FEFF}<?xml"),
+            let end = text.range(of: "?>"), let encoding = text[..<end.lowerBound].range(of: "encoding")
+        {
+            let rest = text[encoding.upperBound..<end.lowerBound].drop { $0 == " " || $0 == "=" }
+            let quote = rest.first
+            let name = rest.dropFirst().prefix { $0 != quote }
+            if quote == "\"" || quote == "'", !["utf-8", "utf8", "us-ascii", "ascii"].contains(String(name)) {
+                return notUTF8
+            }
+        }
+        return nil
+    }
+
     public static func document(_ data: Data, format: PluginFeed.Format) throws(Problem) -> RecordTree {
         switch format {
         case .json: try json(data)
@@ -94,14 +118,48 @@ public indirect enum RecordTree: Sendable, Equatable {
 private final class XMLTreeReader: NSObject, XMLParserDelegate {
     private struct Open {
         var name: String
-        var fields: [String: RecordTree] = [:]
-        var order: [String] = []
+        var attributes: [String: RecordTree] = [:]
+        /// Child elements by name, in the order met; a name met once is the node, more than once an array.
+        var children: [String: [RecordTree]] = [:]
         var text = ""
     }
 
     private var stack: [Open] = []
     var root: RecordTree?
     var problem: RecordTree.Problem?
+
+    private func refuseDeclaration(_ parser: XMLParser) {
+        problem = .init(description: "the document has a DTD or an entity declaration, which a feed may not")
+        parser.abortParsing()
+    }
+
+    func parser(
+        _ parser: XMLParser, foundNotationDeclarationWithName name: String, publicID: String?, systemID: String?
+    ) {
+        refuseDeclaration(parser)
+    }
+
+    func parser(
+        _ parser: XMLParser, foundUnparsedEntityDeclarationWithName name: String, publicID: String?,
+        systemID: String?, notationName: String?
+    ) { refuseDeclaration(parser) }
+
+    func parser(
+        _ parser: XMLParser, foundAttributeDeclarationWithName attributeName: String, forElement elementName: String,
+        type: String?, defaultValue: String?
+    ) { refuseDeclaration(parser) }
+
+    func parser(_ parser: XMLParser, foundElementDeclarationWithName elementName: String, model: String) {
+        refuseDeclaration(parser)
+    }
+
+    func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) {
+        refuseDeclaration(parser)
+    }
+
+    func parser(
+        _ parser: XMLParser, foundExternalEntityDeclarationWithName name: String, publicID: String?, systemID: String?
+    ) { refuseDeclaration(parser) }
 
     func parser(
         _ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
@@ -113,7 +171,7 @@ private final class XMLTreeReader: NSObject, XMLParserDelegate {
             return
         }
         var open = Open(name: name)
-        for (key, value) in attributes { open.fields["@" + key] = .scalar(value) }
+        for (key, value) in attributes { open.attributes["@" + key] = .scalar(value) }
         stack.append(open)
     }
 
@@ -129,10 +187,11 @@ private final class XMLTreeReader: NSObject, XMLParserDelegate {
         guard let open = stack.popLast() else { return }
         let text = open.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let node: RecordTree
-        if open.fields.isEmpty {
+        if open.attributes.isEmpty && open.children.isEmpty {
             node = .scalar(text)
         } else {
-            var fields = open.fields
+            var fields = open.attributes
+            for (childName, nodes) in open.children { fields[childName] = nodes.count == 1 ? nodes[0] : .array(nodes) }
             if !text.isEmpty { fields["#text"] = .scalar(text) }
             node = .object(fields)
         }
@@ -140,12 +199,7 @@ private final class XMLTreeReader: NSObject, XMLParserDelegate {
             root = .object([open.name: node])
             return
         }
-        let last = stack.count - 1
-        switch stack[last].fields[open.name] {
-        case nil: stack[last].fields[open.name] = node
-        case .array(let items)?: stack[last].fields[open.name] = .array(items + [node])
-        case let existing?: stack[last].fields[open.name] = .array([existing, node])
-        }
+        stack[stack.count - 1].children[open.name, default: []].append(node)
     }
 
     func parser(_ parser: XMLParser, parseErrorOccurred parseError: any Error) {}

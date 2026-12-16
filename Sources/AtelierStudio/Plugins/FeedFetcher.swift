@@ -16,6 +16,8 @@ struct FeedFetcher {
     let now: @Sendable () -> Date
     let limit: Int?
     let fetchedAt: Date
+    /// The pages the last snapshot had a product from (decision 947).
+    var previousPages: Set<String> = []
 
     /// Where a paginated feed has got to: the offset or page number to ask for next, and the tokens already used.
     private struct Cursor {
@@ -49,6 +51,7 @@ struct FeedFetcher {
             pageMode: feed.pages != nil)
         let maxRecords = min(limits.maxRecords, limit ?? .max)
         let started = now()
+        let documentLimit = PluginManifestValidator.documentLimit(manifest.network)
 
         var current: (url: URL, body: PluginJSON?) = (firstURL, feed.body.map { settings.substitute(body: $0) })
         if let pagination, pagination.type == .offset || pagination.type == .page {
@@ -94,6 +97,11 @@ struct FeedFetcher {
             }
             var tree: RecordTree?
             if feed.format == .json || feed.format == .xml {
+                if Int64(response.body.count) > documentLimit {
+                    try fail(
+                        .unreadableFeed("the response is larger than the document limit (\(documentLimit) bytes)."))
+                    break
+                }
                 do { tree = try RecordTree.document(response.body, format: feed.format) } catch {
                     try fail(.unreadableFeed(redacted(error.description)))
                     break
@@ -137,7 +145,8 @@ struct FeedFetcher {
         guard let pages = feed.pages else { return result }
         return await PageCrawler(
             transport: transport, manifest: manifest, feed: feed, pages: pages, gate: gate, redactor: redactor,
-            limits: limits, now: now, limit: limit, fetchedAt: fetchedAt, sitemapIndexSeen: accumulator.sawSitemapIndex
+            limits: limits, now: now, limit: limit, fetchedAt: fetchedAt, sitemapIndexSeen: accumulator.sawSitemapIndex,
+            started: started, previousPages: previousPages
         ).crawl(result)
     }
 
@@ -155,23 +164,30 @@ struct FeedFetcher {
             guard let header = response.headers.first(where: { $0.key.lowercased() == "link" })?.value,
                 let target = LinkHeader.next(in: header)
             else { return .ended }
-            guard let url = URL(string: target, relativeTo: current.url)?.absoluteURL else {
-                return .incomplete("The next address does not read.")
-            }
-            return .request(url, current.body)
+            return try followed(target, from: current)
         case .nextURLPath:
             guard let target = pathText(pagination.path, in: tree) else { return .ended }
-            guard let url = URL(string: target, relativeTo: current.url)?.absoluteURL else {
-                return .incomplete("The next address does not read.")
-            }
-            return .request(url, current.body)
+            return try followed(target, from: current)
         case .offset, .page:
-            guard records > 0, pagination.size.map({ records >= $0 }) ?? true else { return .ended }
-            cursor.number += pagination.type == .offset ? (pagination.size ?? records) : 1
-            if pagination.type == .offset, let total = pathText(pagination.totalPath, in: tree).flatMap(Int.init),
-                cursor.number >= total
-            {
-                return .ended
+            var total: Int?
+            if pagination.type == .offset, let text = pathText(pagination.totalPath, in: tree) {
+                guard let number = Int(text) else {
+                    return .incomplete("The total at totalPath (\"\(text.prefix(20))\") is not a whole number.")
+                }
+                total = number
+            }
+            if let total {
+                // The total says whether more remain, whatever the page's length: advance by what was read.
+                let reached = cursor.number + records
+                if reached >= total { return .ended }
+                guard records > 0 else {
+                    return .incomplete(
+                        "The server gave no records at offset \(cursor.number) but its total is \(total).")
+                }
+                cursor.number = reached
+            } else {
+                guard records > 0, pagination.size.map({ records >= $0 }) ?? true else { return .ended }
+                cursor.number += pagination.type == .offset ? records : 1
             }
             let placed = try place(
                 [(pagination.param ?? "", String(cursor.number), true)], pagination: pagination, in: current.url,
@@ -189,6 +205,19 @@ struct FeedFetcher {
     }
 
     // MARK: Helpers
+
+    /// The request for a next address the server named: relative to the current one, and never a POST body to another
+    /// host, since the body may carry a secret.
+    private func followed(_ target: String, from current: (url: URL, body: PluginJSON?)) throws(PluginRunError) -> Next
+    {
+        guard let url = URL(string: target, relativeTo: current.url)?.absoluteURL else {
+            return .incomplete("The next address does not read.")
+        }
+        if feed.method == .post, HostNames.normalized(url.host ?? "") != HostNames.normalized(current.url.host ?? "") {
+            return .incomplete("The next address is on another host, and a POST body is not sent there.")
+        }
+        return .request(url, current.body)
+    }
 
     /// Writes each `(name, value, isNumber)` into the query of `url` or the body, as the pagination says.
     private func place(
@@ -209,15 +238,17 @@ struct FeedFetcher {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw .unreadableFeed("the feed's address does not read")
         }
-        var query = components.queryItems ?? []
+        // The query stays as written: a value already percent-encoded (`%2B`) is not decoded and encoded again.
+        var query = components.percentEncodedQueryItems ?? []
         for (name, value, _) in items {
-            if let index = query.firstIndex(where: { $0.name == name }) {
-                query[index] = URLQueryItem(name: name, value: value)
+            let item = URLQueryItem(name: SecretRedactor.urlEncoded(name), value: SecretRedactor.urlEncoded(value))
+            if let index = query.firstIndex(where: { $0.name == item.name }) {
+                query[index] = item
             } else {
-                query.append(URLQueryItem(name: name, value: value))
+                query.append(item)
             }
         }
-        components.queryItems = query
+        components.percentEncodedQueryItems = query
         guard let placed = components.url else { throw .unreadableFeed("the feed's address does not read") }
         return (placed, body)
     }

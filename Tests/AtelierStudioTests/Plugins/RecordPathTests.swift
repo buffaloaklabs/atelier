@@ -94,4 +94,43 @@ struct RecordPathTests {
         let deepJSON = String(repeating: "[", count: 80) + String(repeating: "]", count: 80)
         #expect(throws: RecordTree.Problem.self) { _ = try Self.json(deepJSON) }
     }
+
+    @Test func aNonUTF8DocumentIsRefusedWhateverItDeclares() {
+        let bomb = #"<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaaaaaa">]><r>&a;&a;&a;</r>"#
+        func utf16(_ text: String, littleEndian: Bool, bom: Bool) -> Data {
+            var data = Data(bom ? (littleEndian ? [0xFF, 0xFE] : [0xFE, 0xFF]) : [])
+            for unit in text.utf16 {
+                let bytes = [UInt8(unit >> 8), UInt8(unit & 0xFF)]
+                data.append(contentsOf: littleEndian ? bytes.reversed() : bytes)
+            }
+            return data
+        }
+        let cases: [Data] = [
+            utf16(bomb, littleEndian: true, bom: true), utf16(bomb, littleEndian: false, bom: true),
+            utf16(bomb, littleEndian: true, bom: false), utf16(bomb, littleEndian: false, bom: false),
+            utf16("<r><a>1</a></r>", littleEndian: true, bom: true),
+            Data(#"<?xml version="1.0" encoding="UTF-16"?><r/>"#.utf8),
+            Data(#"<?xml version='1.0' encoding='ISO-8859-1'?><r/>"#.utf8),
+            Data([0x00, 0x00, 0xFE, 0xFF, 0x00, 0x00, 0x00, 0x3C]),
+        ]
+        for data in cases {
+            #expect(throws: RecordTree.Problem.self, "\(data.prefix(12).map { $0 })") { _ = try RecordTree.xml(data) }
+        }
+        #expect(throws: Never.self) {
+            _ = try RecordTree.xml(Data(#"<?xml version="1.0" encoding="UTF-8"?><r/>"#.utf8))
+        }
+        #expect(throws: Never.self) {
+            _ = try RecordTree.xml(Data(#"<?xml version="1.0" encoding="us-ascii"?><r/>"#.utf8))
+        }
+        #expect(throws: Never.self) { _ = try RecordTree.xml(Data([0xEF, 0xBB, 0xBF] + Array("<r>é</r>".utf8))) }
+    }
+
+    @Test func aHundredThousandSiblingsReadInLinearTime() throws {
+        let text = "<r>" + String(repeating: "<i>x</i>", count: 100_000) + "</r>"
+        let clock = ContinuousClock()
+        var tree: RecordTree?
+        let elapsed = try clock.measure { tree = try Self.xml(text) }
+        #expect(elapsed < .seconds(5), "\(elapsed)")
+        #expect(try Self.read("r.i", try #require(tree)).count == 100_000)
+    }
 }

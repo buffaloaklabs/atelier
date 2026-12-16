@@ -366,4 +366,37 @@ struct PluginManifestDocumentValidatorTests {
     @Test func aDeletedMappingIsATarget() {
         #expect(Self.paths(Self.json { $0.feed?.fields["deleted"] = .column("isDeleted") }) == [])
     }
+
+    @Suite("PluginManifestValidator review fixes")
+    struct PluginManifestReviewValidatorTests {
+        @Test func aSlotBesideAQuerysOwnBracesIsWarnedOfAndOneInAStringIsNot() {
+            func findings(_ query: String) -> [ManifestFinding] {
+                PluginManifestValidator.validate(
+                    PluginManifestDocumentValidatorTests.json {
+                        $0.settings.append(PluginSetting(key: "id", label: "Id"))
+                        $0.feed?.url = "https://feeds.example.com/items?token={feedToken}"
+                        $0.feed?.method = .post
+                        $0.feed?.body = .object(["query": .string(query)])
+                    })
+            }
+            let collision = findings("query { items {id} }")
+            #expect(collision.contains { $0.severity == .warning && $0.path == "/feed/body" })
+            #expect(!findings(#"query { items(pid: "{id}") { id } }"#).contains { $0.path == "/feed/body" })
+            #expect(!findings("query { items { id } }").contains { $0.path == "/feed/body" })
+        }
+
+        @Test func theDocumentLimitIsCheckedAndNeverAboveACeiling() {
+            let tooBig = PluginManifestDocumentValidatorTests.json { $0.network.maxDocumentBytes = 100_000_000 }
+            #expect(PluginManifestDocumentValidatorTests.paths(tooBig) == ["/network/maxDocumentBytes"])
+            let zero = PluginManifestDocumentValidatorTests.json { $0.network.maxDocumentBytes = 0 }
+            #expect(PluginManifestDocumentValidatorTests.paths(zero) == ["/network/maxDocumentBytes"])
+            #expect(PluginManifestValidator.documentLimit(PluginNetwork(hosts: ["a.example.com"])) == 64 * 1024 * 1024)
+            #expect(
+                PluginManifestValidator.documentLimit(PluginNetwork(hosts: ["a.example.com"], maxDocumentBytes: 5_000))
+                    == 5_000)
+            #expect(
+                PluginManifestValidator.documentLimit(PluginNetwork(hosts: ["a.example.com"], maxBytes: 1_000_000))
+                    == 1_000_000)
+        }
+    }
 }

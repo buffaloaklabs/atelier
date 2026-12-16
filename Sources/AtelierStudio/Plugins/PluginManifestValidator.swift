@@ -70,7 +70,7 @@ public enum PluginManifestValidator {
             if value.contains(where: { $0 == "\n" || $0 == "\r" }) { error(path, "may not hold a line break") }
             validateSlots(in: value, at: path, settingKeys: settingKeys, error: error)
         }
-        validateDocumentFeed(feed, manifest: manifest, settingKeys: settingKeys, error: error)
+        validateDocumentFeed(feed, manifest: manifest, settingKeys: settingKeys, error: error, warning: warning)
         if let delimiter = feed.delimiter {
             if feed.format == .json || feed.format == .xml {
                 error("/feed/delimiter", "applies to a CSV or TSV feed only")
@@ -85,6 +85,12 @@ public enum PluginManifestValidator {
             warning("/settings", "\(setting.key) is declared but no URL or header uses it")
         }
         return findings
+    }
+
+    /// The largest JSON or XML response parsed: the manifest's, never above the ceiling, and never above `maxBytes`.
+    public static func documentLimit(_ network: PluginNetwork) -> Int64 {
+        let own = network.maxDocumentBytes.flatMap { $0 > 0 ? $0 : nil } ?? PluginCeilings.maxDocumentBytes
+        return min(own, PluginCeilings.maxDocumentBytes, effectiveLimits(network).maxBytes)
     }
 
     /// The limits a run takes: the manifest's, else the defaults, never above a ceiling.
@@ -160,6 +166,9 @@ public enum PluginManifestValidator {
         }
         if let records = network.maxRecords, records <= 0 || records > PluginCeilings.maxRecords {
             error("/network/maxRecords", "must be above 0 and at most \(PluginCeilings.maxRecords)")
+        }
+        if let bytes = network.maxDocumentBytes, bytes <= 0 || bytes > PluginCeilings.maxDocumentBytes {
+            error("/network/maxDocumentBytes", "must be above 0 and at most \(PluginCeilings.maxDocumentBytes)")
         }
         if let seconds = network.timeoutSeconds, seconds <= 0 || seconds > PluginCeilings.timeoutSeconds {
             error("/network/timeoutSeconds", "must be above 0 and at most \(Int(PluginCeilings.timeoutSeconds))")
@@ -386,7 +395,8 @@ extension PluginManifestValidator {
     }
 
     static func validateDocumentFeed(
-        _ feed: PluginFeed, manifest: PluginManifest, settingKeys: Set<String>, error: (String, String) -> Void
+        _ feed: PluginFeed, manifest: PluginManifest, settingKeys: Set<String>, error: (String, String) -> Void,
+        warning: (String, String) -> Void = { _, _ in }
     ) {
         let isDocument = feed.format == .json || feed.format == .xml
         let isSitemap = feed.pages?.from == .sitemap
@@ -415,10 +425,45 @@ extension PluginManifestValidator {
         case (.post, _?): error("/feed/body", "must be a JSON object")
         case (.get, nil): break
         }
+        if let body = feed.body { warnOfSlotsInQueries(body, settingKeys: settingKeys, warning: warning) }
         if let pagination = feed.pagination {
             validatePagination(pagination, feed: feed, manifest: manifest, error: error)
         }
         if let pages = feed.pages { validatePages(pages, feed: feed, manifest: manifest, error: error) }
+    }
+
+    /// A `{name}` in text that has braces of its own, such as a GraphQL query, is a slot when `name` is a declared
+    /// setting, so a selection written `{id}` with no spaces would be filled from a setting called `id`.
+    private static func warnOfSlotsInQueries(
+        _ value: PluginJSON, settingKeys: Set<String>, warning: (String, String) -> Void
+    ) {
+        switch value {
+        case .string(let text):
+            // A slot inside a string literal of the query (`pid: "{pid}"`) is plainly meant; one outside is suspect.
+            var slots: Set<String> = []
+            let range = NSRange(text.startIndex..., in: text)
+            for match in bodySlot.matches(in: text, range: range) {
+                guard let whole = Range(match.range, in: text), let name = Range(match.range(at: 1), in: text),
+                    settingKeys.contains(String(text[name]))
+                else { continue }
+                let insideString = text[..<whole.lowerBound].filter { $0 == "\"" }.count % 2 == 1
+                if !insideString { slots.insert(String(text[name])) }
+            }
+            guard !slots.isEmpty else { return }
+            let stripped = slots.reduce(text) { $0.replacingOccurrences(of: "{\($1)}", with: "") }
+            if stripped.contains("{") || stripped.contains("}") {
+                warning(
+                    "/feed/body",
+                    "\(slots.sorted().map { "{\($0)}" }.joined(separator: ", ")) sits in text with braces of its own, "
+                        + "such as a GraphQL query; it is filled from the setting, so write a selection of that name "
+                        + "with spaces, `{ name }`, or rename the setting")
+            }
+        case .array(let items):
+            for item in items { warnOfSlotsInQueries(item, settingKeys: settingKeys, warning: warning) }
+        case .object(let fields):
+            for item in fields.values { warnOfSlotsInQueries(item, settingKeys: settingKeys, warning: warning) }
+        default: break
+        }
     }
 
     private static func validatePagination(

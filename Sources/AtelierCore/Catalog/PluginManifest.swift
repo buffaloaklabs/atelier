@@ -102,7 +102,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         "removalDeadlineDays", "automatedAccess", "attribution",
     ]
     private static let networkKeys: Set<String> = [
-        "hosts", "requestsPerSecond", "maxBytes", "maxRecords", "timeoutSeconds",
+        "hosts", "requestsPerSecond", "maxBytes", "maxRecords", "timeoutSeconds", "maxDocumentBytes",
     ]
     private static let settingKeys: Set<String> = ["key", "label", "secret", "required"]
     private static let feedKeys: Set<String> = [
@@ -212,11 +212,14 @@ public struct PluginNetwork: Codable, Sendable, Equatable {
     public var maxBytes: Int64?
     public var maxRecords: Int?
     public var timeoutSeconds: Double?
+    /// The largest JSON or XML response that is parsed, under the host's 64 MB ceiling (decision 948).
+    public var maxDocumentBytes: Int64?
 
     public init(
         hosts: [String], requestsPerSecond: Double? = nil, maxBytes: Int64? = nil, maxRecords: Int? = nil,
-        timeoutSeconds: Double? = nil
+        timeoutSeconds: Double? = nil, maxDocumentBytes: Int64? = nil
     ) {
+        self.maxDocumentBytes = maxDocumentBytes
         self.hosts = hosts
         self.requestsPerSecond = requestsPerSecond
         self.maxBytes = maxBytes

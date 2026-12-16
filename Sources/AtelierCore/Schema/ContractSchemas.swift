@@ -1092,7 +1092,8 @@ extension PluginNetwork: SchemaDescribed {
                 "requestsPerSecond": .number(minimum: nil, maximum: nil, exclusiveMinimum: 0, description: nil),
                 "maxBytes": .integer, "maxRecords": .integer,
                 "timeoutSeconds": .number(minimum: nil, maximum: nil, exclusiveMinimum: 0, description: nil),
-            ], optional: ["requestsPerSecond", "maxBytes", "maxRecords", "timeoutSeconds"],
+                "maxDocumentBytes": .integer,
+            ], optional: ["requestsPerSecond", "maxBytes", "maxRecords", "timeoutSeconds", "maxDocumentBytes"],
             description: "The hosts a plugin may reach and its limits, under the host's ceilings.")
     }
 }

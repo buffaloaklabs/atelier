@@ -27,10 +27,28 @@ enum JSONLDExtractor {
         return blocks
     }
 
-    /// Whether a script tag's attributes say `type="application/ld+json"`, in any quoting.
+    /// Whether a script tag's `type` attribute, matched by its whole name and not by a name that contains it (`data-type`,
+    /// `itemtype`), is `application/ld+json`, in any quoting.
     private static func isJSONLD(_ attributes: String) -> Bool {
-        guard let type = attributes.range(of: "type") else { return false }
-        let rest = attributes[type.upperBound...].drop { $0 == " " || $0 == "=" || $0 == "\"" || $0 == "'" }
-        return rest.hasPrefix("application/ld+json")
+        var rest = Substring(attributes)
+        while !rest.isEmpty {
+            rest = rest.drop { $0.isWhitespace || $0 == "/" }
+            let name = rest.prefix { !$0.isWhitespace && $0 != "=" && $0 != "/" }
+            rest = rest.dropFirst(name.count).drop { $0.isWhitespace }
+            var value = Substring("")
+            if rest.first == "=" {
+                rest = rest.dropFirst().drop { $0.isWhitespace }
+                if let quote = rest.first, quote == "\"" || quote == "'" {
+                    value = rest.dropFirst().prefix { $0 != quote }
+                    rest = rest.dropFirst(value.count + 2)
+                } else {
+                    value = rest.prefix { !$0.isWhitespace }
+                    rest = rest.dropFirst(value.count)
+                }
+            }
+            if name == "type" { return value.trimmingCharacters(in: .whitespaces) == "application/ld+json" }
+            if name.isEmpty { rest = rest.dropFirst() }
+        }
+        return false
     }
 }

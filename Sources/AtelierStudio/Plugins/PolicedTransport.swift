@@ -1,9 +1,11 @@
 import Foundation
 
 /// A transport that runs a plugin's requests under the host's policy (decision 916), over any other transport: GET
-/// only, every hop (the first request and each redirect) judged by the `URLGate` and paced, the body capped and one total deadline across all hops,
-/// secret headers dropped when a redirect changes the host, and every failure's text passed through the redactor. The
-/// base transport is asked to report redirects, never follow them, so no hop escapes the gate.
+/// only, except that a feed which asks for it (`allowsPost`) may POST a body of at most 64 KiB, and a POST is never
+/// followed through a redirect. Every hop (the first request and each redirect) is judged by the `URLGate` and paced,
+/// the body capped, and one total deadline covers all hops. Secret headers are dropped when a redirect changes the
+/// host, and every failure's text passes through the redactor. The base transport is asked to report redirects, never
+/// follow them, so no hop escapes the gate.
 public struct PolicedTransport: HTTPTransport {
     private let base: any HTTPTransport
     private let gate: URLGate

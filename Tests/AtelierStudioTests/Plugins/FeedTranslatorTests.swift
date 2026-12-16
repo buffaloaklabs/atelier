@@ -389,7 +389,7 @@ struct FeedTranslatorAffiliateTests {
         let text = """
             [{"id":"A","title":"T","link":"https://shop.example.com/a","track":{"url":"https://track.example.com/c/a"}},
              {"id":"B","title":"T","link":"https://shop.example.com/b","track":{"url":"http://127.0.0.1/x"}},
-             {"id":"C","title":"T","link":"https://shop.example.com/c","track":{"url":"ftp://track.example.com/c"}},
+             {"id":"C","title":"T","link":"https://shop.example.com/c","track":{"url":"http://track.example.com/c"}},
              {"id":"D","title":"T","link":"https://shop.example.com/d"}]
             """
         let result = FeedTranslatorDocumentTests.run(
@@ -401,8 +401,10 @@ struct FeedTranslatorAffiliateTests {
         #expect(
             record.affiliateURL == "https://track.example.com/c/a" && record.pageURL == "https://shop.example.com/a")
         var odd = result.products[0]
-        odd.affiliateURL = "javascript:alert(1)"
-        #expect(FeedRecord(odd).affiliateURL == nil)
+        for text in ["javascript:alert(1)", "http://track.example.com/c"] {
+            odd.affiliateURL = text
+            #expect(FeedRecord(odd).affiliateURL == nil, "\(text)")
+        }
     }
 
     @Test func aCatalogLineRoundTripsAnAffiliateLink() throws {

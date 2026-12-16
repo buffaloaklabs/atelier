@@ -19,6 +19,8 @@ public struct TranslationResult: Sendable, Equatable {
     public var reachedEnd: Bool
     /// The item IDs the feed flagged as deleted (`deleted` mapped to a true value), in file order; none is in `products`.
     public var deletes: [String]
+    /// Whether more deletes came than `maxRecords` allows, which leaves the snapshot incomplete.
+    public var deleteOverflow = false
     /// The mapped paths of a JSON or XML feed, which have no columns to report.
     public var mappedPaths: [String]
 
@@ -82,6 +84,8 @@ public enum FeedTranslator {
         var paths: [String: RecordPath] = [:]
         var seen: Set<String> = []
         var allRead = true
+        var deleteSet: Set<String> = []
+        var maximumDeletes = Int.max
         /// Whether the document was a sitemap index, whose records are sitemaps and not pages.
         public private(set) var sawSitemapIndex = false
 
@@ -101,6 +105,7 @@ public enum FeedTranslator {
         @discardableResult
         public mutating func add(_ data: Data, maxRecords: Int, tree: RecordTree? = nil) -> PageOutcome {
             let before = result.rows
+            maximumDeletes = maxRecords
             let readToEnd: Bool
             switch feed.format {
             case .csv, .tsv: readToEnd = translateCSV(data, maxRecords: maxRecords)
@@ -113,7 +118,12 @@ public enum FeedTranslator {
         public mutating func finish(paginationEnded: Bool) -> TranslationResult {
             if suppressed > 0 { result.problems.append("\(suppressed) more problems are not listed.") }
             suppressed = 0
-            result.reachedEnd = allRead && paginationEnded
+            // A delete reached on any page removes the item wherever it was listed (decision 947).
+            if !deleteSet.isEmpty {
+                let removed = Set(result.deletes)
+                result.products.removeAll { removed.contains($0.itemID) }
+            }
+            result.reachedEnd = allRead && paginationEnded && !result.deleteOverflow
             return result
         }
 
@@ -209,9 +219,17 @@ public enum FeedTranslator {
             }
             // A path that reaches nothing at all is a change in the document, not an empty page.
             let holder = RecordPath(steps: Array(path.steps.reversed().drop { $0 == .all }.reversed()))
-            guard !holder.nodes(in: document).isEmpty else {
-                problem("The feed has nothing at its rowPath \(rowPath).")
-                return false
+            if holder.nodes(in: document).isEmpty {
+                // XML cannot write an empty list: with no record the parent element stands for an empty page.
+                let names = holder.steps.filter { if case .name = $0 { true } else { false } }
+                let parent = RecordPath(steps: Array(holder.steps.dropLast()))
+                guard feed.format == .xml, names.count >= 2, case .name? = holder.steps.last,
+                    !parent.nodes(in: document).isEmpty
+                else {
+                    problem("The feed has nothing at its rowPath \(rowPath).")
+                    return false
+                }
+                return true
             }
             var records: [RecordTree] = []
             for node in path.nodes(in: document) {
@@ -260,7 +278,14 @@ public enum FeedTranslator {
             case .invalid:
                 result.invalidRows += 1
             case .delete(let id):
-                result.deletes.append(id)
+                if deleteSet.insert(id).inserted {
+                    if deleteSet.count > maximumDeletes {
+                        problem("\(place): more deletes than maxRecords; the rest are not applied.")
+                        result.deleteOverflow = true
+                    } else {
+                        result.deletes.append(id)
+                    }
+                }
             case .product(let product):
                 if let size = CatalogWriter.lineBytes(of: product), size > CatalogReader.maximumLineBytes {
                     problem(

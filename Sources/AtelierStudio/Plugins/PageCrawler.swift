@@ -17,12 +17,17 @@ struct PageCrawler {
     let limit: Int?
     let fetchedAt: Date
     let sitemapIndexSeen: Bool
+    /// When the run began: the crawl shares the run's hour with the feed's own requests.
+    let started: Date
+    /// The page addresses the last snapshot had a product from: a page that now answers with no product record is
+    /// not a page that never had one, so the crawl is not complete (decision 947).
+    let previousPages: Set<String>
 
     /// What a crawl made of the pages `stubs` lists.
     func crawl(_ stubs: TranslationResult) async -> TranslationResult {
         var state = State(
             result: TranslationResult(), maxPages: min(pages.maxPages, PluginCeilings.maxCrawledPages),
-            maxRecords: min(limits.maxRecords, limit ?? .max), started: now())
+            maxRecords: min(limits.maxRecords, limit ?? .max), started: started)
         state.result.problems = stubs.problems
         state.result.deletes = []
         var queue = stubs.products
@@ -62,6 +67,7 @@ struct PageCrawler {
             guard let url = URL(string: stub.pageURL), gate.verdict(forFetching: url).isAllowed else {
                 state.note("A page is on a host the plugin did not declare; skipped.")
                 state.countInvalid()
+                state.unreadPages += 1
                 continue
             }
             let host = HostNames.normalized(url.host ?? "")
@@ -74,14 +80,17 @@ struct PageCrawler {
                     break
                 }
             }
-            let path = (url.path.isEmpty ? "/" : url.path) + (url.query.map { "?" + $0 } ?? "")
+            let encodedPath = url.path(percentEncoded: true)
+            let path =
+                (encodedPath.isEmpty ? "/" : encodedPath) + (url.query(percentEncoded: true).map { "?" + $0 } ?? "")
             if robots[host]?.allows(path) == false {
                 state.note("robots.txt does not allow a page; skipped.")
                 continue
             }
             await read(stub, url: url, state: &state)
         }
-        state.result.reachedEnd = complete && !state.result.stoppedAtMaximum
+        // A page that could not be read leaves its product unseen, however few pages that is.
+        state.result.reachedEnd = complete && !state.result.stoppedAtMaximum && state.unreadPages == 0
         if state.suppressed > 0 { state.result.problems.append("\(state.suppressed) more problems are not listed.") }
         return state.result
     }
@@ -94,6 +103,8 @@ struct PageCrawler {
         let maxRecords: Int
         let started: Date
         var requests = 0
+        /// Pages and `robots.txt` files that could not be read, and pages that lost a product they once had.
+        var unreadPages = 0
         var suppressed = 0
         var seen: Set<String> = []
 
@@ -124,6 +135,7 @@ struct PageCrawler {
                 for: HTTPRequest(url: url, maximumBytes: limits.maxBytes, timeoutSeconds: limits.timeoutSeconds))
         } catch {
             state.note("A page could not be fetched: \(redactor.redact(error.description))")
+            state.unreadPages += 1
             return nil
         }
     }
@@ -140,6 +152,7 @@ struct PageCrawler {
         case 404, 410: return .allowAll
         default:
             state.note("robots.txt answered with status \(response.status), so no page of its host is read.")
+            state.unreadPages += 1
             return .refuseAll
         }
     }
@@ -156,6 +169,14 @@ struct PageCrawler {
         }
         guard let response = await get(url, state: &state), response.status == 200 else {
             state.note("A sitemap could not be read.")
+            return .failed
+        }
+        if address.lowercased().hasSuffix(".gz") || response.body.starts(with: [0x1F, 0x8B]) {
+            state.note("A sitemap is gzip-compressed, which is not read; use its uncompressed address.")
+            return .failed
+        }
+        if Int64(response.body.count) > PluginManifestValidator.documentLimit(manifest.network) {
+            state.note("A sitemap is larger than the document limit.")
             return .failed
         }
         var nested = FeedFetcherSupport.sitemapAccumulator(
@@ -177,6 +198,7 @@ struct PageCrawler {
         guard response.status == 200 else {
             state.note("A page answered with status \(response.status); skipped.")
             state.countInvalid()
+            state.unreadPages += 1
             return
         }
         let html = String(decoding: response.body, as: UTF8.self)
@@ -184,7 +206,14 @@ struct PageCrawler {
             html: html, pageURL: url, source: manifest.id, fetchedAt: fetchedAt, gate: gate)
         {
         case .none(let why):
-            state.note("A page was skipped: \(why).")
+            if previousPages.contains(stub.pageURL) {
+                state.note(
+                    "A page that had a product answered with none (\(why)); the product is kept and the crawl is incomplete."
+                )
+                state.unreadPages += 1
+            } else {
+                state.note("A page was skipped: \(why).")
+            }
         case .product(let found):
             state.result.rows += 1
             let product = PageProductReader.merged(feed: stub, page: found)

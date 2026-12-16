@@ -74,6 +74,16 @@ struct PageReadingTests {
         #expect(product.photos.map(\.url) == ["https://img.example.com/pg1.jpg", "https://shop.example.com/local.jpg"])
     }
 
+    @Test func theTypeAttributeIsMatchedByItsWholeName() {
+        let html = """
+            <script data-type="application/ld+json">{"a":1}</script>
+            <script itemtype="application/ld+json">{"b":2}</script>
+            <script data-x="y" type = 'application/ld+json' async>{"c":3}</script>
+            <script type="text/javascript" data-type="application/ld+json">{"d":4}</script>
+            """
+        #expect(JSONLDExtractor.blocks(in: html) == [#"{"c":3}"#])
+    }
+
     @Test func aProductGroupIsReadWhenThereIsNoProduct() throws {
         guard case .product(let product) = Self.read(PageFixtures.html(PageFixtures.group)) else {
             Issue.record("no product")
@@ -126,6 +136,26 @@ struct RobotsRulesTests {
         #expect(!rules.allows("/cart/1"))
         #expect(!rules.allows("/p/private/x") && rules.allows("/p/private/open/1"))
         #expect(!rules.allows("/files/a.pdf") && rules.allows("/files/a.pdf.html"))
+    }
+
+    @Test func anEmptyDisallowEndsItsGroupAndALaterGroupStillApplies() {
+        let rules = RobotsRules(
+            parsing: """
+                User-agent: *
+                Disallow:
+
+                User-agent: badbot
+                Disallow: /
+                """)
+        #expect(rules.allows("/anything"))
+        let ordered = RobotsRules(parsing: "User-agent: badbot\nDisallow: /\n\nUser-agent: *\nDisallow:\n")
+        #expect(ordered.allows("/anything"))
+    }
+
+    @Test func aRuleWithoutAStarMatchesTheWholePathOnlyWhenAnchored() {
+        let rules = RobotsRules(parsing: "User-agent: *\nDisallow: /cart$\nDisallow: /a*b$")
+        #expect(!rules.allows("/cart") && rules.allows("/cart/1") && rules.allows("/xcart") && rules.allows("/mycart"))
+        #expect(!rules.allows("/a-b") && rules.allows("/a-b-c"))
     }
 
     @Test func noRulesAndEmptyDisallowAllowEverything() {
@@ -317,5 +347,71 @@ struct PageCrawlerTests {
             }
         }
         #expect(transport.requests.isEmpty)
+    }
+
+    @Test(arguments: [
+        StandInTransport.Stub.body(Data(), status: 429), .body(Data(), status: 500), .failure(.timedOut),
+        .failure(.unreachable("down")),
+    ]) func anyPageThatCannotBeReadMakesTheCrawlIncomplete(_ failure: StandInTransport.Stub) async throws {
+        let urls = (1...6).map { Self.page("ok\($0)") } + [Self.page("flaky")]
+        var extra: [String: StandInTransport.Stub] = [Self.page("flaky"): failure]
+        for index in 1...6 {
+            extra[Self.page("ok\(index)")] = .body(
+                Data(
+                    PageFixtures.html(PageFixtures.sofa.replacingOccurrences(of: "PG-1", with: "PG-\(index + 10)")).utf8
+                ))
+        }
+        let rig = try PluginRunnerTests.Rig(transport: Self.stubs(extra, urls: urls), manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(summary.products == 6 && !summary.complete)
+    }
+
+    @Test func aRobotsFileThatFailsOnOneHostMakesTheCrawlIncomplete() async throws {
+        let transport = Self.stubs(
+            [
+                "https://img.example.com/robots.txt": .body(Data(), status: 503),
+                "https://img.example.com/p/x": .body(Data(PageFixtures.html(PageFixtures.sofa).utf8)),
+            ], urls: [Self.page("sofa"), "https://img.example.com/p/x"])
+        let rig = try PluginRunnerTests.Rig(transport: transport, manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(summary.products == 1 && !summary.complete)
+        #expect(!transport.requests.map(\.url.absoluteString).contains("https://img.example.com/p/x"))
+    }
+
+    @Test func aPageThatHadAProductAndNowHasNoneKeepsItAndMakesTheCrawlIncomplete() async throws {
+        let transport = Self.stubs()
+        let rig = try PluginRunnerTests.Rig(transport: transport, manifest: Self.manifest())
+        defer { rig.clean() }
+        let first = try await rig.runner().run("example-feed")
+        #expect(first.products == 2 && first.complete)
+        rig.clock.advance(60)
+        transport.stub(Self.page("chair"), .body(Data("<html><body>moved</body></html>".utf8)))
+        let second = try await rig.runner().run("example-feed")
+        #expect(!second.complete && second.products == 2)
+        let ids = CatalogReader.read(try Data(contentsOf: second.file), expectedSource: "example-feed").products.map(
+            \.itemID)
+        #expect(ids.contains("https://shop.example.com/p/chair"))
+        #expect(second.problems.contains { $0.contains("had a product") })
+    }
+
+    @Test func aPageNeverSeenWithNoProductIsJustSkipped() async throws {
+        let rig = try PluginRunnerTests.Rig(transport: Self.stubs(), manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(summary.complete && summary.products == 2)
+    }
+
+    @Test func aGzippedSitemapIsRefusedWithAWord() async throws {
+        let index = "<sitemapindex><sitemap><loc>https://feeds.example.com/s1.xml.gz</loc></sitemap></sitemapindex>"
+        let transport = Self.stubs(
+            [
+                Self.sitemapURL: .body(Data(index.utf8)),
+                "https://feeds.example.com/s1.xml.gz": .body(Data([0x1F, 0x8B, 0x08, 0, 0, 0])),
+            ])
+        let rig = try PluginRunnerTests.Rig(transport: transport, manifest: Self.manifest())
+        defer { rig.clean() }
+        await #expect(throws: PluginRunError.self) { _ = try await rig.runner().run("example-feed") }
     }
 }

@@ -93,6 +93,9 @@
         "maxBytes" : {
           "type" : "integer"
         },
+        "maxDocumentBytes" : {
+          "type" : "integer"
+        },
         "maxRecords" : {
           "type" : "integer"
         },

@@ -58,6 +58,6 @@ extension FeedRecord {
             dimensionFields: FeedDimensions(width: size?.width, depth: size?.depth, height: size?.height),
             description: product.description ?? "", price: product.newestUSDOffer, pageURL: product.pageURL,
             photoURLs: product.photos.map(\.url).filter { Piece.isWebAddress($0) }, evidence: product.evidence,
-            affiliateURL: product.affiliateURL.flatMap { Piece.isWebAddress($0) ? $0 : nil })
+            affiliateURL: product.affiliateURL.flatMap { $0.lowercased().hasPrefix("https://") ? $0 : nil })
     }
 }

@@ -34,7 +34,7 @@ public struct FeedRecord: Codable, Sendable, Equatable {
     public var description: String
     public var price: Money?
     public var pageURL: String
-    /// A web address the owner may open in place of `pageURL` (decision 946); `nil` when none or not http or https.
+    /// A web address the owner may open in place of `pageURL` (decision 946); `nil` when none or not https.
     public var affiliateURL: String?
     public var photoURLs: [String]
     /// The source's own style, material and color fields, verbatim.

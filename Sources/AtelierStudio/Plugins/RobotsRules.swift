@@ -20,7 +20,9 @@ struct RobotsRules: Sendable, Equatable {
         var inAgents = false
         for rawLine in text.split(whereSeparator: \.isNewline) {
             let line = rawLine.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0]
-            let pair = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            let pair = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }
             guard pair.count == 2 else { continue }
             switch pair[0].lowercased() {
             case "user-agent":
@@ -76,8 +78,10 @@ struct RobotsRules: Sendable, Equatable {
             }
         }
         if anchored {
+            // With no `*` the pattern is the whole path; with one, its last piece must end the path.
+            if pieces.count == 1 { return path == pieces[0] }
             if pieces.last?.isEmpty == true { return true }
-            return position == path.endIndex || path.hasSuffix(pieces.last ?? "")
+            return path.hasSuffix(pieces.last ?? "")
         }
         return true
     }
