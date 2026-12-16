@@ -392,8 +392,9 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 docs/anchored-viewer.md   The owner's device check of the anchored viewer: install, pair, send, align, edit, relaunch
 docs/coverings-export.md  The format of a layout's exported window coverings, for the house project's session
 docs/shared-house.md      The owner's steps for sharing the house through iCloud Drive, and the check on both Macs
-docs/plugins/            The catalog plugin format and manifest, Apache 2.0 (decision 929): `README.md`, `manifest.md` (the
-                          author's reference), `LICENSE`, `LICENSE-MIT`, and `samples/example-feed/`, the made-up feed as a
+docs/plugins/            The catalog plugin format and manifest, Apache 2.0 (decision 929): `README.md`, `authoring.md` (the
+                          author's guide), `manifest.md` (the author's reference), `protocol.md` and `format.md` (the published
+                          tier-2 protocol and catalog format, version 1, which `PublishedProtocolTests` keeps to the code; decision 998), `LICENSE`, `LICENSE-MIT`, and `samples/example-feed/`, the made-up feed as a
                           tier-1 plugin under Apache-2.0 OR MIT, with a test case `plugins check` runs
 ```
 
