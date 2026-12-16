@@ -18,10 +18,20 @@ public struct SentPage: Sendable {
 /// `PageProductReader`, with the plugin's mappings read over that product as a JSON record and winning where they give
 /// a value. Nothing is fetched.
 enum SentPageReader {
+    /// The page's address without its query, fragment or credentials (decision 1002): what a sent page is kept under,
+    /// so a session token or an address in the query never reaches a catalog file, and one page sent twice with other
+    /// tracking is one product.
+    static func canonical(_ url: URL) -> URL? {
+        guard case .canonicalURL(let text)? = ProductIdentifier.canonicalURL(url.absoluteString) else { return nil }
+        return URL(string: text)
+    }
+
     static func read(
         jsonLD blocks: [String], pageURL: URL, manifest: PluginManifest, fetchedAt: Date
     ) -> PageProductReader.Reading {
-        guard pageURL.scheme?.lowercased() == "https", URLGate.verdict(forLink: pageURL).isAllowed else {
+        guard let pageURL = canonical(pageURL), pageURL.scheme == "https",
+            URLGate.verdict(forLink: pageURL).isAllowed
+        else {
             return .none("the page is not a public https address")
         }
         let gate = URLGate(hosts: manifest.network.hosts)
@@ -59,6 +69,15 @@ enum SentPageReader {
 /// catalog as an incomplete snapshot under its effective terms, and put in the suggestion index with no model. Each
 /// page gets a sentence for the waiting list: added, or why not; a page no plugin claims gets none.
 public enum SentPageRouter {
+    /// The host whose sent pages a plugin reads: its `feed.url`'s, for a tier-1 `from: "user"` plugin, and `nil` for any
+    /// other (decision 1003). Its other declared hosts (a photo host, a shared CDN) claim nothing.
+    public static func claim(of manifest: PluginManifest) -> String? {
+        guard manifest.tier == 1, let feed = manifest.feed, feed.pages?.from == .user,
+            let host = URL(string: feed.url)?.host(), !host.isEmpty
+        else { return nil }
+        return HostNames.normalized(host)
+    }
+
     public static func route(_ pages: [SentPage], dataDirectory: URL, now: Date) -> [UUID: String] {
         route(
             pages, plugins: PluginStore(dataDirectory: dataDirectory),
@@ -69,14 +88,14 @@ public enum SentPageRouter {
         _ pages: [SentPage], plugins: PluginStore, suggestions: SuggestionStore, now: Date
     ) -> [UUID: String] {
         guard !pages.isEmpty, let installed = try? plugins.installed() else { return [:] }
-        let readers = installed.filter { $0.manifest.tier == 1 && $0.manifest.feed?.pages?.from == .user }
+        let readers = installed.filter { claim(of: $0.manifest) != nil }
         guard !readers.isEmpty else { return [:] }
         var notes: [UUID: String] = [:]
         var routed: [String: [(page: SentPage, product: CatalogProduct)]] = [:]
         for sent in pages {
             guard let url = QueuedProductPage.webURL(sent.page.finalURL) else { continue }
             let host = HostNames.normalized(url.host() ?? "")
-            let claimers = readers.filter { $0.manifest.network.hosts.map(HostNames.normalized).contains(host) }
+            let claimers = readers.filter { claim(of: $0.manifest) == host }
             guard let plugin = claimers.first else { continue }
             let name = plugin.manifest.name
             guard claimers.count == 1 else {
@@ -91,8 +110,8 @@ public enum SentPageRouter {
                 refuse("it changed since you accepted it")
                 continue
             }
-            guard sent.sentAt >= plugin.record.installedAt ?? plugin.record.acceptedAt else {
-                refuse("the page was sent before the plugin was installed")
+            guard sent.sentAt >= plugin.record.pageReaderSince ?? plugin.record.acceptedAt else {
+                refuse("the page was sent before the plugin read this site's pages")
                 continue
             }
             guard plugin.record.tightenings.effectiveTerms(of: plugin.manifest.terms).mayStoreProducts else {
@@ -134,20 +153,39 @@ public enum SentPageRouter {
             return "it changed since you accepted it"
         }
         let terms = current.record.tightenings.effectiveTerms(of: current.manifest.terms)
+        // Checked again under the lock: a `tighten --no-store` since the page was read keeps it out (decision 1003).
+        guard terms.mayStoreProducts else { return "its terms do not keep products" }
         let folder = suggestions.sourceFolder(id)
-        let previous = PluginRunner.previousSnapshot(in: folder, source: id)
+        // From the last snapshot only what the index still lists for this source within its grace, with when each was
+        // fetched, so the purge reaches the catalog file and nothing past the removal deadline is carried forward
+        // (decision 1002).
+        let registry = SourceRegistry.loadInstalled(store: suggestions)
+        let grace = registry.graceDays(of: id)
+        var fetched: [String: Date] = [:]
+        for product in (try? suggestions.products()) ?? [] {
+            for entry in product.sources where entry.source == id && !entry.isPastGrace(at: now, graceDays: grace) {
+                if let date = entry.fetchedAt { fetched[entry.itemID] = date }
+            }
+        }
+        let previous = PluginRunner.previousSnapshot(in: folder, source: id).filter { fetched[$0.itemID] != nil }
         var upserts: [CatalogProduct] = []
         for item in items where !upserts.contains(where: { $0.itemID == item.product.itemID }) {
             upserts.append(item.product)
         }
         let products = CatalogSnapshot.merged(previous: previous, upserts: upserts, deletes: [])
+        // The header's fetch time is the oldest its products carry, never the time of collection, so indexing the
+        // file can expire a product early and never restamps one as fresh (decision 1002).
+        let kept = Set(products.map(\.itemID))
+        let times =
+            previous.compactMap { kept.contains($0.itemID) ? fetched[$0.itemID] : nil } + items.map(\.page.sentAt)
+        let oldest = times.min() ?? now
         var written = now
         while FileManager.default.fileExists(atPath: folder.appending(path: CatalogFileName.name(for: written)).path) {
             written = written.addingTimeInterval(1)
         }
         let header = CatalogHeader(
             source: id, termsVersion: current.manifest.terms.termsVersion, complete: false,
-            terms: CatalogTerms(terms), fetchedAt: written)
+            terms: CatalogTerms(terms), fetchedAt: oldest)
         do {
             let data = try CatalogWriter.encode(header: header, products: products)
             guard CatalogReader.read(data, expectedSource: id).products.count == products.count else {
@@ -159,7 +197,8 @@ public enum SentPageRouter {
             return "its catalog could not be written (\(error.localizedDescription))"
         }
         // Indexed with no model and nothing dropped, each product stamped by when its page was sent (decision 999).
-        let refreshDays = SourceRegistry.loadInstalled(store: suggestions).source(id: id)?.terms.refreshDays
+        let refreshDays =
+            SourceRegistry.loadInstalled(store: suggestions).source(id: id)?.terms.refreshDays ?? terms.refreshDays
         do {
             try suggestions.updateProducts { existing in
                 var index = existing

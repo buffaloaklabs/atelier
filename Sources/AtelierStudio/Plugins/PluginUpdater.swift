@@ -201,16 +201,17 @@ public struct PluginUpdater: Sendable {
         let leftover = oldSecrets.subtracting(newSecrets).sorted()
         let record: PluginTrustRecord
         do {
+            let acceptedAt = installer.now()
             record = try store.replace(id, with: incoming, expecting: plan.record) { current in
                 PluginTrustRecord(
                     manifestSHA256: plan.staged.manifestHash, treeSHA256: plan.treeHash,
                     acceptedTermsVersion: plan.manifest.terms.termsVersion, acceptedHosts: plan.manifest.network.hosts,
-                    acceptedAt: installer.now(), origin: plan.origin, tightenings: current.tightenings,
+                    acceptedAt: acceptedAt, origin: plan.origin, tightenings: current.tightenings,
                     secretKeys: newSecrets + leftover,
                     program: plan.manifest.program.map {
                         AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter)
                     }, acceptedTerms: plan.manifest.terms,
-                    installedAt: current.installedAt ?? current.acceptedAt)
+                    pageReaderSince: Self.pageReaderSince(plan: plan, current: current, now: acceptedAt))
             }
         } catch {
             // A failed swap back leaves the old accepted copy in `incoming`: it is never deleted (decision 993).
@@ -286,6 +287,16 @@ public struct PluginUpdater: Sendable {
         return PluginUpdateOutcome(
             installed: InstalledPlugin(manifest: manifest, folder: store.folder(id), record: record, intact: true),
             settingsDropped: settingsDropped, secretsDeleted: secretsDeleted, stored: stored, problems: problems)
+    }
+
+    /// Since when the updated plugin reads its site's sent pages (decision 1003): kept when it read the same site before,
+    /// `now` when it becomes a reader or claims another site, `nil` when it reads none.
+    static func pageReaderSince(plan: PluginUpdatePlan, current: PluginTrustRecord, now: Date) -> Date? {
+        guard let claim = SentPageRouter.claim(of: plan.manifest) else { return nil }
+        if let old = plan.oldManifest, SentPageRouter.claim(of: old) == claim, let since = current.pageReaderSince {
+            return since
+        }
+        return now
     }
 
     /// Removes the staged copy of a plan the owner did not accept.

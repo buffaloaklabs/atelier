@@ -44,6 +44,8 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
     public var settings: [SettingStatus]
     /// Whether the plugin reads the pages the owner sends (`from: "user"`) and fetches nothing (decision 999).
     public var readsSentPages = false
+    /// Whether a run reads product pages (`from: "feed"` or `"sitemap"`), a crawl its terms must allow (decision 1004).
+    public var crawlsPages = false
     /// The hosts whose sent pages reach no catalog because another installed plugin reads them too, each with that
     /// plugin's name (decision 999).
     public var sharedPageHosts: [String: [String]] = [:]
@@ -89,27 +91,20 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
                 origin: plugin.record.origin.words, intact: plugin.intact, lastRun: last,
                 expiredProducts: products.flatMap(\.sources).filter { $0.source == id && $0.isExpired(at: now) }.count,
                 settings: statuses, readsSentPages: plugin.manifest.feed?.pages?.from == .user,
+                crawlsPages: plugin.manifest.feed?.pages.map { $0.from != .user } ?? false,
                 sharedPageHosts: sharedHosts(of: plugin, among: plugins))
         }
     }
 }
 
 extension PluginSummary {
-    /// The page hosts `plugin` reads that another installed `from: "user"` plugin reads too, with their names.
+    /// The page host `plugin` reads (its `feed.url`'s) when another installed plugin reads it too, with their names.
     static func sharedHosts(of plugin: InstalledPlugin, among plugins: [InstalledPlugin]) -> [String: [String]] {
-        func readers(_ candidate: InstalledPlugin) -> Bool {
-            candidate.manifest.tier == 1 && candidate.manifest.feed?.pages?.from == .user
-        }
-        guard readers(plugin) else { return [:] }
-        var shared: [String: [String]] = [:]
-        for host in plugin.manifest.network.hosts.map(HostNames.normalized) {
-            let others = plugins.filter {
-                $0.manifest.id != plugin.manifest.id && readers($0)
-                    && $0.manifest.network.hosts.map(HostNames.normalized).contains(host)
-            }.map(\.manifest.name).sorted()
-            if !others.isEmpty { shared[host] = others }
-        }
-        return shared
+        guard let host = SentPageRouter.claim(of: plugin.manifest) else { return [:] }
+        let others = plugins.filter {
+            $0.manifest.id != plugin.manifest.id && SentPageRouter.claim(of: $0.manifest) == host
+        }.map(\.manifest.name).sorted()
+        return others.isEmpty ? [:] : [host: others]
     }
 
     /// What the Catalogs pane says of hosts two plugins read: their sent pages reach neither (decision 999).

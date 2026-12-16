@@ -42,22 +42,31 @@ public actor WaitingListingStore {
     public nonisolated let queue: ListingQueue
     private let read: ListingQueue.Reader
     private let route: Router?
+    private let now: @Sendable () -> Date
     private var summaries: [String: (stamp: Stamp, listing: WaitingListing)] = [:]
     /// The problems the last refresh found, so one that lasts is reported once.
     private var lastProblems: Set<String> = []
 
-    public init(queue: ListingQueue, route: Router? = nil) {
-        self.init(queue: queue, read: { ListingQueue.read($0) }, route: route)
+    public init(queue: ListingQueue, route: Router? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.init(queue: queue, read: { ListingQueue.read($0) }, route: route, now: now)
     }
 
-    init(queue: ListingQueue, read: @escaping ListingQueue.Reader, route: Router? = nil) {
+    init(
+        queue: ListingQueue, read: @escaping ListingQueue.Reader, route: Router? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.queue = queue
         self.read = read
         self.route = route
+        self.now = now
     }
 
     /// `catalog/queue/routing/`: one text file per routed page, `<id>.txt`, holding its row's sentence.
     private var notesFolder: URL { queue.queue.appending(path: "routing", directoryHint: .isDirectory) }
+
+    private func removeNote(of id: UUID) {
+        try? FileManager.default.removeItem(at: notesFolder.appending(path: "\(id.uuidString).txt"))
+    }
 
     private func note(for id: UUID) -> String? {
         (try? String(contentsOf: notesFolder.appending(path: "\(id.uuidString).txt"), encoding: .utf8))
@@ -74,7 +83,7 @@ public actor WaitingListingStore {
                 pages.append(SentPage(id: queued.id, page: queued.page, sentAt: queued.sentAt))
             }
         }
-        let notes = route(pages, Date())
+        let notes = route(pages, now())
         guard !notes.isEmpty else { return }
         try? FileManager.default.createDirectory(at: notesFolder, withIntermediateDirectories: true)
         for (id, text) in notes {
@@ -142,7 +151,7 @@ public actor WaitingListingStore {
         for id in ids {
             do throws(ListingQueueError) {
                 try queue.remove(id: id)
-                try? FileManager.default.removeItem(at: notesFolder.appending(path: "\(id.uuidString).txt"))
+                removeNote(of: id)
             } catch {
                 failures.append(error.description)
             }
@@ -181,6 +190,7 @@ public actor WaitingListingStore {
             do throws(ListingQueueError) {
                 try queue.remove(id: listing.id)
                 summaries[listing.file.lastPathComponent] = nil
+                removeNote(of: listing.id)
             } catch {
                 problems.append("An earlier send of \(listing.address) could not be removed: \(error.description)")
             }

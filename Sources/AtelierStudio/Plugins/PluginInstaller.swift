@@ -125,7 +125,8 @@ public struct PluginInstaller: Sendable {
             secretKeys: plan.manifest.settings.filter(\.secret).map(\.key),
             program: plan.manifest.program.map {
                 AcceptedProgram(executable: $0.executable, interpreter: $0.interpreter)
-            }, acceptedTerms: plan.manifest.terms, installedAt: acceptedAt)
+            }, acceptedTerms: plan.manifest.terms,
+            pageReaderSince: SentPageRouter.claim(of: plan.manifest) == nil ? nil : acceptedAt)
         do {
             try store.updateTrust { $0.plugins[id] = record }
         } catch {

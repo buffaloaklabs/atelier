@@ -41,10 +41,16 @@ struct SentPageRouterTests {
             _ = try installer.accept(try await installer.prepare(.folder(folder)))
         }
 
-        func route(_ pages: [SentPage]) -> [UUID: String] {
-            SentPageRouter.route(
-                pages, plugins: plugins, suggestions: suggestions,
-                now: SentPageRouterTests.installed.addingTimeInterval(600))
+        func route(_ pages: [SentPage], at now: Date = SentPageRouterTests.installed.addingTimeInterval(600))
+            -> [UUID: String]
+        {
+            SentPageRouter.route(pages, plugins: plugins, suggestions: suggestions, now: now)
+        }
+
+        func newestCatalog() throws -> CatalogReadResult {
+            let file = try #require(
+                SourceRegistry.newestCatalogFile(in: suggestions.sourceFolder(SentPageRouterTests.id)))
+            return CatalogReader.read(try Data(contentsOf: file), expectedSource: SentPageRouterTests.id)
         }
 
         func clean() {
@@ -133,7 +139,8 @@ struct SentPageRouterTests {
         let notes = rig.route([early, empty, elsewhere])
         #expect(
             notes[early.id]
-                == "Not added to Example User Pages's catalog: the page was sent before the plugin was installed.")
+                == "Not added to Example User Pages's catalog: the page was sent before the plugin read this site's pages."
+        )
         #expect(notes[empty.id] == "Not added to Example User Pages's catalog: the page has no product record.")
         #expect(notes[elsewhere.id] == nil)
         // A run or an update holding the plugin's lock.
@@ -218,5 +225,168 @@ struct SentPageRouterTests {
         #expect(
             !FileManager.default.fileExists(
                 atPath: queue.queue.appending(path: "routing/\(after.id.uuidString).txt").path))
+    }
+
+    // MARK: The final review (decisions 1002 and 1003)
+
+    static let day = 86_400.0
+
+    static var ottoman: [String] {
+        [
+            blocks[0].replacingOccurrences(of: "UP-7", with: "UP-8")
+                .replacingOccurrences(of: "Example Sent Armchair", with: "Example Sent Ottoman")
+        ]
+    }
+
+    @Test func aQueryOrFragmentNeverReachesTheCatalog() async throws {
+        let rig = try Rig()
+        defer { rig.clean() }
+        try await rig.install()
+        let noSKU = Self.blocks[0].replacingOccurrences(of: "\"sku\": \"UP-7\", ", with: "")
+        let page = Self.sent(
+            Self.page("/p/up-7/?session=tok_9f8e7d6c&email=owner%40example.com#reviews", jsonLD: [noSKU]))
+        #expect(rig.route([page])[page.id] == "Added to Example User Pages's catalog.")
+        let product = try #require(try rig.newestCatalog().products.first)
+        #expect(product.pageURL == "https://pages.example.com/p/up-7" && product.itemID == product.pageURL)
+        let catalog = try #require(SourceRegistry.newestCatalogFile(in: rig.suggestions.sourceFolder(Self.id)))
+        for file in [catalog, rig.suggestions.productsFile] {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for secret in ["session", "tok_9f8e7d6c", "owner", "reviews"] {
+                #expect(!text.contains(secret), "\(secret)")
+            }
+        }
+        // The same page with other tracking is the same product.
+        let again = Self.sent(Self.page("/p/up-7?utm_source=made-up", jsonLD: [noSKU]), after: 90)
+        _ = rig.route([again])
+        #expect(try rig.newestCatalog().products.count == 1)
+    }
+
+    @Test func aPurgedProductIsNotCarriedForwardAndNothingIsRestampedFresh() async throws {
+        let rig = try Rig()
+        defer { rig.clean() }
+        try await rig.install()
+        let first = Self.sent()
+        _ = rig.route([first], at: first.sentAt)
+        // Refreshed within 30 days, removed within 7: past its grace on day 37, purged on day 40.
+        let day40 = first.sentAt.addingTimeInterval(40 * Self.day)
+        _ = try rig.suggestions.purgeExpired(
+            now: day40, registry: SourceRegistry.loadInstalled(store: rig.suggestions))
+        #expect(try rig.suggestions.products().isEmpty)
+        let second = Self.sent(Self.page("/p/up-8", jsonLD: Self.ottoman), after: 42 * Self.day)
+        _ = rig.route([second], at: second.sentAt)
+        let catalog = try rig.newestCatalog()
+        #expect(catalog.products.map(\.itemID) == ["UP-8"])
+        #expect(catalog.header?.fetchedAt == second.sentAt)
+    }
+
+    @Test func theHeaderCarriesTheOldestSendSoIndexingNeverRestampsLater() async throws {
+        let rig = try Rig()
+        defer { rig.clean() }
+        try await rig.install()
+        let first = Self.sent()
+        _ = rig.route([first], at: first.sentAt.addingTimeInterval(7 * Self.day))
+        let second = Self.sent(Self.page("/p/up-8", jsonLD: Self.ottoman), after: 10 * Self.day)
+        _ = rig.route([second], at: second.sentAt.addingTimeInterval(Self.day))
+        let catalog = try rig.newestCatalog()
+        #expect(Set(catalog.products.map(\.itemID)) == ["UP-7", "UP-8"])
+        let header = try #require(catalog.header?.fetchedAt)
+        #expect(header == first.sentAt)
+        // `suggestions index` stamps every record with the header's time: never later than any entry's own.
+        for product in try rig.suggestions.products() {
+            for entry in product.sources { #expect(header <= (entry.fetchedAt ?? .distantPast)) }
+        }
+    }
+
+    @Test func onlyFeedURLsExactHostIsClaimed() async throws {
+        let rig = try Rig()
+        defer { rig.clean() }
+        try await rig.install()
+        let lookalikes = [
+            "pages.example.com.evil.example", "sub.pages.example.com", "xpages.example.com", "img.example.com",
+        ].map { Self.sent(Self.page(host: $0)) }
+        #expect(rig.route(lookalikes).isEmpty)
+        #expect(SourceRegistry.newestCatalogFile(in: rig.suggestions.sourceFolder(Self.id)) == nil)
+        let upper = Self.sent(Self.page(host: "PAGES.Example.com"))
+        #expect(rig.route([upper])[upper.id] == "Added to Example User Pages's catalog.")
+    }
+
+    @Test func aProgramPluginNeverGetsASentPage() async throws {
+        let rig = try Rig()
+        defer { rig.clean() }
+        try await rig.install()
+        let scratch = try pluginTestFolder("sent-pages-program")
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let program = ProgramFixture.manifest { $0.network.hosts = ["pages.example.com"] }
+        let folder = try writeMadeUpPlugin(
+            in: scratch, named: program.id, manifest: program, extra: ["bin/plugin": "#!/bin/sh\nexit 0\n"])
+        let installer = PluginInstaller(
+            store: rig.plugins, fetcher: StandInSourceFetcher(), now: { Self.installed },
+            programs: StandInProgramHost())
+        _ = try installer.accept(try await installer.prepare(.folder(folder)))
+        #expect(SentPageRouter.claim(of: program) == nil)
+        let page = Self.sent()
+        #expect(rig.route([page])[page.id] == "Added to Example User Pages's catalog.")
+        #expect(!FileManager.default.fileExists(atPath: rig.suggestions.sourceFolder(program.id).path))
+    }
+
+    @Test func aPluginThatBecomesAReaderOnUpdateGetsOnlyLaterPages() async throws {
+        let rig = try Rig()
+        defer { rig.clean() }
+        let scratch = try pluginTestFolder("sent-pages-update")
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        var feed = try PluginManifest.read(Data(contentsOf: Self.folder.appending(path: "plugin.json")))
+        feed.terms.automatedAccess = .feed
+        feed.network.maxRecords = 100
+        feed.feed = PluginFeed(
+            url: "https://pages.example.com/feed.csv", format: .csv,
+            fields: ["itemID": .column("id"), "name": .column("title"), "pageURL": .column("link")])
+        try await rig.install(try writeMadeUpPlugin(in: scratch, named: Self.id, manifest: feed))
+        #expect(try rig.plugins.readTrust().plugins[Self.id]?.pageReaderSince == nil)
+        let updatedAt = Self.installed.addingTimeInterval(Self.day)
+        let updater = PluginUpdater(
+            store: rig.plugins, fetcher: StandInSourceFetcher(), now: { updatedAt },
+            secrets: InMemoryPluginSecrets(), suggestionStore: rig.suggestions)
+        _ = try updater.accept(try await updater.prepare(id: Self.id, from: .folder(Self.folder)))
+        #expect(try rig.plugins.readTrust().plugins[Self.id]?.pageReaderSince == updatedAt)
+        let inFlight = Self.sent(after: 60)
+        let later = Self.sent(after: Self.day + 60)
+        let notes = rig.route([inFlight, later], at: updatedAt.addingTimeInterval(600))
+        #expect(notes[inFlight.id]?.contains("sent before the plugin read this site's pages") == true)
+        #expect(notes[later.id] == "Added to Example User Pages's catalog.")
+        // An update that keeps it the same site's reader keeps when it became one.
+        var next = try PluginManifest.read(Data(contentsOf: Self.folder.appending(path: "plugin.json")))
+        next.version = "1.1.0"
+        let nextFolder = try writeMadeUpPlugin(in: scratch, named: "next", manifest: next)
+        let again = PluginUpdater(
+            store: rig.plugins, fetcher: StandInSourceFetcher(), now: { updatedAt.addingTimeInterval(Self.day) },
+            secrets: InMemoryPluginSecrets(), suggestionStore: rig.suggestions)
+        _ = try again.accept(try await again.prepare(id: Self.id, from: .folder(nextFolder)))
+        #expect(try rig.plugins.readTrust().plugins[Self.id]?.pageReaderSince == updatedAt)
+    }
+
+    @Test func anOlderSendOfTheSameAddressTakesItsNoteWithIt() async throws {
+        let rig = try Rig()
+        defer { rig.clean() }
+        try await rig.install()
+        let inbox = rig.data.appending(path: "inbox", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let queue = ListingQueue(
+            inbox: inbox, queue: rig.data.appending(path: "catalog/queue", directoryHint: .isDirectory))
+        let plugins = rig.plugins
+        let suggestions = rig.suggestions
+        let store = WaitingListingStore(
+            queue: queue,
+            route: { pages, now in SentPageRouter.route(pages, plugins: plugins, suggestions: suggestions, now: now) },
+            now: { Self.installed.addingTimeInterval(600) })
+        let older = QueuedProductPage(sentAt: Self.installed.addingTimeInterval(60), page: Self.page())
+        try ListingQueue.write(try ListingQueue.encode(older), to: inbox.appending(path: older.fileName))
+        _ = await store.refresh()
+        let notes = queue.queue.appending(path: "routing", directoryHint: .isDirectory)
+        #expect(FileManager.default.fileExists(atPath: notes.appending(path: "\(older.id.uuidString).txt").path))
+        let newer = QueuedProductPage(sentAt: Self.installed.addingTimeInterval(120), page: Self.page())
+        try ListingQueue.write(try ListingQueue.encode(newer), to: inbox.appending(path: newer.fileName))
+        let snapshot = await store.refresh()
+        #expect(snapshot.items.map(\.id) == [newer.id])
+        #expect(!FileManager.default.fileExists(atPath: notes.appending(path: "\(older.id.uuidString).txt").path))
     }
 }
