@@ -15,6 +15,9 @@ public struct WaitingListing: Sendable, Equatable, Identifiable {
     public var address: String
     /// `catalog/queue/<id>.json`.
     public var file: URL
+    /// What became of the page for a catalog plugin that reads its site's pages: "Added to …'s catalog.", or why not;
+    /// `nil` when no plugin reads them (decision 999).
+    public var catalogNote: String?
 
     public init(_ queued: QueuedProductPage, pageURL: URL, file: URL) {
         self.id = queued.id

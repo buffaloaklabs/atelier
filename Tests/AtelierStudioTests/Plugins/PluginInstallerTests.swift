@@ -33,6 +33,16 @@ struct PluginInstallerTests {
         #expect(!FileManager.default.fileExists(atPath: plan.staged.folder.path))
     }
 
+    @Test func aStagedCopyChangedBeforeAcceptIsNotInstalled() async throws {
+        let (installer, store, scratch, data) = try Self.fixture()
+        defer { Self.clean(scratch, data) }
+        let plan = try await installer.prepare(.folder(try writeMadeUpPlugin(in: scratch)))
+        try Data("added\n".utf8).write(to: plan.staged.folder.appending(path: "extra.txt"))
+        #expect(throws: PluginInstallError.changedSinceTrusted("example-furniture")) { try installer.accept(plan) }
+        #expect(store.installedIDs().isEmpty)
+        #expect(try store.readTrust().plugins.isEmpty)
+    }
+
     @Test func anIdThatIsAnExistingSourceFolderIsRefused() async throws {
         let (installer, store, scratch, data) = try Self.fixture()
         defer { Self.clean(scratch, data) }

@@ -40,6 +40,8 @@
         private(set) var removal: PluginSummary?
         /// What a removal deleted, said once after it.
         private(set) var removed: String?
+        /// A tightening that would delete stored data, waiting for the owner's yes (decision 997).
+        private(set) var tighteningQuestion: TighteningQuestion?
 
         /// Called after the plugins read again, so what shows a plugin's credit elsewhere can refresh (decision 958).
         @ObservationIgnored var onChange: (@MainActor () -> Void)?
@@ -47,6 +49,7 @@
         private var plan: PluginInstallPlan?
         private var task: Task<Void, Never>?
         private var runTasks: [String: Task<Void, Never>] = [:]
+        private var tighteningTask: Task<Void, Never>?
         private var reloadTask: Task<Void, Never>?
         private var reloadGeneration = 0
         /// Indexing is one chain: the index's lock keeps two writers from losing each other's products, and this keeps
@@ -105,6 +108,7 @@
         func waitForIdle() async {
             await task?.value
             for run in Array(runTasks.values) { await run.value }
+            await tighteningTask?.value
             // A reading overtaken by a later one is dropped, so wait until the newest has landed.
             while let current = reloadTask {
                 await current.value
@@ -263,19 +267,82 @@
 
         // MARK: Tighten and settings
 
-        /// Applies the owner's tightening to `id`'s terms, which only ever become stricter.
+        /// A tightening that would delete stored data, waiting for the owner's yes (decision 997).
+        struct TighteningQuestion: Equatable {
+            var id: String
+            var name: String
+            var tightenings: TermsTightenings
+            /// The tightenings recorded when the question was asked; confirming refuses if they changed (decision 1005).
+            var base: TermsTightenings
+            /// What it deletes, with the counts.
+            var words: String
+        }
+
+        /// Applies the owner's tightening to `id`'s terms, which only ever become stricter. Off the main actor it first
+        /// counts what the tightening would delete from stored data; when that is anything, it asks
+        /// (`tighteningQuestion`) and records nothing until `confirmTighten` (decision 997).
         func tighten(_ id: String, _ request: TermsTightening.Request) {
             problem = nil
             guard let row = rows.first(where: { $0.id == id }) else { return }
+            let tightened: TermsTightenings
             do {
-                let tightened = try TermsTightening.apply(request, to: row.tightenings, manifest: row.manifestTerms)
-                if tightened != row.tightenings {
-                    try store.updateTrust { $0.plugins[id]?.tightenings = tightened }
-                }
-            } catch let error as TighteningError {
-                problem = error.description
+                tightened = try TermsTightening.apply(request, to: row.tightenings, manifest: row.manifestTerms)
             } catch {
-                problem = "\(error)"
+                problem = error.description
+                return
+            }
+            guard tightened != row.tightenings else { return }
+            let suggestions = suggestions
+            let at = now()
+            let name = row.name
+            let base = row.tightenings
+            tighteningTask = Task { [weak self] in
+                let loss = await Task.detached {
+                    TermsTightening.preview(tightened, for: id, suggestions: suggestions, now: at)
+                }.value
+                guard let self, !Task.isCancelled else { return }
+                if let words = loss.words {
+                    self.tighteningQuestion = TighteningQuestion(
+                        id: id, name: name, tightenings: tightened, base: base, words: words)
+                } else {
+                    await self.record(tightened, for: id, expecting: base)
+                }
+            }
+        }
+
+        /// Records the tightening the owner was asked about, deleting what it said.
+        func confirmTighten() {
+            guard let question = tighteningQuestion else { return }
+            tighteningQuestion = nil
+            tighteningTask = Task { [weak self] in
+                await self?.record(question.tightenings, for: question.id, expecting: question.base)
+            }
+        }
+
+        func cancelTighten() { tighteningQuestion = nil }
+
+        /// Writes the tightening and applies it to stored data off the main actor, then says what went.
+        private func record(_ tightenings: TermsTightenings, for id: String, expecting: TermsTightenings? = nil) async {
+            let store = store
+            let suggestions = suggestions
+            let at = now()
+            let result = await Task.detached { () -> Result<StoredTermsEffect, PluginInstallError> in
+                do throws(PluginInstallError) {
+                    return .success(
+                        try TermsTightening.record(
+                            tightenings, for: id, plugins: store, suggestions: suggestions, now: at,
+                            expecting: expecting))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            switch result {
+            case .success(let effect):
+                // Data already stored follows the stricter terms at once, as the CLI's `tighten` (decision 992).
+                let lines = TermsTightening.effectLines(effect)
+                if !lines.isEmpty { runResults[id] = lines.joined(separator: " ") }
+            case .failure(let error):
+                problem = error.description
             }
             reload()
         }
@@ -363,6 +430,17 @@
         }
 
         /// What the removal dialog says: what goes and what stays.
+        /// The tightening question's words (decision 997).
+        static func tighteningWords(_ question: TighteningQuestion) -> String {
+            let sentence = question.words.prefix(1).uppercased() + question.words.dropFirst()
+            return "\(sentence). Clearing your changes later does not bring it back: the feed must be fetched and "
+                + "the products judged again."
+        }
+
+        /// Beside Clear My Changes (decision 997).
+        static let clearWords =
+            "Terms only ever become stricter. Clearing your changes does not bring back data a tightening deleted."
+
         static func removalWords(_ row: PluginSummary) -> String {
             "Remove \(row.name) and delete its products, photos, catalog files, secrets and settings? Pieces you "
                 + "imported from its suggestions keep their data."

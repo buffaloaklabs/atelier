@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 1,
+  "id": "example-user-pages",
+  "name": "Example User Pages",
+  "version": "1.0.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 1,
+  "terms": {
+    "termsVersion": "2026-12-01",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": false,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 30,
+    "removalDeadlineDays": 7,
+    "automatedAccess": "none",
+    "attribution": "Products from Example User Pages"
+  },
+  "network": {
+    "hosts": ["pages.example.com", "img.example.com"]
+  },
+  "feed": {
+    "url": "https://pages.example.com/",
+    "format": "json",
+    "fields": {
+      "evidence.material": "material",
+      "evidence.color": "color"
+    },
+    "pages": {
+      "from": "user",
+      "extract": "jsonld",
+      "maxPages": 1
+    }
+  }
+}

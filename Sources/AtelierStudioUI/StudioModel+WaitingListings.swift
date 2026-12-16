@@ -8,7 +8,12 @@
         /// 509); a problem becomes one notice, once while it lasts (decision 510), and so does a watcher that cannot
         /// start or stops (decision 513).
         func startWaitingListings(queue: ListingQueue) {
-            startWaitingListings(store: WaitingListingStore(queue: queue))
+            // `catalog/queue/` sits in the data directory's `catalog/`; pages sent from a site a catalog plugin reads go
+            // to that plugin's catalog with no request (decision 999).
+            let data = queue.queue.deletingLastPathComponent().deletingLastPathComponent()
+            startWaitingListings(
+                store: WaitingListingStore(
+                    queue: queue, route: { pages, now in SentPageRouter.route(pages, dataDirectory: data, now: now) }))
         }
 
         func startWaitingListings(store: WaitingListingStore) {

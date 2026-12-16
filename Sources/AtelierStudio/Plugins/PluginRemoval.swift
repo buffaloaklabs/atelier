@@ -27,6 +27,13 @@ public struct PluginRemoval: Sendable {
             throw .storeFailed("\(error.description) Nothing was removed.")
         }
         guard leavesATrace(id, record: record) else { throw .notInstalled(id) }
+        // Not while a run or an update of it is under way; its lock file is deleted while held (decision 1005).
+        let lock: PluginLock
+        do { lock = try plugins.lockPlugin(id) } catch {
+            if case .busy = error { throw .busy(id) }
+            throw .storeFailed(error.description)
+        }
+        defer { lock.release() }
         let summary: SourcePurgeSummary
         do {
             summary = try store.removeSource(id)
@@ -49,6 +56,7 @@ public struct PluginRemoval: Sendable {
             try plugins.remove(id)
             try plugins.updateTrust { $0.plugins[id] = nil }
             try plugins.updateSettings { $0.values[id] = nil }
+            plugins.removeLockFile(id)
         } catch {
             throw .storeFailed(error.description)
         }

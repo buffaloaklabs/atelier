@@ -25,6 +25,7 @@ public final class StandInProgramHost: PluginProgramHosting {
         var quarantine: [URL] = []
         var signatureChecks: [URL] = []
         var processes: [StandInRunningProgram] = []
+        var onClearQuarantine: (@Sendable (URL) -> Void)?
     }
 
     private let state = Mutex(State())
@@ -74,7 +75,16 @@ public final class StandInProgramHost: PluginProgramHosting {
     public func probeSandbox() async -> SandboxProbe { probe }
 
     public func clearQuarantine(in folder: URL) throws(PluginInstallError) {
-        state.withLock { $0.quarantine.append(folder) }
+        let hook = state.withLock { state in
+            state.quarantine.append(folder)
+            return state.onClearQuarantine
+        }
+        hook?(folder)
+    }
+
+    /// Runs `body` on the folder each time quarantine is cleared: for a test whose clearing changes a file.
+    public func whenClearingQuarantine(_ body: @escaping @Sendable (URL) -> Void) {
+        state.withLock { $0.onClearQuarantine = body }
     }
 
     public func signature(of file: URL) async -> ProgramSignature {

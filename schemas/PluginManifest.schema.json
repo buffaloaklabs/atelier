@@ -126,7 +126,8 @@
         "from" : {
           "enum" : [
             "feed",
-            "sitemap"
+            "sitemap",
+            "user"
           ],
           "type" : "string"
         },

@@ -71,7 +71,8 @@ public enum PluginManifestValidator {
             error("/feed", "is required for a tier 1 plugin")
             return findings
         }
-        if manifest.terms.automatedAccess == .none {
+        // A plugin that reads the pages the owner sends fetches nothing, so it is the one feed `none` allows (decision 999).
+        if manifest.terms.automatedAccess == .none && feed.pages?.from != .user {
             error("/terms/automatedAccess", "none means nothing may fetch this feed; use feed or allowed")
         }
         let hosts = Set(manifest.network.hosts.map(HostNames.normalized))
@@ -351,6 +352,7 @@ public enum PluginManifestValidator {
         switch feed.pages?.from {
         case .sitemap?: required = []
         case .feed?: required = ["pageURL"]
+        case .user?: required = []
         case nil: required = requiredTargets
         }
         for target in required where feed.fields[target] == nil {
@@ -481,10 +483,11 @@ extension PluginManifestValidator {
     ) {
         let isDocument = feed.format == .json || feed.format == .xml
         let isSitemap = feed.pages?.from == .sitemap
+        let isUser = feed.pages?.from == .user
         if isDocument {
             if let rowPath = feed.rowPath {
                 validatePath(rowPath, in: feed.format, at: "/feed/rowPath", allowEmpty: false, error: error)
-            } else if !isSitemap {
+            } else if !isSitemap && !isUser {
                 error("/feed/rowPath", "is required for a JSON or XML feed")
             }
         } else {
@@ -632,6 +635,18 @@ extension PluginManifestValidator {
         let base = "/feed/pages"
         if pages.maxPages < 1 || pages.maxPages > PluginCeilings.maxCrawledPages {
             error("\(base)/maxPages", "must be 1 to \(PluginCeilings.maxCrawledPages)")
+        }
+        if pages.from == .user {
+            // The pages the owner sends: nothing is fetched, and the mappings read the page's JSON-LD product as one
+            // JSON record (decision 999).
+            if feed.format != .json { error("/feed/format", "the pages you send are read as json") }
+            if feed.rowPath != nil { error("/feed/rowPath", "a sent page's product is its one record") }
+            if feed.errorPath != nil { error("/feed/errorPath", "nothing is fetched for the pages you send") }
+            if !feed.headers.isEmpty { error("/feed/headers", "nothing is fetched for the pages you send") }
+            if (feed.method ?? .get) != .get || feed.body != nil {
+                error("/feed/method", "nothing is fetched for the pages you send")
+            }
+            return
         }
         if manifest.terms.automatedAccess != .allowed {
             error("/terms/automatedAccess", "reading pages is a crawl and needs allowed")

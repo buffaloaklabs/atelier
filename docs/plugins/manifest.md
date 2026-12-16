@@ -2,7 +2,7 @@
 
 # The plugin manifest, tier 1 and tier 2
 
-A tier-1 catalog plugin is a folder with a `plugin.json` and, if it likes, tests. Drawing Room fetches the plugin's feed, translates it into the standard catalog format and enforces the terms the plugin states. Nothing in the folder is executed. A plugin that needs logic can instead be a program (tier 2, below). This page is the author's reference; `samples/example-feed/` is a complete example, and `schemas/PluginManifest.schema.json` is the manifest's JSON Schema.
+A tier-1 catalog plugin is a folder with a `plugin.json` and, if it likes, tests. Drawing Room fetches the plugin's feed, translates it into the standard catalog format and enforces the terms the plugin states. Nothing in the folder is executed. A plugin that needs logic can instead be a program (tier 2, below). This page is the author's reference; `authoring.md` is the guide from an empty folder to a shared plugin, `samples/example-feed/` is a complete example, and `schemas/PluginManifest.schema.json` is the manifest's JSON Schema.
 
 Every example uses made-up names: hosts on `example.com`, makers that do not exist.
 
@@ -16,11 +16,12 @@ Every example uses made-up names: hosts on `example.com`, makers that do not exi
 | `id` | The plugin's source name: 1 to 40 of `a-z`, `0-9` and hyphen. It is also the folder the plugin's catalog files go in. `made-up` and the id of an installed plugin are refused. |
 | `name`, `version` | For people. |
 | `license` | The plugin's own license, an SPDX expression, at most 64 characters. A plugin is a separate work under its author's license. |
-| `tier` | `1`. `2` (a program) is refused: "program plugins need a later Drawing Room". |
+| `tier` | `1` for a feed Drawing Room fetches, `2` for a program it runs in a sandbox (below). |
 | `terms` | What the source's terms allow; see below. |
 | `network` | The hosts the plugin may reach and its limits. |
 | `settings` | Values the owner supplies once. Optional. |
-| `feed` | What to fetch and how to read it. Required for tier 1. |
+| `feed` | What to fetch and how to read it. Required for tier 1; absent for tier 2. |
+| `program` | The program a tier-2 plugin runs; see Tier 2. |
 
 ### `terms`
 
@@ -36,7 +37,7 @@ Drawing Room writes these into each catalog file's header and enforces them. The
 | `refreshDays` | Days a pass stays fresh; a product past it is hidden and then deleted. Omit for no limit. |
 | `removalDeadlineDays` | Days within which a product the source dropped must be gone. Omit for no deadline. Drawing Room also keeps a product that passed `refreshDays` for up to a week, or this many days when fewer, so its owner can still see it marked as expired. |
 | `automatedAccess` | `none` (only pages the owner sends; a feed plugin may not use it), `feed` (the source's published feed) or `allowed` (a crawl within limits). |
-| `attribution` | Words the source requires near its products. Until the studio displays them, a source with an attribution is hidden in the studio. |
+| `attribution` | Words the source requires near its products. Suggest… shows them under each of the source's products and in its footer. |
 
 ### `network`
 
@@ -143,7 +144,11 @@ A JSON or XML feed's `rowPath` and each mapping's `column` or `columns` are path
           "pages": { "from": "sitemap", "extract": "jsonld", "maxPages": 200 } }
 ```
 
-`from: "sitemap"` reads an XML sitemap (a `urlset`, or a `sitemapindex` one level deep) for the pages' addresses; `from: "feed"` reads them from any feed's `pageURL`. Each page is fetched, its `<script type="application/ld+json">` blocks are read for a schema.org `Product` (else a `ProductGroup`, as Drawing Room reads a product page you add), and the fields the feed maps win over the page's. A size the page gives is kept as a length in meters. A page never seen before that has no product is skipped. Any page that cannot be read (a transport error, a timeout, a status other than 200, a `robots.txt` that fails), or that now has no product where the last snapshot had one, leaves the crawl incomplete (the products are kept). Pages are a crawl: the terms must say `"automatedAccess": "allowed"`, and the host fetches each page host's `robots.txt` first (a missing one allows; any other failure refuses the host) and honors its `*` group's `Allow` and `Disallow`. A page request carries none of the feed's headers. `maxPages` (at most 2,000) counts the requests the crawl makes after the feed's own: each page, each nested sitemap and each host's `robots.txt`; it is required, and a crawl cut by it is incomplete. The crawl shares the run's one-hour limit. A gzip-compressed sitemap is not read: give the uncompressed address. Pages do not combine with `pagination` or a POST. Pages the owner sends one by one (`from: "user"`) are not supported yet.
+`from: "sitemap"` reads an XML sitemap (a `urlset`, or a `sitemapindex` one level deep) for the pages' addresses; `from: "feed"` reads them from any feed's `pageURL`. Each page is fetched, its `<script type="application/ld+json">` blocks are read for a schema.org `Product` (else a `ProductGroup`, as Drawing Room reads a product page you add), and the fields the feed maps win over the page's. A size the page gives is kept as a length in meters. A page never seen before that has no product is skipped. Any page that cannot be read (a transport error, a timeout, a status other than 200, a `robots.txt` that fails), or that now has no product where the last snapshot had one, leaves the crawl incomplete (the products are kept). Pages are a crawl: the terms must say `"automatedAccess": "allowed"`, and the host fetches each page host's `robots.txt` first (a missing one allows; any other failure refuses the host) and honors its `*` group's `Allow` and `Disallow`. A page request carries none of the feed's headers. `maxPages` (at most 2,000) counts the requests the crawl makes after the feed's own: each page, each nested sitemap and each host's `robots.txt`; it is required, and a crawl cut by it is incomplete. The crawl shares the run's one-hour limit. A gzip-compressed sitemap is not read: give the uncompressed address. Pages do not combine with `pagination` or a POST.
+
+### Pages the owner sends
+
+`"pages": { "from": "user", "extract": "jsonld", "maxPages": 1 }` makes a plugin that reads only the product pages the owner sends to Drawing Room with Send to Drawing Room, from the host of its `feed.url`. Nothing is ever fetched for it, its products' photos included (they are judged from their text): the page is read from what Safari captured, its JSON-LD `Product` (else `ProductGroup`) as for a crawled page, and `fields` read that product as one JSON record (`"evidence.material": "material"`, `"maker": "brand.name"`), winning where they give a value. `feed.url` names the site and is never fetched; `format` is `json`; `rowPath`, `headers`, `errorPath`, a POST and `pagination` are refused; `maxPages` is not read. Because nothing is fetched, it is the one kind of plugin `automatedAccess: "none"` allows, and `plugins run` and `refresh` have nothing to run. A page goes to the plugin only when exactly one installed plugin reads its host (two that do both get nothing, and the Catalogs pane says so), the plugin's copy is the one accepted, the page was sent after the owner accepted the plugin as that site's reader, and the terms keep products. Its address is kept without its query or fragment. It is merged into the plugin's catalog file (`complete: false`, with the products the index still lists within their deadlines, so a purged one is not carried forward) under its terms and put in the suggestion index with no model call, stamped with when the page was sent; the waiting list's row says "Added to <name>'s catalog." or why not. Program plugins (tier 2) cannot read sent pages in this version. `Fixtures/plugins/example-user-pages/` in the repository is a made-up example with a saved page.
 
 ## What a run writes
 
@@ -161,7 +166,7 @@ It validates the manifest, translates each case without any request (pagination,
 
 ## Installing, trust and removal
 
-`atelier plugins install <folder or https git address>` copies the plugin into a read-only folder Drawing Room owns, shows what it is and what it may reach and asks. A git address must be `https`; submodules are not fetched. Acceptance records the hashes of the files, the hosts and the terms version; if any file of the copy later differs, the plugin will not run until it is removed and installed again. `atelier plugins remove <id>` deletes the plugin's products, photos, judgments, catalog files, secrets and settings. Drawing Room enforces the terms a plugin states; it does not verify them.
+`atelier plugins install <folder or https git address>` copies the plugin into a read-only folder Drawing Room owns, shows what it is and what it may reach and asks. A git address must be `https`; submodules are not fetched. Acceptance records the hashes of the files, the hosts and the terms version; if any file of the copy later differs, the plugin will not run until it is updated from its source or removed and installed again. `atelier plugins update <id> [--from <folder or https git address>]` reads the plugin again from where it was installed, shows what changed (its version, manifest fields, hosts, settings, terms, tier, program and files hash) and asks again; it keeps the settings, secrets and tightenings the new version still declares and the products already fetched, under the new terms where those are stricter, and writes nothing when nothing changed. `atelier plugins remove <id>` deletes the plugin's products, photos, judgments, catalog files, secrets and settings. Drawing Room enforces the terms a plugin states; it does not verify them.
 
 ## Tier 2: a plugin that is a program
 
@@ -185,6 +190,8 @@ When a merchant needs logic a manifest cannot say (a signed request, a cursor th
 The program can read and run its own folder, `/bin`, `/usr/bin`, `/usr/lib` and `/usr/libexec` (never `/usr/local`) and its interpreter's Homebrew keg, see the names of the folders above them and no more, write only a scratch folder that is its working directory and is deleted afterward, and has no network. It starts with no `HOME` and an environment of `PATH`, `LANG`, `TMPDIR` and `DRAWING_ROOM_PLUGIN`. It is limited to 600 seconds of CPU, 64 MiB for a file, 64 open files, 1 GiB of memory and 512 MiB (and 100,000 entries) of scratch space, 10,000 fetches and 2 GB of answers a run, and runs in its own process group, which is ended with it together with every process it started, even one that left the group. Anything the program leaves running is ended with the run. If the sandbox is not available on the Mac, a program plugin is not installed, checked or run.
 
 ### The protocol (version 1)
+
+This is a summary; `protocol.md` is the published specification, every message, field, limit and rule.
 
 One JSON object a line on standard input and output, UTF-8, at most 1 MiB a line. Anything else on standard output, or a malformed or out-of-order message, ends the run. Standard error is for logging; Drawing Room keeps at most 20 lines of it, with secrets removed.
 

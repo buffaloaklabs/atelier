@@ -28,7 +28,7 @@ public struct ProgramProtocolError: Error, Sendable, Equatable, CustomStringConv
 /// What a program says (decision 961), parsed and bounded. A `product` keeps its line's JSON apart from `id`, for the
 /// catalog reader's own checks.
 public enum ProgramMessage: Sendable, Equatable {
-    public enum ErrorKind: String, Sendable, Equatable {
+    public enum ErrorKind: String, Sendable, Equatable, CaseIterable {
         case auth, rateLimited, unavailable, badRequest, `internal`
     }
 
@@ -194,7 +194,7 @@ public enum HostMessage: Sendable, Equatable {
         case secret(isSet: Bool)
     }
 
-    public enum FetchErrorKind: String, Sendable, Equatable {
+    public enum FetchErrorKind: String, Sendable, Equatable, CaseIterable {
         case refused, tooLarge, timedOut, unreachable, canceled
     }
 

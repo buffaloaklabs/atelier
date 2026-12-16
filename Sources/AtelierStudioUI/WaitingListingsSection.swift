@@ -65,6 +65,13 @@
                         .font(.caption)
                         .foregroundStyle(detailStyle)
                         .lineLimit(1)
+                    // Whether a catalog plugin took the page (decision 999).
+                    if item.status == .waiting, let note = item.waiting?.catalogNote {
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
                 }
                 Spacer(minLength: 0)
                 Button {

@@ -11,15 +11,27 @@ enum PageProductReader {
     }
 
     static func read(html: String, pageURL: URL, source: String, fetchedAt: Date, gate: URLGate) -> Reading {
+        read(
+            blocks: JSONLDExtractor.blocks(in: html), pageURL: pageURL, source: source, fetchedAt: fetchedAt, gate: gate
+        )
+    }
+
+    /// The JSON-LD node a page's blocks describe its product with: its `Product`, else a `ProductGroup`.
+    static func productNode(blocks: [String], pageURL: URL) -> [String: Any]? {
         var nodes: [[String: Any]] = []
-        for block in JSONLDExtractor.blocks(in: html) {
+        for block in blocks {
             guard let data = block.data(using: .utf8),
                 let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
             else { continue }
             nodes.append(contentsOf: ListingParser.flatten(object))
         }
         let canonical = Optional(pageURL.absoluteString).flatMap(ProductIdentifier.canonicalURL)
-        guard let product = ListingParser.chooseProductNode(nodes: nodes, canonical: canonical) else {
+        return ListingParser.chooseProductNode(nodes: nodes, canonical: canonical)
+    }
+
+    /// `read(html:…)` over the page's JSON-LD blocks already extracted, as a captured page holds them (decision 999).
+    static func read(blocks: [String], pageURL: URL, source: String, fetchedAt: Date, gate: URLGate) -> Reading {
+        guard let product = productNode(blocks: blocks, pageURL: pageURL) else {
             return .none("the page has no product record")
         }
         let variants = ListingParser.flatten(product["hasVariant"] ?? [Any]())

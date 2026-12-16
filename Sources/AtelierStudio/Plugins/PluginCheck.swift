@@ -93,10 +93,16 @@ public enum PluginCheck {
         if isPage {
             // A saved product page, read as the crawler reads one, at a made-up address on the first host.
             let address = URL(string: "https://\(manifest.network.hosts.first ?? "example.com")/page")!
-            switch PageProductReader.read(
-                html: String(decoding: data, as: UTF8.self), pageURL: address, source: manifest.id,
-                fetchedAt: checkDate, gate: gate)
-            {
+            let html = String(decoding: data, as: UTF8.self)
+            // A plugin that reads the pages the owner sends reads a saved one as a sent page is read (decision 999).
+            let reading =
+                feed.pages?.from == .user
+                ? SentPageReader.read(
+                    jsonLD: JSONLDExtractor.blocks(in: html), pageURL: address, manifest: manifest,
+                    fetchedAt: checkDate)
+                : PageProductReader.read(
+                    html: html, pageURL: address, source: manifest.id, fetchedAt: checkDate, gate: gate)
+            switch reading {
             case .product(let product): return TranslationResult(products: [product], rows: 1, reachedEnd: true)
             case .none(let why):
                 return TranslationResult(problems: ["The page was skipped: \(why)."], rows: 1, invalidRows: 0)
