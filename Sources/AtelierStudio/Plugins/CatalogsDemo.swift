@@ -8,7 +8,7 @@ import Foundation
 /// - `example-furniture` ("Example Furniture") requires a credit, declares a secret setting nobody has entered and a
 ///   plain one, and was run two days ago. The run had a made-up secret of its own; the pane's secret store holds none,
 ///   so the pane shows the token as still needed.
-/// - `example-home` ("Example Home") was run 40 days ago, so its 30-day listings have expired.
+/// - `example-home` ("Example Home") was run 35 days ago, so its 30-day listings expired five days ago, within its seven-day removal deadline: expired but kept.
 ///
 /// Both plugins' products are indexed into `suggestions`, beside whatever the store already holds.
 public enum CatalogsDemo {
@@ -40,10 +40,10 @@ public enum CatalogsDemo {
             ]),
         Plugin(
             id: "example-home", name: "Example Home", host: "feeds.example.com", attribution: nil, settings: [],
-            ranDaysAgo: 40,
+            ranDaysAgo: 35,
             products: [
-                ("EH-1", "Example Home Lawson Sofa", "Furniture > Living Room > Sofas", [86, 38, 31], "1599.00 USD"),
-                ("EH-2", "Example Home Track Sofa", "Furniture > Living Room > Sofas", [82, 36, 32], "999.00 USD"),
+                ("EH-1", "Example Home Lawson Sofa", "Furniture > Living Room > Sofas", [86, 37, 33], "1599.00 USD"),
+                ("EH-2", "Example Home Track Sofa", "Furniture > Living Room > Sofas", [87, 38, 33], "999.00 USD"),
             ]),
     ]
 
@@ -73,22 +73,9 @@ public enum CatalogsDemo {
                 store: suggestions, plugins: store, transport: transport, secrets: secrets, now: { ran },
                 sleep: { _ in })
             _ = try runBlocking { try await runner.run(plugin.id) }
-            try index(plugin, into: suggestions, fetchedAt: ran, terms: manifest(plugin).terms)
+            _ = try CatalogIndexer.index(
+                plugin.id, store: suggestions, registry: SourceRegistry.loadInstalled(store: suggestions), now: ran)
         }
-    }
-
-    private static func index(
-        _ plugin: Plugin, into store: SuggestionStore, fetchedAt: Date, terms: PluginTerms
-    ) throws {
-        guard let file = SourceRegistry.newestCatalogFile(in: store.sourceFolder(plugin.id)) else { return }
-        let bytes = try Data(contentsOf: file)
-        guard let header = CatalogReader.read(bytes, expectedSource: plugin.id).header else { return }
-        let source = PluginSource(id: plugin.id, header: header)
-        let existing = (try? store.products()) ?? []
-        let stamp = SourceStamp(fetchedAt: fetchedAt, refreshDays: terms.refreshDays, termsVersion: terms.termsVersion)
-        try store.write(
-            products: SuggestionNormalizer.normalize(
-                source.read(bytes).records, source: plugin.id, into: existing, seenAt: fetchedAt, stamp: stamp))
     }
 
     static func manifest(_ plugin: Plugin) -> PluginManifest {

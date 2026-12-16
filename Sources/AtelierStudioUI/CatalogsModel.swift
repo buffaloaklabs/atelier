@@ -163,13 +163,21 @@
             let runner = PluginRunner(
                 store: suggestions, plugins: store, transport: services.transport, secrets: services.secrets, now: now,
                 sleep: sleep)
+            let suggestionStore = suggestions
+            let clock = now
             runTasks[id] = Task { [weak self] in
-                let line: String
+                var line: String
                 do throws(PluginRunError) {
                     let summary = try await runner.run(id)
-                    line =
-                        PluginSummaryText.runLine(summary)
-                        + " Index it with `atelier suggestions index \(id)` to offer its products in Suggest…."
+                    line = PluginSummaryText.runLine(summary)
+                    // A complete snapshot goes into the suggestion index with no model: nothing is judged, so the
+                    // products rank with a neutral style term until `atelier suggestions index` judges them
+                    // (decision 956).
+                    if summary.complete {
+                        line += await Self.indexLine(id, store: suggestionStore, now: clock())
+                    } else {
+                        line += " The snapshot is incomplete, so it is not indexed."
+                    }
                 } catch {
                     if case .settingMissing(let key) = error {
                         line = "\(error.description) Enter it under Settings below, then run again (\(key))."
@@ -182,6 +190,27 @@
                 self.runResults[id] = line
                 self.runTasks[id] = nil
                 self.reload()
+            }
+        }
+
+        /// Indexes `id`'s newest catalog with no model, off the main actor, and says what it did.
+        private static func indexLine(_ id: String, store: SuggestionStore, now: Date) async -> String {
+            let result = await Task.detached { () -> Result<CatalogIndexResult, SuggestionStoreError> in
+                do throws(SuggestionStoreError) {
+                    return .success(
+                        try CatalogIndexer.index(
+                            id, store: store, registry: SourceRegistry.loadInstalled(store: store), now: now))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            switch result {
+            case .success(let indexed):
+                if let why = indexed.skipped { return " Not indexed: \(why)." }
+                return " Its products are in Suggest… now, not yet judged for style; "
+                    + "`atelier suggestions index \(id)` judges them."
+            case .failure(let error):
+                return " It could not be indexed: \(error.description)"
             }
         }
 

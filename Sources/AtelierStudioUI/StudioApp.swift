@@ -969,7 +969,10 @@
                 // Expired products are purged once at launch, off the main actor (decision 913); a screenshot
                 // launch changes nothing in the owner's data.
                 if options.screenshot == nil {
-                    Task.detached(priority: .utility) { _ = try? store.purgeExpired(now: Date()) }
+                    Task.detached(priority: .utility) {
+                        _ = try? store.purgeExpired(
+                            now: Date(), removalDays: SourceRegistry.loadInstalled(store: store).removalDeadlines)
+                    }
                 }
             }
             if options.catalogsDemo, let folder = dataFolder, let store = model.suggestionStore {

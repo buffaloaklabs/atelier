@@ -43,7 +43,8 @@ public struct SuggestionsCommand: AsyncParsableCommand {
     static func purgeExpired(store: SuggestionStore, console: Console) throws {
         let summary: SourcePurgeSummary
         do {
-            summary = try store.purgeExpired(now: clock())
+            summary = try store.purgeExpired(
+                now: clock(), removalDays: SourceRegistry.loadInstalled(store: store).removalDeadlines)
         } catch {
             console.error(error.description)
             throw ExitCode(1)

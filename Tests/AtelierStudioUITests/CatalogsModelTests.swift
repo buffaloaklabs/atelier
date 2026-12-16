@@ -127,6 +127,10 @@
             #expect(line.contains("2 products") && line.contains("complete"), "\(line)")
             #expect(f.model.rows.first?.lastRun?.products == 2 && f.transport.requests.count == 1)
             #expect(f.model.running.isEmpty)
+            // A complete run is indexed with no model: the products are there, unjudged.
+            #expect(line.contains("in Suggest… now, not yet judged"), "\(line)")
+            let store = SuggestionStore(dataDirectory: f.data)
+            #expect(try store.products().count == 2 && store.judgments().isEmpty)
             // The line never carries the secret.
             #expect(!line.contains("a-made-up-token-value"))
         }

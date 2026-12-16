@@ -60,11 +60,21 @@ public struct SourcePurgeSummary: Sendable, Equatable {
 }
 
 extension SuggestionStore {
-    /// Drops every source entry expired at `now`, and each product left with none, with its photos and judgment lines;
-    /// deletes a source's catalog files when every one of its entries is expired. Rewrites `products.json` once, and
-    /// only when something went. A product another source still lists stays, with its photo and judgment.
-    public func purgeExpired(now: Date) throws(SuggestionStoreError) -> SourcePurgeSummary {
-        try purge { $0.isExpired(at: now) }
+    /// Drops every source entry that its terms say must go at `now`, and each product left with none, with its photos
+    /// and judgment lines; deletes a source's catalog files when every one of its entries went. An entry is past its
+    /// refresh deadline when it has expired (`ProductSourceRef.isExpired(at:)`), but it goes only once its source's
+    /// removal deadline has passed too: `removalDays[source]` days after `expiresAt`. A source with no removal
+    /// deadline in `removalDays` has its entries dropped when they expire. Between the two deadlines a product is
+    /// expired but kept, which is what Suggest…'s Show expired reveals (decision 957). Rewrites `products.json` once,
+    /// and only when something went. A product another source still lists stays, with its photo and judgment.
+    public func purgeExpired(
+        now: Date, removalDays: [String: Int] = [:]
+    ) throws(SuggestionStoreError) -> SourcePurgeSummary {
+        try purge { entry in
+            guard entry.isExpired(at: now), let expiresAt = entry.expiresAt else { return false }
+            guard let days = removalDays[entry.source] else { return true }
+            return now >= expiresAt.addingTimeInterval(Double(days) * 86_400)
+        }
     }
 
     /// Removes a source: all its entries, then, as `purgeExpired` does, the products left bare with their photos and

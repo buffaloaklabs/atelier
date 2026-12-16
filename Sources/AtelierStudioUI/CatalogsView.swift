@@ -17,6 +17,7 @@
 
         var body: some View {
             Form {
+                if let row = model.removal { removalSection(row) }
                 installSection
                 if model.rows.isEmpty {
                     Section {
@@ -40,15 +41,18 @@
             .formStyle(.grouped)
             .frame(width: 560)
             .onAppear { model.reload() }
-            .confirmationDialog(
-                model.removal.map { "Remove \($0.name)?" } ?? "Remove",
-                isPresented: Binding(get: { model.removal != nil }, set: { if !$0 { model.cancelRemove() } }),
-                titleVisibility: .visible, presenting: model.removal
-            ) { _ in
-                Button("Remove", role: .destructive) { model.confirmRemove() }
-                Button("Cancel", role: .cancel) { model.cancelRemove() }
-            } message: { row in
-                Text(CatalogsModel.removalWords(row))
+        }
+
+        /// The removal question in the pane itself: what goes, what stays, Cancel and Remove.
+        private func removalSection(_ row: PluginSummary) -> some View {
+            Section {
+                Text("Remove \(row.name)?").font(.headline)
+                Text(CatalogsModel.removalWords(row)).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { model.cancelRemove() }.keyboardShortcut(.cancelAction)
+                    Button("Remove", role: .destructive) { model.confirmRemove() }
+                }
             }
         }
 

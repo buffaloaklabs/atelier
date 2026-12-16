@@ -79,6 +79,13 @@ public struct SourceRegistry: Sendable {
         return SourceRegistry(sources: sources, problems: problems)
     }
 
+    /// Each source's removal deadline in days, for the sources whose terms state one (decision 957).
+    public var removalDeadlines: [String: Int] {
+        var days: [String: Int] = [:]
+        for source in sources { if let deadline = source.terms.removalDeadlineDays { days[source.id] = deadline } }
+        return days
+    }
+
     public func source(id: String) -> (any SuggestionSource)? {
         sources.first { $0.id == id }
     }

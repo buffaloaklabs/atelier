@@ -100,6 +100,46 @@ struct SourceExpiryTests {
         return fixture
     }
 
+    @Test func aProductBetweenItsRefreshAndRemovalDeadlinesIsKeptAndRevealedByShowExpired() throws {
+        let fixture = try Self.fixture(furnitureExpiresAt: Self.day8)
+        let days = ["example-furniture": 3]
+        // Two days past the refresh deadline, one day inside the removal deadline: nothing goes.
+        let inside = Self.day8.addingTimeInterval(2 * 86_400)
+        let kept = try fixture.store.purgeExpired(now: inside, removalDays: days)
+        #expect(kept.isEmpty)
+        #expect(try fixture.store.products().count == 3)
+        #expect(fixture.exists(fixture.catalogFile("example-furniture")))
+        // Expired, so hidden by default, and shown, marked, with Show expired.
+        let registry = try Self.registry()
+        let products = try fixture.store.products()
+        let gone = try #require(products.first { $0.id == "gone" })
+        #expect(SuggestionAttribution.isExpired(gone, now: inside))
+        #expect(!SuggestionSources.showable(products, registry: registry, now: inside).contains { $0.id == "gone" })
+        #expect(
+            SuggestionSources.showable(products, registry: registry, now: inside, includeExpired: true)
+                .contains { $0.id == "gone" })
+        // At the removal deadline it goes, with what it owns.
+        let after = Self.day8.addingTimeInterval(3 * 86_400)
+        let summary = try fixture.store.purgeExpired(now: after, removalDays: days)
+        #expect(summary.productsDropped == 1 && summary.filesDeleted == 1)
+        #expect(try fixture.store.products().map(\.id) == ["shared", "other"])
+    }
+
+    @Test func aSourceWithNoRemovalDeadlineIsPurgedAtExpiry() throws {
+        let fixture = try Self.fixture(furnitureExpiresAt: Self.day8)
+        let summary = try fixture.store.purgeExpired(now: Self.day8, removalDays: ["made-up": 5])
+        #expect(summary.productsDropped == 1)
+    }
+
+    @Test func theRegistryReportsEachSourcesRemovalDeadline() throws {
+        let store = try SourceRegistryTests.store([
+            "example-furniture/2026-12-01.catalog.jsonl": SourceRegistryTests.header(source: "example-furniture")
+                .replacingOccurrences(of: "\"refreshDays\":7", with: "\"refreshDays\":7,\"removalDeadlineDays\":4")
+        ])
+        let registry = SourceRegistry.load(store: store)
+        #expect(registry.removalDeadlines == ["example-furniture": 4])
+    }
+
     @Test func purgeKeepsAProductAnotherSourceStillLists() throws {
         let fixture = try Self.fixture(furnitureExpiresAt: Self.day8)
         let summary = try fixture.store.purgeExpired(now: Self.day8)
