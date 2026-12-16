@@ -140,7 +140,7 @@ Good cases are small and awkward. Ten rows that each break one thing teach you m
 
 ### A source that allows no automated access
 
-Some sources allow no feed and no crawl, only a person browsing. A plugin can still carry their terms and read the pages its user sends to Drawing Room from Safari: set `"automatedAccess": "none"` and `"pages": { "from": "user", "extract": "jsonld", "maxPages": 1 }`, give `feed.url` as the site's address and `format` as `json`, and map any extra fields from the page's JSON-LD product (`"evidence.material": "material"`). Drawing Room fetches nothing: each page is read from what was captured and added to the plugin's catalog. Test it with a saved page, `tests/<case>/page.html`, which `plugins check` reads exactly as a sent page is read. `Fixtures/plugins/example-user-pages/` in the Drawing Room repository is a complete example. Only one installed plugin may read a given host; if two do, the pages go to neither.
+Some sources allow no feed and no crawl, only a person browsing. A plugin can still carry their terms and read the pages its user sends to Drawing Room from Safari: set `"automatedAccess": "none"` and `"pages": { "from": "user", "extract": "jsonld", "maxPages": 1 }`, give `feed.url` as the site's address and `format` as `json`, and map any extra fields from the page's JSON-LD product (`"evidence.material": "material"`). Drawing Room fetches nothing, not even photos: each page is read from what was captured and added to the plugin's catalog, and its products are judged from their text. Only `feed.url`'s host is claimed; the page's address is kept without its query or fragment. Test it with a saved page, `tests/<case>/page.html`, which `plugins check` reads exactly as a sent page is read. `Fixtures/plugins/example-user-pages/` in the Drawing Room repository is a complete example. Only one installed plugin may read a given host; if two do, the pages go to neither.
 
 ## Tier 2, a program
 
@@ -202,7 +202,7 @@ The terms are data, stated by you and accepted by the person who installs the pl
 | `mayShowInApp` | When false, the studio hides the products; the command line still lists them. |
 | `refreshDays` | A product is expired this many days after it was fetched: hidden by default, shown only marked as expired with its price as last seen, never as current. |
 | `removalDeadlineDays` | An expired product is deleted after a grace of a week, or this many days when fewer. A product the source dropped goes at the next complete run. |
-| `automatedAccess` | `none`: nothing may fetch the source, so a feed or program plugin is refused. `feed`: the source's published feed or API only. `allowed`: a crawl of product pages, within `robots.txt` and the limits. |
+| `automatedAccess` | `none`: nothing may fetch the source, so a feed, crawl or program plugin is refused, and only a plugin that reads the pages its user sends (above, "A source that allows no automated access") may say it; its photos are not fetched either. `feed`: the source's published feed or API only. `allowed`: a crawl of product pages, within `robots.txt` and the limits. |
 | `attribution` | Shown under each of the source's products in Suggest… and in the footer. |
 
 The owner may tighten any of these (`atelier plugins tighten`): stop keeping products, photos or models, hide the products, shorten the refresh or removal days, or forbid automated access. A tightening is kept across updates, applies to the data already stored as soon as it is made, and terms only ever become stricter than yours.

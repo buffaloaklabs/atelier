@@ -131,4 +131,44 @@ struct PublishedProtocolTests {
         let fields = Self.firstColumn(under: "### `product`", in: text)
         #expect(Set(fields) == CatalogProduct.knownKeys && fields.count == CatalogProduct.knownKeys.count, "\(fields)")
     }
+
+    @Test func theErrorKindsAreTheCodes() throws {
+        let text = try Self.text("protocol.md")
+        #expect(
+            Self.firstColumn(under: "### Fetch error kinds", in: text)
+                == HostMessage.FetchErrorKind.allCases.map(\.rawValue))
+        #expect(
+            Self.firstColumn(under: "### Error kinds", in: text) == ProgramMessage.ErrorKind.allCases.map(\.rawValue))
+    }
+
+    /// The limits the document states are the code's (decision 1006): each constant, written as the document writes it.
+    @Test func theLimitsAreTheCodes() throws {
+        let text = try Self.text("protocol.md")
+        func grouped(_ value: Int) -> String {
+            let formatter = NumberFormatter()
+            formatter.numberStyle = .decimal
+            formatter.locale = Locale(identifier: "en_US")
+            return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+        }
+        let stated = [
+            "\(grouped(ProgramProtocol.maximumLine)) bytes (1 MiB)",
+            "\(grouped(PluginCeilings.programResponseBytes)) bytes (512 KiB)",
+            "\(grouped(ProgramProtocol.maximumCursorBytes)) bytes",
+            "cut to \(ProgramProtocol.maximumMessageLength) characters",
+            "at most \(ProgramProtocol.maximumResponseHeaders) headers",
+            "cut to \(grouped(ProgramProtocol.maximumHeaderValue)) characters",
+            "at most \(ProgramProtocol.maximumRequestHeaders) text values",
+            "| \(Int(PluginCeilings.helloSeconds)) seconds |",
+            "| \(Int(PluginCeilings.checkSeconds)) seconds between messages |",
+            "| \(Int(PluginCeilings.silenceSeconds)) seconds between messages",
+            "at most \(grouped(Int(PluginCeilings.maxRunSeconds))) seconds",
+            "\(grouped(PluginCeilings.programMaxFetches)), and \(grouped(Int(PluginCeilings.programMaxResponseBytes))) bytes",
+            "\(grouped(PluginCeilings.programMaxNoiseMessages)) `state`",
+            "at most \(grouped(PluginCeilings.maxRecords)))",
+            "\(Int(PluginCeilings.cancelGraceSeconds)) seconds for the program to exit",
+            "\(PluginCeilings.programCPUSeconds) seconds of CPU",
+            "\(PluginCeilings.programOpenFiles) open files",
+        ]
+        for phrase in stated { #expect(text.contains(phrase), "\(phrase)") }
+    }
 }

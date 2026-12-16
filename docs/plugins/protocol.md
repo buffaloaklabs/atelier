@@ -22,7 +22,7 @@ A run is one of two kinds:
 ## Transport
 
 - One JSON object a line, UTF-8, ended by a line feed (`\n`). A line holds at most 1,048,576 bytes (1 MiB), counted without its line feed, in either direction.
-- The program writes only messages on standard output. Anything else there (a line that is not a JSON object, a message with no `type` or an unknown one, a field of the wrong kind) is a protocol error that ends the run.
+- The program writes only messages on standard output. Anything else there (a line that is not a JSON object, a message with no `type` or an unknown one, a required field missing or of the wrong kind) is a protocol error that ends the run. An optional field of the wrong kind is ignored as if absent (`check.message`, `progress.estimatedTotal`, `header.source`), so `"fatal": 1` is not fatal.
 - Standard error is free-form logging. The host keeps the first 64 KiB, at most 20 lines of at most 300 characters, with every secret removed, and shows them as notes on the run.
 - A JSON number is never read as a boolean or a boolean as a number: `"complete": 1` is not `true`. A whole number must be written without a fraction.
 - Messages that answer the host's request may carry `"id"`: when present it must equal the request's `id`, or the run ends. A `fetch`'s `id` is the program's own (see `fetch`).
@@ -65,7 +65,7 @@ host     shutdown         (or cancel, when the host ends the run)
 
 A `response` carries at most 64 headers, each value cut to 2,000 characters, with every header whose name holds a secret dropped and every secret removed from the values. Its body is at most 524,288 bytes (512 KiB), with every secret removed from the bytes, in each written, percent-encoded, base64 and JSON-escaped form. A larger response is a `fetchError` of kind `tooLarge`; so is a response whose message would not fit in one line. A redirect is followed by the host only to a declared host, at most five times; the `status` is that of the last hop.
 
-`fetchError`'s kinds:
+### Fetch error kinds
 
 | `kind` | Meaning |
 |---|---|
@@ -130,6 +130,18 @@ Notes. `state`'s cursor is kept for the run but not saved between runs in versio
 
 Ends a read. After it the program must write nothing more, not even a second `done`, and must exit 0 once the host writes `shutdown`.
 
+### Error kinds
+
+An `error` message's `kind`:
+
+| `kind` | Meaning |
+|---|---|
+| `auth` | The source refused the credentials. |
+| `rateLimited` | The source asked the program to slow down. |
+| `unavailable` | The source could not answer. |
+| `badRequest` | The source refused a request as malformed. |
+| `internal` | The program itself failed. |
+
 ## Limits and timeouts
 
 | What | Limit |
@@ -138,7 +150,7 @@ Ends a read. After it the program must write nothing more, not even a second `do
 | A `check` run's silence | 60 seconds between messages |
 | A `read` run's silence | 120 seconds between messages, not counting time the host spends on the program's fetches |
 | A run in all | the manifest's `program.maxRunSeconds`, at most 3,600 seconds |
-| Records a run | the smaller of `read.limit` and the manifest's `network.maxRecords` (at most 1,000,000); the host cancels the run at that many `product` and `delete` messages |
+| Records a run | the smaller of `read.limit` and the manifest's `network.maxRecords` (at most 1,000,000); the host cancels the run at the first `product` or `delete` message past that many |
 | A line | 1 MiB |
 | A response body | 512 KiB |
 | Fetches a run | 10,000, and 2,000,000,000 bytes of answers |
