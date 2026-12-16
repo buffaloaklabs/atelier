@@ -6,7 +6,8 @@
 
     /// Maps a model name to a `ModelDescriptor`.
     ///
-    /// Names: `pcc` (Private Cloud Compute), `on-device` (Apple's on-device model; decision 781), `claude-code:<model-id>`, `codex:<model-id>` and `antigravity:<model-id>`
+    /// Names: `pcc` (Private Cloud Compute), `on-device` (Apple's on-device model; decision 781), `stand-in` (made-up answers to the suggestion index's judge and kind proposer, no
+    /// call and no charge; decision 934), `claude-code:<model-id>`, `codex:<model-id>` and `antigravity:<model-id>`
     /// (the CLIs, billed to subscriptions), and `claude-api:<model-id>` (the Claude API, which needs
     /// `ANTHROPIC_API_KEY`).
     public enum ModelRegistry {
@@ -26,7 +27,7 @@
         /// accept other model IDs too, such as the earlier ones recorded runs name, or a Gemini model at low effort
         /// (`agy models` lists them). Gemini's high and medium efforts are both listed (decision 729).
         public static let knownNames: [String] =
-            ["pcc", "on-device"]
+            ["pcc", "on-device", StandInLanguageModel.name]
             + ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"].map { "claude-code:\($0)" }
             + ["codex:gpt-6-astra"]
             + ["neon", "carbon", "hydrogen"].flatMap { family in
@@ -43,6 +44,9 @@
                 return ModelDescriptor(name: name, billing: .privateCloudCompute, concurrency: 2) {
                     PrivateCloudComputeLanguageModel()
                 }
+            }
+            if name == StandInLanguageModel.name {
+                return ModelDescriptor(name: name, billing: .none, concurrency: 4) { StandInLanguageModel() }
             }
             if name == "on-device" {
                 return ModelDescriptor(name: name, billing: .onDevice, concurrency: 1) {
@@ -91,7 +95,7 @@
         public var description: String {
             switch self {
             case .unknownName(let name):
-                "Unknown model '\(name)'. Use pcc, on-device, claude-code:<model-id>, codex:<model-id>, "
+                "Unknown model '\(name)'. Use pcc, on-device, stand-in, claude-code:<model-id>, codex:<model-id>, "
                     + "antigravity:<model-id> or claude-api:<model-id>; `atelier models` lists known names."
             case .unknownClaudeAPIModel(let id, let known):
                 "Unknown Claude API model '\(id)'. Known IDs: \(known.joined(separator: ", "))."

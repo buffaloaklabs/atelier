@@ -30,6 +30,8 @@ extension SuggestionsCommand {
     static func summarize(_ log: SuggestionPassLog, ledger: BudgetLedger, note: String) async throws {
         for count in try log.callCounts() where count.calls > 0 {
             let billing = (try? CommandEnvironment.current.descriptor(count.model).billing) ?? .privateCloudCompute
+            // A model that bills nothing, the stand-in, made no real call: the ledger has no entry for it (decision 934).
+            if billing == .none { continue }
             try await ledger.recordPass(
                 model: count.model, billing: billing, calls: count.calls, failed: count.failed, note: note)
         }
@@ -140,6 +142,11 @@ extension SuggestionsCommand {
                 proposer = KindProposerAdapter(
                     model: try make(descriptor, console: console), modelName: descriptor.name,
                     billing: descriptor.billing)
+            }
+            if judgeDescriptor.name == "stand-in" || (!noKindModel && kindModel == "stand-in") {
+                console.output(
+                    "The stand-in model answers with made-up judgments and kinds, from the product's name alone. "
+                        + "They are recorded under the model name stand-in; no real model is called.")
             }
             let ledger = try environment.ledger(cap: nil)
             try await SuggestionsCommand.summarizeCrashedPasses(store, ledger: ledger, console: console)

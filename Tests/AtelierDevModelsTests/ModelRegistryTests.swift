@@ -66,6 +66,44 @@
             #expect(ModelRegistry.knownNames.firstIndex(of: "on-device") == pcc + 1)
         }
 
+        /// The stand-in bills nothing, and its answers are made up from the request alone (decision 934).
+        @Test func standInBillsNothingAndAnswersTheKindProposer() async throws {
+            let descriptor = try ModelRegistry.descriptor(named: "stand-in", environment: [:])
+            #expect(descriptor.name == "stand-in" && descriptor.billing == .none)
+            #expect(ModelRegistry.knownNames.contains("stand-in"))
+            let model = try descriptor.make()
+            #expect(model is StandInLanguageModel)
+            let sofa = await KindProposer.propose(
+                name: "Example Harbor Low Linen Sofa", category: nil, text: "", model: model, modelName: "stand-in",
+                billing: .none)
+            #expect(sofa.kind == .kind(.sofa) && sofa.errorKind == nil)
+            let candle = await KindProposer.propose(
+                name: "Beeswax Candle", category: "Home > Candles", text: "", model: model, modelName: "stand-in",
+                billing: .none)
+            #expect(candle.kind == .notFurniture)
+        }
+
+        @Test func standInAnswersAreDeterministicAndValid() {
+            let prompt = """
+                Styles:
+                - japandi: Japandi. A summary. Palette: none given. Materials: oak.
+                - industrial: Industrial. A summary. Palette: none given. Materials: steel.
+
+                Kinds: sofa, or notFurniture.
+
+                Product:
+                Name: Example Mock Sofa
+                Brand: Example
+                Description: made up
+                """
+            let judge = "You judge one furniture product against a fixed set"
+            let first = StandInAnswers.answer(instructions: judge, prompt: prompt)
+            #expect(first == StandInAnswers.answer(instructions: judge, prompt: prompt))
+            #expect(first.contains("\"profileID\": \"japandi\"") && first.contains("\"profileID\": \"industrial\""))
+            #expect(first.contains("\"kind\": \"sofa\""))
+            #expect(StandInAnswers.answer(instructions: "something else", prompt: prompt) == "{}")
+        }
+
         @Test func registryExplainsMissingAPIKey() {
             #expect {
                 _ = try ModelRegistry.descriptor(named: "claude-api:claude-sonnet-5-5", environment: [:])

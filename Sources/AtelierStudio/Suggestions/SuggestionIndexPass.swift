@@ -140,7 +140,9 @@ public struct SuggestionIndexPass: Sendable {
 
         // Then judging.
         var queue = products.indices.filter { index in
-            products[index].kind != nil && judged[products[index].id]?.promptHash != judge.promptHash
+            products[index].kind != nil
+                && judged[products[index].id]?.isCurrent(promptHash: judge.promptHash, judgedBy: judge.modelName)
+                    != true
         }
         var downloaded = 0
         while let index = queue.first, status == .finished {
@@ -204,7 +206,10 @@ public struct SuggestionIndexPass: Sendable {
 
         try store.write(products: products)
         let judgedNow = try store.judgments()
-        let remaining = products.filter { $0.kind != nil && judgedNow[$0.id]?.promptHash != judge.promptHash }.count
+        let remaining = products.filter {
+            $0.kind != nil
+                && judgedNow[$0.id]?.isCurrent(promptHash: judge.promptHash, judgedBy: judge.modelName) != true
+        }.count
         info.endedAt = now()
         info.status = status
         info.products = products.count
