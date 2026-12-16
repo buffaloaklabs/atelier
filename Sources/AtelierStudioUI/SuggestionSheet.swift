@@ -6,7 +6,8 @@
 
     /// Suggest… (decision 872): products from the suggestion index for one item, best first, each with its size
     /// against the item's, its price, why it ranks there, whether it fits the layout, and Import, Open Page and Not
-    /// Interested. Every word is formatted by code from the index and Core's numbers.
+    /// Interested; under them, the products whose size is unknown, each with Read Size from Page (decisions 980 to
+    /// 982). Every word is formatted by code from the index and Core's numbers.
     struct SuggestionSheet: View {
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
@@ -20,10 +21,14 @@
                 Divider()
                 list
                 Divider()
+                sizeUnknownSection
+                Divider()
                 HStack {
                     Text(
                         SuggestionSheetText.footer(
-                            sources: state.candidates.flatMap { $0.product.sources.map(\.source) },
+                            sources: (state.candidates + state.sizeUnknown).flatMap {
+                                $0.product.sources.map(\.source)
+                            },
                             credits: state.footerCredits, uncredited: state.uncredited)
                     )
                     .font(.caption)
@@ -34,7 +39,7 @@
                 }
             }
             .padding(18)
-            .frame(width: 620, height: 640)
+            .frame(width: 620, height: 700)
             .onAppear { budgetText = state.budgetText }
         }
 
@@ -69,13 +74,6 @@
                     )
                     .disabled(state.profile == nil)
                     Toggle(
-                        "Size unknown",
-                        isOn: Binding(
-                            get: { state.includeSizeUnknown },
-                            set: { model.setSuggestionFilters(includeSizeUnknown: $0) })
-                    )
-                    .help("Include products whose size is unknown or read doubtfully")
-                    Toggle(
                         "Show expired",
                         isOn: Binding(
                             get: { state.showExpired }, set: { model.setSuggestionFilters(showExpired: $0) })
@@ -106,7 +104,7 @@
                             row(candidate)
                             Divider()
                         }
-                        let hidden = SuggestionText.hidden(state.hidden)
+                        let hidden = SuggestionText.hidden(state.hidden, includingSizeUnknown: false)
                         if !hidden.isEmpty {
                             Text("Hidden: \(hidden).")
                                 .font(.caption)
@@ -140,6 +138,9 @@
                     "\(SuggestionText.size(candidate)) · \(SuggestionText.difference(candidate, item: state.item.size))"
                 )
                 .monospacedDigit()
+                if let read = SuggestionText.pageSize(candidate) {
+                    Label(read, systemImage: "doc.text.magnifyingglass").font(.caption).foregroundStyle(.secondary)
+                }
                 Text(SuggestionText.why(candidate, profile: state.profile))
                     .foregroundStyle(.secondary)
                 if let credits = state.credits[product.id], !credits.isEmpty {
@@ -167,6 +168,113 @@
             }
             .padding(.vertical, 8)
             .accessibilityElement(children: .contain)
+        }
+
+        // MARK: Size unknown (decisions 980 to 982)
+
+        @ViewBuilder private var sizeUnknownSection: some View {
+            let count = state.sizeUnknown.count
+            VStack(alignment: .leading, spacing: 6) {
+                if count > 0 {
+                    DisclosureGroup(
+                        isExpanded: Binding(
+                            get: { state.showsSizeUnknown }, set: { model.setSizeUnknownShown($0) })
+                    ) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(SuggestionText.sizeUnknownNote).font(.caption).foregroundStyle(.secondary)
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(state.sizeUnknown) { candidate in
+                                        unknownRow(candidate)
+                                        Divider()
+                                    }
+                                }
+                            }
+                            .frame(maxHeight: 210)
+                        }
+                        .padding(.top, 4)
+                    } label: {
+                        Text(SuggestionText.sizeUnknownHeading(count)).font(.headline)
+                    }
+                }
+                if !state.showsSizeUnknown || count == 0, !state.isLoading, state.problem == nil {
+                    Text(SuggestionText.sizeUnknownHidden(count, kind: state.item.kind))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let message = state.sizeReadMessage {
+                    Label(message, systemImage: "ruler").font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+
+        private func unknownRow(_ candidate: SuggestionCandidate) -> some View {
+            let product = candidate.product
+            let read = model.sizeReads[product.id]
+            return VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(product.name).font(.headline)
+                    if let maker = product.maker {
+                        Text(maker).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(SuggestionText.price(product, expired: state.expired.contains(product.id))).monospacedDigit()
+                        .foregroundStyle(state.expired.contains(product.id) ? .secondary : .primary)
+                }
+                Text(SuggestionText.pageSize(candidate) ?? SuggestionText.size(candidate))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Text(SuggestionText.why(candidate, profile: state.profile))
+                    .foregroundStyle(.secondary)
+                if let credits = state.credits[product.id], !credits.isEmpty {
+                    Text(credits.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    readStatus(read)
+                    Spacer()
+                    Button("Not Interested") { model.dismissSuggestion(product.id) }
+                        .help(
+                            state.profile.map { "Hide this product for \($0.title)" } ?? "Hide this product")
+                    Button("Open Page") {
+                        if let url = URL(string: product.pageURL) { NSWorkspace.shared.open(url) }
+                    }
+                    .help(product.pageURL)
+                    Button(read?.isFailed == true ? "Try Again" : "Read Size from Page") {
+                        model.readSuggestionSize(product.id)
+                    }
+                    .disabled(!model.canReadSize(product.id))
+                    .help(
+                        model.listingServices == nil
+                            ? "Not available in this build"
+                            : "Read this product's size from its page, then check it for \(state.item.id)")
+                }
+                .controlSize(.small)
+            }
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .contain)
+        }
+
+        /// A read's progress or failure, in an import row's words (decision 982).
+        @ViewBuilder private func readStatus(_ read: SuggestionSizeRead?) -> some View {
+            if let read {
+                switch read.status {
+                case .failed(let hint, let reason):
+                    Label(hint, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(colors.hard)
+                        .help(reason)
+                        .accessibilityLabel(
+                            ImportRowText.accessibilityLabel(name: read.name, status: read.status, detail: reason))
+                default:
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(ImportRowText.hint(read.status) ?? SuggestionSizeRead.reading)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } else {
+                Text("Not checked").foregroundStyle(.secondary)
+            }
         }
 
         private func fitStyle(_ candidate: SuggestionCandidate) -> AnyShapeStyle {

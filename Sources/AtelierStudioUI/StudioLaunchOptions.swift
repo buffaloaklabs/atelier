@@ -215,6 +215,10 @@
         /// `--suggest-show-expired`: with `--suggest`, turn Show expired on, so the sheet lists marked products
         /// (decision 952).
         var suggestShowsExpired = false
+        /// `--suggest-read-size <feed-item-id>`: with `--suggest` and `--listing-script`, open the size-unknown section
+        /// and start Read Size from Page on the product of that source item ID, over the script's made-up page, so no
+        /// launch reaches a real one (decision 986).
+        var suggestReadSize: String?
         /// `--catalogs-demo`: two made-up catalog plugins installed in a temporary data directory, their products
         /// indexed there (beside the suggestion script's when both are given), so no launch reads or writes the
         /// owner's plugins and none reaches the network (decision 954).
@@ -498,6 +502,10 @@
             if suggestShowsExpired && suggest == nil {
                 throw .conflicting("--suggest-show-expired", "without --suggest")
             }
+            if suggestReadSize != nil {
+                if suggest == nil { throw .conflicting("--suggest-read-size", "without --suggest") }
+                if listingScript == nil { throw .conflicting("--suggest-read-size", "without --listing-script") }
+            }
             if catalogsDemo && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--catalogs-demo", house != nil ? "--house" : "without --fixture-house")
             }
@@ -780,6 +788,7 @@
                 case "--suggestion-script": options.suggestionScript = try fileURL(for: argument)
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
+                case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
                 case "--catalogs-demo": options.catalogsDemo = true
                 case "--catalogs-pane": options.catalogsPane = true
                 case "--catalogs-install": options.catalogsInstall = try fileURL(for: argument)

@@ -243,6 +243,9 @@ mac-app-shots:
         # offered with Use for sofa-1 in the sidebar (decisions 872 and 873); no launch reads the owner's index.
         shot living-rect-suggest --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1
         shot living-rect-suggest-use-for --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest-saved sofa-1=harbor-sofa
+        # Suggest…'s Size unknown section open, one product's size being read from its page over the listing script's
+        # page that never loads, and one sized earlier from its page listed with the sofas (decisions 980 to 986).
+        shot living-rect-suggest-size-unknown --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script-reading.json" --suggest sofa-1 --suggest-read-size MU-0102
         # Settings' Catalogs pane over two made-up plugins installed in a temporary data directory (decision 954): the
         # installed plugins with their terms and what they still need, the install review of the sample plugin, the
         # removal question, and Suggest… crediting a source and marking the expired products it was asked to show

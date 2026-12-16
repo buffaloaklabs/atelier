@@ -11,13 +11,18 @@
             var item: PlacedItem
             var profile: DesignProfile?
             var candidates: [SuggestionCandidate] = []
+            /// The products of the item's kind whose size is unknown, listed apart (decision 980).
+            var sizeUnknown: [SuggestionCandidate] = []
             var hidden = SuggestionHiddenCounts()
             var budget: Money?
             /// The budget as typed, kept until it reads.
             var budgetText = ""
             var budgetProblem: String?
             var showOffStyle = false
-            var includeSizeUnknown = false
+            /// Whether the size-unknown section is open; it starts closed (decision 980).
+            var showsSizeUnknown = false
+            /// What the last Read Size from Page over this item found (decision 982).
+            var sizeReadMessage: String?
             /// Show products whose every listing has expired, marked (decision 952).
             var showExpired = false
             /// The time the list was read at, which decides what is expired.
@@ -109,15 +114,15 @@
                         try store.products(), registry: registry, now: now, includeExpired: query.showExpired)
                     let judgments = try store.judgments()
                     let dismissed = try store.dismissed(profileID: query.profile?.id)
+                    let pageSizes = SuggestionPageSizes(try store.pageSizes())
                     read = .success(
                         SuggestionMatcher.candidates(
                             SuggestionQuery(
                                 item: query.item, profile: query.profile, budget: query.budget,
-                                dismissed: dismissed, tastePieces: pieces, showOffStyle: query.showOffStyle,
-                                includeSizeUnknown: query.includeSizeUnknown),
-                            products: products, judgments: judgments))
+                                dismissed: dismissed, tastePieces: pieces, showOffStyle: query.showOffStyle),
+                            products: products, judgments: judgments, pageSizes: pageSizes))
                     if case .success(let list) = read {
-                        let shown = list.candidates.map(\.product)
+                        let shown = (list.candidates + list.sizeUnknown).map(\.product)
                         for product in shown {
                             annotations.credits[product.id] = SuggestionAttribution.credits(
                                 for: product, registry: registry, now: now, includeExpired: query.showExpired)
@@ -148,8 +153,8 @@
                     + list.candidates.dropFirst(SuggestionConstants.shortlist)
                 guard !Task.isCancelled else { return }
                 await self?.receiveSuggestions(
-                    .success(SuggestionList(candidates: checked, hidden: list.hidden)), generation: generation,
-                    checking: false, annotations: annotations)
+                    .success(SuggestionList(candidates: checked, sizeUnknown: list.sizeUnknown, hidden: list.hidden)),
+                    generation: generation, checking: false, annotations: annotations)
             }
         }
 
@@ -162,6 +167,7 @@
             switch read {
             case .success(let list):
                 state.candidates = list.candidates
+                state.sizeUnknown = list.sizeUnknown
                 state.hidden = list.hidden
                 state.credits = annotations.credits
                 state.footerCredits = annotations.footerCredits
@@ -172,6 +178,7 @@
                 state.problem = nil
             case .failure(let error):
                 state.candidates = []
+                state.sizeUnknown = []
                 state.isChecking = false
                 state.problem = error.description
             }
@@ -190,16 +197,18 @@
             suggestionSheet = nil
         }
 
-        /// The filters the sheet offers: off-style products, products whose size is unknown, and expired ones.
-        func setSuggestionFilters(
-            showOffStyle: Bool? = nil, includeSizeUnknown: Bool? = nil, showExpired: Bool? = nil
-        ) {
+        /// The filters the sheet offers: off-style products and expired ones.
+        func setSuggestionFilters(showOffStyle: Bool? = nil, showExpired: Bool? = nil) {
             guard var state = suggestionSheet else { return }
             if let showOffStyle { state.showOffStyle = showOffStyle }
-            if let includeSizeUnknown { state.includeSizeUnknown = includeSizeUnknown }
             if let showExpired { state.showExpired = showExpired }
             suggestionSheet = state
             refreshSuggestions()
+        }
+
+        /// Opens or closes the size-unknown section; the list is not read again.
+        func setSizeUnknownShown(_ shown: Bool) {
+            suggestionSheet?.showsSizeUnknown = shown
         }
 
         /// The budget typed into the sheet: dollars, written for the item, or cleared when empty; anything else is
@@ -241,7 +250,12 @@
                 suggestionSheet = state
                 return
             }
-            state.candidates.removeAll { $0.product.id == productID }
+            if state.sizeUnknown.contains(where: { $0.product.id == productID }) {
+                state.sizeUnknown.removeAll { $0.product.id == productID }
+                state.hidden.sizeUnknown -= 1
+            } else {
+                state.candidates.removeAll { $0.product.id == productID }
+            }
             state.hidden.dismissed += 1
             suggestionSheet = state
         }
@@ -250,7 +264,7 @@
         /// Page…'s steps; the sheet goes down.
         func importSuggestion(_ productID: String) {
             guard let state = suggestionSheet,
-                let candidate = state.candidates.first(where: { $0.product.id == productID }),
+                let candidate = (state.candidates + state.sizeUnknown).first(where: { $0.product.id == productID }),
                 let url = URL(string: candidate.product.pageURL)
             else { return }
             guard listingServices != nil else {

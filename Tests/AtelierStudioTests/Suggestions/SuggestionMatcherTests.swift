@@ -207,19 +207,78 @@ struct SuggestionMatcherTests {
         #expect(noBudget.candidates.count == 4)
     }
 
-    @Test func heldOutAndUnknownSizeOnlyWhenAsked() {
+    @Test func heldOutAndUnknownSizeAreListedApart() {
         let products = [
             Self.product("unknown", width: nil, depth: nil), Self.product("held", width: 3.8, heldOut: true),
+            Self.product("sized"),
         ]
-        let hidden = SuggestionMatcher.candidates(
+        let list = SuggestionMatcher.candidates(
             SuggestionQuery(item: Self.sofa, profile: nil), products: products, judgments: [:])
-        #expect(hidden.candidates.isEmpty)
-        #expect(hidden.hidden.sizeUnknown == 2)
-        let shown = SuggestionMatcher.candidates(
-            SuggestionQuery(item: Self.sofa, profile: nil, includeSizeUnknown: true), products: products,
-            judgments: [:])
-        #expect(shown.candidates.count == 2)
-        #expect(shown.candidates.allSatisfy { $0.sizeCloseness == 0 })
+        #expect(ids(list) == ["sized"])
+        #expect(Set(list.sizeUnknown.map(\.product.id)) == ["unknown", "held"])
+        #expect(list.hidden.sizeUnknown == 2)
+        #expect(list.sizeUnknown.allSatisfy { $0.sizeCloseness == 0 && $0.fit == nil })
+    }
+
+    /// The section passes every other filter, and ranks by style and taste (decision 980).
+    @Test func sizeUnknownIsFilteredAndRankedByTheOtherTerms() {
+        let profile = Self.profile()
+        let products = [
+            Self.product("plain", width: nil, depth: nil), Self.product("typical", width: nil, depth: nil),
+            Self.product("off", width: nil, depth: nil), Self.product("dear", width: nil, depth: nil, price: 5000),
+            Self.product("gone", width: nil, depth: nil),
+        ]
+        let judgments = Dictionary(
+            uniqueKeysWithValues: [Self.judged("typical", .typical), Self.judged("off", .off)])
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(
+                item: Self.sofa, profile: profile, budget: Money(amount: 2000, currency: "USD"), dismissed: ["gone"]),
+            products: products, judgments: judgments)
+        #expect(list.sizeUnknown.map(\.product.id) == ["typical", "plain"])
+        #expect(list.hidden.offStyle == 1 && list.hidden.overBudget == 1 && list.hidden.dismissed == 1)
+        #expect(list.hidden.sizeUnknown == 2)
+    }
+
+    /// A size read from the page makes a product sized; the catalog's own size wins over it (decision 984).
+    @Test func aPageSizeStandsInOnlyForAnUnknownSize() throws {
+        let read = Date(timeIntervalSince1970: 1_800_000_000)
+        func record(_ id: String, width: Double) -> PageSizeRecord {
+            PageSizeRecord(
+                source: "made-up", itemID: id, productID: id, width: width, depth: 0.95, height: nil,
+                pageURL: "https://shop.example.com/\(id)", readAt: read)
+        }
+        let products = [
+            Self.product("read", width: nil, depth: nil), Self.product("far", width: nil, depth: nil),
+            Self.product("own", width: 2.25),
+        ]
+        let sizes = SuggestionPageSizes([
+            record("read", width: 2.2), record("far", width: 3.0), record("own", width: 9),
+        ])
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.sofa, profile: nil), products: products, judgments: [:], pageSizes: sizes)
+        #expect(Set(ids(list)) == ["read", "own"])
+        #expect(list.hidden.sizeMismatch == 1)
+        let fromPage = try #require(list.candidates.first { $0.product.id == "read" })
+        #expect(fromPage.product.size?.readFrom == .page)
+        #expect(fromPage.pageSize?.readAt == read)
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        #expect(SuggestionText.pageSize(fromPage, timeZone: utc) == "Size read from its page Jan 15")
+        let own = list.candidates.first { $0.product.id == "own" }
+        #expect(own?.product.size?.width == 2.25 && own?.pageSize == nil)
+    }
+
+    @Test func aHeldOutPageSizeStaysUnknown() {
+        let products = [Self.product("huge", width: nil, depth: nil)]
+        let sizes = SuggestionPageSizes([
+            PageSizeRecord(
+                source: "made-up", itemID: "huge", productID: "huge", width: 12, depth: 0.95, height: nil,
+                pageURL: "https://shop.example.com/huge", readAt: Date())
+        ])
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.sofa, profile: nil), products: products, judgments: [:], pageSizes: sizes)
+        #expect(list.candidates.isEmpty)
+        #expect(list.sizeUnknown.first?.product.size?.heldOut == true)
+        #expect(SuggestionText.pageSize(list.sizeUnknown[0])?.hasPrefix("Read from its page") == true)
     }
 
     @Test func weightsSumToOne() {

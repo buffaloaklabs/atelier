@@ -36,13 +36,11 @@ public struct SuggestionQuery: Sendable {
     /// The house's pieces the owner has chosen or owns, whose makers and identifiers raise a product.
     public var tastePieces: [Piece]
     public var showOffStyle: Bool
-    public var includeSizeUnknown: Bool
     public var includeUnpriced: Bool
 
     public init(
         item: PlacedItem, profile: DesignProfile?, budget: Money? = nil, dismissed: Set<String> = [],
-        tastePieces: [Piece] = [], showOffStyle: Bool = false, includeSizeUnknown: Bool = false,
-        includeUnpriced: Bool = false
+        tastePieces: [Piece] = [], showOffStyle: Bool = false, includeUnpriced: Bool = false
     ) {
         self.item = item
         self.profile = profile
@@ -50,7 +48,6 @@ public struct SuggestionQuery: Sendable {
         self.dismissed = dismissed
         self.tastePieces = tastePieces.filter { $0.status == .chosen || $0.status == .owned }
         self.showOffStyle = showOffStyle
-        self.includeSizeUnknown = includeSizeUnknown
         self.includeUnpriced = includeUnpriced
     }
 }
@@ -71,6 +68,8 @@ public struct SuggestionCandidate: Sendable, Identifiable {
     public var heightPosition: Double?
     /// The rules' verdict, once checked (`SuggestionFitCheck`).
     public var fit: PieceFitCell?
+    /// The size read from the product's page that this candidate is matched by, when it is (decision 984).
+    public var pageSize: PageSizeRecord?
 
     public var id: String { product.id }
 
@@ -85,6 +84,7 @@ public struct SuggestionCandidate: Sendable, Identifiable {
 public struct SuggestionHiddenCounts: Sendable, Equatable {
     public var ofKind = 0
     public var sizeMismatch = 0
+    /// Kept out of the sized list and listed apart, in `SuggestionList.sizeUnknown` (decision 980).
     public var sizeUnknown = 0
     public var offStyle = 0
     public var overBudget = 0
@@ -94,44 +94,52 @@ public struct SuggestionHiddenCounts: Sendable, Equatable {
     public init() {}
 }
 
-/// The candidates for one query, best first, and what was hidden.
+/// The candidates for one query, best first, the products whose size is unknown apart, and what was hidden.
 public struct SuggestionList: Sendable {
     public var candidates: [SuggestionCandidate]
+    /// The products of the item's kind with no matchable size that pass every other filter, ranked by style and
+    /// taste (decision 980); never fit-checked.
+    public var sizeUnknown: [SuggestionCandidate]
     public var hidden: SuggestionHiddenCounts
 
-    public init(candidates: [SuggestionCandidate], hidden: SuggestionHiddenCounts) {
+    public init(
+        candidates: [SuggestionCandidate], sizeUnknown: [SuggestionCandidate] = [], hidden: SuggestionHiddenCounts
+    ) {
         self.candidates = candidates
+        self.sizeUnknown = sizeUnknown
         self.hidden = hidden
     }
 }
 
 /// Matches an item to the index's products (the suggestions design, 5.5; decision 870): exactly its kind; within the
 /// size tolerances; style under the layout's profile, off hidden unless asked; dismissals hidden; the budget; then a
-/// weighted score of size closeness, style and taste. No model call.
+/// weighted score of size closeness, style and taste. A product whose size is unknown, after a size read from its page
+/// is applied (decision 984), is ranked apart by the other terms (decision 980). No model call.
 public enum SuggestionMatcher {
     public static func candidates(
-        _ query: SuggestionQuery, products: [SuggestionProduct], judgments: [String: SuggestionJudgmentLine]
+        _ query: SuggestionQuery, products: [SuggestionProduct], judgments: [String: SuggestionJudgmentLine],
+        pageSizes: SuggestionPageSizes = .none
     ) -> SuggestionList {
         var hidden = SuggestionHiddenCounts()
         var list: [SuggestionCandidate] = []
+        var unknown: [SuggestionCandidate] = []
         let item = query.item
-        for product in products where product.kind == item.kind {
+        for stored in products where stored.kind == item.kind {
             hidden.ofKind += 1
-            if query.dismissed.contains(product.id) {
+            if query.dismissed.contains(stored.id) {
                 hidden.dismissed += 1
                 continue
             }
+            let (product, pageSize) = pageSizes.applied(to: stored)
             var closeness = 0.0
             var swapped = false
-            if let size = product.size, size.isMatchable {
+            let sized = product.size?.isMatchable == true
+            if let size = product.size, sized {
                 guard let fit = sizeFit(size, item: item) else {
                     hidden.sizeMismatch += 1
                     continue
                 }
                 (closeness, swapped) = fit
-            } else if !query.includeSizeUnknown {
-                hidden.sizeUnknown += 1
-                continue
             }
             let judgment = judgments[product.id]
             let style = style(of: judgment, under: query.profile)
@@ -154,16 +162,22 @@ public enum SuggestionMatcher {
             let score =
                 SuggestionConstants.sizeWeight.value * closeness + SuggestionConstants.styleWeight.value * style.score
                 + SuggestionConstants.tasteWeight.value * (taste.isEmpty ? 0 : 1)
-            list.append(
-                SuggestionCandidate(
-                    product: product, judgment: judgment?.judgment, sizeCloseness: closeness, swapped: swapped,
-                    style: style, tasteMatches: taste, score: score,
-                    heightPosition: heightPosition(product, kind: item.kind)))
+            let candidate = SuggestionCandidate(
+                product: product, judgment: judgment?.judgment, sizeCloseness: closeness, swapped: swapped,
+                style: style, tasteMatches: taste, score: score,
+                heightPosition: heightPosition(product, kind: item.kind), pageSize: pageSize)
+            if sized {
+                list.append(candidate)
+            } else {
+                hidden.sizeUnknown += 1
+                unknown.append(candidate)
+            }
         }
         let low =
             query.profile?.selection.heightBias == .low && SuggestionConstants.lownessKinds.contains(item.kind)
         list.sort { order($0, $1, lowFirst: low) }
-        return SuggestionList(candidates: list, hidden: hidden)
+        unknown.sort { order($0, $1, lowFirst: false) }
+        return SuggestionList(candidates: list, sizeUnknown: unknown, hidden: hidden)
     }
 
     /// The best first: the higher score; on a tie under a low profile, the lower; then name and ID, so the order never
@@ -175,6 +189,11 @@ public enum SuggestionMatcher {
         }
         if a.product.name != b.product.name { return a.product.name < b.product.name }
         return a.product.id < b.product.id
+    }
+
+    /// Whether `size` would be listed for `item` by size: matchable and within the tolerances (decision 982).
+    public static func isWithinTolerance(_ size: ProductSize, item: PlacedItem) -> Bool {
+        size.isMatchable && sizeFit(size, item: item) != nil
     }
 
     /// Whether `size` is within tolerance of the item on every axis both know, and how close: the mean over those

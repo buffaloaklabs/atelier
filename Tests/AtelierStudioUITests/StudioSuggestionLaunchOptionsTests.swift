@@ -40,5 +40,22 @@
                 try StudioLaunchOptions.parse(["app"] + house + script + room + ["--suggest-saved", "sofa-1"])
             }
         }
+
+        /// `--suggest-read-size` reads over the listing script's made-up page alone (decision 986).
+        @Test func readSizeNeedsSuggestAndTheListingScript() throws {
+            let listing = ["--listing-script", "Fixtures/studio/listing-script-reading.json"]
+            let suggest = ["--suggest", "sofa-1"]
+            let read = ["--suggest-read-size", "MU-0102"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--suggest-read-size", "without --suggest")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + room + listing + read)
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--suggest-read-size", "without --listing-script")
+            ) {
+                try StudioLaunchOptions.parse(["app"] + house + script + room + suggest + read)
+            }
+            let options = try StudioLaunchOptions.parse(["app"] + house + script + room + listing + suggest + read)
+            #expect(options.suggestReadSize == "MU-0102")
+        }
     }
 #endif

@@ -59,11 +59,14 @@ public struct SourcePurgeSummary: Sendable, Equatable {
     public var filesDeleted: Int
     public var photosDeleted: Int
     public var judgmentsDeleted: Int
+    /// Sizes read from pages for the entries dropped (decision 985).
+    public var pageSizesDeleted: Int
 
     public init(
         productsDropped: Int = 0, sourceEntriesDropped: Int = 0, filesDeleted: Int = 0, photosDeleted: Int = 0,
-        judgmentsDeleted: Int = 0
+        judgmentsDeleted: Int = 0, pageSizesDeleted: Int = 0
     ) {
+        self.pageSizesDeleted = pageSizesDeleted
         self.productsDropped = productsDropped
         self.sourceEntriesDropped = sourceEntriesDropped
         self.filesDeleted = filesDeleted
@@ -76,8 +79,8 @@ public struct SourcePurgeSummary: Sendable, Equatable {
 }
 
 extension SuggestionStore {
-    /// Drops every source entry that is past its grace at `now`, and each product left with none, with its photos and
-    /// judgment lines; deletes a source's catalog files when every one of its entries went. An entry has expired at its
+    /// Drops every source entry that is past its grace at `now`, with the size read from its page, and each product
+    /// left with none, with its photos and judgment lines; deletes a source's catalog files when every one of its entries went. An entry has expired at its
     /// `expiresAt` (`ProductSourceRef.isExpired(at:)`) and goes `graceDays(source)` days later: between the two a product
     /// is expired but kept, which is what Suggest…'s Show expired reveals (decision 957). Rewrites `products.json` once,
     /// under the index's lock, and only when something went. A product another source still lists stays, with its
@@ -94,8 +97,8 @@ extension SuggestionStore {
         try purgeExpired(now: now, graceDays: registry.graceDays(of:))
     }
 
-    /// Removes a source: all its entries, then, as `purgeExpired` does, the products left bare with their photos and
-    /// judgments, and every catalog file of the source (decision 913).
+    /// Removes a source: all its entries and every size read from its pages, then, as `purgeExpired` does, the products
+    /// left bare with their photos and judgments, and every catalog file of the source (decisions 913 and 985).
     public func removeSource(_ id: String) throws(SuggestionStoreError) -> SourcePurgeSummary {
         var summary = try purge(deletingCatalogFiles: false) { $0.source == id }
         summary.filesDeleted += try deleteCatalogFiles(of: id)
@@ -148,13 +151,17 @@ extension SuggestionStore {
         var summary = SourcePurgeSummary()
         var kept: [SuggestionProduct] = []
         var droppedIDs: Set<String> = []
+        var droppedKeys: Set<PageSizeKey> = []
         // Per source, its entries before and how many of them go.
         var entries: [String: Int] = [:]
         var dropped: [String: Int] = [:]
         for var product in try products() {
             for entry in product.sources {
                 entries[entry.source, default: 0] += 1
-                if drop(entry) { dropped[entry.source, default: 0] += 1 }
+                if drop(entry) {
+                    dropped[entry.source, default: 0] += 1
+                    droppedKeys.insert(PageSizeKey(entry))
+                }
             }
             let before = product.sources.count
             product.sources.removeAll(where: drop)
@@ -165,6 +172,10 @@ extension SuggestionStore {
             } else {
                 kept.append(product)
             }
+        }
+        // A page size goes with its entry, and a removed source's go even when no product lists them (decision 985).
+        summary.pageSizesDeleted = try removePageSizesLocked { record in
+            droppedKeys.contains(record.key) || drop(ProductSourceRef(source: record.source, itemID: record.itemID))
         }
         guard summary.sourceEntriesDropped > 0 else { return summary }
         try write(products: kept)
