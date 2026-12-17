@@ -492,7 +492,8 @@ public struct FieldSpec: Codable, Sendable, Equatable {
     public var column: String?
     /// Several columns or paths: each one's values, for `photos`; with `join`, one value from all of them.
     public var columns: [String]?
-    /// Joins the first value of each of `columns`, in order, with this text; a row missing any part has no value.
+    /// Joins the one value of each of `columns`, in order, with this text; a part missing or holding several values
+    /// leaves the row without one.
     public var join: String?
     /// Splits each cell into several values (photos).
     public var split: String?

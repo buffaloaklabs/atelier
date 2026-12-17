@@ -491,6 +491,47 @@ struct FeedTranslatorJoinTests {
         Self.check(Self.run(feed, text), .xml)
     }
 
+    /// A part with several values is never guessed: the row is skipped and the path named (decision 1009). A CSV or
+    /// TSV cell is one value, so this applies to JSON and XML.
+    static func checkSeveral(_ result: TranslationResult, path: String, _ format: PluginFeed.Format) {
+        #expect(result.products.map(\.itemID) == ["101:7"], "\(format)")
+        #expect(result.invalidRows == 1, "\(format)")
+        let named = result.problems.filter { $0.contains("part \(path) holds 2 values") }
+        #expect(named.count == 1 && named[0].hasPrefix("Record 2:"), "\(format) \(result.problems)")
+    }
+
+    @Test func aJSONPartWithSeveralValuesSkipsTheRow() {
+        let text = """
+            [{"adId": "101", "id": "7", "title": "Example Sofa", "link": "https://shop.example.com/p/0"},
+             {"adId": ["202", "203"], "id": "8", "title": "Example Chair", "link": "https://shop.example.com/p/1"}]
+            """
+        Self.checkSeveral(Self.run(Self.feed(.json, rowPath: "[*]"), text), path: "adId", .json)
+    }
+
+    @Test func anXMLPartWithSeveralValuesSkipsTheRow() {
+        let feed = PluginFeed(
+            url: "https://feeds.example.com/feed", format: .xml,
+            fields: [
+                "itemID": .spec(FieldSpec(columns: ["@adId", "id"], join: ":")), "name": .column("title"),
+                "pageURL": .column("link"),
+            ], rowPath: "catalog.product")
+        let text = """
+            <?xml version="1.0"?>
+            <catalog>
+            <product adId="101"><id>7</id><title>Example Sofa</title><link>https://shop.example.com/p/0</link></product>
+            <product adId="202"><id>8</id><id>9</id><title>Example Chair</title><link>https://shop.example.com/p/1</link></product>
+            </catalog>
+            """
+        Self.checkSeveral(Self.run(feed, text), path: "id", .xml)
+    }
+
+    @Test func aBlankValueBesideOneValueIsStillOne() {
+        let text = """
+            [{"adId": ["", "101"], "id": "7", "title": "Example Sofa", "link": "https://shop.example.com/p/0"}]
+            """
+        #expect(Self.run(Self.feed(.json, rowPath: "[*]"), text).products.map(\.itemID) == ["101:7"])
+    }
+
     @Test func aDeleteIsOfTheJoinedID() {
         var feed = Self.feed(.csv)
         feed.fields["deleted"] = .column("gone")
