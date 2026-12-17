@@ -383,15 +383,36 @@ public enum PluginManifestValidator {
             let sources = [spec.column != nil, spec.columns != nil, spec.constant != nil].filter { $0 }.count
             if sources != 1 { error(path, "must name exactly one of column, columns or constant") }
             if spec.columns?.isEmpty == true { error(path, "columns must not be empty") }
-            if (spec.columns != nil || spec.split != nil) && target != "photos" {
-                error(path, "columns and split apply to photos only")
+            if let join = spec.join {
+                validateJoin(join, spec: spec, target: target, at: path, error: error)
+            } else if spec.columns != nil && target != "photos" {
+                error(path, "columns apply to photos only, or to itemID with a join")
             }
+            if spec.split != nil && target != "photos" { error(path, "split applies to photos only") }
             if spec.unit != nil && !target.hasPrefix("dimensions.") { error(path, "unit applies to a dimension only") }
             if spec.split?.isEmpty == true { error(path, "split must not be empty") }
             if let group = spec.group, group < 0 { error(path, "group must not be negative") }
             if spec.group != nil && spec.pattern == nil { error(path, "group needs a pattern") }
             if let pattern = spec.pattern { validatePattern(pattern, group: spec.group, at: path, error: error) }
         }
+    }
+
+    /// A `join` (decision 1009): on `itemID` alone, over two or more `columns`, with 1 to 4 characters and no
+    /// whitespace.
+    private static func validateJoin(
+        _ join: String, spec: FieldSpec, target: String, at path: String, error: (String, String) -> Void
+    ) {
+        if target != FieldSpec.joinTarget { error(path, "join applies to \(FieldSpec.joinTarget) only") }
+        if join.isEmpty || join.count > FieldSpec.maximumJoinLength
+            || join.unicodeScalars.contains(where: {
+                CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
+            })
+        {
+            error(
+                path,
+                "join must be 1 to \(FieldSpec.maximumJoinLength) characters with no whitespace or control character")
+        }
+        if (spec.columns?.count ?? 0) < 2 { error(path, "join needs columns naming two or more") }
     }
 
     /// A path of the feed's own language, with an attribute step only where the format has attributes.

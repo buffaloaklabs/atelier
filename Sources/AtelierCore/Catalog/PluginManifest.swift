@@ -85,7 +85,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
                     problem: "is \(version); this version reads manifest version \(currentManifestVersion)")
             ])
         }
-        let unknown = unknownKeys(in: object)
+        let unknown = unknownKeys(in: object) + misplacedJoins(in: object)
         guard unknown.isEmpty else { throw PluginManifestError(issues: unknown) }
         do {
             return try ContractCoding.decoder.decode(PluginManifest.self, from: data)
@@ -119,7 +119,9 @@ public struct PluginManifest: Codable, Sendable, Equatable {
     ]
     private static let pagesKeys: Set<String> = ["from", "extract", "maxPages"]
     private static let programKeys: Set<String> = ["executable", "interpreter", "allowsPost", "maxRunSeconds"]
-    private static let specKeys: Set<String> = ["column", "columns", "split", "constant", "pattern", "group", "unit"]
+    private static let specKeys: Set<String> = [
+        "column", "columns", "split", "constant", "pattern", "group", "unit", "join",
+    ]
 
     /// Each key of `object` the manifest does not have, at any level, as an issue at its path.
     private static func unknownKeys(in object: [String: Any]) -> [ValidationIssue] {
@@ -147,6 +149,18 @@ public struct PluginManifest: Codable, Sendable, Equatable {
             }
         }
         return found
+    }
+
+    /// Each field mapping other than `itemID` that has a `join` (decision 1009), as an issue at its path.
+    private static func misplacedJoins(in object: [String: Any]) -> [ValidationIssue] {
+        let fields = ((object["feed"] as? [String: Any])?["fields"] as? [String: Any]) ?? [:]
+        return fields.keys.sorted().compactMap { key in
+            guard key != FieldSpec.joinTarget, let spec = fields[key] as? [String: Any], spec["join"] != nil else {
+                return nil
+            }
+            return ValidationIssue(
+                path: "/feed/fields/\(key)/join", problem: "applies to \(FieldSpec.joinTarget) only")
+        }
     }
 
     private static func issue(for error: DecodingError) -> ValidationIssue {
@@ -467,10 +481,19 @@ public enum FieldMapping: Codable, Sendable, Equatable {
 }
 
 /// One field's source in full: exactly one of `column`, `columns` or `constant`, then optionally `split`, one anchored
-/// `pattern` with a capture `group`, and a `unit` for a dimension.
+/// `pattern` with a capture `group`, and a `unit` for a dimension. `columns` with `join` builds one value from several
+/// paths, for `itemID` alone (decision 1009).
 public struct FieldSpec: Codable, Sendable, Equatable {
+    /// The one field a `join` may build.
+    public static let joinTarget = "itemID"
+    /// The longest `join` text, in characters.
+    public static let maximumJoinLength = 4
+
     public var column: String?
+    /// Several columns or paths: each one's values, for `photos`; with `join`, one value from all of them.
     public var columns: [String]?
+    /// Joins the first value of each of `columns`, in order, with this text; a row missing any part has no value.
+    public var join: String?
     /// Splits each cell into several values (photos).
     public var split: String?
     public var constant: String?
@@ -480,11 +503,12 @@ public struct FieldSpec: Codable, Sendable, Equatable {
     public var unit: PluginFeed.LengthUnit?
 
     public init(
-        column: String? = nil, columns: [String]? = nil, split: String? = nil, constant: String? = nil,
-        pattern: String? = nil, group: Int? = nil, unit: PluginFeed.LengthUnit? = nil
+        column: String? = nil, columns: [String]? = nil, join: String? = nil, split: String? = nil,
+        constant: String? = nil, pattern: String? = nil, group: Int? = nil, unit: PluginFeed.LengthUnit? = nil
     ) {
         self.column = column
         self.columns = columns
+        self.join = join
         self.split = split
         self.constant = constant
         self.pattern = pattern

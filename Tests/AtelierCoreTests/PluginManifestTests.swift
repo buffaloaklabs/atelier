@@ -118,6 +118,41 @@ struct PluginManifestTests {
             } == ["/settings/0/extraKey"])
     }
 
+    /// `join` (decision 1009) reads on `itemID` and is refused, at its path, on any other field.
+    @Test func aJoinReadsOnItemIDAloneAndTheSchemaAgrees() throws {
+        func withMapping(_ field: String, _ mapping: [String: Any]) throws -> Data {
+            try Self.object {
+                var feed = $0["feed"] as! [String: Any]
+                var fields = feed["fields"] as! [String: Any]
+                fields[field] = mapping
+                feed["fields"] = fields
+                $0["feed"] = feed
+            }
+        }
+        let joined = try withMapping("itemID", ["columns": ["adId", "id"], "join": ":"])
+        let manifest = try PluginManifest.read(joined)
+        #expect(manifest.feed?.fields["itemID"] == .spec(FieldSpec(columns: ["adId", "id"], join: ":")))
+        #expect(try PluginManifest.read(try ContractCoding.encoder.encode(manifest)) == manifest)
+        // The manifest's schema leaves a mapping's shape open; `FieldSpec`'s own schema holds the join's text.
+        func specIssues(_ join: String) throws -> [ValidationIssue] {
+            let data = try JSONSerialization.data(withJSONObject: ["columns": ["adId", "id"], "join": join])
+            return JSONSchemaValidator.validate(
+                data, against: FieldSpec.jsonSchema, definitions: ContractSchemas.definitions)
+        }
+        #expect(try specIssues(":").isEmpty && specIssues("--").isEmpty)
+        for text in ["", "a b", "12345", "\t"] {
+            #expect(try !specIssues(text).isEmpty, "\(text)")
+        }
+        let elsewhere = try withMapping("name", ["columns": ["brand", "title"], "join": " "])
+        do {
+            _ = try PluginManifest.read(elsewhere)
+            Issue.record("a join on name read")
+        } catch {
+            #expect(
+                error.issues == [ValidationIssue(path: "/feed/fields/name/join", problem: "applies to itemID only")])
+        }
+    }
+
     @Test func aWrongTypeNamesItsPath() throws {
         let data = try Self.object { $0["tier"] = "1" }
         #expect(throws: PluginManifestError.self) { try PluginManifest.read(data) }

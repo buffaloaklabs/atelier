@@ -423,8 +423,9 @@ public enum FeedTranslator {
             ["true", "1", "yes"].contains(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
         }
 
-        /// The values a mapping reads from `row`, trimmed, with empties dropped; a dimension's bare number takes its
-        /// unit, and a pattern keeps its group.
+        /// The values a mapping reads from `row`, trimmed, with empties dropped; a joined mapping's one value is its
+        /// columns' first values joined, or nothing when one is missing; a dimension's bare number takes its unit, and a
+        /// pattern keeps its group.
         private mutating func fieldValues(
             _ mapping: FieldMapping, target: String, at line: String, cells: (String) -> [String]
         ) -> [String] {
@@ -436,6 +437,15 @@ public enum FeedTranslator {
             var raw: [String] = []
             if let constant = spec.constant {
                 raw = [constant]
+            } else if let join = spec.join, let names = spec.columns {
+                // Every part or none (decision 1009): a part with no value leaves the field out.
+                var parts: [String] = []
+                for name in names {
+                    let values = cells(name).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    guard let part = values.first(where: { !$0.isEmpty }) else { return [] }
+                    parts.append(part)
+                }
+                raw = [parts.joined(separator: join)]
             } else {
                 for name in (spec.column.map { [$0] } ?? []) + (spec.columns ?? []) {
                     raw.append(contentsOf: cells(name))
