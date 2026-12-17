@@ -12,8 +12,9 @@
     /// cancels its load or its place in line. At most `maximumInFlight` loads run at once, the rest waiting in the order
     /// asked; the loader paces each source on top of that. The bytes are decoded off the main actor through ImageIO to at
     /// most `maximumPixelSize` on the long side, and only the decoded image is kept, at most `capacity` of them, the least
-    /// recently shown let go first. A thumbnail that fails to load or decode is remembered for the session and never asked
-    /// for again. `cancelAll()`, when the sheet closes, cancels every load and the line.
+    /// recently shown let go first. A thumbnail that fails to load or decode is remembered and not asked for again
+    /// while the sheet is up; `forgetFailures()`, when a sheet opens, lets it be asked once more. `cancelAll()`, when
+    /// the sheet closes, cancels every load and the line.
     @MainActor
     @Observable
     final class SuggestionThumbnailCache {
@@ -74,6 +75,11 @@
                 entry.task.cancel()
                 pump()
             }
+        }
+
+        /// A sheet opened: the failures remembered so far may be asked for again (decision 1013).
+        func forgetFailures() {
+            failed = []
         }
 
         /// The sheet closed: every load canceled, the line emptied and the loader let go. The images stay for the session.

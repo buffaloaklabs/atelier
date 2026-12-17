@@ -993,6 +993,7 @@
             // plugin services' network, which a screenshot or a demo launch has already swapped for a stand-in.
             if options.suggestionScript != nil {
                 model.makeThumbnailLoader = { StandInThumbnailLoader { SampleThumbnailImages.photo(for: $0) } }
+                model.thumbnailsScripted = true
             } else if let plugins = services.plugins {
                 let transport = plugins.transport
                 let folder = dataFolder ?? DataDirectory.url()

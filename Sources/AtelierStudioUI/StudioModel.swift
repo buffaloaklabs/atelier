@@ -655,6 +655,9 @@
         /// Makes the loader each Suggest… sheet's thumbnails go through (decision 1012): over `PluginServices`' network in
         /// the app, a stand-in drawing made-up images under `--suggestion-script`; `nil` loads none, as in tests.
         @ObservationIgnored var makeThumbnailLoader: (@Sendable () -> any SuggestionThumbnailLoading)?
+        /// Whether a source with no manifest, the made-up feed, may show a thumbnail: only under `--suggestion-script`,
+        /// whose stand-in draws it; in the app such a source fetches nothing (decision 1011).
+        @ObservationIgnored var thumbnailsScripted = false
         /// The thumbnails decoded this session, in memory only (decision 1013).
         @ObservationIgnored let suggestionThumbnails = SuggestionThumbnailCache()
 

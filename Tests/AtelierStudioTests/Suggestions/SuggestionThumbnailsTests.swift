@@ -39,20 +39,37 @@ struct SuggestionThumbnailsTests {
     ])
 
     private func request(
-        _ product: SuggestionProduct, hosts: SuggestionThumbnailHosts = .noPlugin
+        _ product: SuggestionProduct, hosts: SuggestionThumbnailHosts = .declared(["img.example.com"]),
+        scripted: Bool = false
     ) -> SuggestionThumbnailRequest? {
-        SuggestionThumbnailPolicy.request(for: product, registry: Self.registry, hosts: { _ in hosts })
+        SuggestionThumbnailPolicy.request(
+            for: product, registry: Self.registry, hosts: { _ in hosts }, scripted: scripted)
     }
 
     // MARK: The policy
 
-    @Test func theMadeUpSourceLoadsItsPhotoAsTheIndexDoes() throws {
+    @Test func aSourceWithNoManifestGetsNoThumbnailButInAScriptedLaunch() throws {
         let made = Self.product("a", sources: ["made-up"], photo: "https://img.example.com/made-up/MU-0001.jpg")
-        let found = try #require(request(made))
+        // With no manifest there is no declared host policy, so the app asks nothing (decision 1011).
+        #expect(request(made, hosts: .noPlugin) == nil)
+        // A scripted launch's stand-in draws the made-up photo, reaching no network.
+        let found = try #require(request(made, hosts: .noPlugin, scripted: true))
         #expect(found == SuggestionThumbnailRequest(productID: "a", url: found.url, source: "made-up"))
         #expect(found.url.absoluteString == "https://img.example.com/made-up/MU-0001.jpg")
-        // A source with no manifest is not held to https, as the index's photo download is not.
-        #expect(request(Self.product("b", sources: ["made-up"], photo: "http://img.example.com/b.jpg")) != nil)
+        // The scripted exception is for a source with no manifest alone: a plugin's gate still holds.
+        #expect(request(made, hosts: .declared(["other.example.com"]), scripted: true) == nil)
+        #expect(request(made, hosts: .unverified, scripted: true) == nil)
+    }
+
+    @Test func aCatalogFilePlacedByHandGetsNoThumbnail() throws {
+        let store = try SourceRegistryTests.store([
+            "example-furniture/2026-12-01.catalog.jsonl": SourceRegistryTests.header(source: "example-furniture")
+        ])
+        let registry = SourceRegistry.load(store: store)
+        #expect(registry.source(id: "example-furniture") != nil)
+        let product = Self.product("h", sources: ["example-furniture"], photo: "https://img.example.com/h.jpg")
+        let plugins = PluginStore(dataDirectory: store.root.deletingLastPathComponent())
+        #expect(SuggestionThumbnailPolicy.requests(for: [product], registry: registry, plugins: plugins).isEmpty)
     }
 
     @Test func aPhotoNeedsShownTermsAutomatedAccessAndAWebAddress() {
@@ -104,13 +121,18 @@ struct SuggestionThumbnailsTests {
         let made = Self.product("p3", sources: ["made-up"], photo: "https://img.example.com/made-up/MU-0001.jpg")
         var requests = SuggestionThumbnailPolicy.requests(
             for: [declared, elsewhere, made], registry: registry, plugins: plugins)
-        #expect(Set(requests.keys) == ["p1", "p3"])
+        #expect(Set(requests.keys) == ["p1"])
         #expect(requests["p1"]?.source == mock.id)
+        #expect(
+            Set(
+                SuggestionThumbnailPolicy.requests(
+                    for: [declared, elsewhere, made], registry: registry, plugins: plugins, scripted: true
+                ).keys) == ["p1", "p3"])
         // A copy that no longer matches what the owner accepted gets no thumbnail.
         try plugins.updateTrust { $0.plugins[mock.id]?.treeSHA256 = String(repeating: "0", count: 64) }
         requests = SuggestionThumbnailPolicy.requests(
             for: [declared, elsewhere, made], registry: registry, plugins: plugins)
-        #expect(Set(requests.keys) == ["p3"])
+        #expect(requests.isEmpty)
     }
 
     // MARK: The loader
@@ -182,26 +204,17 @@ struct SuggestionThumbnailsTests {
         #expect(network.requests.isEmpty)
     }
 
-    @Test func aSourceWithNoManifestIsPacedAtTheDefaultRate() async throws {
+    @Test func theLoaderFetchesNothingForASourceWithNoManifest() async throws {
         let data = try MockCatalogPlugin.temporaryFolder("thumb-data")
         defer { try? FileManager.default.removeItem(at: data) }
-        let first = "https://img.example.com/made-up/MU-0001.jpg"
-        let second = "https://img.example.com/made-up/MU-0002.jpg"
-        let network = StandInTransport([first: .body(Self.png), second: .body(Self.png)])
-        let sleeps = Mutex<[Duration]>([])
+        let photo = "https://img.example.com/made-up/MU-0001.jpg"
+        let network = StandInTransport([photo: .body(Self.png)])
         let loader = SuggestionThumbnailLoader(
-            base: network, plugins: PluginStore(dataDirectory: data),
-            sleep: { duration in sleeps.withLock { $0.append(duration) } })
-        for address in [first, second] {
-            #expect(
-                await loader.load(
-                    SuggestionThumbnailRequest(productID: "p", url: URL(string: address)!, source: "made-up"))
-                    == Self.png)
-        }
-        #expect(network.requests.map(\.url.absoluteString) == [first, second])
-        #expect(network.requests.allSatisfy { $0.maximumBytes == SuggestionThumbnailLoader.maximumBytes })
-        let slept = sleeps.withLock { $0 }
-        #expect(slept.count == 1 && slept[0] > .milliseconds(900) && slept[0] <= .seconds(1))
+            base: network, plugins: PluginStore(dataDirectory: data), sleep: { _ in })
+        #expect(
+            await loader.load(SuggestionThumbnailRequest(productID: "p", url: URL(string: photo)!, source: "made-up"))
+                == nil)
+        #expect(network.requests.isEmpty)
         #expect(Self.files(in: data).isEmpty)
     }
 

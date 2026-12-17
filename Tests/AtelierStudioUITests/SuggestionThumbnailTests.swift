@@ -41,8 +41,17 @@
 
         // MARK: The model
 
+        @Test func theMadeUpFeedAsksNoThumbnailInTheApp() async throws {
+            let model = try await openGood()
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let state = try #require(model.suggestionSheet)
+            #expect(!state.candidates.isEmpty && state.thumbnails.isEmpty)
+        }
+
         @Test func everyMadeUpRowMayLoadItsPhotoTheSizeUnknownOnesToo() async throws {
             let model = try await openGood()
+            model.thumbnailsScripted = true
             model.openSuggestions()
             await model.waitForSuggestions()
             let state = try #require(model.suggestionSheet)
@@ -62,6 +71,7 @@
             let model = try await openGood()
             let loader = StandInThumbnailLoader { SampleThumbnailImages.photo(for: $0) }
             model.makeThumbnailLoader = { loader }
+            model.thumbnailsScripted = true
             model.openSuggestions()
             await model.waitForSuggestions()
             await model.prepareSuggestionThumbnails(rows: 3)
@@ -77,6 +87,27 @@
             model.closeSuggestions()
             #expect(model.suggestionThumbnails.inFlight == 0 && model.suggestionThumbnails.queued == 0)
             #expect(shown.allSatisfy { model.suggestionThumbnails.image(for: $0) != nil })
+        }
+
+        @Test func aFailureIsAskedAgainWhenTheSheetReopensOnly() async throws {
+            let model = try await openGood()
+            let loader = StandInThumbnailLoader { _ in nil }
+            model.makeThumbnailLoader = { loader }
+            model.thumbnailsScripted = true
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            await model.prepareSuggestionThumbnails(rows: 1)
+            let first = loader.requests.count
+            #expect(first == 1 && model.suggestionThumbnails.failed.count == 1)
+            // Not again while the sheet is up.
+            await model.prepareSuggestionThumbnails(rows: 1)
+            #expect(loader.requests.count == first)
+            model.closeSuggestions()
+            model.openSuggestions()
+            #expect(model.suggestionThumbnails.failed.isEmpty)
+            await model.waitForSuggestions()
+            await model.prepareSuggestionThumbnails(rows: 1)
+            #expect(loader.requests.count == first + 1)
         }
 
         @Test func noLoaderLoadsNothing() async throws {

@@ -93,6 +93,8 @@
                 state.budgetText = SuggestionSheetText.budget(budget)
             }
             suggestionSheet = state
+            // A failure is remembered while a sheet is up and asked for again when one opens (decision 1013).
+            suggestionThumbnails.forgetFailures()
             suggestionThumbnails.setLoader(makeThumbnailLoader?())
             refreshSuggestions()
         }
@@ -112,6 +114,7 @@
             let room = openRoom.room
             let pieces = pieces
             let checker = pieceFitChecker
+            let scripted = thumbnailsScripted
             suggestionTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let read: Result<SuggestionList, SuggestionStoreError>
                 var annotations = SuggestionAnnotations()
@@ -145,7 +148,8 @@
                                 .map(\.id))
                         annotations.thumbnails = SuggestionThumbnailPolicy.requests(
                             for: shown, registry: registry,
-                            plugins: PluginStore(dataDirectory: store.root.deletingLastPathComponent()))
+                            plugins: PluginStore(dataDirectory: store.root.deletingLastPathComponent()),
+                            scripted: scripted)
                     }
                 } catch {
                     read = .failure(error)

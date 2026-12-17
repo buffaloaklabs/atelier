@@ -19,8 +19,8 @@ public struct SuggestionThumbnailRequest: Sendable, Hashable {
 
 /// What a source's plugin declares it may fetch, for the thumbnail policy.
 public enum SuggestionThumbnailHosts: Sendable, Equatable {
-    /// The source has no trust record: the made-up feed or a catalog file placed by hand, which fetch as the index's
-    /// photo download does.
+    /// The source has no trust record: the made-up feed or a catalog file placed by hand. With no manifest there is no
+    /// declared host policy, so nothing is fetched for it (decision 1011); only a scripted launch's stand-in draws one.
     case noPlugin
     /// The hosts the verified manifest declares.
     case declared([String])
@@ -34,11 +34,12 @@ public enum SuggestionThumbnailPolicy {
     /// The request for `product`'s thumbnail, or `nil` when none may be made. The photo is its first source's. It is
     /// loaded only when that source is in `registry`, its effective terms show its products in the app
     /// (`mayShowInApp`), and its effective `automatedAccess` is not `none` (decision 1001). The address is `http` or
-    /// `https`. A plugin's photo must pass its `URLGate` (https, a declared host, no IP literal or credentials), and a
-    /// plugin whose copy does not verify gets none.
+    /// `https`. The source must be a plugin whose verified copy declares the photo's host: the photo must pass its
+    /// `URLGate` (https, a declared host, no IP literal or credentials). A source with no manifest gets none, unless
+    /// `scripted`, a scripted launch whose stand-in loader draws made-up photos and reaches no network.
     public static func request(
         for product: SuggestionProduct, registry: SourceRegistry,
-        hosts: (String) -> SuggestionThumbnailHosts
+        hosts: (String) -> SuggestionThumbnailHosts, scripted: Bool = false
     ) -> SuggestionThumbnailRequest? {
         guard let source = product.sources.first?.source, let address = product.photoURL,
             Piece.isWebAddress(address), let url = URL(string: address),
@@ -46,7 +47,7 @@ public enum SuggestionThumbnailPolicy {
         else { return nil }
         switch hosts(source) {
         case .noPlugin:
-            break
+            guard scripted else { return nil }
         case .declared(let declared):
             guard URLGate(hosts: declared).verdict(forFetching: url).isAllowed else { return nil }
         case .unverified:
@@ -57,7 +58,7 @@ public enum SuggestionThumbnailPolicy {
 
     /// The requests for `products`, by product ID, with each plugin looked up once in `plugins`.
     public static func requests(
-        for products: [SuggestionProduct], registry: SourceRegistry, plugins: PluginStore
+        for products: [SuggestionProduct], registry: SourceRegistry, plugins: PluginStore, scripted: Bool = false
     ) -> [String: SuggestionThumbnailRequest] {
         var looked: [String: SuggestionThumbnailHosts] = [:]
         var trust: PluginTrustFile?
@@ -81,7 +82,7 @@ public enum SuggestionThumbnailPolicy {
         }
         var requests: [String: SuggestionThumbnailRequest] = [:]
         for product in products {
-            if let request = request(for: product, registry: registry, hosts: lookup) {
+            if let request = request(for: product, registry: registry, hosts: lookup, scripted: scripted) {
                 requests[product.id] = request
             }
         }
@@ -102,17 +103,13 @@ public protocol SuggestionThumbnailLoading: Sendable {
 /// A plugin source's photos go through `PluginStore.photoTransport(for:base:)`, the index's own policy (decision 916):
 /// declared hosts, https, every redirect judged, the plugin's size and time caps, and its `requestsPerSecond`. That
 /// transport is made once per source for the loader's life, so one pacer spaces all of a source's thumbnails. A source
-/// with no trust record fetches over `base` as the index does, paced at `PluginCeilings.defaultRequestsPerSecond`. A
-/// plugin whose copy no longer verifies loads nothing.
+/// with no trust record has no declared host policy and loads nothing (decision 1011), and neither does a plugin whose
+/// copy no longer verifies.
 public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
     /// The largest thumbnail body read: 5 MB.
     public static let maximumBytes: Int64 = 5_000_000
-    /// The longest one thumbnail may take, for a source with no manifest to say.
-    public static let timeoutSeconds = 30.0
-
     private enum Route {
         case plugin(PolicedTransport)
-        case plain(RequestPacer)
         case refused
     }
 
@@ -139,12 +136,6 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
             case .plugin(let transport):
                 response = try await transport.data(
                     for: HTTPRequest(url: request.url, maximumBytes: Self.maximumBytes))
-            case .plain(let pacer):
-                do { try await pacer.wait() } catch { return nil }
-                guard !Task.isCancelled else { return nil }
-                response = try await base.data(
-                    for: HTTPRequest(
-                        url: request.url, maximumBytes: Self.maximumBytes, timeoutSeconds: Self.timeoutSeconds))
             }
         } catch {
             return nil
@@ -162,7 +153,7 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
             if let transport = try plugins.photoTransport(for: source, base: base, sleep: sleep) {
                 route = .plugin(transport)
             } else {
-                route = .plain(RequestPacer(requestsPerSecond: PluginCeilings.defaultRequestsPerSecond, sleep: sleep))
+                route = .refused
             }
         } catch {
             route = .refused
