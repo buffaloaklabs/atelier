@@ -23,6 +23,9 @@ public struct TranslationResult: Sendable, Equatable {
     public var deleteOverflow = false
     /// The mapped paths of a JSON or XML feed, which have no columns to report.
     public var mappedPaths: [String]
+    /// The rows dropped because their item was already read. In a paged feed one means the pages overlapped, so some
+    /// other item was likely skipped and the snapshot cannot stand as complete (decision 1008).
+    public var duplicateRows = 0
 
     public init(
         products: [CatalogProduct] = [], problems: [String] = [], rows: Int = 0, invalidRows: Int = 0,
@@ -297,6 +300,7 @@ public enum FeedTranslator {
                 let identity = product.itemID.isEmpty ? product.pageURL : product.itemID
                 guard seen.insert(identity).inserted else {
                     problem("\(place): the item \(identity) is listed twice; the first is kept.")
+                    result.duplicateRows += 1
                     return
                 }
                 result.products.append(product)

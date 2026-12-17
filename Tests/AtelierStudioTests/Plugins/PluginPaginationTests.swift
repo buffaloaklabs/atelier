@@ -53,6 +53,20 @@ struct PluginPaginationTests {
         #expect(try Self.ids(summary) == ["A", "B", "C", "D"] && summary.complete && summary.requests == 3)
     }
 
+    /// An unstable order repeats an item across pages and so skips another: the run is incomplete (decision 1008).
+    @Test func pagesThatRepeatAnItemLeaveTheRunIncomplete() async throws {
+        let rig = try PluginRunnerTests.Rig(
+            transport: StandInTransport([
+                Self.base: Self.page(
+                    ["A", "B"], headers: ["Link": #"<https://feeds.example.com/items?cursor=2>; rel="next""#]),
+                "https://feeds.example.com/items?cursor=2": Self.page(["B", "C"]),
+            ]), manifest: Self.manifest { $0.feed?.pagination = .init(type: .linkHeader, maxPages: 5) })
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(try Self.ids(summary) == ["A", "B", "C"])
+        #expect(!summary.complete)
+    }
+
     @Test func aNextAddressInTheBodyIsFollowed() async throws {
         let rig = try PluginRunnerTests.Rig(
             transport: StandInTransport([
@@ -544,14 +558,15 @@ struct PluginPaginationTests {
         let transport = StandInTransport([
             Self.base: .body(Self.items(["A", "B"]), status: 200, headers: link2),
             "https://feeds.example.com/items?c=2": .body(Self.items(["C"]), status: 200, headers: link3),
-            "https://feeds.example.com/items?c=3": .body(Self.items(["B", "A"], deleted: ["B"])),
+            "https://feeds.example.com/items?c=3": .body(Self.items(["B", "D"], deleted: ["B"])),
         ])
         let rig = try PluginRunnerTests.Rig(
             transport: transport,
             manifest: Self.manifest { $0.feed?.pagination = .init(type: .linkHeader, maxPages: 5) })
         defer { rig.clean() }
         let summary = try await rig.runner().run("example-feed")
-        #expect(try Self.ids(summary) == ["A", "C"] && summary.complete)
+        // A page that repeated "A" would leave the run incomplete (decision 1008), so the last page brings "D".
+        #expect(try Self.ids(summary) == ["A", "C", "D"] && summary.complete)
     }
 
     @Test func deletesAreDeduplicatedAndCappedAndAFeedOfOnlyDeletesIsValid() async throws {

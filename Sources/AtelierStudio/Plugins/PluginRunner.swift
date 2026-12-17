@@ -165,6 +165,8 @@ public struct PluginRunner: Sendable {
         }
         let complete =
             result.reachedEnd && !result.stoppedAtMaximum && limit == nil && result.invalidRows * 2 <= result.rows
+            // Pages that repeat an item overlapped, so the feed likely skipped others: nothing may be dropped (1008).
+            && !(manifest.feed?.pagination != nil && result.duplicateRows > 0)
 
         // The feed took time; the plugin may have been removed or its copy changed meanwhile, and a removed plugin's
         // late write must not bring its catalog folder back (decision 958).
