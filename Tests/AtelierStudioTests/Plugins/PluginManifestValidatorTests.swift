@@ -249,6 +249,36 @@ struct PluginManifestValidatorTests {
         #expect(width.isEmpty)
     }
 
+    /// `join` (decision 1009): on `itemID` alone, over two or more columns, 1 to 4 characters, no whitespace.
+    @Test func aJoinIsCheckedWhereverItIs() {
+        func messages(_ field: String, _ spec: FieldSpec) -> [String] {
+            Self.errors(Self.manifest { $0.feed?.fields[field] = .spec(spec) })
+                .filter { $0.path == "/feed/fields/\(field)" }.map(\.message)
+        }
+        #expect(messages("itemID", FieldSpec(columns: ["adId", "id"], join: ":")) == [])
+        #expect(messages("itemID", FieldSpec(columns: ["network", "adId", "id"], join: "--")) == [])
+        #expect(messages("maker", FieldSpec(columns: ["a", "b"], join: ":")) == ["join applies to itemID only"])
+        #expect(messages("photos", FieldSpec(columns: ["a", "b"], join: ":")) == ["join applies to itemID only"])
+        let length = "join must be 1 to 4 characters with no whitespace or control character"
+        for text in ["", "abcde", " ", "a b", "\t", ":\u{7}"] {
+            #expect(messages("itemID", FieldSpec(columns: ["adId", "id"], join: text)) == [length], "\(text)")
+        }
+        #expect(messages("itemID", FieldSpec(columns: ["id"], join: ":")) == ["join needs columns naming two or more"])
+        #expect(
+            messages("itemID", FieldSpec(column: "id", join: ":")) == ["join needs columns naming two or more"])
+        #expect(
+            messages("itemID", FieldSpec(columns: ["adId", "id"]))
+                == ["columns apply to photos only, or to itemID with a join"])
+        let json = Self.errors(
+            Self.manifest {
+                $0.feed?.format = .json
+                $0.feed?.rowPath = "items[*]"
+                $0.feed?.fields["photos"] = nil
+                $0.feed?.fields["itemID"] = .spec(FieldSpec(columns: ["ad.id", "id[0"], join: ":"))
+            })
+        #expect(json.contains { $0.path == "/feed/fields/itemID" && $0.message.contains("path") }, "\(json)")
+    }
+
     @Test func aFeedThatNoOneMayFetchIsAnError() {
         let found = Self.errors(Self.manifest { $0.terms.automatedAccess = .none })
         #expect(found.contains { $0.path == "/terms/automatedAccess" })

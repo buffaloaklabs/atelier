@@ -62,7 +62,7 @@ The fields a product line may hold besides `type`; any other top-level field ref
 | Field | Meaning |
 |---|---|
 | `source` | The source's name. Drawing Room sets it to the plugin's `id` whatever is written. Required. |
-| `itemID` | The source's own identifier for the product, non-empty, unique in the file. Required. |
+| `itemID` | The source's own identifier for the product, non-empty, unique in the file and the same from run to run. When the source's ID repeats across merchants, build it from more than one field, as a tier-1 manifest's `join` does (`9001:GQ-1`). Required. |
 | `name` | The product's name, non-empty. Required. |
 | `pageURL` | The product's page, a public `https` address. Its identity link. Required. |
 | `affiliateURL` | An address the owner may open in place of `pageURL`, such as a tracking link; public `https`. Optional. |

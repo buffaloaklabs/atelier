@@ -80,6 +80,14 @@ The keys that matter most:
 - `network.hosts` lists every host the plugin may reach. The feed's address and every photo address must be on one of them.
 - `feed.fields` maps catalog fields to columns. `itemID`, `name` and `pageURL` are required.
 
+`itemID` must be unique in the feed and the same from run to run. A feed that covers several merchants, such as an affiliate network's, may repeat a product `id` from one merchant to the next. Join the column that names the merchant's catalog with the `id`:
+
+```json
+"itemID": { "columns": ["adId", "id"], "join": ":" }
+```
+
+A row's item ID is then `9001:GQ-1`, and a row missing either part is skipped. Do not use the page address instead: it changes with a redesign or a tracking parameter. `manifest.md` has the rules for `join`.
+
 ### 2. Add a test case
 
 A test case is a saved copy of the feed and, once you trust it, the products it should make:

@@ -5,6 +5,7 @@
       "count": 2,
       "resultList": [
         {
+          "adId": "9001",
           "id": "GQ-1",
           "title": "Example Graph Sofa",
           "description": "A made-up example graph sofa.",
@@ -41,6 +42,7 @@
           "expirationDate": null
         },
         {
+          "adId": "9001",
           "id": "GQ-2",
           "title": "Example Graph Loveseat",
           "description": "A made-up example graph loveseat.",

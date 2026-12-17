@@ -1152,7 +1152,10 @@ extension FieldSpec: SchemaDescribed {
             [
                 "column": .text, "columns": .array(items: .text, minItems: 1), "split": .text, "constant": .text,
                 "pattern": .text, "group": .integer, "unit": .cases(of: PluginFeed.LengthUnit.self),
-            ], optional: ["column", "columns", "split", "constant", "pattern", "group", "unit"],
+                "join": .string(
+                    enum: nil, pattern: "^[^\\s\\u0000-\\u001f\\u007f]{1,\(maximumJoinLength)}$",
+                    description: "Joins the one value of each of two or more columns into itemID (itemID only)."),
+            ], optional: ["column", "columns", "split", "constant", "pattern", "group", "unit", "join"],
             description: "One field's source: exactly one of column, columns or constant.")
     }
 }

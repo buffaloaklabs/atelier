@@ -88,9 +88,20 @@ A mapping is a column name (a string), or an object:
 
 An object names exactly one of `column`, `columns` or `constant`, and may add:
 
-- `split`: cut each cell at this text and trim the pieces (`photos` only, like `columns`).
+- `split`: cut each cell at this text and trim the pieces (`photos` only).
+- `join`: for `itemID` only, with `columns` naming two or more columns or paths, build one value from all of them, in order, with this text between: 1 to 4 characters, no whitespace. Each part must read exactly one non-empty value, trimmed. When any part is missing or empty the record has no item ID and is skipped, as with an unmapped one; nothing is joined from the parts that are there. A part that reads several values (a JSON array, a repeated XML element) also skips the record, with a problem naming the path: the host never picks one. A `pattern` applies to the joined value.
 - `pattern` and `group`: one regular expression applied to the cell, taking the capture group `group` (the first group, or the whole match when the pattern has none). The author anchors it. It is at most 200 characters, is applied to at most 1,000 characters of the cell (a longer cell leaves the field out), and may not use a backreference, a lookahead or lookbehind, or a group that holds a quantifier or an alternative and is itself repeated (`^(a+)+$`, `(a|aa)*`): those can make a matcher run without end.
 - `unit`: for a dimension, in place of `defaultUnit`.
+
+`columns` without `join` is for `photos` alone, and reads every value of each column.
+
+Use `join` when the source's own ID is unique only within part of the feed, such as a network's feed of several merchants whose product IDs may repeat from one merchant to the next. Join the field that names the merchant's catalog with the product's ID:
+
+```json
+"itemID": { "columns": ["adId", "id"], "join": ":" }
+```
+
+A product with `adId` `9001` and `id` `GQ-1` has the item ID `9001:GQ-1`. Prefer this to `pageURL` as an identity: a page address changes with a redesign or a tracking parameter, and a changed item ID reads as a new product. Changing how a plugin builds `itemID` changes every item ID it writes, so the next run replaces the source's products and the next index judges each one again.
 
 A column is found by name, trimmed and in any case. A cell that is empty leaves the field out; nothing is guessed.
 
@@ -98,7 +109,7 @@ The fields a mapping may fill:
 
 | Field | Notes |
 |---|---|
-| `itemID`, `name`, `pageURL` | Required (a pages plugin needs `pageURL` alone). A row without one is skipped. `pageURL` must be a public `https` address with no IP address or credentials; it may be on any host, since it is a link and is never fetched. |
+| `itemID`, `name`, `pageURL` | Required (a pages plugin needs `pageURL` alone). A row without one is skipped. `itemID` may join several columns (`join`, above). `pageURL` must be a public `https` address with no IP address or credentials; it may be on any host, since it is a link and is never fetched. |
 | `affiliateURL` | An address the owner may open in place of `pageURL`, such as a network's tracking link. `pageURL` stays the product's identity link; this one is optional, public `https` with no fragment, no credentials and no IP address (the rules of `pageURL`), may be on any host (nothing fetches it), and one that is refused is dropped with the record kept. `atelier suggestions for` prints it. |
 | `maker`, `category`, `description` | Text as written. `category` is the path (`Furniture > Living Room > Sofas`). |
 | `identifiers.gtin`, `.mpn`, `.asin`, `.sku` | An identifier; `mpn` is read with the `maker`. |

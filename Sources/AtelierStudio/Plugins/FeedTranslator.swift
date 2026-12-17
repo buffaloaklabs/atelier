@@ -346,15 +346,17 @@ public enum FeedTranslator {
             }
             func first(_ target: String) -> String? { values(target).first }
 
-            if !pageMode, let id = first("itemID"), let flag = first("deleted"), Self.isTrue(flag) {
+            // Read once: a joined ID's problem is recorded as it is read (decision 1009).
+            let readID = first("itemID")
+            if !pageMode, let id = readID, let flag = first("deleted"), Self.isTrue(flag) {
                 return .delete(id)
             }
-            guard let page = first("pageURL"), pageMode || (first("itemID") != nil && first("name") != nil) else {
+            guard let page = first("pageURL"), pageMode || (readID != nil && first("name") != nil) else {
                 problem(
                     pageMode ? "\(line): no page link; skipped." : "\(line): no item ID, name or page link; skipped.")
                 return .invalid
             }
-            let itemID = first("itemID") ?? ""
+            let itemID = readID ?? ""
             let name = first("name") ?? ""
             guard let pageURL = URL(string: page), !redactor.contains(page) else {
                 problem("\(line): the page link is not usable; skipped.")
@@ -427,8 +429,9 @@ public enum FeedTranslator {
             ["true", "1", "yes"].contains(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
         }
 
-        /// The values a mapping reads from `row`, trimmed, with empties dropped; a dimension's bare number takes its
-        /// unit, and a pattern keeps its group.
+        /// The values a mapping reads from `row`, trimmed, with empties dropped; a joined mapping's one value is its
+        /// columns' values joined, or nothing when one is missing or holds several; a dimension's bare number takes its unit, and a
+        /// pattern keeps its group.
         private mutating func fieldValues(
             _ mapping: FieldMapping, target: String, at line: String, cells: (String) -> [String]
         ) -> [String] {
@@ -440,6 +443,22 @@ public enum FeedTranslator {
             var raw: [String] = []
             if let constant = spec.constant {
                 raw = [constant]
+            } else if let join = spec.join, let names = spec.columns {
+                // Every part or none, each exactly one value (decision 1009): a part with no value, or with several,
+                // leaves the field out; several are a problem, since a guessed identity is worse than a skipped row.
+                var parts: [String] = []
+                for name in names {
+                    let values = cells(name).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty }
+                    if values.count > 1 {
+                        problem(
+                            "\(line): the \(target) part \(name) holds \(values.count) values; it has no \(target).")
+                        return []
+                    }
+                    guard let part = values.first else { return [] }
+                    parts.append(part)
+                }
+                raw = [parts.joined(separator: join)]
             } else {
                 for name in (spec.column.map { [$0] } ?? []) + (spec.columns ?? []) {
                     raw.append(contentsOf: cells(name))

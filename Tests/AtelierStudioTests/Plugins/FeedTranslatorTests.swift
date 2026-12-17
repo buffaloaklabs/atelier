@@ -416,3 +416,127 @@ struct FeedTranslatorAffiliateTests {
         #expect(try ContractCoding.decoder.decode(CatalogLine.self, from: data) == .product(product))
     }
 }
+
+/// An `itemID` joined from several columns or paths (decision 1009): two merchants of one network may repeat an `id`.
+@Suite("FeedTranslator joined item IDs")
+struct FeedTranslatorJoinTests {
+    static let joined = FieldMapping.spec(FieldSpec(columns: ["adId", "id"], join: ":"))
+
+    static func feed(_ format: PluginFeed.Format, rowPath: String? = nil) -> PluginFeed {
+        PluginFeed(
+            url: "https://feeds.example.com/feed", format: format,
+            fields: ["itemID": joined, "name": .column("title"), "pageURL": .column("link")], rowPath: rowPath)
+    }
+
+    static func run(_ feed: PluginFeed, _ text: String) -> TranslationResult {
+        FeedTranslator.translate(
+            Data(text.utf8), feed: feed, source: "example-network", fetchedAt: FeedTranslatorTests.fetched,
+            maxRecords: 100, gate: URLGate(hosts: ["feeds.example.com"]), redactor: SecretRedactor(secrets: []))
+    }
+
+    /// What every format below holds: two merchants sharing `id` 7, then rows missing each part, one with a blank part.
+    static func check(_ result: TranslationResult, _ format: PluginFeed.Format) {
+        #expect(result.products.map(\.itemID) == ["101:7", "202:7"], "\(format)")
+        #expect(result.products.map(\.name) == ["Example Sofa", "Example Chair"], "\(format)")
+        #expect(result.invalidRows == 3 && !result.problems.contains { $0.contains("listed twice") }, "\(format)")
+        #expect(result.problems.filter { $0.contains("no item ID") }.count == 3, "\(format) \(result.problems)")
+    }
+
+    static let rows = [
+        ("101", "7", "Example Sofa"), ("202", "7", "Example Chair"), ("", "8", "Example Lamp"),
+        ("303", "", "Example Rug"), ("  ", "9", "Example Bench"),
+    ]
+
+    @Test func aCSVJoinsItsColumns() {
+        var text = "adId,id,title,link\n"
+        for (index, row) in Self.rows.enumerated() {
+            text += "\(row.0),\(row.1),\(row.2),https://shop.example.com/p/\(index)\n"
+        }
+        Self.check(Self.run(Self.feed(.csv), text), .csv)
+    }
+
+    @Test func aTSVJoinsItsColumns() {
+        var text = "adId\tid\ttitle\tlink\n"
+        for (index, row) in Self.rows.enumerated() {
+            text += "\(row.0)\t\(row.1)\t\(row.2)\thttps://shop.example.com/p/\(index)\n"
+        }
+        Self.check(Self.run(Self.feed(.tsv), text), .tsv)
+    }
+
+    @Test func aJSONFeedJoinsItsPathsAndAMissingKeyIsAMissingPart() {
+        let text = """
+            [{"adId": 101, "id": "7", "title": "Example Sofa", "link": "https://shop.example.com/p/0"},
+             {"adId": "202", "id": 7, "title": "Example Chair", "link": "https://shop.example.com/p/1"},
+             {"id": "8", "title": "Example Lamp", "link": "https://shop.example.com/p/2"},
+             {"adId": "303", "id": null, "title": "Example Rug", "link": "https://shop.example.com/p/3"},
+             {"adId": "  ", "id": "9", "title": "Example Bench", "link": "https://shop.example.com/p/4"}]
+            """
+        Self.check(Self.run(Self.feed(.json, rowPath: "[*]"), text), .json)
+    }
+
+    @Test func anXMLFeedJoinsAnAttributeAndAnElement() {
+        let feed = PluginFeed(
+            url: "https://feeds.example.com/feed", format: .xml,
+            fields: [
+                "itemID": .spec(FieldSpec(columns: ["@adId", "id"], join: ":")), "name": .column("title"),
+                "pageURL": .column("link"),
+            ], rowPath: "catalog.product")
+        var text = "<?xml version=\"1.0\"?>\n<catalog>\n"
+        for (index, row) in Self.rows.enumerated() {
+            let attribute = row.0.isEmpty ? "" : " adId=\"\(row.0)\""
+            text += "<product\(attribute)><id>\(row.1)</id><title>\(row.2)</title>"
+            text += "<link>https://shop.example.com/p/\(index)</link></product>\n"
+        }
+        text += "</catalog>\n"
+        Self.check(Self.run(feed, text), .xml)
+    }
+
+    /// A part with several values is never guessed: the row is skipped and the path named (decision 1009). A CSV or
+    /// TSV cell is one value, so this applies to JSON and XML.
+    static func checkSeveral(_ result: TranslationResult, path: String, _ format: PluginFeed.Format) {
+        #expect(result.products.map(\.itemID) == ["101:7"], "\(format)")
+        #expect(result.invalidRows == 1, "\(format)")
+        let named = result.problems.filter { $0.contains("part \(path) holds 2 values") }
+        #expect(named.count == 1 && named[0].hasPrefix("Record 2:"), "\(format) \(result.problems)")
+    }
+
+    @Test func aJSONPartWithSeveralValuesSkipsTheRow() {
+        let text = """
+            [{"adId": "101", "id": "7", "title": "Example Sofa", "link": "https://shop.example.com/p/0"},
+             {"adId": ["202", "203"], "id": "8", "title": "Example Chair", "link": "https://shop.example.com/p/1"}]
+            """
+        Self.checkSeveral(Self.run(Self.feed(.json, rowPath: "[*]"), text), path: "adId", .json)
+    }
+
+    @Test func anXMLPartWithSeveralValuesSkipsTheRow() {
+        let feed = PluginFeed(
+            url: "https://feeds.example.com/feed", format: .xml,
+            fields: [
+                "itemID": .spec(FieldSpec(columns: ["@adId", "id"], join: ":")), "name": .column("title"),
+                "pageURL": .column("link"),
+            ], rowPath: "catalog.product")
+        let text = """
+            <?xml version="1.0"?>
+            <catalog>
+            <product adId="101"><id>7</id><title>Example Sofa</title><link>https://shop.example.com/p/0</link></product>
+            <product adId="202"><id>8</id><id>9</id><title>Example Chair</title><link>https://shop.example.com/p/1</link></product>
+            </catalog>
+            """
+        Self.checkSeveral(Self.run(feed, text), path: "id", .xml)
+    }
+
+    @Test func aBlankValueBesideOneValueIsStillOne() {
+        let text = """
+            [{"adId": ["", "101"], "id": "7", "title": "Example Sofa", "link": "https://shop.example.com/p/0"}]
+            """
+        #expect(Self.run(Self.feed(.json, rowPath: "[*]"), text).products.map(\.itemID) == ["101:7"])
+    }
+
+    @Test func aDeleteIsOfTheJoinedID() {
+        var feed = Self.feed(.csv)
+        feed.fields["deleted"] = .column("gone")
+        let text = "adId,id,title,link,gone\n101,7,,,true\n202,7,Example Chair,https://shop.example.com/p/1,\n"
+        let result = Self.run(feed, text)
+        #expect(result.deletes == ["101:7"] && result.products.map(\.itemID) == ["202:7"])
+    }
+}
