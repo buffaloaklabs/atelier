@@ -36,6 +36,11 @@
             var uncredited: [String] = []
             /// The products shown as expired, by ID: every entry the studio shows has expired.
             var expired: Set<String> = []
+            /// The thumbnail each product may load, by product ID; a product without one shows the placeholder
+            /// (decisions 1010 and 1011).
+            var thumbnails: [String: SuggestionThumbnailRequest] = [:]
+            /// Each source's declared hosts, looked up once for the sheet's life (decision 1022).
+            var thumbnailHosts: SuggestionThumbnailHostLookup?
             var isLoading = true
             var isChecking = false
             var problem: String?
@@ -61,6 +66,8 @@
             var expired: Set<String> = []
             var now = Date()
             var pageSizesProblem: String?
+            /// The thumbnails the rows may load, under each source's effective terms and its plugin's policy.
+            var thumbnails: [String: SuggestionThumbnailRequest] = [:]
         }
 
         /// Whether Suggest… may open on the selected item: the index is set and a piece may be chosen.
@@ -87,7 +94,12 @@
                 state.budget = budget
                 state.budgetText = SuggestionSheetText.budget(budget)
             }
+            state.thumbnailHosts = SuggestionThumbnailHostLookup(
+                plugins: PluginStore(dataDirectory: store.root.deletingLastPathComponent()))
             suggestionSheet = state
+            // A failure is remembered while a sheet is up and asked for again when one opens (decision 1013).
+            suggestionThumbnails.forgetFailures()
+            suggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
             refreshSuggestions()
         }
 
@@ -106,6 +118,7 @@
             let room = openRoom.room
             let pieces = pieces
             let checker = pieceFitChecker
+            let scripted = thumbnailBinding?.scripted ?? false
             suggestionTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let read: Result<SuggestionList, SuggestionStoreError>
                 var annotations = SuggestionAnnotations()
@@ -137,6 +150,10 @@
                         annotations.expired = Set(
                             shown.filter { SuggestionAttribution.isExpired($0, now: now, registry: registry) }
                                 .map(\.id))
+                        if let hosts = query.thumbnailHosts {
+                            annotations.thumbnails = SuggestionThumbnailPolicy.requests(
+                                for: shown, registry: registry, now: now, hosts: hosts, scripted: scripted)
+                        }
                     }
                 } catch {
                     read = .failure(error)
@@ -179,11 +196,13 @@
                 state.expired = annotations.expired
                 state.now = annotations.now
                 state.pageSizesProblem = annotations.pageSizesProblem
+                state.thumbnails = annotations.thumbnails
                 state.isChecking = checking && !list.candidates.isEmpty
                 state.problem = nil
             case .failure(let error):
                 state.candidates = []
                 state.sizeUnknown = []
+                state.thumbnails = [:]
                 state.isChecking = false
                 state.problem = error.description
             }
@@ -200,6 +219,19 @@
             suggestionTask = nil
             suggestionGeneration += 1
             suggestionSheet = nil
+            suggestionThumbnails.cancelAll()
+        }
+
+        /// Asks for the thumbnails of the rows a screenshot shows, the list's first and, when the size-unknown section is
+        /// open, its first, and waits for them (decision 1014).
+        func prepareSuggestionThumbnails(rows: Int = 8) async {
+            guard let state = suggestionSheet else { return }
+            var shown = state.candidates.prefix(rows).map(\.product.id)
+            if state.showsSizeUnknown { shown += state.sizeUnknown.prefix(rows).map(\.product.id) }
+            for id in shown {
+                if let request = state.thumbnails[id] { suggestionThumbnails.want(request) }
+            }
+            await suggestionThumbnails.waitForLoads()
         }
 
         /// The filters the sheet offers: off-style products and expired ones.

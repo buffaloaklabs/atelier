@@ -989,6 +989,14 @@
                     }
                 }
             }
+            // Suggest…'s thumbnails (decision 1012): made-up photos drawn at launch under `--suggestion-script`, else the
+            // plugin services' network, which a screenshot or a demo launch has already swapped for a stand-in.
+            if options.suggestionScript != nil {
+                model.thumbnailBinding = .drawn()
+            } else if let plugins = services.plugins {
+                model.thumbnailBinding = .live(
+                    transport: plugins.transport, dataDirectory: dataFolder ?? DataDirectory.url())
+            }
             if options.catalogsDemo, let folder = dataFolder, let store = model.suggestionStore {
                 do {
                     try CatalogsDemo.install(into: folder, suggestions: store, now: Date())
@@ -1093,6 +1101,8 @@
             await model?.waitForPieceSheetPreview()
             StudioLaunch.watchdog?.reached("decoding the walls' and rugs' images")
             await model?.prepareSurfaceImages()
+            StudioLaunch.watchdog?.reached("loading Suggest…'s thumbnails")
+            await model?.prepareSuggestionThumbnails()
             StudioLaunch.watchdog?.reached("drawing the room in 3D")
             await model?.waitForRoom3D()
             await model?.waitForRoom3DDrawn()

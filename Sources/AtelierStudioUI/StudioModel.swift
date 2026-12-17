@@ -652,6 +652,11 @@
         /// Read Size from Page's reads under way or failed, by product ID (decision 982).
         var sizeReads: [String: SuggestionSizeRead] = [:]
         @ObservationIgnored var sizeReadTasks: [String: Task<Void, Never>] = [:]
+        /// What each Suggest… sheet's thumbnails load through (decisions 1012 and 1021): over `PluginServices`' network in
+        /// the app, a stand-in drawing made-up images under `--suggestion-script`; `nil` loads none, as in tests.
+        @ObservationIgnored var thumbnailBinding: SuggestionThumbnailBinding?
+        /// The thumbnails decoded this session, in memory only (decision 1013).
+        @ObservationIgnored let suggestionThumbnails = SuggestionThumbnailCache()
 
         // MARK: Designer runs (`StudioModel+Designer`)
 

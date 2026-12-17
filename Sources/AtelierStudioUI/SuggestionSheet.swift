@@ -117,6 +117,23 @@
         }
 
         private func row(_ candidate: SuggestionCandidate) -> some View {
+            withThumbnail(candidate.product) { details(candidate) }
+        }
+
+        /// A row: the product's thumbnail beside its details (decision 1013).
+        private func withThumbnail(
+            _ product: SuggestionProduct, @ViewBuilder details: () -> some View
+        ) -> some View {
+            HStack(alignment: .top, spacing: 12) {
+                SuggestionThumbnail(
+                    cache: model.suggestionThumbnails, request: state.thumbnails[product.id], name: product.name)
+                details()
+            }
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .contain)
+        }
+
+        private func details(_ candidate: SuggestionCandidate) -> some View {
             let product = candidate.product
             return VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
@@ -166,8 +183,6 @@
                 }
                 .controlSize(.small)
             }
-            .padding(.vertical, 8)
-            .accessibilityElement(children: .contain)
         }
 
         // MARK: Size unknown (decisions 980 to 982)
@@ -214,6 +229,10 @@
         }
 
         private func unknownRow(_ candidate: SuggestionCandidate) -> some View {
+            withThumbnail(candidate.product) { unknownDetails(candidate) }
+        }
+
+        private func unknownDetails(_ candidate: SuggestionCandidate) -> some View {
             let product = candidate.product
             let read = model.sizeReads[product.id]
             return VStack(alignment: .leading, spacing: 3) {
@@ -255,8 +274,6 @@
                 }
                 .controlSize(.small)
             }
-            .padding(.vertical, 8)
-            .accessibilityElement(children: .contain)
         }
 
         /// A read's progress or failure, in an import row's words (decision 982).

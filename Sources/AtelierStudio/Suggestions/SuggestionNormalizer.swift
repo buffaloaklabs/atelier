@@ -62,7 +62,7 @@ public enum SuggestionNormalizer {
         var products = existing.compactMap { product -> SuggestionProduct? in
             guard complete else { return product }
             var product = product
-            product.sources.removeAll { $0.source == source && !listed.contains($0.itemID) }
+            product.removeSources { $0.source == source && !listed.contains($0.itemID) }
             return product.sources.isEmpty ? nil : product
         }
         for record in records {
