@@ -149,14 +149,18 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
     private let base: any HTTPTransport
     private let plugins: PluginStore
     private let suggestions: SuggestionStore
+    private let now: @Sendable () -> ContinuousClock.Instant
     private let sleep: @Sendable (Duration) async throws -> Void
     private var routes: [String: Route] = [:]
 
-    /// The loader over `base` for the plugins and the index under `dataDirectory`.
+    /// The loader over `base` for the plugins and the index under `dataDirectory`; `now` and `sleep` are its pacers'
+    /// clock, which tests replace.
     public init(
         base: any HTTPTransport, dataDirectory: URL,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
+        self.now = now
         self.base = SentMarkingTransport(base: base)
         self.plugins = PluginStore(dataDirectory: dataDirectory)
         self.suggestions = SuggestionStore(dataDirectory: dataDirectory)
@@ -176,8 +180,12 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
                 try await transport.data(for: HTTPRequest(url: request.url, maximumBytes: Self.maximumBytes))
             }
         } catch {
-            // Canceled, or out of time while waiting in line: no request went out, so it is not a failure.
-            return Task.isCancelled || !sent.wasSent ? .notTried : .failed
+            // Canceled, or out of time while waiting in line with no request sent: not a failure. Anything else, a
+            // refusal by the gate included, is (decision 1016).
+            if Task.isCancelled { return .notTried }
+            guard !sent.wasSent, let failure = error as? TransportError, failure == .canceled || failure == .timedOut
+            else { return .failed }
+            return .notTried
         }
         guard (200..<300).contains(response.status), !response.body.isEmpty,
             Int64(response.body.count) <= Self.maximumBytes
@@ -189,7 +197,7 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
         if let known = routes[source] { return known }
         let route: Route
         do {
-            if let transport = try plugins.photoTransport(for: source, base: base, sleep: sleep) {
+            if let transport = try plugins.photoTransport(for: source, base: base, now: now, sleep: sleep) {
                 route = .plugin(transport)
             } else {
                 route = .refused

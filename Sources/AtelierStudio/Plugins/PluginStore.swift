@@ -461,6 +461,7 @@ extension PluginStore {
     /// with a record whose copy changed since it was accepted throws, and its photos are not fetched.
     public func photoTransport(
         for id: String, base: any HTTPTransport,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) throws(PluginInstallError) -> PolicedTransport? {
         guard try readTrust().plugins[id] != nil else { return nil }
@@ -468,7 +469,7 @@ extension PluginStore {
         let limits = PluginManifestValidator.effectiveLimits(manifest.network)
         return PolicedTransport(
             base: base, gate: URLGate(hosts: manifest.network.hosts),
-            pacer: RequestPacer(requestsPerSecond: limits.requestsPerSecond, sleep: sleep),
+            pacer: RequestPacer(requestsPerSecond: limits.requestsPerSecond, now: now, sleep: sleep),
             limits: (limits.maxBytes, limits.timeoutSeconds), redactor: SecretRedactor(secrets: []),
             secretHeaderNames: [])
     }

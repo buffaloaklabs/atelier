@@ -238,8 +238,9 @@
             #expect(cache.image(for: Self.request("MU-3")) != nil)
         }
 
-        /// Rows flicked past over the live loader and a plugin at ten a second: the rows now on screen still load,
-        /// promptly, because the rows that left gave their turns back (decision 1016).
+        /// Rows flicked past over the live loader and a plugin at ten a second, on a clock that moves only when told:
+        /// the rows now on screen still load, and no load waits more than a few turns, because the rows that left gave
+        /// their turns back (decision 1016).
         @Test func rowsOnScreenStillLoadAfterAScrollPastMany() async throws {
             let data = try temporaryDirectory()
             let scratch = try temporaryDirectory()
@@ -251,20 +252,55 @@
                 stubs[request.url.absoluteString] = .body(try #require(SampleThumbnailImages.photo(for: request.url)))
             }
             let network = StandInTransport(stubs)
+            let clock = GatedClock(open: false)
             let cache = SuggestionThumbnailCache()
-            cache.setLoader(SuggestionThumbnailLoader(base: network, dataDirectory: data))
+            cache.setLoader(
+                SuggestionThumbnailLoader(
+                    base: network, dataDirectory: data, now: { clock.now }, sleep: { try await clock.sleep($0) }))
             // Each row comes on screen and leaves as the next arrives; the last four stay.
             for (index, request) in requests.enumerated() {
                 cache.want(request)
                 if index >= 4 { cache.release(requests[index - 4]) }
                 await Task.yield()
             }
-            let started = ContinuousClock.now
+            clock.open()
             await cache.waitForLoads()
-            let onScreen = requests.suffix(4)
-            #expect(onScreen.allSatisfy { cache.image(for: $0) != nil })
+            #expect(requests.suffix(4).allSatisfy { cache.image(for: $0) != nil })
             #expect(cache.failed.isEmpty)
-            #expect(started.duration(to: .now) < .seconds(5))
+            // Without turns given back, the last rows would wait about six seconds behind the rows that left.
+            #expect(clock.sleeps.allSatisfy { $0 <= .seconds(1) })
+        }
+
+        /// A row that leaves and returns while its load unwinds, twice, still loads: our own cancels do not use up its
+        /// one retry (decision 1016).
+        @Test func aRowBackWhileItsLoadUnwindsLoadsHoweverOftenItReturns() async throws {
+            let photo = try #require(SampleThumbnailImages.photo(for: Self.request("MU-1").url))
+            let calls = TestCounter()
+            /// Hangs until canceled for its first two loads; answers the third.
+            struct Hanging: SuggestionThumbnailLoading {
+                let calls: TestCounter
+                let photo: Data
+                func load(_ request: SuggestionThumbnailRequest) async -> SuggestionThumbnailResult {
+                    calls.increment()
+                    guard calls.value > 2 else {
+                        try? await Task.sleep(for: .seconds(600))
+                        return .notTried
+                    }
+                    return .loaded(photo)
+                }
+            }
+            let cache = SuggestionThumbnailCache()
+            cache.setLoader(Hanging(calls: calls, photo: photo))
+            cache.want(Self.request("MU-1"))
+            for round in 1...2 {
+                while calls.value < round { await Task.yield() }
+                cache.release(Self.request("MU-1"))
+                cache.want(Self.request("MU-1"))
+                while cache.inFlight == 1 && calls.value == round { await Task.yield() }
+            }
+            await cache.waitForLoads()
+            #expect(calls.value == 3)
+            #expect(cache.image(for: Self.request("MU-1")) != nil && cache.failed.isEmpty)
         }
 
         // MARK: Decoding and the made-up photos

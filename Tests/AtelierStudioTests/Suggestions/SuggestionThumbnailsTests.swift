@@ -236,6 +236,8 @@ struct SuggestionThumbnailsTests {
         #expect(await loader.load(Self.request(overPlugin)) == .failed)
         // A request that went out and got no answer is a failure.
         #expect(await loader.load(Self.request(lost)) == .failed)
+        // A refusal by the gate before any request goes out is a failure too, not `notTried`.
+        #expect(await loader.load(Self.request("https://cdn.example.net/first.jpg")) == .failed)
         // Each request is reported, never followed, and capped at the smaller of the thumbnail's and the plugin's.
         let photoRequests = network.requests.filter { $0.url.host == mock.host && $0.url.path.hasPrefix("/photos") }
         #expect(photoRequests.allSatisfy { $0.redirects == .report })
@@ -249,46 +251,38 @@ struct SuggestionThumbnailsTests {
         defer { for url in [data, scratch] { try? FileManager.default.removeItem(at: url) } }
         let addresses = (1...4).map { "https://\(mock.host)/photos/\($0).jpg" }
         let network = StandInTransport(Dictionary(uniqueKeysWithValues: addresses.map { ($0, .body(Self.png)) }))
-        let starts = Mutex<[ContinuousClock.Instant]>([])
+        let clock = GatedClock()
         let loader = SuggestionThumbnailLoader(
-            base: network, dataDirectory: data,
-            sleep: { duration in
-                try await Task.sleep(for: duration)
-                starts.withLock { $0.append(.now) }
-            })
+            base: network, dataDirectory: data, now: { clock.now }, sleep: { try await clock.sleep($0) })
         for address in addresses { #expect(await loader.load(Self.request(address)) == .loaded(Self.png)) }
-        // Three waits after the first, each about one interval of the plugin's 10 a second.
-        let waited = starts.withLock { $0 }
-        #expect(waited.count == 3)
-        for (earlier, later) in zip(waited, waited.dropFirst()) {
-            #expect(earlier.duration(to: later) >= .milliseconds(90))
-        }
+        // Three waits after the first, each one interval of the plugin's 10 a second.
+        #expect(clock.sleeps == [.milliseconds(100), .milliseconds(100), .milliseconds(100)])
     }
 
     @Test func canceledLoadsGiveTheirTurnsBack() async throws {
         let mock = MockCatalogPlugin()
         let (data, scratch) = try await Self.installedMock(mock)
         defer { for url in [data, scratch] { try? FileManager.default.removeItem(at: url) } }
-        let address = { (index: Int) in "https://\(mock.host)/photos/\(index).jpg" }
-        let network = StandInTransport(
-            Dictionary(uniqueKeysWithValues: (0...60).map { (address($0), StandInTransport.Stub.body(Self.png)) }))
-        let loader = SuggestionThumbnailLoader(base: network, dataDirectory: data)
-        // The first load takes the pacer's first turn; sixty more line up behind it and are canceled, as rows flicked
-        // past are.
-        #expect(await loader.load(Self.request(address(0))) == .loaded(Self.png))
-        let addresses = (1...60).map(address)
-        let flicked = addresses.map { url in Task { await loader.load(Self.request(url)) } }
-        try await Task.sleep(for: .milliseconds(50))
+        let addresses = (0...60).map { "https://\(mock.host)/photos/\($0).jpg" }
+        let network = StandInTransport(Dictionary(uniqueKeysWithValues: addresses.map { ($0, .body(Self.png)) }))
+        let clock = GatedClock()
+        let loader = SuggestionThumbnailLoader(
+            base: network, dataDirectory: data, now: { clock.now }, sleep: { try await clock.sleep($0) })
+        // The first load takes the pacer's first turn; sixty more line up behind it, each waiting at the shut clock
+        // for its turn, and are canceled, as rows flicked past are.
+        #expect(await loader.load(Self.request(addresses[0])) == .loaded(Self.png))
+        clock.shut()
+        let flicked = addresses.dropFirst().map { url in Task { await loader.load(Self.request(url)) } }
+        while clock.waitingCount < flicked.count { await Task.yield() }
+        #expect(clock.sleeps.max() == .seconds(6))
         for task in flicked { task.cancel() }
-        var results: [SuggestionThumbnailResult] = []
-        for task in flicked { results.append(await task.value) }
-        // At most the first in line got its turn before the cancel reached it.
-        #expect(results.filter { $0 != .notTried }.count <= 1)
-        // The row now on screen waits about one turn, not sixty: at ten a second, well under six seconds.
-        let started = ContinuousClock.now
-        #expect(await loader.load(Self.request(address(0))) == .loaded(Self.png))
-        #expect(started.duration(to: .now) < .seconds(2))
-        #expect(network.requests.count <= 3)
+        for task in flicked { #expect(await task.value == .notTried) }
+        #expect(network.requests.count == 1)
+        // The row now on screen waits one turn, not sixty-one.
+        clock.open()
+        #expect(await loader.load(Self.request(addresses[0])) == .loaded(Self.png))
+        #expect(clock.sleeps.last == .milliseconds(100))
+        #expect(network.requests.count == 2)
     }
 
     @Test func aLoadCanceledBeforeItRunsSendsNothing() async throws {

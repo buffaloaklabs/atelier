@@ -22,8 +22,8 @@
     /// in the order asked; the loader paces each source on top of that. A load that sent no request (`notTried`), for a
     /// row still on screen, goes back to the front of the line once.
     ///
-    /// The bytes are checked before they are decoded: a type other than JPEG, PNG, HEIC or WebP, or more than
-    /// `maximumSourcePixels` on a side, is refused. They are decoded off the main actor through ImageIO to at most
+    /// The bytes are checked before they are decoded: a type other than JPEG, PNG, HEIC, WebP or AVIF, more than
+    /// `maximumSourcePixels` on a side or more than `maximumSourceArea` in all, is refused. They are decoded off the main actor through ImageIO to at most
     /// `maximumPixelSize` on the long side, and only the decoded image is kept, at most `capacity` of them, the least
     /// recently shown let go first. A thumbnail that fails to load or decode is remembered and not asked for again while
     /// the sheet is up; `forgetFailures()`, when a sheet opens, lets it be asked once more. `cancelAll()`, when the sheet
@@ -35,9 +35,12 @@
         nonisolated static let maximumPixelSize = 128
         /// The most pixels a source image may have on a side before it is decoded at all.
         nonisolated static let maximumSourcePixels = 8_000
+        /// The most pixels a source image may have in all: 40 megapixels.
+        nonisolated static let maximumSourceArea = 40_000_000
         /// The image types a thumbnail may be: what product photos are.
         nonisolated static let allowedTypes: Set<String> = [
             UTType.jpeg.identifier, UTType.png.identifier, UTType.heic.identifier, UTType.webP.identifier,
+            "public.avif",
         ]
 
         private(set) var failed: Set<SuggestionThumbnailRequest> = []
@@ -49,8 +52,11 @@
         private var running: [SuggestionThumbnailRequest: Task<Void, Never>] = [:]
         /// Loads under way whose row has left: canceled, counted until their task ends.
         private var releasedRunning: Set<SuggestionThumbnailRequest> = []
-        /// Loads that came back `notTried` and were put back in line once.
+        /// Loads that came back `notTried` with their row on screen and were put back in line once.
         private var retried: Set<SuggestionThumbnailRequest> = []
+        /// Loads canceled when their row left and wanted again before they ended: put back in line whatever `retried`
+        /// says, since the cancel was ours.
+        private var wantedAgain: Set<SuggestionThumbnailRequest> = []
         /// The kept images, the least recently shown first.
         private var order: [SuggestionThumbnailRequest] = []
 
@@ -93,7 +99,7 @@
             }
             guard loader != nil, !failed.contains(request) else { return }
             if running[request] != nil {
-                releasedRunning.remove(request)
+                if releasedRunning.remove(request) != nil { wantedAgain.insert(request) }
                 return
             }
             guard !waiting.contains(request) else { return }
@@ -107,6 +113,7 @@
             waiting.removeAll { $0 == request }
             if let task = running[request] {
                 releasedRunning.insert(request)
+                wantedAgain.remove(request)
                 task.cancel()
             }
         }
@@ -125,7 +132,10 @@
                 releasedRunning.insert(request)
                 task.cancel()
             }
+            wantedAgain = []
             loader = nil
+            // The rows' views go with the sheet; the images stay, and a new slot starts from them.
+            slots = [:]
         }
 
         /// Waits until no load runs, for tests and screenshots.
@@ -156,6 +166,7 @@
         private func finish(_ request: SuggestionThumbnailRequest, result: SuggestionThumbnailResult, image: CGImage?) {
             running[request] = nil
             let left = releasedRunning.remove(request) != nil
+            let again = wantedAgain.remove(request) != nil
             if let image {
                 // Kept even when its row has left: it is in memory already, and asking again would fetch it twice.
                 keep(image, for: request)
@@ -164,7 +175,10 @@
                 case .loaded, .failed:
                     failed.insert(request)
                 case .notTried:
-                    if !left, loader != nil, !retried.contains(request) {
+                    if again, loader != nil {
+                        // Our own cancel, and the row is back: not counted against its one retry.
+                        waiting.insert(request, at: 0)
+                    } else if !left, loader != nil, !retried.contains(request) {
                         retried.insert(request)
                         waiting.insert(request, at: 0)
                     }
@@ -197,7 +211,8 @@
                     as? [CFString: Any],
                 let width = properties[kCGImagePropertyPixelWidth] as? Int,
                 let height = properties[kCGImagePropertyPixelHeight] as? Int,
-                width > 0, height > 0, width <= maximumSourcePixels, height <= maximumSourcePixels
+                width > 0, height > 0, width <= maximumSourcePixels, height <= maximumSourcePixels,
+                width * height <= maximumSourceArea
             else { return nil }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,

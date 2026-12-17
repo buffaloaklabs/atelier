@@ -11,6 +11,12 @@
         /// Whether a source with no manifest may ask its loader; only for a loader that reaches no network.
         let scripted: Bool
 
+        /// Private, so `scripted` is only ever written in the factories below, where a guard can see it.
+        private init(makeLoader: @escaping @Sendable () -> any SuggestionThumbnailLoading, scripted: Bool) {
+            self.makeLoader = makeLoader
+            self.scripted = scripted
+        }
+
         /// The app's: `SuggestionThumbnailLoader` over `transport` for the plugins and index under `dataDirectory`.
         static func live(transport: any HTTPTransport, dataDirectory: URL) -> SuggestionThumbnailBinding {
             SuggestionThumbnailBinding(
