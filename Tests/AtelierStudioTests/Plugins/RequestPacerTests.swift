@@ -26,6 +26,26 @@ struct RequestPacerTests {
         #expect(pacer.requestsPerSecond == PluginCeilings.defaultRequestsPerSecond)
     }
 
+    /// A wait canceled before its turn gives the turn back (decision 1016): the next caller waits one interval, not one
+    /// for every caller that gave up.
+    @Test func aCanceledWaitGivesItsTurnBack() async throws {
+        let clock = FakeClock()
+        let giveUp = Mutex(false)
+        let pacer = RequestPacer(
+            requestsPerSecond: 1, now: { clock.now },
+            sleep: { duration in
+                if giveUp.withLock({ $0 }) { throw CancellationError() }
+                clock.sleep(duration)
+            })
+        try await pacer.wait()
+        giveUp.withLock { $0 = true }
+        for _ in 0..<5 { await #expect(throws: CancellationError.self) { try await pacer.wait() } }
+        giveUp.withLock { $0 = false }
+        try await pacer.wait()
+        try await pacer.wait()
+        #expect(clock.sleeps == [.seconds(1), .seconds(1)])
+    }
+
     @Test func timePassedCountsTowardTheInterval() async throws {
         let clock = FakeClock()
         let pacer = RequestPacer(requestsPerSecond: 1, now: { clock.now }, sleep: { clock.sleep($0) })

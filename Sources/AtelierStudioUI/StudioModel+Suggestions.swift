@@ -39,6 +39,8 @@
             /// The thumbnail each product may load, by product ID; a product without one shows the placeholder
             /// (decisions 1010 and 1011).
             var thumbnails: [String: SuggestionThumbnailRequest] = [:]
+            /// Each source's declared hosts, looked up once for the sheet's life (decision 1022).
+            var thumbnailHosts: SuggestionThumbnailHostLookup?
             var isLoading = true
             var isChecking = false
             var problem: String?
@@ -92,10 +94,12 @@
                 state.budget = budget
                 state.budgetText = SuggestionSheetText.budget(budget)
             }
+            state.thumbnailHosts = SuggestionThumbnailHostLookup(
+                plugins: PluginStore(dataDirectory: store.root.deletingLastPathComponent()))
             suggestionSheet = state
             // A failure is remembered while a sheet is up and asked for again when one opens (decision 1013).
             suggestionThumbnails.forgetFailures()
-            suggestionThumbnails.setLoader(makeThumbnailLoader?())
+            suggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
             refreshSuggestions()
         }
 
@@ -114,7 +118,7 @@
             let room = openRoom.room
             let pieces = pieces
             let checker = pieceFitChecker
-            let scripted = thumbnailsScripted
+            let scripted = thumbnailBinding?.scripted ?? false
             suggestionTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let read: Result<SuggestionList, SuggestionStoreError>
                 var annotations = SuggestionAnnotations()
@@ -146,10 +150,10 @@
                         annotations.expired = Set(
                             shown.filter { SuggestionAttribution.isExpired($0, now: now, registry: registry) }
                                 .map(\.id))
-                        annotations.thumbnails = SuggestionThumbnailPolicy.requests(
-                            for: shown, registry: registry,
-                            plugins: PluginStore(dataDirectory: store.root.deletingLastPathComponent()),
-                            scripted: scripted)
+                        if let hosts = query.thumbnailHosts {
+                            annotations.thumbnails = SuggestionThumbnailPolicy.requests(
+                                for: shown, registry: registry, now: now, hosts: hosts, scripted: scripted)
+                        }
                     }
                 } catch {
                     read = .failure(error)

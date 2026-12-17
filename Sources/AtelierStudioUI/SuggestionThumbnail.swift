@@ -13,7 +13,7 @@
         let name: String
 
         var body: some View {
-            let image = request.flatMap { cache.image(for: $0) }
+            let image = request.flatMap { cache.slot(for: $0).image }
             ZStack {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.primary.opacity(0.05))

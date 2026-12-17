@@ -4,33 +4,55 @@
     import Foundation
     import ImageIO
     import Observation
+    import UniformTypeIdentifiers
 
-    /// Suggest…'s thumbnails for the session (decisions 1012 and 1013), held in memory only: no file, no URL cache and
-    /// nothing under the data directory, so a source whose terms keep no photos is kept to them.
-    ///
-    /// A row asks for its thumbnail when it comes on screen (`want`) and lets it go when it leaves (`release`), which
-    /// cancels its load or its place in line. At most `maximumInFlight` loads run at once, the rest waiting in the order
-    /// asked; the loader paces each source on top of that. The bytes are decoded off the main actor through ImageIO to at
-    /// most `maximumPixelSize` on the long side, and only the decoded image is kept, at most `capacity` of them, the least
-    /// recently shown let go first. A thumbnail that fails to load or decode is remembered and not asked for again
-    /// while the sheet is up; `forgetFailures()`, when a sheet opens, lets it be asked once more. `cancelAll()`, when
-    /// the sheet closes, cancels every load and the line.
+    /// One row's thumbnail, observed on its own, so an image arriving redraws only its row (decision 1022).
     @MainActor
     @Observable
+    final class SuggestionThumbnailSlot {
+        fileprivate(set) var image: CGImage?
+    }
+
+    /// Suggest…'s thumbnails for the session (decisions 1012, 1013, 1016, 1017 and 1021), held in memory only: no file,
+    /// no URL cache and nothing under the data directory, so a source whose terms keep no photos is kept to them.
+    ///
+    /// A row asks for its thumbnail when it comes on screen (`want`) and lets it go when it leaves (`release`), which
+    /// gives up its place in line or cancels its load. A canceled load still counts as in flight until its task ends,
+    /// so at most `maximumInFlight` run at once, and bytes it had already received are decoded and kept. The rest wait
+    /// in the order asked; the loader paces each source on top of that. A load that sent no request (`notTried`), for a
+    /// row still on screen, goes back to the front of the line once.
+    ///
+    /// The bytes are checked before they are decoded: a type other than JPEG, PNG, HEIC or WebP, or more than
+    /// `maximumSourcePixels` on a side, is refused. They are decoded off the main actor through ImageIO to at most
+    /// `maximumPixelSize` on the long side, and only the decoded image is kept, at most `capacity` of them, the least
+    /// recently shown let go first. A thumbnail that fails to load or decode is remembered and not asked for again while
+    /// the sheet is up; `forgetFailures()`, when a sheet opens, lets it be asked once more. `cancelAll()`, when the sheet
+    /// closes, empties the line and cancels every load.
+    @MainActor
     final class SuggestionThumbnailCache {
         nonisolated static let maximumInFlight = 4
         /// A 56-point thumbnail at 2x, with room to spare.
         nonisolated static let maximumPixelSize = 128
+        /// The most pixels a source image may have on a side before it is decoded at all.
+        nonisolated static let maximumSourcePixels = 8_000
+        /// The image types a thumbnail may be: what product photos are.
+        nonisolated static let allowedTypes: Set<String> = [
+            UTType.jpeg.identifier, UTType.png.identifier, UTType.heic.identifier, UTType.webP.identifier,
+        ]
 
-        private(set) var images: [SuggestionThumbnailRequest: CGImage] = [:]
         private(set) var failed: Set<SuggestionThumbnailRequest> = []
         let capacity: Int
-        @ObservationIgnored private var loader: (any SuggestionThumbnailLoading)?
-        @ObservationIgnored private var waiting: [SuggestionThumbnailRequest] = []
-        @ObservationIgnored private var running: [SuggestionThumbnailRequest: (token: UUID, task: Task<Void, Never>)] =
-            [:]
+        private var images: [SuggestionThumbnailRequest: CGImage] = [:]
+        private var slots: [SuggestionThumbnailRequest: SuggestionThumbnailSlot] = [:]
+        private var loader: (any SuggestionThumbnailLoading)?
+        private var waiting: [SuggestionThumbnailRequest] = []
+        private var running: [SuggestionThumbnailRequest: Task<Void, Never>] = [:]
+        /// Loads under way whose row has left: canceled, counted until their task ends.
+        private var releasedRunning: Set<SuggestionThumbnailRequest> = []
+        /// Loads that came back `notTried` and were put back in line once.
+        private var retried: Set<SuggestionThumbnailRequest> = []
         /// The kept images, the least recently shown first.
-        @ObservationIgnored private var order: [SuggestionThumbnailRequest] = []
+        private var order: [SuggestionThumbnailRequest] = []
 
         init(capacity: Int = 200) {
             self.capacity = capacity
@@ -43,57 +65,73 @@
             pump()
         }
 
+        /// The row's slot, which its view observes.
+        func slot(for request: SuggestionThumbnailRequest) -> SuggestionThumbnailSlot {
+            if let slot = slots[request] { return slot }
+            let slot = SuggestionThumbnailSlot()
+            slot.image = images[request]
+            slots[request] = slot
+            return slot
+        }
+
         /// The decoded image, or `nil` while it loads, when it failed, or before it is asked for.
         func image(for request: SuggestionThumbnailRequest) -> CGImage? {
             images[request]
         }
 
-        /// How many loads run now, and how many wait.
+        /// How many loads run now, canceled ones still unwinding included, and how many wait.
         var inFlight: Int { running.count }
         var queued: Int { waiting.count }
 
         /// A row came on screen: its thumbnail joins the line unless it is kept, failed, loading or waiting already, or
-        /// no loader is set.
+        /// no loader is set. A load still unwinding after its row left is wanted again.
         func want(_ request: SuggestionThumbnailRequest) {
             if images[request] != nil {
                 order.removeAll { $0 == request }
                 order.append(request)
                 return
             }
-            guard loader != nil, !failed.contains(request), running[request] == nil, !waiting.contains(request) else {
+            guard loader != nil, !failed.contains(request) else { return }
+            if running[request] != nil {
+                releasedRunning.remove(request)
                 return
             }
+            guard !waiting.contains(request) else { return }
             waiting.append(request)
             pump()
         }
 
-        /// A row left the screen: its place in line is given up and its load canceled. A canceled load is not a failure,
-        /// so the row loads again if it comes back.
+        /// A row left the screen: its place in line is given up and its load canceled. The load's slot is freed when its
+        /// task ends, and a canceled load is not a failure, so the row loads again if it comes back.
         func release(_ request: SuggestionThumbnailRequest) {
             waiting.removeAll { $0 == request }
-            if let entry = running.removeValue(forKey: request) {
-                entry.task.cancel()
-                pump()
+            if let task = running[request] {
+                releasedRunning.insert(request)
+                task.cancel()
             }
         }
 
         /// A sheet opened: the failures remembered so far may be asked for again (decision 1013).
         func forgetFailures() {
             failed = []
+            retried = []
         }
 
-        /// The sheet closed: every load canceled, the line emptied and the loader let go. The images stay for the session.
+        /// The sheet closed: the line emptied, every load canceled and the loader let go. The images stay for the
+        /// session.
         func cancelAll() {
             waiting = []
-            for entry in running.values { entry.task.cancel() }
-            running = [:]
+            for (request, task) in running {
+                releasedRunning.insert(request)
+                task.cancel()
+            }
             loader = nil
         }
 
-        /// Waits until no load runs or waits, for tests and screenshots.
+        /// Waits until no load runs, for tests and screenshots.
         func waitForLoads() async {
-            while let entry = running.values.first {
-                await entry.task.value
+            while let task = running.values.first {
+                await task.value
             }
         }
 
@@ -102,41 +140,64 @@
             guard let loader else { return }
             while running.count < Self.maximumInFlight, !waiting.isEmpty {
                 let request = waiting.removeFirst()
-                let token = UUID()
-                let task = Task { [weak self] in
-                    let data = await loader.load(request)
-                    let canceled = Task.isCancelled
+                running[request] = Task { [weak self] in
+                    let result = await loader.load(request)
                     var decoded: CGImage?
-                    if let data, !canceled {
+                    if case .loaded(let data) = result {
                         decoded = await Task.detached(priority: .userInitiated) {
                             SuggestionThumbnailCache.decode(data)
                         }.value
                     }
-                    self?.finish(request, token: token, image: decoded, canceled: canceled || Task.isCancelled)
+                    self?.finish(request, result: result, image: decoded)
                 }
-                running[request] = (token, task)
             }
         }
 
-        private func finish(_ request: SuggestionThumbnailRequest, token: UUID, image: CGImage?, canceled: Bool) {
-            // A load released, or released and asked for again, is no longer this one.
-            guard running[request]?.token == token else { return }
+        private func finish(_ request: SuggestionThumbnailRequest, result: SuggestionThumbnailResult, image: CGImage?) {
             running[request] = nil
+            let left = releasedRunning.remove(request) != nil
             if let image {
-                images[request] = image
-                order.removeAll { $0 == request }
-                order.append(request)
-                while order.count > capacity { images[order.removeFirst()] = nil }
-            } else if !canceled {
-                failed.insert(request)
+                // Kept even when its row has left: it is in memory already, and asking again would fetch it twice.
+                keep(image, for: request)
+            } else {
+                switch result {
+                case .loaded, .failed:
+                    failed.insert(request)
+                case .notTried:
+                    if !left, loader != nil, !retried.contains(request) {
+                        retried.insert(request)
+                        waiting.insert(request, at: 0)
+                    }
+                }
             }
             pump()
         }
 
-        /// The image in `data`, turned upright, its long side at most `maximumPixelSize`; `nil` when it is not an image.
+        private func keep(_ image: CGImage, for request: SuggestionThumbnailRequest) {
+            images[request] = image
+            slots[request]?.image = image
+            order.removeAll { $0 == request }
+            order.append(request)
+            while order.count > capacity {
+                let dropped = order.removeFirst()
+                images[dropped] = nil
+                slots[dropped]?.image = nil
+            }
+        }
+
+        /// The image in `data`, turned upright, its long side at most `maximumPixelSize`; `nil` when it is not an image,
+        /// is not one of `allowedTypes`, or has more than `maximumSourcePixels` on a side, all read from its header
+        /// before any pixel is decoded.
         nonisolated static func decode(_ data: Data) -> CGImage? {
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                CGImageSourceGetCount(source) > 0
+            let hints: [CFString: Any] = [kCGImageSourceShouldCache: false]
+            guard let source = CGImageSourceCreateWithData(data as CFData, hints as CFDictionary),
+                CGImageSourceGetCount(source) > 0,
+                let type = CGImageSourceGetType(source) as String?, allowedTypes.contains(type),
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, hints as CFDictionary)
+                    as? [CFString: Any],
+                let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                width > 0, height > 0, width <= maximumSourcePixels, height <= maximumSourcePixels
             else { return nil }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,

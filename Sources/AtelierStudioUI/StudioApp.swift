@@ -992,14 +992,10 @@
             // Suggest…'s thumbnails (decision 1012): made-up photos drawn at launch under `--suggestion-script`, else the
             // plugin services' network, which a screenshot or a demo launch has already swapped for a stand-in.
             if options.suggestionScript != nil {
-                model.makeThumbnailLoader = { StandInThumbnailLoader { SampleThumbnailImages.photo(for: $0) } }
-                model.thumbnailsScripted = true
+                model.thumbnailBinding = .drawn()
             } else if let plugins = services.plugins {
-                let transport = plugins.transport
-                let folder = dataFolder ?? DataDirectory.url()
-                model.makeThumbnailLoader = {
-                    SuggestionThumbnailLoader(base: transport, plugins: PluginStore(dataDirectory: folder))
-                }
+                model.thumbnailBinding = .live(
+                    transport: plugins.transport, dataDirectory: dataFolder ?? DataDirectory.url())
             }
             if options.catalogsDemo, let folder = dataFolder, let store = model.suggestionStore {
                 do {

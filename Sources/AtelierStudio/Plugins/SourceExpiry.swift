@@ -254,7 +254,7 @@ extension SuggestionStore {
                 }
             }
             let before = product.sources.count
-            product.sources.removeAll(where: drop)
+            product.removeSources(where: drop)
             summary.sourceEntriesDropped += before - product.sources.count
             if product.sources.isEmpty {
                 summary.productsDropped += 1

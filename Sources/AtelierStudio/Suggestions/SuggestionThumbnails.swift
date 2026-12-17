@@ -28,24 +28,58 @@ public enum SuggestionThumbnailHosts: Sendable, Equatable {
     case unverified
 }
 
-/// Whether a product's thumbnail may be loaded, and from where (decisions 1010 and 1011). Pure: the registry carries
-/// the effective terms, the owner's tightenings applied, and `hosts` says what a plugin declares.
+/// Each source's `SuggestionThumbnailHosts`, looked up once for a sheet's life (decision 1022): a plugin's tree is
+/// hashed when the sheet first reads its rows, not again on each refresh. The sheet's loader verifies the copy once
+/// more when it first fetches for the source.
+public final class SuggestionThumbnailHostLookup: Sendable {
+    private let plugins: PluginStore
+    private let known = Mutex<[String: SuggestionThumbnailHosts]>([:])
+
+    public init(plugins: PluginStore) {
+        self.plugins = plugins
+    }
+
+    /// `source`'s hosts, looked up on first asking. An unreadable `trust.json` fails closed, as the registry does:
+    /// only a source with no copy under `plugins/` is `noPlugin`.
+    public func hosts(of source: String) -> SuggestionThumbnailHosts {
+        if let found = known.withLock({ $0[source] }) { return found }
+        let answer: SuggestionThumbnailHosts
+        do {
+            if try plugins.readTrust().plugins[source] == nil {
+                answer = .noPlugin
+            } else if let verified = try? plugins.verify(source) {
+                answer = .declared(verified.manifest.network.hosts)
+            } else {
+                answer = .unverified
+            }
+        } catch {
+            answer = plugins.installedIDs().contains(source) ? .unverified : .noPlugin
+        }
+        known.withLock { $0[source] = answer }
+        return answer
+    }
+}
+
+/// Whether a product's thumbnail may be loaded, and from where (decisions 1010, 1011 and 1018). Pure: the registry
+/// carries the effective terms, the owner's tightenings applied, and `hosts` says what a plugin declares.
 public enum SuggestionThumbnailPolicy {
-    /// The request for `product`'s thumbnail, or `nil` when none may be made. The photo is its first source's. It is
-    /// loaded only when that source is in `registry`, its effective terms show its products in the app
-    /// (`mayShowInApp`), and its effective `automatedAccess` is not `none` (decision 1001). The address is `http` or
-    /// `https`. The source must be a plugin whose verified copy declares the photo's host: the photo must pass its
-    /// `URLGate` (https, a declared host, no IP literal or credentials). A source with no manifest gets none, unless
-    /// `scripted`, a scripted launch whose stand-in loader draws made-up photos and reaches no network.
+    /// The request for `product`'s thumbnail, or `nil` when none may be made. The photo is its first source's own
+    /// record's. It is loaded only when that entry has not expired at `now`, its source is in `registry`, its
+    /// effective terms show its products in the app (`mayShowInApp`), and its effective `automatedAccess` is not
+    /// `none` (decision 1001). The source must be a plugin whose verified copy declares the photo's host: the photo
+    /// must pass its `URLGate` (https, a declared host, no IP literal, credentials, fragment or other port), so outside
+    /// a scripted launch only an `https` address passes. A source with no manifest gets none, unless `scripted`, a
+    /// scripted launch whose stand-in loader draws made-up photos and reaches no network; its address must still be
+    /// `http` or `https`.
     public static func request(
-        for product: SuggestionProduct, registry: SourceRegistry,
+        for product: SuggestionProduct, registry: SourceRegistry, now: Date,
         hosts: (String) -> SuggestionThumbnailHosts, scripted: Bool = false
     ) -> SuggestionThumbnailRequest? {
-        guard let source = product.sources.first?.source, let address = product.photoURL,
+        guard let first = product.sources.first, !first.isExpired(at: now), let address = product.photoURL,
             Piece.isWebAddress(address), let url = URL(string: address),
-            let terms = registry.source(id: source)?.terms, terms.showableInStudio, terms.automatedAccess != .none
+            let terms = registry.source(id: first.source)?.terms, terms.allowsThumbnails
         else { return nil }
-        switch hosts(source) {
+        switch hosts(first.source) {
         case .noPlugin:
             guard scripted else { return nil }
         case .declared(let declared):
@@ -53,36 +87,19 @@ public enum SuggestionThumbnailPolicy {
         case .unverified:
             return nil
         }
-        return SuggestionThumbnailRequest(productID: product.id, url: url, source: source)
+        return SuggestionThumbnailRequest(productID: product.id, url: url, source: first.source)
     }
 
-    /// The requests for `products`, by product ID, with each plugin looked up once in `plugins`.
+    /// The requests for `products`, by product ID, each plugin looked up in `hosts`.
     public static func requests(
-        for products: [SuggestionProduct], registry: SourceRegistry, plugins: PluginStore, scripted: Bool = false
+        for products: [SuggestionProduct], registry: SourceRegistry, now: Date, hosts: SuggestionThumbnailHostLookup,
+        scripted: Bool = false
     ) -> [String: SuggestionThumbnailRequest] {
-        var looked: [String: SuggestionThumbnailHosts] = [:]
-        var trust: PluginTrustFile?
-        var trustUnreadable = false
-        do { trust = try plugins.readTrust() } catch { trustUnreadable = true }
-        let lookup: (String) -> SuggestionThumbnailHosts = { source in
-            if let known = looked[source] { return known }
-            let answer: SuggestionThumbnailHosts
-            if trustUnreadable {
-                // As the registry fails closed: only a source with no copy under `plugins/` is fetched.
-                answer = plugins.installedIDs().contains(source) ? .unverified : .noPlugin
-            } else if trust?.plugins[source] == nil {
-                answer = .noPlugin
-            } else if let verified = try? plugins.verify(source) {
-                answer = .declared(verified.manifest.network.hosts)
-            } else {
-                answer = .unverified
-            }
-            looked[source] = answer
-            return answer
-        }
         var requests: [String: SuggestionThumbnailRequest] = [:]
         for product in products {
-            if let request = request(for: product, registry: registry, hosts: lookup, scripted: scripted) {
+            if let request = request(
+                for: product, registry: registry, now: now, hosts: hosts.hosts(of:), scripted: scripted)
+            {
                 requests[product.id] = request
             }
         }
@@ -90,24 +107,40 @@ public enum SuggestionThumbnailPolicy {
     }
 }
 
-/// What loads a thumbnail's bytes (decision 1012): `SuggestionThumbnailLoader` over the app's network, a stand-in in
-/// tests and scripted launches. The bytes are kept in memory only; `nil` when the image does not load, for whatever
-/// reason, and when the load is canceled.
-public protocol SuggestionThumbnailLoading: Sendable {
-    func load(_ request: SuggestionThumbnailRequest) async -> Data?
+extension SuggestionSourceTerms {
+    /// Whether the terms let Suggest… fetch a photo to show: shown in the app, and some automated access.
+    public var allowsThumbnails: Bool { showableInStudio && automatedAccess != .none }
 }
 
-/// Loads thumbnails over an `HTTPTransport` (decisions 1011 and 1012), never writing a byte to disk: each body is read
-/// into memory through `data(for:)`, capped at `maximumBytes`, and must answer 2xx.
+/// What came of one thumbnail load (decision 1016).
+public enum SuggestionThumbnailResult: Sendable, Equatable {
+    /// The image's bytes, in memory.
+    case loaded(Data)
+    /// A request was sent, or refused, and no image came of it: remembered as a failure.
+    case failed
+    /// No request was sent: the load was canceled, or its time ran out while it waited for its turn.
+    case notTried
+}
+
+/// What loads a thumbnail's bytes (decision 1012): `SuggestionThumbnailLoader` over the app's network, a stand-in in
+/// tests and scripted launches. The bytes are kept in memory only.
+public protocol SuggestionThumbnailLoading: Sendable {
+    func load(_ request: SuggestionThumbnailRequest) async -> SuggestionThumbnailResult
+}
+
+/// Loads thumbnails over an `HTTPTransport` (decisions 1011, 1012 and 1019), never writing a byte to disk: each body
+/// is read into memory through `data(for:)`, capped at `maximumBytes`, and must answer 2xx.
 ///
-/// A plugin source's photos go through `PluginStore.photoTransport(for:base:)`, the index's own policy (decision 916):
-/// declared hosts, https, every redirect judged, the plugin's size and time caps, and its `requestsPerSecond`. That
-/// transport is made once per source for the loader's life, so one pacer spaces all of a source's thumbnails. A source
-/// with no trust record has no declared host policy and loads nothing (decision 1011), and neither does a plugin whose
-/// copy no longer verifies.
+/// Before each fetch it reads the source's effective terms again, the owner's tightenings applied, and refuses a
+/// source that is no longer shown in the app or allows no automated access. A plugin source's photos go through
+/// `PluginStore.photoTransport(for:base:)`, the index's own policy (decision 916): declared hosts, https, every
+/// redirect judged, the plugin's size and time caps, and its `requestsPerSecond`. That transport is made once per
+/// source for the loader's life, so one pacer spaces all of a source's thumbnails. A source with no trust record has
+/// no declared host policy and loads nothing (decision 1011), and neither does a plugin whose copy no longer verifies.
 public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
     /// The largest thumbnail body read: 5 MB.
     public static let maximumBytes: Int64 = 5_000_000
+
     private enum Route {
         case plugin(PolicedTransport)
         case refused
@@ -115,35 +148,41 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
 
     private let base: any HTTPTransport
     private let plugins: PluginStore
+    private let suggestions: SuggestionStore
     private let sleep: @Sendable (Duration) async throws -> Void
     private var routes: [String: Route] = [:]
 
+    /// The loader over `base` for the plugins and the index under `dataDirectory`.
     public init(
-        base: any HTTPTransport, plugins: PluginStore,
+        base: any HTTPTransport, dataDirectory: URL,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
-        self.base = base
-        self.plugins = plugins
+        self.base = SentMarkingTransport(base: base)
+        self.plugins = PluginStore(dataDirectory: dataDirectory)
+        self.suggestions = SuggestionStore(dataDirectory: dataDirectory)
         self.sleep = sleep
     }
 
-    public func load(_ request: SuggestionThumbnailRequest) async -> Data? {
+    public func load(_ request: SuggestionThumbnailRequest) async -> SuggestionThumbnailResult {
+        // A load released before it ran takes no turn in the pacer.
+        guard !Task.isCancelled else { return .notTried }
+        let registry = SourceRegistry.loadInstalled(store: suggestions)
+        guard registry.source(id: request.source)?.terms.allowsThumbnails == true else { return .failed }
+        guard case .plugin(let transport) = route(for: request.source) else { return .failed }
+        let sent = SentMark()
         let response: HTTPResponse
-        do throws(TransportError) {
-            switch route(for: request.source) {
-            case .refused:
-                return nil
-            case .plugin(let transport):
-                response = try await transport.data(
-                    for: HTTPRequest(url: request.url, maximumBytes: Self.maximumBytes))
+        do {
+            response = try await SentMark.$current.withValue(sent) {
+                try await transport.data(for: HTTPRequest(url: request.url, maximumBytes: Self.maximumBytes))
             }
         } catch {
-            return nil
+            // Canceled, or out of time while waiting in line: no request went out, so it is not a failure.
+            return Task.isCancelled || !sent.wasSent ? .notTried : .failed
         }
         guard (200..<300).contains(response.status), !response.body.isEmpty,
-            Int64(response.body.count) <= Self.maximumBytes, !Task.isCancelled
-        else { return nil }
-        return response.body
+            Int64(response.body.count) <= Self.maximumBytes
+        else { return .failed }
+        return .loaded(response.body)
     }
 
     private func route(for source: String) -> Route {
@@ -163,6 +202,32 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
     }
 }
 
+/// Whether a load sent a request: set by `SentMarkingTransport` for the task that holds it.
+final class SentMark: Sendable {
+    @TaskLocal static var current: SentMark?
+    private let sent = Mutex(false)
+
+    var wasSent: Bool { sent.withLock { $0 } }
+    func mark() { sent.withLock { $0 = true } }
+}
+
+/// The base transport under a thumbnail's policed transport, marking the load's `SentMark` when a request goes out.
+/// A thumbnail is never saved to a file, so it answers nothing but `data(for:)`.
+struct SentMarkingTransport: HTTPTransport {
+    let base: any HTTPTransport
+
+    func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
+        SentMark.current?.mark()
+        return try await base.data(for: request)
+    }
+
+    func download(
+        _ url: URL, to file: URL, maximumBytes: Int64, progress: @escaping @Sendable (Double) -> Void
+    ) async throws(TransportError) {
+        throw .unreachable("a thumbnail is never saved to a file")
+    }
+}
+
 /// A stand-in loader for tests and scripted launches: `answer` gives each address's bytes, or `nil` for a failure, and
 /// every request is recorded. It reaches no network.
 public final class StandInThumbnailLoader: SuggestionThumbnailLoading {
@@ -176,9 +241,10 @@ public final class StandInThumbnailLoader: SuggestionThumbnailLoading {
     /// Every request made, in order.
     public var requests: [SuggestionThumbnailRequest] { log.withLock { $0 } }
 
-    public func load(_ request: SuggestionThumbnailRequest) async -> Data? {
+    public func load(_ request: SuggestionThumbnailRequest) async -> SuggestionThumbnailResult {
+        guard !Task.isCancelled else { return .notTried }
         log.withLock { $0.append(request) }
-        let data = await answer(request.url)
-        return Task.isCancelled ? nil : data
+        guard let data = await answer(request.url) else { return Task.isCancelled ? .notTried : .failed }
+        return .loaded(data)
     }
 }

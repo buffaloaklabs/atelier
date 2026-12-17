@@ -120,6 +120,14 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
 
     public var kind: FurnitureKind? { kindReading.kind }
 
+    /// Removes the source entries `drop` names. When the first goes, so does its photo's address: `photoURL` is the
+    /// first record's own, and the record that becomes first sets its own when it is next indexed (decision 1018).
+    public mutating func removeSources(where drop: (ProductSourceRef) -> Bool) {
+        let first = sources.first
+        sources.removeAll(where: drop)
+        if sources.first != first { photoURL = nil }
+    }
+
     /// The latest price seen.
     public var latestPrice: PriceSighting? { prices.last }
 
