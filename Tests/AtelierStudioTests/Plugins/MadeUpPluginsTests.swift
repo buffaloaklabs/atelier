@@ -70,6 +70,15 @@ struct MadeUpPluginsTests {
         #expect(report.isClean)
     }
 
+    /// Two merchants of the network repeat an `id`; the joined item ID keeps both, and a record with no `adId` is
+    /// skipped (decision 1009).
+    @Test func theGraphQLFeedKeepsTwoMerchantsSharingAnID() throws {
+        let report = PluginCheck.run(folder: Self.folder("example-graphql-feed"))
+        let item = try #require(report.cases.first { $0.name == "two-merchants" })
+        #expect(item.rows == 3 && item.products == 2 && item.invalidRows == 1, "\(item.problems)")
+        #expect(!item.problems.contains { $0.contains("listed twice") } && item.compared && item.difference == nil)
+    }
+
     @Test func theBadManifestIsRefusedForEachReason() {
         let report = PluginCheck.run(folder: Self.folder("example-bad-manifest"))
         #expect(report.manifestError == nil && !report.isClean)
@@ -155,8 +164,9 @@ struct MadeUpPluginsTests {
         defer { rig.clean() }
         let summary = try await rig.run()
         #expect(summary.complete && summary.requests == 2)
-        // Three products stay; the fourth is flagged `isDeleted` and is left out of a complete snapshot.
-        #expect(try rig.products(summary).map(\.itemID) == ["GQ-1", "GQ-2", "GQ-3"])
+        // Three products stay, each named by its merchant and its own ID (decision 1009); the fourth is flagged
+        // `isDeleted` and is left out of a complete snapshot.
+        #expect(try rig.products(summary).map(\.itemID) == ["9001:GQ-1", "9001:GQ-2", "9002:GQ-3"])
         let requests = transport.requests
         #expect(requests.allSatisfy { $0.method == "POST" && $0.headers["Authorization"] == "Bearer tok_abcdef" })
         func body(_ request: HTTPRequest) throws -> [String: Any] {

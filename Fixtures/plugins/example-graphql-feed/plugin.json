@@ -52,7 +52,7 @@
       "Authorization": "Bearer {token}"
     },
     "body": {
-      "query": "query Products($companyId: ID!, $limit: Int, $offset: Int) { shoppingProducts(companyId: $companyId, limit: $limit, offset: $offset) { totalCount count resultList { id title description link linkCode(pid: \"{pid}\") { clickUrl } imageLink additionalImageLink price { amount currency } salePrice { amount currency } brand gtin mpn productType googleProductCategory { name } color material pattern productWidth productLength productHeight isDeleted lastUpdated expirationDate } } }",
+      "query": "query Products($companyId: ID!, $limit: Int, $offset: Int) { shoppingProducts(companyId: $companyId, limit: $limit, offset: $offset) { totalCount count resultList { adId id title description link linkCode(pid: \"{pid}\") { clickUrl } imageLink additionalImageLink price { amount currency } salePrice { amount currency } brand gtin mpn productType googleProductCategory { name } color material pattern productWidth productLength productHeight isDeleted lastUpdated expirationDate } } }",
       "variables": {
         "companyId": "{companyId}",
         "limit": 2,
@@ -71,7 +71,13 @@
       "totalPath": "data.shoppingProducts.totalCount"
     },
     "fields": {
-      "itemID": "id",
+      "itemID": {
+        "columns": [
+          "adId",
+          "id"
+        ],
+        "join": ":"
+      },
       "name": "title",
       "description": "description",
       "pageURL": "link",

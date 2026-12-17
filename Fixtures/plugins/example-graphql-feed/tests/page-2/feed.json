@@ -5,6 +5,7 @@
       "count": 2,
       "resultList": [
         {
+          "adId": "9002",
           "id": "GQ-3",
           "title": "Example Graph Sectional",
           "description": "A made-up example graph sectional.",
@@ -41,6 +42,7 @@
           "expirationDate": null
         },
         {
+          "adId": "9002",
           "id": "GQ-4",
           "title": "Example Graph Retired Sofa",
           "description": "A made-up example graph retired sofa.",
