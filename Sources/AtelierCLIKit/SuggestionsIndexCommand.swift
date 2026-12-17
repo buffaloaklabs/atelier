@@ -160,6 +160,11 @@ extension SuggestionsCommand {
                 console.output(
                     "The source's terms allow no automated access, so no photo is fetched; its products are judged "
                         + "from their text.")
+            } else if judgeDescriptor.name == "stand-in" {
+                // The stand-in judges from the product's name alone, so a photo would be fetched for nothing: no
+                // download for a stand-in pass (decision 1007). A real model's pass downloads them as before.
+                photoTransport = nil
+                console.output("The stand-in judge reads no photo, so none is fetched.")
             }
             if let base = photoTransport {
                 do {
