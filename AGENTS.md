@@ -167,7 +167,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `SuggestionPageSizes` (`PageSizeRecord` in `page-sizes.json`, `SuggestionPageSizeReading`, a
                           page's dimensions to a record) and `SuggestionSizeRead` (Read Size from Page's state), `SuggestionAttribution` (a source's credit near each product,
                           and an expired product's mark; decisions 951 and 952) and `SuggestionOrigin+Product` (the origin an
-                          import records, and its words; decision 953); `SuggestionThumbnails` (`SuggestionThumbnailPolicy`, whether a row's photo may load under its source's effective terms and its plugin's gate, `SuggestionThumbnailLoading` with `SuggestionThumbnailLoader`, the photo fetched into memory through `PluginStore.photoTransport` and never written, and `StandInThumbnailLoader`; decisions 1010 to 1012); `CatalogIndexer` (a complete run indexed with no model, decision 956; `products.json` is written under `suggestions/.lock`, decision 958)
+                          import records, and its words; decision 953); `SuggestionThumbnails` (`SuggestionThumbnailPolicy`, whether a row's photo may load under its source's effective terms and its plugin's gate, `SuggestionThumbnailHostLookup`, `SuggestionThumbnailLoading` with `SuggestionThumbnailResult` and `SuggestionThumbnailLoader`, the photo fetched into memory through `PluginStore.photoTransport` and never written, and `StandInThumbnailLoader`; decisions 1010 to 1012 and 1016 to 1019); `CatalogIndexer` (a complete run indexed with no model, decision 956; `products.json` is written under `suggestions/.lock`, decision 958)
   Plugins/                Catalog plugins (decisions 910 to 917), over seams only: Phase 1 reads files: `CatalogReader` (a
                           catalog file a line at a time, one bad line costing one line), `CatalogRecord` (`FeedRecord.init(_:)`
                           and the newest US dollar offer through `Money`), `CatalogSnapshot` (a snapshot merged with its
@@ -246,9 +246,10 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           `StudioModel+Suggestions`, `SuggestionSheet` and `SavedSuggestionRow` (Suggest…, its budgets
                           and dismissals, Import with the item remembered, and Use for…; decisions 872 and 873, and the
                           size-unknown section, decision 980), `StudioModel+SizeFromPage` (Read Size from Page;
-                          decisions 981 and 982), `SuggestionThumbnail` and `SuggestionThumbnailCache` (each row's photo,
-                          loaded while the row is on screen, decoded off the main actor and kept in memory only; decisions
-                          1012 and 1013) and `SampleThumbnailImages` (the made-up photos `--suggestion-script` draws;
+                          decisions 981 and 982), `SuggestionThumbnail`, `SuggestionThumbnailCache` with `SuggestionThumbnailSlot` and
+                          `SuggestionThumbnailBinding` (each row's photo, loaded while the row is on screen, its header
+                          checked, decoded off the main actor and kept in memory only; decisions 1012, 1013, 1016, 1017,
+                          1021 and 1022) and `SampleThumbnailImages` (the made-up photos `--suggestion-script` draws;
                           decision 1014),
                           `StudioModel+PlacePieces` (a piece dragged onto the plan, and Add to Room), `SurfaceImagePreparer` (an entered image turned upright, reduced and re-encoded with ImageIO; decision 823), `SurfaceImageControl` (an image's thumbnail, drop, paste and Choose Image…), `SurfaceImageCache` (stored images decoded off the main actor), `StudioModel+RugImage` (a rug's image, on the canvas too; decisions 827 and 828) and `SampleSurfaceImages` (the made-up images `--wall-image` and `--rug-image` draw; decision 829),
                           `StudioModel+Import` (the import mode: importing, adding, answering), `ImportsSection` (the
