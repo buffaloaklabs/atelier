@@ -63,7 +63,8 @@ Sources/AtelierDesigner/  Model-facing `@Generable` wire types, their validating
                           suggestions bake-off's style judge (decision 784)
 Sources/AtelierDesignerTestSupport/  `ScriptedLanguageModel`, the model every unit test uses instead of a real one
 Sources/AtelierPluginTestSupport/  `MockCatalogPlugin`: a made-up catalog plugin (manifest, folder, feed, stand-in network, install and run) the plugin
-                          tests share (decision 935)
+                          tests share (decision 935), and `GatedClock`, a pacer clock that moves only when a sleep returns
+                          and holds sleeps while shut, so timing tests read no wall time (decision 1016)
 Sources/AtelierDevModels/ macOS only: the `claude`, `codex` and `agy` (Antigravity's, for Gemini) CLIs as language
                           models, `ModelRegistry` (name to model, `pcc` and `on-device` included; decision 781) and `StandInLanguageModel`
                           (`stand-in`: made-up, free answers to the suggestion index's judge and kind proposer; decision 934)
