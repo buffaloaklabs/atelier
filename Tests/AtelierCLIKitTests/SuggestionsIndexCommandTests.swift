@@ -121,6 +121,20 @@
             #expect(transport.requests.count == 3)
         }
 
+        /// The stand-in judges from names alone, so its pass fetches no photo (decision 1007).
+        @Test func aStandInPassFetchesNoPhoto() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let model = Self.model(profiles: try BakeoffCommandSupport.profileIDs(data: data))
+            let transport = StandInTransport(["https://img.example.com/made-up/MU-0001.jpg": .body(Data([1, 2, 3]))])
+            let captured = try await Self.run(
+                ["index", "made-up", "--limit", "3", "--no-kind-model", "--model", "stand-in"], data: data,
+                model: model, transport: transport)
+            #expect(captured.outputText.contains("none is fetched"), "\(captured.outputText) \(captured.errorText)")
+            #expect(try SuggestionStore(dataDirectory: data).judgments().count == 3, "\(captured.outputText)")
+            #expect(transport.requests.isEmpty)
+        }
+
         @Test func aPluginsPhotosAreFetchedUnderItsManifestPolicy() async throws {
             // The plugin declares feeds.example.com and img.example.com; a photo on another host is refused before any
             // request, and one on a declared host goes through.
