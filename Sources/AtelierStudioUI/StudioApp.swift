@@ -1019,6 +1019,15 @@
                     catalogs.askRemove(id)
                 }
             }
+            if let id = options.catalogsUpdate, let folder = dataFolder, let catalogs = model.catalogs() {
+                // A made-up new version where the demo plugin was installed from, then Update… over it (decision 1033).
+                do {
+                    try CatalogsDemo.publishUpdate(of: id, in: folder)
+                } catch {
+                    model.notice = .init(message: "The demo plugin's update could not be written: \(error)")
+                }
+                catalogs.beginUpdateAfterReading(id)
+            }
             model.houseBoardFolderOverride = options.houseBoard
             model.coveringsExportDirectory = DataDirectory.url()
             if let folder = options.coveringCatalog {

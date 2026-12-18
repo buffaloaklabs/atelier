@@ -249,6 +249,8 @@ When you publish a new version, the person who installed the plugin runs
 atelier plugins update example-lamps
 ```
 
+or presses Update… on the plugin in Drawing Room's Settings > Catalogs, which shows the same summary and asks the same question (a program plugin is updated from the command line for now).
+
 Drawing Room reads the plugin again from where it was installed: the same folder, or the same git address, checked out again at its newest commit. `--from <folder or https address>` reads it from somewhere else. The new copy is checked as an install is, and Drawing Room shows what changed, old beside new:
 
 - the version, and each manifest field that differs;
