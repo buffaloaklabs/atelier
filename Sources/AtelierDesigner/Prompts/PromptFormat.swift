@@ -5,6 +5,15 @@ import Foundation
 /// every number a model sees must be one it can use directly in its answer.
 enum PromptFormat {
     /// `0.91` → `"0.91"`.
+    /// Words joined as a person lists them: "A", "A and B", "A, B and C".
+    static func list(_ words: [String]) -> String {
+        switch words.count {
+        case 0: ""
+        case 1: words[0]
+        default: words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1]
+        }
+    }
+
     static func number(_ value: Double) -> String {
         let rounded = (value * 100).rounded() / 100
         return String(format: "%.2f", rounded == 0 ? 0 : rounded)

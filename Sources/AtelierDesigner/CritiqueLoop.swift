@@ -181,6 +181,8 @@ public struct CritiqueLoop: Sendable {
     /// How many rounds of reviews, from 1 to `roundLimit`.
     public var maximumRounds: Int
     public var accounting: CallAccounting
+    /// By kept item ID, its piece's style in words, which every review and the choice list (decision 1065).
+    public var keptPieces: [String: KeptPieceStyle] = [:]
 
     public init(
         modelName: String,
@@ -254,7 +256,8 @@ public struct CritiqueLoop: Sendable {
                     candidate: CritiquePrompt.Candidate(
                         id: id, layout: candidate.layout, report: state.reports[index], feedback: feedback[id] ?? []),
                     comparison: comparison,
-                    selection: Self.selection(brief: brief, profile: candidate.profile, playbook: playbook))
+                    selection: Self.selection(brief: brief, profile: candidate.profile, playbook: playbook),
+                    keptPieces: keptPieces)
                 let image = planImage(room: room.room, layout: candidate.layout)
                 let answer = await call(
                     CandidateReview.self, prompt: prompt, image: image, imageNote: CritiquePrompt.imageNote,
@@ -288,7 +291,7 @@ public struct CritiqueLoop: Sendable {
         let rationales = state.candidates.map { (id: $0.id, rationale: state.rationales[$0.id] ?? "") }
         let prompt = CritiquePrompt.choice(
             room: room.room, brief: brief, comparison: comparison, rationales: rationales,
-            selection: Self.selection(brief: brief, profile: nil, playbook: playbook))
+            selection: Self.selection(brief: brief, profile: nil, playbook: playbook), keptPieces: keptPieces)
         let ids = state.candidates.map(\.id)
         guard
             let choice = await call(

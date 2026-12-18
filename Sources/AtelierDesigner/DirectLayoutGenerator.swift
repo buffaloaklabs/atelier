@@ -28,6 +28,8 @@ public struct DirectLayoutGenerator: Sendable {
     public var playbook: Playbook?
     /// Whether to ask the model for window coverings (`CoveringsPromptSection`).
     public var coverings: Bool
+    /// By kept item ID, its piece's style in words, which the prompt lists (decision 1065); empty by default.
+    public var keptPieces: [String: KeptPieceStyle] = [:]
 
     public init(
         modelName: String,
@@ -84,7 +86,7 @@ public struct DirectLayoutGenerator: Sendable {
             return GeneratedLayout(layout: nil, report: nil, record: record)
         }
         let (instructions, text) = DirectLayoutPrompt.build(
-            room: room, brief: brief, playbook: playbook, coverings: coverings)
+            room: room, brief: brief, playbook: playbook, coverings: coverings, keptPieces: keptPieces)
         let image = planImage(room: room, brief: brief)
         let prompt = Prompt {
             if let image {

@@ -47,10 +47,12 @@ public enum CritiquePrompt {
     /// The instructions and prompt for one review of `candidate`, with `comparison` the table of every candidate and
     /// `selection` the playbook's part for the candidate's profile (`nil` for none).
     public static func review(
-        room: Room, brief: DesignBrief, candidate: Candidate, comparison: String, selection: PlaybookSelection?
+        room: Room, brief: DesignBrief, candidate: Candidate, comparison: String, selection: PlaybookSelection?,
+        keptPieces: [String: KeptPieceStyle] = [:]
     ) -> (instructions: String, prompt: String) {
         var sections = shared(
-            room: room, brief: brief, comparison: comparison, selection: selection, candidateID: candidate.id)
+            room: room, brief: brief, comparison: comparison, selection: selection, candidateID: candidate.id,
+            keptPieces: keptPieces)
         sections.append(
             PromptSection(
                 id: "candidate", title: "Candidate \(candidate.id)",
@@ -83,10 +85,11 @@ public enum CritiquePrompt {
     /// part for the brief (`nil` for none).
     public static func choice(
         room: Room, brief: DesignBrief, comparison: String, rationales: [(id: String, rationale: String)],
-        selection: PlaybookSelection?
+        selection: PlaybookSelection?, keptPieces: [String: KeptPieceStyle] = [:]
     ) -> (instructions: String, prompt: String) {
         var sections = shared(
-            room: room, brief: brief, comparison: comparison, selection: selection, candidateID: nil)
+            room: room, brief: brief, comparison: comparison, selection: selection, candidateID: nil,
+            keptPieces: keptPieces)
         let lines = rationales.map { "- \($0.id): \($0.rationale.isEmpty ? "(no review)" : $0.rationale)" }
         sections.append(
             PromptSection(
@@ -102,11 +105,14 @@ public enum CritiquePrompt {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// The sections a review and a choice share, in order: `room`, `kept` (only when the brief keeps items), `brief`,
+    /// The sections a review and a choice share, in order: `room`, `kept` (only when the brief keeps items),
+    /// `keptStyles` (each kept item with a note in `keptPieces`, or with no kept items every noted item by ID; decision
+    /// 1065), `brief`,
     /// the playbook's sections for `selection`, and `comparison`. In a review of `candidateID`, the profile section
     /// opens by saying the candidate was made under it, where a planner's prompt says the person asked for it.
     private static func shared(
-        room: Room, brief: DesignBrief, comparison: String, selection: PlaybookSelection?, candidateID: String?
+        room: Room, brief: DesignBrief, comparison: String, selection: PlaybookSelection?, candidateID: String?,
+        keptPieces: [String: KeptPieceStyle]
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         if !brief.keptItems.isEmpty {
@@ -116,6 +122,13 @@ public enum CritiquePrompt {
                     body: "These items are the person's own and are locked in every candidate: no revision may move, "
                         + "turn or remove one. Design around them.\n"
                         + DirectLayoutPrompt.keptLines(brief.keptItems, asksForZone: false)))
+        }
+        // The studio's critique keeps no items in its brief; the candidates' locked pieces are named by ID instead.
+        let order = brief.keptItems.isEmpty ? keptPieces.keys.sorted() : brief.keptItems.map(\.id)
+        if let styles = DirectLayoutPrompt.keptStyles(
+            order, notes: keptPieces, closing: "Favor revisions that go with these pieces.")
+        {
+            sections.append(styles)
         }
         sections.append(PromptSection(id: "brief", title: "The brief", body: brief.text))
         if let selection {

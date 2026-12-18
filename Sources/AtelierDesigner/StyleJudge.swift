@@ -78,27 +78,35 @@ public struct StyleJudgeOutcome: Sendable {
     public var judgment: StyleJudgment?
     public var record: GenerationRecord
     public var errorKind: JudgeErrorKind?
+    /// Why the accounting refused the call, so none was made (decision 1063).
+    public var refusal: String?
+    /// Whether the accounting counted the call.
+    public var counted: Bool = false
 }
 
 /// Judges one product's style against the profiles (decision 784): one call, its photo attached when asked, answering
-/// `StyleJudgmentWire`. Uncounted here: a judging pass counts its calls as one ledger entry (decision 781).
+/// `StyleJudgmentWire`. Counted by `accounting`: uncounted by default, as a judging pass counts its calls as one ledger
+/// entry (decision 781); the studio and `atelier pieces judge-styles` count each call (decisions 1063 and 1064).
 public enum StyleJudge {
     public static let path = "style-judge"
 
     /// Never throws: a failure is in the outcome's record and `errorKind`. `promptVersion` picks the instructions.
     public static func judge(
         _ product: JudgeProduct, profiles: [DesignProfile], withPhoto: Bool, model: any LanguageModel,
-        modelName: String, billing: Billing, promptVersion: Int = StyleJudgePrompt.version
+        modelName: String, billing: Billing, promptVersion: Int = StyleJudgePrompt.version,
+        accounting: CallAccounting = .uncounted,
+        classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)? = nil
     ) async -> StyleJudgeOutcome {
         let words = StyleJudgment.materialWords(profiles: profiles)
         let ids = profiles.map(\.id)
         let images = withPhoto ? product.photo.map { [$0] } ?? [] : []
         let caught = Mutex<JudgeErrorKind?>(nil)
-        let call = await CallAccounting.uncounted.call(
+        let call = await accounting.call(
             StyleJudgmentWire.self, modelName: modelName, model: model, billing: billing,
             classifyFailure: { error in
                 caught.withLock { $0 = JudgeErrorKind.of(error) }
-                return nil
+                // The descriptor's reading of a CLI's errors, such as its usage limit, which the accounting releases.
+                return classifyFailure?(error)
             },
             path: path, instructions: StyleJudgePrompt.instructions(version: promptVersion),
             text: StyleJudgePrompt.request(product: product, profiles: profiles, withPhoto: !images.isEmpty),
@@ -109,17 +117,24 @@ public enum StyleJudge {
                 }
                 return nil
             })
+        if let refusal = call.refusal {
+            return StyleJudgeOutcome(
+                judgment: nil, record: call.record, errorKind: .setup, refusal: refusal, counted: false)
+        }
         guard let wire = call.answer else {
             let kind: JudgeErrorKind? =
                 call.record.failure.map { failure in
                     if failure.kind == .answer { return .answer }
                     return caught.withLock { $0 } ?? .other
                 }
-            return StyleJudgeOutcome(judgment: nil, record: call.record, errorKind: kind ?? .other)
+            return StyleJudgeOutcome(
+                judgment: nil, record: call.record, errorKind: kind ?? .other, counted: call.counted)
         }
         switch wire.converted(profiles: ids, materialWords: words) {
-        case .success(let judgment): return StyleJudgeOutcome(judgment: judgment, record: call.record, errorKind: nil)
-        case .failure: return StyleJudgeOutcome(judgment: nil, record: call.record, errorKind: .answer)
+        case .success(let judgment):
+            return StyleJudgeOutcome(judgment: judgment, record: call.record, errorKind: nil, counted: call.counted)
+        case .failure:
+            return StyleJudgeOutcome(judgment: nil, record: call.record, errorKind: .answer, counted: call.counted)
         }
     }
 }
