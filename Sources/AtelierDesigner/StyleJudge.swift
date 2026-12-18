@@ -100,6 +100,14 @@ public enum StyleJudge {
         let words = StyleJudgment.materialWords(profiles: profiles)
         let ids = profiles.map(\.id)
         let images = withPhoto ? product.photo.map { [$0] } ?? [] : []
+        // A model that cannot see is never sent an image (decision 1073): refused before any call.
+        if !images.isEmpty, !model.capabilities.contains(.vision) {
+            return StyleJudgeOutcome(
+                judgment: nil,
+                record: GenerationRecord(model: modelName, path: path, startedAt: Date(), latencySeconds: 0),
+                errorKind: .setup, refusal: "\(modelName) cannot read images, so it cannot judge a style from one.",
+                counted: false)
+        }
         let caught = Mutex<JudgeErrorKind?>(nil)
         let call = await accounting.call(
             StyleJudgmentWire.self, modelName: modelName, model: model, billing: billing,

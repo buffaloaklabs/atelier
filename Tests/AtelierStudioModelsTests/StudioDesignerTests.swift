@@ -183,7 +183,8 @@
             designCall.keptPieces = ["sofa-1": KeptPieceStyle(pieceName: "Harbor Sofa", typical: ["Japandi"])]
             _ = await designer(budget(model)).design(designCall) { _ in }
             #expect(
-                model.requests.first?.prompt.contains("- sofa-1: the person's Harbor Sofa, typical of Japandi") == true)
+                model.requests.first?.prompt.contains("- sofa-1: the person's \"Harbor Sofa\", typical of Japandi")
+                    == true)
         }
 
         @Test func designJobOverAScriptedModel() async throws {

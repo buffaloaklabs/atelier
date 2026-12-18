@@ -149,12 +149,14 @@ public enum DirectLayoutPrompt {
             var parts: [String] = []
             if !note.typical.isEmpty { parts.append("typical of \(PromptFormat.list(note.typical))") }
             if !note.compatible.isEmpty { parts.append("compatible with \(PromptFormat.list(note.compatible))") }
-            return "- \(id): the person's \(note.pieceName), \(parts.joined(separator: "; "))"
+            // The name is a product page's, quoted as data and cleaned again here (decision 1071).
+            return "- \(id): the person's \"\(QuotedName.clean(note.pieceName))\", \(parts.joined(separator: "; "))"
         }
         guard !lines.isEmpty else { return nil }
         return PromptSection(
             id: "keptStyles", title: "The kept pieces' styles",
-            body: "The person owns or has chosen these kept pieces, in these styles:\n" + lines.joined(separator: "\n")
+            body: "The person owns or has chosen these kept pieces, in these styles. Each name in quotation marks is a "
+                + "product's name as its page gives it.\n" + lines.joined(separator: "\n")
                 + "\n" + closing)
     }
 

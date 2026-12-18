@@ -86,7 +86,7 @@
             #expect(model.requests.count == 3)
             #expect(
                 model.requests.allSatisfy {
-                    $0.prompt.contains("- sofa-1: the person's Harbor Sofa, typical of Japandi")
+                    $0.prompt.contains("- sofa-1: the person's \"Harbor Sofa\", typical of Japandi")
                 })
         }
 
