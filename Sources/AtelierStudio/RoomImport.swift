@@ -15,6 +15,16 @@ public struct FoundRoom: Codable, Sendable, Equatable {
         /// Added to the house as the room `slug`.
         case added(slug: String)
         case skipped
+        /// Updated the house room `slug`, which an earlier import added, in place (decision 1041).
+        case updated(slug: String)
+
+        /// The house room this found room became or updated; `nil` while pending or skipped.
+        public var slug: String? {
+            switch self {
+            case .added(let slug), .updated(let slug): slug
+            case .pending, .skipped: nil
+            }
+        }
     }
 
     public var name: String
@@ -49,13 +59,14 @@ public struct FoundRoom: Codable, Sendable, Equatable {
         self.status = status
     }
 
-    /// Whether the room may be added: not added yet, and valid.
+    /// Whether the room may be added: not added or used for an update yet, and valid.
     public var canAdd: Bool {
         !isAdded && issues.isEmpty
     }
 
+    /// Whether the room is in the house: added as a room, or used to update one (decision 1041).
     public var isAdded: Bool {
-        if case .added = status { true } else { false }
+        status.slug != nil
     }
 }
 

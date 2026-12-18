@@ -84,7 +84,7 @@ public enum SourceUIDMatcher {
         }
         let records = library.records().records.filter { $0.kind == .magicPlan }
         for record in records {
-            guard let found = record.rooms.first(where: { $0.status == .added(slug: slug) }),
+            guard let found = record.rooms.first(where: { $0.status.slug == slug }),
                 let data = library.planXML(of: record.id),
                 let plan = try? MagicPlanImporter(capturedAt: record.importedAt).importPlan(planXML: data),
                 let reference = plan.rooms.first(where: {

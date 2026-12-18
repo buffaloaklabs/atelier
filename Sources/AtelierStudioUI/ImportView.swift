@@ -419,6 +419,7 @@
         private var status: String {
             switch found.status {
             case .added: return "Added"
+            case .updated: return "Updated"
             case .skipped: return "Skipped"
             case .pending:
                 guard found.issues.isEmpty else {

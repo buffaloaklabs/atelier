@@ -2,9 +2,16 @@ import AtelierCore
 import Foundation
 
 /// One import: the file read and the rooms found in it, `<house>/imports/<id>/import.json` (decision 360). The studio's
-/// own file, like the style photo library's index: `schemaVersion` 1, with no schema in `schemas/`.
+/// own file, like the style photo library's index, with no schema in `schemas/`: written at version 1, or 2 when a found
+/// room updated a house room (`FoundRoom.Status.updated`, decision 1041), so an older build refuses that record as newer
+/// rather than as malformed.
 public struct ImportRecord: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
+
+    /// The lowest version that holds `rooms`.
+    public static func schemaVersion(for rooms: [FoundRoom]) -> Int {
+        rooms.contains { if case .updated = $0.status { true } else { false } } ? 2 : 1
+    }
 
     public var schemaVersion: Int
     /// `<yyyyMMdd-HHmmss>` in UTC, numbered `-2`, `-3`, … when taken; never the source's name.
@@ -18,7 +25,7 @@ public struct ImportRecord: Codable, Sendable, Equatable {
     public var rooms: [FoundRoom]
 
     public init(
-        schemaVersion: Int = ImportRecord.currentSchemaVersion, id: String, kind: ImportSourceKind,
+        schemaVersion: Int = 1, id: String, kind: ImportSourceKind,
         sourcePath: String, importedAt: Date, log: ExtractionLog, rooms: [FoundRoom]
     ) {
         self.schemaVersion = schemaVersion
@@ -244,7 +251,7 @@ public struct ImportLibrary: Sendable {
     public func pending(forRoom slug: String, in id: String) -> (
         proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]
     ) {
-        guard let record = try? record(id), let found = record.rooms.first(where: { $0.status == .added(slug: slug) })
+        guard let record = try? record(id), let found = record.rooms.first(where: { $0.status.slug == slug })
         else { return (.none, []) }
         return (found.proposals, found.unconfirmed)
     }
@@ -252,7 +259,7 @@ public struct ImportLibrary: Sendable {
     /// Drops `value` from the record `id`, which added `slug`.
     public func confirm(_ value: UnconfirmedValue, forRoom slug: String, in id: String) throws(ImportLibraryError) {
         var record = try record(id)
-        guard let index = record.rooms.firstIndex(where: { $0.status == .added(slug: slug) }),
+        guard let index = record.rooms.firstIndex(where: { $0.status.slug == slug }),
             record.rooms[index].unconfirmed.contains(value)
         else { return }
         record.rooms[index].unconfirmed.removeAll { $0 == value }
@@ -274,7 +281,7 @@ public struct ImportLibrary: Sendable {
     /// The newest record that added `slug`, and the room's index in it.
     private func adding(_ slug: String) -> (record: ImportRecord, index: Int)? {
         for record in records().records {
-            if let index = record.rooms.firstIndex(where: { $0.status == .added(slug: slug) }) {
+            if let index = record.rooms.firstIndex(where: { $0.status.slug == slug }) {
                 return (record, index)
             }
         }
@@ -306,6 +313,8 @@ public struct ImportLibrary: Sendable {
     }
 
     private func write(_ record: ImportRecord) throws(ImportLibraryError) {
+        var record = record
+        record.schemaVersion = ImportRecord.schemaVersion(for: record.rooms)
         let file = url.appending(path: record.id).appending(path: Self.recordFile)
         do {
             try FileManager.default.createDirectory(
