@@ -10,18 +10,29 @@
     /// choice, Judge Style and judging on add, over the fixture house, made-up readings and `StandInPieceStyleJudge`. No
     /// model is called, and the judge's model choice lives in a throwaway defaults suite.
     @MainActor
-    struct StudioPieceStylesTests {
+    final class StudioPieceStylesTests {
         private let house: House
         private let playbook: Playbook
+        /// This test's own defaults suite, removed when it ends, never the owner's domain (decision 1076).
+        private let suiteName = "atelier-test-piece-styles-\(UUID().uuidString)"
 
         init() throws {
             house = try smallFixtureHouse()
             playbook = try Playbook.load(from: repoRoot.appending(path: "Playbook"))
         }
 
+        deinit {
+            UserDefaults().removePersistentDomain(forName: suiteName)
+        }
+
         private func openGood() async throws -> StudioModel {
             let model = StudioModel(house: house, playbook: playbook)
-            model.styleRenderer = { _, _ in Self.renderFile }
+            // A made-up picture each time, since the pass removes the one it judged.
+            model.styleRenderer = { _, _ in
+                let url = FileManager.default.temporaryDirectory.appending(path: "atelier-test-render-\(UUID()).png")
+                try? Data("made-up render".utf8).write(to: url)
+                return url
+            }
             model.selectRoom("living-rect")
             await model.waitForVariants()
             return model
@@ -41,7 +52,7 @@
         }
 
         private func setting() -> PieceStyleJudgeSetting {
-            PieceStyleJudgeSetting(defaults: UserDefaults(suiteName: "atelier-test-\(UUID().uuidString)")!)
+            PieceStyleJudgeSetting(defaults: UserDefaults(suiteName: suiteName))
         }
 
         /// A piece with a made-up model, so it has something to judge.
@@ -50,12 +61,6 @@
             try (Data([0x50, 0x4B, 0x03, 0x04]) + Data(repeating: 3, count: 60)).write(to: file)
             _ = try PieceCatalog(house: house).attachModel(from: file, to: id)
         }
-
-        nonisolated private static let renderFile: URL = {
-            let url = FileManager.default.temporaryDirectory.appending(path: "atelier-test-render-\(UUID()).png")
-            try? Data("made-up render".utf8).write(to: url)
-            return url
-        }()
 
         @Test func piecesStyleFollowsTheActiveLayout() async throws {
             let script = try PieceStyleScript.load(repoRoot.appending(path: "Fixtures/studio/piece-styles.json"))
@@ -217,11 +222,79 @@
             #expect(notes["sofa-1"]?.typical == ["Mid-century modern"])
         }
 
-        @Test func lockedItemsOfCandidatesAreEachTakenOnce() throws {
-            var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
-            layout.items[0].locked = true
-            let items = StudioModel.lockedItems(of: [layout, layout])
-            #expect(items.map(\.id) == [layout.items[0].id])
+        /// A critique's notes name only items locked with the same piece in every candidate (decision 1076).
+        @Test func lockedItemsAreThoseEveryCandidateShares() throws {
+            var first = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            first.items[0].locked = true
+            first.items[0].pieceID = "harbor-sofa"
+            first.items[1].locked = true
+            first.items[1].pieceID = "grand-sofa"
+            var second = first
+            second.items[1].pieceID = "long-haul-sofa"
+            #expect(StudioModel.lockedItems(of: [first, first]).map(\.id) == [first.items[0].id, first.items[1].id])
+            #expect(StudioModel.lockedItems(of: [first, second]).map(\.id) == [first.items[0].id])
+            second.items[0].locked = false
+            #expect(StudioModel.lockedItems(of: [first, second]).isEmpty)
+        }
+
+        /// Changing the last typical profile keeps the owner's other marks (decision 1074).
+        @Test func changingTheLastTypicalKeepsTheChoice() async throws {
+            let model = try await openGood()
+            model.markPieceStyle("japandi", as: .typical, of: "harbor-sofa")
+            model.markPieceStyle("modern", as: .compatible, of: "harbor-sofa")
+            model.markPieceStyle("japandi", as: .compatible, of: "harbor-sofa")
+            let choice = try #require(try PieceCatalog(house: house).piece("harbor-sofa")?.style?.choice)
+            #expect(choice.typical.isEmpty)
+            #expect(Set(choice.compatible) == ["modern", "japandi"])
+            model.markPieceStyle("modern", as: nil, of: "harbor-sofa")
+            model.markPieceStyle("japandi", as: nil, of: "harbor-sofa")
+            let off = try #require(try PieceCatalog(house: house).piece("harbor-sofa")?.style)
+            #expect(off.choice != nil)
+            #expect(off.verdict(for: "japandi") == .off)
+        }
+
+        /// Compatible on a piece with no reading starts the owner's choice (decision 1074).
+        @Test func compatibleOnAPieceWithNoReadingStartsAChoice() async throws {
+            let model = try await openGood()
+            model.markPieceStyle("modern", as: .compatible, of: "long-haul-sofa")
+            let style = try #require(try PieceCatalog(house: house).piece("long-haul-sofa")?.style)
+            #expect(style.choice?.typical == [])
+            #expect(style.choice?.compatible == ["modern"])
+        }
+
+        /// A mark keeps the marks of profiles this Mac does not load (decision 1074).
+        @Test func marksForProfilesThisMacLacksAreKept() async throws {
+            let model = try await openGood()
+            try PieceCatalog(house: house).setStyleChoice(
+                PieceStyle.Choice(typical: ["made-up-personal"], date: Date()), of: "harbor-sofa")
+            model.reloadPieces(readingPlacements: false)
+            model.markPieceStyle("japandi", as: .compatible, of: "harbor-sofa")
+            let choice = try #require(try PieceCatalog(house: house).piece("harbor-sofa")?.style?.choice)
+            #expect(choice.typical == ["made-up-personal"])
+            #expect(choice.compatible == ["japandi"])
+        }
+
+        /// A launch that names no defaults never holds a judge model (decision 1076).
+        @Test func aModelWithoutDefaultsHoldsNoChoice() async throws {
+            let model = try await openGood()
+            model.pieceStyleJudge = judge()
+            model.chooseStyleJudgeModel("stand-in")
+            #expect(model.chosenStyleJudgeModel == nil)
+        }
+
+        /// A stored model that cannot read images is named as unusable and judges nothing (decision 1073).
+        @Test func aStoredModelThatCannotSeeJudgesNothing() async throws {
+            let model = try await openGood()
+            let judge = judge()
+            model.pieceStyleJudge = judge
+            model.pieceStyleJudgeSetting = setting()
+            model.pieceStyleJudgeSetting.choose("antigravity:made-up")
+            #expect(model.unusableStyleJudgeModel?.hasPrefix("antigravity:made-up cannot judge") == true)
+            try giveModel("grand-sofa")
+            model.reloadPieces(readingPlacements: false)
+            model.judgeStyleAfterSave("grand-sofa", isNew: true, modelChanged: false)
+            await model.waitForStyleJudging()
+            #expect(judge.requests.isEmpty)
         }
     }
 #endif

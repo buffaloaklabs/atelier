@@ -483,11 +483,17 @@
             Task { await refreshTally() }
         }
 
-        /// The items locked in any of `layouts`, each once by ID in the first layout's order: the pieces a critique
-        /// keeps, whose styles its prompts list (decision 1065).
+        /// The items locked and naming the same piece in every one of `layouts`, in the first layout's order: the
+        /// pieces a critique keeps, whose styles every review is told (decisions 1065 and 1076). An item locked or
+        /// naming its piece in only some candidates is left out, so no review is told of a piece its candidate lacks.
         nonisolated static func lockedItems(of layouts: [Layout]) -> [PlacedItem] {
-            var seen: Set<String> = []
-            return layouts.flatMap(\.items).filter { $0.locked && seen.insert($0.id).inserted }
+            guard let first = layouts.first else { return [] }
+            return first.items.filter { item in
+                item.locked && item.pieceID != nil
+                    && layouts.allSatisfy { layout in
+                        layout.item(item.id).map { $0.locked && $0.pieceID == item.pieceID } ?? false
+                    }
+            }
         }
 
         func dismissCritique() {

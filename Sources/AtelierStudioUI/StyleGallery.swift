@@ -188,7 +188,10 @@
         private var badge: String? {
             guard let profileID else { return nil }
             if profileID == model.closestStyleID { return PieceStyleText.closestBadge }
-            if profileID == model.runnerUpStyleID { return PieceStyleText.runnerUpBadge }
+            if profileID == model.runnerUpStyleID {
+                // An exact tie is marked as one (decision 1070).
+                return model.piecesStyle?.isTie == true ? PieceStyleText.closestBadge : PieceStyleText.runnerUpBadge
+            }
             return nil
         }
 

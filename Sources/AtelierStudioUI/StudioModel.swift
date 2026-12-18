@@ -531,10 +531,9 @@
 
         /// What judges a piece's style; `nil` (tests, screenshots, a launch from the command line) judges nothing.
         @ObservationIgnored var pieceStyleJudge: (any PieceStyleJudging)?
-        /// The model the owner chose for the judge, in the app's defaults on a plain launch; a throwaway suite holding
-        /// none otherwise, so nothing judges on its own (decision 1069).
-        @ObservationIgnored var pieceStyleJudgeSetting = PieceStyleJudgeSetting(
-            defaults: UserDefaults(suiteName: "atelier-judge-\(UUID().uuidString)") ?? .standard)
+        /// The model the owner chose for the judge, in the app's defaults on a plain launch; none otherwise, so nothing
+        /// judges on its own (decisions 1069 and 1076).
+        @ObservationIgnored var pieceStyleJudgeSetting = PieceStyleJudgeSetting.none
         /// The judge's chosen model, read again when the setting changes here, so the views redraw.
         var chosenStyleJudgeModel: String?
         /// The pieces being judged now, by ID.
@@ -548,7 +547,8 @@
             await StudioModel.renderForJudging(piece, model: model)
         }
         /// The room's style from its pieces, cached by layout and catalog.
-        @ObservationIgnored var piecesStyleCache: (layout: Layout, pieces: [Piece], blend: PieceStyleBlend)?
+        @ObservationIgnored var piecesStyleCache:
+            (layout: Layout, pieces: [Piece], profiles: [String: Int], blend: PieceStyleBlend)?
 
         // MARK: Placing pieces (`StudioModel+PlacePieces`, decisions 490 to 494)
 

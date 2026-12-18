@@ -16,11 +16,16 @@
         /// The active layout's placed pieces' blend; `nil` with no layout open.
         var piecesStyle: PieceStyleBlend? {
             guard let layout = session?.layout else { return nil }
-            if let cached = piecesStyleCache, cached.layout == layout, cached.pieces == pieces {
+            // Keyed by the profiles too, so a playbook or personal profile read again measures again (decision 1076).
+            let profiles = Dictionary(
+                pieceStyleProfiles.map { ($0.id, $0.version) }, uniquingKeysWith: { first, _ in first })
+            if let cached = piecesStyleCache, cached.layout == layout, cached.pieces == pieces,
+                cached.profiles == profiles
+            {
                 return cached.blend
             }
             let blend = PieceStyleBlend.measure(layout, pieces: pieces, profiles: pieceStyleProfiles)
-            piecesStyleCache = (layout, pieces, blend)
+            piecesStyleCache = (layout, pieces, profiles, blend)
             return blend
         }
 
@@ -52,15 +57,12 @@
 
         // MARK: The owner's choice
 
-        /// Sets the owner's choice for piece `id`: `typical` and `compatible` profile IDs, a choice with no typical
-        /// profile clearing it, so the judge's reading, if any, shows again. A catalog edit with no undo.
+        /// Sets the owner's choice for piece `id`: `typical` and `compatible` profile IDs, either may be empty, so the
+        /// owner can say a piece is compatible only or typical of nothing (decision 1074). Clear My Choice is the only
+        /// way to remove a choice. A catalog edit with no undo.
         func setPieceStyleChoice(typical: [String], compatible: [String], of id: String) {
-            let choice =
-                typical.isEmpty
-                ? nil
-                : PieceStyle.Choice(
-                    typical: typical, compatible: compatible.filter { !typical.contains($0) },
-                    date: Date())
+            let choice = PieceStyle.Choice(
+                typical: typical, compatible: compatible.filter { !typical.contains($0) }, date: Date())
             do {
                 try pieceCatalog.setStyleChoice(choice, of: id)
                 pieceStyleNotes[id] = nil
@@ -70,13 +72,22 @@
             reloadPieces(readingPlacements: false)
         }
 
-        /// Marks `profileID` typical, compatible or neither for piece `id`, keeping the rest of the owner's choice; the
-        /// first mark starts from the reading in force, so the owner adjusts rather than starts again.
+        /// Marks `profileID` typical, compatible or neither for piece `id`, keeping every other mark (decision 1074): an
+        /// existing choice is changed in place, marks for profiles this Mac does not load included; with no choice the
+        /// first mark starts from the judge's reading, else from nothing, so Compatible on a piece with no reading
+        /// starts a choice.
         func markPieceStyle(_ profileID: String, as verdict: StyleVerdict?, of id: String) {
             guard let piece = pieces.first(where: { $0.id == id }) else { return }
-            let ids = pieceStyleProfiles.map(\.id)
-            var typical = piece.style?.typicalProfiles(in: ids) ?? []
-            var compatible = piece.style?.compatibleProfiles(in: ids) ?? []
+            var typical: [String]
+            var compatible: [String]
+            if let choice = piece.style?.choice {
+                typical = choice.typical
+                compatible = choice.compatible
+            } else {
+                let ids = pieceStyleProfiles.map(\.id)
+                typical = piece.style?.typicalProfiles(in: ids) ?? []
+                compatible = piece.style?.compatibleProfiles(in: ids) ?? []
+            }
             typical.removeAll { $0 == profileID }
             compatible.removeAll { $0 == profileID }
             switch verdict {
@@ -84,15 +95,18 @@
             case .compatible: compatible.append(profileID)
             case .off, nil: break
             }
-            let order = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-            setPieceStyleChoice(
-                typical: typical.sorted { order[$0, default: .max] < order[$1, default: .max] },
-                compatible: compatible.sorted { order[$0, default: .max] < order[$1, default: .max] }, of: id)
+            setPieceStyleChoice(typical: typical, compatible: compatible, of: id)
         }
 
-        /// Clears the owner's choice for piece `id`.
+        /// Clears the owner's choice for piece `id`, so the judge's reading, if any, shows again.
         func clearPieceStyleChoice(of id: String) {
-            setPieceStyleChoice(typical: [], compatible: [], of: id)
+            do {
+                try pieceCatalog.setStyleChoice(nil, of: id)
+                pieceStyleNotes[id] = nil
+            } catch {
+                pieceStyleNotes[id] = error.description
+            }
+            reloadPieces(readingPlacements: false)
         }
 
         // MARK: Judging
@@ -100,9 +114,16 @@
         /// The models the judge offers; empty with no judge.
         var styleJudgeModelNames: [String] { pieceStyleJudge?.modelNames ?? [] }
 
-        /// Reads the owner's choice of model again, for the views.
+        /// Reads the owner's choice of model again, for the views; the piece sheet calls it on appear and whenever the
+        /// defaults change, so a choice made in Settings shows at once (decision 1076).
         func refreshStyleJudgeModel() {
-            chosenStyleJudgeModel = pieceStyleJudgeSetting.chosenModel(among: styleJudgeModelNames)
+            let chosen = pieceStyleJudgeSetting.chosenModel(among: styleJudgeModelNames)
+            if chosen != chosenStyleJudgeModel { chosenStyleJudgeModel = chosen }
+        }
+
+        /// Why the stored judge model judges nothing, when it cannot read images (decision 1073).
+        var unusableStyleJudgeModel: String? {
+            pieceStyleJudgeSetting.unusableChoice(among: styleJudgeModelNames)
         }
 
         /// Chooses the judge's model, the app setting judging on add waits for (decision 1069).
@@ -128,7 +149,7 @@
         func judgePieceStyle(_ id: String, modelName: String? = nil) {
             if let modelName { chooseStyleJudgeModel(modelName) }
             guard judgeStyleBlock(for: id) == nil, let model = modelName ?? chosenModelForJudging else { return }
-            startJudging(id, modelName: model, force: true)
+            startJudging(id, modelName: model, rejudge: true)
         }
 
         /// After a piece is saved: judges it once when it is new, or when its model changed and its reading was the
@@ -142,7 +163,7 @@
             let attach = pendingAttach
             let task = Task { [weak self] in
                 await attach?.value
-                await self?.startJudging(id, modelName: model, force: false)?.value
+                await self?.startJudging(id, modelName: model, rejudge: false)?.value
             }
             styleJudgingTasks.append(task)
         }
@@ -154,7 +175,7 @@
 
         /// Runs the pass over piece `id` off the main actor, drawing a model-only piece with `ModelPreview`.
         @discardableResult
-        private func startJudging(_ id: String, modelName: String, force: Bool) -> Task<Void, Never>? {
+        private func startJudging(_ id: String, modelName: String, rejudge: Bool) -> Task<Void, Never>? {
             guard let judge = pieceStyleJudge, !judgingPieceIDs.contains(id) else { return nil }
             judgingPieceIDs.insert(id)
             pieceStyleNotes[id] = nil
@@ -163,7 +184,8 @@
                 profiles: pieceStyleProfiles)
             let renderer = styleRenderer
             let task = Task { [weak self] in
-                let summary = try? await pass.run(pieceIDs: [id], force: force, render: renderer)
+                let summary = try? await pass.run(
+                    pieceIDs: [id], rejudge: rejudge, includeOwnersChoice: rejudge, render: renderer)
                 self?.judgingEnded(id, summary: summary)
             }
             styleJudgingTasks.append(task)
@@ -180,6 +202,8 @@
                 pieceStyleNotes[id] = refusal
             } else if let kind = summary.failed[id] {
                 pieceStyleNotes[id] = PieceSheetText.judgeFailure(kind)
+            } else if summary.unreadablePhotos.contains(id), !summary.judged.contains(id) {
+                pieceStyleNotes[id] = "The photo could not be read, and the piece has no model to judge instead."
             } else if summary.noSource.contains(id) {
                 pieceStyleNotes[id] = "The piece has no photo on this Mac and no model to judge its style from."
             } else if summary.changedMeanwhile.contains(id) {
@@ -200,12 +224,15 @@
         /// 512 by 512 pixels, written as a PNG to a temporary file.
         nonisolated static func renderForJudging(_ piece: Piece, model: URL) async -> URL? {
             let folder = FileManager.default.temporaryDirectory.appending(path: "atelier-style-\(UUID().uuidString)")
+            // The upright copy is only needed to draw: the folder goes once the picture is written, and the pass
+            // removes the picture once judged (decision 1076).
+            defer { try? FileManager.default.removeItem(at: folder) }
             guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
                 let preview = ModelPreview.upright(modelAt: model, in: folder),
                 let image = await preview.image(
                     turnedBy: 0, size: CGSize(width: 512, height: 512), scale: 1, showsArrow: false)
             else { return nil }
-            let file = folder.appending(path: "\(piece.id).png")
+            let file = FileManager.default.temporaryDirectory.appending(path: "atelier-style-\(UUID().uuidString).png")
             return ModelPreview.writePNG(image, to: file) ? file : nil
         }
     }

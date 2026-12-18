@@ -459,6 +459,12 @@
                         Text("Judging…").font(.caption).foregroundStyle(colors.secondaryText)
                     }
                 }
+                if let unusable = model.unusableStyleJudgeModel {
+                    Text(unusable)
+                        .font(.caption)
+                        .foregroundStyle(colors.hard)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let note = model.pieceStyleNotes[piece.id] {
                     Text(note)
                         .font(.caption)
@@ -467,6 +473,10 @@
                 }
             }
             .onAppear { model.refreshStyleJudgeModel() }
+            // A model chosen or cleared in Settings shows here at once (decision 1076).
+            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+                model.refreshStyleJudgeModel()
+            }
         }
 
         /// One submenu per style, marking it typical, compatible or neither; the owner's choice wins over the judge's.
