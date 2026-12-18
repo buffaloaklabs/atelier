@@ -111,11 +111,11 @@ public struct RoomCorrespondence: Sendable, Equatable {
                 byPosition.insert(pair.openingID)
             }
         }
+        // Above every number of the kind any old opening's ID uses, whatever that opening's kind is now (a door made
+        // a closet door keeps `door-1`, decision 862).
         var numbers: [Opening.Kind: Int] = [:]
-        for opening in old.openings {
-            if let n = number(in: opening.id, kind: opening.kind.rawValue) {
-                numbers[opening.kind] = max(numbers[opening.kind] ?? 0, n)
-            }
+        for kind in Opening.Kind.allCases {
+            numbers[kind] = old.openings.compactMap { number(in: $0.id, kind: kind.rawValue) }.max() ?? 0
         }
         var openingIDs: [String: String] = [:]
         var added: [String] = []
