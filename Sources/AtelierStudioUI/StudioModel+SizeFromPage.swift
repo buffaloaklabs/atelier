@@ -52,11 +52,12 @@
                         return
                     }
                     if let record = SuggestionPageSizeReading.record(
-                        from: review.listing.dimensions, product: product, readAt: Date())
+                        from: review.listing.dimensions, footprint: review.listing.footprint, product: product,
+                        readAt: Date())
                     {
                         outcome = await Self.keep(record, in: store)
                     } else {
-                        outcome = .failure(.status(SuggestionSizeRead.noSize))
+                        outcome = .failure(.status(SuggestionSizeRead.noSize(review.listing)))
                     }
                 } catch {
                     if Task.isCancelled {

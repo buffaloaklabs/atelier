@@ -52,3 +52,34 @@ struct ProductDimensionsTests {
         #expect(ProductDimensions.length("0 in") == nil)
     }
 }
+
+/// The line forms of decisions 1090 and 1091: one labeled length to a line, and an unlettered plan size.
+struct ProductDimensionsLineFormTests {
+    @Test func aLabeledLengthIsOneAxisWithItsUnit() {
+        #expect(ProductDimensions.labeledLength("Height (in): 28½") == "28.5 in H")
+        #expect(ProductDimensions.labeledLength("Width (cm): 210") == "210 cm W")
+        #expect(ProductDimensions.labeledLength("Depth: 38\"") == "38 in D")
+        #expect(ProductDimensions.labeledLength("38\" D") == "38 in D")
+        // A part's length, another measure, no unit or a whole run are not one labeled length.
+        #expect(ProductDimensions.labeledLength("Seat Height (in): 18") == nil)
+        #expect(ProductDimensions.labeledLength("Weight (lbs): 300.5") == nil)
+        #expect(ProductDimensions.labeledLength("Height: 28") == nil)
+        #expect(ProductDimensions.labeledLength("84\" W x 38\" D") == nil)
+    }
+
+    @Test func anUnletteredPairIsReadInThePagesOrder() throws {
+        let mat = try #require(ProductDimensions.unletteredPair("24\" x 36\", 1\"D, 6 lbs."))
+        #expect(abs(mat.first - 24 * 0.0254) < 1e-9 && abs(mat.second - 36 * 0.0254) < 1e-9)
+        let rug = try #require(ProductDimensions.unletteredPair("Size: 5 x 8 ft"))
+        #expect(abs(rug.first - 5 * 0.3048) < 1e-9 && abs(rug.second - 8 * 0.3048) < 1e-9)
+        let metric = try #require(ProductDimensions.unletteredPair("160 x 230 cm"))
+        #expect(abs(metric.second - 2.3) < 1e-9)
+    }
+
+    @Test func aLetteredTripleOrUnitlessRunIsNoPair() {
+        #expect(ProductDimensions.unletteredPair("24\"W x 36\"L") == nil)
+        #expect(ProductDimensions.unletteredPair("84 x 38 x 33 in") == nil)
+        #expect(ProductDimensions.unletteredPair("24 x 36") == nil)
+        #expect(ProductDimensions.unletteredPair("W: 19.69 x H: 21.65") == nil)
+    }
+}

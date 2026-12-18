@@ -55,4 +55,12 @@ public struct SuggestionSizeRead: Sendable, Equatable {
 
     /// A page that was read and gave no width and depth.
     public static let noSize = ImportRowStatus.failed(hint: "No size on the page", reason: SuggestionText.noSizeOnPage)
+
+    /// A page that was read and gave no width and depth Drawing Room could use: several sizes listed with none chosen
+    /// (decision 1091), else none at all.
+    public static func noSize(_ listing: ProductListing) -> ImportRowStatus {
+        let listed = listing.footprints?.count ?? 0
+        guard listed > 1, listing.footprint == nil else { return noSize }
+        return .failed(hint: "Several sizes on the page", reason: SuggestionText.severalSizesOnPage(listed))
+    }
 }

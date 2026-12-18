@@ -157,8 +157,8 @@
     .map((meta) => absolute(meta.getAttribute("content") || ""))
     .filter((value) => value);
   const visibleText = cut(document.body ? document.body.innerText : "", 100000);
-  // The dimensions and specifications sections, read from the DOM even while collapsed, since innerText leaves hidden
-  // text out (decision 450): each heading, tab or toggle named for them, and the panel it opens.
+  // The dimensions, specifications and details sections, read from the DOM even while collapsed, since innerText leaves
+  // hidden text out (decisions 450 and 1090): each heading, tab or toggle named for them, and the panel it opens.
   const blockTags = new Set(["P", "DIV", "LI", "TR", "DT", "DD", "H1", "H2", "H3", "H4", "H5", "H6", "SECTION", "UL", "OL",
     "TABLE", "TBODY", "BR", "DETAILS", "SUMMARY"]);
   const linesOf = (root) => {
@@ -174,16 +174,55 @@
     walk(root);
     return parts.join("").split("\n").map((line) => line.replace(/\s+/g, " ").trim()).filter((line) => line).join("\n");
   };
-  const sectionName = /^(product |item |overall |size (and|&) )?(dimensions|measurements|specifications|specs)( (and|&) (specifications|care|materials|details))?$/i;
+  // A toggle's words without the open and close marks some pages put in it ("Details + –").
+  const toggleWords = (toggle) => (toggle.textContent || "").replace(/\s+/g, " ").trim()
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  const dimensionsName = /^(product |item |overall |size (and|&) )?(dimensions|measurements|specifications|specs|size)( (and|&) (specifications|care|materials|details|dimensions))?$/i;
+  // Details panels come after the dimensions ones, since some storefronts put the size among the product's
+  // details (decision 1090).
+  const detailsName = /^(product |item )?details( (and|&) (dimensions|specifications|care|materials))?$/i;
+  // Never a toggle in the site's navigation, header, footer, a dialog or a cookie banner, whose panels are menus.
+  const chrome = 'nav, header, footer, [role="navigation"], [role="menu"], [role="menubar"], [role="dialog"], '
+    + '[aria-modal="true"], [id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i]';
+  // The element a toggle opens: the first of its `aria-controls`, `data-target`, `data-bs-target` or in-page `href`
+  // that is not the toggle itself, around it or inside it, since some pages give a Dimensions button and its collapsed
+  // panel one ID; else a `summary`'s `details`; else the next element.
+  const panelOf = (toggle) => {
+    const names = ["aria-controls", "data-target", "data-bs-target", "href"]
+      .map((attribute) => toggle.getAttribute(attribute) || "")
+      .flatMap((value) => value.split(/\s+/))
+      .filter((value) => value && (value.startsWith("#") || !value.includes("/")))
+      .map((value) => value.replace(/^#/, ""))
+      .filter((value) => value);
+    for (const name of names) {
+      let found = [];
+      try { found = Array.from(document.querySelectorAll('[id="' + CSS.escape(name) + '"]')); } catch (error) { found = []; }
+      const panel = found.find((element) => element !== toggle && !element.contains(toggle) && !toggle.contains(element));
+      if (panel) { return panel; }
+    }
+    if (toggle.tagName === "SUMMARY") { return toggle.parentElement; }
+    return toggle.nextElementSibling;
+  };
   const panels = [];
-  document.querySelectorAll("button, summary, h2, h3, h4, h5, [role=tab], [aria-controls], [aria-expanded]").forEach((toggle) => {
-    if (panels.length >= 6 || !sectionName.test((toggle.textContent || "").replace(/\s+/g, " ").trim())) { return; }
-    let panel = null;
-    const controls = toggle.getAttribute("aria-controls");
-    if (controls) { panel = document.getElementById(controls); }
-    if (!panel && toggle.tagName === "SUMMARY") { panel = toggle.parentElement; }
-    if (!panel) { panel = toggle.nextElementSibling; }
-    if (panel && !panels.includes(panel)) { panels.push(panel); }
+  // Each toggle is tried on its own: one that throws is skipped, so the page is still read (decision 1093).
+  const outsideChrome = (element) => { try { return !element.closest(chrome); } catch (error) { return false; } };
+  const toggles = Array.from(document.querySelectorAll(
+    "button, summary, h2, h3, h4, h5, [role=tab], [aria-controls], [aria-expanded]"))
+    .filter(outsideChrome);
+  [dimensionsName, detailsName].forEach((name) => {
+    toggles.forEach((toggle) => {
+      try {
+        if (panels.length >= 6 || !name.test(toggleWords(toggle))) { return; }
+        const panel = panelOf(toggle);
+        if (!panel || ["BODY", "HTML", "MAIN"].includes(panel.tagName) || !outsideChrome(panel)) { return; }
+        // A panel that holds the page's navigation or most of its text is not a product's section.
+        if (panel.querySelector("nav, header, footer") || (panel.textContent || "").length > 20000) { return; }
+        if (panels.some((other) => other === panel || other.contains(panel))) { return; }
+        panels.push(panel);
+      } catch (error) {
+        // The toggle is skipped.
+      }
+    });
   });
   const detailsText = cut(panels.map(linesOf).join("\n"), 100000);
   // The choice a person made on the page before sending it (decision 542): each checked control with its group's

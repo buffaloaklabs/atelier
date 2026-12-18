@@ -202,6 +202,11 @@ public enum SuggestionText {
     /// Why a page gave no size: the words a failed read shows.
     public static let noSizeOnPage = "The page gives no width and depth Drawing Room can read."
 
+    /// A page listing several sizes, none of them chosen on it (decision 1091).
+    public static func severalSizesOnPage(_ count: Int) -> String {
+        "The page lists \(count) sizes and none is chosen on it, so Drawing Room cannot tell which one this product is."
+    }
+
     static func plural(_ words: String) -> String {
         if words.hasSuffix("s") || words.hasSuffix("sh") || words.hasSuffix("ch") { return words + "es" }
         return words + "s"

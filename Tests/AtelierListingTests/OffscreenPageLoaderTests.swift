@@ -80,6 +80,26 @@ struct OffscreenPageLoaderTests {
         #expect(!details.contains("60\"W"))
     }
 
+    /// Details panels, a toggle sharing its panel's ID, and the sections' order (decision 1090): a collapsed Details
+    /// accordion is read, a cookie banner's Details tab is not, and a toggle whose `aria-controls` names its own ID
+    /// reads the panel that shares it.
+    @Test func readsDetailsPanelsAndPanelsSharingTheirTogglesID() async throws {
+        let accordion = try #require(try await load("details-accordion").detailsText)
+        #expect(accordion.contains("Size:\nW: 19.69 x H: 21.65 x D: 15.75\nin"))
+        #expect(!accordion.contains("Cookie"))
+        #expect(!accordion.contains("made-up side table"))
+        let tabs = try #require(try await load("shared-id-tabs").detailsText)
+        #expect(tabs.hasPrefix("Made-Up Corner Sectional\nHeight (in): 28½\nWidth (in): 110¼"))
+        #expect(tabs.contains("made-up outdoor sectional"))
+        #expect(!tabs.contains("Overview"))
+        let list = try #require(try await load("size-list").detailsText)
+        #expect(list.hasPrefix("MADE-UP BRAIDED DOOR MAT (900002)\n24\" x 36\", 1\"D, 6 lbs.\n30\" x 48\""))
+        for name in ["details-accordion", "shared-id-tabs", "size-list"] {
+            let page = try await load(name)
+            #expect(page.detailsText == (try expected(name)).detailsText, "\(name)")
+        }
+    }
+
     /// The evidence of the choice a person made on the page: checked controls with their groups, the lines around the
     /// title, lazy photos' declared widths, captions and swatches inside controls (decision 542).
     @Test func readsTheSelectionsEvidence() async throws {

@@ -1,0 +1,16 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/made-up-braided-door-mat/900002",
+  "detailsText": "MADE-UP BRAIDED DOOR MAT (900002)\n24\" x 36\", 1\"D, 6 lbs.\n30\" x 48\", 1\"D, 10 lbs.\nA made-up braided mat for the entry.",
+  "finalURL": "https://shop.example.com/made-up-braided-door-mat/900002",
+  "images": [],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org/\", \"@type\": \"Product\", \"name\": \"Made-Up Braided Door Mat\",\n \"offers\": {\"@type\": \"AggregateOffer\", \"priceCurrency\": \"USD\", \"lowPrice\": \"89.00\", \"highPrice\": \"179.00\"}}"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "selectedControls": [],
+  "title": "Made-Up Braided Door Mat | Made-Up Home Goods",
+  "visibleText": "Made-Up Braided Door Mat\nItem: #900002\nChoose Size:\nChoose Size\nAdd To Cart\nDETAILS\nA made-up braided mat for the entry.\nDIMENSIONS\nMADE-UP BRAIDED DOOR MAT (900002)\n24\" x 36\", 1\"D, 6 lbs.\n30\" x 48\", 1\"D, 10 lbs."
+}

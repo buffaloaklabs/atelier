@@ -87,6 +87,43 @@ public enum ProductDimensions {
         return overall(found.joined(separator: " x "))
     }
 
+    /// One length named by its axis alone on a short line, as a details list gives one per line: `Height (in): 28½`,
+    /// `Width: 84"`, `84" W` (decision 1090). The phrase, as `phrases(in:)` writes it (`27.375 in H`), or `nil` when the
+    /// line holds anything else, names a part (`Seat Height (in): 18½`), or gives no unit. A unit in parentheses after
+    /// the label is moved after the number.
+    public static func labeledLength(_ line: String) -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count <= 60, trimmed.contains(where: \.isNumber) else { return nil }
+        let moved = normalize(trimmed).replacing(labelUnit) { match in
+            "\(match.output.label): \(match.output.number) \(match.output.unit)"
+        }
+        guard moved.matches(of: /[0-9]+(?:\.[0-9]+)?/).count == 1 else { return nil }
+        let found = phrases(in: moved)
+        guard found.count == 1, let phrase = found.first, phrase.split(separator: " ").count == 3 else { return nil }
+        return phrase
+    }
+
+    /// The two lengths of an unlettered plan size leading a line, such as a rug's or a mat's variant line
+    /// (`24" x 36", 1"D, 6 lbs.`, `Size: 5 x 8 ft`), in the page's order (decision 1091). `nil` for a run of three
+    /// lengths, a lettered run (`21"W x 34"L`), or lengths with no unit. What follows a comma or semicolon after the
+    /// pair is not read, so a lettered thickness there (`1"D`) is ignored.
+    public static func unletteredPair(_ line: String) -> (first: Double, second: Double)? {
+        let text = normalize(line).trimmingCharacters(in: .whitespaces)
+        guard let match = text.wholeMatch(of: pairPattern) else { return nil }
+        let firstUnit = match.output.firstUnit.map { unitWord($0) }
+        let secondUnit = match.output.secondUnit.map { unitWord($0) }
+        guard let shared = secondUnit ?? firstUnit,
+            let first = Length.parse("\(match.output.first) \(firstUnit ?? shared)").flatMap(checked),
+            let second = Length.parse("\(match.output.second) \(secondUnit ?? shared)").flatMap(checked)
+        else { return nil }
+        return (first, second)
+    }
+
+    nonisolated(unsafe) private static let labelUnit =
+        /(?i)(?<label>[a-z]+)\s*\((?<unit>inches|inch|in|cm|mm|ft)\.?\)\s*:?\s*(?<number>[0-9]+(?:\.[0-9]+)?)/
+    nonisolated(unsafe) private static let pairPattern =
+        /(?i)(?:[a-z][a-z ]{0,20}:\s*)?(?<first>[0-9]+(?:\.[0-9]+)?)\s*(?<firstUnit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?\s*[x×]\s*(?<second>[0-9]+(?:\.[0-9]+)?)\s*(?<secondUnit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?\s*(?:[,;].*)?/
+
     private struct Phrase {
         var number: String
         var unit: String

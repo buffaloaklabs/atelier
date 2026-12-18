@@ -44,7 +44,10 @@ public enum ListingParser {
         var variantCount = 0
         if let product {
             name = text(product["name"])
-            maker = brandName(product["brand"]) ?? brandName(product["manufacturer"])
+            // A slug is no maker's name; a group read in place of a bare `Product` may take that product's brand when
+            // it is a name (decision 1092).
+            let brands = ([product] + productNodes).flatMap { [brandName($0["brand"]), brandName($0["manufacturer"])] }
+            maker = brands.lazy.compactMap { $0 }.first { !isSlug($0) }
             gtinTexts = ["gtin14", "gtin13", "gtin12", "gtin8", "gtin"].compactMap { text(product[$0]) }
             mpn = text(product["mpn"])
             dimensions.width = length(product["width"])
@@ -136,6 +139,17 @@ public enum ListingParser {
             dimensions.height = dimensions.height ?? found.height
         }
 
+        // An unlettered plan size, as a rug's or mat's variant lines give it: kept apart from the lettered dimensions,
+        // which it never fills, since which length is the width cannot be told (decisions 432 and 1091).
+        var footprints = listedFootprints(page.detailsText ?? "")
+        if footprints.isEmpty { footprints = listedFootprints(ListingParser.ownText(page.visibleText)) }
+        let footprint = chosenFootprint(footprints, selection: selection)
+        if footprints.count > 1 && footprint == nil {
+            notes.append(
+                "The page lists \(footprints.count) sizes and no option chosen on it names one, so Drawing Room read "
+                    + "none of them.")
+        }
+
         var identifiers: Set<ProductIdentifier> = []
         for text in gtinTexts {
             if let gtin = ProductIdentifier.gtin(text) {
@@ -174,7 +188,8 @@ public enum ListingParser {
             pageModels: models, photos: collected.photos, productURL: productURL, visibleText: page.visibleText,
             notes: notes, selection: selection, photoTexts: collected.photos.isEmpty ? nil : collected.texts,
             swatches: selection == nil ? nil : collected.swatches,
-            swatchMeters: selection == nil ? nil : swatchMeters(page.visibleText))
+            swatchMeters: selection == nil ? nil : swatchMeters(page.visibleText),
+            footprints: footprints.isEmpty ? nil : footprints, footprint: footprint)
     }
 
     /// The width of the page's fabric swatch, from the first line naming a swatch's size or measure ("Swatch size: 4\"
@@ -230,12 +245,27 @@ public enum ListingParser {
         return products.first { $0["offers"] != nil } ?? products.first
     }
 
-    /// The product of a page's JSON-LD nodes: the page's own `Product`, else a `ProductGroup` (decision 450). The
-    /// catalog plugins' page reader chooses the same way (decision 943).
+    /// The product of a page's JSON-LD nodes: the page's own `Product`, else a `ProductGroup` (decision 450), and the
+    /// group over a `Product` that carries no offers when the group or its variants do (decision 1092). The catalog
+    /// plugins' page reader chooses the same way (decision 943).
     static func chooseProductNode(nodes: [[String: Any]], canonical: ProductIdentifier?) -> [String: Any]? {
         let productNodes = nodes.filter { types(of: $0).contains("Product") }
         let groups = nodes.filter { types(of: $0).contains("ProductGroup") }
-        return chooseProduct(productNodes, canonical: canonical) ?? chooseProduct(groups, canonical: canonical)
+        let product = chooseProduct(productNodes, canonical: canonical)
+        let group = chooseProduct(groups, canonical: canonical)
+        if let product, let group, !hasOffers(product), hasOffers(group) { return group }
+        return product ?? group
+    }
+
+    /// Whether a node, or any of its variants, carries an offer.
+    static func hasOffers(_ node: [String: Any]) -> Bool {
+        node["offers"] != nil || flatten(node["hasVariant"] ?? [Any]()).contains { $0["offers"] != nil }
+    }
+
+    /// Whether a brand is a site's slug rather than a name: lowercase letters and digits in at least two runs joined by
+    /// hyphens, such as `brands-made-up-maker` (decision 1092).
+    static func isSlug(_ brand: String) -> Bool {
+        brand.wholeMatch(of: #/[a-z0-9]+(-[a-z0-9]+)+/#) != nil
     }
 
     static func text(_ value: Any?) -> String? {
@@ -361,25 +391,108 @@ public enum ListingParser {
         return kept.joined(separator: "\n")
     }
 
-    /// The first line of the visible text holding at least two lengths named by letter or word, as Core reads an
-    /// overall dimensions run (`ProductDimensions.overall`).
+    /// The first run of the text holding the most lengths named by letter or word, as Core reads an overall dimensions
+    /// run (`ProductDimensions.overall`), stopping at one with all three. A run is a line, with the next line's unit
+    /// when that line is a unit alone (`W: 19.69 x H: 21.65 x D: 15.75` then `in`), or a block of consecutive lines
+    /// that each give one length by its axis (`Height (in): 28½`, then `Width (in): 110¼`); a line naming a part's
+    /// length (`Seat Height (in): 18½`) or another measure (`Weight (lbs): 80`) stays in the block and is not read
+    /// (decision 1090).
     static func visibleDimensions(_ text: String) -> StructuredDimensions? {
-        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         var best: StructuredDimensions?
         var bestCount = 0
-        for line in lines where line.count <= 300 && line.contains(where: \.isNumber) {
-            let run = ProductDimensions.overall(line)
-            let count = [run.width, run.depth, run.height].compactMap { $0 }.count
+        for run in dimensionRuns(text) {
+            let found = ProductDimensions.overall(run.text)
+            let count = [found.width, found.depth, found.height].compactMap { $0 }.count
             guard count >= 2, count > bestCount else { continue }
-            let quote = String(line.prefix(200))
+            let quote = String(run.quote.prefix(200))
             best = StructuredDimensions(
-                width: run.width.map { ReadValue(value: $0, quote: quote) },
-                depth: run.depth.map { ReadValue(value: $0, quote: quote) },
-                height: run.height.map { ReadValue(value: $0, quote: quote) })
+                width: found.width.map { ReadValue(value: $0, quote: quote) },
+                depth: found.depth.map { ReadValue(value: $0, quote: quote) },
+                height: found.height.map { ReadValue(value: $0, quote: quote) })
             bestCount = count
             if count == 3 { break }
         }
         return best
+    }
+
+    /// The runs `visibleDimensions` reads, in text order: each line (with a lone unit line after it), and each block of
+    /// lines giving one length apiece, at the line that starts it.
+    static func dimensionRuns(_ text: String) -> [(text: String, quote: String)] {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        var runs: [(text: String, quote: String)] = []
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
+            if line.count <= 300, line.contains(where: \.isNumber) {
+                if index + 1 < lines.count, lines[index + 1].wholeMatch(of: loneUnit) != nil {
+                    runs.append((line + " " + lines[index + 1], line + " " + lines[index + 1]))
+                } else {
+                    runs.append((line, line))
+                }
+            }
+            if ProductDimensions.labeledLength(line) != nil {
+                var phrases: [String] = []
+                var quoted: [String] = []
+                var end = index
+                while end < lines.count, lines[end].count <= 60, isMeasureLine(lines[end]) {
+                    if let phrase = ProductDimensions.labeledLength(lines[end]) {
+                        phrases.append(phrase)
+                        quoted.append(lines[end])
+                    }
+                    end += 1
+                }
+                if phrases.count >= 2 {
+                    runs.append((phrases.joined(separator: " x "), quoted.joined(separator: "; ")))
+                    // The block's lines are read as one; none starts a block of its own.
+                    for skipped in (index + 1)..<end where skipped < lines.count {
+                        let line = lines[skipped]
+                        if line.count <= 300, line.contains(where: \.isNumber) { runs.append((line, line)) }
+                    }
+                    index = end
+                    continue
+                }
+            }
+            index += 1
+        }
+        return runs
+    }
+
+    /// A unit alone on its line.
+    static var loneUnit: some RegexComponent {
+        #/(?i)(in|in\.|inches|inch|cm|mm|ft|feet|")/#
+    }
+
+    /// A line of a details list that gives one number under a label: `Height (in): 28½`, `Weight (lbs): 80`, `84" W`.
+    static func isMeasureLine(_ line: String) -> Bool {
+        ProductDimensions.labeledLength(line) != nil
+            || line.wholeMatch(of: #/(?i)[a-z][a-z ]{0,30}(\([a-z.]+\))?\s*:\s*[0-9][0-9 .,/⅛¼⅜½⅝¾⅞-]*\s*[a-z."']*/#)
+                != nil
+    }
+
+    /// Every distinct unlettered plan size the text lists, one to a line (`24" x 36", 1"D, 6 lbs.`), in text order
+    /// (decision 1091). Two lines give the same size when both lengths agree within a millimeter, in either order.
+    static func listedFootprints(_ text: String) -> [ListedFootprint] {
+        var found: [ListedFootprint] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.count <= 120, let pair = ProductDimensions.unletteredPair(trimmed) else { continue }
+            let footprint = ListedFootprint(first: pair.first, second: pair.second, quote: String(trimmed.prefix(200)))
+            if !found.contains(where: { $0.isSameSize(as: footprint) }) { found.append(footprint) }
+        }
+        return found
+    }
+
+    /// The listed size a page is read as: the one the selection names (an option whose value is that size), else the
+    /// only one listed; `nil` when several are listed and the selection names none of them, since guessing would give
+    /// the wrong size (decision 1091).
+    static func chosenFootprint(_ listed: [ListedFootprint], selection: ProductSelection?) -> ListedFootprint? {
+        let chosen = (selection?.options ?? []).compactMap { option -> ListedFootprint? in
+            guard let pair = ProductDimensions.unletteredPair(option.value) else { return nil }
+            let named = ListedFootprint(first: pair.first, second: pair.second, quote: option.value)
+            return listed.first { $0.isSameSize(as: named) }
+        }
+        if let first = chosen.first { return first }
+        return listed.count == 1 ? listed[0] : nil
     }
 
     // MARK: Models and photos
