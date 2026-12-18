@@ -44,7 +44,10 @@ public enum ListingParser {
         var variantCount = 0
         if let product {
             name = text(product["name"])
-            maker = brandName(product["brand"]) ?? brandName(product["manufacturer"])
+            // A slug is no maker's name; a group read in place of a bare `Product` may take that product's brand when
+            // it is a name (decision 1092).
+            let brands = ([product] + productNodes).flatMap { [brandName($0["brand"]), brandName($0["manufacturer"])] }
+            maker = brands.lazy.compactMap { $0 }.first { !isSlug($0) }
             gtinTexts = ["gtin14", "gtin13", "gtin12", "gtin8", "gtin"].compactMap { text(product[$0]) }
             mpn = text(product["mpn"])
             dimensions.width = length(product["width"])
@@ -242,12 +245,27 @@ public enum ListingParser {
         return products.first { $0["offers"] != nil } ?? products.first
     }
 
-    /// The product of a page's JSON-LD nodes: the page's own `Product`, else a `ProductGroup` (decision 450). The
-    /// catalog plugins' page reader chooses the same way (decision 943).
+    /// The product of a page's JSON-LD nodes: the page's own `Product`, else a `ProductGroup` (decision 450), and the
+    /// group over a `Product` that carries no offers when the group or its variants do (decision 1092). The catalog
+    /// plugins' page reader chooses the same way (decision 943).
     static func chooseProductNode(nodes: [[String: Any]], canonical: ProductIdentifier?) -> [String: Any]? {
         let productNodes = nodes.filter { types(of: $0).contains("Product") }
         let groups = nodes.filter { types(of: $0).contains("ProductGroup") }
-        return chooseProduct(productNodes, canonical: canonical) ?? chooseProduct(groups, canonical: canonical)
+        let product = chooseProduct(productNodes, canonical: canonical)
+        let group = chooseProduct(groups, canonical: canonical)
+        if let product, let group, !hasOffers(product), hasOffers(group) { return group }
+        return product ?? group
+    }
+
+    /// Whether a node, or any of its variants, carries an offer.
+    static func hasOffers(_ node: [String: Any]) -> Bool {
+        node["offers"] != nil || flatten(node["hasVariant"] ?? [Any]()).contains { $0["offers"] != nil }
+    }
+
+    /// Whether a brand is a site's slug rather than a name: lowercase letters and digits in at least two runs joined by
+    /// hyphens, such as `brands-made-up-maker` (decision 1092).
+    static func isSlug(_ brand: String) -> Bool {
+        brand.wholeMatch(of: #/[a-z0-9]+(-[a-z0-9]+)+/#) != nil
     }
 
     static func text(_ value: Any?) -> String? {

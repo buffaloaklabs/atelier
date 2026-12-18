@@ -1,0 +1,18 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/made-up-harbor-corner-sectional/900003.html",
+  "detailsText": "",
+  "finalURL": "https://shop.example.com/made-up-harbor-corner-sectional/900004.html",
+  "images": [],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org/\", \"@type\": \"ProductGroup\", \"productGroupID\": \"900003\",\n \"name\": \"Made-Up Harbor Corner Sectional\", \"url\": \"https://shop.example.com/made-up-harbor-corner-sectional/900003.html\",\n \"hasVariant\": [\n  {\"@type\": \"Product\", \"sku\": \"900004\", \"name\": \"Made-Up Harbor Corner Sectional, Black, Charcoal\",\n   \"offers\": {\"@type\": \"Offer\", \"url\": \"https://shop.example.com/made-up-harbor-corner-sectional/900004.html\", \"priceCurrency\": \"USD\", \"price\": 9875}},\n  {\"@type\": \"Product\", \"sku\": \"900005\", \"name\": \"Made-Up Harbor Corner Sectional, Black, Cloud\",\n   \"offers\": {\"@type\": \"Offer\", \"url\": \"https://shop.example.com/made-up-harbor-corner-sectional/900005.html\", \"priceCurrency\": \"USD\", \"price\": 9875}}\n ]}",
+    "{\"@context\": \"https://schema.org\", \"@type\": \"Product\", \"name\": \"Made-Up Harbor Corner Sectional\",\n \"url\": \"https://shop.example.com/made-up-harbor-corner-sectional/900003.html\", \"sku\": \"900003\", \"image\": \"\",\n \"brand\": {\"@type\": \"Brand\", \"name\": \"brands-made-up-maker\"}}",
+    "{\"@context\": \"https://schema.org\", \"@type\": \"Organization\", \"name\": \"Made-Up Modern\", \"url\": \"https://shop.example.com/\"}"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "selectedControls": [],
+  "title": "Made-Up Harbor Corner Sectional | Made-Up Modern",
+  "visibleText": "Made-Up Harbor Corner Sectional\n$9,875.00"
+}

@@ -178,15 +178,15 @@
   const toggleWords = (toggle) => (toggle.textContent || "").replace(/\s+/g, " ").trim()
     .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
   const dimensionsName = /^(product |item |overall |size (and|&) )?(dimensions|measurements|specifications|specs|size)( (and|&) (specifications|care|materials|details|dimensions))?$/i;
-  // Details panels come after the dimensions ones, since sites such as Shopify stores put the size among the product's
+  // Details panels come after the dimensions ones, since some storefronts put the size among the product's
   // details (decision 1090).
   const detailsName = /^(product |item )?details( (and|&) (dimensions|specifications|care|materials))?$/i;
   // Never a toggle in the site's navigation, header, footer, a dialog or a cookie banner, whose panels are menus.
   const chrome = 'nav, header, footer, [role="navigation"], [role="menu"], [role="menubar"], [role="dialog"], '
     + '[aria-modal="true"], [id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i]';
   // The element a toggle opens: the first of its `aria-controls`, `data-target`, `data-bs-target` or in-page `href`
-  // that is not the toggle itself, around it or inside it, since some pages give the toggle and its panel one ID (as
-  // DWR's does); else a `summary`'s `details`; else the next element.
+  // that is not the toggle itself, around it or inside it, since some pages give a Dimensions button and its collapsed
+  // panel one ID; else a `summary`'s `details`; else the next element.
   const panelOf = (toggle) => {
     const names = ["aria-controls", "data-target", "data-bs-target", "href"]
       .map((attribute) => toggle.getAttribute(attribute) || "")

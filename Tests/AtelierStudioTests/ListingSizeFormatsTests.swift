@@ -87,4 +87,19 @@ struct ListingSizeFormatsTests {
             SuggestionSizeRead.noSize(ProductListing(productURL: "https://shop.example.com/x"))
                 == SuggestionSizeRead.noSize)
     }
+
+    @Test func aGroupWithOffersIsReadOverABareProductAndASlugIsNoMaker() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("group-and-bare-product"))
+        #expect(listing.name == "Made-Up Harbor Corner Sectional")
+        #expect(listing.price?.value == Money(amount: 9875, currency: "USD"))
+        #expect(listing.maker == "Made-Up Modern")
+        #expect(listing.notes.contains { $0.contains("2 variants") })
+    }
+
+    @Test func aSlugIsToldFromAName() {
+        #expect(ListingParser.isSlug("brands-made-up-maker"))
+        #expect(!ListingParser.isSlug("Made-Up Maker"))
+        #expect(!ListingParser.isSlug("ls"))
+        #expect(!ListingParser.isSlug("Made-Up-Maker"))
+    }
 }
