@@ -25,6 +25,8 @@ public struct ProjectStore: Sendable {
     let posix: POSIXCalls
     /// What every write runs inside; `UncoordinatedFiles` unless the caller gives another (decision 753).
     public let coordinator: any FileCoordinating
+    /// Where a room update fails on purpose, for tests; `none` otherwise (decision 1047).
+    let faults: RoomUpdateFaults
 
     static let manifestFile = "project.json"
     static let roomFile = "room.json"
@@ -40,10 +42,14 @@ public struct ProjectStore: Sendable {
         self.init(url: url, posix: .system, coordinator: coordinator)
     }
 
-    init(url: URL, posix: POSIXCalls, coordinator: any FileCoordinating = UncoordinatedFiles()) {
+    init(
+        url: URL, posix: POSIXCalls, coordinator: any FileCoordinating = UncoordinatedFiles(),
+        faults: RoomUpdateFaults = .none
+    ) {
         self.url = url
         self.posix = posix
         self.coordinator = coordinator
+        self.faults = faults
     }
 
     /// Creates the package directory at `url` with the room, one empty variant named `main` (active), an empty
@@ -301,6 +307,116 @@ public struct ProjectStore: Sendable {
             manifest.modifiedAt = ProjectStore.now()
             try write(manifest, to: ProjectStore.manifestFile)
         }
+    }
+
+    /// Updates the room from a newer plan and adds the variants the update saved, all under one hold of the manifest
+    /// lock, all or nothing (decision 1047).
+    ///
+    /// Refuses, writing nothing: `roomChanged` when `room.json` no longer holds `update.expected` (both compared
+    /// validated); `invalid` when the new room does not validate, or a new variant's layout does not validate in it;
+    /// `roomIDChanged` for another `id`; `wrongRoom` for a layout of another room; `variantExists` for a name the
+    /// project or another new variant already has. Unlike `replaceRoom`, an existing variant whose layout no longer
+    /// validates is allowed: it stays as it is, beside its repaired copy. Then, in order: the earlier `room.json` is
+    /// kept as `room-before-<import-id>.json` (numbered when taken), the room written, each new variant's file written,
+    /// the manifest written with the variants added and `update.activeVariant` active when given, and the history line
+    /// appended with the before file and the variants named. A failure at any step undoes every earlier one in reverse:
+    /// the earlier manifest and room written back, the new files deleted; when an undo fails too, the error is
+    /// `unconfirmedUpdate` wrapping the first. The old variants' files are never written.
+    @discardableResult
+    public func updateRoom(_ update: RoomUpdateWrite) throws(ProjectStoreError) -> RoomUpdateResult {
+        try withManifestLock { () throws(ProjectStoreError) -> RoomUpdateResult in
+            let current = try self.room()
+            guard let expected = try? update.expected.validated(), expected == current else { throw .roomChanged }
+            let next: Room
+            do {
+                next = try update.room.validated()
+            } catch {
+                throw .invalid(file: ProjectStore.roomFile, reason: String(describing: error))
+            }
+            guard next.id == current.id else { throw .roomIDChanged(expected: current.id, found: next.id) }
+            let original = try manifest()
+            var names = Set(original.variants.map(\.name))
+            var valid: [(name: String, layout: Layout)] = []
+            for variant in update.variants {
+                guard names.insert(variant.name).inserted else { throw .variantExists(name: variant.name) }
+                guard variant.layout.roomID == next.id else {
+                    throw .wrongRoom(layoutRoom: variant.layout.roomID, projectRoom: next.id)
+                }
+                do {
+                    valid.append((variant.name, try variant.layout.validated(in: next)))
+                } catch {
+                    throw .invalid(
+                        file: "\(ProjectStore.designsDirectory)/\(variant.name)", reason: String(describing: error))
+                }
+            }
+            if let active = update.activeVariant, !names.contains(active) { throw .unknownVariant(name: active) }
+            let earlier = try contents(of: ProjectStore.roomFile)
+            let beforeFile = beforeFileName(importID: update.record.importID)
+
+            var created: [String] = []
+            var roomWritten = false
+            var manifestWritten = false
+            var manifest = original
+            var infos: [VariantInfo] = []
+            do throws(ProjectStoreError) {
+                try faults.check(.beforeFile)
+                try writeAtomically(earlier, to: beforeFile)
+                created.append(beforeFile)
+                try faults.check(.room)
+                roomWritten = true
+                try write(next, to: ProjectStore.roomFile)
+                for (index, variant) in valid.enumerated() {
+                    let file = fileName(for: variant.name, in: manifest)
+                    var named = variant.layout
+                    named.id = "\(next.id)-\(URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent)"
+                    named.name = variant.name
+                    let info = VariantInfo(name: variant.name, file: file, createdAt: ProjectStore.now())
+                    try faults.check(.variant(index))
+                    created.append(file)
+                    try write(named, to: checkedFile(info))
+                    manifest.variants.append(info)
+                    infos.append(info)
+                }
+                if let active = update.activeVariant { manifest.activeVariant = active }
+                manifest.modifiedAt = ProjectStore.now()
+                try faults.check(.manifest)
+                manifestWritten = true
+                try write(manifest, to: ProjectStore.manifestFile)
+                var record = update.record
+                record.beforeFile = beforeFile
+                record.addedVariants = valid.map(\.name)
+                try faults.check(.history)
+                try append(
+                    HistoryEntry(
+                        timestamp: update.timestamp, variant: update.historyVariant, roomUpdate: record, actor: .user))
+            } catch {
+                let failure = error
+                var undone = true
+                if manifestWritten {
+                    do throws(ProjectStoreError) {
+                        try faults.check(.undo)
+                        try write(original, to: ProjectStore.manifestFile)
+                    } catch _ { undone = false }
+                }
+                if roomWritten {
+                    do throws(ProjectStoreError) {
+                        try faults.check(.undo)
+                        try writeAtomically(earlier, to: ProjectStore.roomFile)
+                    } catch _ { undone = false }
+                }
+                for file in created.reversed() where unlink(path(file)) != 0 && errno != ENOENT { undone = false }
+                throw undone ? failure : .unconfirmedUpdate(failure)
+            }
+            return RoomUpdateResult(beforeFile: beforeFile, variants: infos)
+        }
+    }
+
+    /// `room-before-<import-id>.json`, the import's ID reduced to `[a-z0-9-]`, numbered `-2`, `-3`, … when taken.
+    func beforeFileName(importID: String) -> String {
+        let stem = Slug.unique(base: "room-before-" + Slug.base(of: importID, fallback: "import"), maximumLength: 100) {
+            FileManager.default.fileExists(atPath: path("\($0).json"))
+        }
+        return "\(stem).json"
     }
 
     /// Adds a variant named `name`, starting as a copy of the variant named `copying`, or empty when that is `nil`.
@@ -759,6 +875,69 @@ public struct ProjectStore: Sendable {
     }
 }
 
+/// A room update and the variants it adds, as `ProjectStore.updateRoom(_:)` writes them (decision 1047).
+public struct RoomUpdateWrite: Sendable {
+    public struct NewVariant: Sendable {
+        public var name: String
+        public var layout: Layout
+
+        public init(name: String, layout: Layout) {
+            self.name = name
+            self.layout = layout
+        }
+    }
+
+    /// The updated room.
+    public var room: Room
+    /// The room the update was planned against, which `room.json` must still hold.
+    public var expected: Room
+    public var variants: [NewVariant]
+    /// The variant to make active, when the old active one was repaired into a new one.
+    public var activeVariant: String?
+    /// What the history line records; the store fills in its `beforeFile` and `addedVariants`.
+    public var record: RoomUpdateRecord
+    /// The variant the history line names: the active one.
+    public var historyVariant: String
+    public var timestamp: Date
+
+    public init(
+        room: Room, expected: Room, variants: [NewVariant], activeVariant: String?, record: RoomUpdateRecord,
+        historyVariant: String, timestamp: Date = Date()
+    ) {
+        self.room = room
+        self.expected = expected
+        self.variants = variants
+        self.activeVariant = activeVariant
+        self.record = record
+        self.historyVariant = historyVariant
+        self.timestamp = timestamp
+    }
+}
+
+/// What a room update wrote: the earlier room's file and the variants added.
+public struct RoomUpdateResult: Sendable, Equatable {
+    public var beforeFile: String
+    public var variants: [VariantInfo]
+}
+
+/// The steps of `ProjectStore.updateRoom(_:)` a test can make fail, as `POSIXCalls` does for the history (decision
+/// 1047): each is checked just before its write, and `undo` before each write that undoes one.
+struct RoomUpdateFaults: Sendable {
+    enum Step: Sendable, Equatable {
+        case beforeFile, room
+        case variant(Int)
+        case manifest, history, undo
+    }
+
+    var failure: @Sendable (Step) -> ProjectStoreError?
+
+    static let none = RoomUpdateFaults { _ in nil }
+
+    func check(_ step: Step) throws(ProjectStoreError) {
+        if let error = failure(step) { throw error }
+    }
+}
+
 /// POSIX `write(2)`, which `ProjectStore.write(_:to:)` would otherwise shadow.
 private func posixWrite(_ descriptor: Int32, _ bytes: UnsafeRawPointer?, _ count: Int) -> Int {
     write(descriptor, bytes, count)
@@ -814,6 +993,9 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case layoutChanged(variant: String)
     /// Under a replacement room, the layout of `variant` would no longer validate; nothing was written.
     case layoutInvalidated(variant: String, reason: String)
+    /// A room update failed part way and could not be undone in full: the error is the one that stopped it. Read the
+    /// room and its variants again (decision 1047).
+    indirect case unconfirmedUpdate(ProjectStoreError)
     /// The room was written but its history line was not, and the earlier room could not be put back; the error is the
     /// one that stopped the history. Read the room again.
     indirect case unconfirmedSave(ProjectStoreError)
@@ -863,6 +1045,9 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
             "The layout of variant '\(variant)' changed on disk since it was read; open it again to see the change."
         case .layoutInvalidated(let variant, let reason):
             "The change would leave the layout of variant '\(variant)' invalid, so nothing was written: \(reason)"
+        case .unconfirmedUpdate(let error):
+            "The room update failed (\(error.description)) and could not be undone in full; read the room and its "
+                + "layouts again."
         case .unconfirmedSave(let error):
             "The room was written, but its history could not be recorded (\(error.description)) and the earlier room "
                 + "could not be put back; read the room again."
