@@ -174,23 +174,38 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
         guard registry.source(id: request.source)?.terms.allowsThumbnails == true else { return .failed }
         guard case .plugin(let transport) = route(for: request.source) else { return .failed }
         let sent = SentMark()
+        // The fetch is its own function returning a `Result`: Swift 6.4.2's release optimizer crashed (CopyPropagation)
+        // on a `let` assigned inside this `do` from a task-local closure (decision 1026).
         let response: HTTPResponse
-        do {
-            response = try await SentMark.$current.withValue(sent) {
-                try await transport.data(for: HTTPRequest(url: request.url, maximumBytes: Self.maximumBytes))
-            }
-        } catch {
+        switch await Self.fetch(request, through: transport, marking: sent) {
+        case .success(let answer):
+            response = answer
+        case .failure(let error):
             // Canceled, or out of time while waiting in line with no request sent: not a failure. Anything else, a
             // refusal by the gate included, is (decision 1016).
             if Task.isCancelled { return .notTried }
-            guard !sent.wasSent, let failure = error as? TransportError, failure == .canceled || failure == .timedOut
-            else { return .failed }
+            guard !sent.wasSent, error == .canceled || error == .timedOut else { return .failed }
             return .notTried
         }
         guard (200..<300).contains(response.status), !response.body.isEmpty,
             Int64(response.body.count) <= Self.maximumBytes
         else { return .failed }
         return .loaded(response.body)
+    }
+
+    private static func fetch(
+        _ request: SuggestionThumbnailRequest, through transport: any HTTPTransport, marking sent: SentMark
+    ) async -> Result<HTTPResponse, TransportError> {
+        do {
+            let answer = try await SentMark.$current.withValue(sent) {
+                try await transport.data(for: HTTPRequest(url: request.url, maximumBytes: maximumBytes))
+            }
+            return .success(answer)
+        } catch let error as TransportError {
+            return .failure(error)
+        } catch {
+            return .failure(.unreachable("\(error)"))
+        }
     }
 
     private func route(for source: String) -> Route {
