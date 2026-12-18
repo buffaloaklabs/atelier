@@ -204,18 +204,24 @@
     return toggle.nextElementSibling;
   };
   const panels = [];
+  // Each toggle is tried on its own: one that throws is skipped, so the page is still read (decision 1093).
+  const outsideChrome = (element) => { try { return !element.closest(chrome); } catch (error) { return false; } };
   const toggles = Array.from(document.querySelectorAll(
     "button, summary, h2, h3, h4, h5, [role=tab], [aria-controls], [aria-expanded]"))
-    .filter((toggle) => !toggle.closest(chrome));
+    .filter(outsideChrome);
   [dimensionsName, detailsName].forEach((name) => {
     toggles.forEach((toggle) => {
-      if (panels.length >= 6 || !name.test(toggleWords(toggle))) { return; }
-      const panel = panelOf(toggle);
-      if (!panel || ["BODY", "HTML", "MAIN"].includes(panel.tagName) || panel.closest(chrome)) { return; }
-      // A panel that holds the page's navigation or most of its text is not a product's section.
-      if (panel.querySelector("nav, header, footer") || (panel.textContent || "").length > 20000) { return; }
-      if (panels.some((other) => other === panel || other.contains(panel))) { return; }
-      panels.push(panel);
+      try {
+        if (panels.length >= 6 || !name.test(toggleWords(toggle))) { return; }
+        const panel = panelOf(toggle);
+        if (!panel || ["BODY", "HTML", "MAIN"].includes(panel.tagName) || !outsideChrome(panel)) { return; }
+        // A panel that holds the page's navigation or most of its text is not a product's section.
+        if (panel.querySelector("nav, header, footer") || (panel.textContent || "").length > 20000) { return; }
+        if (panels.some((other) => other === panel || other.contains(panel))) { return; }
+        panels.push(panel);
+      } catch (error) {
+        // The toggle is skipped.
+      }
     });
   });
   const detailsText = cut(panels.map(linesOf).join("\n"), 100000);
