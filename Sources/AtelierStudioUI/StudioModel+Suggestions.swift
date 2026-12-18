@@ -10,6 +10,8 @@
             var target: SuggestionTarget
             var item: PlacedItem
             var profile: DesignProfile?
+            /// The profile the placed pieces are closest to, a weak term when the layout names none (decision 1067).
+            var piecesProfile: DesignProfile?
             var candidates: [SuggestionCandidate] = []
             /// The products of the item's kind whose size is unknown, listed apart (decision 980).
             var sizeUnknown: [SuggestionCandidate] = []
@@ -90,6 +92,9 @@
             let target = SuggestionTarget(roomSlug: openRoom.slug, variant: activeVariant, itemID: itemID)
             var state = SuggestionSheetState(
                 target: target, item: item, profile: StudioModel.profile(for: layout, in: playbook))
+            if state.profile == nil, let closest = closestStyleID {
+                state.piecesProfile = pieceStyleProfiles.first { $0.id == closest }
+            }
             if let budget = try? store.budget(for: suggestionItemKey(target)) {
                 state.budget = budget
                 state.budgetText = SuggestionSheetText.budget(budget)
@@ -136,7 +141,8 @@
                         SuggestionMatcher.candidates(
                             SuggestionQuery(
                                 item: query.item, profile: query.profile, budget: query.budget,
-                                dismissed: dismissed, tastePieces: pieces, showOffStyle: query.showOffStyle),
+                                dismissed: dismissed, tastePieces: pieces, showOffStyle: query.showOffStyle,
+                                piecesProfile: query.piecesProfile),
                             products: products, judgments: judgments, pageSizes: pageSizes))
                     if case .success(let list) = read {
                         let shown = (list.candidates + list.sizeUnknown).map(\.product)

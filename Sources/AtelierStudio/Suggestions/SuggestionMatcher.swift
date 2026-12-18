@@ -37,11 +37,16 @@ public struct SuggestionQuery: Sendable {
     public var tastePieces: [Piece]
     public var showOffStyle: Bool
     public var includeUnpriced: Bool
+    /// The profile the layout's placed pieces are closest to, used only when `profile` is nil and only in the score's
+    /// weak style term (decision 1067): it hides nothing, and leaves dismissals and the low tie-break alone.
+    public var piecesProfile: DesignProfile?
 
     public init(
         item: PlacedItem, profile: DesignProfile?, budget: Money? = nil, dismissed: Set<String> = [],
-        tastePieces: [Piece] = [], showOffStyle: Bool = false, includeUnpriced: Bool = false
+        tastePieces: [Piece] = [], showOffStyle: Bool = false, includeUnpriced: Bool = false,
+        piecesProfile: DesignProfile? = nil
     ) {
+        self.piecesProfile = piecesProfile
         self.item = item
         self.profile = profile
         self.budget = budget
@@ -159,8 +164,12 @@ public enum SuggestionMatcher {
                 }
             }
             let taste = tasteMatches(product, pieces: query.tastePieces)
+            // With no profile, the pieces' closest profile ranks as the same weak term (decision 1067).
+            let ranking =
+                query.profile == nil && query.piecesProfile != nil
+                ? self.style(of: judgment, under: query.piecesProfile) : style
             let score =
-                SuggestionConstants.sizeWeight.value * closeness + SuggestionConstants.styleWeight.value * style.score
+                SuggestionConstants.sizeWeight.value * closeness + SuggestionConstants.styleWeight.value * ranking.score
                 + SuggestionConstants.tasteWeight.value * (taste.isEmpty ? 0 : 1)
             let candidate = SuggestionCandidate(
                 product: product, judgment: judgment?.judgment, sizeCloseness: closeness, swapped: swapped,
