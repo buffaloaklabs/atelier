@@ -119,4 +119,28 @@ struct SuggestionAttributionTests {
                 == "Products from Example Co. Other products are from a made-up feed. "
                 + "Prices as last seen; check the page.")
     }
+
+    /// Open Page opens a source's https affiliate link when there is one, else the page; the footer discloses it
+    /// (decision 1025).
+    @Test func openPageUsesAnHTTPSAffiliateLinkAndTheFooterDisclosesIt() {
+        func product(affiliate: String?) -> SuggestionProduct {
+            SuggestionProduct(
+                id: "p", sources: [SourceExpiryTests.ref("example-furniture", "1", expiresAt: nil)], identifiers: [],
+                name: "Example Sofa", maker: nil, category: nil, kindReading: .unmapped, size: nil, prices: [],
+                pageURL: "https://shop.example.com/p/1", photoURL: nil, affiliateURL: affiliate)
+        }
+        #expect(
+            SuggestionSheetText.openPageURL(for: product(affiliate: "https://track.example.com/c/1"))?.absoluteString
+                == "https://track.example.com/c/1")
+        #expect(
+            SuggestionSheetText.openPageURL(for: product(affiliate: "http://track.example.com/c/1"))?.absoluteString
+                == "https://shop.example.com/p/1")
+        #expect(
+            SuggestionSheetText.openPageURL(for: product(affiliate: nil))?.absoluteString
+                == "https://shop.example.com/p/1")
+        #expect(
+            SuggestionSheetText.footer(sources: ["made-up"], hasAffiliateLinks: true)
+                == "Products from a made-up feed. Prices as last seen; check the page. "
+                + "Some links earn Drawing Room a commission.")
+    }
 }

@@ -29,7 +29,11 @@
                             sources: (state.candidates + state.sizeUnknown).flatMap {
                                 $0.product.sources.map(\.source)
                             },
-                            credits: state.footerCredits, uncredited: state.uncredited)
+                            credits: state.footerCredits, uncredited: state.uncredited,
+                            hasAffiliateLinks: (state.candidates + state.sizeUnknown).contains {
+                                SuggestionSheetText.openPageURL(for: $0.product)?.absoluteString
+                                    == $0.product.affiliateURL
+                            })
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -171,7 +175,7 @@
                         .help(
                             state.profile.map { "Hide this product for \($0.title)" } ?? "Hide this product")
                     Button("Open Page") {
-                        if let url = URL(string: product.pageURL) { NSWorkspace.shared.open(url) }
+                        if let url = SuggestionSheetText.openPageURL(for: product) { NSWorkspace.shared.open(url) }
                     }
                     .help(product.pageURL)
                     Button("Import") { model.importSuggestion(product.id) }
@@ -260,7 +264,7 @@
                         .help(
                             state.profile.map { "Hide this product for \($0.title)" } ?? "Hide this product")
                     Button("Open Page") {
-                        if let url = URL(string: product.pageURL) { NSWorkspace.shared.open(url) }
+                        if let url = SuggestionSheetText.openPageURL(for: product) { NSWorkspace.shared.open(url) }
                     }
                     .help(product.pageURL)
                     Button(read?.isFailed == true ? "Try Again" : "Read Size from Page") {

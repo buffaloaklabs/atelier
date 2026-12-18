@@ -54,7 +54,24 @@ public enum SuggestionSheetText {
     /// sources; a source whose terms require a credit is credited in its own words (`credits`, decision 951). When some
     /// rows come from a source with no credit, the line says so rather than letting a credit read as covering them
     /// (`uncredited` names those sources).
-    public static func footer(sources: [String], credits: [String] = [], uncredited: [String] = []) -> String {
+    /// The address Open Page opens: the product's affiliate link when its source gave one that is https and readable,
+    /// so a purchase through it can earn a commission, and its page otherwise (decision 1025). Import and Read Size from
+    /// Page always use `pageURL`, never this.
+    public static func openPageURL(for product: SuggestionProduct) -> URL? {
+        if let text = product.affiliateURL, let url = URL(string: text), url.scheme?.lowercased() == "https",
+            url.host?.isEmpty == false
+        {
+            return url
+        }
+        return URL(string: product.pageURL)
+    }
+
+    /// The disclosure the footer adds when any row's Open Page uses an affiliate link (decision 1025).
+    public static let affiliateDisclosure = "Some links earn Drawing Room a commission."
+
+    public static func footer(
+        sources: [String], credits: [String] = [], uncredited: [String] = [], hasAffiliateLinks: Bool = false
+    ) -> String {
         let names = Set(sources).sorted()
         func words(_ ids: [String]) -> String {
             ids.map { $0 == "made-up" ? "a made-up feed" : $0 }.joined(separator: ", ")
@@ -66,6 +83,7 @@ public enum SuggestionSheetText {
         } else {
             line = "Products from " + words(names)
         }
-        return "\(line). Prices as last seen; check the page."
+        let disclosure = hasAffiliateLinks ? " " + affiliateDisclosure : ""
+        return "\(line). Prices as last seen; check the page.\(disclosure)"
     }
 }
