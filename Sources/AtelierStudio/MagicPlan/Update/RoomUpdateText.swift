@@ -84,7 +84,7 @@ public enum RoomUpdateText {
         return parts.isEmpty ? ["unchanged"] : parts
     }
 
-    static func features(_ plan: RoomUpdatePlan) -> [String] {
+    public static func features(_ plan: RoomUpdatePlan) -> [String] {
         let byID = Dictionary(plan.proposals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var parts: [String] = []
         for outcome in plan.features {

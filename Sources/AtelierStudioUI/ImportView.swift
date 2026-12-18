@@ -155,6 +155,24 @@
             .disabled(found.isAdded || found.status == .skipped)
         }
 
+        /// "Update a Room…": the house's MagicPlan rooms of the found room's floor, for the owner to choose (decision
+        /// 1041, rule 3).
+        @ViewBuilder
+        private func updateMenu(for index: Int, found: FoundRoom) -> some View {
+            let candidates = model.updateCandidates(forFoundRoom: index)
+            if review.record.kind == .magicPlan && !candidates.isEmpty {
+                Menu("Update a Room…") {
+                    ForEach(candidates, id: \.slug) { candidate in
+                        Button(candidate.room.name) {
+                            model.openRoomUpdate(foundRoom: index, slug: candidate.slug, how: .chosen)
+                        }
+                    }
+                }
+                .fixedSize()
+                .disabled(!found.canAdd || model.isAnswering)
+            }
+        }
+
         /// The furniture of the import shown, when it is a MagicPlan plan with furniture.
         private var furniture: StudioModel.ImportFurniture? {
             model.importFurniture.flatMap { $0.recordID == review.record.id ? $0 : nil }
@@ -166,11 +184,26 @@
         private var selected: some View {
             let found = review.found
             VStack(alignment: .leading, spacing: 8) {
+                if let match = model.updateMatch(forFoundRoom: review.selectedRoom),
+                    let target = model.updatableRooms.first(where: { $0.slug == match.slug })
+                {
+                    // The house already holds this room from an earlier plan (decision 1041).
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Already in the house as \(target.room.name)")
+                            .font(.callout.weight(.medium))
+                        Button("Update \(target.room.name)…") {
+                            model.openRoomUpdate(foundRoom: review.selectedRoom, slug: match.slug, how: match.how)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!found.canAdd || model.isAnswering)
+                    }
+                }
                 HStack {
                     Button("Add to House…") { adding = AddRoomForm(index: review.selectedRoom, found: found) }
                         .disabled(!found.canAdd || model.isAnswering)
                     Button("Skip") { model.skipFoundRoom(review.selectedRoom) }
                         .disabled(found.isAdded || found.status == .skipped)
+                    updateMenu(for: review.selectedRoom, found: found)
                     Spacer()
                 }
                 if !found.issues.isEmpty {

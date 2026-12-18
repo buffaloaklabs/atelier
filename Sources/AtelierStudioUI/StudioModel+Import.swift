@@ -88,6 +88,7 @@
             annotation = nil
             mode = .importing
             importReview = StudioModel.review(record, selecting: 0)
+            refreshUpdateMatches()
             if importFurniture?.recordID != record.id { importFurniture = nil }
             startReadingImportFurniture(record)
         }
@@ -131,6 +132,7 @@
                 if let record = try? importLibrary.record(review.record.id) {
                     importReview = StudioModel.review(record, selecting: index)
                 }
+                refreshUpdateMatches()
             } catch {
                 notice = Notice(message: error.description)
             }
