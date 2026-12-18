@@ -1,0 +1,16 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/products/made-up-knot-side-table",
+  "detailsText": "Item no.:\n9000012345\nSize:\nW: 19.69 x H: 21.65 x D: 15.75\nin\nWeight:\n22.05\nlb",
+  "finalURL": "https://shop.example.com/products/made-up-knot-side-table",
+  "images": [],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org/\", \"@type\": \"Product\", \"name\": \"Made-Up Knot Side Table - Smoked Oak\",\n \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Studio\"},\n \"offers\": {\"@type\": \"Offer\", \"priceCurrency\": \"USD\", \"price\": \"649.00\"}}"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "selectedControls": [],
+  "title": "Made-Up Knot Side Table - Smoked Oak | Made-Up Studio",
+  "visibleText": "Made-Up Knot Side Table\nUSD 649.00\nDescription + –\nDetails + –"
+}

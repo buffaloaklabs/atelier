@@ -1,0 +1,90 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// The size formats Read Size from Page met on real catalogs (decisions 1090 and 1091), over made-up pages that copy
+/// only their form: a details list with the unit on its own line, a list of unlettered variant sizes, and labeled
+/// lengths one to a line.
+struct ListingSizeFormatsTests {
+    static let inch = 0.0254
+
+    @Test func aUnitOnTheNextLineIsTheRunsUnitAndTheLettersSayTheAxes() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("details-accordion"))
+        let width = try #require(listing.dimensions.width)
+        #expect(abs(width.value - 19.69 * Self.inch) < 1e-9)
+        #expect(abs((listing.dimensions.height?.value ?? 0) - 21.65 * Self.inch) < 1e-9)
+        #expect(abs((listing.dimensions.depth?.value ?? 0) - 15.75 * Self.inch) < 1e-9)
+        #expect(width.quote == "W: 19.69 x H: 21.65 x D: 15.75 in")
+        #expect(listing.footprints == nil)
+    }
+
+    @Test func labeledLinesAreOneRunAndPartsAreSkipped() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("shared-id-tabs"))
+        #expect(abs((listing.dimensions.width?.value ?? 0) - 110.25 * Self.inch) < 1e-9)
+        #expect(abs((listing.dimensions.depth?.value ?? 0) - 108 * Self.inch) < 1e-9)
+        #expect(abs((listing.dimensions.height?.value ?? 0) - 28.5 * Self.inch) < 1e-9)
+        #expect(listing.dimensions.width?.quote == "Height (in): 28½; Width (in): 110¼; Depth (in): 108")
+    }
+
+    @Test func aPartsBlockAloneGivesNoSize() {
+        let text = "Seat Height (in): 18\nSeat Depth (in): 30\nArm Height (in): 24"
+        #expect(ListingParser.visibleDimensions(text) == nil)
+    }
+
+    @Test func severalListedSizesWithNoneChosenGiveNone() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("size-list"))
+        #expect(listing.footprints?.count == 2)
+        #expect(listing.footprint == nil)
+        // The lone thickness on each line is not read as a depth.
+        #expect(listing.dimensions.width == nil && listing.dimensions.depth == nil)
+        #expect(listing.notes.contains { $0.hasPrefix("The page lists 2 sizes") })
+    }
+
+    @Test func theOnlyListedSizeIsRead() throws {
+        var page = try ListingParserTests.page("size-list")
+        page.detailsText = "MADE-UP BRAIDED DOOR MAT (900002)\n30\" x 48\", 1\"D, 10 lbs."
+        let listing = ListingParser.parse(page)
+        let footprint = try #require(listing.footprint)
+        #expect(abs(footprint.longer - 48 * Self.inch) < 1e-9 && abs(footprint.shorter - 30 * Self.inch) < 1e-9)
+        #expect(listing.dimensions.width == nil)
+    }
+
+    @Test func theSelectedSizeChoosesAmongSeveral() throws {
+        var page = try ListingParserTests.page("size-list")
+        page.selectedControls = [ProductPage.SelectedControl(group: "Choose Size:", value: "30\" x 48\"")]
+        let listing = ListingParser.parse(page)
+        let footprint = try #require(listing.footprint)
+        #expect(footprint.quote.hasPrefix("30\" x 48\""))
+    }
+
+    @Test func aRugTakesTheListedSizeAndOtherKindsDoNot() throws {
+        var page = try ListingParserTests.page("size-list")
+        page.detailsText = "24\" x 36\", 1\"D, 6 lbs."
+        let listing = ListingParser.parse(page)
+        let rug = SuggestionMatcherTests.product("mat", kind: .rug, width: nil, depth: nil)
+        let record = try #require(
+            SuggestionPageSizeReading.record(
+                from: listing.dimensions, footprint: listing.footprint, product: rug, readAt: Date()))
+        #expect(abs(record.width - 36 * Self.inch) < 1e-9 && abs(record.depth - 24 * Self.inch) < 1e-9)
+        #expect(record.height == nil)
+        let mirror = SuggestionMatcherTests.product("mirror", kind: .mirror, width: nil, depth: nil)
+        #expect(
+            SuggestionPageSizeReading.record(
+                from: listing.dimensions, footprint: listing.footprint, product: mirror, readAt: Date()) == nil)
+    }
+
+    @Test func severalSizesSayWhyNoneWasRead() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("size-list"))
+        guard case .failed(let hint, let reason) = SuggestionSizeRead.noSize(listing) else {
+            Issue.record("Expected a failure")
+            return
+        }
+        #expect(hint == "Several sizes on the page")
+        #expect(reason.contains("2 sizes"))
+        #expect(
+            SuggestionSizeRead.noSize(ProductListing(productURL: "https://shop.example.com/x"))
+                == SuggestionSizeRead.noSize)
+    }
+}

@@ -101,14 +101,24 @@ public struct SuggestionPageSizes: Sendable {
 /// Core's reading of a product page turned into a page size (decision 981): the width and depth the page states, and
 /// its height when it states one; no model reads or measures.
 public enum SuggestionPageSizeReading {
-    /// A record from the page's dimensions; `nil` when the page gives no width or no depth.
+    /// A record from the page's dimensions; `nil` when the page gives no width or no depth. A rug whose page gives no
+    /// lettered width and depth takes the plan size the page lists without letters (`footprint`), the longer length as
+    /// its width, since a rug is matched either way round; a mat's thickness on that line is not read, so it has no
+    /// height (decision 1091).
     public static func record(
-        from dimensions: StructuredDimensions, product: SuggestionProduct, readAt: Date
+        from dimensions: StructuredDimensions, footprint: ListedFootprint? = nil, product: SuggestionProduct,
+        readAt: Date
     ) -> PageSizeRecord? {
-        guard let width = dimensions.width?.value, let depth = dimensions.depth?.value, width > 0, depth > 0,
-            let ref = product.sources.first
-        else { return nil }
-        let height = dimensions.height.map(\.value).flatMap { $0 > 0 ? $0 : nil }
+        guard let ref = product.sources.first else { return nil }
+        var width = dimensions.width?.value
+        var depth = dimensions.depth?.value
+        var height = dimensions.height.map(\.value).flatMap { $0 > 0 ? $0 : nil }
+        if width == nil || depth == nil, product.kind == .rug, let footprint {
+            width = footprint.longer
+            depth = footprint.shorter
+            height = nil
+        }
+        guard let width, let depth, width > 0, depth > 0 else { return nil }
         return PageSizeRecord(
             source: ref.source, itemID: ref.itemID, productID: product.id, width: width, depth: depth,
             height: height, pageURL: product.pageURL, readAt: readAt)

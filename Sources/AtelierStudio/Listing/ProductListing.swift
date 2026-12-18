@@ -31,6 +31,29 @@ public struct StructuredDimensions: Codable, Sendable, Equatable {
     }
 }
 
+/// A plan size a page lists without naming its axes (`24" x 36"`): its two lengths in meters, in the page's order, and
+/// the line read (decision 1091). Which is the width is not known, so it fills no lettered dimension; a rug, matched
+/// either way round, may take it as its size.
+public struct ListedFootprint: Codable, Sendable, Equatable {
+    public var first: Double
+    public var second: Double
+    public var quote: String
+
+    public init(first: Double, second: Double, quote: String) {
+        self.first = first
+        self.second = second
+        self.quote = quote
+    }
+
+    public var longer: Double { max(first, second) }
+    public var shorter: Double { min(first, second) }
+
+    /// Both lengths within a millimeter of `other`'s, in either order.
+    public func isSameSize(as other: ListedFootprint) -> Bool {
+        abs(longer - other.longer) < 0.001 && abs(shorter - other.shorter) < 0.001
+    }
+}
+
 /// A 3D model a product page links to.
 public struct PageModelLink: Codable, Sendable, Equatable, Hashable {
     public enum Format: String, Codable, Sendable {
@@ -94,6 +117,13 @@ public struct ProductListing: Codable, Sendable, Equatable {
     /// does not.
     public var swatchMeters: Double?
 
+    /// Every distinct unlettered plan size the page lists, one to a line, as a rug's or mat's variants are (decision
+    /// 1091); `nil` when it lists none, and in listings read before it.
+    public var footprints: [ListedFootprint]?
+    /// The listed plan size the page is read as: the one its selection names, else the only one; `nil` when several are
+    /// listed and none is chosen.
+    public var footprint: ListedFootprint?
+
     /// The most photos kept: 24.
     public static let maximumPhotos = 24
 
@@ -102,8 +132,11 @@ public struct ProductListing: Codable, Sendable, Equatable {
         dimensions: StructuredDimensions = StructuredDimensions(), price: ReadValue<Money>? = nil,
         pageModels: [PageModelLink] = [], photos: [URL] = [], productURL: String, visibleText: String = "",
         notes: [String] = [], selection: ProductSelection? = nil, photoTexts: [String: String]? = nil,
-        swatches: [URL]? = nil, swatchMeters: Double? = nil
+        swatches: [URL]? = nil, swatchMeters: Double? = nil, footprints: [ListedFootprint]? = nil,
+        footprint: ListedFootprint? = nil
     ) {
+        self.footprints = footprints
+        self.footprint = footprint
         self.swatchMeters = swatchMeters
         self.name = name
         self.maker = maker
