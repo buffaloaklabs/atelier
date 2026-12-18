@@ -143,7 +143,14 @@ extension CaptureCommand {
     public struct SynthesizeMagicplan: ParsableCommand {
         public static let configuration = CommandConfiguration(
             commandName: "synthesize-magicplan",
-            abstract: "Write a made-up MagicPlan plan.xml of fixture rooms, to try the import without MagicPlan."
+            abstract: "Write a made-up MagicPlan plan.xml of fixture rooms, to try the import without MagicPlan.",
+            discussion: """
+                With --after, writes a made-up pair of plans of one rectangular fixture room such as living-rect: the \
+                room as it is to --output, and to --after the plan after the owner corrected it in MagicPlan, with a \
+                wall moved, a wall split, the ceiling raised, a window moved, a window removed, a door added, a \
+                fireplace and a radiator placed and two pieces of furniture, the uids kept, for trying an update \
+                (capture magicplan --update).
+                """
         )
 
         @Option(name: .customLong("room"), help: "A fixture room's name, such as living-rect. Repeatable.")
@@ -155,6 +162,9 @@ extension CaptureCommand {
         @Flag(help: "Add the real file's traps: repeated rooms, wall items among the doors, shared doors and more.")
         var traps = false
 
+        @Option(help: "Also write the room's made-up after plan into this folder; needs exactly one --room.")
+        var after: String?
+
         @Option(help: "The fixtures directory; found from ATELIER_FIXTURES_DIR or the current directory when omitted.")
         var fixtures: String?
 
@@ -162,11 +172,29 @@ extension CaptureCommand {
 
         public func validate() throws {
             guard !rooms.isEmpty else { throw ValidationError("Pass at least one --room.") }
+            if after != nil {
+                guard rooms.count == 1 else { throw ValidationError("--after takes exactly one --room.") }
+                guard !traps else { throw ValidationError("--after cannot be used with --traps.") }
+            }
         }
 
         public func run() throws {
             let catalog = try fixtures.map { FixtureCatalog(root: URL(fileURLWithPath: $0)) } ?? FixtureCatalog()
             let fixtureRooms = try rooms.map { try catalog.room($0).validated() }
+            if let after {
+                let pair: (before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport)
+                do {
+                    pair = try SyntheticMagicPlanUpdate.pair(of: fixtureRooms[0])
+                } catch {
+                    var standardError = StandardError()
+                    print(error.description, to: &standardError)
+                    throw ExitCode(2)
+                }
+                try pair.before.write(to: URL(fileURLWithPath: output))
+                try pair.after.write(to: URL(fileURLWithPath: after))
+                print("Wrote a made-up MagicPlan plan.xml of \(rooms[0]) to \(output) and its after plan to \(after)")
+                return
+            }
             let export =
                 traps
                 ? SyntheticMagicPlanExport.withTraps(fixtureRooms) : SyntheticMagicPlanExport.row(of: fixtureRooms)

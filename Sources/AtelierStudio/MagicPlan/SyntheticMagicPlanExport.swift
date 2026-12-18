@@ -345,7 +345,7 @@ public struct SyntheticMagicPlanExport: Sendable {
 
     /// A fixture room as a MagicPlan room at `x` along the row: points clockwise on the page, starting at the outline's
     /// first vertex, so fixture wall `k` is the file's wall `n − 1 − k`, run the other way.
-    private static func roomSpec(of room: AtelierCore.Room, at x: Double) -> RoomSpec {
+    static func roomSpec(of room: AtelierCore.Room, at x: Double) -> RoomSpec {
         let minimum = Vec2(x: room.outline.map(\.x).min() ?? 0, z: room.outline.map(\.z).min() ?? 0)
         let count = room.outline.count
         let points = (0..<count).map { room.outline[(count - $0) % count] - minimum }
