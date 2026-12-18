@@ -684,7 +684,7 @@ extension PieceStyle: SchemaDescribed {
             [
                 "choice": .record(
                     [
-                        "typical": .array(items: profileID, minItems: 1),
+                        "typical": .array(items: profileID, minItems: nil),
                         "compatible": .array(items: profileID, minItems: nil),
                         "date": .date,
                     ],

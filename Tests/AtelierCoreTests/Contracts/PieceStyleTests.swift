@@ -35,6 +35,16 @@ struct PieceStyleTests {
         #expect(style.origin == .owner)
     }
 
+    /// The owner may say a piece is typical of nothing, or compatible only (decision 1074).
+    @Test func aChoiceWithNoTypicalProfileIsValid() throws {
+        let style = PieceStyle(choice: PieceStyle.Choice(typical: [], compatible: ["modern"], date: Self.date))
+        #expect(style.verdict(for: "modern") == .compatible)
+        #expect(style.verdict(for: "japandi") == .off)
+        _ = try PieceList(pieces: [Self.styled(style)]).validated()
+        _ = try PieceList(pieces: [Self.styled(PieceStyle(choice: PieceStyle.Choice(typical: [], date: Self.date)))])
+            .validated()
+    }
+
     @Test func judgedLeavesAnUnnamedProfileOut() {
         let style = PieceStyle(judged: Self.judged(["japandi": .typical, "modern": .off]))
         #expect(style.verdict(for: "japandi") == .typical)
@@ -90,10 +100,6 @@ struct PieceStyleTests {
 
     static let problems: [(String, PieceStyle, String)] = [
         ("neither", PieceStyle(), "/pieces/0/style"),
-        (
-            "no typical", PieceStyle(choice: PieceStyle.Choice(typical: [], date: date)),
-            "/pieces/0/style/choice/typical"
-        ),
         (
             "bad ID", PieceStyle(choice: PieceStyle.Choice(typical: ["Japandi"], date: date)),
             "/pieces/0/style/choice/typical/0"

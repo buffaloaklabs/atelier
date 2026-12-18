@@ -11,13 +11,17 @@ public enum PieceStyleConstants {
     public static let offWeight = 0.0
     /// A second profile whose score is within this of the closest is shown as close behind.
     public static let runnerUpMargin = 0.2
-    /// Fewer placed pieces with a reading than this is a weak basis, said in words.
+    /// Fewer placed pieces whose readings consider the marked profile than this is a weak basis, said in words.
     public static let weakBasisBelow = 2
+    /// The share of the placed pieces with a reading whose readings must consider a profile before it may be marked
+    /// (decision 1070): a profile only some readings name, judged before it shipped, never claims the room.
+    public static let consideredShare = 0.5
 }
 
-/// Which profile the pieces placed on a layout are closest to (decision 1061): each profile scored by the mean of what
-/// its verdict counts over the placed items whose piece has a reading naming it. Items count, not distinct pieces, so
-/// two chairs of one piece count twice. A piece with no reading is counted among the placed pieces only.
+/// Which profile the pieces placed on a layout are closest to (decisions 1061 and 1070): each profile scored by the mean
+/// of what its verdict counts over the placed items whose piece has a reading considering it. Items count, not distinct
+/// pieces, so two chairs of one piece count twice. A piece with no reading is counted among the placed pieces only. A
+/// profile considered by fewer than half of the pieces with a reading is never marked.
 public struct PieceStyleBlend: Sendable, Equatable {
     /// One profile's score.
     public struct Score: Sendable, Equatable {
@@ -34,10 +38,15 @@ public struct PieceStyleBlend: Sendable, Equatable {
         }
     }
 
-    /// The best profile; `nil` when none scores above 0.
+    /// The best profile that may be marked; `nil` when none scores above 0.
     public var closest: Score?
-    /// A second profile within `PieceStyleConstants.runnerUpMargin` of the closest, scoring above 0.
+    /// A second markable profile within `PieceStyleConstants.runnerUpMargin` of the closest, scoring above 0.
     public var runnerUp: Score?
+    /// Whether the runner-up scores exactly as the closest does: a tie, said in words (decision 1070).
+    public var isTie: Bool {
+        guard let closest, let runnerUp else { return false }
+        return abs(closest.score - runnerUp.score) <= 1e-9
+    }
     /// The placed items whose piece has a reading: the N of "from N of M".
     public var withReading: Int
     /// The placed items whose piece is in the catalog: the M.
@@ -45,9 +54,18 @@ public struct PieceStyleBlend: Sendable, Equatable {
     /// Every profile a reading names, best first, ties in the order of the profiles given.
     public var scores: [Score]
 
-    /// Whether N is below `PieceStyleConstants.weakBasisBelow` (and above 0).
+    /// The pieces whose readings consider the marked profile: the N of "from N of M" (decision 1070); else every
+    /// piece with a reading.
+    public var basisCount: Int { closest?.pieces ?? withReading }
+
+    /// Whether the basis is above 0 and below `PieceStyleConstants.weakBasisBelow`.
     public var isWeakBasis: Bool {
-        withReading > 0 && withReading < PieceStyleConstants.weakBasisBelow
+        basisCount > 0 && basisCount < PieceStyleConstants.weakBasisBelow
+    }
+
+    /// Whether a profile considered by `pieces` of `withReading` readings may be marked.
+    public static func mayBeMarked(pieces: Int, withReading: Int) -> Bool {
+        withReading > 0 && Double(pieces) >= PieceStyleConstants.consideredShare * Double(withReading) - 1e-9
     }
 
     public init(closest: Score?, runnerUp: Score?, withReading: Int, placed: Int, scores: [Score]) {
@@ -84,16 +102,52 @@ public struct PieceStyleBlend: Sendable, Equatable {
             abs(lhs.element.score - rhs.element.score) > 1e-9
                 ? lhs.element.score > rhs.element.score : lhs.offset < rhs.offset
         }.map(\.element)
-        let closest = ranked.first.flatMap { $0.score > 1e-9 ? $0 : nil }
+        let markable = ranked.filter {
+            $0.score > 1e-9 && mayBeMarked(pieces: $0.pieces, withReading: read.count)
+        }
+        let closest = markable.first
         var runnerUp: Score?
-        if let closest, ranked.count > 1 {
-            let second = ranked[1]
-            if second.score > 1e-9, closest.score - second.score <= PieceStyleConstants.runnerUpMargin + 1e-9 {
-                runnerUp = second
-            }
+        if let closest, markable.count > 1 {
+            let second = markable[1]
+            if closest.score - second.score <= PieceStyleConstants.runnerUpMargin + 1e-9 { runnerUp = second }
         }
         return PieceStyleBlend(
             closest: closest, runnerUp: runnerUp, withReading: read.count, placed: placed.count, scores: ranked)
+    }
+}
+
+/// A name from a product page, made safe to quote in a prompt as data (decision 1071): every run of whitespace and
+/// newlines one space, control characters and Markdown's `#`, backticks, `*`, `_`, `[`, `]`, `<`, `>`, `|` and `~`
+/// dropped, double quotes made single, at most `maximumLength` characters.
+public enum QuotedName {
+    public static let maximumLength = 80
+    static let dropped: Set<Character> = ["#", "`", "*", "_", "[", "]", "<", ">", "|", "~", "\\"]
+
+    public static func clean(_ text: String) -> String {
+        var words = ""
+        var pendingSpace = false
+        for character in text {
+            if character.isWhitespace || character.isNewline {
+                pendingSpace = !words.isEmpty
+                continue
+            }
+            if dropped.contains(character)
+                || character.unicodeScalars.allSatisfy({
+                    $0.properties.generalCategory == .control || $0.properties.generalCategory == .format
+                })
+            {
+                continue
+            }
+            if pendingSpace {
+                words.append(" ")
+                pendingSpace = false
+            }
+            words.append(character == "\"" ? "'" : character)
+        }
+        if words.count > maximumLength {
+            words = String(words.prefix(maximumLength)).trimmingCharacters(in: .whitespaces)
+        }
+        return words
     }
 }
 
@@ -125,7 +179,8 @@ public struct KeptPieceStyle: Sendable, Equatable {
             let typical = style.typicalProfiles(in: ids).compactMap { titles[$0] }
             let compatible = style.compatibleProfiles(in: ids).compactMap { titles[$0] }
             guard !typical.isEmpty || !compatible.isEmpty else { continue }
-            notes[item.id] = KeptPieceStyle(pieceName: piece.name, typical: typical, compatible: compatible)
+            notes[item.id] = KeptPieceStyle(
+                pieceName: QuotedName.clean(piece.name), typical: typical, compatible: compatible)
         }
         return notes
     }

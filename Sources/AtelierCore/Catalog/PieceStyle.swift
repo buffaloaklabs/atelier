@@ -16,7 +16,8 @@ public struct PieceStyle: Codable, Sendable, Equatable {
 
     /// The owner's choice: complete, so a profile they mark neither typical nor compatible reads `off`.
     public struct Choice: Codable, Sendable, Equatable {
-        /// Profile IDs the piece is typical of; at least one.
+        /// Profile IDs the piece is typical of; may be empty, so the owner can say a piece is typical of nothing
+        /// (decision 1074).
         public var typical: [String]
         /// Profile IDs it is compatible with; none also typical.
         public var compatible: [String]
@@ -98,13 +99,11 @@ public struct PieceStyle: Codable, Sendable, Equatable {
         text.utf8.count == 64 && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
-    /// Adds an issue under `path` for each problem: neither part, a choice with no typical profile or a profile
-    /// marked twice, a profile ID that is not one, a judged origin of `owner`, a prompt version below 1, an empty model,
+    /// Adds an issue under `path` for each problem: neither part, a profile marked twice, a profile ID that is not one, a judged origin of `owner`, a prompt version below 1, an empty model,
     /// a digest that is not 64 lowercase hex characters, and a judgment with no verdicts.
     func check(at path: String, into issues: inout IssueList) {
         if choice == nil, judged == nil { issues.add(path, "has neither the owner's choice nor a judged reading") }
         if let choice {
-            if choice.typical.isEmpty { issues.add("\(path)/choice/typical", "is empty; mark at least one profile") }
             for (key, ids) in [("typical", choice.typical), ("compatible", choice.compatible)] {
                 var seen: Set<String> = []
                 for (index, id) in ids.enumerated() {

@@ -331,7 +331,6 @@
                 "pattern" : "^[a-z0-9-]{1,80}$",
                 "type" : "string"
               },
-              "minItems" : 1,
               "type" : "array"
             }
           },
