@@ -540,3 +540,85 @@ struct FeedTranslatorJoinTests {
         #expect(result.deletes == ["101:7"] && result.products.map(\.itemID) == ["202:7"])
     }
 }
+
+/// An address built from a `template` (decision 1100): a feed that gives only a handle still has page links.
+@Suite("FeedTranslator templates")
+struct FeedTranslatorTemplateTests {
+    static func feed(
+        _ format: PluginFeed.Format, page: FieldSpec, photos: FieldMapping? = nil, rowPath: String? = nil
+    ) -> PluginFeed {
+        var fields: [String: FieldMapping] = [
+            "itemID": .column("id"), "name": .column("title"), "pageURL": .spec(page),
+        ]
+        fields["photos"] = photos
+        return PluginFeed(
+            url: "https://shop.example.com/products.json", format: format, fields: fields, rowPath: rowPath)
+    }
+
+    static func run(_ feed: PluginFeed, _ text: String) -> TranslationResult {
+        FeedTranslator.translate(
+            Data(text.utf8), feed: feed, source: "example-shop", fetchedAt: FeedTranslatorTests.fetched,
+            maxRecords: 100, gate: URLGate(hosts: ["shop.example.com", "cdn.example.com"]),
+            redactor: SecretRedactor(secrets: []))
+    }
+
+    static let page = FieldSpec(template: "https://shop.example.com/products/{handle}")
+
+    @Test func aCSVFillsItsTemplateFromAColumn() {
+        let text = "id,title,handle\n1,Example Sofa,example-sofa\n2,Example Chair, example chair/2 \n3,Example Lamp,\n"
+        let result = Self.run(Self.feed(.csv, page: Self.page), text)
+        #expect(
+            result.products.map(\.pageURL) == [
+                "https://shop.example.com/products/example-sofa",
+                "https://shop.example.com/products/example%20chair%2F2",
+            ])
+        #expect(result.invalidRows == 1 && result.problems.contains { $0.contains("no item ID, name or page link") })
+        #expect(result.unmappedColumns.isEmpty, "\(result.unmappedColumns)")
+    }
+
+    @Test func aJSONFeedFillsPathsAndAPhotoTemplate() {
+        let feed = Self.feed(
+            .json, page: FieldSpec(template: "https://shop.example.com/{vendor.slug}/products/{handle}"),
+            photos: .spec(FieldSpec(template: "https://cdn.example.com/images/{images[0].key}.jpg")),
+            rowPath: "products")
+        let text = """
+            {"products": [
+              {"id": 1, "title": "Example Sofa", "handle": "example-sofa", "vendor": {"slug": "maker"},
+               "images": [{"key": "s-1"}]},
+              {"id": 2, "title": "Example Chair", "handle": "example-chair", "vendor": {"slug": "maker"}}
+            ]}
+            """
+        let result = Self.run(feed, text)
+        #expect(
+            result.products.map(\.pageURL) == [
+                "https://shop.example.com/maker/products/example-sofa",
+                "https://shop.example.com/maker/products/example-chair",
+            ])
+        #expect(result.products.map(\.photos.count) == [1, 0])
+        #expect(result.products.first?.photos.first?.url == "https://cdn.example.com/images/s-1.jpg")
+    }
+
+    @Test func aPlaceholderWithSeveralValuesLeavesTheFieldOutAndIsNamed() {
+        let feed = Self.feed(.json, page: Self.page, rowPath: "products")
+        let text = """
+            {"products": [
+              {"id": 1, "title": "Example Sofa", "handle": "example-sofa"},
+              {"id": 2, "title": "Example Chair", "handle": ["a", "b"]},
+              {"id": 3, "title": "Example Lamp", "handle": ["", "example-lamp"]}
+            ]}
+            """
+        let result = Self.run(feed, text)
+        #expect(result.products.map(\.itemID) == ["1", "3"] && result.invalidRows == 1)
+        let named = result.problems.filter { $0.contains("placeholder handle holds 2 values") }
+        #expect(named.count == 1 && named[0].hasPrefix("Record 2:"), "\(result.problems)")
+    }
+
+    @Test func aPatternAppliesToTheFilledValueAndTheLinkIsStillGated() {
+        let feed = Self.feed(
+            .csv,
+            page: FieldSpec(template: "https://shop.example.com/products/{handle}", pattern: "^(.+/products/[a-z-]+)$"))
+        let result = Self.run(feed, "id,title,handle\n1,Example Sofa,example-sofa\n2,Example Chair,Chair 2\n")
+        #expect(result.products.map(\.itemID) == ["1"])
+        #expect(result.problems.contains { $0.contains("does not match its pattern") })
+    }
+}

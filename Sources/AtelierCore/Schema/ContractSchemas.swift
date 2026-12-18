@@ -1211,8 +1211,13 @@ extension FieldSpec: SchemaDescribed {
                 "join": .string(
                     enum: nil, pattern: "^[^\\s\\u0000-\\u001f\\u007f]{1,\(maximumJoinLength)}$",
                     description: "Joins the one value of each of two or more columns into itemID (itemID only)."),
-            ], optional: ["column", "columns", "split", "constant", "pattern", "group", "unit", "join"],
-            description: "One field's source: exactly one of column, columns or constant.")
+                "template": .string(
+                    enum: nil, pattern: "^https://[^{}/@?#%:\\\\]+/",
+                    description:
+                        "An address from fixed text and {path} placeholders, each value percent-encoded; {{ and }} are "
+                        + "literal braces (pageURL, affiliateURL and photos only)."),
+            ], optional: ["column", "columns", "split", "constant", "template", "pattern", "group", "unit", "join"],
+            description: "One field's source: exactly one of column, columns, constant or template.")
     }
 }
 

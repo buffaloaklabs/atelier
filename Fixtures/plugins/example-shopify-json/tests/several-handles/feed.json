@@ -1,0 +1,78 @@
+{
+  "products": [
+    {
+      "id": 7101,
+      "title": "Example Pine Bench",
+      "handle": "example-pine-bench",
+      "body_html": "<p>A made-up bench.</p>",
+      "vendor": "Example Maker",
+      "product_type": "Bench",
+      "created_at": "2026-11-02T10:00:00-05:00",
+      "tags": [
+        "made-up"
+      ],
+      "variants": [
+        {
+          "id": 71011,
+          "title": "Default Title",
+          "price": "199.00",
+          "sku": "EX-BENCH-1",
+          "available": true
+        }
+      ],
+      "images": [
+        {
+          "id": 71012,
+          "src": "https://cdn.example.com/files/pine-bench.jpg",
+          "position": 1
+        }
+      ]
+    },
+    {
+      "id": 7102,
+      "title": "Example Cane Chair",
+      "handle": [
+        "example-cane-chair",
+        "cane-chair"
+      ],
+      "body_html": "<p>A made-up chair.</p>",
+      "vendor": "Example Maker",
+      "product_type": "Chair",
+      "created_at": "2026-11-02T10:00:00-05:00",
+      "tags": [
+        "made-up"
+      ],
+      "variants": [
+        {
+          "id": 71021,
+          "title": "Default Title",
+          "price": "240.00",
+          "sku": "EX-CHAIR-2",
+          "available": true
+        }
+      ],
+      "images": []
+    },
+    {
+      "id": 7103,
+      "title": "Example Clay Vase",
+      "body_html": "<p>A made-up vase.</p>",
+      "vendor": "Example Maker",
+      "product_type": "Vase",
+      "created_at": "2026-11-02T10:00:00-05:00",
+      "tags": [
+        "made-up"
+      ],
+      "variants": [
+        {
+          "id": 71031,
+          "title": "Default Title",
+          "price": "45.00",
+          "sku": "EX-VASE-1",
+          "available": true
+        }
+      ],
+      "images": []
+    }
+  ]
+}

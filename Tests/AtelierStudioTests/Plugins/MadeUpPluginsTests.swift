@@ -11,6 +11,7 @@ struct MadeUpPluginsTests {
     static let root = repoRoot.appending(path: "Fixtures/plugins")
     static let good = [
         "example-json-api", "example-xml-feed", "example-pages", "example-graphql-feed", "example-expired",
+        "example-shopify-json",
     ]
 
     static func folder(_ id: String) -> URL { root.appending(path: id, directoryHint: .isDirectory) }
@@ -117,6 +118,34 @@ struct MadeUpPluginsTests {
         #expect(products.map(\.itemID) == ["JA-1", "JA-2", "JA-3", "JA-4", "JA-5"])
         #expect(products[0].dimensions?.width == "84 in" && products[0].offers.first?.amount == "1899.00")
         #expect(SourceRegistry.load(store: rig.store).source(id: "example-json-api") != nil)
+    }
+
+    /// A store shaped like Shopify's `/products.json`: page numbers until an empty page, and page links built from
+    /// each product's handle by a template (decision 1100).
+    @Test func theShopifyShapedFeedIsReadUntilAnEmptyPageWithPageLinksFromHandles() async throws {
+        let base = "https://shop.example.com/products.json?limit=250&page="
+        let transport = StandInTransport([
+            base + "1": Self.recorded("example-shopify-json", "page-1.json"),
+            base + "2": Self.recorded("example-shopify-json", "page-2.json"),
+            base + "3": Self.recorded("example-shopify-json", "page-3.json"),
+        ])
+        let rig = try Rig("example-shopify-json", transport: transport)
+        defer { rig.clean() }
+        let summary = try await rig.run()
+        #expect(summary.complete && summary.products == 5 && summary.requests == 3, "\(summary)")
+        let products = try rig.products(summary)
+        #expect(products.map(\.itemID) == ["7001", "7002", "7003", "7004", "7005"])
+        #expect(products[0].pageURL == "https://shop.example.com/products/example-oak-sofa")
+        #expect(products[0].photos.count == 2 && products[0].offers.first?.amount == "1899.00")
+        #expect(products[0].offers.first?.currency == "USD" && products[0].maker == "Example Maker")
+    }
+
+    /// A handle that is a list, or none, leaves the product without a page link: skipped, never guessed.
+    @Test func theShopifyShapedCaseSkipsAProductWithSeveralHandles() {
+        let report = PluginCheck.run(folder: Self.folder("example-shopify-json"))
+        let item = report.cases.first { $0.name == "several-handles" }
+        #expect(item?.rows == 3 && item?.products == 1 && item?.invalidRows == 2, "\(item?.problems ?? [])")
+        #expect(item?.problems.contains { $0.contains("placeholder handle holds 2 values") } == true)
     }
 
     @Test func theXMLFeedIsRead() async throws {

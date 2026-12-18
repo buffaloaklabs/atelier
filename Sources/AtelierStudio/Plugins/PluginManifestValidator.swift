@@ -370,7 +370,10 @@ public enum PluginManifestValidator {
                 let names: [String]
                 switch mapping {
                 case .column(let name): names = [name]
-                case .spec(let spec): names = (spec.column.map { [$0] } ?? []) + (spec.columns ?? [])
+                case .spec(let spec):
+                    names =
+                        (spec.column.map { [$0] } ?? []) + (spec.columns ?? [])
+                        + ((spec.template.flatMap { try? FieldTemplate($0) })?.placeholders ?? [])
                 }
                 for name in names { validatePath(name, in: feed.format, at: path, allowEmpty: false, error: error) }
             }
@@ -380,8 +383,10 @@ public enum PluginManifestValidator {
                 }
                 continue
             }
-            let sources = [spec.column != nil, spec.columns != nil, spec.constant != nil].filter { $0 }.count
-            if sources != 1 { error(path, "must name exactly one of column, columns or constant") }
+            let sources = [spec.column != nil, spec.columns != nil, spec.constant != nil, spec.template != nil]
+                .filter { $0 }.count
+            if sources != 1 { error(path, "must name exactly one of column, columns, constant or template") }
+            if let template = spec.template { validateTemplate(template, target: target, at: path, error: error) }
             if spec.columns?.isEmpty == true { error(path, "columns must not be empty") }
             if let join = spec.join {
                 validateJoin(join, spec: spec, target: target, at: path, error: error)
@@ -413,6 +418,40 @@ public enum PluginManifestValidator {
                 "join must be 1 to \(FieldSpec.maximumJoinLength) characters with no whitespace or control character")
         }
         if (spec.columns?.count ?? 0) < 2 { error(path, "join needs columns naming two or more") }
+    }
+
+    /// A `template` (decision 1100): on an address field alone, at most `FieldSpec.maximumTemplateLength` characters
+    /// and `FieldSpec.maximumTemplatePlaceholders` placeholders, at least one, braces balanced, and starting with
+    /// `https://` and a literal host followed by `/`, so no value it reads can choose the scheme, the host or a user name.
+    static func validateTemplate(
+        _ text: String, target: String, at path: String, error: (String, String) -> Void
+    ) {
+        if !FieldSpec.templateTargets.contains(target) {
+            error(path, "template applies to \(FieldSpec.templateTargetList) only")
+        }
+        if text.count > FieldSpec.maximumTemplateLength {
+            error(path, "template is longer than \(FieldSpec.maximumTemplateLength) characters")
+        }
+        let template: FieldTemplate
+        do { template = try FieldTemplate(text) } catch let problem {
+            error(path, "template \(problem)")
+            return
+        }
+        let count = template.placeholders.count
+        if count == 0 { error(path, "template has no placeholder; use constant for fixed text") }
+        if count > FieldSpec.maximumTemplatePlaceholders {
+            error(path, "template has more than \(FieldSpec.maximumTemplatePlaceholders) placeholders")
+        }
+        let prefix = template.literalPrefix
+        let scheme = "https://"
+        let authority = prefix.hasPrefix(scheme) ? prefix.dropFirst(scheme.count).prefix { $0 != "/" } : ""
+        let host = HostNames.normalized(String(authority))
+        if !prefix.hasPrefix(scheme) || authority.isEmpty || authority.count == prefix.count - scheme.count
+            || authority.contains(where: { "@?#%:\\{}".contains($0) }) || host.isEmpty || HostNames.isIPLiteral(host)
+            || URL(string: scheme + authority + "/")?.host == nil
+        {
+            error(path, "template must start with https:// and a host named by name, then /, before any placeholder")
+        }
     }
 
     /// A path of the feed's own language, with an attribute step only where the format has attributes.

@@ -86,7 +86,7 @@ A mapping is a column name (a string), or an object:
 "dimensions.height": { "column": "h", "unit": "cm" }
 ```
 
-An object names exactly one of `column`, `columns` or `constant`, and may add:
+An object names exactly one of `column`, `columns`, `constant` or `template`, and may add:
 
 - `split`: cut each cell at this text and trim the pieces (`photos` only).
 - `join`: for `itemID` only, with `columns` naming two or more columns or paths, build one value from all of them, in order, with this text between: 1 to 4 characters, no whitespace. Each part must read exactly one non-empty value, trimmed. When any part is missing or empty the record has no item ID and is skipped, as with an unmapped one; nothing is joined from the parts that are there. A part that reads several values (a JSON array, a repeated XML element) also skips the record, with a problem naming the path: the host never picks one. A `pattern` applies to the joined value.
@@ -94,6 +94,46 @@ An object names exactly one of `column`, `columns` or `constant`, and may add:
 - `unit`: for a dimension, in place of `defaultUnit`.
 
 `columns` without `join` is for `photos` alone, and reads every value of each column.
+
+### Templates
+
+A `template` builds an address from fixed text and placeholders, for a feed that gives part of an address but not all of it:
+
+```json
+"pageURL": { "template": "https://shop.example.com/products/{handle}" }
+```
+
+- A placeholder is `{<path>}`, where `<path>` is a column name or a path, as `column` takes (`{handle}`, `{vendor.slug}`, `{variants[0].sku}`). `{{` and `}}` write a literal `{` and `}`.
+- Each placeholder must read exactly one non-empty value, trimmed, as each part of a `join` must. When any placeholder is missing or empty the field is left out for that record; when one reads several values (a JSON array, a repeated XML element) the field is left out too, with a problem naming the path. A record left without a `pageURL` is skipped; a `photos` or `affiliateURL` template that fills nothing leaves that field out and keeps the record.
+- Each value is percent-encoded as one segment of a URL path: every character but letters, digits, `-`, `.`, `_` and `~` is encoded, so a value can never add a `/`, `?`, `#` or `@` of its own (`chair/2` becomes `chair%2F2`, a space `%20`). A value of `.` or `..` fills nothing. Write a template for a value that is part of an address, not one that is a whole address: a column that already holds an address is mapped with `column`.
+- `pattern` and `group` apply to the filled value, as to a joined one; `split` applies only to `photos`, as always.
+- A template is allowed on `pageURL`, `affiliateURL` and `photos` alone. It is at most 500 characters with 1 to 8 placeholders, its braces must be balanced, and it must start with `https://`, a host by name (no IP address, port or user name) and `/` before its first placeholder, so no value read from the feed can choose the scheme or the host.
+- The address it builds is checked as any other: `pageURL` and `affiliateURL` must be public `https` addresses with no credentials or IP address, and each photo must be on a declared host.
+
+A Shopify store's public `/products.json` is one such feed. Each product has an `id`, a `title`, a `handle`, `body_html`, a `vendor`, a `product_type`, `variants[]` with a `price` and a `sku`, and `images[]` with a `src`, but no page address; the page is `/products/<handle>` on the store's host. Read it a page at a time until a page has no products:
+
+```json
+"feed": {
+  "url": "https://shop.example.com/products.json?limit=250",
+  "format": "json",
+  "rowPath": "products",
+  "pagination": { "type": "page", "param": "page", "maxPages": 40 },
+  "fields": {
+    "itemID": "id",
+    "name": "title",
+    "pageURL": { "template": "https://shop.example.com/products/{handle}" },
+    "maker": "vendor",
+    "category": "product_type",
+    "description": "body_html",
+    "identifiers.sku": "variants[0].sku",
+    "offers.amount": "variants[0].price",
+    "offers.currency": { "constant": "USD" },
+    "photos": "images[*].src"
+  }
+}
+```
+
+The host asks for `products.json?limit=250&page=1`, then `page=2`, and so on, and the first page with no product ends the feed (`complete`). Add `"size": 250` to the pagination to stop at the first page shorter than 250 instead, which saves the last request. The price is the first variant's and the currency a `constant`, since the feed names none; check that the store sells in US dollars. Declare the store's host and the host its photos are served from in `network.hosts`, and set `network.maxRecords`. `Fixtures/plugins/example-shopify-json/` in the repository is this plugin over a made-up store.
 
 Use `join` when the source's own ID is unique only within part of the feed, such as a network's feed of several merchants whose product IDs may repeat from one merchant to the next. Join the field that names the merchant's catalog with the product's ID:
 
@@ -109,7 +149,7 @@ The fields a mapping may fill:
 
 | Field | Notes |
 |---|---|
-| `itemID`, `name`, `pageURL` | Required (a pages plugin needs `pageURL` alone). A row without one is skipped. `itemID` may join several columns (`join`, above). `pageURL` must be a public `https` address with no IP address or credentials; it may be on any host, since it is a link and is never fetched. |
+| `itemID`, `name`, `pageURL` | Required (a pages plugin needs `pageURL` alone). A row without one is skipped. `itemID` may join several columns (`join`, above), and `pageURL` may be built by a `template` (Templates, above). `pageURL` must be a public `https` address with no IP address or credentials; it may be on any host, since it is a link and is never fetched. |
 | `affiliateURL` | An address the owner may open in place of `pageURL`, such as a network's tracking link. `pageURL` stays the product's identity link; this one is optional, public `https` with no fragment, no credentials and no IP address (the rules of `pageURL`), may be on any host (nothing fetches it), and one that is refused is dropped with the record kept. `atelier suggestions for` prints it. |
 | `maker`, `category`, `description` | Text as written. `category` is the path (`Furniture > Living Room > Sofas`). |
 | `identifiers.gtin`, `.mpn`, `.asin`, `.sku` | An identifier; `mpn` is read with the `maker`. |
@@ -123,7 +163,7 @@ A duplicate `itemID` keeps the first. A row with the wrong number of fields is s
 
 ## Paths
 
-A JSON or XML feed's `rowPath` and each mapping's `column` or `columns` are paths in one small language, no scripting: dotted names (`data.items`), an index (`images[0]`), every element (`images[*]`) and, last in an XML path, an attribute (`price.@currency`, `product.@id`). A path is at most 200 characters and 12 steps. A name on an array applies to each element, and `[*]` or `[0]` on a value that is not an array reads the value, so an XML element that appears once reads as one that repeats. `rowPath` reads the records; each other path starts at a record. An XML document must be UTF-8 or ASCII (a UTF-16 or UTF-32 document, or one that declares another `encoding`, is refused) and is read as objects: an element's children and `@attributes` are its fields, its text is its value (`#text` beside children or attributes), and a prefix is part of a name (`g:price`). A document with a `<!DOCTYPE`, an entity or any other declaration is refused (the parse stops at the first one), and nothing external is ever read. A JSON or XML response is parsed only up to 64 MB (`network.maxDocumentBytes` may set it lower, never higher), apart from `maxBytes`; a larger one is an error on the first page and ends a later page's run incomplete. An XML feed whose last page has no record elements, but still the parent element, is the end of the feed. A `rowPath` that reaches nothing at all is a problem, not the last page.
+A JSON or XML feed's `rowPath` and each mapping's `column`, `columns` or `template` placeholder are paths in one small language, no scripting: dotted names (`data.items`), an index (`images[0]`), every element (`images[*]`) and, last in an XML path, an attribute (`price.@currency`, `product.@id`). A path is at most 200 characters and 12 steps. A name on an array applies to each element, and `[*]` or `[0]` on a value that is not an array reads the value, so an XML element that appears once reads as one that repeats. `rowPath` reads the records; each other path starts at a record. An XML document must be UTF-8 or ASCII (a UTF-16 or UTF-32 document, or one that declares another `encoding`, is refused) and is read as objects: an element's children and `@attributes` are its fields, its text is its value (`#text` beside children or attributes), and a prefix is part of a name (`g:price`). A document with a `<!DOCTYPE`, an entity or any other declaration is refused (the parse stops at the first one), and nothing external is ever read. A JSON or XML response is parsed only up to 64 MB (`network.maxDocumentBytes` may set it lower, never higher), apart from `maxBytes`; a larger one is an error on the first page and ends a later page's run incomplete. An XML feed whose last page has no record elements, but still the parent element, is the end of the feed. A `rowPath` that reaches nothing at all is a problem, not the last page.
 
 ## Requests with a body
 

@@ -88,6 +88,14 @@ The keys that matter most:
 
 A row's item ID is then `9001:GQ-1`, and a row missing either part is skipped. Do not use the page address instead: it changes with a redesign or a tracking parameter. `manifest.md` has the rules for `join`.
 
+A mapping names one of four sources: a `column` (a bare string is short for one), several `columns`, a `constant`, or a `template`. A feed that gives only part of a page address, such as a Shopify store's `/products.json`, which gives each product's `handle`, builds the address with a template:
+
+```json
+"pageURL": { "template": "https://shop.example.com/products/{handle}" }
+```
+
+Each `{…}` is filled with that column's or path's one value, percent-encoded, and a product whose `handle` is missing is skipped. A template is allowed on `pageURL`, `affiliateURL` and `photos`, and must start with `https://` and the host. `manifest.md` has the rules and a whole Shopify example.
+
 ### 2. Add a test case
 
 A test case is a saved copy of the feed and, once you trust it, the products it should make:

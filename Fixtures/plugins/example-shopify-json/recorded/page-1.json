@@ -1,0 +1,87 @@
+{
+  "products": [
+    {
+      "id": 7001,
+      "title": "Example Oak Sofa",
+      "handle": "example-oak-sofa",
+      "body_html": "<p>A made-up sofa.</p>",
+      "vendor": "Example Maker",
+      "product_type": "Sofa",
+      "created_at": "2026-11-02T10:00:00-05:00",
+      "tags": [
+        "made-up"
+      ],
+      "variants": [
+        {
+          "id": 70011,
+          "title": "Default Title",
+          "price": "1899.00",
+          "sku": "EX-SOFA-1",
+          "available": true
+        }
+      ],
+      "images": [
+        {
+          "id": 70012,
+          "src": "https://cdn.example.com/files/oak-sofa-1.jpg",
+          "position": 1
+        },
+        {
+          "id": 70012,
+          "src": "https://cdn.example.com/files/oak-sofa-2.jpg",
+          "position": 2
+        }
+      ]
+    },
+    {
+      "id": 7002,
+      "title": "Example Linen Armchair",
+      "handle": "example-linen-armchair",
+      "body_html": "<p>A made-up armchair.</p>",
+      "vendor": "Example Maker",
+      "product_type": "Armchair",
+      "created_at": "2026-11-02T10:00:00-05:00",
+      "tags": [
+        "made-up"
+      ],
+      "variants": [
+        {
+          "id": 70021,
+          "title": "Default Title",
+          "price": "749.00",
+          "sku": "EX-CHAIR-1",
+          "available": true
+        }
+      ],
+      "images": [
+        {
+          "id": 70022,
+          "src": "https://cdn.example.com/files/linen-armchair.jpg",
+          "position": 1
+        }
+      ]
+    },
+    {
+      "id": 7003,
+      "title": "Example Walnut Side Table",
+      "handle": "example-walnut-side-table",
+      "body_html": "<p>A made-up side table.</p>",
+      "vendor": "Example Maker",
+      "product_type": "Side Table",
+      "created_at": "2026-11-02T10:00:00-05:00",
+      "tags": [
+        "made-up"
+      ],
+      "variants": [
+        {
+          "id": 70031,
+          "title": "Default Title",
+          "price": "289.50",
+          "sku": "EX-TABLE-1",
+          "available": true
+        }
+      ],
+      "images": []
+    }
+  ]
+}
