@@ -325,11 +325,17 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-style-gallery --fixture-house "$house" --room living-rect --layout style-japandi --style-gallery
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-style-gallery-other --fixture-house "$house" --room living-rect --layout style-japandi --room-type other --style-gallery
         ATELIER_DATA_DIR="$PWD/build/style-shot-empty" shot living-rect-style-gallery-empty --fixture-house "$house" --room living-rect --layout style-japandi --style-gallery
+        # The room's style from its pieces over made-up readings, no model call (decision 1068): the gallery's badge, the
+        # piece sheet's Style row and the designer sheet's mark.
+        pieces="$PWD/Fixtures/studio/piece-styles.json"
+        ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-piece-styles-gallery --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --style-gallery
+        shot living-rect-piece-style-sheet --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --edit-piece harbor-sofa
         # Designer runs and critiques replay a made-up script: no model call, no ledger entry (decision 377). The data
         # directory is under `build/`, so no personal profile of the owner's reaches the style list, and the time zone
         # is fixed, so the names read `…-1432`.
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designer --fixture-house "$house" --room living-rect --layout style-japandi --design-script "$script" --designer-sheet --design-brief "$brief" --design-styles japandi,mid-century-modern,none
         # The same with no brief: its example and the line under it (decision 704).
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-piece-styles-designer --fixture-house "$house" --room living-rect --layout good --piece-styles "$PWD/Fixtures/studio/piece-styles.json" --design-script "$script" --designer-sheet --design-brief "$brief" --design-styles mid-century-modern,none
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designer-empty --fixture-house "$house" --room living-rect --layout style-japandi --design-script "$script" --designer-sheet --design-styles japandi,mid-century-modern,none
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designing --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,mid-century-modern,classical-symmetry,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
