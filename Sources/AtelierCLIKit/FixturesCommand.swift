@@ -81,9 +81,11 @@ public struct FixturesCommand: ParsableCommand {
             jobs += catalog.layouts(forRoom: name).map { (name, $0) }
         }
         let verdicts = Mutex<[Int: Result<String, LoadError>]>([:])
-        DispatchQueue.concurrentPerform(iterations: jobs.count) { index in
-            let (name, variant) = jobs[index]
-            guard case .success(let room) = loaded[name] else { return }
+        // Immutable copies for the concurrent loop, which must not capture the vars it was built from.
+        let (allJobs, allLoaded) = (jobs, loaded)
+        DispatchQueue.concurrentPerform(iterations: allJobs.count) { index in
+            let (name, variant) = allJobs[index]
+            guard case .success(let room) = allLoaded[name] else { return }
             let verdict = Result { () throws(LoadError) -> String in
                 let layout = try FixturesCommand.load(
                     Layout.self, from: catalog.layoutURL(room: name, variant: variant)

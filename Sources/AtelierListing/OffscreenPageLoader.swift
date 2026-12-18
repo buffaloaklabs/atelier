@@ -318,7 +318,7 @@
                     MainActor.assumeIsolated { done((try? result.get()) as? String) }
                 }
             }
-            guard let json = value as? String, let data = json.data(using: .utf8),
+            guard let json = value, let data = json.data(using: .utf8),
                 let page = try? ProductPage.decoded(from: data)
             else { return nil }
             return page.capped
@@ -416,11 +416,15 @@
             nil
         }
 
+        // The completion-handler form, which every SDK maps to the same selector: the macOS 27.2 SDK renamed the async
+        // form (`decideMediaCapturePermissionsFor:initiatedBy:type:`), so an async method under the older name no
+        // longer matched and WebKit fell back to prompting. A page read offscreen never gets the camera or microphone.
         func webView(
             _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-            initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType
-        ) async -> WKPermissionDecision {
-            .deny
+            initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+            decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void
+        ) {
+            decisionHandler(.deny)
         }
 
         func webView(
