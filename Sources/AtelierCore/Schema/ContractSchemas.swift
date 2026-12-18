@@ -34,7 +34,7 @@ public enum ContractSchemas {
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
-            SuggestionOrigin.self,
+            SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self,
             WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self,
             CatalogTerms.self, CatalogHeader.self, CatalogOffer.self, CatalogMedia.self, CatalogOption.self,
@@ -650,11 +650,12 @@ extension Piece: SchemaDescribed {
                 "heightUnconfirmed": .boolean,
                 "surfaceImage": SurfaceImage.reference,
                 "suggestedFrom": SuggestionOrigin.reference,
+                "style": PieceStyle.reference,
             ],
             optional: [
                 "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
                 "selection", "finishes", "mirrored", "retexture",
-                "magicPlan", "heightUnconfirmed", "surfaceImage", "suggestedFrom",
+                "magicPlan", "heightUnconfirmed", "surfaceImage", "suggestedFrom", "style",
             ],
             description: "A real product the owner may put in the house.")
     }
@@ -672,6 +673,61 @@ extension SuggestionOrigin: SchemaDescribed {
             ],
             optional: ["termsVersion", "fetchedAt", "expiresAt"],
             description: "The catalog source and terms of the suggestion a piece was imported from.")
+    }
+}
+
+extension PieceStyle: SchemaDescribed {
+    public static let schemaName = "PieceStyle"
+    public static var jsonSchema: JSONSchema {
+        let profileID = JSONSchema.string(enum: nil, pattern: DesignProfile.idPattern, description: nil)
+        return .record(
+            [
+                "choice": .record(
+                    [
+                        "typical": .array(items: profileID, minItems: 1),
+                        "compatible": .array(items: profileID, minItems: nil),
+                        "date": .date,
+                    ],
+                    description: "The owner's choice: every profile not marked reads off."),
+                "judged": .record(
+                    [
+                        "origin": .string(
+                            enum: [Origin.photo.rawValue, Origin.modelRender.rawValue], pattern: nil,
+                            description: nil),
+                        "judgment": StyleJudgment.reference,
+                        "model": .text,
+                        "promptVersion": .integer,
+                        "profileVersions": .object(
+                            properties: [:], required: [], additionalProperties: true,
+                            description: "Each profile's version when judged, by profile ID."),
+                        "sourceSHA256": .string(enum: nil, pattern: "^[0-9a-f]{64}$", description: nil),
+                        "date": .date,
+                    ],
+                    description: "The style judge's reading of the piece's main photo or its model's render."),
+            ],
+            optional: ["choice", "judged"],
+            description: "A piece's style reading: the owner's choice wins over the judge's.")
+    }
+}
+
+extension StyleJudgment: SchemaDescribed {
+    public static let schemaName = "StyleJudgment"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "verdicts": .object(
+                    properties: [:], required: [], additionalProperties: true,
+                    description: "Per profile ID, typical, compatible or off."),
+                "kind": .cases(of: FurnitureKind.self),
+                "notFurniture": .boolean,
+                "materials": .array(items: .text, minItems: nil),
+                "visualWeight": .cases(of: VisualWeight.self),
+                "legs": .cases(of: Legs.self),
+                "ornament": .cases(of: Ornament.self),
+                "droppedMaterials": .integer,
+            ],
+            optional: ["kind"],
+            description: "A product judged against the design profiles, in Drawing Room's words.")
     }
 }
 

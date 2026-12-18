@@ -287,6 +287,9 @@
           ],
           "type" : "string"
         },
+        "style" : {
+          "$ref" : "#/$defs/PieceStyle"
+        },
         "suggestedFrom" : {
           "$ref" : "#/$defs/SuggestionOrigin"
         },
@@ -301,6 +304,94 @@
         "size",
         "status"
       ],
+      "type" : "object"
+    },
+    "PieceStyle" : {
+      "additionalProperties" : false,
+      "description" : "A piece's style reading: the owner's choice wins over the judge's.",
+      "properties" : {
+        "choice" : {
+          "additionalProperties" : false,
+          "description" : "The owner's choice: every profile not marked reads off.",
+          "properties" : {
+            "compatible" : {
+              "items" : {
+                "pattern" : "^[a-z0-9-]{1,80}$",
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "date" : {
+              "description" : "ISO 8601 date and time.",
+              "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+              "type" : "string"
+            },
+            "typical" : {
+              "items" : {
+                "pattern" : "^[a-z0-9-]{1,80}$",
+                "type" : "string"
+              },
+              "minItems" : 1,
+              "type" : "array"
+            }
+          },
+          "required" : [
+            "compatible",
+            "date",
+            "typical"
+          ],
+          "type" : "object"
+        },
+        "judged" : {
+          "additionalProperties" : false,
+          "description" : "The style judge's reading of the piece's main photo or its model's render.",
+          "properties" : {
+            "date" : {
+              "description" : "ISO 8601 date and time.",
+              "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+              "type" : "string"
+            },
+            "judgment" : {
+              "$ref" : "#/$defs/StyleJudgment"
+            },
+            "model" : {
+              "type" : "string"
+            },
+            "origin" : {
+              "enum" : [
+                "photo",
+                "modelRender"
+              ],
+              "type" : "string"
+            },
+            "profileVersions" : {
+              "additionalProperties" : true,
+              "description" : "Each profile's version when judged, by profile ID.",
+              "properties" : {
+
+              },
+              "type" : "object"
+            },
+            "promptVersion" : {
+              "type" : "integer"
+            },
+            "sourceSHA256" : {
+              "pattern" : "^[0-9a-f]{64}$",
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "date",
+            "judgment",
+            "model",
+            "origin",
+            "profileVersions",
+            "promptVersion",
+            "sourceSHA256"
+          ],
+          "type" : "object"
+        }
+      },
       "type" : "object"
     },
     "ProductSelection" : {
@@ -416,6 +507,103 @@
       "required" : [
         "role",
         "value"
+      ],
+      "type" : "object"
+    },
+    "StyleJudgment" : {
+      "additionalProperties" : false,
+      "description" : "A product judged against the design profiles, in Drawing Room's words.",
+      "properties" : {
+        "droppedMaterials" : {
+          "type" : "integer"
+        },
+        "kind" : {
+          "enum" : [
+            "sofa",
+            "loveseat",
+            "sectional",
+            "armchair",
+            "ottoman",
+            "bench",
+            "coffeeTable",
+            "sideTable",
+            "consoleTable",
+            "tvStand",
+            "tv",
+            "bookshelf",
+            "shelvingUnit",
+            "rug",
+            "floorLamp",
+            "tableLamp",
+            "wallLamp",
+            "ceilingLight",
+            "plant",
+            "bed",
+            "crib",
+            "nightstand",
+            "dresser",
+            "wardrobe",
+            "desk",
+            "deskChair",
+            "diningTable",
+            "diningChair",
+            "sideboard",
+            "wallArt",
+            "mirror",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "legs" : {
+          "enum" : [
+            "exposed",
+            "plinthOrSkirted",
+            "none"
+          ],
+          "type" : "string"
+        },
+        "materials" : {
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "notFurniture" : {
+          "type" : "boolean"
+        },
+        "ornament" : {
+          "enum" : [
+            "none",
+            "some",
+            "much"
+          ],
+          "type" : "string"
+        },
+        "verdicts" : {
+          "additionalProperties" : true,
+          "description" : "Per profile ID, typical, compatible or off.",
+          "properties" : {
+
+          },
+          "type" : "object"
+        },
+        "visualWeight" : {
+          "enum" : [
+            "light",
+            "medium",
+            "heavy"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "droppedMaterials",
+        "legs",
+        "materials",
+        "notFurniture",
+        "ornament",
+        "verdicts",
+        "visualWeight"
       ],
       "type" : "object"
     },
