@@ -103,6 +103,9 @@ extension Room {
         }
 
         coverings?.check(at: "/coverings", openings: openings, into: &issues)
+        if let sourceUID, sourceUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            issues.add("/sourceUID", "is empty; leave it out instead")
+        }
 
         guard let polygon else { return (self, issues.items) }
         var room = self

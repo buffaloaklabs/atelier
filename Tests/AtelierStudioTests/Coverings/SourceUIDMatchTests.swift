@@ -22,7 +22,8 @@ struct SourceUIDMatchTests {
         #expect(!found.openings.isEmpty)
         #expect(found.openings.allSatisfy { $0.sourceUID != nil && floorUIDs.contains($0.sourceUID!) })
         #expect(Set(found.openings.compactMap(\.sourceUID)).count == found.openings.count)
-        #expect(found.schemaVersion == 6)
+        // The room's own uid makes it version 8 (decision 1040).
+        #expect(found.schemaVersion == 8)
     }
 
     @Test func aCaptureCarriesNoSourceUIDAndStaysAtItsVersion() throws {
@@ -43,6 +44,8 @@ struct SourceUIDMatchTests {
         let withUIDs = try house.store(forRoom: added.slug).room()
         var older = withUIDs
         for index in older.openings.indices { older.openings[index].sourceUID = nil }
+        // A room added before rooms carried their uid (decision 1040).
+        older.sourceUID = nil
         older.schemaVersion = older.lowestSchemaVersion
 
         let proposal = SourceUIDMatcher.proposal(for: older, slug: added.slug, library: library)

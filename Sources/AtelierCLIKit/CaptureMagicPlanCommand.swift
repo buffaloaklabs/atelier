@@ -18,6 +18,18 @@ extension CaptureCommand {
                 never had (its defaults, to measure) and, for a room that does not validate, its problems; then \
                 MagicPlan's proposals for each door and the room's type, which a person confirms in the studio, and the \
                 plan-wide log. Exit 0; 1 when the import fails; 2 on a usage error.
+
+                With --update and --house, updates instead the rooms the house already holds from an earlier MagicPlan \
+                import (decisions 1041 to 1050): each found room matched by its MagicPlan room ID, else by the import \
+                that added it, else named with --room and --found, prints the review (walls, ceiling, openings, fixed \
+                objects, pieces, answers carried and dropped, finishes and what happens to each layout) and, without \
+                --dry-run, applies it: the room replaced in place, a layout that no longer passes repaired into a new \
+                variant beside the old, the room's furniture added to the catalog. Fixed objects are brought in only \
+                with --accept-features. Where a value you set and MagicPlan's number conflict, the command keeps \
+                yours unless --take-magicplan is given, and prints each; the app's review instead selects \
+                MagicPlan's when MagicPlan changed its number, so a --dry-run may differ from what the review proposes. \
+                A room matched only by name is updated only with --room naming it or --accept-name-matches. Exit 0 when updated or nothing to update; 1 when an update is refused or fails; \
+                2 on a usage error.
                 """
         )
 
@@ -25,7 +37,7 @@ extension CaptureCommand {
         var input: String
 
         @Option(help: "The folder to write the rooms into.")
-        var output: String
+        var output: String?
 
         @Flag(help: "Write each room's import log beside it.")
         var log = false
@@ -33,9 +45,56 @@ extension CaptureCommand {
         @Option(help: "Import only the floor of this name.")
         var floor: String?
 
+        @Flag(help: "Update the house's rooms from the plan instead of writing room files; needs --house.")
+        var update = false
+
+        @Option(help: "The house folder whose rooms --update updates.")
+        var house: String?
+
+        @Option(help: "With --update, update only this house room (its slug).")
+        var room: String?
+
+        @Option(help: "With --room, the found room to update it from when nothing matches it on its own.")
+        var found: String?
+
+        @Flag(help: "With --update, print the review and write nothing.")
+        var dryRun = false
+
+        @Flag(help: "With --update, bring in the fixed objects MagicPlan names exactly.")
+        var acceptFeatures = false
+
+        @Flag(help: "With --update, take MagicPlan's number where it conflicts with yours; without it, yours are kept.")
+        var takeMagicplan = false
+
+        @Flag(help: "With --update, apply rooms matched only by name, as well as those matched by MagicPlan's room ID.")
+        var acceptNameMatches = false
+
         public init() {}
 
+        public func validate() throws {
+            if update {
+                guard house != nil else { throw ValidationError("--update needs --house.") }
+                guard output == nil else { throw ValidationError("--update writes into --house, not --output.") }
+                guard !log else { throw ValidationError("--log writes beside --output, which --update does not use.") }
+            } else {
+                for (isSet, name) in [
+                    (house != nil, "--house"), (room != nil, "--room"), (found != nil, "--found"),
+                    (dryRun, "--dry-run"), (acceptFeatures, "--accept-features"),
+                    (takeMagicplan, "--take-magicplan"), (acceptNameMatches, "--accept-name-matches"),
+                ] where isSet {
+                    throw ValidationError("\(name) needs --update.")
+                }
+                guard output != nil else { throw ValidationError("Pass --output, or --update with --house.") }
+            }
+            if found != nil && room == nil { throw ValidationError("--found needs --room.") }
+        }
+
         public func run() throws {
+            if update {
+                try runUpdate()
+                return
+            }
+            guard let output else { throw ExitCode(2) }
             var standardError = StandardError()
             let result: MagicPlanImport
             do {
@@ -78,6 +137,163 @@ extension CaptureCommand {
             }
             print("Plan:")
             for entry in result.log.entries { print("  \(entry)") }
+        }
+
+        /// `--update`: matches, reviews and (without `--dry-run`) applies each room's update.
+        func runUpdate() throws {
+            var standardError = StandardError()
+            let houseURL = URL(fileURLWithPath: house ?? "")
+            let target: House
+            do {
+                target = try House.open(at: houseURL)
+            } catch {
+                print(error.description, to: &standardError)
+                throw ExitCode.failure
+            }
+            let library = ImportLibrary(house: target)
+            let source = URL(fileURLWithPath: input)
+            // A dry run reads the plan into a record kept in memory; an update stores it as every import is stored.
+            var record: ImportRecord
+            var planXML: Data?
+            do {
+                if dryRun {
+                    let read = try RoomImport.read(source)
+                    guard read.kind == .magicPlan else {
+                        print("The file is not a MagicPlan plan.", to: &standardError)
+                        throw ExitCode.failure
+                    }
+                    record = ImportRecord(
+                        id: "dry-run", kind: .magicPlan, sourcePath: source.path, importedAt: Date(), log: read.log,
+                        rooms: read.rooms)
+                    planXML = read.files.first?.data
+                } else {
+                    record = try library.create(from: source)
+                    guard record.kind == .magicPlan else {
+                        print("The file is not a MagicPlan plan.", to: &standardError)
+                        throw ExitCode.failure
+                    }
+                }
+            } catch let error as RoomImportError {
+                print(error.description, to: &standardError)
+                throw ExitCode.failure
+            } catch let error as ImportLibraryError {
+                print(error.description, to: &standardError)
+                throw ExitCode.failure
+            }
+            if let floor {
+                let floors = Set(record.rooms.compactMap(\.floor))
+                guard floors.contains(floor) else {
+                    print(
+                        "The plan has no floor named \"\(floor)\". Its floors: "
+                            + floors.sorted().map { "\"\($0)\"" }.joined(separator: ", ") + ".", to: &standardError)
+                    throw ExitCode(2)
+                }
+            }
+            let records = library.records().records.filter { $0.id != record.id } + [record]
+            let rooms = RoomUpdateMatcher.updatableRooms(house: target, records: records)
+            var matches = RoomUpdateMatcher.matches(record: record, rooms: rooms, records: records).filter {
+                floor == nil || record.rooms[$0.foundIndex].floor == floor
+            }
+            if let room {
+                guard rooms.contains(where: { $0.slug == room }) else {
+                    print("The house has no room \"\(room)\" imported from MagicPlan.", to: &standardError)
+                    throw ExitCode(2)
+                }
+                matches = matches.filter { $0.slug == room }
+                if matches.isEmpty {
+                    guard let found else {
+                        print(
+                            "No found room matches \(room) on its own; name the one to update it from with --found.",
+                            to: &standardError)
+                        throw ExitCode(2)
+                    }
+                    guard
+                        let index = record.rooms.indices.first(where: {
+                            record.rooms[$0].name == found && !record.rooms[$0].isAdded
+                                && (floor == nil || record.rooms[$0].floor == floor)
+                        })
+                    else {
+                        print("The plan has no room named \"\(found)\" to update from.", to: &standardError)
+                        throw ExitCode(2)
+                    }
+                    matches = [RoomUpdateMatch(foundIndex: index, slug: room, how: .chosen)]
+                }
+            }
+            guard !matches.isEmpty else {
+                print("Nothing to update: no found room matches a room of the house.")
+                return
+            }
+            var failed = false
+            for match in matches {
+                // A match by name is applied only when --room names it or --accept-name-matches says so (decision 1058).
+                if match.how == .importRecord && room == nil && !acceptNameMatches {
+                    print("")
+                    print(
+                        "\(record.rooms[match.foundIndex].name) matches \(match.slug) only by name; skipped. Name it with "
+                            + "--room \(match.slug), or pass --accept-name-matches.")
+                    continue
+                }
+                var choices = RoomUpdateChoices.defaults
+                let review: RoomUpdateReview
+                do {
+                    // Fixed objects only with --accept-features, then the recommended ones (decision 1056); every
+                    // conflicting value is the owner's unless --take-magicplan (decision 1052).
+                    let first = try RoomUpdater.review(
+                        record: record, match: match, house: target, checkingLayouts: false, planXML: planXML)
+                    choices.features = Dictionary(
+                        first.plan.proposals.map { ($0.id, acceptFeatures && $0.isRecommended) },
+                        uniquingKeysWith: { first, _ in first })
+                    choices.keepOld = Dictionary(
+                        first.plan.conflicts.map { ($0.value, !takeMagicplan) }, uniquingKeysWith: { first, _ in first }
+                    )
+                    review = try RoomUpdater.review(
+                        record: record, match: match, house: target, choices: choices, planXML: planXML)
+                } catch let error as RoomUpdateError {
+                    print("", to: &standardError)
+                    print("\(match.slug): \(error.description)", to: &standardError)
+                    failed = true
+                    continue
+                }
+                for line in Self.reviewLines(review) { print(line) }
+                for conflict in review.plan.conflicts {
+                    print(
+                        "  Kept \(conflict.keepsOld ? "yours" : "MagicPlan's") for \(RoomUpdateText.value(conflict.value)): "
+                            + "yours \(Length.feetAndInches(conflict.old)), MagicPlan's \(Length.feetAndInches(conflict.new))"
+                            + (conflict.keepsOld ? " (--take-magicplan takes MagicPlan's)" : ""))
+                }
+                guard !dryRun else { continue }
+                guard review.canApply else {
+                    print("  Not updated: the updated room would not validate.", to: &standardError)
+                    failed = true
+                    continue
+                }
+                do {
+                    let outcome = try RoomUpdater.apply(review, house: target)
+                    var line = "  Updated \(outcome.slug); the earlier room is kept as \(outcome.beforeFile)"
+                    if !outcome.addedVariants.isEmpty {
+                        line += "; added \(outcome.addedVariants.joined(separator: ", "))"
+                    }
+                    if outcome.piecesAdded > 0 { line += "; \(outcome.piecesAdded) piece(s) added to the catalog" }
+                    print(line + ".")
+                    for warning in outcome.warnings { print("  Warning: \(warning)", to: &standardError) }
+                } catch let error as RoomUpdateError {
+                    print("  Not updated: \(error.description)", to: &standardError)
+                    failed = true
+                }
+            }
+            if failed { throw ExitCode.failure }
+        }
+
+        /// The review of one room's update, as the command prints it.
+        static func reviewLines(_ review: RoomUpdateReview) -> [String] {
+            var lines = ["", RoomUpdateText.title(review), RoomUpdateText.match(review)]
+            for section in RoomUpdateText.sections(review) {
+                let label = section.label.padding(toLength: 10, withPad: " ", startingAt: 0)
+                for (index, part) in section.parts.enumerated() {
+                    lines.append("  " + (index == 0 ? label : String(repeating: " ", count: 10)) + part)
+                }
+            }
+            return lines
         }
 
         /// The floors' names in file order.
@@ -143,7 +359,14 @@ extension CaptureCommand {
     public struct SynthesizeMagicplan: ParsableCommand {
         public static let configuration = CommandConfiguration(
             commandName: "synthesize-magicplan",
-            abstract: "Write a made-up MagicPlan plan.xml of fixture rooms, to try the import without MagicPlan."
+            abstract: "Write a made-up MagicPlan plan.xml of fixture rooms, to try the import without MagicPlan.",
+            discussion: """
+                With --after, writes a made-up pair of plans of one rectangular fixture room such as living-rect: the \
+                room as it is to --output, and to --after the plan after the owner corrected it in MagicPlan, with a \
+                wall moved, a wall split, the ceiling raised, a window moved, a window removed, a door added, a \
+                fireplace and a radiator placed and two pieces of furniture, the uids kept, for trying an update \
+                (capture magicplan --update).
+                """
         )
 
         @Option(name: .customLong("room"), help: "A fixture room's name, such as living-rect. Repeatable.")
@@ -155,6 +378,9 @@ extension CaptureCommand {
         @Flag(help: "Add the real file's traps: repeated rooms, wall items among the doors, shared doors and more.")
         var traps = false
 
+        @Option(help: "Also write the room's made-up after plan into this folder; needs exactly one --room.")
+        var after: String?
+
         @Option(help: "The fixtures directory; found from ATELIER_FIXTURES_DIR or the current directory when omitted.")
         var fixtures: String?
 
@@ -162,11 +388,29 @@ extension CaptureCommand {
 
         public func validate() throws {
             guard !rooms.isEmpty else { throw ValidationError("Pass at least one --room.") }
+            if after != nil {
+                guard rooms.count == 1 else { throw ValidationError("--after takes exactly one --room.") }
+                guard !traps else { throw ValidationError("--after cannot be used with --traps.") }
+            }
         }
 
         public func run() throws {
             let catalog = try fixtures.map { FixtureCatalog(root: URL(fileURLWithPath: $0)) } ?? FixtureCatalog()
             let fixtureRooms = try rooms.map { try catalog.room($0).validated() }
+            if let after {
+                let pair: (before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport)
+                do {
+                    pair = try SyntheticMagicPlanUpdate.pair(of: fixtureRooms[0])
+                } catch {
+                    var standardError = StandardError()
+                    print(error.description, to: &standardError)
+                    throw ExitCode(2)
+                }
+                try pair.before.write(to: URL(fileURLWithPath: output))
+                try pair.after.write(to: URL(fileURLWithPath: after))
+                print("Wrote a made-up MagicPlan plan.xml of \(rooms[0]) to \(output) and its after plan to \(after)")
+                return
+            }
             let export =
                 traps
                 ? SyntheticMagicPlanExport.withTraps(fixtureRooms) : SyntheticMagicPlanExport.row(of: fixtureRooms)

@@ -55,7 +55,7 @@ public struct FurnitureImportPlan: Sendable, Equatable {
             switch MagicPlanFurnitureKinds.entry(for: item.type) {
             case nil:
                 unmapped[item.type, default: 0] += 1
-            case .notAPiece(let words):
+            case .notAPiece(let words), .feature(_, let words):
                 fixtures[item.type, default: (words, 0)].count += 1
             case .kind(let kind, let words):
                 guard !recorded.contains(item.furnitureID) else {

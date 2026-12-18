@@ -60,10 +60,11 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// 820), a line of a later kind version 7 (decisions 836 and 837), a door's answer that says its `leaves` (a pair
 /// of doors) version 8 (decision 860), a door's answer that makes the opening a passage, with no swing, version 9
 /// (decision 862) and a coverings line (a `coverings` or `glazed` answer or a `setCoverings` edit) version 10 (decision
-/// 883) and a coverings line holding a drapery over a covering version 11 (decision 902), so an older build refuses any of them as written by a newer version rather than as malformed.
+/// 883), a coverings line holding a drapery over a covering version 11 (decision 902) and a room update's line version
+/// 12 (decision 1047), so an older build refuses any of them as written by a newer version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = 11
+    public static let currentSchemaVersion = 12
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -88,6 +89,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let doorLeavesSchemaVersion = 8
     /// The version a door's answer that makes the opening a passage, with no swing, is written at (decision 862).
     public static let passageAnswerSchemaVersion = 9
+    /// The version a room update's line is written at (decision 1047).
+    public static let roomUpdateSchemaVersion = 12
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -103,6 +106,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         case roomType(RoomTypeChange)
         /// A person answered one of the room's annotation gaps, or corrected its ceiling, while the variant was active.
         case roomAnswer(RoomAnswer)
+        /// The room was updated from a newer MagicPlan plan (decision 1047).
+        case roomUpdate(RoomUpdateRecord)
     }
 
     /// Carried on every line, since each line of `history.jsonl` stands alone.
@@ -126,6 +131,20 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The answer; `nil` on any other line.
     public var roomAnswer: RoomAnswer? {
         if case .roomAnswer(let answer) = change { answer } else { nil }
+    }
+
+    /// The room update; `nil` on any other line.
+    public var roomUpdate: RoomUpdateRecord? {
+        if case .roomUpdate(let update) = change { update } else { nil }
+    }
+
+    /// A room update's line, at `roomUpdateSchemaVersion`.
+    public init(timestamp: Date, variant: String, roomUpdate: RoomUpdateRecord, actor: Actor) {
+        self.schemaVersion = HistoryEntry.roomUpdateSchemaVersion
+        self.timestamp = timestamp
+        self.variant = variant
+        self.change = .roomUpdate(roomUpdate)
+        self.actor = actor
     }
 
     /// A layout edit's line, at `schemaVersion` when given, else the lowest version that holds `operation`.
@@ -213,7 +232,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, timestamp, variant, operation, roomType, roomAnswer, actor
+        case schemaVersion, timestamp, variant, operation, roomType, roomAnswer, roomUpdate, actor
     }
 
     public init(from decoder: any Decoder) throws {
@@ -225,15 +244,18 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         let operation = try container.decodeIfPresent(EditOperation.self, forKey: .operation)
         let roomType = try container.decodeIfPresent(RoomTypeChange.self, forKey: .roomType)
         let answer = try container.decodeIfPresent(RoomAnswer.self, forKey: .roomAnswer)
-        switch (operation, roomType, answer) {
-        case (let operation?, nil, nil): change = .edit(operation)
-        case (nil, let roomType?, nil): change = .roomType(roomType)
-        case (nil, nil, let answer?): change = .roomAnswer(answer)
+        let update = try container.decodeIfPresent(RoomUpdateRecord.self, forKey: .roomUpdate)
+        switch (operation, roomType, answer, update) {
+        case (let operation?, nil, nil, nil): change = .edit(operation)
+        case (nil, let roomType?, nil, nil): change = .roomType(roomType)
+        case (nil, nil, let answer?, nil): change = .roomAnswer(answer)
+        case (nil, nil, nil, let update?): change = .roomUpdate(update)
         default:
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(
                     codingPath: decoder.codingPath,
-                    debugDescription: "A history line holds exactly one of `operation`, `roomType` and `roomAnswer`."))
+                    debugDescription:
+                        "A history line holds exactly one of `operation`, `roomType`, `roomAnswer` and `roomUpdate`."))
         }
     }
 
@@ -247,6 +269,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         case .edit(let operation): try container.encode(operation, forKey: .operation)
         case .roomType(let roomType): try container.encode(roomType, forKey: .roomType)
         case .roomAnswer(let answer): try container.encode(answer, forKey: .roomAnswer)
+        case .roomUpdate(let update): try container.encode(update, forKey: .roomUpdate)
         }
     }
 }
@@ -259,5 +282,33 @@ public struct RoomTypeChange: Codable, Sendable, Equatable {
     public init(from: RoomType, to: RoomType) {
         self.from = from
         self.to = to
+    }
+}
+
+/// A room update from a newer MagicPlan plan, as its history line records it (decision 1047): the import it came from,
+/// the found room and its floor, the earlier room's file kept beside `room.json`, and the variants it added.
+public struct RoomUpdateRecord: Codable, Sendable, Equatable {
+    /// The import record's ID in the house, `<yyyyMMdd-HHmmss>`.
+    public var importID: String
+    /// The found room's name in that import.
+    public var foundRoom: String
+    public var floor: String?
+    /// The room's MagicPlan uid after the update, when it has one.
+    public var sourceUID: String?
+    /// The earlier room, kept in the package: `room-before-<import-id>.json`.
+    public var beforeFile: String
+    /// The variants the update saved, in order: repaired or remapped copies of earlier ones.
+    public var addedVariants: [String]
+
+    public init(
+        importID: String, foundRoom: String, floor: String?, sourceUID: String?, beforeFile: String,
+        addedVariants: [String]
+    ) {
+        self.importID = importID
+        self.foundRoom = foundRoom
+        self.floor = floor
+        self.sourceUID = sourceUID
+        self.beforeFile = beforeFile
+        self.addedVariants = addedVariants
     }
 }

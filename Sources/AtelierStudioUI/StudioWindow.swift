@@ -169,6 +169,12 @@
                     }
                 }
             }
+            // A room update's review, from the import mode (decision 1048).
+            .background {
+                Color.clear.sheet(isPresented: roomUpdatePresented) {
+                    if let state = model.roomUpdate { RoomUpdateSheet(model: model, state: state) }
+                }
+            }
             // Delete Room…'s confirmation, from a room's row or the File menu (decision 722).
             .background {
                 Color.clear.modifier(RoomDeletionDialog(model: model))
@@ -193,6 +199,10 @@
 
         private var finishSheetPresented: Binding<Bool> {
             Binding(get: { model.finishSheet != nil }, set: { if !$0 { model.closeFinishSheet() } })
+        }
+
+        private var roomUpdatePresented: Binding<Bool> {
+            Binding(get: { model.roomUpdate != nil }, set: { if !$0 { model.cancelRoomUpdate() } })
         }
 
         private var coveringSheetPresented: Binding<Bool> {

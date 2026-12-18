@@ -1220,6 +1220,40 @@
       ],
       "type" : "object"
     },
+    "RoomUpdateRecord" : {
+      "additionalProperties" : false,
+      "description" : "A room update from a newer MagicPlan plan: the import, the found room, the earlier room's file and the variants added.",
+      "properties" : {
+        "addedVariants" : {
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "beforeFile" : {
+          "type" : "string"
+        },
+        "floor" : {
+          "type" : "string"
+        },
+        "foundRoom" : {
+          "type" : "string"
+        },
+        "importID" : {
+          "type" : "string"
+        },
+        "sourceUID" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "addedVariants",
+        "beforeFile",
+        "foundRoom",
+        "importID"
+      ],
+      "type" : "object"
+    },
     "SurfaceFinish" : {
       "additionalProperties" : false,
       "description" : "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means the kind's default), a light reflectance value, a label, where the color came from, and on a wall an image stretched over it.",
@@ -1651,6 +1685,42 @@
       "required" : [
         "actor",
         "roomAnswer",
+        "schemaVersion",
+        "timestamp",
+        "variant"
+      ],
+      "type" : "object"
+    },
+    {
+      "additionalProperties" : false,
+      "description" : "One line of history.jsonl in a <Name>.atelier project package: the room updated from a newer MagicPlan plan, while the variant named was active.",
+      "properties" : {
+        "actor" : {
+          "enum" : [
+            "user",
+            "designer",
+            "solver"
+          ],
+          "type" : "string"
+        },
+        "roomUpdate" : {
+          "$ref" : "#/$defs/RoomUpdateRecord"
+        },
+        "schemaVersion" : {
+          "type" : "integer"
+        },
+        "timestamp" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "variant" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "actor",
+        "roomUpdate",
         "schemaVersion",
         "timestamp",
         "variant"

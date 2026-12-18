@@ -15,6 +15,16 @@ public struct FoundRoom: Codable, Sendable, Equatable {
         /// Added to the house as the room `slug`.
         case added(slug: String)
         case skipped
+        /// Updated the house room `slug`, which an earlier import added, in place (decision 1041).
+        case updated(slug: String)
+
+        /// The house room this found room became or updated; `nil` while pending or skipped.
+        public var slug: String? {
+            switch self {
+            case .added(let slug), .updated(let slug): slug
+            case .pending, .skipped: nil
+            }
+        }
     }
 
     public var name: String
@@ -33,6 +43,17 @@ public struct FoundRoom: Codable, Sendable, Equatable {
     public var room: Room
     public var log: ExtractionLog
     public var status: Status
+    /// The room as the importer made it, kept when a fix (decision 357) changed `room`: what MagicPlan said, which a
+    /// later update compares with (decision 1080). `nil` when `room` is still the importer's.
+    public var asImported: Room? = nil
+    /// For a found room that updated a house room: the values still to measure and MagicPlan's proposals by the house
+    /// room's IDs, while `unconfirmed` and `proposals` stay by the importer's, beside `room` (decision 1080). Cleared
+    /// when the found room is released.
+    public var houseUnconfirmed: [UnconfirmedValue]? = nil
+    public var houseProposals: MagicPlanProposals? = nil
+
+    /// What MagicPlan said about this room: the importer's room, before any fix.
+    public var magicPlanRoom: Room { asImported ?? room }
 
     public init(
         name: String, floor: String?, proposals: MagicPlanProposals, ceilingSource: String?,
@@ -49,13 +70,14 @@ public struct FoundRoom: Codable, Sendable, Equatable {
         self.status = status
     }
 
-    /// Whether the room may be added: not added yet, and valid.
+    /// Whether the room may be added: not added or used for an update yet, and valid.
     public var canAdd: Bool {
         !isAdded && issues.isEmpty
     }
 
+    /// Whether the room is in the house: added as a room, or used to update one (decision 1041).
     public var isAdded: Bool {
-        if case .added = status { true } else { false }
+        status.slug != nil
     }
 }
 

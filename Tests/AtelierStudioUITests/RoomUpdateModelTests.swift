@@ -1,0 +1,130 @@
+#if os(macOS)
+    import AtelierCore
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudio
+    @testable import AtelierStudioUI
+
+    /// A room update's review in the import mode (decision 1048), over a made-up house and made-up plans.
+    @MainActor
+    struct RoomUpdateModelTests {
+        private let house: House
+        private let before: URL
+        private let after: URL
+
+        init() throws {
+            house = try smallFixtureHouse()
+            let folder = try temporaryDirectory()
+            let pair = try SyntheticMagicPlanUpdate.pair(of: try fixtureCatalog.room("living-rect").validated())
+            before = folder.appending(path: "before")
+            after = folder.appending(path: "after")
+            try pair.before.write(to: before)
+            try pair.after.write(to: after)
+        }
+
+        /// A model with the before plan's room added as "Made-up Living", its sample layouts saved, and the after plan
+        /// imported.
+        private func importing() async throws -> (StudioModel, String) {
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            await model.importFile(at: before)
+            await model.addFoundRoom(0, name: "Made-up Living", ceilingHeight: 2.44, roomType: .livingRoom)
+            let slug = try #require(model.annotation?.slug)
+            let store = try house.store(forRoom: slug)
+            for (name, layout) in SyntheticMagicPlanUpdate.sampleLayouts(for: try store.room()) {
+                try store.addVariant(named: name, layout: layout)
+            }
+            await model.importFile(at: after)
+            return (model, slug)
+        }
+
+        @Test func aMatchedFoundRoomOffersUpdate() async throws {
+            let (model, slug) = try await importing()
+            #expect(model.updateMatches == [RoomUpdateMatch(foundIndex: 0, slug: slug, how: .sourceUID)])
+            #expect(model.updateMatch(forFoundRoom: 0)?.slug == slug)
+            #expect(model.updateCandidates(forFoundRoom: 0).map(\.slug) == [slug])
+        }
+
+        @Test func theReviewChecksTheLayoutsAndUpdateWritesAndShowsTheChecklist() async throws {
+            let (model, slug) = try await importing()
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            #expect(model.roomUpdate?.isChecking == true)
+            #expect(model.isPresentingSheet)
+            await model.waitForRoomUpdate()
+            let review = try #require(model.roomUpdate?.review)
+            #expect(model.roomUpdate?.isChecking == false)
+            #expect(review.newVariants.map(\.name) == ["reading-corner-updated"])
+            await model.applyRoomUpdate()
+            #expect(model.roomUpdate == nil)
+            #expect(model.mode == .importing && model.annotation?.slug == slug)
+            #expect(model.annotation?.checklist.open.contains { $0.id == "door-2" } == true)
+            #expect(model.notice?.message.hasPrefix("Updated Made-up Living.") == true)
+            let store = try house.store(forRoom: slug)
+            #expect(try store.manifest().variants.map(\.name).contains("reading-corner-updated"))
+            #expect(model.imports.first?.rooms.first?.status == .updated(slug: slug))
+        }
+
+        @Test func choicesReachTheReview() async throws {
+            let (model, slug) = try await importing()
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            await model.waitForRoomUpdate()
+            let fireplace = try #require(
+                model.roomUpdate?.review?.plan.proposals.first { $0.feature.kind == .fireplace })
+            // Every proposal starts unchecked while the position reading is unconfirmed (decision 1056).
+            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.isEmpty == true)
+            model.setRoomUpdateFeature(fireplace.id, included: true)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.map(\.kind) == [.fireplace])
+            let ceiling = try #require(model.roomUpdate?.review?.plan.conflicts.first { $0.value == .ceiling })
+            model.setRoomUpdateKeepsOld(ceiling.value, true)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.review?.plan.room.ceilingHeight == ceiling.old)
+        }
+
+        @Test func aRoomChangedMeanwhileKeepsTheSheetAndSaysSo() async throws {
+            let (model, slug) = try await importing()
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            await model.waitForRoomUpdate()
+            let store = try house.store(forRoom: slug)
+            let room = try store.room()
+            try store.replaceRoom(
+                with: try room.answering(.ceilingHeight(2.6)), expecting: room,
+                recording: HistoryEntry(
+                    timestamp: Date(), variant: "main", roomAnswer: .ceilingHeight(2.6), actor: .user))
+            await model.applyRoomUpdate()
+            #expect(model.roomUpdate != nil)
+            #expect(model.roomUpdate?.problem == RoomUpdateError.store(.roomChanged).description)
+            #expect(model.roomUpdate?.review?.plan.before.ceilingHeight == 2.6)
+            model.cancelRoomUpdate()
+            #expect(model.roomUpdate == nil)
+        }
+
+        @Test func launchOptionsParseAndConflict() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--house", "/tmp/h", "--import", "/tmp/before", "--add-found", "0=Made-up-Living",
+                "--update-from", "/tmp/after", "--apply-update",
+            ])
+            #expect(options.updateFrom == URL(fileURLWithPath: "/tmp/after") && options.applyUpdate)
+            let pinned = try StudioLaunchOptions.parse([
+                "app", "--house", "/tmp/h", "--import", "/tmp/before", "--add-found", "0=A", "--update-from",
+                "/tmp/after",
+                "--now", "2026-12-17T18:00:00Z",
+            ])
+            #expect(pinned.now == ISO8601DateFormatter().date(from: "2026-12-17T18:00:00Z"))
+            for arguments in [
+                ["--import", "/tmp/before", "--update-from", "/tmp/after"],
+                ["--import", "/tmp/before", "--add-found", "0=A", "--apply-update"],
+                [
+                    "--import", "/tmp/before", "--add-found", "0=A", "--update-from", "/tmp/after", "--answer-row",
+                    "door-1",
+                ],
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.self, "\(arguments)") {
+                    try StudioLaunchOptions.parse(["app", "--house", "/tmp/h"] + arguments)
+                }
+            }
+        }
+    }
+#endif

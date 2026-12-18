@@ -116,6 +116,8 @@ public struct MagicPlanImporter: Sendable {
     /// One room in the floor's frame, in the file's order, before it becomes a `Room`.
     private struct Draft {
         var name: String
+        /// The `floorRoom`'s `uid`, when not empty (decision 1040).
+        var sourceUID: String?
         var proposedType: RoomType?
         var vertices: [Vec2]
         var ceiling: Double
@@ -207,8 +209,10 @@ public struct MagicPlanImporter: Sendable {
         if Self.outdoorTypes.contains(room.type) { unconfirmed = false }
         // An unreadable ceiling on the chain is listed, never a silent fallback; the ceiling editor fixes it.
         let ceilingProblem = room.ceilingProblem ?? (room.ceilingHeight == nil ? floor.ceilingProblem : nil)
+        let uid = room.uid.trimmingCharacters(in: .whitespacesAndNewlines)
         var draft = Draft(
-            name: name, proposedType: Self.proposedType(room.type), vertices: vertices, ceiling: ceiling,
+            name: name, sourceUID: uid.isEmpty ? nil : room.uid, proposedType: Self.proposedType(room.type),
+            vertices: vertices, ceiling: ceiling,
             ceilingUnconfirmed: unconfirmed, ceilingSource: source, openings: [], log: log, problems: room.problems,
             ceilingProblem: ceilingProblem)
         var skipped = 0
@@ -441,7 +445,8 @@ public struct MagicPlanImporter: Sendable {
             walls: walls, openings: openings, fixedFeatures: [],
             provenance: CaptureProvenance(
                 source: .magicPlan, capturedAt: capturedAt, notes: "Imported from MagicPlan plan.xml, \(floor).",
-                worldFromRoom: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, minimum.x, 0, minimum.z, 1]))
+                worldFromRoom: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, minimum.x, 0, minimum.z, 1]),
+            sourceUID: draft.sourceUID)
         // Normalizing turns the room counterclockwise and moves each opening, and its proposed hinge, with its wall.
         var (normalized, _) = room.normalized()
         // Walls are numbered around the normalized room, openings by wall then along it.

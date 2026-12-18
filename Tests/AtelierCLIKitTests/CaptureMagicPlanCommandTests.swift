@@ -107,6 +107,47 @@ struct CaptureMagicPlanCommandTests {
         ])
         #expect(throws: ExitCode.failure) { try command.run() }
     }
+
+    // MARK: --after (decision 1048)
+
+    @Test func afterWritesBothPlans() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var command = try AtelierCommand.parseAsRoot([
+            "capture", "synthesize-magicplan", "--room", "living-rect", "--output",
+            directory.appending(path: "before").path,
+            "--after", directory.appending(path: "after").path, "--fixtures", fixtures.path,
+        ])
+        try command.run()
+        let before = try MagicPlanImporterForTests.run(directory.appending(path: "before"))
+        let after = try MagicPlanImporterForTests.run(directory.appending(path: "after"))
+        #expect(before.count == 1 && after.count == 1)
+        #expect(before[0].extracted.room.sourceUID == after[0].extracted.room.sourceUID)
+        #expect(before[0].extracted.room.outline.count == 4 && after[0].extracted.room.outline.count == 6)
+    }
+
+    @Test(arguments: [
+        ["--room", "living-rect", "--room", "bedroom-rect"], ["--room", "living-rect", "--traps"],
+    ])
+    func afterTakesOneRoomWithoutTraps(arguments: [String]) throws {
+        #expect(throws: (any Error).self) {
+            _ = try AtelierCommand.parseAsRoot(
+                ["capture", "synthesize-magicplan"] + arguments + [
+                    "--output", "/nonexistent/a", "--after", "/nonexistent/b",
+                ])
+        }
+    }
+
+    @Test func afterRefusesAnotherShape() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var command = try AtelierCommand.parseAsRoot([
+            "capture", "synthesize-magicplan", "--room", "living-l-shaped", "--output",
+            directory.appending(path: "a").path,
+            "--after", directory.appending(path: "b").path, "--fixtures", fixtures.path,
+        ])
+        #expect(throws: ExitCode(2)) { try command.run() }
+    }
 }
 
 /// The importer's result for a folder, for the printing tests.

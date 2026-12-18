@@ -120,8 +120,11 @@ extension ImportLibrary {
         var count = 0
         for var record in records().records {
             var changed = false
-            for index in record.rooms.indices where record.rooms[index].status == .added(slug: slug) {
+            for index in record.rooms.indices where record.rooms[index].status.slug == slug {
                 record.rooms[index].status = .pending
+                // Back to the importer's own ID space, beside its own room (decision 1080).
+                record.rooms[index].houseUnconfirmed = nil
+                record.rooms[index].houseProposals = nil
                 changed = true
                 count += 1
             }

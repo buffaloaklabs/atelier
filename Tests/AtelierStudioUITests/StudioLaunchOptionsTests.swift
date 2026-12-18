@@ -557,7 +557,7 @@
             }
             #expect(
                 throws: StudioLaunchOptions.ParseError.conflicting(
-                    "--now", "without --design-script or --listing-inbox")
+                    "--now", "without --design-script, --listing-inbox or --import")
             ) {
                 try StudioLaunchOptions.parse(["app", "--now", "2026-12-05T22:32:00Z"])
             }

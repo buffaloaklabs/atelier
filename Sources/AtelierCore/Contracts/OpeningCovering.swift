@@ -37,7 +37,7 @@ extension [OpeningCovering] {
     var nonEmpty: [OpeningCovering]? { isEmpty ? nil : self }
 
     /// These coverings in the order of `openings`, entries naming none of them left out.
-    func sorted(by openings: [Opening]) -> [OpeningCovering] {
+    public func sorted(by openings: [Opening]) -> [OpeningCovering] {
         openings.compactMap { opening in first { $0.openingID == opening.id } }
     }
 

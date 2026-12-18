@@ -29,7 +29,7 @@ public enum ContractSchemas {
             StyleDirection.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
-            HistoryEntry.self, RoomTypeChange.self, RoomAnswer.self,
+            HistoryEntry.self, RoomTypeChange.self, RoomUpdateRecord.self, RoomAnswer.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
@@ -268,8 +268,9 @@ extension Room: SchemaDescribed {
                 "mainEntryID": .identifier,
                 "surfaces": RoomSurfaces.reference,
                 "coverings": .array(items: OpeningCovering.reference, minItems: 1),
+                "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the room."),
             ],
-            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings"],
+            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings", "sourceUID"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }
@@ -786,6 +787,16 @@ extension HistoryEntry: SchemaDescribed {
                 ],
                 description: "One line of history.jsonl in a <Name>.atelier project package: a person's answer to one "
                     + "of the room's annotation gaps, or a corrected ceiling, made while the variant named was active."),
+            .record(
+                [
+                    "schemaVersion": .schemaVersion,
+                    "timestamp": .date,
+                    "variant": .text,
+                    "roomUpdate": RoomUpdateRecord.reference,
+                    "actor": .cases(of: Actor.self),
+                ],
+                description: "One line of history.jsonl in a <Name>.atelier project package: the room updated from a "
+                    + "newer MagicPlan plan, while the variant named was active."),
         ])
     }
 }
@@ -825,6 +836,25 @@ extension RoomAnswer: SchemaDescribed {
             .tagged(Tag.glazed.rawValue, ["openingID": .identifier, "glazed": .boolean]),
             .tagged(Tag.sourceUIDs.rawValue, ["sourceUIDs": .array(items: OpeningSourceUID.reference, minItems: 1)]),
         ])
+    }
+}
+
+extension RoomUpdateRecord: SchemaDescribed {
+    public static let schemaName = "RoomUpdateRecord"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "importID": .text,
+                "foundRoom": .text,
+                "floor": .text,
+                "sourceUID": .text,
+                "beforeFile": .text,
+                "addedVariants": .array(items: .text, minItems: nil),
+            ],
+            optional: ["floor", "sourceUID"],
+            description:
+                "A room update from a newer MagicPlan plan: the import, the found room, the earlier room's file "
+                + "and the variants added.")
     }
 }
 

@@ -2,9 +2,16 @@ import AtelierCore
 import Foundation
 
 /// One import: the file read and the rooms found in it, `<house>/imports/<id>/import.json` (decision 360). The studio's
-/// own file, like the style photo library's index: `schemaVersion` 1, with no schema in `schemas/`.
+/// own file, like the style photo library's index, with no schema in `schemas/`: written at version 1, or 2 when a found
+/// room updated a house room (`FoundRoom.Status.updated`, decision 1041), so an older build refuses that record as newer
+/// rather than as malformed.
 public struct ImportRecord: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
+
+    /// The lowest version that holds `rooms`.
+    public static func schemaVersion(for rooms: [FoundRoom]) -> Int {
+        rooms.contains { if case .updated = $0.status { true } else { false } } ? 2 : 1
+    }
 
     public var schemaVersion: Int
     /// `<yyyyMMdd-HHmmss>` in UTC, numbered `-2`, `-3`, … when taken; never the source's name.
@@ -18,7 +25,7 @@ public struct ImportRecord: Codable, Sendable, Equatable {
     public var rooms: [FoundRoom]
 
     public init(
-        schemaVersion: Int = ImportRecord.currentSchemaVersion, id: String, kind: ImportSourceKind,
+        schemaVersion: Int = 1, id: String, kind: ImportSourceKind,
         sourcePath: String, importedAt: Date, log: ExtractionLog, rooms: [FoundRoom]
     ) {
         self.schemaVersion = schemaVersion
@@ -201,6 +208,8 @@ public struct ImportLibrary: Sendable {
         var found = record.rooms[index]
         guard !found.isAdded else { throw .alreadyAdded(index) }
         let applied: Room
+        // MagicPlan's own room is kept beside the fixed one (decision 1080).
+        if found.asImported == nil { found.asImported = found.room }
         do throws(RoomAnswerError) {
             applied = try found.room.applying(answer)
         } catch {
@@ -221,7 +230,7 @@ public struct ImportLibrary: Sendable {
     /// none did.
     public func pending(forRoom slug: String) -> (proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]) {
         guard let found = adding(slug) else { return (.none, []) }
-        return (found.record.rooms[found.index].proposals, found.record.rooms[found.index].unconfirmed)
+        return Self.pending(of: found.record.rooms[found.index])
     }
 
     /// Drops `value` from the record that added `slug`, after the answer that confirmed or corrected it was written.
@@ -229,8 +238,8 @@ public struct ImportLibrary: Sendable {
         guard let found = adding(slug) else { return }
         var record = found.record
         let index = found.index
-        guard record.rooms[index].unconfirmed.contains(value) else { return }
-        record.rooms[index].unconfirmed.removeAll { $0 == value }
+        guard Self.pending(of: record.rooms[index]).unconfirmed.contains(value) else { return }
+        Self.drop(value, from: &record.rooms[index])
         try write(record)
     }
 
@@ -244,19 +253,34 @@ public struct ImportLibrary: Sendable {
     public func pending(forRoom slug: String, in id: String) -> (
         proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]
     ) {
-        guard let record = try? record(id), let found = record.rooms.first(where: { $0.status == .added(slug: slug) })
+        guard let record = try? record(id), let found = record.rooms.first(where: { $0.status.slug == slug })
         else { return (.none, []) }
-        return (found.proposals, found.unconfirmed)
+        return Self.pending(of: found)
     }
 
     /// Drops `value` from the record `id`, which added `slug`.
     public func confirm(_ value: UnconfirmedValue, forRoom slug: String, in id: String) throws(ImportLibraryError) {
         var record = try record(id)
-        guard let index = record.rooms.firstIndex(where: { $0.status == .added(slug: slug) }),
-            record.rooms[index].unconfirmed.contains(value)
+        guard let index = record.rooms.firstIndex(where: { $0.status.slug == slug }),
+            Self.pending(of: record.rooms[index]).unconfirmed.contains(value)
         else { return }
-        record.rooms[index].unconfirmed.removeAll { $0 == value }
+        Self.drop(value, from: &record.rooms[index])
         try write(record)
+    }
+
+    /// A found room's proposals and values to measure by the house room's IDs: those an update stored, else the
+    /// importer's own, which an added room shares (decision 1080).
+    static func pending(of found: FoundRoom) -> (proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]) {
+        (found.houseProposals ?? found.proposals, found.houseUnconfirmed ?? found.unconfirmed)
+    }
+
+    /// Drops `value` from the list `pending(of:)` reads.
+    static func drop(_ value: UnconfirmedValue, from found: inout FoundRoom) {
+        if found.houseUnconfirmed != nil {
+            found.houseUnconfirmed!.removeAll { $0 == value }
+        } else {
+            found.unconfirmed.removeAll { $0 == value }
+        }
     }
 
     /// Whether `answer` confirms or corrects `value`.
@@ -274,7 +298,7 @@ public struct ImportLibrary: Sendable {
     /// The newest record that added `slug`, and the room's index in it.
     private func adding(_ slug: String) -> (record: ImportRecord, index: Int)? {
         for record in records().records {
-            if let index = record.rooms.firstIndex(where: { $0.status == .added(slug: slug) }) {
+            if let index = record.rooms.firstIndex(where: { $0.status.slug == slug }) {
                 return (record, index)
             }
         }
@@ -306,6 +330,8 @@ public struct ImportLibrary: Sendable {
     }
 
     private func write(_ record: ImportRecord) throws(ImportLibraryError) {
+        var record = record
+        record.schemaVersion = ImportRecord.schemaVersion(for: record.rooms)
         let file = url.appending(path: record.id).appending(path: Self.recordFile)
         do {
             try FileManager.default.createDirectory(

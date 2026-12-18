@@ -28,10 +28,13 @@ public struct SyntheticMagicPlanExport: Sendable {
         public var items: [ItemSpec]
         /// The room's `<furniture>`, in order.
         public var furniture: [FurnitureSpec]
+        /// The `floorRoom`'s `uid`; `nil` takes the next made-up one. Set to keep a room's uid between two plans
+        /// (decision 1048).
+        public var uid: String?
 
         public init(
             type: String, label: String? = nil, origin: Vec2, rotation: Double = 0, points: [Vec2],
-            ceilingHeight: Double? = nil, items: [ItemSpec] = [], furniture: [FurnitureSpec] = []
+            ceilingHeight: Double? = nil, items: [ItemSpec] = [], furniture: [FurnitureSpec] = [], uid: String? = nil
         ) {
             self.type = type
             self.label = label
@@ -41,6 +44,7 @@ public struct SyntheticMagicPlanExport: Sendable {
             self.ceilingHeight = ceilingHeight
             self.items = items
             self.furniture = furniture
+            self.uid = uid
         }
     }
 
@@ -62,11 +66,14 @@ public struct SyntheticMagicPlanExport: Sendable {
         public var typeCode: Int
         /// The floor-level instance's `id`, when not the next `W-<floor>-<n>`.
         public var instanceID: String?
+        /// The floor-level instance's `uid`; `nil` takes the next made-up one. Set to keep an opening's uid between two
+        /// plans (decision 1048).
+        public var uid: String?
 
         public init(
             element: Element, symbolID: String, wallIndex: Int, u: Double, width: Double, orientation: Int = 0,
             autoCreated: Bool = false, height: Double? = nil, sill: Double? = nil, typeCode: Int = 1,
-            instanceID: String? = nil
+            instanceID: String? = nil, uid: String? = nil
         ) {
             self.element = element
             self.symbolID = symbolID
@@ -79,6 +86,7 @@ public struct SyntheticMagicPlanExport: Sendable {
             self.sill = sill
             self.typeCode = typeCode
             self.instanceID = instanceID
+            self.uid = uid
         }
     }
 
@@ -101,11 +109,18 @@ public struct SyntheticMagicPlanExport: Sendable {
         public var depth: String
         /// `nil` writes no height.
         public var height: String?
+        /// `x`, `y` and `angle` as written: room-relative meters and radians (decision 1045).
+        public var x: String
+        public var y: String
+        public var angle: String
+        /// The instance's `uid`, when it has one; `nil` takes the next made-up one.
+        public var uid: String?
 
         public init(
             symbol: String?, symbolOnElement: Bool = false, symbolOnInstance: Bool = true, hasInstance: Bool = true,
             instanceHasUID: Bool = true, elementHasUID: Bool = false, width: String, depth: String,
-            height: String? = "0.8000"
+            height: String? = "0.8000", x: String = "1.0000", y: String = "1.0000", angle: String = "0.0000",
+            uid: String? = nil
         ) {
             self.symbol = symbol
             self.symbolOnElement = symbolOnElement
@@ -116,15 +131,22 @@ public struct SyntheticMagicPlanExport: Sendable {
             self.width = width
             self.depth = depth
             self.height = height
+            self.x = x
+            self.y = y
+            self.angle = angle
+            self.uid = uid
         }
 
-        /// A piece with its type on its instance, which has a `uid`, sizes in meters.
-        public static func plain(_ symbol: String, width: Double, depth: Double, height: Double? = nil)
-            -> FurnitureSpec
-        {
+        /// A piece with its type on its instance, which has a `uid`, sizes in meters, centered at `at`, room-relative
+        /// (1 m, 1 m when not given), turned `angle` radians.
+        public static func plain(
+            _ symbol: String, width: Double, depth: Double, height: Double? = nil, at center: Vec2? = nil,
+            angle: Double = 0, uid: String? = nil
+        ) -> FurnitureSpec {
             FurnitureSpec(
                 symbol: symbol, width: String(format: "%.4f", width), depth: String(format: "%.4f", depth),
-                height: height.map { String(format: "%.4f", $0) })
+                height: height.map { String(format: "%.4f", $0) }, x: String(format: "%.4f", center?.x ?? 1),
+                y: String(format: "%.4f", center?.z ?? 1), angle: String(format: "%.4f", angle), uid: uid)
         }
     }
 
@@ -323,7 +345,7 @@ public struct SyntheticMagicPlanExport: Sendable {
 
     /// A fixture room as a MagicPlan room at `x` along the row: points clockwise on the page, starting at the outline's
     /// first vertex, so fixture wall `k` is the file's wall `n − 1 − k`, run the other way.
-    private static func roomSpec(of room: AtelierCore.Room, at x: Double) -> RoomSpec {
+    static func roomSpec(of room: AtelierCore.Room, at x: Double) -> RoomSpec {
         let minimum = Vec2(x: room.outline.map(\.x).min() ?? 0, z: room.outline.map(\.z).min() ?? 0)
         let count = room.outline.count
         let points = (0..<count).map { room.outline[(count - $0) % count] - minimum }
@@ -443,7 +465,7 @@ private struct Writer {
                 var pairs: [(String, String)] = [("distanceUnit", "ft")]
                 if let height = item.height { pairs.append(("wallItemHeight", number(height))) }
                 if let sill = item.sill { pairs.append(("wallItemDistanceToFloor", number(sill))) }
-                let instanceUID = uid() + (item.autoCreated ? ".auto" : "")
+                let instanceUID = item.uid ?? (uid() + (item.autoCreated ? ".auto" : ""))
                 line(
                     2,
                     "<symbolInstance id=\"\(id)\" uid=\"\(instanceUID)\" symbol=\"\(item.symbolID)\">"
@@ -466,7 +488,7 @@ private struct Writer {
         {
             guard let id else { continue }
             var attributes = "id=\"\(id)\""
-            if spec.instanceHasUID { attributes += " uid=\"\(uid())\"" }
+            if spec.instanceHasUID { attributes += " uid=\"\(spec.uid ?? uid())\"" }
             if spec.symbolOnInstance, let symbol = spec.symbol { attributes += " symbol=\"\(escaped(symbol))\"" }
             line(2, "<symbolInstance \(attributes)>\(values([("distanceUnit", "ft")]))</symbolInstance>")
         }
@@ -494,7 +516,7 @@ private struct Writer {
     private mutating func room(
         _ room: SyntheticMagicPlanExport.RoomSpec, instanceIDs: [String], furnitureIDs: [String?], position: Int
     ) {
-        let roomUID = uid()
+        let roomUID = room.uid ?? uid()
         let attributes =
             "uid=\"\(roomUID)\" x=\"\(number(room.origin.x))\" y=\"\(number(room.origin.z))\" "
             + "rotation=\"\(number(room.rotation))\" type=\"\(escaped(room.type))\" floor=\"\(position)\" "
@@ -552,7 +574,8 @@ private struct Writer {
         var attributes = ""
         if spec.symbolOnElement, let symbol = spec.symbol { attributes += "symbolId=\"\(escaped(symbol))\" " }
         if spec.elementHasUID { attributes += "uid=\"\(uid())\" " }
-        attributes += "x=\"1.0000\" y=\"1.0000\" angle=\"0.0000\" width=\"\(spec.width)\" depth=\"\(spec.depth)\" "
+        attributes += "x=\"\(spec.x)\" y=\"\(spec.y)\" angle=\"\(spec.angle)\" "
+        attributes += "width=\"\(spec.width)\" depth=\"\(spec.depth)\" "
         if let height = spec.height { attributes += "height=\"\(height)\" " }
         if let instanceID { attributes += "symbolInstance=\"\(instanceID)\" " }
         return "<furniture \(attributes)type=\"0\"/>"

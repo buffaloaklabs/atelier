@@ -476,6 +476,14 @@
         var importFurniture: ImportFurniture?
         /// The furniture read `openImport` started (decision 582).
         @ObservationIgnored var importFurnitureRead: Task<Void, Never>?
+        /// The automatic matches of the import shown to house rooms it can update (decision 1041).
+        var updateMatches: [RoomUpdateMatch] = []
+        /// The house's rooms imported from MagicPlan, which "Update a Room…" offers (decision 1041).
+        var updatableRooms: [UpdatableRoom] = []
+        /// The room update under review, its sheet up (decision 1048).
+        var roomUpdate: RoomUpdateSheetState?
+        /// The review being read off the main actor, which a newer choice cancels.
+        @ObservationIgnored var roomUpdateTask: Task<Void, Never>?
         /// The house room whose checklist the import mode shows.
         var annotation: AnnotationState?
         /// Whether an import is being read.
@@ -739,6 +747,9 @@
         @ObservationIgnored var runTask: Task<Void, Never>?
         /// The clock and time zone a run names its layouts by; `--now` and tests set the clock.
         @ObservationIgnored var designClock: @Sendable () -> Date = { Date() }
+        /// The clock an import record is dated by: `--now` pins it, so a screenshot's review title stays the same
+        /// (decision 1048).
+        @ObservationIgnored var importClock: @Sendable () -> Date = { Date() }
         @ObservationIgnored var designTimeZone: TimeZone = .current
         /// Where a confirmed quit stands, so the question is asked once (decision 381).
         @ObservationIgnored var quitStop = QuitStop.none

@@ -29,7 +29,7 @@ public enum SidebarGroups {
         var floorBySlug: [String: String] = [:]
         for record in imports.sorted(by: { ($0.importedAt, $0.id) > ($1.importedAt, $1.id) }) {
             for found in record.rooms {
-                guard case .added(let slug) = found.status,
+                guard let slug = found.status.slug,
                     let floor = found.floor, !floor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 else { continue }
                 // Newest first: the latest import that names a floor wins, so a later capture of the room (which has

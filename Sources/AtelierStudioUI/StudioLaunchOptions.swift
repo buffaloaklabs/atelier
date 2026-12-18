@@ -120,6 +120,11 @@
         var addFound: FoundChoice?
         /// `--annotate <slug>`: show that house room's checklist.
         var annotate: String?
+        /// `--update-from <plan>`: with `--add-found`, save `SyntheticMagicPlanUpdate`'s made-up layouts into the room
+        /// added, import the newer plan at this path and open the review of the room it updates (decision 1048).
+        var updateFrom: URL?
+        /// `--apply-update`: with `--update-from`, press Update Room once the review is read, showing the checklist after.
+        var applyUpdate = false
         /// `--select-furniture`: select the Furniture row of the MagicPlan import shown (decision 577).
         var selectFurniture = false
         /// `--add-furniture`: add the furniture of the MagicPlan import shown as owned pieces, and show its row.
@@ -390,6 +395,9 @@
                 throw .conflicting("--answer-row", "without --annotate or --add-found")
             }
             if previewSwing != nil && answerRow == nil { throw .conflicting("--preview-swing", "without --answer-row") }
+            if updateFrom != nil && addFound == nil { throw .conflicting("--update-from", "without --add-found") }
+            if updateFrom != nil && answerRow != nil { throw .conflicting("--update-from", "--answer-row") }
+            if applyUpdate && updateFrom == nil { throw .conflicting("--apply-update", "without --update-from") }
         }
 
         /// The designer's options (decision 376): `--design`, `--designer-sheet` and `--critique` need
@@ -423,8 +431,8 @@
             }
             if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
             if critiqueResult && critique == nil { throw .conflicting("--critique-result", "without --critique") }
-            if now != nil && designScript == nil && listingInbox == nil {
-                throw .conflicting("--now", "without --design-script or --listing-inbox")
+            if now != nil && designScript == nil && listingInbox == nil && importPath == nil {
+                throw .conflicting("--now", "without --design-script, --listing-inbox or --import")
             }
         }
 
@@ -730,6 +738,8 @@
                     }
                     options.addFound = FoundChoice(index: index, name: parts[1])
                 case "--annotate": options.annotate = try value(for: argument)
+                case "--update-from": options.updateFrom = try fileURL(for: argument)
+                case "--apply-update": options.applyUpdate = true
                 case "--select-furniture": options.selectFurniture = true
                 case "--add-furniture": options.addFurniture = true
                 case "--answer-row": options.answerRow = try value(for: argument)

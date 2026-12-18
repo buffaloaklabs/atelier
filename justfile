@@ -177,6 +177,8 @@ mac-app-shots:
     mkdir -p build/style-shot-empty
     swift run atelier capture synthesize-magicplan --room living-rect --room bedroom-rect --traps --output "$PWD/build/import-shot/magicplan" >&2
     swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
+    # A made-up before and after plan of one room, for the room update's review (decision 1048).
+    swift run atelier capture synthesize-magicplan --room living-rect --output "$PWD/build/import-shot/update-before" --after "$PWD/build/import-shot/update-after" >&2
     # A made-up object capture: placeholder files that are not photos and a made-up chair of boxes as the phone's model,
     # turned and off center; a stand-in processor builds from it, so no launch runs photogrammetry (decision 428).
     rm -rf build/capture-shot
@@ -375,6 +377,9 @@ mac-app-shots:
         # The plan's furniture as owned pieces (decision 577): before and after Add.
         shot import-furniture --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --select-furniture
         shot import-furniture-added --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-furniture
+        # A room updated from a newer plan (decision 1048): the review over the made-up after plan, then the checklist after Update Room.
+        shot import-update-review --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --now 2026-12-17T18:00:00Z
+        shot import-updated --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --apply-update --now 2026-12-17T18:00:00Z
     done
     # The board view under the accessibility settings, forced by the studio's own flags (decision 404).
     mkdir -p "$shots/accessibility"

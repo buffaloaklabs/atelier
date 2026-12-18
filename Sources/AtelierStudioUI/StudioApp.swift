@@ -598,6 +598,9 @@
                             choice.index, name: choice.name, ceilingHeight: rooms[choice.index].room.ceilingHeight,
                             roomType: .unspecified)
                     }
+                    if let after = options.updateFrom {
+                        await StudioLaunch.reviewUpdate(from: after, options, model: model)
+                    }
                     StudioLaunch.answerRow(options, model: model)
                 }
             }
@@ -851,6 +854,26 @@
             if let method = options.designMethod { model.designerSheet!.path = method }
         }
 
+        /// `--update-from` (decision 1048): the made-up sample layouts saved into the room `--add-found` added, the newer
+        /// plan imported, and the review of the room it updates opened and read; with `--apply-update`, applied.
+        @MainActor static func reviewUpdate(from after: URL, _ options: StudioLaunchOptions, model: StudioModel) async {
+            guard let slug = model.annotation?.slug, let store = try? model.house.store(forRoom: slug),
+                let room = try? store.room()
+            else { return }
+            for (name, layout) in SyntheticMagicPlanUpdate.sampleLayouts(for: room) {
+                _ = try? store.addVariant(named: name, layout: layout)
+            }
+            await model.importFile(at: after)
+            guard let match = model.updateMatches.first else {
+                model.notice = .init(message: "The newer plan matches no room of the house.")
+                return
+            }
+            model.selectFoundRoom(match.foundIndex)
+            model.openRoomUpdate(foundRoom: match.foundIndex, slug: match.slug, how: match.how)
+            await model.waitForRoomUpdate()
+            if options.applyUpdate { await model.applyRoomUpdate() }
+        }
+
         /// `--answer-row` and `--preview-swing`: the row selected, and a swing drawn in place of the editor's.
         @MainActor private static func answerRow(_ options: StudioLaunchOptions, model: StudioModel) {
             guard let row = options.answerRow else { return }
@@ -906,6 +929,7 @@
             if let now = options.now {
                 model.designClock = { now }
                 model.waitingListingsClock = { now }
+                model.importClock = { now }
             }
             // A made-up headset, so the launch reaches no device (decisions 393 and 527).
             if let mode = options.spatialPreview {
