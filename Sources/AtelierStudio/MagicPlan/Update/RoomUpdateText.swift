@@ -15,8 +15,7 @@ public enum RoomUpdateText {
     /// "Update Made-up Living from the plan of Dec 18".
     public static func title(_ review: RoomUpdateReview) -> String {
         let date = review.importedAt.formatted(
-            Date.FormatStyle(date: .abbreviated, time: .omitted, locale: Locale(identifier: "en_US"))
-                .month(.abbreviated).day())
+            Date.FormatStyle(locale: Locale(identifier: "en_US")).month(.abbreviated).day())
         return "Update \(review.plan.before.name) from the plan of \(date)"
     }
 

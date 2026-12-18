@@ -78,10 +78,11 @@ public enum RoomUpdateError: Error, Sendable, Equatable, CustomStringConvertible
 public enum RoomUpdater {
     /// The review of updating the house room `match.slug` from the found room `match.foundIndex` of `record`, with the
     /// owner's `choices`; the layouts are checked when `checkingLayouts`, which reads and repairs every variant and is
-    /// best done off the main actor.
+    /// best done off the main actor. The plan's furniture and fixed objects are read from the record's kept
+    /// `plan.xml`, or from `planXML` when given, for a record not yet stored (a dry run).
     public static func review(
         record: ImportRecord, match: RoomUpdateMatch, house: House, choices: RoomUpdateChoices = .defaults,
-        checkingLayouts: Bool = true
+        checkingLayouts: Bool = true, planXML: Data? = nil
     ) throws(RoomUpdateError) -> RoomUpdateReview {
         guard record.rooms.indices.contains(match.foundIndex) else { throw .unknownFoundRoom(match.foundIndex) }
         let found = record.rooms[match.foundIndex]
@@ -102,7 +103,7 @@ public enum RoomUpdater {
         }
         let library = ImportLibrary(house: house)
         let pending = library.pending(forRoom: match.slug)
-        let data = library.planXML(of: record.id)
+        let data = planXML ?? library.planXML(of: record.id)
         let reading =
             data.map { FeatureReading.read(planXML: $0, floor: found.floor ?? "", room: found.name, found: found.room) }
             ?? .none
