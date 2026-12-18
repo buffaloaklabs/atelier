@@ -1,0 +1,50 @@
+{
+  "manifestVersion": 1,
+  "id": "example-shopify-json",
+  "name": "Example Shopify JSON",
+  "version": "1.0.0",
+  "license": "Apache-2.0 OR MIT",
+  "tier": 1,
+  "terms": {
+    "termsVersion": "2026-12-18",
+    "mayStoreProducts": true,
+    "mayKeepPhotos": false,
+    "mayKeepModels": false,
+    "mayShowInApp": true,
+    "refreshDays": 7,
+    "removalDeadlineDays": 2,
+    "automatedAccess": "feed",
+    "attribution": "Products from Example Shopify JSON"
+  },
+  "network": {
+    "hosts": [
+      "shop.example.com",
+      "cdn.example.com"
+    ],
+    "requestsPerSecond": 1,
+    "maxBytes": 20000000,
+    "maxRecords": 10000
+  },
+  "feed": {
+    "url": "https://shop.example.com/products.json?limit=250",
+    "format": "json",
+    "rowPath": "products",
+    "pagination": {
+      "type": "page",
+      "param": "page",
+      "maxPages": 40
+    },
+    "fields": {
+      "itemID": "id",
+      "name": "title",
+      "pageURL": { "template": "https://shop.example.com/products/{handle}" },
+      "maker": "vendor",
+      "category": "product_type",
+      "description": "body_html",
+      "identifiers.sku": "variants[0].sku",
+      "offers.amount": "variants[0].price",
+      "offers.currency": { "constant": "USD" },
+      "photos": "images[*].src"
+    }
+  }
+}

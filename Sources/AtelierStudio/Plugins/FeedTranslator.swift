@@ -333,7 +333,9 @@ public enum FeedTranslator {
         private static func columnNames(of mapping: FieldMapping) -> [String] {
             switch mapping {
             case .column(let name): [name]
-            case .spec(let spec): (spec.column.map { [$0] } ?? []) + (spec.columns ?? [])
+            case .spec(let spec):
+                (spec.column.map { [$0] } ?? []) + (spec.columns ?? [])
+                    + ((spec.template.flatMap { try? FieldTemplate($0) })?.placeholders ?? [])
             }
         }
 
@@ -430,8 +432,9 @@ public enum FeedTranslator {
         }
 
         /// The values a mapping reads from `row`, trimmed, with empties dropped; a joined mapping's one value is its
-        /// columns' values joined, or nothing when one is missing or holds several; a dimension's bare number takes its unit, and a
-        /// pattern keeps its group.
+        /// columns' values joined, or nothing when one is missing or holds several; a template's one value is its text
+        /// with each placeholder's one value, percent-encoded, or nothing on the same terms; a dimension's bare number
+        /// takes its unit, and a pattern keeps its group.
         private mutating func fieldValues(
             _ mapping: FieldMapping, target: String, at line: String, cells: (String) -> [String]
         ) -> [String] {
@@ -459,6 +462,25 @@ public enum FeedTranslator {
                     parts.append(part)
                 }
                 raw = [parts.joined(separator: join)]
+            } else if let text = spec.template {
+                // Each placeholder exactly one value, as a join's parts (decision 1100), percent-encoded.
+                guard let template = try? FieldTemplate(text) else { return [] }
+                var several: String?
+                let filled = template.filled { name in
+                    let values = cells(name).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty }
+                    if values.count > 1 {
+                        several = several ?? "\(name) holds \(values.count) values"
+                        return nil
+                    }
+                    return values.first
+                }
+                if let several {
+                    problem("\(line): the \(target) placeholder \(several); it has no \(target).")
+                    return []
+                }
+                guard let filled else { return [] }
+                raw = [filled]
             } else {
                 for name in (spec.column.map { [$0] } ?? []) + (spec.columns ?? []) {
                     raw.append(contentsOf: cells(name))

@@ -1,0 +1,60 @@
+{
+  "products": [
+    {
+      "id": 7004,
+      "title": "Example Wool Rug",
+      "handle": "example-wool-rug",
+      "body_html": "<p>A made-up rug.</p>",
+      "vendor": "Example Maker",
+      "product_type": "Rug",
+      "created_at": "2026-11-02T10:00:00-05:00",
+      "tags": [
+        "made-up"
+      ],
+      "variants": [
+        {
+          "id": 70041,
+          "title": "Default Title",
+          "price": "520.00",
+          "sku": "EX-RUG-1",
+          "available": true
+        }
+      ],
+      "images": [
+        {
+          "id": 70042,
+          "src": "https://cdn.example.com/files/wool-rug.jpg",
+          "position": 1
+        }
+      ]
+    },
+    {
+      "id": 7005,
+      "title": "Example Brass Floor Lamp",
+      "handle": "example-brass-floor-lamp",
+      "body_html": "<p>A made-up floor lamp.</p>",
+      "vendor": "Example Maker",
+      "product_type": "Floor Lamp",
+      "created_at": "2026-11-02T10:00:00-05:00",
+      "tags": [
+        "made-up"
+      ],
+      "variants": [
+        {
+          "id": 70051,
+          "title": "Default Title",
+          "price": "310.00",
+          "sku": "EX-LAMP-1",
+          "available": true
+        }
+      ],
+      "images": [
+        {
+          "id": 70052,
+          "src": "https://cdn.example.com/files/brass-lamp.jpg",
+          "position": 1
+        }
+      ]
+    }
+  ]
+}

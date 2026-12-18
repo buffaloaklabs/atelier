@@ -85,7 +85,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
                     problem: "is \(version); this version reads manifest version \(currentManifestVersion)")
             ])
         }
-        let unknown = unknownKeys(in: object) + misplacedJoins(in: object)
+        let unknown = unknownKeys(in: object) + misplacedJoins(in: object) + misplacedTemplates(in: object)
         guard unknown.isEmpty else { throw PluginManifestError(issues: unknown) }
         do {
             return try ContractCoding.decoder.decode(PluginManifest.self, from: data)
@@ -120,7 +120,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
     private static let pagesKeys: Set<String> = ["from", "extract", "maxPages"]
     private static let programKeys: Set<String> = ["executable", "interpreter", "allowsPost", "maxRunSeconds"]
     private static let specKeys: Set<String> = [
-        "column", "columns", "split", "constant", "pattern", "group", "unit", "join",
+        "column", "columns", "split", "constant", "pattern", "group", "unit", "join", "template",
     ]
 
     /// Each key of `object` the manifest does not have, at any level, as an issue at its path.
@@ -160,6 +160,19 @@ public struct PluginManifest: Codable, Sendable, Equatable {
             }
             return ValidationIssue(
                 path: "/feed/fields/\(key)/join", problem: "applies to \(FieldSpec.joinTarget) only")
+        }
+    }
+
+    /// Each field mapping other than `pageURL`, `affiliateURL` and `photos` that has a `template` (decision 1100), as an
+    /// issue at its path.
+    private static func misplacedTemplates(in object: [String: Any]) -> [ValidationIssue] {
+        let fields = ((object["feed"] as? [String: Any])?["fields"] as? [String: Any]) ?? [:]
+        return fields.keys.sorted().compactMap { key in
+            guard !FieldSpec.templateTargets.contains(key), let spec = fields[key] as? [String: Any],
+                spec["template"] != nil
+            else { return nil }
+            return ValidationIssue(
+                path: "/feed/fields/\(key)/template", problem: "applies to \(FieldSpec.templateTargetList) only")
         }
     }
 
@@ -480,14 +493,23 @@ public enum FieldMapping: Codable, Sendable, Equatable {
     }
 }
 
-/// One field's source in full: exactly one of `column`, `columns` or `constant`, then optionally `split`, one anchored
-/// `pattern` with a capture `group`, and a `unit` for a dimension. `columns` with `join` builds one value from several
-/// paths, for `itemID` alone (decision 1009).
+/// One field's source in full: exactly one of `column`, `columns`, `constant` or `template`, then optionally `split`,
+/// one anchored `pattern` with a capture `group`, and a `unit` for a dimension. `columns` with `join` builds one value
+/// from several paths, for `itemID` alone (decision 1009); `template` builds an address from fixed text and
+/// placeholders, for `pageURL`, `affiliateURL` and `photos` alone (decision 1100).
 public struct FieldSpec: Codable, Sendable, Equatable {
     /// The one field a `join` may build.
     public static let joinTarget = "itemID"
     /// The longest `join` text, in characters.
     public static let maximumJoinLength = 4
+    /// The fields a `template` may build: addresses (decision 1100).
+    public static let templateTargets: Set<String> = ["pageURL", "affiliateURL", "photos"]
+    /// `templateTargets` in words, for an issue.
+    public static let templateTargetList = "pageURL, affiliateURL and photos"
+    /// The longest `template`, in characters.
+    public static let maximumTemplateLength = 500
+    /// The most placeholders a `template` may hold.
+    public static let maximumTemplatePlaceholders = 8
 
     public var column: String?
     /// Several columns or paths: each one's values, for `photos`; with `join`, one value from all of them.
@@ -498,6 +520,9 @@ public struct FieldSpec: Codable, Sendable, Equatable {
     /// Splits each cell into several values (photos).
     public var split: String?
     public var constant: String?
+    /// Fixed text with `{<path>}` placeholders, each filled with its path's one value, percent-encoded; `{{` and `}}`
+    /// are literal braces (`FieldTemplate`, decision 1100).
+    public var template: String?
     public var pattern: String?
     /// The capture group a `pattern` takes; 1 when absent.
     public var group: Int?
@@ -505,13 +530,15 @@ public struct FieldSpec: Codable, Sendable, Equatable {
 
     public init(
         column: String? = nil, columns: [String]? = nil, join: String? = nil, split: String? = nil,
-        constant: String? = nil, pattern: String? = nil, group: Int? = nil, unit: PluginFeed.LengthUnit? = nil
+        constant: String? = nil, template: String? = nil, pattern: String? = nil, group: Int? = nil,
+        unit: PluginFeed.LengthUnit? = nil
     ) {
         self.column = column
         self.columns = columns
         self.join = join
         self.split = split
         self.constant = constant
+        self.template = template
         self.pattern = pattern
         self.group = group
         self.unit = unit

@@ -279,6 +279,63 @@ struct PluginManifestValidatorTests {
         #expect(json.contains { $0.path == "/feed/fields/itemID" && $0.message.contains("path") }, "\(json)")
     }
 
+    /// `template` (decision 1100): on an address field alone, `https://` and a literal host first, braces balanced,
+    /// within its caps, and one source of four.
+    @Test func aTemplateIsCheckedWhereverItIs() {
+        func messages(_ field: String, _ spec: FieldSpec) -> [String] {
+            Self.errors(Self.manifest { $0.feed?.fields[field] = .spec(spec) })
+                .filter { $0.path == "/feed/fields/\(field)" }.map(\.message)
+        }
+        let good = "https://shop.example.com/products/{handle}"
+        for field in ["pageURL", "affiliateURL", "photos"] {
+            #expect(messages(field, FieldSpec(template: good)) == [], "\(field)")
+        }
+        #expect(messages("pageURL", FieldSpec(template: "https://shop.example.com/{{p}}/{a}-{b}?x={c}")) == [])
+        #expect(
+            messages("pageURL", FieldSpec(template: good, pattern: "^(https://.+)$", group: 1)) == [])
+        #expect(
+            messages("maker", FieldSpec(template: good))
+                == ["template applies to pageURL, affiliateURL and photos only"])
+        let start = "template must start with https:// and a host named by name, then /, before any placeholder"
+        for text in [
+            "http://shop.example.com/{handle}", "https://{host}/p", "https://shop.example.com{path}",
+            "https://user@shop.example.com/{h}", "https://shop.example.com:8443/{h}", "https://127.0.0.1/{h}",
+            "HTTPS://shop.example.com/{h}", "{base}/products", "https:///{h}",
+        ] {
+            #expect(messages("pageURL", FieldSpec(template: text)) == [start], "\(text)")
+        }
+        #expect(
+            messages("pageURL", FieldSpec(template: "https://shop.example.com/{handle"))
+                == ["template has a brace with no partner; write {{ or }} for a literal brace"])
+        #expect(
+            messages("pageURL", FieldSpec(template: "https://shop.example.com/}"))
+                == ["template has a brace with no partner; write {{ or }} for a literal brace"])
+        #expect(
+            messages("pageURL", FieldSpec(template: "https://shop.example.com/{}"))
+                == ["template has a placeholder that names no path"])
+        #expect(
+            messages("pageURL", FieldSpec(template: "https://shop.example.com/sale"))
+                == ["template has no placeholder; use constant for fixed text"])
+        let many =
+            "https://shop.example.com/"
+            + (0...FieldSpec.maximumTemplatePlaceholders).map { "{p\($0)}" }
+            .joined(separator: "/")
+        #expect(messages("pageURL", FieldSpec(template: many)) == ["template has more than 8 placeholders"])
+        let long = "https://shop.example.com/{h}/" + String(repeating: "a", count: FieldSpec.maximumTemplateLength)
+        #expect(messages("pageURL", FieldSpec(template: long)) == ["template is longer than 500 characters"])
+        #expect(
+            messages("pageURL", FieldSpec(column: "link", template: good))
+                == ["must name exactly one of column, columns, constant or template"])
+        let json = Self.errors(
+            Self.manifest {
+                $0.feed?.format = .json
+                $0.feed?.rowPath = "items[*]"
+                $0.feed?.fields["photos"] = nil
+                $0.feed?.fields["pageURL"] = .spec(FieldSpec(template: "https://shop.example.com/p/{id[0}"))
+            })
+        #expect(json.contains { $0.path == "/feed/fields/pageURL" && $0.message.contains("path") }, "\(json)")
+    }
+
     @Test func aFeedThatNoOneMayFetchIsAnError() {
         let found = Self.errors(Self.manifest { $0.terms.automatedAccess = .none })
         #expect(found.contains { $0.path == "/terms/automatedAccess" })

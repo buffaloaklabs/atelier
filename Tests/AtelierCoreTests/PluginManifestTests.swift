@@ -153,6 +153,46 @@ struct PluginManifestTests {
         }
     }
 
+    /// `template` (decision 1100) reads on `pageURL`, `affiliateURL` and `photos`, and is refused, at its path, on any
+    /// other field; `FieldSpec`'s schema holds its start.
+    @Test func aTemplateReadsOnAddressFieldsAloneAndTheSchemaAgrees() throws {
+        func withMapping(_ field: String, _ mapping: [String: Any]) throws -> Data {
+            try Self.object {
+                var feed = $0["feed"] as! [String: Any]
+                var fields = feed["fields"] as! [String: Any]
+                fields[field] = mapping
+                feed["fields"] = fields
+                $0["feed"] = feed
+            }
+        }
+        let address = "https://shop.example.com/products/{handle}"
+        for field in ["pageURL", "affiliateURL", "photos"] {
+            let manifest = try PluginManifest.read(try withMapping(field, ["template": address]))
+            #expect(manifest.feed?.fields[field] == .spec(FieldSpec(template: address)))
+            #expect(try PluginManifest.read(try ContractCoding.encoder.encode(manifest)) == manifest)
+        }
+        func specIssues(_ template: String) throws -> [ValidationIssue] {
+            let data = try JSONSerialization.data(withJSONObject: ["template": template])
+            return JSONSchemaValidator.validate(
+                data, against: FieldSpec.jsonSchema, definitions: ContractSchemas.definitions)
+        }
+        #expect(try specIssues(address).isEmpty)
+        for text in ["http://shop.example.com/{handle}", "https://{host}/p", "https://shop.example.com{path}"] {
+            #expect(try !specIssues(text).isEmpty, "\(text)")
+        }
+        let elsewhere = try withMapping("name", ["template": address])
+        do {
+            _ = try PluginManifest.read(elsewhere)
+            Issue.record("a template on name read")
+        } catch {
+            #expect(
+                error.issues == [
+                    ValidationIssue(
+                        path: "/feed/fields/name/template", problem: "applies to pageURL, affiliateURL and photos only")
+                ])
+        }
+    }
+
     @Test func aWrongTypeNamesItsPath() throws {
         let data = try Self.object { $0["tier"] = "1" }
         #expect(throws: PluginManifestError.self) { try PluginManifest.read(data) }
