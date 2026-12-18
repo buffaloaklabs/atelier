@@ -171,6 +171,21 @@
             #expect(model.requests.first?.prompt.contains("Design profile: Japandi") == true)
         }
 
+        /// The kept pieces' styles reach the designer's prompt on both paths (decision 1065).
+        @Test(arguments: DesignPath.allCases)
+        func keptPiecesStylesGoIntoThePrompt(path: DesignPath) async throws {
+            var sofa = try #require(try catalog.layout(room: "living-rect", variant: "good").item("sofa-1"))
+            sofa.locked = true
+            sofa.placedBy = .user
+            sofa.pieceID = "harbor-sofa"
+            let model = ScriptedLanguageModel(responses: ["not JSON"])
+            var designCall = call(path, keptItems: [sofa])
+            designCall.keptPieces = ["sofa-1": KeptPieceStyle(pieceName: "Harbor Sofa", typical: ["Japandi"])]
+            _ = await designer(budget(model)).design(designCall) { _ in }
+            #expect(
+                model.requests.first?.prompt.contains("- sofa-1: the person's Harbor Sofa, typical of Japandi") == true)
+        }
+
         @Test func designJobOverAScriptedModel() async throws {
             let house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: catalog)
             let store = try house.store(forRoom: "living-rect")

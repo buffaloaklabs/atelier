@@ -25,11 +25,14 @@ public struct CritiqueCall: Sendable {
     public var rounds: Int
     public var attachPlanImages: Bool
     public var playbook: Playbook?
+    /// By locked item ID, its piece's style in words, which every review and the choice list (decision 1065).
+    public var keptPieces: [String: KeptPieceStyle]
 
     public init(
         room: PreparedRoom, brief: DesignBrief, candidates: [CritiqueCandidateInput], modelName: String, rounds: Int,
-        attachPlanImages: Bool, playbook: Playbook?
+        attachPlanImages: Bool, playbook: Playbook?, keptPieces: [String: KeptPieceStyle] = [:]
     ) {
+        self.keptPieces = keptPieces
         self.room = room
         self.brief = brief
         self.candidates = candidates

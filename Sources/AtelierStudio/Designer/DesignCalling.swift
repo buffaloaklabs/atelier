@@ -22,11 +22,14 @@ public struct DesignCall: Sendable {
     public var includeCoverings: Bool
     /// The design playbook whose selection and profile go into the prompt.
     public var playbook: Playbook?
+    /// By kept item ID, its piece's style in words, which the prompt lists (decision 1065).
+    public var keptPieces: [String: KeptPieceStyle]
 
     public init(
         room: Room, brief: DesignBrief, modelName: String, path: DesignPath, attachPlanImage: Bool,
-        playbook: Playbook?, includeCoverings: Bool = false
+        playbook: Playbook?, includeCoverings: Bool = false, keptPieces: [String: KeptPieceStyle] = [:]
     ) {
+        self.keptPieces = keptPieces
         self.room = room
         self.brief = brief
         self.modelName = modelName

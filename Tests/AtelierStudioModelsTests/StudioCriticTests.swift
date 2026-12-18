@@ -75,6 +75,21 @@
             #expect(numbers.withLock { $0 } == (1...3).map { .call(number: $0, ofAtMost: 7) })
         }
 
+        /// The locked pieces' styles reach every review and the choice (decision 1065).
+        @Test func theKeptPiecesStylesReachEveryPrompt() async throws {
+            let model = ScriptedLanguageModel(responses: [
+                ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("good"),
+            ])
+            var critiqueCall = try call(["good", "no-lamps"])
+            critiqueCall.keptPieces = ["sofa-1": KeptPieceStyle(pieceName: "Harbor Sofa", typical: ["Japandi"])]
+            _ = await critic(model).critique(critiqueCall) { _ in }
+            #expect(model.requests.count == 3)
+            #expect(
+                model.requests.allSatisfy {
+                    $0.prompt.contains("- sofa-1: the person's Harbor Sofa, typical of Japandi")
+                })
+        }
+
         @Test func aRevisionTheValidatorRefusesIsReported() async throws {
             let model = ScriptedLanguageModel(responses: [
                 ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move("no-such-item", 1, 1)),
