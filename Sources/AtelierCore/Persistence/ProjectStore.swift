@@ -382,7 +382,6 @@ public struct ProjectStore: Sendable {
             var created: [String] = []
             var roomWritten = false
             var manifestWritten = false
-            var historySize: off_t?
             var line: HistoryEntry?
             var manifest = original
             var infos: [VariantInfo] = []
@@ -416,7 +415,6 @@ public struct ProjectStore: Sendable {
                 let entry = HistoryEntry(
                     timestamp: update.timestamp, variant: update.historyVariant, roomUpdate: record, actor: .user)
                 line = entry
-                historySize = historyFileSize()
                 try faults.check(.history)
                 try append(entry)
             } catch {
@@ -456,9 +454,7 @@ public struct ProjectStore: Sendable {
                     throw .unconfirmedUpdate(failure, files: states)
                 }
                 // A line an unconfirmed append may have left names a before file about to go: cut it away first.
-                if case .appendUnconfirmed = failure, let size = historySize, let line,
-                    !removeHistoryLines(after: size, ifAllAre: line)
-                {
+                if case .appendUnconfirmed = failure, let line, !removeUnconfirmedLine(line) {
                     states.append("\(ProjectStore.historyFile): its last line may still record the update")
                     states += created.map { "\($0): kept" }
                     throw .unconfirmedUpdate(failure, files: states)
@@ -470,22 +466,30 @@ public struct ProjectStore: Sendable {
         }
     }
 
-    /// The history file's size, or `nil` when it cannot be read.
-    private func historyFileSize() -> off_t? {
-        let attributes = try? FileManager.default.attributesOfItem(atPath: path(ProjectStore.historyFile))
-        return (attributes?[.size] as? NSNumber).map { off_t($0.int64Value) }
-    }
-
-    /// Cuts the history back to `size` when every line past it is `entry`; whether the history now holds no line past
-    /// `size`. Uses the file system rather than `POSIXCalls`, since it runs after those calls failed.
-    private func removeHistoryLines(after size: off_t, ifAllAre entry: HistoryEntry) -> Bool {
+    /// Takes back the history line `entry` an unconfirmed append may have left (decision 1061): under the history's
+    /// `flock`, as `append` holds it, cuts a trailing fragment (as `append` would), then the last complete line when it
+    /// is `entry`. Whether the history now holds no line of `entry`: false when it cannot be read, locked or cut, or
+    /// when `entry` is there but not last, since cutting it would cut another writer's line too. Uses the file system
+    /// rather than `POSIXCalls`, since it runs after those calls failed.
+    func removeUnconfirmedLine(_ entry: HistoryEntry) -> Bool {
         let target = path(ProjectStore.historyFile)
-        guard let data = FileManager.default.contents(atPath: target) else { return false }
-        guard data.count > Int(size) else { return true }
-        let tail = data[Int(size)...].split(separator: UInt8(ascii: "\n"))
-        let lines = tail.compactMap { try? ContractCoding.decoder.decode(HistoryEntry.self, from: Data($0)) }
-        guard lines.count == tail.count, lines.allSatisfy({ $0 == entry }) else { return false }
-        return truncate(target, size) == 0
+        let descriptor = open(target, O_RDWR | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { return errno == ENOENT }
+        defer { close(descriptor) }
+        guard (try? ProjectStore.lock(descriptor, path: target)) != nil else { return false }
+        defer { flock(descriptor, LOCK_UN) }
+        guard let data = try? FileHandle(fileDescriptor: descriptor, closeOnDealloc: false).readToEnd() ?? Data()
+        else { return false }
+        var end = data.count
+        while end > 0 && data[end - 1] != UInt8(ascii: "\n") { end -= 1 }
+        let lines = data[..<end].split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).dropLast()
+        let decoded = lines.map { try? ContractCoding.decoder.decode(HistoryEntry.self, from: Data($0)) }
+        guard let last = decoded.lastIndex(where: { $0 == entry }) else {
+            return end == data.count || ftruncate(descriptor, off_t(end)) == 0
+        }
+        guard last == decoded.count - 1 else { return false }
+        let start = end - lines[lines.index(lines.startIndex, offsetBy: last)].count - 1
+        return ftruncate(descriptor, off_t(start)) == 0
     }
 
     /// Every variant's layout as its file holds it, read without validation, so a layout an earlier update left invalid

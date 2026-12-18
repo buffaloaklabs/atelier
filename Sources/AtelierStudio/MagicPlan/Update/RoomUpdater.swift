@@ -126,10 +126,11 @@ public enum RoomUpdater {
     /// What MagicPlan said at the newest import that added or updated the room `slug`, other than `recordID`: its found
     /// room as imported, which an update leaves as it is (decision 1052).
     static func previousImport(of slug: String, excluding recordID: String, library: ImportLibrary) -> PreviousImport? {
-        for record in library.records().records where record.id != recordID {
+        // Only a MagicPlan import says what MagicPlan said (decision 1060).
+        for record in library.records().records where record.id != recordID && record.kind == .magicPlan {
             guard let found = record.rooms.first(where: { $0.status.slug == slug }) else { continue }
             let added = if case .added = found.status { true } else { false }
-            return PreviousImport(room: found.room, sharesIDs: added)
+            return PreviousImport(room: found.magicPlanRoom, sharesIDs: added)
         }
         return nil
     }
@@ -211,8 +212,8 @@ public enum RoomUpdater {
                 // The found room stays as MagicPlan gave it, so the next update can tell what MagicPlan changed
                 // (decision 1052); the values to measure and the proposals are by the house room's IDs.
                 found.status = .updated(slug: review.slug)
-                found.unconfirmed = review.plan.unconfirmed
-                found.proposals = review.plan.magicPlanProposals
+                found.houseUnconfirmed = review.plan.unconfirmed
+                found.houseProposals = review.plan.magicPlanProposals
                 record.rooms[review.plan.match.foundIndex] = found
                 try library.save(record)
             }

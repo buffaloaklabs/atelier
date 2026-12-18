@@ -280,4 +280,36 @@ struct ProjectStoreUpdateRoomTests {
             _ = try store.decode(HistoryEntry.self, from: data, file: "line", supported: 11)
         }
     }
+
+    // MARK: Decision 1061
+
+    private func line(_ variant: String) -> HistoryEntry {
+        HistoryEntry(timestamp: date, variant: variant, roomAnswer: .ceilingHeight(2.5), actor: .user)
+    }
+
+    @Test func anUnconfirmedLineIsCutUnderTheLockWithAFragmentAfterIt() throws {
+        let (directory, store, _) = try project()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try store.append(line("first"))
+        try store.append(line("ours"))
+        let url = store.url.appendingPathComponent("history.jsonl")
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("{\"half".utf8))
+        try handle.close()
+        #expect(store.removeUnconfirmedLine(line("ours")))
+        #expect(try store.history() == [line("first")])
+        #expect(try store.readHistory().droppedFragment == false)
+    }
+
+    @Test func aLineFollowedByAnotherWritersIsNotCut() throws {
+        let (directory, store, _) = try project()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try store.append(line("ours"))
+        try store.append(line("theirs"))
+        #expect(!store.removeUnconfirmedLine(line("ours")))
+        #expect(try store.history() == [line("ours"), line("theirs")])
+        // A line that never reached the file leaves nothing to cut.
+        #expect(store.removeUnconfirmedLine(line("never")))
+    }
 }

@@ -170,4 +170,22 @@ struct RoomCorrespondenceTests {
         #expect(match.matchedByPosition == Set(before.openings.map(\.id)))
         #expect(match.addedOpenings.isEmpty)
     }
+
+    // MARK: Decision 1059
+
+    @Test func aWindowMovedFarAlongItsWallDoesNotReFrameTheRoom() throws {
+        let (before, _) = try pair()
+        // A room whose only opening with a uid is its west window, moved 40 cm along its wall; the walls unchanged.
+        var old = before
+        let window = try #require(old.openings.first { $0.kind == .window && abs($0.segment(in: old)!.a.x) < 1e-6 })
+        old.openings = [window]
+        var new = old
+        new.openings[0].offset += 0.40
+        new.openings[0].id = "window-raw"
+        let match = RoomCorrespondence.make(old: old, new: new)
+        #expect(match.alignment == .floor && match.shift == .zero)
+        #expect(match.aligned.walls.map(\.id) == old.walls.map(\.id))
+        #expect(old.walls.allSatisfy { match.isOneToOne($0.id) })
+        #expect(match.matchedOpenings == [window.id])
+    }
 }

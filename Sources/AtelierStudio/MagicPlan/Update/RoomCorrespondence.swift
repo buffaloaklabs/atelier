@@ -78,7 +78,8 @@ public struct RoomCorrespondence: Sendable, Equatable {
         }
         let mean = offsets.isEmpty ? nil : offsets.reduce(Vec2.zero, +) * (1 / Double(offsets.count))
         // The floor's frame holds unless its walls match nothing, or the openings both rooms name by uid sit, on
-        // average, more than `roomMoved` from where the floor's frame puts them.
+        // average, more than `roomMoved` from where it puts them and their own frame pairs strictly more walls: an
+        // opening moved along its wall is not a room moved on its floor (decision 1059, amending 1055).
         let moved = mean.map { $0.distance(to: byFloor) > roomMoved } ?? false
         guard result.wallTargets.isEmpty || moved else { return result }
         guard let mean else {
@@ -86,9 +87,15 @@ public struct RoomCorrespondence: Sendable, Equatable {
             return result
         }
         var aligned = make(old: old, new: new, usedIDs: usedIDs, shift: mean)
+        if !result.wallTargets.isEmpty {
+            guard aligned.pairedWalls > result.pairedWalls else { return result }
+        }
         aligned.alignment = aligned.wallTargets.isEmpty ? .none : .openings
         return aligned
     }
+
+    /// How many walls of `aligned` correspond to an old wall.
+    var pairedWalls: Int { wallTargets.count }
 
     /// The openings of `openings` whose `sourceUID` no other holds, by uid: a uid two openings share matches neither
     /// (decision 1055).

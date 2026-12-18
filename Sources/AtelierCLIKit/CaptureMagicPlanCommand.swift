@@ -25,7 +25,10 @@ extension CaptureCommand {
                 objects, pieces, answers carried and dropped, finishes and what happens to each layout) and, without \
                 --dry-run, applies it: the room replaced in place, a layout that no longer passes repaired into a new \
                 variant beside the old, the room's furniture added to the catalog. Fixed objects are brought in only \
-                with --accept-features. Exit 0 when updated or nothing to update; 1 when an update is refused or fails; \
+                with --accept-features. Where a value you set and MagicPlan's number conflict, the command keeps \
+                yours unless --take-magicplan is given, and prints each; the app's review instead selects \
+                MagicPlan's when MagicPlan changed its number, so a --dry-run may differ from what the review proposes. \
+                A room matched only by name is updated only with --room naming it or --accept-name-matches. Exit 0 when updated or nothing to update; 1 when an update is refused or fails; \
                 2 on a usage error.
                 """
         )

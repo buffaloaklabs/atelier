@@ -220,4 +220,55 @@ struct RoomUpdaterTests {
         try store.save(layout: moved, variant: "reading-corner")
         #expect(throws: RoomUpdateError.store(.variantsChanged)) { try RoomUpdater.apply(review, house: fixture.house) }
     }
+
+    // MARK: Decision 1060
+
+    @Test func deletingAnUpdatedRoomAndAddingItAgainKeepsOneIDSpace() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        let asImported = fixture.afterRecord.rooms[0]
+        _ = try RoomUpdater.apply(try review(fixture), house: fixture.house)
+        var record = try fixture.library.record(fixture.afterRecord.id)
+        // The importer's own values stay beside its room; the house's are kept apart.
+        #expect(
+            record.rooms[0].unconfirmed == asImported.unconfirmed && record.rooms[0].proposals == asImported.proposals)
+        #expect(record.rooms[0].houseProposals != nil)
+        let trash = StandInTrash(folder: fixture.directory.appending(path: "Trash"))
+        try fixture.house.removeRoom(fixture.slug, trash: trash)
+        try fixture.library.release(fixture.slug)
+        record = try fixture.library.record(fixture.afterRecord.id)
+        #expect(record.rooms[0].status == .pending)
+        #expect(record.rooms[0].houseUnconfirmed == nil && record.rooms[0].houseProposals == nil)
+        let added = try fixture.library.add(
+            0, of: record.id, name: "Made-up Living", ceilingHeight: record.rooms[0].room.ceilingHeight,
+            roomType: .livingRoom)
+        let room = try fixture.house.store(forRoom: added.slug).room()
+        let pending = fixture.library.pending(forRoom: added.slug)
+        // Every proposal and value to measure names a door or opening of the room as added, the same one as imported.
+        for (id, _) in pending.proposals.swings {
+            #expect(room.opening(id)?.isDoor == true)
+            #expect(room.opening(id)?.sourceUID == asImported.room.opening(id)?.sourceUID)
+        }
+        #expect(pending.proposals == asImported.proposals)
+    }
+
+    @Test func previousImportReadsMagicPlanRecordsAndMagicPlansOwnNumbers() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false, importAfter: false)
+        defer { fixture.remove() }
+        // A later capture naming the room is not what MagicPlan said.
+        var capture = fixture.beforeRecord
+        capture.id = "20991231-000000"
+        capture.kind = .visionPro
+        capture.importedAt = Date(timeIntervalSince1970: 1_900_000_000)
+        try fixture.library.save(capture)
+        let previous = RoomUpdater.previousImport(of: fixture.slug, excluding: "none", library: fixture.library)
+        #expect(previous?.room == fixture.beforeRecord.rooms[0].room)
+        // A found room fixed before it was added keeps MagicPlan's own room beside it.
+        let again = try fixture.library.create(
+            from: fixture.directory.appending(path: "before"), at: UpdateTestHouse.afterDate)
+        let fixed = try fixture.library.fix(0, of: again.id, with: .ceilingHeight(2.7))
+        #expect(fixed.asImported == again.rooms[0].room)
+        #expect(fixed.magicPlanRoom.ceilingHeight == again.rooms[0].room.ceilingHeight)
+        #expect(abs(fixed.room.ceilingHeight - 2.7) < 1e-9)
+    }
 }
