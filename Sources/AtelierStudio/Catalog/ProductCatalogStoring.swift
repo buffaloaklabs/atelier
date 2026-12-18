@@ -20,6 +20,8 @@ public protocol ProductCatalogStoring: Sendable {
     func setFront(turn: Double, outline: [Vec2]?, bounds: OutlineBounds?, of id: String) throws(CatalogError)
     func modelURL(for entry: CatalogEntry) -> URL?
     func fullModelURL(for entry: CatalogEntry) -> URL?
+    /// The entry's photo files that are present, in order; the first is its main photo (decision 1062).
+    func photoURLs(for entry: CatalogEntry) -> [URL]
     /// Records a paid generation submitted but not yet downloaded.
     func addPending(_ pending: PendingGeneration) throws(CatalogError)
     /// The pending generation for any of `identifiers` that has not expired by `now`; expired ones are removed.
