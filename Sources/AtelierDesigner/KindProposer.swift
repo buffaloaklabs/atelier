@@ -14,6 +14,8 @@ public struct KindProposal: Sendable {
     public var kind: ProposedKind?
     public var record: GenerationRecord
     public var errorKind: JudgeErrorKind?
+    /// The failure's message when the call failed (decision 1110).
+    public var errorMessage: String?
 }
 
 /// Proposes a kind for a product whose category the source's table does not map (the suggestions design, 5.2;
@@ -62,13 +64,16 @@ public enum KindProposer {
         guard let wire = call.answer else {
             let kind: JudgeErrorKind =
                 call.record.failure.map { $0.kind == .answer ? .answer : caught.withLock { $0 } ?? .other } ?? .other
-            return KindProposal(kind: nil, record: call.record, errorKind: kind)
+            return KindProposal(
+                kind: nil, record: call.record, errorKind: kind, errorMessage: call.record.failure?.message)
         }
         if wire.kind == StyleJudgment.notFurnitureWord {
             return KindProposal(kind: .notFurniture, record: call.record, errorKind: nil)
         }
         guard let kind = FurnitureKind(rawValue: wire.kind) else {
-            return KindProposal(kind: nil, record: call.record, errorKind: .answer)
+            return KindProposal(
+                kind: nil, record: call.record, errorKind: .answer,
+                errorMessage: "The answer's kind is \(wire.kind), which is not a furniture kind.")
         }
         return KindProposal(kind: .kind(kind), record: call.record, errorKind: nil)
     }

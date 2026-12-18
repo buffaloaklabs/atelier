@@ -15,6 +15,13 @@ public struct SuggestionPassSummary: Sendable, Equatable {
     /// Furniture products still without a judgment under the current prompt.
     public var remaining: Int
     public var products: Int
+    /// Failed calls by their cleaned message, those that gave one (decision 1110).
+    public var failureMessages: [String: Int] = [:]
+
+    /// The messages most often given, each with its count, ties by text: at most `limit`.
+    public func topFailureMessages(_ limit: Int = 5) -> [(message: String, count: Int)] {
+        SuggestionPassLog.topMessages(failureMessages, limit: limit)
+    }
 }
 
 /// One indexing pass over a source's latest file (the suggestions design, 5.1 to 5.4; decision 869): its records
@@ -130,7 +137,8 @@ public struct SuggestionIndexPass: Sendable {
                     SuggestionCallLine(
                         id: callID, phase: .ended, productID: product.id, role: .kind, model: kindProposer.modelName,
                         startedAt: started, endedAt: now(), latencySeconds: outcome.latencySeconds,
-                        errorKind: outcome.reading == nil ? (outcome.errorKind ?? .other) : nil))
+                        errorKind: outcome.reading == nil ? (outcome.errorKind ?? .other) : nil,
+                        errorMessage: outcome.reading == nil ? outcome.errorMessage : nil))
                 if let reading = outcome.reading, reading != .unmapped {
                     products[index] = SuggestionNormalizer.proposing(reading, for: product)
                     proposedKinds[product.id] = reading
@@ -141,6 +149,7 @@ public struct SuggestionIndexPass: Sendable {
                 } else {
                     let kind = outcome.errorKind ?? .other
                     state.failed[kind, default: 0] += 1
+                    state.noteMessage(outcome.errorMessage)
                     info.failures[product.id] = kind
                     if kind.isThrottle {
                         if let stop = await state.backOff(sleep: sleep) { status = stop }
@@ -193,7 +202,8 @@ public struct SuggestionIndexPass: Sendable {
                 SuggestionCallLine(
                     id: callID, phase: .ended, productID: product.id, role: .judge, model: judge.modelName,
                     startedAt: started, endedAt: now(), latencySeconds: outcome.latencySeconds,
-                    errorKind: outcome.judgment == nil ? (outcome.errorKind ?? .other) : nil))
+                    errorKind: outcome.judgment == nil ? (outcome.errorKind ?? .other) : nil,
+                    errorMessage: outcome.judgment == nil ? outcome.errorMessage : nil))
             if let judgment = outcome.judgment {
                 try store.appendJudgment(
                     SuggestionJudgmentLine(
@@ -208,6 +218,7 @@ public struct SuggestionIndexPass: Sendable {
             }
             let kind = outcome.errorKind ?? .other
             state.failed[kind, default: 0] += 1
+            state.noteMessage(outcome.errorMessage)
             info.failures[product.id] = kind
             if kind.isThrottle {
                 if let stop = await state.backOff(sleep: sleep) { status = stop }
@@ -243,7 +254,8 @@ public struct SuggestionIndexPass: Sendable {
         try log.write(info)
         return SuggestionPassSummary(
             status: status, calls: state.calls, judged: state.judged, proposed: state.proposed, failed: state.failed,
-            photosFailed: state.photosFailed, remaining: remaining, products: products.count)
+            photosFailed: state.photosFailed, remaining: remaining, products: products.count,
+            failureMessages: state.messages)
     }
 
     /// Downloads a product's photo into `photos/<id>.<ext>` and hashes it; nil when it does not download.
@@ -271,8 +283,13 @@ public struct SuggestionIndexPass: Sendable {
         var proposed = 0
         var photosFailed = 0
         var failed: [JudgeErrorKind: Int] = [:]
+        var messages: [String: Int] = [:]
         var wait = SuggestionIndexPass.firstWait
         var throttlesAtLongest = 0
+
+        mutating func noteMessage(_ message: String?) {
+            if let text = message.flatMap(SuggestionCallLine.cleaned) { messages[text, default: 0] += 1 }
+        }
 
         func stopBeforeCall(limit: Int?) -> SuggestionPassStatus? {
             if Task.isCancelled { return .interrupted }

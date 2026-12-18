@@ -20,10 +20,13 @@ public struct SuggestionCallLine: Codable, Sendable, Equatable {
     public var latencySeconds: Double?
     /// The failure's kind; nil for a success, and on a `started` line.
     public var errorKind: JudgeErrorKind?
+    /// The failure's message, redacted and cut to `maximumMessageLength`; nil for a success, on a `started` line and on
+    /// a line written before it existed (decision 1110).
+    public var errorMessage: String?
 
     public init(
         id: UUID, phase: Phase, productID: String, role: Role, model: String, startedAt: Date, endedAt: Date? = nil,
-        latencySeconds: Double? = nil, errorKind: JudgeErrorKind? = nil
+        latencySeconds: Double? = nil, errorKind: JudgeErrorKind? = nil, errorMessage: String? = nil
     ) {
         self.schemaVersion = Self.currentSchemaVersion
         self.id = id
@@ -35,6 +38,27 @@ public struct SuggestionCallLine: Codable, Sendable, Equatable {
         self.endedAt = endedAt
         self.latencySeconds = latencySeconds
         self.errorKind = errorKind
+        self.errorMessage = errorMessage.flatMap(Self.cleaned)
+    }
+
+    public static let maximumMessageLength = 500
+
+    /// A failure's message made safe to keep: whitespace collapsed, a key, token or secret read as a credential
+    /// replaced with `[redacted]`, any long unbroken run of key-like characters too, and the whole cut to
+    /// `maximumMessageLength` characters. nil when nothing is left.
+    public static func cleaned(_ message: String) -> String? {
+        var text = message.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let patterns = [
+            #"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"#,
+            #"(?i)\b(api[_-]?key|access[_-]?token|auth[a-z_-]*|token|secret|password|key)\b["']?\s*[:=]\s*["']?[^\s"',;&]+"#,
+            #"\b(sk|pk|key|tok|ghp|gho|xox[a-z])[-_][A-Za-z0-9_-]{8,}"#,
+            #"[A-Za-z0-9_+/=-]{32,}"#,
+        ]
+        for pattern in patterns {
+            text = text.replacingOccurrences(of: pattern, with: "[redacted]", options: .regularExpression)
+        }
+        text = String(text.prefix(maximumMessageLength))
+        return text.isEmpty ? nil : text
     }
 }
 
@@ -175,6 +199,21 @@ public struct SuggestionPassLog: Sendable {
             counts[model] = count
         }
         return counts.values.sorted { $0.model < $1.model }
+    }
+
+    /// The failed calls' messages by count over the pass, a call counted once by its last `ended` line (decision 1110).
+    public func failureMessages() throws(SuggestionStoreError) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for line in try calls() where line.phase == .ended {
+            if line.errorKind != nil, let message = line.errorMessage { counts[message, default: 0] += 1 }
+        }
+        return counts
+    }
+
+    /// The `limit` most common messages with their counts, ties by text.
+    public static func topMessages(_ counts: [String: Int], limit: Int) -> [(message: String, count: Int)] {
+        counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .prefix(limit).map { (message: $0.key, count: $0.value) }
     }
 
     /// Every pass in `store`, oldest first by name.

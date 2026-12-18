@@ -198,6 +198,9 @@ extension SuggestionsCommand {
                     + "\(summary.judged) judged, \(summary.proposed) kinds proposed, "
                     + "\(failures.isEmpty ? "no failures" : failures); \(summary.remaining) left to judge. "
                     + "Status: \(summary.status.rawValue).")
+            for entry in summary.topFailureMessages() {
+                console.output("  \(entry.count) x \(entry.message)")
+            }
             if summary.photosFailed > 0 {
                 console.output("\(summary.photosFailed) photos did not download; those products were judged on text.")
             }
@@ -329,6 +332,11 @@ extension SuggestionsCommand {
                 console.output(
                     "Last pass: \(last.folder.lastPathComponent), \(info.status?.rawValue ?? "did not end"), "
                         + "\(calls) calls.")
+                let messages = SuggestionPassLog.topMessages((try? last.failureMessages()) ?? [:], limit: 5)
+                if !messages.isEmpty {
+                    console.output("Failed calls in the last pass, by message:")
+                    for entry in messages { console.output("  \(entry.count) x \(entry.message)") }
+                }
             }
         }
     }
