@@ -6,6 +6,7 @@
     import AtelierStudio
     import CoreGraphics
     import Foundation
+    import FoundationModels
     import ImageIO
     import Testing
 
@@ -46,10 +47,18 @@
                 budget: StudioCallBudget(
                     ledgerURL: ledgerURL, launchCap: cap,
                     descriptor: { name in
+                        if name == "text-only" {
+                            return ModelDescriptor(
+                                name: name, billing: .subscription, concurrency: 1,
+                                make: {
+                                    ScriptedLanguageModel(
+                                        responses: [], capabilities: LanguageModelCapabilities([.guidedGeneration]))
+                                })
+                        }
                         guard name == "scripted" else { throw Boom() }
                         return ModelDescriptor(name: name, billing: .subscription, concurrency: 1, make: { model })
                     },
-                    modelNames: ["scripted"]),
+                    modelNames: ["scripted", "text-only"]),
                 now: { Date(timeIntervalSince1970: 1_800_000_000) })
         }
 
@@ -114,6 +123,29 @@
             #expect(outcome.judged == nil)
             #expect(outcome.errorKind == .answer)
             #expect(try await entries().count == 1)
+        }
+
+        /// A model that cannot see is never offered or called (decision 1073).
+        @Test func textOnlyModelsAreNotOffered() async throws {
+            let model = ScriptedLanguageModel(responses: [Self.answer])
+            let judge = judge(model)
+            #expect(judge.modelNames == ["scripted"])
+            let outcome = await judge.judge(try request(), profiles: Self.profiles, modelName: "text-only")
+            #expect(outcome.refusal != nil)
+            #expect(try await entries().isEmpty)
+        }
+
+        /// A photo that does not decode makes no call (decision 1072).
+        @Test func anUndecodablePhotoMakesNoCall() async throws {
+            let model = ScriptedLanguageModel(responses: [Self.answer])
+            var request = try request()
+            request.imageFile = directory.appending(path: "broken.jpg")
+            try Data("not an image".utf8).write(to: request.imageFile)
+            let outcome = await judge(model).judge(request, profiles: Self.profiles, modelName: "scripted")
+            #expect(outcome.imageUnreadable)
+            #expect(outcome.judged == nil)
+            #expect(model.requests.isEmpty)
+            #expect(try await entries().isEmpty)
         }
 
         @Test func anUnknownModelIsRefusedWithoutACall() async throws {
