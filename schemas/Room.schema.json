@@ -823,6 +823,11 @@
     "schemaVersion" : {
       "type" : "integer"
     },
+    "sourceUID" : {
+      "description" : "The source's own ID for the room.",
+      "pattern" : "\\S",
+      "type" : "string"
+    },
     "surfaces" : {
       "$ref" : "#/$defs/RoomSurfaces"
     },

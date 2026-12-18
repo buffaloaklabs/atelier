@@ -4,18 +4,21 @@ import Foundation
 public struct Room: Codable, Sendable, Equatable {
     /// Version 2 adds `ceilingPeakHeight` (decision 364), version 3 `surfaces` (decision 761), version 4 a wall's
     /// image in them (decision 820), version 5 a door's `leaves` (decision 860) and version 6 window coverings, a
-    /// door's `glazed` and an opening's `sourceUID` (decision 881), and version 7 a drapery over a covering (decision 902); a build refuses a room newer than it reads. A room
-    /// is written at the lowest version that holds it (`schemaVersion(forPeak:surfaces:openings:coverings:)`), so a
-    /// flat room without finishes, coverings or pairs of doors stays version 1.
-    public static let currentSchemaVersion = 7
+    /// door's `glazed` and an opening's `sourceUID` (decision 881), version 7 a drapery over a covering (decision 902),
+    /// and version 8 the room's `sourceUID` (decision 1040); a build refuses a room newer than it reads. A room is written at the lowest version that holds it
+    /// (`schemaVersion(forPeak:surfaces:openings:coverings:sourceUID:)`), so a flat room without finishes, coverings or
+    /// pairs of doors stays version 1.
+    public static let currentSchemaVersion = 8
 
-    /// The lowest version that holds a room with this peak, these finishes, these openings and these coverings: 7 with
-    /// a drapery over a covering, 6 with
+    /// The lowest version that holds a room with this peak, these finishes, these openings, these coverings and this
+    /// source ID: 8 with a `sourceUID`, 7 with a drapery over a covering, 6 with
     /// coverings or an opening that says `glazed` or a `sourceUID`, 5 with a door that says its `leaves` (a pair of
     /// doors), 4 with an image among the finishes, 3 with finishes, else 2 with a peak, else 1.
     public static func schemaVersion(
-        forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening], coverings: [OpeningCovering]? = nil
+        forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening], coverings: [OpeningCovering]? = nil,
+        sourceUID: String? = nil
     ) -> Int {
+        if sourceUID != nil { return 8 }
         if OpeningCovering.anyLayered(coverings) { return 7 }
         if coverings != nil || openings.contains(where: { $0.glazed != nil || $0.sourceUID != nil }) { return 6 }
         if openings.contains(where: { $0.swing?.leaves != nil }) { return 5 }
@@ -48,6 +51,10 @@ public struct Room: Codable, Sendable, Equatable {
     /// What covers each window and glazed door, as it is (decision 881), in opening order; `nil` when nobody has said.
     /// Changed only by an answer (`RoomAnswer.coverings`). No rule, plan or prompt but the designer's reads it.
     public var coverings: [OpeningCovering]?
+    /// The source's own ID for this room: for a MagicPlan room, its `floorRoom`'s `uid` (decision 1040), which an
+    /// update from a newer plan matches it by. `nil` for a capture, a hand-authored room and a room imported before
+    /// it existed. Nothing that measures reads it.
+    public var sourceUID: String?
 
     public init(
         schemaVersion: Int? = nil,
@@ -63,12 +70,14 @@ public struct Room: Codable, Sendable, Equatable {
         mainEntryID: String? = nil,
         ceilingPeakHeight: Double? = nil,
         surfaces: RoomSurfaces? = nil,
-        coverings: [OpeningCovering]? = nil
+        coverings: [OpeningCovering]? = nil,
+        sourceUID: String? = nil
     ) {
         self.schemaVersion =
             schemaVersion
             ?? Room.schemaVersion(
-                forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings, coverings: coverings)
+                forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings, coverings: coverings,
+                sourceUID: sourceUID)
         self.id = id
         self.name = name
         self.roomType = roomType
@@ -82,11 +91,14 @@ public struct Room: Codable, Sendable, Equatable {
         self.ceilingPeakHeight = ceilingPeakHeight
         self.surfaces = surfaces
         self.coverings = coverings
+        self.sourceUID = sourceUID
     }
 
     /// The lowest version that holds this room as it stands.
     public var lowestSchemaVersion: Int {
-        Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings, coverings: coverings)
+        Room.schemaVersion(
+            forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings, coverings: coverings,
+            sourceUID: sourceUID)
     }
 
     /// The highest an opening's top may reach: the peak when there is one, else the ceiling.

@@ -268,8 +268,9 @@ extension Room: SchemaDescribed {
                 "mainEntryID": .identifier,
                 "surfaces": RoomSurfaces.reference,
                 "coverings": .array(items: OpeningCovering.reference, minItems: 1),
+                "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the room."),
             ],
-            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings"],
+            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings", "sourceUID"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }
