@@ -23,6 +23,26 @@
             var phase: Phase
         }
 
+        /// The update flow (decision 1033): the plugin, and where its review is.
+        struct UpdateState: Equatable {
+            enum Phase: Equatable {
+                case preparing
+                /// The summary the owner reads, `PluginUpdateSummary`'s lines; whether the manifest has errors that block
+                /// it; whether accepting deletes stored data or adds reach (a host, a tier, a program), which makes the
+                /// button destructive; and the button's words.
+                case asking(lines: [String], blocked: Bool, destructive: Bool, confirm: String)
+                case applying
+                /// What happened, in words: updated, or unchanged.
+                case done([String])
+                /// Why it was refused, in words: busy, a program plugin with no program host, a source that is gone.
+                case failed(String)
+            }
+
+            var id: String
+            var name: String
+            var phase: Phase
+        }
+
         let dataDirectory: URL
         private let services: PluginServices?
         private let now: @Sendable () -> Date
@@ -36,6 +56,8 @@
         /// The last run's line, or its failure, by plugin ID.
         private(set) var runResults: [String: String] = [:]
         var install: InstallState?
+        /// The plugin being updated, and where its review is (decision 1033).
+        private(set) var update: UpdateState?
         /// The plugin whose removal waits for the owner's yes.
         private(set) var removal: PluginSummary?
         /// What a removal deleted, said once after it.
@@ -47,6 +69,8 @@
         @ObservationIgnored var onChange: (@MainActor () -> Void)?
 
         private var plan: PluginInstallPlan?
+        private var updatePlan: PluginUpdatePlan?
+        private var updateTask: Task<Void, Never>?
         private var task: Task<Void, Never>?
         private var runTasks: [String: Task<Void, Never>] = [:]
         private var tighteningTask: Task<Void, Never>?
@@ -107,6 +131,7 @@
         /// Waits for the install preparation and every run, for tests and screenshots.
         func waitForIdle() async {
             await task?.value
+            await updateTask?.value
             for run in Array(runTasks.values) { await run.value }
             await tighteningTask?.value
             // A reading overtaken by a later one is dropped, so wait until the newest has landed.
@@ -190,11 +215,170 @@
             install = nil
         }
 
+        // MARK: Update
+
+        private var updater: PluginUpdater {
+            PluginUpdater(
+                store: store, fetcher: services?.fetcher ?? NoFetcher(), now: now, secrets: services?.secrets,
+                suggestionStore: suggestions, programs: services?.programs)
+        }
+
+        /// Starts updating plugin `id` from the folder or git address it was installed from, as `atelier plugins update`
+        /// does (decision 1033): off the main actor, the new copy is staged and checked and what changed is read into
+        /// `PluginUpdateSummary`'s lines. Nothing changes until `confirmUpdate`. An update that changes nothing and
+        /// deletes nothing finishes at once and says so; a run under way, or a program plugin while this build binds no
+        /// program host (decision 976), is refused in words.
+        func beginUpdate(_ id: String) {
+            problem = nil
+            cancelUpdate()
+            guard let row = rows.first(where: { $0.id == id }) else { return }
+            let name = row.name
+            guard !running.contains(id) else {
+                update = UpdateState(
+                    id: id, name: name, phase: .failed("\(name) is running; update it when the run ends."))
+                return
+            }
+            if row.tier == 2, services?.programs == nil {
+                update = UpdateState(id: id, name: name, phase: .failed(Self.noProgramHostWords(name, id: id)))
+                return
+            }
+            update = UpdateState(id: id, name: name, phase: .preparing)
+            let updater = updater
+            updateTask = Task { [weak self] in
+                let prepared = await Task.detached { () -> Result<PluginUpdatePlan, PluginInstallError> in
+                    do throws(PluginInstallError) { return .success(try await updater.prepare(id: id)) } catch {
+                        return .failure(error)
+                    }
+                }.value
+                guard let self, !Task.isCancelled, self.update?.id == id, self.update?.phase == .preparing else {
+                    if case .success(let plan) = prepared { updater.discard(plan) }
+                    return
+                }
+                switch prepared {
+                case .failure(let error):
+                    self.update?.phase = .failed(Self.refusalWords(error, name: name, id: id))
+                case .success(let plan):
+                    self.updatePlan = plan
+                    if plan.isUnchanged && plan.dataLoss.isEmpty {
+                        // Nothing to read or accept: what an interrupted update left is finished, and it says so.
+                        self.update?.phase = .applying
+                        await self.apply(plan, id: id, name: name)
+                        return
+                    }
+                    let widens =
+                        !plan.changes.hostsAdded.isEmpty || plan.reasons.contains(.tier)
+                        || plan.reasons.contains(.program)
+                    let confirm =
+                        plan.isUnchanged
+                        ? "Apply Terms and Delete"
+                        : !plan.dataLoss.isEmpty ? "Delete and Update" : widens ? "Accept and Update" : "Update"
+                    self.update?.phase = .asking(
+                        lines: PluginUpdateSummary.lines(plan), blocked: plan.hasErrors,
+                        destructive: !plan.dataLoss.isEmpty || widens, confirm: confirm)
+                }
+            }
+        }
+
+        /// `beginUpdate` once the plugins being read have landed, for a launch that opens Update… at once
+        /// (`--catalogs-update`); `waitForIdle` waits for the review it starts.
+        func beginUpdateAfterReading(_ id: String) {
+            updateTask = Task { [weak self] in
+                // A reading overtaken by a later one (the pane's own on appearing) lands nothing, so wait for the newest.
+                while let current = self?.reloadTask {
+                    await current.value
+                    if self?.reloadTask == current { break }
+                }
+                guard let self else { return }
+                self.beginUpdate(id)
+                await self.updateTask?.value
+            }
+        }
+
+        /// The owner's yes to the summary they read: the new copy swapped in, off the main actor.
+        func confirmUpdate() {
+            guard let plan = updatePlan, let state = update, case .asking(_, let blocked, _, _) = state.phase,
+                !blocked
+            else { return }
+            update?.phase = .applying
+            updateTask = Task { [weak self] in
+                await self?.apply(plan, id: state.id, name: state.name)
+            }
+        }
+
+        /// The owner's no, or a closed sheet: the staged copy is removed. An update already being applied runs to its end,
+        /// since its swap cannot be stopped part way; the row says what it did.
+        func cancelUpdate() {
+            if update?.phase != .applying {
+                updateTask?.cancel()
+                updateTask = nil
+                if let updatePlan { updater.discard(updatePlan) }
+                updatePlan = nil
+            }
+            update = nil
+        }
+
+        /// Accepts `plan` off the main actor and says what happened, on the sheet and on the plugin's row.
+        private func apply(_ plan: PluginUpdatePlan, id: String, name: String) async {
+            let updater = updater
+            let result = await Task.detached { () -> Result<PluginUpdateOutcome, PluginInstallError> in
+                do throws(PluginInstallError) { return .success(try updater.accept(plan)) } catch {
+                    updater.discard(plan)
+                    return .failure(error)
+                }
+            }.value
+            updatePlan = nil
+            // The row keeps what happened even when the sheet was closed while the swap ran.
+            let showing = update?.id == id
+            switch result {
+            case .success(let outcome):
+                let lines = Self.outcomeWords(outcome, plan: plan, name: name)
+                if showing { update?.phase = .done(lines) }
+                runResults[id] = lines.joined(separator: " ")
+            case .failure(let error):
+                let why = Self.refusalWords(error, name: name, id: id)
+                if showing { update?.phase = .failed(why) } else { runResults[id] = why }
+            }
+            reload()
+        }
+
+        /// What an accepted update did, in the CLI's words with what is left to enter in the pane.
+        static func outcomeWords(_ outcome: PluginUpdateOutcome, plan: PluginUpdatePlan, name: String) -> [String] {
+            var lines =
+                plan.isUnchanged
+                ? ["Nothing changed: \(name) \(outcome.installed.manifest.version) is as you accepted it."]
+                : ["Updated \(name) to \(outcome.installed.manifest.version)."]
+            lines += PluginUpdateSummary.outcomeLines(outcome)
+            let toEnter =
+                plan.changes.settingsAdded.filter(\.required).map(\.label)
+                + plan.changes.settingsTurnedSecret + plan.changes.settingsTurnedPlain
+            if !toEnter.isEmpty { lines.append("Enter \(toEnter.joined(separator: ", ")) under its settings.") }
+            return lines
+        }
+
+        /// Why an update was refused, in the pane's words.
+        static func refusalWords(_ error: PluginInstallError, name: String, id: String) -> String {
+            switch error {
+            case .busy:
+                return "\(name) is running or being updated elsewhere; update it when that ends."
+            case .sandboxUnavailable(let why):
+                return "The new version of \(name) is a program plugin, and the sandbox it must run in is not "
+                    + "available, so it is not updated: \(why)."
+            default:
+                return error.description
+            }
+        }
+
+        /// A program plugin's update while the app binds no program host (decisions 976 and 1033).
+        static func noProgramHostWords(_ name: String, id: String) -> String {
+            "\(name) is a program plugin, and Drawing Room runs no program plugin yet, so it cannot be updated here. "
+                + "`atelier plugins update \(id)` updates it."
+        }
+
         // MARK: Run
 
         /// Fetches the plugin's feed under the host's policy and writes its catalog snapshot, off the main actor.
         func run(_ id: String) {
-            guard !running.contains(id), removal?.id != id else { return }
+            guard !running.contains(id), removal?.id != id, update?.id != id else { return }
             guard let services else {
                 runResults[id] = "This build cannot fetch a feed."
                 return

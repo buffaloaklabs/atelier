@@ -18,12 +18,19 @@
         }
 
         /// Writes the window's content view to `url` as PNG, creating its folder when needed, with the sheet the
-        /// window shows, if any, drawn over it where it stands.
+        /// window shows, if any, drawn over it where it stands, and a sheet that sheet shows over both (the Catalogs
+        /// pane's Update… sheet over the pane, decision 1033).
         @MainActor
         static func write(_ window: NSWindow, to url: URL) throws {
             let scale = window.backingScaleFactor
             var image = try picture(of: window, scale: scale)
-            if let sheet = window.attachedSheet {
+            var sheets: [NSWindow] = []
+            var holder = window
+            while let sheet = holder.attachedSheet, sheets.count < 4 {
+                sheets.append(sheet)
+                holder = sheet
+            }
+            for sheet in sheets {
                 let over = try picture(of: sheet, scale: scale)
                 guard let space = CGColorSpace(name: CGColorSpace.sRGB),
                     let context = CGContext(

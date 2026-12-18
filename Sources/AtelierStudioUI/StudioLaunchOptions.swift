@@ -235,6 +235,9 @@
         var catalogsInstall: URL?
         /// `--catalogs-remove <id>`: with `--catalogs-pane`, ask whether to remove that plugin.
         var catalogsRemove: String?
+        /// `--catalogs-update <id>`: with `--catalogs-pane`, publish a made-up new version of that demo plugin where it
+        /// was installed from and review updating it, so the shot shows Update…'s summary (decision 1033).
+        var catalogsUpdate: String?
 
         struct SuggestSaved: Sendable, Equatable {
             var itemID: String
@@ -527,6 +530,13 @@
             if catalogsInstall != nil && catalogsRemove != nil {
                 throw .conflicting("--catalogs-install", "--catalogs-remove")
             }
+            if catalogsUpdate != nil && !catalogsPane {
+                throw .conflicting("--catalogs-update", "without --catalogs-pane")
+            }
+            if catalogsUpdate != nil && (catalogsInstall != nil || catalogsRemove != nil) {
+                throw .conflicting(
+                    "--catalogs-update", catalogsInstall != nil ? "--catalogs-install" : "--catalogs-remove")
+            }
             if suggest != nil || suggestSaved != nil, room == nil {
                 throw .conflicting(suggest != nil ? "--suggest" : "--suggest-saved", "without --room")
             }
@@ -803,6 +813,7 @@
                 case "--catalogs-pane": options.catalogsPane = true
                 case "--catalogs-install": options.catalogsInstall = try fileURL(for: argument)
                 case "--catalogs-remove": options.catalogsRemove = try value(for: argument)
+                case "--catalogs-update": options.catalogsUpdate = try value(for: argument)
                 case "--suggest-saved":
                     let text = try value(for: argument)
                     let parts = text.split(separator: "=", maxSplits: 1).map(String.init)

@@ -258,6 +258,9 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane
         ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs-install --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane --catalogs-install "$PWD/docs/plugins/samples/example-feed"
         ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs-remove --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane --catalogs-remove example-home
+        # Update…'s review over a made-up version 1.1.0 of example-home written where it was installed from: what
+        # changed, the listings its shorter removal deadline deletes, and a destructive Delete and Update (decision 1033).
+        ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs-update --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane --catalogs-update example-home
         ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-suggest-catalogs --fixture-house "$house" --room living-rect --layout good --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --catalogs-demo --suggest sofa-1 --suggest-show-expired
         # Delete Piece…'s confirmation over the piece chosen for sofa-1, which names where it stands (decision 665).
         shot living-rect-delete-piece --fixture-house "$house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --delete-piece harbor-sofa

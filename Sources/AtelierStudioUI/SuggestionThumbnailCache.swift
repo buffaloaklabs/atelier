@@ -71,6 +71,15 @@
             pump()
         }
 
+        /// Whether a loader is set.
+        var hasLoader: Bool { loader != nil }
+
+        /// Keeps `image`, decoded already by another cache, for `request`: a saved suggestion's row starts from the
+        /// image Suggest… showed (decision 1032).
+        func adopt(_ image: CGImage, for request: SuggestionThumbnailRequest) {
+            keep(image, for: request)
+        }
+
         /// The row's slot, which its view observes.
         func slot(for request: SuggestionThumbnailRequest) -> SuggestionThumbnailSlot {
             if let slot = slots[request] { return slot }

@@ -31,4 +31,25 @@ struct CatalogsDemoTests {
         // Everything it wrote is made up: example.com pages.
         #expect(products.allSatisfy { $0.pageURL.contains("example.com") })
     }
+
+    /// `--catalogs-update` (decision 1033): a made-up version 1.1.0 where the demo plugin was installed from, whose
+    /// shorter removal deadline deletes the listings that expired five days ago, and which adds a host.
+    @Test func aPublishedUpdateIsReadFromWhereThePluginWasInstalled() async throws {
+        let data = FileManager.default.temporaryDirectory.appending(
+            path: "catalogs-demo-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: data) }
+        let suggestions = SuggestionStore(dataDirectory: data)
+        let now = Date(timeIntervalSince1970: 1_797_315_300)
+        try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
+        try CatalogsDemo.publishUpdate(of: "example-home", in: data)
+        let updater = PluginUpdater(
+            store: PluginStore(dataDirectory: data), fetcher: StandInSourceFetcher(), now: { now },
+            secrets: InMemoryPluginSecrets(), suggestionStore: suggestions)
+        let plan = try await updater.prepare(id: "example-home")
+        defer { updater.discard(plan) }
+        #expect(plan.manifest.version == "1.1.0" && !plan.hasErrors)
+        #expect(plan.changes.hostsAdded == ["images.example.com"])
+        #expect(plan.dataLoss.expiredListings == 2 && plan.reasons.contains(.deletesData))
+        #expect(plan.manifest.network.hosts.allSatisfy { $0.hasSuffix("example.com") })
+    }
 }
