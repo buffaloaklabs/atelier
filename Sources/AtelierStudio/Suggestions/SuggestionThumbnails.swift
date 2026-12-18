@@ -183,22 +183,14 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
             // Canceled, or out of time while waiting in line with no request sent: not a failure. Anything else, a
             // refusal by the gate included, is (decision 1016).
             if Task.isCancelled { return .notTried }
-            return Self.waitedWithoutSending(error, sent: sent.wasSent) ? .notTried : .failed
+            guard !sent.wasSent, let failure = error as? TransportError, failure == .canceled || failure == .timedOut
+            else { return .failed }
+            return .notTried
         }
         guard (200..<300).contains(response.status), !response.body.isEmpty,
             Int64(response.body.count) <= Self.maximumBytes
         else { return .failed }
         return .loaded(response.body)
-    }
-
-    /// Whether `error` ended a load that sent nothing while it waited: canceled, or out of time in line. Its own
-    /// function, since Xcode 27.2's optimizer crashed on the cast and comparison written inline in `load`'s catch.
-    private static func waitedWithoutSending(_ error: any Error, sent: Bool) -> Bool {
-        guard !sent, let failure = error as? TransportError else { return false }
-        switch failure {
-        case .canceled, .timedOut: return true
-        default: return false
-        }
     }
 
     private func route(for source: String) -> Route {
