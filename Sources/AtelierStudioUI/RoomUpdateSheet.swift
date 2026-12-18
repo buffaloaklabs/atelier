@@ -119,6 +119,9 @@
                 "\(proposal.words), \(Length.feetAndInches(proposal.feature.footprint.width)) × "
                 + "\(Length.feetAndInches(proposal.feature.footprint.depth))"
             if !proposal.isExact { label += " · matched by name" }
+            if proposal.placement == .placed, let room = state.review?.plan.room {
+                label += " · " + RoomUpdateText.place(of: proposal.feature, in: room)
+            }
             switch proposal.placement {
             case .placed: if !proposal.heightFromFile { label += " · height to confirm" }
             case .outsideRoom: label += " · outside the room"

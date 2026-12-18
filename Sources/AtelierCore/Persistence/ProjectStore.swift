@@ -310,22 +310,39 @@ public struct ProjectStore: Sendable {
     }
 
     /// Updates the room from a newer plan and adds the variants the update saved, all under one hold of the manifest
-    /// lock, all or nothing (decision 1047).
+    /// lock, all or nothing (decisions 1047, 1051 and 1053).
     ///
     /// Refuses, writing nothing: `roomChanged` when `room.json` no longer holds `update.expected` (both compared
-    /// validated); `invalid` when the new room does not validate, or a new variant's layout does not validate in it;
-    /// `roomIDChanged` for another `id`; `wrongRoom` for a layout of another room; `variantExists` for a name the
-    /// project or another new variant already has. Unlike `replaceRoom`, an existing variant whose layout no longer
-    /// validates is allowed: it stays as it is, beside its repaired copy. Then, in order: the earlier `room.json` is
-    /// kept as `room-before-<import-id>.json` (numbered when taken), the room written, each new variant's file written,
-    /// the manifest written with the variants added and `update.activeVariant` active when given, and the history line
-    /// appended with the before file and the variants named. A failure at any step undoes every earlier one in reverse:
-    /// the earlier manifest and room written back, the new files deleted; when an undo fails too, the error is
-    /// `unconfirmedUpdate` wrapping the first. The old variants' files are never written.
+    /// validated; the file is read once, so the before file holds exactly the room compared); `variantsChanged` when the
+    /// manifest's variants or active variant are no longer `update.expectedVariants` and `expectedActiveVariant`, or a
+    /// copied variant's layout is no longer the one its copy was made from; `invalid` when the new room does not
+    /// validate, or a new variant's layout does not validate in it; `roomIDChanged` for another `id`; `wrongRoom` for a
+    /// layout of another room; `variantExists` for a name the project or another new variant already has. Unlike
+    /// `replaceRoom`, an existing variant whose layout no longer validates is allowed: it stays as it is, beside its
+    /// repaired copy. Then, in order: the earlier `room.json`'s bytes are kept as `room-before-<import-id>.json`
+    /// (numbered when taken), the room written, each new variant's file written, the manifest written with the variants
+    /// added and `update.activeVariant` active when given, and the history line appended with the before file and the
+    /// variants named.
+    ///
+    /// A failure at any step is undone in reverse (decision 1051): the earlier manifest and room are written back and
+    /// read again to confirm them; only when both are confirmed (or were never written) are the before file and the new
+    /// variants' files deleted, and a history line an unconfirmed append may have left is cut away. When a write-back
+    /// fails, nothing is deleted: every file stays, the before file still holds the earlier room, and the error is
+    /// `unconfirmedUpdate` with the first error and each file's state. A crash between the writes leaves files no
+    /// manifest names and no history line; running the update again recovers, and the orphans are harmless (decision
+    /// 1051).
     @discardableResult
     public func updateRoom(_ update: RoomUpdateWrite) throws(ProjectStoreError) -> RoomUpdateResult {
         try withManifestLock { () throws(ProjectStoreError) -> RoomUpdateResult in
-            let current = try self.room()
+            let earlier = try contents(of: ProjectStore.roomFile)
+            let decoded = try decode(
+                Room.self, from: earlier, file: ProjectStore.roomFile, supported: Room.currentSchemaVersion)
+            let current: Room
+            do {
+                current = try decoded.validated()
+            } catch {
+                throw .invalid(file: ProjectStore.roomFile, reason: String(describing: error))
+            }
             guard let expected = try? update.expected.validated(), expected == current else { throw .roomChanged }
             let next: Room
             do {
@@ -335,6 +352,15 @@ public struct ProjectStore: Sendable {
             }
             guard next.id == current.id else { throw .roomIDChanged(expected: current.id, found: next.id) }
             let original = try manifest()
+            if let names = update.expectedVariants, original.variants.map(\.name) != names { throw .variantsChanged }
+            if let active = update.expectedActiveVariant, original.activeVariant != active { throw .variantsChanged }
+            for (name, source) in update.copiedFrom {
+                guard let info = original.variants.first(where: { $0.name == name }),
+                    let file = try? checkedFile(info),
+                    let stored = try? self.read(Layout.self, from: file, supported: Layout.currentSchemaVersion),
+                    (try? stored.validated(in: current)) == (try? source.validated(in: current))
+                else { throw .variantsChanged }
+            }
             var names = Set(original.variants.map(\.name))
             var valid: [(name: String, layout: Layout)] = []
             for variant in update.variants {
@@ -350,12 +376,14 @@ public struct ProjectStore: Sendable {
                 }
             }
             if let active = update.activeVariant, !names.contains(active) { throw .unknownVariant(name: active) }
-            let earlier = try contents(of: ProjectStore.roomFile)
             let beforeFile = beforeFileName(importID: update.record.importID)
+            let manifestBytes = try contents(of: ProjectStore.manifestFile)
 
             var created: [String] = []
             var roomWritten = false
             var manifestWritten = false
+            var historySize: off_t?
+            var line: HistoryEntry?
             var manifest = original
             var infos: [VariantInfo] = []
             do throws(ProjectStoreError) {
@@ -385,29 +413,97 @@ public struct ProjectStore: Sendable {
                 var record = update.record
                 record.beforeFile = beforeFile
                 record.addedVariants = valid.map(\.name)
+                let entry = HistoryEntry(
+                    timestamp: update.timestamp, variant: update.historyVariant, roomUpdate: record, actor: .user)
+                line = entry
+                historySize = historyFileSize()
                 try faults.check(.history)
-                try append(
-                    HistoryEntry(
-                        timestamp: update.timestamp, variant: update.historyVariant, roomUpdate: record, actor: .user))
+                try append(entry)
             } catch {
                 let failure = error
-                var undone = true
+                var states: [String] = []
+                var confirmed = true
                 if manifestWritten {
                     do throws(ProjectStoreError) {
-                        try faults.check(.undo)
-                        try write(original, to: ProjectStore.manifestFile)
-                    } catch _ { undone = false }
+                        try faults.check(.undoManifest)
+                        try writeAtomically(manifestBytes, to: ProjectStore.manifestFile)
+                        guard try contents(of: ProjectStore.manifestFile) == manifestBytes else {
+                            throw .unwritable(path: path(ProjectStore.manifestFile), reason: "it reads back changed")
+                        }
+                        states.append("\(ProjectStore.manifestFile): the earlier manifest, written back")
+                    } catch {
+                        confirmed = false
+                        states.append(
+                            "\(ProjectStore.manifestFile): may still name the new variants (\(error.description))")
+                    }
                 }
                 if roomWritten {
                     do throws(ProjectStoreError) {
-                        try faults.check(.undo)
+                        try faults.check(.undoRoom)
                         try writeAtomically(earlier, to: ProjectStore.roomFile)
-                    } catch _ { undone = false }
+                        guard try contents(of: ProjectStore.roomFile) == earlier else {
+                            throw .unwritable(path: path(ProjectStore.roomFile), reason: "it reads back changed")
+                        }
+                        states.append("\(ProjectStore.roomFile): the earlier room, written back")
+                    } catch {
+                        confirmed = false
+                        states.append(
+                            "\(ProjectStore.roomFile): may still hold the updated room (\(error.description))")
+                    }
                 }
-                for file in created.reversed() where unlink(path(file)) != 0 && errno != ENOENT { undone = false }
-                throw undone ? failure : .unconfirmedUpdate(failure)
+                guard confirmed else {
+                    states += created.map { "\($0): kept" }
+                    throw .unconfirmedUpdate(failure, files: states)
+                }
+                // A line an unconfirmed append may have left names a before file about to go: cut it away first.
+                if case .appendUnconfirmed = failure, let size = historySize, let line,
+                    !removeHistoryLines(after: size, ifAllAre: line)
+                {
+                    states.append("\(ProjectStore.historyFile): its last line may still record the update")
+                    states += created.map { "\($0): kept" }
+                    throw .unconfirmedUpdate(failure, files: states)
+                }
+                for file in created.reversed() { _ = unlink(path(file)) }
+                throw failure
             }
             return RoomUpdateResult(beforeFile: beforeFile, variants: infos)
+        }
+    }
+
+    /// The history file's size, or `nil` when it cannot be read.
+    private func historyFileSize() -> off_t? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: path(ProjectStore.historyFile))
+        return (attributes?[.size] as? NSNumber).map { off_t($0.int64Value) }
+    }
+
+    /// Cuts the history back to `size` when every line past it is `entry`; whether the history now holds no line past
+    /// `size`. Uses the file system rather than `POSIXCalls`, since it runs after those calls failed.
+    private func removeHistoryLines(after size: off_t, ifAllAre entry: HistoryEntry) -> Bool {
+        let target = path(ProjectStore.historyFile)
+        guard let data = FileManager.default.contents(atPath: target) else { return false }
+        guard data.count > Int(size) else { return true }
+        let tail = data[Int(size)...].split(separator: UInt8(ascii: "\n"))
+        let lines = tail.compactMap { try? ContractCoding.decoder.decode(HistoryEntry.self, from: Data($0)) }
+        guard lines.count == tail.count, lines.allSatisfy({ $0 == entry }) else { return false }
+        return truncate(target, size) == 0
+    }
+
+    /// Every variant's layout as its file holds it, read without validation, so a layout an earlier update left invalid
+    /// is read too; a file that does not decode is left out. For the IDs an update must not reuse (decision 1054).
+    public func rawLayouts() -> [Layout] {
+        guard let manifest = try? manifest() else { return [] }
+        return manifest.variants.compactMap { info in
+            guard let file = try? checkedFile(info) else { return nil }
+            return try? read(Layout.self, from: file, supported: Layout.currentSchemaVersion)
+        }
+    }
+
+    /// Every earlier room an update kept, `room-before-*.json`, read without validation; for the IDs an update must not
+    /// reuse (decision 1054).
+    public func beforeRooms() -> [Room] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+        return names.filter { $0.hasPrefix("room-before-") && $0.hasSuffix(".json") }.sorted().compactMap { name in
+            try? read(Room.self, from: name, supported: Room.currentSchemaVersion)
         }
     }
 
@@ -899,11 +995,21 @@ public struct RoomUpdateWrite: Sendable {
     /// The variant the history line names: the active one.
     public var historyVariant: String
     public var timestamp: Date
+    /// The variants' names, in manifest order, the update was planned against; `nil` checks nothing (decision 1053).
+    public var expectedVariants: [String]?
+    /// The active variant the update was planned against; `nil` checks nothing.
+    public var expectedActiveVariant: String?
+    /// Each copied variant's layout as it was read for the copy, by name; each must still be what its file holds.
+    public var copiedFrom: [String: Layout]
 
     public init(
         room: Room, expected: Room, variants: [NewVariant], activeVariant: String?, record: RoomUpdateRecord,
-        historyVariant: String, timestamp: Date = Date()
+        historyVariant: String, timestamp: Date = Date(), expectedVariants: [String]? = nil,
+        expectedActiveVariant: String? = nil, copiedFrom: [String: Layout] = [:]
     ) {
+        self.expectedVariants = expectedVariants
+        self.expectedActiveVariant = expectedActiveVariant
+        self.copiedFrom = copiedFrom
         self.room = room
         self.expected = expected
         self.variants = variants
@@ -921,12 +1027,13 @@ public struct RoomUpdateResult: Sendable, Equatable {
 }
 
 /// The steps of `ProjectStore.updateRoom(_:)` a test can make fail, as `POSIXCalls` does for the history (decision
-/// 1047): each is checked just before its write, and `undo` before each write that undoes one.
+/// 1047): each is checked just before its write, and `undoManifest` and `undoRoom` before the writes that undo them
+/// (decision 1051).
 struct RoomUpdateFaults: Sendable {
     enum Step: Sendable, Equatable {
         case beforeFile, room
         case variant(Int)
-        case manifest, history, undo
+        case manifest, history, undoManifest, undoRoom
     }
 
     var failure: @Sendable (Step) -> ProjectStoreError?
@@ -993,9 +1100,12 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case layoutChanged(variant: String)
     /// Under a replacement room, the layout of `variant` would no longer validate; nothing was written.
     case layoutInvalidated(variant: String, reason: String)
-    /// A room update failed part way and could not be undone in full: the error is the one that stopped it. Read the
-    /// room and its variants again (decision 1047).
-    indirect case unconfirmedUpdate(ProjectStoreError)
+    /// A room update failed part way and could not be undone in full: the error is the one that stopped it, and `files`
+    /// says each file's state; every file was kept, the before file among them. Read the room and its variants again
+    /// (decisions 1047 and 1051).
+    indirect case unconfirmedUpdate(ProjectStoreError, files: [String])
+    /// The room's variants or its active variant changed since an update was planned (decision 1053).
+    case variantsChanged
     /// The room was written but its history line was not, and the earlier room could not be put back; the error is the
     /// one that stopped the history. Read the room again.
     indirect case unconfirmedSave(ProjectStoreError)
@@ -1045,9 +1155,11 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
             "The layout of variant '\(variant)' changed on disk since it was read; open it again to see the change."
         case .layoutInvalidated(let variant, let reason):
             "The change would leave the layout of variant '\(variant)' invalid, so nothing was written: \(reason)"
-        case .unconfirmedUpdate(let error):
-            "The room update failed (\(error.description)) and could not be undone in full; read the room and its "
-                + "layouts again."
+        case .unconfirmedUpdate(let error, let files):
+            "The room update failed (\(error.description)) and could not be undone in full; every file was kept: "
+                + files.joined(separator: "; ") + ". Read the room and its layouts again."
+        case .variantsChanged:
+            "The room's layouts changed since the update was reviewed; review it again."
         case .unconfirmedSave(let error):
             "The room was written, but its history could not be recorded (\(error.description)) and the earlier room "
                 + "could not be put back; read the room again."

@@ -160,7 +160,8 @@ struct CaptureMagicPlanUpdateCommandTests {
     @Test(arguments: [
         ["--update"], ["--house", "/nonexistent"], ["--update", "--house", "/x", "--output", "/y"],
         ["--output", "/y", "--accept-features"], ["--output", "/y", "--dry-run"],
-        ["--update", "--house", "/x", "--found", "Made-up Living"], [],
+        ["--update", "--house", "/x", "--found", "Made-up Living"], [], ["--output", "/y", "--take-magicplan"],
+        ["--output", "/y", "--accept-name-matches"],
     ])
     func usageErrors(arguments: [String]) {
         #expect(throws: (any Error).self) {
@@ -173,5 +174,54 @@ struct CaptureMagicPlanUpdateCommandTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         var run = try command(directory, ["--dry-run", "--room", "no-such-room"])
         #expect(throws: ExitCode(2)) { try run.run() }
+    }
+
+    // MARK: The review's fixes (decisions 1052 and 1058)
+
+    /// Clears the house room's uid, as for a room added before rooms carried one, so only rule 2 matches it.
+    private func forgetUID(_ house: House, _ slug: String) throws {
+        let store = try house.store(forRoom: slug)
+        var room = try store.room()
+        room.sourceUID = nil
+        room.schemaVersion = room.lowestSchemaVersion
+        try ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+    }
+
+    @Test func aMatchByNameIsSkippedUnlessNamedOrAccepted() throws {
+        let (directory, house, slug) = try setUp()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try forgetUID(house, slug)
+        let store = try house.store(forRoom: slug)
+        var skipped = try command(directory, [])
+        try skipped.run()
+        #expect(try store.room().sourceUID == nil)
+        var accepted = try command(directory, ["--accept-name-matches"])
+        try accepted.run()
+        #expect(try store.room().sourceUID == SyntheticMagicPlanUpdate.roomUID)
+    }
+
+    @Test func roomNamesAMatchByName() throws {
+        let (directory, house, slug) = try setUp()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try forgetUID(house, slug)
+        var named = try command(directory, ["--room", slug])
+        try named.run()
+        #expect(try house.store(forRoom: slug).room().sourceUID == SyntheticMagicPlanUpdate.roomUID)
+    }
+
+    @Test func conflictsKeepYoursUnlessTakeMagicplan() throws {
+        let (directory, house, slug) = try setUp()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try house.store(forRoom: slug)
+        let earlier = try store.room().ceilingHeight
+        var kept = try command(directory, [])
+        try kept.run()
+        #expect(abs(try store.room().ceilingHeight - earlier) < 1e-9)
+
+        let (otherDirectory, otherHouse, otherSlug) = try setUp()
+        defer { try? FileManager.default.removeItem(at: otherDirectory) }
+        var taken = try command(otherDirectory, ["--take-magicplan"])
+        try taken.run()
+        #expect(abs(try otherHouse.store(forRoom: otherSlug).room().ceilingHeight - earlier - 0.05) < 1e-9)
     }
 }

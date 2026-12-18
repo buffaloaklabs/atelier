@@ -52,9 +52,16 @@ public struct FeatureProposal: Sendable, Equatable, Identifiable {
     public var isExact: Bool
     public var placement: Placement
 
-    /// Checked on the review unless the owner says otherwise: named exactly by the table, and placed.
-    public var isCheckedByDefault: Bool {
+    /// Named exactly by the table and placed: what `--accept-features` brings in, and what would be checked by default
+    /// once the reading of a feature's position is confirmed.
+    public var isRecommended: Bool {
         isExact && placement == .placed
+    }
+
+    /// Checked on the review unless the owner says otherwise: never while `FeatureReading.positionConfirmed` is false
+    /// (decision 1056), then the recommended ones.
+    public var isCheckedByDefault: Bool {
+        FeatureReading.positionConfirmed && isRecommended
     }
 }
 
@@ -69,6 +76,11 @@ public struct FeatureReading: Sendable, Equatable {
     public var others: Int = 0
 
     public static let none = FeatureReading(proposals: [], wallMounted: 0)
+
+    /// Whether the owner's check (`OwnersPlanFurnitureTests`) has confirmed how `<furniture>`'s `x`, `y` and `angle` are
+    /// read. Until then every proposal starts unchecked (decision 1056); it flips to true, and the recommended
+    /// proposals start checked, once the check confirms the reading on the owner's file.
+    public static let positionConfirmed = false
 
     /// The words of the wall-mounted fixtures among the furniture, which a floor footprint cannot hold.
     static let wallMountedWords: Set<String> = ["Wall cabinet", "Ceiling light", "Wall shelf", "Cabinet with hood"]

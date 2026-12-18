@@ -57,8 +57,9 @@
             leaveEditing()
             isReadingImport = true
             let library = importLibrary
+            let date = importClock()
             let result = await Task.detached(priority: .userInitiated) {
-                Result { () throws(ImportLibraryError) -> ImportRecord in try library.create(from: url) }
+                Result { () throws(ImportLibraryError) -> ImportRecord in try library.create(from: url, at: date) }
             }.value
             isReadingImport = false
             switch result {

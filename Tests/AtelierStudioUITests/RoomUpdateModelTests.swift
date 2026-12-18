@@ -72,9 +72,11 @@
             await model.waitForRoomUpdate()
             let fireplace = try #require(
                 model.roomUpdate?.review?.plan.proposals.first { $0.feature.kind == .fireplace })
-            model.setRoomUpdateFeature(fireplace.id, included: false)
+            // Every proposal starts unchecked while the position reading is unconfirmed (decision 1056).
+            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.isEmpty == true)
+            model.setRoomUpdateFeature(fireplace.id, included: true)
             await model.waitForRoomUpdate()
-            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.map(\.kind) == [.radiator])
+            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.map(\.kind) == [.fireplace])
             let ceiling = try #require(model.roomUpdate?.review?.plan.conflicts.first { $0.value == .ceiling })
             model.setRoomUpdateKeepsOld(ceiling.value, true)
             await model.waitForRoomUpdate()
@@ -105,6 +107,12 @@
                 "--update-from", "/tmp/after", "--apply-update",
             ])
             #expect(options.updateFrom == URL(fileURLWithPath: "/tmp/after") && options.applyUpdate)
+            let pinned = try StudioLaunchOptions.parse([
+                "app", "--house", "/tmp/h", "--import", "/tmp/before", "--add-found", "0=A", "--update-from",
+                "/tmp/after",
+                "--now", "2026-12-17T18:00:00Z",
+            ])
+            #expect(pinned.now == ISO8601DateFormatter().date(from: "2026-12-17T18:00:00Z"))
             for arguments in [
                 ["--import", "/tmp/before", "--update-from", "/tmp/after"],
                 ["--import", "/tmp/before", "--add-found", "0=A", "--apply-update"],

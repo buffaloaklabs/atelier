@@ -73,7 +73,7 @@ struct FeatureProposalsTests {
         ])
         let proposal = try #require(reading.proposals.first)
         #expect(proposal.id == "rad-1")
-        #expect(proposal.placement == .placed && proposal.isCheckedByDefault)
+        #expect(proposal.placement == .placed && proposal.isRecommended && !proposal.isCheckedByDefault)
         #expect(proposal.feature.kind == .radiator && proposal.heightFromFile)
         #expect(abs(proposal.feature.height - 0.6) < 1e-9)
         #expect(proposal.feature.footprint.center.distance(to: Vec2(x: 2.5, z: 3.85)) < 1e-6)
@@ -113,13 +113,13 @@ struct FeatureProposalsTests {
             Furniture(symbol: "radiator", width: "1.0", depth: "0.2", x: "", y: ""),
         ])
         #expect(reading.proposals.map(\.placement) == [.noPosition, .noPosition])
-        #expect(reading.proposals.allSatisfy { !$0.isCheckedByDefault })
+        #expect(reading.proposals.allSatisfy { !$0.isRecommended })
     }
 
     @Test func aFootprintOutsideTheRoomIsListedUnchecked() throws {
         let (reading, _) = try reading([.plain("radiator", width: 1.0, depth: 0.2, at: Vec2(x: 7, z: 2))])
         #expect(reading.proposals.map(\.placement) == [.outsideRoom])
-        #expect(!reading.proposals[0].isCheckedByDefault)
+        #expect(!reading.proposals[0].isRecommended)
     }
 
     @Test func aStemMatchIsListedUncheckedAndAnUnmappedSymbolIsOnlyCounted() throws {
@@ -131,7 +131,7 @@ struct FeatureProposalsTests {
         ])
         #expect(reading.proposals.map(\.symbol) == ["basecabinet15.us"])
         #expect(reading.proposals.map(\.feature.kind) == [.builtIn])
-        #expect(reading.proposals.allSatisfy { $0.placement == .placed && !$0.isCheckedByDefault && !$0.isExact })
+        #expect(reading.proposals.allSatisfy { $0.placement == .placed && !$0.isRecommended && !$0.isExact })
         #expect(reading.others == 1)
     }
 

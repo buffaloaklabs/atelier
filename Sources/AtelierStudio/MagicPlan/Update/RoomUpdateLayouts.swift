@@ -63,7 +63,7 @@ public struct LayoutRemap: Sendable, Equatable {
                 }
                 return true
             }
-            let value = kept.isEmpty ? nil : kept
+            let value = kept.isEmpty ? nil : kept.sorted(by: room.walls)
             remapped.proposedSurfaces = value
             cleared.proposedSurfaces = value
         }
@@ -75,7 +75,7 @@ public struct LayoutRemap: Sendable, Equatable {
                 }
                 return true
             }
-            let value = kept.isEmpty ? nil : kept
+            let value = kept.isEmpty ? nil : kept.sorted(by: room.openings)
             remapped.proposedCoverings = value
             cleared.proposedCoverings = value
         }
@@ -94,6 +94,9 @@ public struct LayoutOutcome: Sendable, Equatable, Identifiable {
         case rejected(reason: String)
         /// Already unreadable or invalid in the room before the update; left alone.
         case alreadyUnreadable(reason: String)
+        /// Already failing a hard rule in the room before the update: left as it is, not copied, the active variant
+        /// left where it is (decision 1057).
+        case alreadyInvalid
     }
 
     public var variant: String
@@ -105,6 +108,9 @@ public struct LayoutOutcome: Sendable, Equatable, Identifiable {
     public var changes: [String]
     /// The hard failures in the updated room, before repair: "Door swing: armchair-1".
     public var failures: [String]
+    /// The layout as it was read, which a copy must still match when it is written (decision 1053); `nil` when it did
+    /// not read.
+    public var original: Layout? = nil
 
     public var id: String { variant }
 }
@@ -145,7 +151,14 @@ public enum RoomUpdateLayouts {
                         changes: [], failures: []))
                 continue
             }
-            let before = RuleCatalog.standard.evaluate(prepared: oldRoom, layout: layout, mode: .scores).softScore
+            let beforeReport = RuleCatalog.standard.evaluate(prepared: oldRoom, layout: layout, mode: .scores)
+            let before = beforeReport.softScore
+            guard beforeReport.isValid else {
+                outcomes.append(
+                    LayoutOutcome(
+                        variant: name, before: before, after: nil, fate: .alreadyInvalid, changes: [], failures: []))
+                continue
+            }
             let remap = LayoutRemap.remap(layout, plan: plan)
             if remap.changes.isEmpty, remap.dangling.isEmpty, let valid = try? remap.layout.validated(in: plan.room) {
                 let report = RuleCatalog.standard.evaluate(prepared: newRoom, layout: valid, mode: .full)
@@ -177,7 +190,7 @@ public enum RoomUpdateLayouts {
                     LayoutOutcome(
                         variant: name, before: before, after: report.softScore,
                         fate: .saved(name: newName, layout: candidate, repaired: false), changes: changes,
-                        failures: []))
+                        failures: [], original: layout))
                 continue
             }
             let repair = LayoutRepairer.repair(candidate, in: newRoom)
@@ -187,7 +200,7 @@ public enum RoomUpdateLayouts {
                     LayoutOutcome(
                         variant: name, before: before, after: repair.report.softScore,
                         fate: .saved(name: newName, layout: repaired, repaired: true), changes: changes,
-                        failures: failures))
+                        failures: failures, original: layout))
             } else {
                 outcomes.append(
                     LayoutOutcome(

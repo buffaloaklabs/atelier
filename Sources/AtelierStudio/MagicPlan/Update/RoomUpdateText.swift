@@ -68,7 +68,11 @@ public enum RoomUpdateText {
     }
 
     static func walls(_ plan: RoomUpdatePlan) -> [String] {
-        let parts = plan.walls.map { change -> String in
+        var parts: [String] = []
+        if plan.correspondence.alignment == .openings {
+            parts.append("aligned by its openings: the room moved on its floor in MagicPlan")
+        }
+        parts += plan.walls.map { change -> String in
             switch change {
             case .moved(let id, let by): "\(id) moved \(Length.feetAndInches(by))"
             case .split(let id, let into): "\(id) split into \(list(into))"
@@ -101,7 +105,8 @@ public enum RoomUpdateText {
         for outcome in plan.features {
             switch outcome {
             case .added(let featureID, let proposal):
-                parts.append("+ \(byID[proposal]?.words ?? featureID) as \(featureID)")
+                let place = byID[proposal].map { " \(self.place(of: $0.feature, in: plan.room))" } ?? ""
+                parts.append("+ \(byID[proposal]?.words ?? featureID) as \(featureID)\(place)")
             case .moved(let featureID, let proposal, let by):
                 parts.append(
                     "\(featureID) (\(byID[proposal]?.words ?? "feature")) moved \(Length.feetAndInches(by)) to "
@@ -114,7 +119,8 @@ public enum RoomUpdateText {
                     case .outsideRoom: "outside the room, so not brought in"
                     case .noPosition: "no position in the plan, so not brought in"
                     }
-                parts.append("\(found.words)\(found.isExact ? "" : " (matched by name)"): \(why)")
+                let place = found.placement == .placed ? " \(self.place(of: found.feature, in: plan.room))" : ""
+                parts.append("\(found.words)\(found.isExact ? "" : " (matched by name)")\(place): \(why)")
             case .onlyInDrawingRoom(let featureID):
                 parts.append("\(featureID) only in Drawing Room, kept")
             }
@@ -163,6 +169,16 @@ public enum RoomUpdateText {
         return parts.isEmpty ? ["none"] : parts
     }
 
+    /// Where a proposed feature lands (decision 1056): "near wall-4, 0′ 2″ from it, 4′ 2″ along it", the wall nearest
+    /// its footprint, the gap between them and how far along the wall from its start the footprint's center is.
+    public static func place(of feature: FixedFeature, in room: Room) -> String {
+        let corners = feature.footprint.shape.vertices
+        func gap(_ wall: Wall) -> Double { corners.map { wall.segment.distance(to: $0) }.min() ?? 0 }
+        guard let wall = room.walls.min(by: { gap($0) < gap($1) }) else { return "" }
+        let along = min(max((feature.footprint.center - wall.start).dot(wall.segment.direction), 0), wall.length)
+        return "near \(wall.id), \(Length.feetAndInches(gap(wall))) from it, \(Length.feetAndInches(along)) along it"
+    }
+
     /// "good: still valid (0.91 → 0.89)".
     public static func layout(_ outcome: LayoutOutcome) -> String {
         let scores =
@@ -182,6 +198,8 @@ public enum RoomUpdateText {
             return "\(outcome.variant): stays as it is, invalid; repair could not clear it: \(reason)"
         case .alreadyUnreadable:
             return "\(outcome.variant): already unreadable; left alone"
+        case .alreadyInvalid:
+            return "\(outcome.variant): already invalid before the update; left as it is"
         }
     }
 

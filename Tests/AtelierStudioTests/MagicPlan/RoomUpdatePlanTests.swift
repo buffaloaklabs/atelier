@@ -35,11 +35,19 @@ struct RoomUpdatePlanTests {
     }
 
     private func plan(
-        _ setup: Setup, unconfirmed: [UnconfirmedValue] = [], choices: RoomUpdateChoices = .defaults
+        _ setup: Setup, unconfirmed: [UnconfirmedValue] = [], previous: PreviousImport? = nil,
+        usedIDs: Set<String> = [], choices: RoomUpdateChoices = .defaults
     ) -> RoomUpdatePlan {
         RoomUpdatePlan.make(
-            old: setup.old, oldUnconfirmed: unconfirmed, found: setup.found, reading: setup.reading,
-            match: RoomUpdateMatch(foundIndex: 0, slug: setup.old.id, how: .sourceUID), choices: choices)
+            old: setup.old, oldUnconfirmed: unconfirmed, previous: previous, found: setup.found,
+            reading: setup.reading, match: RoomUpdateMatch(foundIndex: 0, slug: setup.old.id, how: .sourceUID),
+            usedIDs: usedIDs, choices: choices)
+    }
+
+    /// Every feature MagicPlan names exactly brought in, as `--accept-features` does.
+    private func accepting(_ setup: Setup) -> RoomUpdateChoices {
+        RoomUpdateChoices(
+            features: Dictionary(uniqueKeysWithValues: setup.reading.proposals.map { ($0.id, $0.isRecommended) }))
     }
 
     private func door(_ room: Room) throws -> Opening { try #require(room.openings.first { $0.id == "door-1" }) }
@@ -90,7 +98,7 @@ struct RoomUpdatePlanTests {
         setup.old.openings[index].swing = nil
         let plan = plan(setup)
         #expect(try door(plan.room).kind == .passage)
-        #expect(plan.carried.contains("door-1 as a passage"))
+        #expect(plan.carried.contains("door-1 as a passage, though MagicPlan calls it a door"))
     }
 
     @Test func theMainEntryIsCarriedOrDroppedAndNamed() throws {
@@ -149,19 +157,60 @@ struct RoomUpdatePlanTests {
         #expect(plan.walls.contains { if case .merged = $0 { true } else { false } })
     }
 
-    @Test func aChangedSillTheOwnerMayHaveMeasuredIsAConflict() throws {
+    // MARK: The owner's values (decision 1052)
+
+    /// The setup with the owner's west-window sill measured at 0.9 m, and what MagicPlan said at the earlier import: the
+    /// before room, its sill `was`.
+    private func measuredSill(was: Double?) throws -> (Setup, PreviousImport?, String) {
         var setup = try setUp()
         let window = try westWindow(setup.old)
         let index = try #require(setup.old.openings.firstIndex { $0.id == window.id })
+        var previous = setup.old
         setup.old.openings[index].sillHeight = 0.9
+        guard let was else { return (setup, nil, window.id) }
+        previous.openings[index].sillHeight = was
+        return (setup, PreviousImport(room: previous, sharesIDs: true), window.id)
+    }
+
+    @Test func anOwnersValueMagicPlanDidNotChangeStandsWithNoConflict() throws {
+        let newSill = try westWindow(try setUp().found.room).sillHeight
+        let (setup, previous, id) = try measuredSill(was: newSill)
+        let plan = plan(setup, previous: previous)
+        #expect(!plan.conflicts.contains { $0.value == .sill(openingID: id) })
+        #expect(abs(try #require(plan.room.opening(id)).sillHeight - 0.9) < 1e-9)
+        #expect(!plan.unconfirmed.contains(.sill(openingID: id)))
+    }
+
+    @Test func aValueMagicPlanChangedIsAConflictWithMagicPlansChecked() throws {
+        let (setup, previous, id) = try measuredSill(was: 0.75)
+        let byDefault = plan(setup, previous: previous)
+        let conflict = try #require(byDefault.conflicts.first { $0.value == .sill(openingID: id) })
+        #expect(abs(conflict.old - 0.9) < 1e-9 && !conflict.keepsOld && !conflict.keepsOldByDefault)
+        #expect(abs(try #require(byDefault.room.opening(id)).sillHeight - conflict.new) < 1e-9)
+        let keeping = plan(setup, previous: previous, choices: RoomUpdateChoices(keepOld: [.sill(openingID: id): true]))
+        #expect(abs(try #require(keeping.room.opening(id)).sillHeight - 0.9) < 1e-9)
+        #expect(!keeping.unconfirmed.contains(.sill(openingID: id)))
+    }
+
+    @Test func withNoEarlierNumberTheConflictKeepsTheOwnersValue() throws {
+        let (setup, _, id) = try measuredSill(was: nil)
         let byDefault = plan(setup)
-        let conflict = try #require(byDefault.conflicts.first { $0.value == .sill(openingID: window.id) })
-        #expect(abs(conflict.old - 0.9) < 1e-9 && !conflict.keepsOld)
-        #expect(abs(try #require(byDefault.room.opening(window.id)).sillHeight - conflict.new) < 1e-9)
-        let keeping = plan(setup, choices: RoomUpdateChoices(keepOldValues: [.sill(openingID: window.id)]))
-        #expect(abs(try #require(keeping.room.opening(window.id)).sillHeight - 0.9) < 1e-9)
-        #expect(!keeping.unconfirmed.contains(.sill(openingID: window.id)))
-        #expect(keeping.conflicts.first { $0.value == .sill(openingID: window.id) }?.keepsOld == true)
+        let conflict = try #require(byDefault.conflicts.first { $0.value == .sill(openingID: id) })
+        #expect(conflict.keepsOld && conflict.keepsOldByDefault)
+        #expect(abs(try #require(byDefault.room.opening(id)).sillHeight - 0.9) < 1e-9)
+        let taking = plan(setup, choices: RoomUpdateChoices(keepOld: [.sill(openingID: id): false]))
+        #expect(abs(try #require(taking.room.opening(id)).sillHeight - conflict.new) < 1e-9)
+    }
+
+    @Test func aCeilingTheOwnerTypedOverMagicPlansDefaultSurvives() throws {
+        var setup = try setUp()
+        // MagicPlan's ceiling as imported and as now: unchanged; the owner typed 2.6 m at Add.
+        let previous = PreviousImport(room: setup.found.room, sharesIDs: false)
+        setup.old.ceilingHeight = 2.6
+        for index in setup.old.walls.indices { setup.old.walls[index].height = 2.6 }
+        let plan = plan(setup, previous: previous)
+        #expect(plan.conflicts.isEmpty)
+        #expect(abs(plan.room.ceilingHeight - 2.6) < 1e-9)
     }
 
     @Test func anUnmeasuredSillTakesMagicPlansQuietly() throws {
@@ -191,28 +240,43 @@ struct RoomUpdatePlanTests {
     @Test func aPeakBelowTheNewCeilingIsDroppedAndNamed() throws {
         var setup = try setUp()
         setup.old.ceilingPeakHeight = setup.old.ceilingHeight + 0.02
-        let plan = plan(setup)
+        let plan = plan(setup, choices: RoomUpdateChoices(keepOld: [.ceiling: false]))
         #expect(plan.room.ceilingPeakHeight == nil)
         #expect(plan.dropped.contains { $0.what == "the ceiling's highest point" })
     }
 
-    @Test func checkedFeaturesBecomeFixedFeatures() throws {
+    @Test func featuresStartUncheckedAndAcceptedOnesBecomeFixedFeatures() throws {
         let setup = try setUp()
-        let plan = plan(setup)
+        #expect(plan(setup).room.fixedFeatures.isEmpty)
+        let plan = plan(setup, choices: accepting(setup))
         #expect(plan.room.fixedFeatures.map(\.id) == ["fireplace-1", "radiator-1"])
         #expect(plan.accepted.count == 2)
         let radiator = try #require(setup.reading.proposals.first { $0.feature.kind == .radiator })
-        let without = self.plan(setup, choices: RoomUpdateChoices(features: [radiator.id: false]))
+        var choices = accepting(setup)
+        choices.features[radiator.id] = false
+        let without = self.plan(setup, choices: choices)
         #expect(without.room.fixedFeatures.map(\.id) == ["fireplace-1"])
         #expect(without.features.contains(.notBroughtIn(proposal: radiator.id)))
     }
 
-    @Test func anExistingFeatureIsMovedNotDuplicatedAndAHandAddedOneStays() throws {
+    @Test func theReviewSaysWhereEachFeatureLands() throws {
+        let setup = try setUp()
+        let plan = plan(setup, choices: accepting(setup))
+        let parts = RoomUpdateText.features(plan)
+        let fireplace = try #require(parts.first { $0.hasPrefix("+ Fireplace") })
+        let north = try wall(plan.room, z: 0)
+        #expect(fireplace.contains("near \(north.id), 0′ 0″ from it"))
+        let radiator = try #require(parts.first { $0.hasPrefix("+ Radiator") })
+        #expect(radiator.contains("near wall-1"))
+    }
+
+    @Test func aConfirmedFeatureKeepsItsFootprintAndHeight() throws {
         var setup = try setUp()
         let fireplace = try #require(setup.reading.proposals.first { $0.feature.kind == .fireplace })
         var near = fireplace.feature
         near.id = "fireplace-1"
-        near.footprint.center = near.footprint.center + Vec2(x: 0.1, z: 0) - Vec2(x: 0.04, z: 0)
+        near.footprint = OrientedBox(
+            center: near.footprint.center + Vec2(x: 0.06, z: 0), width: 1.2, depth: 0.4, yawDegrees: 0)
         near.origin = .annotated
         near.height = 1.2
         let column = FixedFeature(
@@ -220,12 +284,106 @@ struct RoomUpdatePlanTests {
             footprint: OrientedBox(center: Vec2(x: 3, z: 2.5), width: 0.3, depth: 0.3, yawDegrees: 0), height: 2.44,
             blocksFloor: true, origin: .annotated)
         setup.old.fixedFeatures = [near, column]
-        let plan = plan(setup)
+        let plan = plan(setup, choices: accepting(setup))
         #expect(plan.room.fixedFeatures.map(\.id) == ["fireplace-1", "column-1", "radiator-1"])
         let moved = try #require(plan.room.fixedFeatures.first { $0.id == "fireplace-1" })
-        #expect(abs(moved.height - 1.2) < 1e-9 && moved.origin == .annotated)
+        #expect(moved.footprint == near.footprint && abs(moved.height - 1.2) < 1e-9 && moved.origin == .annotated)
         #expect(plan.features.contains(.onlyInDrawingRoom(featureID: "column-1")))
         #expect(plan.features.contains { if case .moved("fireplace-1", _, _) = $0 { true } else { false } })
+    }
+
+    @Test func anUnplacedProposalNeverClaimsAnOldFeature() throws {
+        var setup = try setUp()
+        let index = try #require(setup.reading.proposals.firstIndex { $0.feature.kind == .fireplace })
+        var old = setup.reading.proposals[index].feature
+        old.id = "fireplace-1"
+        setup.old.fixedFeatures = [old]
+        setup.reading.proposals[index].placement = .noPosition
+        let plan = plan(setup, choices: accepting(setup))
+        #expect(plan.features.contains(.onlyInDrawingRoom(featureID: "fireplace-1")))
+    }
+
+    // MARK: Order and IDs (decisions 1053 and 1054)
+
+    @Test func carriedCoveringsAndFinishesAreSortedIntoTheNewOrder() throws {
+        var setup = try setUp()
+        let shade = WindowCovering(type: .roller, source: .lab)
+        let paint = SurfaceFinish(kind: .paint, source: .lab)
+        let west = try #require(setup.old.walls.first { abs($0.start.x) < 1e-6 && abs($0.end.x) < 1e-6 })
+        let north = try wall(setup.old, z: 0)
+        // The door's glass lets it take a covering too.
+        let door = try #require(setup.old.openings.firstIndex { $0.id == "door-1" })
+        setup.old.openings[door].glazed = true
+        let window = try westWindow(setup.old)
+        setup.old.coverings = [window.id, "door-1"].map { OpeningCovering(openingID: $0, covering: shade) }
+        setup.old.surfaces = RoomSurfaces(
+            wallFinishes: [north.id, west.id].map { WallFinish(wallID: $0, finish: paint) })
+        // The new plan starts its outline, and so its walls and openings, at another corner.
+        setup.found.room.outline = Array(setup.found.room.outline[3...] + setup.found.room.outline[..<3])
+        setup.found.room = try #require(Optional(setup.found.room.normalized().room))
+        let plan = plan(setup)
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        let order = plan.room.openings.map(\.id)
+        #expect(plan.room.coverings?.map(\.openingID) == order.filter { ["door-1", window.id].contains($0) })
+        let walls = plan.room.walls.map(\.id)
+        #expect(plan.room.surfaces?.wallFinishes.map(\.wallID) == walls.filter { [north.id, west.id].contains($0) })
+    }
+
+    @Test func newIDsStartAboveEveryIDUsed() throws {
+        let setup = try setUp()
+        let plan = plan(setup, usedIDs: ["door-7", "wall-12", "fireplace-3"], choices: accepting(setup))
+        #expect(plan.correspondence.addedOpenings == ["door-8"])
+        #expect(plan.walls.contains(.added(wallID: "wall-13")))
+        #expect(plan.room.fixedFeatures.map(\.id).contains("fireplace-4"))
+    }
+
+    @Test func duplicateUIDsMatchNeither() throws {
+        var setup = try setUp()
+        let door = try #require(setup.old.openings.firstIndex { $0.id == "door-1" })
+        let window = try westWindow(setup.old)
+        let windowIndex = try #require(setup.old.openings.firstIndex { $0.id == window.id })
+        setup.old.openings[windowIndex].sourceUID = setup.old.openings[door].sourceUID
+        let plan = plan(setup)
+        #expect(
+            !plan.correspondence.matchedOpenings.contains("door-1")
+                || plan.correspondence.matchedByPosition.contains("door-1"))
+        #expect(
+            !plan.correspondence.matchedOpenings.contains(window.id)
+                || plan.correspondence.matchedByPosition.contains(window.id))
+    }
+
+    @Test func aRoomMovedOnItsFloorAlignsByItsOpenings() throws {
+        var setup = try setUp()
+        // MagicPlan moved the room 3 m along its floor.
+        var matrix = try #require(setup.found.room.provenance.worldFromRoom)
+        matrix[12] += 3
+        setup.found.room.provenance.worldFromRoom = matrix
+        let plan = plan(setup)
+        #expect(plan.correspondence.alignment == .openings)
+        #expect(plan.issues.isEmpty)
+        #expect(RoomUpdateText.walls(plan).first == "aligned by its openings: the room moved on its floor in MagicPlan")
+        // Moved 30 m and without an opening both name by uid, it is refused, with words.
+        for index in setup.found.room.openings.indices { setup.found.room.openings[index].sourceUID = nil }
+        matrix[12] += 27
+        setup.found.room.provenance.worldFromRoom = matrix
+        let refused = self.plan(setup)
+        #expect(refused.correspondence.alignment == .none)
+        #expect(refused.issues.first?.path == "/update")
+    }
+
+    @Test func aDoorMagicPlanMadeAPassageIsNamed() throws {
+        var setup = try setUp()
+        let previous = PreviousImport(room: setup.old, sharesIDs: true)
+        let raw = try #require(
+            setup.found.room.openings.firstIndex { $0.sourceUID == (try? door(setup.old))?.sourceUID })
+        setup.found.room.openings[raw].kind = .passage
+        let plan = plan(setup, previous: previous)
+        #expect(try door(plan.room).kind == .passage)
+        #expect(plan.openings.contains(.kindChanged(openingID: "door-1", from: .door, to: .passage)))
+        // Without an earlier import to compare, the owner's door stands, and the difference is named.
+        let kept = self.plan(setup)
+        #expect(try door(kept.room).kind == .door)
+        #expect(kept.carried.contains("door-1 as a door, though MagicPlan calls it a passage"))
     }
 
     @Test func aRoomThatWouldNotValidateSaysWhy() throws {
@@ -237,7 +395,7 @@ struct RoomUpdatePlanTests {
             opening.height = min(opening.height, 2.0 - opening.sillHeight)
             return opening
         }
-        let plan = plan(setup, choices: RoomUpdateChoices(keepOldValues: [.ceiling]))
+        let plan = plan(setup, choices: RoomUpdateChoices(keepOld: [.ceiling: true]))
         #expect(abs(plan.room.ceilingHeight - 2.0) < 1e-9)
         #expect(!plan.issues.isEmpty)
     }

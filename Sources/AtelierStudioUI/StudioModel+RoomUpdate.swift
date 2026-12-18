@@ -66,11 +66,7 @@
         /// Keeps the owner's old `value` over MagicPlan's, or not, and reads the review again.
         func setRoomUpdateKeepsOld(_ value: UnconfirmedValue, _ keepsOld: Bool) {
             guard roomUpdate != nil else { return }
-            if keepsOld {
-                roomUpdate!.choices.keepOldValues.insert(value)
-            } else {
-                roomUpdate!.choices.keepOldValues.remove(value)
-            }
+            roomUpdate!.choices.keepOld[value] = keepsOld
             readRoomUpdate()
         }
 
@@ -161,9 +157,16 @@
                 message += outcome.warnings.map { " \($0)" }.joined()
                 notice = Notice(message: message)
             case .failure(let error):
-                if case .store(.roomChanged) = error {
+                switch error {
+                case .store(.roomChanged), .store(.variantsChanged):
                     readRoomUpdate()
                     await waitForRoomUpdate()
+                case .store(.unconfirmedUpdate):
+                    // The files may have changed: the room's sessions and the room list are read again (decision 1051).
+                    forgetSessions(ofRoom: review.slug)
+                    reloadRooms()
+                default:
+                    break
                 }
                 roomUpdate?.problem = error.description
             }

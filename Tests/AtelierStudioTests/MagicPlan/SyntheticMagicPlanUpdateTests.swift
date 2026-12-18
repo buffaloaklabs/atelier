@@ -41,7 +41,7 @@ struct SyntheticMagicPlanUpdateTests {
         #expect(after.openings.filter { $0.kind == .door }.count == 2)
         let reading = FeatureReading.read(planXML: xml, floor: "Made-up Floor", room: "Made-up Living", found: after)
         #expect(reading.proposals.map(\.feature.kind) == [.fireplace, .radiator])
-        #expect(reading.proposals.allSatisfy { $0.isCheckedByDefault })
+        #expect(reading.proposals.allSatisfy { $0.isRecommended && !$0.isCheckedByDefault })
         #expect(reading.wallMounted == 1)
         let furniture = try MagicPlanFurniture.read(planXML: xml)
         #expect(FurnitureImportPlan(furniture: furniture, catalog: []).additions.map(\.kind) == [.sofa, .armchair])

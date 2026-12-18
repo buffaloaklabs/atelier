@@ -724,6 +724,9 @@
         @ObservationIgnored var runTask: Task<Void, Never>?
         /// The clock and time zone a run names its layouts by; `--now` and tests set the clock.
         @ObservationIgnored var designClock: @Sendable () -> Date = { Date() }
+        /// The clock an import record is dated by: `--now` pins it, so a screenshot's review title stays the same
+        /// (decision 1048).
+        @ObservationIgnored var importClock: @Sendable () -> Date = { Date() }
         @ObservationIgnored var designTimeZone: TimeZone = .current
         /// Where a confirmed quit stands, so the question is asked once (decision 381).
         @ObservationIgnored var quitStop = QuitStop.none

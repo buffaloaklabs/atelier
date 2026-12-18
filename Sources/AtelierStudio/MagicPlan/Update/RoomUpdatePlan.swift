@@ -1,21 +1,41 @@
 import AtelierCore
 import Foundation
 
-/// What the owner decides on a room update's review (decision 1043): which of their values to keep where MagicPlan's
-/// changed, and which proposed features to bring in. Empty means every default: MagicPlan's values, and the features
-/// the table names exactly.
+/// What the owner decides on a room update's review (decisions 1043 and 1052): for each conflicting value, whether to
+/// keep theirs, where they changed the default; and which proposed features to bring in. Empty means every default.
 public struct RoomUpdateChoices: Sendable, Equatable {
-    /// The values, by the updated room's IDs, whose old value the owner keeps over MagicPlan's new one.
-    public var keepOldValues: Set<UnconfirmedValue>
+    /// A value, by the updated room's IDs, to whether the owner's old value is kept over MagicPlan's new one.
+    public var keepOld: [UnconfirmedValue: Bool]
     /// A feature proposal's ID to whether it is brought in, where the owner changed its box.
     public var features: [String: Bool]
 
-    public init(keepOldValues: Set<UnconfirmedValue> = [], features: [String: Bool] = [:]) {
-        self.keepOldValues = keepOldValues
+    public init(keepOld: [UnconfirmedValue: Bool] = [:], features: [String: Bool] = [:]) {
+        self.keepOld = keepOld
         self.features = features
     }
 
     public static let defaults = RoomUpdateChoices()
+}
+
+/// What MagicPlan said about the room at the import that last added or updated it, its found room as imported: the
+/// numbers a conflict compares (decision 1052), and the opening kinds a kind change compares (decision 1055).
+public struct PreviousImport: Sendable, Equatable {
+    /// The found room as the importer made it, never the house room.
+    public var room: Room
+    /// Whether its opening IDs are the house room's: true for a room added from it, false for one updated from it,
+    /// whose openings are then found by `sourceUID` alone.
+    public var sharesIDs: Bool
+
+    public init(room: Room, sharesIDs: Bool) {
+        self.room = room
+        self.sharesIDs = sharesIDs
+    }
+
+    /// MagicPlan's earlier opening for the house opening `opening`: by `sourceUID`, else by ID when they are shared.
+    func opening(for opening: Opening) -> Opening? {
+        if let uid = opening.sourceUID, let match = room.openings.first(where: { $0.sourceUID == uid }) { return match }
+        return sharesIDs ? room.opening(opening.id) : nil
+    }
 }
 
 /// Something of the owner's an update cannot carry, and why: always named, never dropped silently.
@@ -31,8 +51,11 @@ public struct ValueConflict: Sendable, Equatable, Identifiable {
     public var value: UnconfirmedValue
     public var old: Double
     public var new: Double
-    /// Whether the owner chose to keep the old value.
+    /// Whether the owner's old value is kept, by the owner's choice or by default.
     public var keepsOld: Bool
+    /// The default: the owner's when MagicPlan has no earlier number to compare, MagicPlan's when it changed its own
+    /// (decision 1052).
+    public var keepsOldByDefault: Bool
 
     public var id: UnconfirmedValue { value }
 }
@@ -107,13 +130,17 @@ public struct RoomUpdatePlan: Sendable {
     public static let sameFeature = 0.30
 
     /// The update of `old`, the validated house room, from `found`, the room a newer plan found for it, with
-    /// `oldUnconfirmed`, the values the old room's import record still lists as unmeasured, `reading`, the found room's
-    /// fixed objects, and the owner's `choices`.
+    /// `oldUnconfirmed`, the values the old room's import record still lists as unmeasured, `previous`, what MagicPlan
+    /// said at that import, `reading`, the found room's fixed objects, `usedIDs`, every ID the room, its variants'
+    /// references and its earlier rooms have used, which no new element takes (decision 1054), and the owner's
+    /// `choices`.
     public static func make(
-        old: Room, oldUnconfirmed: [UnconfirmedValue], found: FoundRoom, reading: FeatureReading,
-        match: RoomUpdateMatch, choices: RoomUpdateChoices = .defaults
+        old: Room, oldUnconfirmed: [UnconfirmedValue], previous previousImport: PreviousImport? = nil,
+        found: FoundRoom,
+        reading: FeatureReading, match: RoomUpdateMatch, usedIDs: Set<String> = [],
+        choices: RoomUpdateChoices = .defaults
     ) -> RoomUpdatePlan {
-        let correspondence = RoomCorrespondence.make(old: old, new: found.room)
+        let correspondence = RoomCorrespondence.make(old: old, new: found.room, usedIDs: usedIDs)
         var room = correspondence.aligned
         room.id = old.id
         room.name = old.name
@@ -132,26 +159,33 @@ public struct RoomUpdatePlan: Sendable {
         var unconfirmed = found.unconfirmed.compactMap(final)
         var conflicts: [ValueConflict] = []
         let oldUnmeasured = Set(oldUnconfirmed)
-        /// The value to use for `key`: the old one when they agree (and then it is no longer unconfirmed unless it was),
-        /// MagicPlan's when the old one was never measured, else the owner's choice, MagicPlan's by default.
-        func settle(_ key: UnconfirmedValue, old oldValue: Double, new newValue: Double) -> Double {
+        /// The value to use for `key` (decision 1052, amending 1043): the old one when they agree, then no longer
+        /// unconfirmed unless it was; MagicPlan's when the old one was never measured; the owner's, quietly, when
+        /// MagicPlan's own number did not change since the previous import (`was`); otherwise a conflict, MagicPlan's
+        /// checked when MagicPlan changed its number, the owner's when there is no previous number to compare.
+        func settle(_ key: UnconfirmedValue, old oldValue: Double, new newValue: Double, was: Double?) -> Double {
+            func keepOwners() -> Double {
+                unconfirmed.removeAll { $0 == key }
+                return oldValue
+            }
             if abs(oldValue - newValue) <= sameValue {
                 if !oldUnmeasured.contains(key) { unconfirmed.removeAll { $0 == key } }
                 return oldValue
             }
             if oldUnmeasured.contains(key) { return newValue }
-            let keepsOld = choices.keepOldValues.contains(key)
-            conflicts.append(ValueConflict(value: key, old: oldValue, new: newValue, keepsOld: keepsOld))
-            if keepsOld {
-                unconfirmed.removeAll { $0 == key }
-                return oldValue
-            }
-            return newValue
+            if let was, abs(was - newValue) <= sameValue { return keepOwners() }
+            let byDefault = was == nil
+            let keepsOld = choices.keepOld[key] ?? byDefault
+            conflicts.append(
+                ValueConflict(
+                    value: key, old: oldValue, new: newValue, keepsOld: keepsOld, keepsOldByDefault: byDefault))
+            return keepsOld ? keepOwners() : newValue
         }
 
         // The ceiling.
         let newCeiling = room.ceilingHeight
-        let ceilingValue = settle(.ceiling, old: old.ceilingHeight, new: newCeiling)
+        let ceilingValue = settle(
+            .ceiling, old: old.ceilingHeight, new: newCeiling, was: previousImport?.room.ceilingHeight)
         room.ceilingHeight = ceilingValue
         for index in room.walls.indices { room.walls[index].height = ceilingValue }
         let ceiling = abs(old.ceilingHeight - newCeiling) > sameValue ? (old.ceilingHeight, newCeiling) : nil
@@ -163,15 +197,31 @@ public struct RoomUpdatePlan: Sendable {
             guard let previous = old.opening(id) else { continue }
             var opening = room.openings[index]
             let sameClass = (previous.kind == .window) == (opening.kind == .window)
+            let magicPlanKind = opening.kind
+            let earlier = previousImport?.opening(for: previous)
             if sameClass {
-                opening.kind = previous.kind
-                opening.swing = previous.isDoor ? previous.swing : nil
-                if previous.swing != nil { carried.append("\(id)'s swing") }
-                if previous.kind == .closetDoor { carried.append("\(id) as a closet door") }
-                if previous.kind == .passage && opening.kind == .passage
-                    && found.room.opening(rawID(id, correspondence))?.kind == .door
+                // MagicPlan turning a door into a passage, or back, is MagicPlan's to say when it changed its own kind
+                // since the previous import; else the owner's kind stands, a difference named (decision 1055).
+                let walkable = { (kind: Opening.Kind) in kind == .passage ? "passage" : "door" }
+                if let earlier, walkable(earlier.kind) != walkable(magicPlanKind),
+                    walkable(previous.kind) != walkable(magicPlanKind)
                 {
-                    carried.append("\(id) as a passage")
+                    opening.kind = magicPlanKind
+                    openingChanges.append(.kindChanged(openingID: id, from: previous.kind, to: magicPlanKind))
+                    opening.swing = nil
+                    if previous.swing != nil {
+                        dropped.append(
+                            DroppedAnswer(what: "\(id)'s swing", why: "MagicPlan made it a \(noun(magicPlanKind))"))
+                    }
+                } else {
+                    opening.kind = previous.kind
+                    opening.swing = previous.isDoor ? previous.swing : nil
+                    if previous.swing != nil { carried.append("\(id)'s swing") }
+                    if previous.kind == .closetDoor { carried.append("\(id) as a closet door") }
+                    if walkable(previous.kind) != walkable(magicPlanKind) {
+                        carried.append(
+                            "\(id) as a \(noun(previous.kind)), though MagicPlan calls it a \(noun(magicPlanKind))")
+                    }
                 }
                 opening.glazed = opening.isDoor ? previous.glazed : nil
                 if previous.glazed != nil, opening.isDoor { carried.append("\(id)'s glass") }
@@ -183,8 +233,10 @@ public struct RoomUpdatePlan: Sendable {
                 }
             }
             if previous.origin != .inferred { opening.origin = previous.origin ?? opening.origin }
-            opening.sillHeight = settle(.sill(openingID: id), old: previous.sillHeight, new: opening.sillHeight)
-            opening.height = settle(.height(openingID: id), old: previous.height, new: opening.height)
+            opening.sillHeight = settle(
+                .sill(openingID: id), old: previous.sillHeight, new: opening.sillHeight, was: earlier?.sillHeight)
+            opening.height = settle(
+                .height(openingID: id), old: previous.height, new: opening.height, was: earlier?.height)
             if let before = previous.segment(in: old), let after = opening.segment(in: room) {
                 let distance = before.midpoint.distance(to: after.midpoint)
                 if distance > unchanged { openingChanges.append(.moved(openingID: id, by: distance)) }
@@ -234,7 +286,7 @@ public struct RoomUpdatePlan: Sendable {
                             ? gone(covering.openingID) : "it can no longer take a covering"))
             }
         }
-        room.coverings = coverings.isEmpty ? nil : coverings
+        room.coverings = coverings.isEmpty ? nil : coverings.sorted(by: room.openings)
 
         // The peak.
         if let peak = old.ceilingPeakHeight {
@@ -265,7 +317,7 @@ public struct RoomUpdatePlan: Sendable {
                         DroppedAnswer(what: "\(entry.wallID)'s finish", why: wallFate(entry.wallID, correspondence)))
                 }
             }
-            room.surfaces = kept.isEmpty ? nil : kept
+            room.surfaces = kept.isEmpty ? nil : kept.sorted(by: room.walls)
         }
 
         // Fixed features (decision 1045).
@@ -275,21 +327,25 @@ public struct RoomUpdatePlan: Sendable {
         var claimed = Set<String>()
         var proposals = reading.proposals
         var featureNumbers: [FixedFeature.Kind: Int] = [:]
+        // Above every number any feature, reference or earlier room has used (decision 1054).
+        let featureIDs = Set(old.fixedFeatures.map(\.id)).union(usedIDs)
         for kind in FixedFeature.Kind.allCases {
             featureNumbers[kind] =
-                old.fixedFeatures.compactMap { RoomCorrespondence.number(in: $0.id, kind: kind.rawValue) }.max() ?? 0
+                featureIDs.compactMap { RoomCorrespondence.number(in: $0, kind: kind.rawValue) }.max() ?? 0
         }
         for index in proposals.indices {
             proposals[index].feature.footprint.center = proposals[index].feature.footprint.center + correspondence.shift
             let proposal = proposals[index]
             let isIn = proposal.placement == .placed && (choices.features[proposal.id] ?? proposal.isCheckedByDefault)
-            let twin = features.indices.filter { !claimed.contains(features[$0].id) }.filter {
-                features[$0].kind == proposal.feature.kind
-                    && features[$0].footprint.center.distance(to: proposal.feature.footprint.center) <= sameFeature
-            }.min {
-                features[$0].footprint.center.distance(to: proposal.feature.footprint.center)
-                    < features[$1].footprint.center.distance(to: proposal.feature.footprint.center)
-            }
+            // Only a placed proposal can be an old feature (decision 1055).
+            let twin = features.indices.filter { proposal.placement == .placed && !claimed.contains(features[$0].id) }
+                .filter {
+                    features[$0].kind == proposal.feature.kind
+                        && features[$0].footprint.center.distance(to: proposal.feature.footprint.center) <= sameFeature
+                }.min {
+                    features[$0].footprint.center.distance(to: proposal.feature.footprint.center)
+                        < features[$1].footprint.center.distance(to: proposal.feature.footprint.center)
+                }
             if let twin { claimed.insert(features[twin].id) }
             guard isIn else {
                 outcomes.append(.notBroughtIn(proposal: proposal.id))
@@ -298,8 +354,9 @@ public struct RoomUpdatePlan: Sendable {
             accepted.insert(proposal.id)
             if let twin {
                 let distance = features[twin].footprint.center.distance(to: proposal.feature.footprint.center)
-                features[twin].footprint = proposal.feature.footprint
+                // A feature the owner confirmed keeps its footprint, height and origin (decision 1055).
                 if features[twin].origin != .annotated {
+                    features[twin].footprint = proposal.feature.footprint
                     features[twin].height = proposal.feature.height
                     features[twin].origin = proposal.feature.origin
                 }
@@ -341,7 +398,16 @@ public struct RoomUpdatePlan: Sendable {
             magicPlanProposals.swings[id] = swing
         }
 
-        let (normalized, issues) = room.normalized()
+        var (normalized, issues) = room.normalized()
+        if correspondence.alignment == .none && !old.walls.isEmpty {
+            issues.insert(
+                ValidationIssue(
+                    path: "/update",
+                    problem: "No wall of the plan's room matches the house room's, and no opening the two share aligns "
+                        + "them: the room may have moved on its floor in MagicPlan. Choose the right room, or add the "
+                        + "plan's room as a new one."),
+                at: 0)
+        }
         var seen = Set<UnconfirmedValue>()
         unconfirmed = unconfirmed.filter { seen.insert($0).inserted }
         return RoomUpdatePlan(
@@ -398,11 +464,6 @@ public struct RoomUpdatePlan: Sendable {
         case .passage: "passage"
         case .closetDoor: "closet door"
         }
-    }
-
-    /// The importer's ID of the opening named `id` in the updated room.
-    private static func rawID(_ id: String, _ correspondence: RoomCorrespondence) -> String {
-        correspondence.openingIDs.first { $0.value == id }?.key ?? id
     }
 }
 

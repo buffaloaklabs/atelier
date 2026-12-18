@@ -60,6 +60,12 @@ extension CaptureCommand {
         @Flag(help: "With --update, bring in the fixed objects MagicPlan names exactly.")
         var acceptFeatures = false
 
+        @Flag(help: "With --update, take MagicPlan's number where it conflicts with yours; without it, yours are kept.")
+        var takeMagicplan = false
+
+        @Flag(help: "With --update, apply rooms matched only by name, as well as those matched by MagicPlan's room ID.")
+        var acceptNameMatches = false
+
         public init() {}
 
         public func validate() throws {
@@ -71,6 +77,7 @@ extension CaptureCommand {
                 for (isSet, name) in [
                     (house != nil, "--house"), (room != nil, "--room"), (found != nil, "--found"),
                     (dryRun, "--dry-run"), (acceptFeatures, "--accept-features"),
+                    (takeMagicplan, "--take-magicplan"), (acceptNameMatches, "--accept-name-matches"),
                 ] where isSet {
                     throw ValidationError("\(name) needs --update.")
                 }
@@ -215,16 +222,27 @@ extension CaptureCommand {
             }
             var failed = false
             for match in matches {
+                // A match by name is applied only when --room names it or --accept-name-matches says so (decision 1058).
+                if match.how == .importRecord && room == nil && !acceptNameMatches {
+                    print("")
+                    print(
+                        "\(record.rooms[match.foundIndex].name) matches \(match.slug) only by name; skipped. Name it with "
+                            + "--room \(match.slug), or pass --accept-name-matches.")
+                    continue
+                }
                 var choices = RoomUpdateChoices.defaults
                 let review: RoomUpdateReview
                 do {
-                    if !acceptFeatures {
-                        // Without --accept-features, no fixed object is brought in.
-                        let first = try RoomUpdater.review(
-                            record: record, match: match, house: target, checkingLayouts: false, planXML: planXML)
-                        choices.features = Dictionary(
-                            first.plan.proposals.map { ($0.id, false) }, uniquingKeysWith: { first, _ in first })
-                    }
+                    // Fixed objects only with --accept-features, then the recommended ones (decision 1056); every
+                    // conflicting value is the owner's unless --take-magicplan (decision 1052).
+                    let first = try RoomUpdater.review(
+                        record: record, match: match, house: target, checkingLayouts: false, planXML: planXML)
+                    choices.features = Dictionary(
+                        first.plan.proposals.map { ($0.id, acceptFeatures && $0.isRecommended) },
+                        uniquingKeysWith: { first, _ in first })
+                    choices.keepOld = Dictionary(
+                        first.plan.conflicts.map { ($0.value, !takeMagicplan) }, uniquingKeysWith: { first, _ in first }
+                    )
                     review = try RoomUpdater.review(
                         record: record, match: match, house: target, choices: choices, planXML: planXML)
                 } catch let error as RoomUpdateError {
@@ -234,6 +252,12 @@ extension CaptureCommand {
                     continue
                 }
                 for line in Self.reviewLines(review) { print(line) }
+                for conflict in review.plan.conflicts {
+                    print(
+                        "  Kept \(conflict.keepsOld ? "yours" : "MagicPlan's") for \(RoomUpdateText.value(conflict.value)): "
+                            + "yours \(Length.feetAndInches(conflict.old)), MagicPlan's \(Length.feetAndInches(conflict.new))"
+                            + (conflict.keepsOld ? " (--take-magicplan takes MagicPlan's)" : ""))
+                }
                 guard !dryRun else { continue }
                 guard review.canApply else {
                     print("  Not updated: the updated room would not validate.", to: &standardError)

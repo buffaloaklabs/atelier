@@ -18,8 +18,11 @@ public enum WallMatchTolerance {
 /// use; the rest of an update (`RoomUpdatePlan`) carries the owner's answers onto it.
 public struct RoomCorrespondence: Sendable, Equatable {
     /// Added to a point of the new room to reach the old room's frame: the difference of the two rooms'
-    /// `worldFromRoom` translations, each its outline's minimum corner on the floor. Zero when the old room has none.
+    /// `worldFromRoom` translations, each its outline's minimum corner on the floor (zero when the old room has none),
+    /// or the openings' mean offset when the room moved on its floor.
     public var shift: Vec2
+    /// How the frames were brought together.
+    public var alignment: Alignment = .floor
     /// The new room in the old room's frame, its walls and openings named as below, with the old room's
     /// `worldFromRoom`. Nothing else of the old room is on it yet.
     public var aligned: Room
@@ -42,9 +45,63 @@ public struct RoomCorrespondence: Sendable, Equatable {
     /// The openings of `aligned` with no old partner, in its order.
     public var addedOpenings: [String]
 
-    /// The correspondence of `old`, a validated house room, and `new`, a validated room the importer found for it.
-    public static func make(old: Room, new: Room) -> RoomCorrespondence {
-        let shift = translation(of: new).flatMap { newT in translation(of: old).map { newT - $0 } } ?? .zero
+    /// Meters: when the openings both rooms name by uid sit this far from where the floor's frame puts them on average,
+    /// the room moved on its floor in MagicPlan, and the openings align it (decision 1055).
+    public static let roomMoved = 0.30
+
+    /// How the frames were brought together.
+    public enum Alignment: String, Sendable, Equatable {
+        /// By the two rooms' `worldFromRoom` translations.
+        case floor
+        /// By the openings both rooms name by uid, because no wall matched by the floor's frame: the room moved on its
+        /// floor in MagicPlan (decision 1055).
+        case openings
+        /// No wall matched and no opening could align them; the update is refused.
+        case none
+    }
+
+    /// The correspondence of `old`, a validated house room, and `new`, a validated room the importer found for it. New
+    /// walls and openings are numbered above every number the old room and `usedIDs` hold (decision 1054). When no wall
+    /// matches by the floor's frame, the rooms are aligned by the mean offset of the openings both name by uid, and
+    /// `alignment` says which held.
+    public static func make(old: Room, new: Room, usedIDs: Set<String> = []) -> RoomCorrespondence {
+        let byFloor = translation(of: new).flatMap { newT in translation(of: old).map { newT - $0 } } ?? .zero
+        var result = make(old: old, new: new, usedIDs: usedIDs, shift: byFloor)
+        var offsets: [Vec2] = []
+        let oldUIDs = uniqueUIDs(old.openings)
+        let newUIDs = uniqueUIDs(new.openings)
+        for (uid, oldOpening) in oldUIDs {
+            guard let newOpening = newUIDs[uid], let a = oldOpening.segment(in: old),
+                let b = newOpening.segment(in: new)
+            else { continue }
+            offsets.append(a.midpoint - b.midpoint)
+        }
+        let mean = offsets.isEmpty ? nil : offsets.reduce(Vec2.zero, +) * (1 / Double(offsets.count))
+        // The floor's frame holds unless its walls match nothing, or the openings both rooms name by uid sit, on
+        // average, more than `roomMoved` from where the floor's frame puts them.
+        let moved = mean.map { $0.distance(to: byFloor) > roomMoved } ?? false
+        guard result.wallTargets.isEmpty || moved else { return result }
+        guard let mean else {
+            result.alignment = .none
+            return result
+        }
+        var aligned = make(old: old, new: new, usedIDs: usedIDs, shift: mean)
+        aligned.alignment = aligned.wallTargets.isEmpty ? .none : .openings
+        return aligned
+    }
+
+    /// The openings of `openings` whose `sourceUID` no other holds, by uid: a uid two openings share matches neither
+    /// (decision 1055).
+    static func uniqueUIDs(_ openings: [Opening]) -> [String: Opening] {
+        let counts = Dictionary(grouping: openings.compactMap(\.sourceUID), by: { $0 }).mapValues(\.count)
+        var result: [String: Opening] = [:]
+        for opening in openings {
+            if let uid = opening.sourceUID, counts[uid] == 1 { result[uid] = opening }
+        }
+        return result
+    }
+
+    static func make(old: Room, new: Room, usedIDs: Set<String>, shift: Vec2) -> RoomCorrespondence {
         var aligned = new
         aligned.outline = new.outline.map { $0 + shift }
         for index in aligned.walls.indices {
@@ -65,7 +122,8 @@ public struct RoomCorrespondence: Sendable, Equatable {
             assigned[pair.new] = pair.old
             usedOld.insert(pair.old)
         }
-        var nextWall = (old.walls.compactMap { number(in: $0.id, kind: "wall") }.max() ?? 0) + 1
+        let usedWallIDs = Set(old.walls.map(\.id)).union(usedIDs)
+        var nextWall = (usedWallIDs.compactMap { number(in: $0, kind: "wall") }.max() ?? 0) + 1
         var wallIDs: [String: String] = [:]
         for wall in aligned.walls {
             if let oldID = assigned[wall.id] {
@@ -95,8 +153,12 @@ public struct RoomCorrespondence: Sendable, Equatable {
         }
         var partner: [String: String] = [:]  // new raw ID to old ID
         var byPosition = Set<String>()
+        // A uid two old openings share matches neither (decision 1055).
+        let oldUnique = uniqueUIDs(old.openings)
         for opening in old.openings {
-            guard let uid = opening.sourceUID, let newID = newByUID[uid], partner[newID] == nil else { continue }
+            guard let uid = opening.sourceUID, oldUnique[uid]?.id == opening.id, let newID = newByUID[uid],
+                partner[newID] == nil
+            else { continue }
             partner[newID] = opening.id
         }
         let olderOpenings = old.openings.filter { $0.sourceUID == nil }
@@ -114,8 +176,9 @@ public struct RoomCorrespondence: Sendable, Equatable {
         // Above every number of the kind any old opening's ID uses, whatever that opening's kind is now (a door made
         // a closet door keeps `door-1`, decision 862).
         var numbers: [Opening.Kind: Int] = [:]
+        let usedOpeningIDs = Set(old.openings.map(\.id)).union(usedIDs)
         for kind in Opening.Kind.allCases {
-            numbers[kind] = old.openings.compactMap { number(in: $0.id, kind: kind.rawValue) }.max() ?? 0
+            numbers[kind] = usedOpeningIDs.compactMap { number(in: $0, kind: kind.rawValue) }.max() ?? 0
         }
         var openingIDs: [String: String] = [:]
         var added: [String] = []

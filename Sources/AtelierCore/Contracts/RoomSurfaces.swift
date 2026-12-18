@@ -93,7 +93,7 @@ public struct RoomSurfaces: Codable, Sendable, Equatable {
     }
 
     /// These surfaces with `wallFinishes` in the order of `walls`, entries naming none of them left out.
-    func sorted(by walls: [Wall]) -> RoomSurfaces {
+    public func sorted(by walls: [Wall]) -> RoomSurfaces {
         var copy = self
         copy.wallFinishes = walls.compactMap { wall in wallFinishes.first { $0.wallID == wall.id } }
         return copy

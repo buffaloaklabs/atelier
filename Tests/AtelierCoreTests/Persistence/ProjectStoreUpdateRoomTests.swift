@@ -180,16 +180,71 @@ struct ProjectStoreUpdateRoomTests {
         #expect(try store.room() == room)
     }
 
-    @Test func anUndoThatFailsIsUnconfirmed() throws {
+    /// After a failed undo (decision 1051): every file kept, the before file holding the earlier room's bytes, and
+    /// every variant the manifest names still has its file.
+    @Test(arguments: [RoomUpdateFaults.Step.undoManifest, .undoRoom])
+    func anUndoThatFailsKeepsEveryFile(undo: RoomUpdateFaults.Step) throws {
         let failure = ProjectStoreError.unwritable(path: "made-up", reason: "made-up failure")
         let (directory, store, room) = try project(
-            faults: RoomUpdateFaults {
-                $0 == .history || $0 == .undo ? failure : nil
-            })
+            faults: RoomUpdateFaults { $0 == .history || $0 == undo ? failure : nil })
         defer { try? FileManager.default.removeItem(at: directory) }
-        #expect(throws: ProjectStoreError.unconfirmedUpdate(failure)) {
+        let earlierRoom = try snapshot(store)["room.json"]
+        let layout = try store.layout(variant: "main")
+        var thrown: ProjectStoreError?
+        do {
+            try store.updateRoom(write(updated(room), expected: room, variants: [("copy", layout)], active: "copy"))
+        } catch {
+            thrown = error as? ProjectStoreError
+        }
+        guard case .unconfirmedUpdate(let first, let files) = thrown else {
+            Issue.record("not unconfirmed: \(String(describing: thrown))")
+            return
+        }
+        #expect(first == failure)
+        #expect(files.contains("room-before-20261217-120000.json: kept"))
+        #expect(files.contains("designs/copy.json: kept"))
+        let after = try snapshot(store)
+        #expect(after["room-before-20261217-120000.json"] == earlierRoom)
+        let manifest = try ContractCoding.decoder.decode(
+            ProjectManifest.self, from: try #require(after["project.json"]))
+        for variant in manifest.variants { #expect(after[variant.file] != nil, "\(variant.file)") }
+        #expect(after["designs/copy.json"] != nil)
+        if undo == .undoRoom {
+            // The manifest was put back; the room could not be.
+            #expect(!manifest.variants.contains { $0.name == "copy" })
+            #expect(after["room.json"] != earlierRoom)
+        } else {
+            #expect(manifest.variants.contains { $0.name == "copy" })
+            #expect(after["room.json"] == earlierRoom)
+        }
+    }
+
+    @Test func anUnconfirmedAppendIsCutAwayOnRollback() throws {
+        // The history's flush fails and so does its own truncate: the append is unconfirmed, the line maybe on disk.
+        var calls = POSIXCalls.system
+        calls.fsync = { _ in
+            errno = EIO
+            return -1
+        }
+        calls.ftruncate = { _, _ in
+            errno = EIO
+            return -1
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let catalog = try FixtureCatalog()
+        let room = try catalog.room("living-rect").validated()
+        let url = directory.appendingPathComponent("Living.atelier")
+        let plain = try ProjectStore.create(at: url, name: "Living", room: room)
+        try plain.save(layout: try catalog.layout(room: "living-rect", variant: "good"), variant: "main")
+        let earlier = try snapshot(plain)
+        let store = ProjectStore(url: url, posix: calls)
+        #expect(throws: ProjectStoreError.self) {
             try store.updateRoom(write(updated(room), expected: room, variants: []))
         }
+        #expect(try snapshot(plain) == earlier)
+        #expect(try plain.history().isEmpty)
     }
 
     @Test func aSecondUpdateFromOneImportNumbersTheBeforeFile() throws {

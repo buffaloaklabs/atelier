@@ -908,6 +908,7 @@
             if let now = options.now {
                 model.designClock = { now }
                 model.waitingListingsClock = { now }
+                model.importClock = { now }
             }
             // A made-up headset, so the launch reaches no device (decisions 393 and 527).
             if let mode = options.spatialPreview {

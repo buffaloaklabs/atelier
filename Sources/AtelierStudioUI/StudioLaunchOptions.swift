@@ -428,8 +428,8 @@
             }
             if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
             if critiqueResult && critique == nil { throw .conflicting("--critique-result", "without --critique") }
-            if now != nil && designScript == nil && listingInbox == nil {
-                throw .conflicting("--now", "without --design-script or --listing-inbox")
+            if now != nil && designScript == nil && listingInbox == nil && importPath == nil {
+                throw .conflicting("--now", "without --design-script, --listing-inbox or --import")
             }
         }
 

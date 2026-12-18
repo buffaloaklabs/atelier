@@ -12,12 +12,19 @@ struct RoomUpdaterTests {
             house: fixture.house, choices: choices)
     }
 
+    /// The recommended features brought in, as `--accept-features` does.
+    private func accepting(_ fixture: UpdateTestHouse) throws -> RoomUpdateChoices {
+        let first = try review(fixture)
+        return RoomUpdateChoices(
+            features: Dictionary(uniqueKeysWithValues: first.plan.proposals.map { ($0.id, $0.isRecommended) }))
+    }
+
     @Test func anUpdateReplacesTheRoomInPlaceAndAddsTheRepairedVariant() throws {
         let fixture = try UpdateTestHouse.make()
         defer { fixture.remove() }
         let store = try fixture.store
         try store.setActiveVariant("reading-corner")
-        let review = try review(fixture)
+        let review = try review(fixture, choices: try accepting(fixture))
         #expect(review.canApply)
         #expect(review.newVariants.map(\.name) == ["reading-corner-updated"])
         #expect(review.newActiveVariant == "reading-corner-updated")
@@ -40,7 +47,8 @@ struct RoomUpdaterTests {
         // The record's found room is marked, its room the updated one, its values those still to measure.
         let record = try fixture.library.record(fixture.afterRecord.id)
         #expect(record.rooms[0].status == .updated(slug: fixture.slug) && record.schemaVersion == 2)
-        #expect(record.rooms[0].room == room)
+        // The found room stays as MagicPlan gave it (decision 1052).
+        #expect(record.rooms[0].room == fixture.afterRecord.rooms[0].room)
         #expect(fixture.library.recordAdding(fixture.slug) == record.id)
         // The checklist after: the added door has no swing yet, MagicPlan's proposal with it.
         #expect(room.annotationGaps.contains(.doorWithoutSwing(openingID: "door-2")))
@@ -74,15 +82,18 @@ struct RoomUpdaterTests {
         let fixture = try UpdateTestHouse.make(layouts: false)
         defer { fixture.remove() }
         let byDefault = try review(fixture)
+        #expect(byDefault.plan.room.fixedFeatures.isEmpty)
         let fireplace = try #require(byDefault.plan.proposals.first { $0.feature.kind == .fireplace })
-        let without = try review(fixture, choices: RoomUpdateChoices(features: [fireplace.id: false]))
+        var choices = try accepting(fixture)
+        choices.features[fireplace.id] = false
+        let without = try review(fixture, choices: choices)
         #expect(without.plan.room.fixedFeatures.map(\.kind) == [.radiator])
     }
 
     @Test func theTextNamesEverySection() throws {
         let fixture = try UpdateTestHouse.make()
         defer { fixture.remove() }
-        let review = try review(fixture)
+        let review = try review(fixture, choices: try accepting(fixture))
         #expect(RoomUpdateText.title(review).hasPrefix("Update Made-up Living from the plan of "))
         #expect(RoomUpdateText.match(review) == "Matched by MagicPlan's room ID · 2 openings agree · 1 removed")
         #expect(!RoomUpdateText.matchNeedsAttention(review))
@@ -107,11 +118,106 @@ struct RoomUpdaterTests {
         #expect(text["Ceiling"]?.contains("→") == true)
         #expect(text["Openings"]?.contains("door-2 added (needs its swing)") == true)
         #expect(text["Openings"]?.contains("removed") == true)
-        #expect(text["Features"]?.contains("+ Fireplace as fireplace-1") == true)
+        #expect(text["Features"]?.contains("+ Fireplace as fireplace-1 near wall-") == true)
         #expect(text["Features"]?.contains("1 wall- or ceiling-mounted object not brought over") == true)
         #expect(text["Pieces"] == "2 new owned pieces for the catalog (Sofa and Armchair)")
         #expect(text["Layouts"]?.contains("good: still valid") == true)
         #expect(text["Layouts"]?.contains("→ repaired as reading-corner-updated") == true)
         #expect(text["Layouts"]?.contains("blocked-corner: stays as it is, invalid") == true)
+    }
+
+    // MARK: The review's fixes (decisions 1051 to 1058)
+
+    @Test func theAsImportedRoomIsKeptForTheNextUpdate() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        let asImported = fixture.afterRecord.rooms[0].room
+        _ = try RoomUpdater.apply(try review(fixture), house: fixture.house)
+        let record = try fixture.library.record(fixture.afterRecord.id)
+        #expect(record.rooms[0].room == asImported)
+        let previous = RoomUpdater.previousImport(of: fixture.slug, excluding: "none", library: fixture.library)
+        #expect(previous == PreviousImport(room: asImported, sharesIDs: false))
+    }
+
+    @Test func aCeilingTheOwnerTypedAtAddSurvivesAnUpdateThatKeepsMagicPlansNumber() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        // The owner corrects the ceiling after adding; MagicPlan's after plan gives a new ceiling, so this is a
+        // conflict, MagicPlan's checked. A second plan that keeps that number then leaves the owner's value alone.
+        let first = try review(fixture)
+        #expect(first.plan.conflicts.contains { $0.value == .ceiling && !$0.keepsOldByDefault })
+        _ = try RoomUpdater.apply(first, house: fixture.house)
+        let store = try fixture.store
+        let room = try store.room()
+        try store.replaceRoom(
+            with: try room.answering(.ceilingHeight(2.7)), expecting: room,
+            recording: HistoryEntry(timestamp: Date(), variant: "main", roomAnswer: .ceilingHeight(2.7), actor: .user))
+        let again = try fixture.library.create(
+            from: fixture.directory.appending(path: "after"), at: UpdateTestHouse.afterDate.addingTimeInterval(3600))
+        let second = try RoomUpdater.review(
+            record: again, match: RoomUpdateMatch(foundIndex: 0, slug: fixture.slug, how: .sourceUID),
+            house: fixture.house)
+        #expect(second.plan.conflicts.isEmpty)
+        #expect(abs(second.plan.room.ceilingHeight - 2.7) < 1e-9)
+    }
+
+    @Test func aLayoutAlreadyFailingIsNotCopiedOnASecondUpdate() throws {
+        let fixture = try UpdateTestHouse.make()
+        defer { fixture.remove() }
+        let store = try fixture.store
+        try store.setActiveVariant("blocked-corner")
+        _ = try RoomUpdater.apply(try review(fixture), house: fixture.house)
+        let names = try store.manifest().variants.map(\.name)
+        let again = try fixture.library.create(
+            from: fixture.directory.appending(path: "after"), at: UpdateTestHouse.afterDate.addingTimeInterval(3600))
+        let second = try RoomUpdater.review(
+            record: again, match: RoomUpdateMatch(foundIndex: 0, slug: fixture.slug, how: .sourceUID),
+            house: fixture.house)
+        #expect(second.newVariants.isEmpty)
+        let fates = Dictionary(uniqueKeysWithValues: second.layouts.map { ($0.variant, $0.fate) })
+        #expect(fates["blocked-corner"] == .alreadyInvalid && fates["reading-corner"] == .alreadyInvalid)
+        #expect(second.newActiveVariant == nil)
+        _ = try RoomUpdater.apply(second, house: fixture.house)
+        #expect(try store.manifest().variants.map(\.name) == names)
+        #expect(try store.manifest().activeVariant == "blocked-corner")
+        #expect(
+            RoomUpdateText.layout(second.layouts.first { $0.variant == "blocked-corner" }!)
+                == "blocked-corner: already invalid before the update; left as it is")
+    }
+
+    @Test func idsAnEarlierRoomOrAVariantUsedAreNotReused() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        let store = try fixture.store
+        // A variant still names window-9, and an earlier room held wall-20.
+        var layout = SyntheticMagicPlanUpdate.sampleLayouts(for: try store.room())[0].layout
+        layout.zones = [Zone(id: "view", purpose: .reading, focalPoint: .opening(id: "window-9"))]
+        let file = store.url.appending(path: "designs/view.json")
+        try ContractCoding.encoder.encode(layout).write(to: file)
+        var manifest = try store.manifest()
+        manifest.variants.append(VariantInfo(name: "view", file: "designs/view.json", createdAt: Date()))
+        try ContractCoding.encoder.encode(manifest).write(to: store.url.appending(path: "project.json"))
+        var before = try store.room()
+        before.walls[0].id = "wall-20"
+        try ContractCoding.encoder.encode(before).write(to: store.url.appending(path: "room-before-old.json"))
+        let used = RoomUpdater.usedIDs(store)
+        #expect(used.contains("window-9") && used.contains("wall-20"))
+        let review = try review(fixture)
+        #expect(review.plan.correspondence.addedOpenings == ["door-2"])
+        #expect(review.plan.walls.contains { if case .added(let id) = $0 { id == "wall-21" } else { false } })
+    }
+
+    @Test func aVariantChangedSinceTheReviewIsRefused() throws {
+        let fixture = try UpdateTestHouse.make()
+        defer { fixture.remove() }
+        let review = try review(fixture)
+        let store = try fixture.store
+        try store.setActiveVariant("good")
+        #expect(throws: RoomUpdateError.store(.variantsChanged)) { try RoomUpdater.apply(review, house: fixture.house) }
+        try store.setActiveVariant("main")
+        var moved = try store.layout(variant: "reading-corner")
+        moved.items[0].position = moved.items[0].position + Vec2(x: 0.05, z: 0)
+        try store.save(layout: moved, variant: "reading-corner")
+        #expect(throws: RoomUpdateError.store(.variantsChanged)) { try RoomUpdater.apply(review, house: fixture.house) }
     }
 }

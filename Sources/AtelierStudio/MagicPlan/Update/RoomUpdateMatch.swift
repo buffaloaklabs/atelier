@@ -77,28 +77,24 @@ public enum RoomUpdateMatcher {
         var matches: [RoomUpdateMatch] = []
         var claimed = Set<String>()
         let open = record.rooms.indices.filter { !record.rooms[$0].isAdded }
-        // Rule 1: the room's MagicPlan uid.
+        // Rule 1: the room's MagicPlan uid, when no other found room of the plan has it too (decision 1055).
+        let foundUIDs = Dictionary(grouping: record.rooms.compactMap(\.room.sourceUID), by: { $0 }).mapValues(\.count)
         for index in open {
-            guard let uid = record.rooms[index].room.sourceUID else { continue }
+            guard let uid = record.rooms[index].room.sourceUID, foundUIDs[uid] == 1 else { continue }
             let holders = rooms.filter { $0.room.sourceUID == uid }
             guard holders.count == 1, !claimed.contains(holders[0].slug) else { continue }
             claimed.insert(holders[0].slug)
             matches.append(RoomUpdateMatch(foundIndex: index, slug: holders[0].slug, how: .sourceUID))
         }
-        // Rule 2: the import record that added the house room, by floor and name.
+        // Rule 2: the floor and name of the newest import that added or updated the house room (decision 1055).
         let matchedIndices = Set(matches.map(\.foundIndex))
         for index in open where !matchedIndices.contains(index) {
             let found = record.rooms[index]
             let twins = record.rooms.filter { $0.floor == found.floor && $0.name == found.name }
             guard twins.count == 1 else { continue }
-            var slugs = Set<String>()
-            for other in records where other.id != record.id && other.kind == .magicPlan {
-                for earlier in other.rooms where earlier.floor == found.floor && earlier.name == found.name {
-                    if let slug = earlier.status.slug { slugs.insert(slug) }
-                }
-            }
             let candidates = rooms.filter { candidate in
-                slugs.contains(candidate.slug) && !claimed.contains(candidate.slug)
+                candidate.floor == found.floor && candidate.foundName == found.name
+                    && !claimed.contains(candidate.slug)
                     // A house room MagicPlan already names by another uid is another room.
                     && (candidate.room.sourceUID == nil || found.room.sourceUID == nil
                         || candidate.room.sourceUID == found.room.sourceUID)

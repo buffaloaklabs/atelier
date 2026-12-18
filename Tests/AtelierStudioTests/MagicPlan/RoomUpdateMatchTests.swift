@@ -119,4 +119,31 @@ struct RoomUpdateMatchTests {
         #expect(fixture.library.recordAdding(fixture.slug) == record.id)
         #expect(read.rooms[0].isAdded && !read.rooms[0].canAdd)
     }
+
+    // MARK: The review's fixes (decision 1055)
+
+    @Test func twoFoundRoomsWithOneUIDMatchNeither() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        var record = fixture.afterRecord
+        var twin = record.rooms[0]
+        twin.name = "Made-up Twin"
+        record.rooms.append(twin)
+        let records = fixture.library.records().records
+        let rooms = RoomUpdateMatcher.updatableRooms(house: fixture.house, records: records)
+        #expect(
+            !RoomUpdateMatcher.matches(record: record, rooms: rooms, records: records).contains { $0.how == .sourceUID }
+        )
+    }
+
+    @Test func ruleTwoReadsTheNewestImportOfTheHouseRoom() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        try forgetUID(fixture)
+        let records = fixture.library.records().records
+        var rooms = RoomUpdateMatcher.updatableRooms(house: fixture.house, records: records)
+        // The house room's newest import called it something else: a renamed room in MagicPlan matches nothing by name.
+        rooms[0].foundName = "Made-up Office"
+        #expect(RoomUpdateMatcher.matches(record: fixture.afterRecord, rooms: rooms, records: records).isEmpty)
+    }
 }
