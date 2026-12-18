@@ -6,13 +6,15 @@ import FoundationModels
 /// intent path). It shares the direct prompt's room description, kept items, brief, rule digest, furniture table and
 /// image note, and replaces coordinates with relations.
 public enum IntentPrompt {
-    /// The instructions and the prompt (`sections(room:brief:playbook:coverings:)`, rendered).
+    /// The instructions and the prompt (`sections(room:brief:playbook:coverings:keptPieces:)`, rendered).
     public static func build(
-        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
+        keptPieces: [String: KeptPieceStyle] = [:]
     ) -> (instructions: String, prompt: String) {
         (
             instructions,
-            PromptSection.render(sections(room: room, brief: brief, playbook: playbook, coverings: coverings))
+            PromptSection.render(
+                sections(room: room, brief: brief, playbook: playbook, coverings: coverings, keptPieces: keptPieces))
         )
     }
 
@@ -45,12 +47,14 @@ public enum IntentPrompt {
         \(Conventions.framePromptText)
         """
 
-    /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `brief`, `requirements`,
+    /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `keptStyles` (only when a kept
+    /// item has a note in `keptPieces`, as on the direct path; decision 1065), `brief`, `requirements`,
     /// `rules`, the playbook's sections when `playbook` is given (as `DirectLayoutPrompt.sections(room:brief:playbook:)`
     /// inserts them), `coverings` (only when `coverings` is true), `furniture`, `relations` and `procedure`. With
     /// `playbook` `nil` and `coverings` `false`, they are byte for byte the ones before the playbook existed.
     public static func sections(
-        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
+        keptPieces: [String: KeptPieceStyle] = [:]
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         if !brief.keptItems.isEmpty {
@@ -58,6 +62,11 @@ public enum IntentPrompt {
                 PromptSection(
                     id: "kept", title: "Items the person is keeping",
                     body: DirectLayoutPrompt.kept(brief.keptItems) + "\n\n" + keptRelations))
+        }
+        if let styles = DirectLayoutPrompt.keptStyles(
+            brief.keptItems.map(\.id), notes: keptPieces, closing: DirectLayoutPrompt.keptStylesClosing)
+        {
+            sections.append(styles)
         }
         sections += [
             PromptSection(id: "brief", title: "The brief", body: brief.text),

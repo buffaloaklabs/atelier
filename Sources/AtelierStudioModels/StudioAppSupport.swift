@@ -13,7 +13,8 @@
         /// The piece extraction, the designer and the critic over the one launch budget, the budget's tally, the
         /// child processes ended on quit, a shared house's iCloud downloads, file coordination and folder watcher
         /// (decisions 753 to 755), the app's own iCloud Drive folder (decision 810), and Vision reading a Nix reading's
-        /// image (decision 859), and the Catalogs pane's network, Keychain and git (decisions 950 and 955).
+        /// image (decision 859), the Catalogs pane's network, Keychain and git (decisions 950 and 955), and the style
+        /// judge over the launch budget (decision 1063).
         public static func services() -> StudioServices {
             StudioServices(
                 pieceExtractor: StudioPieceExtractor(budget: .shared), designer: StudioDesigner(),
@@ -25,7 +26,8 @@
                 fileCoordinator: SystemFileCoordinator(), makeHouseWatcher: { SystemHouseWatcher(house: $0) },
                 appCloudContainer: SystemAppCloudContainer(), scanText: VisionScanTextReader(),
                 plugins: PluginServices(
-                    transport: URLSessionTransport(), secrets: KeychainPluginSecrets(), fetcher: GitCheckout()))
+                    transport: URLSessionTransport(), secrets: KeychainPluginSecrets(), fetcher: GitCheckout()),
+                pieceStyleJudge: StudioPieceStyleJudge(budget: .shared))
         }
 
         /// The anchored viewer over the live link (decision 526): Bonjour, TLS over the local network and the login

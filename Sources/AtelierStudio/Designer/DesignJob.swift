@@ -17,11 +17,15 @@ public struct DesignRequest: Sendable, Equatable {
     public var attachPlanImage: Bool
     /// Whether to ask the model to propose window coverings.
     public var includeCoverings: Bool
+    /// By kept item ID, its piece's style in words, which every call's prompt lists (decision 1065).
+    public var keptPieces: [String: KeptPieceStyle]
 
     public init(
         roomSlug: String, briefText: String, profileIDs: [String?], modelName: String, path: DesignPath = .intent,
-        keptItems: [PlacedItem] = [], attachPlanImage: Bool = true, includeCoverings: Bool = false
+        keptItems: [PlacedItem] = [], attachPlanImage: Bool = true, includeCoverings: Bool = false,
+        keptPieces: [String: KeptPieceStyle] = [:]
     ) {
+        self.keptPieces = keptPieces
         self.roomSlug = roomSlug
         self.briefText = briefText
         self.profileIDs = profileIDs
@@ -134,7 +138,7 @@ public enum DesignJob {
                         let call = DesignCall(
                             room: room.room, brief: styled, modelName: request.modelName, path: request.path,
                             attachPlanImage: request.attachPlanImage, playbook: playbook,
-                            includeCoverings: request.includeCoverings)
+                            includeCoverings: request.includeCoverings, keptPieces: request.keptPieces)
                         group.addTask {
                             // The card's elapsed time is the wall clock's; `now` names the layouts, and `--now`
                             // fixes it for screenshots.

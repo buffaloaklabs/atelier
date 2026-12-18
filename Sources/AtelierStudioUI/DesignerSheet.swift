@@ -46,7 +46,17 @@
                     // Two columns, so sixteen styles and No style keep the sheet short (decision 851).
                     LazyVGrid(columns: Self.styleColumns, alignment: .leading, spacing: 4) {
                         ForEach(sheet.styles.indices, id: \.self) { index in
-                            Toggle(sheet.styles[index].title, isOn: styleBinding(index))
+                            let style = sheet.styles[index]
+                            Toggle(isOn: styleBinding(index)) {
+                                HStack(spacing: 5) {
+                                    Text(style.title)
+                                    // The style the placed pieces are closest to, one click away (decision 1066).
+                                    if style.profileID != nil, style.profileID == model.closestStyleID {
+                                        PiecesStyleBadge(text: PieceStyleText.designerTag)
+                                            .help(model.piecesStyleLine ?? "")
+                                    }
+                                }
+                            }
                         }
                     }
                 }

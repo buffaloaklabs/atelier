@@ -2,6 +2,7 @@
     import AppKit
     import AtelierUSD
     import Foundation
+    import ImageIO
     import SceneKit
 
     /// A model drawn off screen by SceneKit, turned as the capture sheet turns it, standing on a floor with an arrow at
@@ -65,8 +66,10 @@
         }
 
         /// The model turned by `yawDegrees` about +Y, as `PieceModelNormalizer` will turn it, drawn `size` points at
-        /// `scale` pixels a point.
-        func image(turnedBy yawDegrees: Double, size: CGSize, scale: CGFloat) -> CGImage? {
+        /// `scale` pixels a point; without the front arrow when `showsArrow` is false, as the style judge sees it
+        /// (decision 1062).
+        func image(turnedBy yawDegrees: Double, size: CGSize, scale: CGFloat, showsArrow: Bool = true) -> CGImage? {
+            arrow.isHidden = !showsArrow
             turn.eulerAngles = SCNVector3(0, CGFloat(yawDegrees * .pi / 180), 0)
             center.position = SCNVector3Zero
             let (low, high) = center.boundingBox
@@ -108,6 +111,15 @@
             let pixels = CGSize(width: size.width * scale, height: size.height * scale)
             let image = renderer.snapshot(atTime: 0, with: pixels, antialiasingMode: .multisampling4X)
             return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+
+        /// Writes `image` as a PNG at `url`; whether it was written.
+        static func writePNG(_ image: CGImage, to url: URL) -> Bool {
+            guard
+                let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)
+            else { return false }
+            CGImageDestinationAddImage(destination, image, nil)
+            return CGImageDestinationFinalize(destination)
         }
     }
 #endif

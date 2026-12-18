@@ -76,15 +76,19 @@
             do {
                 switch call.path {
                 case .direct:
-                    let generator = try DirectLayoutGenerator(
+                    var generator = try DirectLayoutGenerator(
                         descriptor: descriptor, attachPlanImage: call.attachPlanImage, planImages: planImages,
                         playbook: call.playbook, coverings: call.includeCoverings)
-                    generate = { .direct(await generator.generate(room: call.room, brief: call.brief)) }
+                    generator.keptPieces = call.keptPieces
+                    let direct = generator
+                    generate = { .direct(await direct.generate(room: call.room, brief: call.brief)) }
                 case .intent:
-                    let generator = try IntentGenerator(
+                    var generator = try IntentGenerator(
                         descriptor: descriptor, attachPlanImage: call.attachPlanImage, planImages: planImages,
                         playbook: call.playbook, coverings: call.includeCoverings)
-                    generate = { .intent(await generator.generate(room: call.room, brief: call.brief)) }
+                    generator.keptPieces = call.keptPieces
+                    let intent = generator
+                    generate = { .intent(await intent.generate(room: call.room, brief: call.brief)) }
                 }
             } catch {
                 return setup("The model \(call.modelName) cannot be made: \(error)")

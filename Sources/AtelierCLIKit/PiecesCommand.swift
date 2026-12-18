@@ -14,7 +14,7 @@ public struct PiecesCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "pieces",
         abstract: "Build and normalize a piece's 3D model, or add a MagicPlan plan's furniture as pieces.",
-        subcommands: [Capture.self, SynthesizeCapture.self, Magicplan.self]
+        subcommands: [Capture.self, SynthesizeCapture.self, Magicplan.self, JudgeStyles.self]
     )
 
     public init() {}

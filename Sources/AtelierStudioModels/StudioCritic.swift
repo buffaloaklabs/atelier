@@ -60,7 +60,7 @@
                     throw error
                 }
             }
-            let loop: CritiqueLoop
+            var loop: CritiqueLoop
             do {
                 loop = try CritiqueLoop(
                     descriptor: descriptor, attachPlanImages: call.attachPlanImages, planImages: planImages,
@@ -68,6 +68,7 @@
             } catch {
                 return CritiqueSummary(stopped: "The model \(call.modelName) cannot be made: \(error)")
             }
+            loop.keptPieces = call.keptPieces
             let outcome = await loop.run(
                 room: call.room, brief: call.brief,
                 candidates: call.candidates.map {

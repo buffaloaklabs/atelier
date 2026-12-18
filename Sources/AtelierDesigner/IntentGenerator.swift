@@ -19,6 +19,8 @@ public struct IntentGenerator: Sendable {
     public var playbook: Playbook?
     /// Whether to ask the model for window coverings (`CoveringsPromptSection`).
     public var coverings: Bool
+    /// By kept item ID, its piece's style in words, which the prompt lists (decision 1065); empty by default.
+    public var keptPieces: [String: KeptPieceStyle] = [:]
 
     public init(
         modelName: String,
@@ -70,7 +72,7 @@ public struct IntentGenerator: Sendable {
             return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: record)
         }
         let (instructions, text) = IntentPrompt.build(
-            room: room, brief: brief, playbook: playbook, coverings: coverings)
+            room: room, brief: brief, playbook: playbook, coverings: coverings, keptPieces: keptPieces)
         let image = DirectLayoutGenerator.planImage(
             room: room, brief: brief, attach: attachPlanImage, planImages: planImages,
             canSee: model.capabilities.contains(.vision))

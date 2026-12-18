@@ -35,7 +35,8 @@ public struct ProductJudgingOutcome: Sendable, Equatable {
 }
 
 /// The style judge behind a seam (decision 869): `StyleJudge` over `pcc` in the signed CLI, `StandInProductJudge` in
-/// tests and screenshots. The studio never judges.
+/// tests and screenshots. The studio never judges a suggestion; it judges the owner's pieces through
+/// `PieceStyleJudging` (decision 1063).
 public protocol ProductJudging: Sendable {
     var modelName: String { get }
     var promptVersion: Int { get }

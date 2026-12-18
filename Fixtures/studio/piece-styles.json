@@ -1,0 +1,22 @@
+{
+  "placements": {
+    "armchair-1": "reading-lounge-chair",
+    "reading-chair-1": "reading-lounge-chair",
+    "sofa-1": "harbor-sofa",
+    "table-lamp-1": "paper-shade-lamp"
+  },
+  "readings": [
+    {
+      "compatible": ["retro", "scandinavian"],
+      "origin": "photo",
+      "piece": "harbor-sofa",
+      "typical": ["mid-century-modern"]
+    },
+    {
+      "compatible": ["scandinavian"],
+      "origin": "modelRender",
+      "piece": "reading-lounge-chair",
+      "typical": ["mid-century-modern", "retro"]
+    }
+  ]
+}

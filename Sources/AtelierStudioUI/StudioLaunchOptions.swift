@@ -204,6 +204,9 @@
             house == nil && fixtureHouse == nil && screenshot == nil && listingScript == nil && listingRows == nil
                 && listingInbox == nil && designScript == nil
         }
+        /// `--piece-styles <file.json>`: made-up style readings written into the fixture house's pieces and those pieces
+        /// put on items at launch, with no model call (decision 1068); needs `--fixture-house`.
+        var pieceStyles: URL?
         /// `--suggestion-script <file.json>`: a made-up suggestion index installed in a temporary folder in place of
         /// the owner's, so no launch from the command line reads or writes it (decision 873).
         var suggestionScript: URL?
@@ -492,6 +495,9 @@
         /// made-up index and its budgets and dismissals sit in a temporary folder beside a made-up house;
         /// `--suggest` and `--suggest-saved` need it and `--room`, and exclude each other.
         func checkSuggestionOptions() throws(ParseError) {
+            if pieceStyles != nil && (house != nil || fixtureHouse == nil) {
+                throw .conflicting("--piece-styles", house != nil ? "--house" : "without --fixture-house")
+            }
             if suggestionScript != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--suggestion-script", house != nil ? "--house" : "without --fixture-house")
             }
@@ -796,6 +802,7 @@
                 case "--capture-continue": options.captureContinue = true
                 case "--listing-script": options.listingScript = try fileURL(for: argument)
                 case "--suggestion-script": options.suggestionScript = try fileURL(for: argument)
+                case "--piece-styles": options.pieceStyles = try fileURL(for: argument)
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)

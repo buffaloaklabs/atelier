@@ -42,6 +42,10 @@
                     VStack(alignment: .leading, spacing: 12) {
                         if model.canExtract { pasteArea }
                         modelArea
+                        // The piece's style (decisions 1060 and 1066), for a piece already in the catalog.
+                        if let id = state.pieceID, let piece = model.pieces.first(where: { $0.id == id }) {
+                            PieceStyleArea(model: model, piece: piece)
+                        }
                         // A rug's image (decision 827), and any image left on a piece whose kind changed.
                         if form.kind == .rug || state.surfaceImage != nil { imageArea }
                     }
@@ -417,8 +421,126 @@
             }
         }
     }
+    /// The piece sheet's STYLE section (decisions 1060, 1066 and 1069): the reading in force in words and where it came
+    /// from, the owner's marks per style, and Judge Style, which asks for the judge's model first when none is chosen.
+    struct PieceStyleArea: View {
+        @Environment(\.studioColors) private var colors
+        @Bindable var model: StudioModel
+        let piece: Piece
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionHeading("STYLE")
+                if let style = piece.style {
+                    Text(PieceStyleText.verdicts(style, profiles: model.pieceStyleProfiles))
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(PieceStyleText.origin(style))
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryText)
+                } else {
+                    Text("No style reading yet.")
+                        .font(.callout)
+                        .foregroundStyle(colors.secondaryText)
+                }
+                HStack(spacing: 8) {
+                    choiceMenu
+                    if piece.style?.choice != nil {
+                        Button("Clear My Choice") { model.clearPieceStyleChoice(of: piece.id) }
+                            .controlSize(.small)
+                            .help("Remove your choice; the judge's reading, if any, shows again")
+                    }
+                    Spacer(minLength: 0)
+                    judgeControl
+                }
+                if model.judgingPieceIDs.contains(piece.id) {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Judging…").font(.caption).foregroundStyle(colors.secondaryText)
+                    }
+                }
+                if let unusable = model.unusableStyleJudgeModel {
+                    Text(unusable)
+                        .font(.caption)
+                        .foregroundStyle(colors.hard)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let note = model.pieceStyleNotes[piece.id] {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(colors.hard)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .onAppear { model.refreshStyleJudgeModel() }
+            // A model chosen or cleared in Settings shows here at once (decision 1076).
+            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+                model.refreshStyleJudgeModel()
+            }
+        }
+
+        /// One submenu per style, marking it typical, compatible or neither; the owner's choice wins over the judge's.
+        private var choiceMenu: some View {
+            Menu("Choose Style") {
+                ForEach(model.pieceStyleProfiles, id: \.id) { profile in
+                    let verdict = piece.style?.verdict(for: profile.id)
+                    Menu(
+                        profile.title
+                            + (verdict == .typical ? " — typical" : verdict == .compatible ? " — compatible" : "")
+                    ) {
+                        Button("Typical") { model.markPieceStyle(profile.id, as: .typical, of: piece.id) }
+                        Button("Compatible") { model.markPieceStyle(profile.id, as: .compatible, of: piece.id) }
+                        Button("Neither") { model.markPieceStyle(profile.id, as: nil, of: piece.id) }
+                    }
+                }
+            }
+            .controlSize(.small)
+            .fixedSize()
+            .help("Mark the styles this piece is typical of or compatible with. Your choice always wins.")
+        }
+
+        @ViewBuilder
+        private var judgeControl: some View {
+            let block = model.judgeStyleBlock(for: piece.id)
+            if let chosen = model.chosenStyleJudgeModel {
+                Button("Judge Style") { model.judgePieceStyle(piece.id) }
+                    .controlSize(.small)
+                    .disabled(block != nil)
+                    .help(block ?? "Ask \(chosen) for this piece's style: one model call, counted in the ledger.")
+            } else {
+                // No model chosen yet: Judge Style asks for one first, and the choice is kept (decision 1069).
+                Menu("Judge Style…") {
+                    Section("Judge with") {
+                        ForEach(model.styleJudgeModelNames, id: \.self) { name in
+                            Button(name) { model.judgePieceStyle(piece.id, modelName: name) }
+                        }
+                    }
+                }
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(block != nil || model.styleJudgeModelNames.isEmpty)
+                .help(
+                    block
+                        ?? "Choose the model that judges styles; it is kept in Settings. Each judgment is one model "
+                        + "call, counted in the ledger.")
+            }
+        }
+    }
+
     /// The piece sheet's words for a model imported from a capture (decision 427).
     enum PieceSheetText {
+        /// Why the style judge gave no reading (decision 1062).
+        static func judgeFailure(_ kind: JudgeErrorKind) -> String {
+            switch kind {
+            case .answer: "The judge's answer did not name a verdict for every style; judge it again."
+            case .rateLimited, .quotaLimitReached, .serviceUnavailable, .concurrentRequests:
+                "The judge's model is busy or at its limit; judge it again later."
+            case .network: "The judge's model could not be reached; judge it again."
+            case .setup: "The judge's model could not be started, or the model could not be drawn."
+            case .other: "The judge gave no reading; judge it again."
+            }
+        }
+
         /// What the piece's model wears: the Mac's finish of the page's fabric and legs, or a retexture kept in its
         /// place (decision 568); `nil` for neither.
         static func finishLine(_ piece: Piece) -> String? {

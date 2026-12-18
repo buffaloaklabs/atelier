@@ -140,6 +140,42 @@ struct SuggestionMatcherTests {
         #expect(list.candidates.allSatisfy { $0.style == .noProfile })
     }
 
+    /// With no profile, the pieces' closest profile ranks as the weak style term (decision 1067).
+    @Test func piecesProfileRanksWithoutAProfile() {
+        let judgments = Dictionary(uniqueKeysWithValues: [Self.judged("b", .typical)])
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.sofa, profile: nil, piecesProfile: Self.profile()),
+            products: [Self.product("a"), Self.product("b")], judgments: judgments)
+        #expect(ids(list) == ["b", "a"])
+        #expect(list.candidates.allSatisfy { $0.style == .noProfile })
+    }
+
+    @Test func piecesProfileHidesNothing() {
+        let judgments = Dictionary(uniqueKeysWithValues: [Self.judged("off", .off), Self.judged("typ", .typical)])
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.sofa, profile: nil, piecesProfile: Self.profile()),
+            products: [Self.product("off"), Self.product("typ")], judgments: judgments)
+        #expect(ids(list) == ["typ", "off"])
+        #expect(list.hidden.offStyle == 0)
+    }
+
+    @Test func layoutsProfileWinsOverThePieces() {
+        let judgments = Dictionary(uniqueKeysWithValues: [
+            Self.judged("a", .typical, profile: "retro"), Self.judged("b", .typical),
+        ])
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.sofa, profile: Self.profile(), piecesProfile: Self.profile(id: "retro")),
+            products: [Self.product("a"), Self.product("b")], judgments: judgments)
+        #expect(ids(list).first == "b")
+    }
+
+    @Test func sheetLineNamesThePiecesStyle() {
+        #expect(
+            SuggestionSheetText.piecesStyleLine("Japandi")
+                == "Ranked partly by Japandi, the style closest to your pieces.")
+        #expect(SuggestionSheetText.piecesStyleLine(nil) == nil)
+    }
+
     @Test func lowHeightBiasBreaksTies() {
         let products = [Self.product("a-tall", height: 0.88), Self.product("b-low", height: 0.82)]
         // Equal closeness, 0.03 m off either way: by name, unless the profile leans low.

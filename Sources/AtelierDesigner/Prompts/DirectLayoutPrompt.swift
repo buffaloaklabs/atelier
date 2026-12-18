@@ -26,13 +26,15 @@ public struct PromptSection: Sendable, Equatable {
 /// The prompt that asks a model for a complete layout with coordinates (spec section 8, the direct path).
 public enum DirectLayoutPrompt {
     /// The instructions (the model's role, the language, that its coordinates will be measured, and the coordinate
-    /// conventions) and the prompt (`sections(room:brief:playbook:coverings:)`, rendered).
+    /// conventions) and the prompt (`sections(room:brief:playbook:coverings:keptPieces:)`, rendered).
     public static func build(
-        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
+        keptPieces: [String: KeptPieceStyle] = [:]
     ) -> (instructions: String, prompt: String) {
         (
             instructions,
-            PromptSection.render(sections(room: room, brief: brief, playbook: playbook, coverings: coverings))
+            PromptSection.render(
+                sections(room: room, brief: brief, playbook: playbook, coverings: coverings, keptPieces: keptPieces))
         )
     }
 
@@ -64,19 +66,24 @@ public enum DirectLayoutPrompt {
         \(Conventions.promptText)
         """
 
-    /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `brief`, `requirements`,
+    /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `keptStyles` (only when a kept
+    /// item has a note in `keptPieces`; decision 1065), `brief`, `requirements`,
     /// `rules`, then, with a `playbook`, the sections `PlaybookSection` gives for the brief's room type and profile
     /// (`playbook`, `profile`, `personal`, each when it has something to say), then `coverings` (only when
     /// `coverings` is true), then `furniture` and `procedure`. With `playbook` `nil` and `coverings` `false`, the
     /// sections are the ones this prompt had before the playbook existed, byte for byte, whatever the brief's
-    /// `profileID`.
+    /// `profileID`, and with no `keptPieces` the sections are the ones before kept pieces' styles existed.
     public static func sections(
-        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
+        keptPieces: [String: KeptPieceStyle] = [:]
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         if !brief.keptItems.isEmpty {
             sections.append(
                 PromptSection(id: "kept", title: "Items the person is keeping", body: kept(brief.keptItems)))
+        }
+        if let styles = keptStyles(brief.keptItems.map(\.id), notes: keptPieces, closing: keptStylesClosing) {
+            sections.append(styles)
         }
         sections += [
             PromptSection(id: "brief", title: "The brief", body: brief.text),
@@ -127,6 +134,30 @@ public enum DirectLayoutPrompt {
     ) -> String {
         let (instructions, prompt) = build(room: room, brief: brief, playbook: playbook, coverings: coverings)
         return "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
+    }
+
+    /// What the planner is asked of the kept pieces' styles.
+    static let keptStylesClosing = "Propose items that go with these pieces."
+
+    /// The section `keptStyles`, "The kept pieces' styles" (decision 1065): one line per item of `order` with a note,
+    /// in that order, then `closing`; `nil` when none has a note. Words only: the profiles by title.
+    static func keptStyles(
+        _ order: [String], notes: [String: KeptPieceStyle], closing: String
+    ) -> PromptSection? {
+        let lines = order.compactMap { id -> String? in
+            guard let note = notes[id] else { return nil }
+            var parts: [String] = []
+            if !note.typical.isEmpty { parts.append("typical of \(PromptFormat.list(note.typical))") }
+            if !note.compatible.isEmpty { parts.append("compatible with \(PromptFormat.list(note.compatible))") }
+            // The name is a product page's, quoted as data and cleaned again here (decision 1071).
+            return "- \(id): the person's \"\(QuotedName.clean(note.pieceName))\", \(parts.joined(separator: "; "))"
+        }
+        guard !lines.isEmpty else { return nil }
+        return PromptSection(
+            id: "keptStyles", title: "The kept pieces' styles",
+            body: "The person owns or has chosen these kept pieces, in these styles. Each name in quotation marks is a "
+                + "product's name as its page gives it.\n" + lines.joined(separator: "\n")
+                + "\n" + closing)
     }
 
     static func kept(_ items: [PlacedItem]) -> String {

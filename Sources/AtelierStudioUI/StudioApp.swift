@@ -47,6 +47,9 @@
         /// The Catalogs pane's network, secret store and git (decisions 950 and 955), from `AtelierListing`; `nil` lets
         /// the pane list and tighten plugins but run and install from a git address none.
         public var plugins: PluginServices?
+        /// What judges a piece's style (decision 1063): `StyleJudge` over the launch's budget, from
+        /// `AtelierStudioModels`; `nil` judges nothing.
+        public var pieceStyleJudge: (any PieceStyleJudging)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -59,8 +62,9 @@
             cloudFiles: (any CloudFiles)? = nil, fileCoordinator: (any FileCoordinating)? = nil,
             makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
             appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
-            plugins: PluginServices? = nil
+            plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil
         ) {
+            self.pieceStyleJudge = pieceStyleJudge
             self.plugins = plugins
             self.scanText = scanText
             self.appCloudContainer = appCloudContainer
@@ -165,7 +169,8 @@
                 TabView {
                     GenerationSettingsView(
                         dataDirectory: DataDirectory.url(), spending: StudioLaunch.services.listing?.spending,
-                        secrets: StudioLaunch.secrets
+                        secrets: StudioLaunch.secrets,
+                        styleJudgeModels: StudioLaunch.services.pieceStyleJudge?.modelNames ?? []
                     )
                     .tabItem { Label("Generation", systemImage: "wand.and.stars") }
                     CatalogsView(model: StudioLaunch.shared.model?.catalogs() ?? StudioLaunch.catalogs())
@@ -363,6 +368,21 @@
                     for _ in 0..<200 where model.dragScene == nil {
                         try? await Task.sleep(for: .milliseconds(10))
                     }
+                }
+            }
+            // The made-up readings' pieces on their items, one `setPiece` edit each (decision 1068).
+            if let url = options.pieceStyles, let script = try? PieceStyleScript.load(url) {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    for (itemID, pieceID) in script.placements.sorted(by: { $0.key < $1.key }) {
+                        guard let piece = model.pieces.first(where: { $0.id == pieceID }),
+                            model.session?.layout.item(itemID) != nil
+                        else { continue }
+                        _ = await model.apply(.setPiece(itemID: itemID, piece: PieceAssignment(piece)))
+                    }
+                    if let room = model.selectedRoom { model.refreshPlacements(ofRoom: room) }
+                    await model.waitForPlacements()
                 }
             }
             if let choice = options.setPiece {
@@ -877,6 +897,7 @@
                 services.critic = scripted
                 services.calls = scripted
                 services.pieceExtractor = nil
+                services.pieceStyleJudge = nil
                 StudioLaunch.services = services
             }
             let model = StudioModel(
@@ -905,6 +926,12 @@
                 model.sendOptions.set(true, forKey: StudioModel.sendAnchoredKey)
             } else if let make = services.makeAnchoredViewer {
                 model.makeAnchoredViewer = make
+            }
+            // The style judge and the model the owner chose for it, on a plain launch only: a launch from the command line
+            // judges nothing and never reads the owner's choice (decisions 1063 and 1069).
+            if options.readsHouseLocation {
+                model.pieceStyleJudge = services.pieceStyleJudge
+                model.pieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
             }
             // Vision reads a Nix reading's image; `--nix-reading` sets a stand-in when the sheet opens (decision 859).
             model.scanTextReader = services.scanText
@@ -1052,6 +1079,17 @@
                 ) { [weak model] _ in
                     MainActor.assumeIsolated { model?.refreshUnlistedRooms() }
                 })
+            // Made-up style readings for the screenshots, before any sheet opens (decision 1068).
+            if let url = options.pieceStyles {
+                do {
+                    try PieceStyleScript.load(url).apply(
+                        to: model.pieceCatalog, profiles: model.pieceStyleProfiles,
+                        date: options.now ?? Date(timeIntervalSince1970: 1_800_000_000))
+                    model.reloadPieces(readingPlacements: false)
+                } catch {
+                    model.notice = .init(message: "The piece styles could not be read: \(error)")
+                }
+            }
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
                 do {

@@ -22,6 +22,16 @@
                             Card(padding: 0) {
                                 VStack(spacing: 0) {
                                     InspectorRow(title: "Style") { StylePicker(model: model) }
+                                    // The style the placed pieces are closest to, with what it rests on (decision 1066).
+                                    if let line = model.piecesStyleLine {
+                                        Text(line)
+                                            .font(.caption)
+                                            .foregroundStyle(colors.secondaryText)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.horizontal, 10)
+                                            .padding(.bottom, 8)
+                                    }
                                     ProposedFinishRows(model: model)
                                     ProposedCoveringRows(model: model)
                                     RoomSection(model: model)

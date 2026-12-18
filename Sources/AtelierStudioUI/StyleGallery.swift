@@ -45,7 +45,10 @@
                     }
                     // With sixteen styles the layout's own is often below the fold, so it opens scrolled to it
                     // (decision 851).
-                    .onAppear { proxy.scrollTo(model.activeStyleID, anchor: .center) }
+                    .onAppear {
+                        // A layout with no style opens on the style its pieces are closest to (decision 1066).
+                        proxy.scrollTo(model.activeStyleID ?? model.closestStyleID, anchor: .center)
+                    }
                 }
                 Divider()
                 HStack {
@@ -70,6 +73,13 @@
                 Text(subtitle)
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                // The style the placed pieces are closest to, or why none is marked (decision 1066).
+                if let line = model.piecesStyleLine ?? model.piecesStyleEmptyReason {
+                    Label(line, systemImage: "sofa")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let line = libraryLine {
                     Text(line)
                         .font(.caption)
@@ -174,10 +184,25 @@
         let isCurrent: Bool
         let fitLine: String
 
+        /// "Closest to your pieces" or "Also close" on the profiles the placed pieces are closest to (decision 1066).
+        private var badge: String? {
+            guard let profileID else { return nil }
+            if profileID == model.closestStyleID { return PieceStyleText.closestBadge }
+            if profileID == model.runnerUpStyleID {
+                // An exact tie is marked as one (decision 1070).
+                return model.piecesStyle?.isTie == true ? PieceStyleText.closestBadge : PieceStyleText.runnerUpBadge
+            }
+            return nil
+        }
+
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.headline)
+                if let badge {
+                    PiecesStyleBadge(text: badge)
+                        .help(model.piecesStyle.map { PieceStyleText.basis($0).capitalizedFirst } ?? "")
+                }
                 Text(fitLine)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -196,6 +221,29 @@
             }
             .frame(width: 190, alignment: .leading)
         }
+    }
+
+    /// The pill marking a style the placed pieces are closest to, in the accent color (decision 1066).
+    struct PiecesStyleBadge: View {
+        @Environment(\.studioColors) private var colors
+        let text: String
+
+        var body: some View {
+            Label(text, systemImage: "sofa.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(colors.accent)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .lineLimit(1)
+                .fixedSize()
+                .background(Capsule().fill(colors.accent.opacity(0.14)))
+                .overlay(Capsule().strokeBorder(colors.accent.opacity(0.45), lineWidth: 1))
+        }
+    }
+
+    extension String {
+        /// The string with its first letter capitalized.
+        var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
     }
 
     /// A photo's thumbnail with its credit under it; a click opens it larger, with the credit and its source page.

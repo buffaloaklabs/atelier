@@ -299,11 +299,12 @@
                 let designer, let openRoom
             else { return }
             designerSheet = nil
+            let kept = sheet.keepsLockedPieces ? sheet.lockedItems : []
+            // The kept pieces' styles go into every call's prompt (decision 1065).
             let request = DesignRequest(
                 roomSlug: openRoom.slug, briefText: sheet.brief, profileIDs: sheet.checkedProfileIDs,
-                modelName: sheet.modelName, path: sheet.path,
-                keptItems: sheet.keepsLockedPieces ? sheet.lockedItems : [], attachPlanImage: sheet.attachPlanImage,
-                includeCoverings: sheet.suggestCoverings)
+                modelName: sheet.modelName, path: sheet.path, keptItems: kept, attachPlanImage: sheet.attachPlanImage,
+                includeCoverings: sheet.suggestCoverings, keptPieces: keptPieceNotes(for: kept))
             designRun = DesignRunState(
                 kind: .design, roomSlug: openRoom.slug, modelName: sheet.modelName,
                 cards: request.profileIDs.enumerated().map { index, profileID in
@@ -482,6 +483,19 @@
             Task { await refreshTally() }
         }
 
+        /// The items locked and naming the same piece in every one of `layouts`, in the first layout's order: the
+        /// pieces a critique keeps, whose styles every review is told (decisions 1065 and 1076). An item locked or
+        /// naming its piece in only some candidates is left out, so no review is told of a piece its candidate lacks.
+        nonisolated static func lockedItems(of layouts: [Layout]) -> [PlacedItem] {
+            guard let first = layouts.first else { return [] }
+            return first.items.filter { item in
+                item.locked && item.pieceID != nil
+                    && layouts.allSatisfy { layout in
+                        layout.item(item.id).map { $0.locked && $0.pieceID == item.pieceID } ?? false
+                    }
+            }
+        }
+
         func dismissCritique() {
             critiqueSheet = nil
         }
@@ -512,7 +526,8 @@
                     text: sheet.brief, roomType: room.room.roomType, requiredZones: [], requiredKinds: [],
                     keptItems: []),
                 candidates: candidates, modelName: sheet.modelName, rounds: sheet.rounds,
-                attachPlanImages: sheet.attachPlanImages, playbook: playbook)
+                attachPlanImages: sheet.attachPlanImages, playbook: playbook,
+                keptPieces: keptPieceNotes(for: StudioModel.lockedItems(of: candidates.map(\.layout))))
             designRun = DesignRunState(
                 kind: .critique, roomSlug: openRoom.slug, modelName: sheet.modelName,
                 cards: [.init(id: 0, title: "Critic", stage: .critic(call: 0, ofAtMost: sheet.mostCalls))])

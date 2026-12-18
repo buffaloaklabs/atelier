@@ -91,6 +91,9 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     /// The catalog source and terms of the suggestion the piece was imported from, when it was (decision 953); nothing
     /// that measures reads it.
     public var suggestedFrom: SuggestionOrigin?
+    /// The piece's style reading: the owner's choice, the style judge's reading of its photo or model, or both, the
+    /// choice winning (decision 1060); nothing that measures reads it.
+    public var style: PieceStyle?
 
     public init(
         id: String,
@@ -113,7 +116,8 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         magicPlan: MagicPlanOrigin? = nil,
         heightUnconfirmed: Bool? = nil,
         surfaceImage: SurfaceImage? = nil,
-        suggestedFrom: SuggestionOrigin? = nil
+        suggestedFrom: SuggestionOrigin? = nil,
+        style: PieceStyle? = nil
     ) {
         self.id = id
         self.name = name
@@ -136,6 +140,7 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         self.heightUnconfirmed = heightUnconfirmed
         self.surfaceImage = surfaceImage
         self.suggestedFrom = suggestedFrom
+        self.style = style
     }
 }
 
@@ -193,15 +198,17 @@ extension Piece {
 /// `<house>/pieces/catalog.json`: the house's catalog of pieces, in the order they were added (decision 305).
 ///
 /// Version 2 adds a rug's `surfaceImage` (decision 821), version 3 a piece of a later kind
-/// (`FurnitureKind.laterKinds`, decisions 836 and 837) and version 4 a piece's `suggestedFrom` (decision 953). A catalog
-/// is written at the lowest version that holds it (`schemaVersion(for:)`), so a catalog without images, later kinds or
-/// suggestion origins stays version 1, and an older build refuses one that has them rather than dropping them.
+/// (`FurnitureKind.laterKinds`, decisions 836 and 837), version 4 a piece's `suggestedFrom` (decision 953) and version 5
+/// a piece's `style` (decision 1060). A catalog is written at the lowest version that holds it (`schemaVersion(for:)`),
+/// so a catalog without images, later kinds, suggestion origins or styles stays version 1, and an older build refuses
+/// one that has them rather than dropping them.
 public struct PieceList: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 4
+    public static let currentSchemaVersion = 5
 
-    /// The lowest version that holds `pieces`: 4 when any records a suggestion's origin, 3 when any is of a later kind,
-    /// 2 when any has an image, else 1.
+    /// The lowest version that holds `pieces`: 5 when any has a style reading, 4 when any records a suggestion's
+    /// origin, 3 when any is of a later kind, 2 when any has an image, else 1.
     public static func schemaVersion(for pieces: [Piece]) -> Int {
+        if pieces.contains(where: { $0.style != nil }) { return 5 }
         if pieces.contains(where: { $0.suggestedFrom != nil }) { return 4 }
         return pieces.contains { $0.kind.isLaterKind } ? 3 : pieces.contains { $0.surfaceImage != nil } ? 2 : 1
     }
@@ -266,6 +273,7 @@ public struct PieceList: Codable, Sendable, Equatable {
                 }
             }
             piece.suggestedFrom?.check(at: "\(path)/suggestedFrom", into: &issues)
+            piece.style?.check(at: "\(path)/style", into: &issues)
             if let origin = piece.magicPlan {
                 let furnitureID = origin.furnitureID
                 if furnitureID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
