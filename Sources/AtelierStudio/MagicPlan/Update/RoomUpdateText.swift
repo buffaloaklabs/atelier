@@ -1,0 +1,194 @@
+import AtelierCore
+import Foundation
+
+/// A room update's review in words, shared by the studio's sheet and `atelier capture magicplan --update` (decision
+/// 1048). Lengths in feet and inches; scores as Core computed them.
+public enum RoomUpdateText {
+    /// One section of the review: "Walls", and its parts.
+    public struct Section: Sendable, Equatable, Identifiable {
+        public var label: String
+        public var parts: [String]
+
+        public var id: String { label }
+    }
+
+    /// "Update Made-up Living from the plan of Dec 18".
+    public static func title(_ review: RoomUpdateReview) -> String {
+        let date = review.importedAt.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .omitted, locale: Locale(identifier: "en_US"))
+                .month(.abbreviated).day())
+        return "Update \(review.plan.before.name) from the plan of \(date)"
+    }
+
+    /// "Matched by MagicPlan's room ID · 2 of 3 openings agree".
+    public static func match(_ review: RoomUpdateReview) -> String {
+        let how =
+            switch review.plan.match.how {
+            case .sourceUID: "Matched by MagicPlan's room ID"
+            case .importRecord: "Matched by name"
+            case .chosen: "Chosen by you"
+            }
+        let agreement = review.plan.openingAgreement
+        return "\(how) · \(agreement.agree) of \(agreement.total) opening\(agreement.total == 1 ? "" : "s") agree"
+    }
+
+    /// Every section, in the design's order; Problems first when the updated room does not validate.
+    public static func sections(_ review: RoomUpdateReview, layoutsChecked: Bool = true) -> [Section] {
+        let plan = review.plan
+        var sections: [Section] = []
+        if !plan.issues.isEmpty {
+            sections.append(Section(label: "Problems", parts: plan.issues.map(\.description)))
+        }
+        sections.append(Section(label: "Walls", parts: walls(plan)))
+        sections.append(
+            Section(
+                label: "Ceiling",
+                parts: [
+                    plan.ceiling.map { "\(Length.feetAndInches($0.old)) → \(Length.feetAndInches($0.new))" }
+                        ?? "unchanged"
+                ]))
+        sections.append(Section(label: "Openings", parts: openings(plan)))
+        sections.append(Section(label: "Features", parts: features(plan)))
+        sections.append(Section(label: "Pieces", parts: pieces(review.furniture)))
+        sections.append(Section(label: "Answers", parts: answers(plan)))
+        sections.append(Section(label: "Finishes", parts: finishes(plan)))
+        sections.append(
+            Section(label: "Layouts", parts: layoutsChecked ? review.layouts.map(layout) : ["checking…"]))
+        return sections
+    }
+
+    static func walls(_ plan: RoomUpdatePlan) -> [String] {
+        let parts = plan.walls.map { change -> String in
+            switch change {
+            case .moved(let id, let by): "\(id) moved \(Length.feetAndInches(by))"
+            case .split(let id, let into): "\(id) split into \(list(into))"
+            case .merged(let ids, let into): "\(list(ids)) merged into \(into)"
+            case .added(let id): "\(id) added"
+            case .removed(let id): "\(id) removed"
+            }
+        }
+        return parts.isEmpty ? ["unchanged"] : parts
+    }
+
+    static func openings(_ plan: RoomUpdatePlan) -> [String] {
+        let parts = plan.openings.map { change -> String in
+            switch change {
+            case .moved(let id, let by): "\(id) moved \(Length.feetAndInches(by))"
+            case .resized(let id, let from, let to):
+                "\(id) \(Length.feetAndInches(from)) → \(Length.feetAndInches(to)) wide"
+            case .added(let id, _, let needsSwing): "\(id) added" + (needsSwing ? " (needs its swing)" : "")
+            case .removed(let id, _): "\(id) removed"
+            case .kindChanged(let id, let from, let to):
+                "\(id) is now a \(RoomUpdatePlan.noun(to)), not a \(RoomUpdatePlan.noun(from))"
+            }
+        }
+        return parts.isEmpty ? ["unchanged"] : parts
+    }
+
+    static func features(_ plan: RoomUpdatePlan) -> [String] {
+        let byID = Dictionary(plan.proposals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var parts: [String] = []
+        for outcome in plan.features {
+            switch outcome {
+            case .added(let featureID, let proposal):
+                parts.append("+ \(byID[proposal]?.words ?? featureID) as \(featureID)")
+            case .moved(let featureID, let proposal, let by):
+                parts.append(
+                    "\(featureID) (\(byID[proposal]?.words ?? "feature")) moved \(Length.feetAndInches(by)) to "
+                        + "MagicPlan's place")
+            case .notBroughtIn(let proposal):
+                guard let found = byID[proposal] else { continue }
+                let why =
+                    switch found.placement {
+                    case .placed: "not brought in"
+                    case .outsideRoom: "outside the room, so not brought in"
+                    case .noPosition: "no position in the plan, so not brought in"
+                    }
+                parts.append("\(found.words): \(why)")
+            case .onlyInDrawingRoom(let featureID):
+                parts.append("\(featureID) only in Drawing Room, kept")
+            }
+        }
+        if plan.wallMounted > 0 {
+            parts.append(
+                "\(plan.wallMounted) wall- or ceiling-mounted object\(plan.wallMounted == 1 ? "" : "s") not brought over"
+            )
+        }
+        return parts.isEmpty ? ["none"] : parts
+    }
+
+    static func pieces(_ furniture: FurnitureImportPlan) -> [String] {
+        var parts: [String] = []
+        let count = furniture.additions.count
+        if count > 0 {
+            let words = furniture.additions.map { $0.name.components(separatedBy: " · ").first ?? $0.name }
+            parts.append("\(count) new owned piece\(count == 1 ? "" : "s") for the catalog (\(list(words)))")
+        }
+        if furniture.alreadyInCatalog > 0 { parts.append("\(furniture.alreadyInCatalog) already in the catalog") }
+        return parts.isEmpty ? ["none new"] : parts
+    }
+
+    static func answers(_ plan: RoomUpdatePlan) -> [String] {
+        var parts = ["carried: \(plan.carried.count)"]
+        if !plan.dropped.isEmpty {
+            parts.append("dropped: " + plan.dropped.map { "\($0.what) (\($0.why))" }.joined(separator: ", "))
+        }
+        for conflict in plan.conflicts {
+            parts.append(
+                "\(value(conflict.value)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "
+                    + "\(Length.feetAndInches(conflict.new)) (\(conflict.keepsOld ? "yours" : "MagicPlan's") kept)")
+        }
+        return parts
+    }
+
+    static func finishes(_ plan: RoomUpdatePlan) -> [String] {
+        var parts: [String] = []
+        if !plan.finishesCarried.isEmpty { parts.append("carried: \(list(plan.finishesCarried))") }
+        if !plan.finishesDropped.isEmpty {
+            parts.append("dropped: " + plan.finishesDropped.map { "\($0.what) (\($0.why))" }.joined(separator: ", "))
+        }
+        return parts.isEmpty ? ["none"] : parts
+    }
+
+    /// "good: still valid (0.91 → 0.89)".
+    public static func layout(_ outcome: LayoutOutcome) -> String {
+        let scores =
+            outcome.before.flatMap { before in
+                outcome.after.map { " (\(score(before)) → \(score($0)))" }
+            } ?? ""
+        switch outcome.fate {
+        case .kept:
+            return "\(outcome.variant): still valid\(scores)"
+        case .saved(let name, _, let repaired):
+            if repaired {
+                let why = outcome.failures.isEmpty ? "" : " \(outcome.failures.joined(separator: "; "))"
+                return "\(outcome.variant):\(why) → repaired as \(name)\(scores)"
+            }
+            return "\(outcome.variant): \(list(outcome.changes)) → saved as \(name)\(scores)"
+        case .rejected(let reason):
+            return "\(outcome.variant): stays as it is, invalid; repair could not clear it: \(reason)"
+        case .alreadyUnreadable:
+            return "\(outcome.variant): already unreadable; left alone"
+        }
+    }
+
+    /// "window-1's sill".
+    public static func value(_ value: UnconfirmedValue) -> String {
+        switch value {
+        case .ceiling: "the ceiling"
+        case .sill(let id): "\(id)'s sill"
+        case .height(let id): "\(id)'s height"
+        }
+    }
+
+    static func score(_ value: Double) -> String {
+        String(format: "%.2f", value)
+    }
+
+    /// "a", "a and b", "a, b and c".
+    static func list(_ items: [String]) -> String {
+        guard let last = items.last else { return "" }
+        let rest = items.dropLast()
+        return rest.isEmpty ? last : "\(rest.joined(separator: ", ")) and \(last)"
+    }
+}
