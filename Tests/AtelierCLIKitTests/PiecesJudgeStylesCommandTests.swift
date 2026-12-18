@@ -5,7 +5,9 @@
     import AtelierDesignerTestSupport
     import AtelierEvals
     import AtelierStudio
+    import CoreGraphics
     import Foundation
+    import ImageIO
     import Testing
 
     @testable import AtelierCLIKit
@@ -17,19 +19,34 @@
 
         /// A data directory with a catalog entry holding one made-up photo, and a pieces folder with a piece linked
         /// to it, a model-only piece and a bare one.
-        static func setUp() throws -> (data: URL, pieces: URL) {
+        /// A made-up 8-by-8 PNG.
+        static func png() throws -> Data {
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.setFillColor(red: 0.6, green: 0.5, blue: 0.4, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+            let data = NSMutableData()
+            let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+            #expect(CGImageDestinationFinalize(destination))
+            return data as Data
+        }
+
+        static func setUp(photo: Data? = nil) throws -> (data: URL, pieces: URL) {
             let data = try temporaryDirectory()
             let products = LocalProductCatalog(url: data.appending(path: "catalog"), now: { date })
             let model = data.appending(path: "model.usdz")
             try (Data([0x50, 0x4B, 0x03, 0x04]) + Data(repeating: 7, count: 60)).write(to: model)
-            let photo = data.appending(path: "chair.jpg")
-            try Data("made-up photo".utf8).write(to: photo)
+            let photoFile = data.appending(path: "chair.png")
+            try (photo ?? png()).write(to: photoFile)
             let entry = try products.add(
                 CatalogEntryDraft(
                     identifiers: [ProductIdentifier.canonicalURL("https://shop.example.com/p/made-up-chair")!],
                     name: "Made-up Chair", productURL: "https://shop.example.com/p/made-up-chair",
                     provenance: .pageModel(url: "https://models.example.com/chair.usdz")),
-                workingModel: model, fullModel: nil, photos: [photo])
+                workingModel: model, fullModel: nil, photos: [photoFile])
             let folder = data.appending(path: "house/pieces")
             let catalog = PieceCatalog(url: folder)
             let size = ItemSize(width: 0.8, depth: 0.8, height: 0.8)
@@ -110,6 +127,40 @@
             #expect(console.outputText.contains("Style chosen by you, left alone (1): made-up-chair"))
             #expect(try PieceCatalog(url: pieces).piece("made-up-chair")?.style == PieceStyle(choice: choice))
             #expect(try await Self.ledger(data).privateCloudComputeCallsUsed == 0)
+        }
+
+        /// `--force` judges a current reading again (decision 1075).
+        @Test func forceJudgesACurrentReadingAgain() async throws {
+            let (data, pieces) = try Self.setUp()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let model = Self.model(profiles: try BakeoffCommandSupport.profileIDs(data: data))
+            _ = try await Self.run(["--pieces", pieces.path], data: data, model: model)
+            let again = try await Self.run(["--pieces", pieces.path, "--force"], data: data, model: model)
+            #expect(again.outputText.contains("Judged (1): made-up-chair"))
+            #expect(try await Self.ledger(data).privateCloudComputeCallsUsed == 2)
+        }
+
+        /// No cap unless `--cap` names one (decisions 1064 and 1075).
+        @Test func capRefusesPastIt() async throws {
+            let (data, pieces) = try Self.setUp()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let model = Self.model(profiles: try BakeoffCommandSupport.profileIDs(data: data))
+            await #expect(throws: ExitCode.self) {
+                _ = try await Self.run(
+                    ["--pieces", pieces.path, "--cap", "0"], data: data, model: model, billing: .subscription)
+            }
+            #expect(model.requests.isEmpty)
+        }
+
+        /// A photo that does not decode makes no call (decision 1072): the made-up photo here is text.
+        @Test func anUndecodablePhotoIsReported() async throws {
+            let (data, pieces) = try Self.setUp(photo: Data("made-up photo, not an image".utf8))
+            defer { try? FileManager.default.removeItem(at: data) }
+            let model = Self.model(profiles: try BakeoffCommandSupport.profileIDs(data: data))
+            let console = try await Self.run(["--pieces", pieces.path], data: data, model: model)
+            #expect(
+                console.outputText.contains("Photo could not be read, so no call was made on it (1): made-up-chair"))
+            #expect(model.requests.isEmpty)
         }
 
         @Test func dryRunMakesNoCall() async throws {

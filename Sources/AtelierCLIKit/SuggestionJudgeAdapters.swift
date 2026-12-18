@@ -65,13 +65,16 @@ struct PieceStyleJudgeAdapter: PieceStyleJudging {
     var modelNames: [String] { [descriptor.name] }
 
     func judge(_ request: PieceStyleRequest, profiles: [DesignProfile], modelName: String) async -> PieceStyleOutcome {
-        let photo = CGImageSourceCreateWithURL(request.imageFile as CFURL, nil).flatMap {
-            CGImageSourceCreateImageAtIndex($0, 0, nil)
-        }
+        // An image that does not decode makes no call: a reading is never made from the text alone (decision 1072).
+        guard
+            let photo = CGImageSourceCreateWithURL(request.imageFile as CFURL, nil).flatMap({
+                CGImageSourceCreateImageAtIndex($0, 0, nil)
+            })
+        else { return .unreadableImage }
         let product = JudgeProduct(
             itemID: request.pieceID, name: request.name, brand: request.maker, bulletText: request.text, photo: photo)
         let outcome = await StyleJudge.judge(
-            product, profiles: profiles, withPhoto: photo != nil, model: model, modelName: descriptor.name,
+            product, profiles: profiles, withPhoto: true, model: model, modelName: descriptor.name,
             billing: descriptor.billing, promptVersion: promptVersion, accounting: accounting,
             classifyFailure: descriptor.classifyFailure)
         if let refusal = outcome.refusal { return PieceStyleOutcome(judged: nil, errorKind: .setup, refusal: refusal) }
