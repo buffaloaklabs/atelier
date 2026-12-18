@@ -50,6 +50,75 @@
 
         // MARK: The model
 
+        // MARK: The saved suggestion's row (decision 1032)
+
+        @Test func aSavedSuggestionKeepsTheImageSuggestShowedWithTheSheetClosed() async throws {
+            let model = try await openGood()
+            model.thumbnailBinding = .drawn()
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let state = try #require(model.suggestionSheet)
+            let candidate = try #require(state.candidates.first { state.thumbnails[$0.product.id] != nil })
+            let request = try #require(state.thumbnails[candidate.product.id])
+            model.suggestionThumbnails.want(request)
+            await model.suggestionThumbnails.waitForLoads()
+            #expect(model.suggestionThumbnails.image(for: request) != nil)
+            model.closeSuggestions()
+            let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            model.suggestionPieceSaved(
+                piece, target: state.target, source: candidate.product.sources.first?.source, thumbnail: request)
+            #expect(model.savedSuggestions.first?.thumbnail == request)
+            // Carried over from Suggest…'s cache: nothing is asked again.
+            #expect(model.savedSuggestionThumbnails.image(for: request) != nil)
+            #expect(model.savedSuggestionThumbnails.inFlight == 0 && model.savedSuggestionThumbnails.queued == 0)
+        }
+
+        @Test func aSavedRowLoadsItsThumbnailThroughTheBoundLoaderAndLetsItGoWhenDone() async throws {
+            let model = try await openGood()
+            let loader = Self.drawn()
+            model.thumbnailBinding = .standIn(loader, scripted: true)
+            let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            let request = Self.request("saved-1", host: "img.example.com")
+            model.suggestionPieceSaved(
+                piece, target: SuggestionTarget(roomSlug: "living-rect", variant: "good", itemID: "sofa-1"),
+                thumbnail: request)
+            #expect(model.savedSuggestionThumbnails.hasLoader && loader.requests.isEmpty)
+            // The row comes on screen: its thumbnail is loaded with the sheet closed, and kept in memory.
+            await model.prepareSavedSuggestionThumbnails()
+            #expect(loader.requests == [request])
+            #expect(model.savedSuggestionThumbnails.image(for: request) != nil)
+            #expect(model.suggestionThumbnails.image(for: request) == nil)
+            // Closing a Suggest… sheet does not touch the saved row's cache.
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            model.closeSuggestions()
+            #expect(model.savedSuggestionThumbnails.hasLoader)
+            let saved = try #require(model.savedSuggestions.first)
+            model.forgetSaved(saved.id)
+            #expect(!model.savedSuggestionThumbnails.hasLoader)
+            #expect(model.savedSuggestionThumbnails.image(for: request) != nil)
+        }
+
+        @Test func aSavedSuggestionWithNoThumbnailAsksForNothing() async throws {
+            let model = try await openGood()
+            let loader = Self.drawn()
+            model.thumbnailBinding = .standIn(loader, scripted: true)
+            let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            model.suggestionPieceSaved(
+                piece, target: SuggestionTarget(roomSlug: "living-rect", variant: "good", itemID: "sofa-1"))
+            await model.prepareSavedSuggestionThumbnails()
+            #expect(model.savedSuggestions.first?.thumbnail == nil && loader.requests.isEmpty)
+            #expect(!model.savedSuggestionThumbnails.hasLoader)
+        }
+
+        @Test func theScriptedSavedRowGetsAMadeUpThumbnailUnderThePolicy() async throws {
+            let model = try await openGood()
+            #expect(model.firstSuggestionThumbnail() == nil)
+            model.thumbnailBinding = .drawn()
+            let request = try #require(model.firstSuggestionThumbnail())
+            #expect(request.source == "made-up" && request.url.host()?.hasSuffix("example.com") == true)
+        }
+
         @Test func theMadeUpFeedAsksNoThumbnailInTheApp() async throws {
             let model = try await openGood()
             model.thumbnailBinding = .standIn(Self.drawn(), scripted: false)

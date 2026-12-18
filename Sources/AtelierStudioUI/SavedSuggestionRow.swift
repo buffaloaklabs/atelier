@@ -2,18 +2,29 @@
     import AtelierStudio
     import SwiftUI
 
-    /// A piece saved from a suggestion's import (decision 873): its name, "Saved for sofa-1", and Use for sofa-1,
-    /// which puts it on the item as one undoable step, and Done, which leaves it in the catalog alone.
+    /// A piece saved from a suggestion's import (decision 873): the product's thumbnail as Suggest… showed it (decision
+    /// 1032), its name, "Saved for sofa-1", and Use for sofa-1, which puts it on the item as one undoable step, and
+    /// Done, which leaves it in the catalog alone.
     struct SavedSuggestionRow: View {
         let model: StudioModel
         let saved: StudioModel.SavedSuggestion
         @Environment(\.studioColors) private var colors
 
         var body: some View {
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(colors.done)
-                    .frame(width: 16, height: 16)
+            HStack(alignment: .top, spacing: 8) {
+                // The thumbnail Suggest… showed, through the same policy and loader, held in memory only (decision
+                // 1032); the check that it was saved sits on its corner.
+                SuggestionThumbnail(
+                    cache: model.savedSuggestionThumbnails, request: saved.thumbnail, name: saved.name
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, colors.done)
+                        .font(.system(size: 14))
+                        .offset(x: 4, y: 4)
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(saved.name)
                         .lineLimit(1)

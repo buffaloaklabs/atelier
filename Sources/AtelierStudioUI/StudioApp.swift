@@ -411,8 +411,10 @@
                     guard let room = model.selectedRoom, let variant = model.activeVariant,
                         let piece = model.pieces.first(where: { $0.id == saved.pieceID })
                     else { return }
+                    // With the thumbnail Suggest… would ask for the made-up index's first photo (decision 1032).
                     model.suggestionPieceSaved(
-                        piece, target: SuggestionTarget(roomSlug: room, variant: variant, itemID: saved.itemID))
+                        piece, target: SuggestionTarget(roomSlug: room, variant: variant, itemID: saved.itemID),
+                        thumbnail: model.firstSuggestionThumbnail())
                 }
             }
             if let itemID = options.piecePicker {
@@ -1103,6 +1105,7 @@
             await model?.prepareSurfaceImages()
             StudioLaunch.watchdog?.reached("loading Suggest…'s thumbnails")
             await model?.prepareSuggestionThumbnails()
+            await model?.prepareSavedSuggestionThumbnails()
             StudioLaunch.watchdog?.reached("drawing the room in 3D")
             await model?.waitForRoom3D()
             await model?.waitForRoom3DDrawn()
