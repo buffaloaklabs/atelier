@@ -527,6 +527,29 @@
         /// look (decision 426); read with the catalog.
         var pieceOutlines: [String: PieceOutline] = [:]
 
+        // MARK: Pieces' styles (`StudioModel+PieceStyles`, decisions 1060 to 1069)
+
+        /// What judges a piece's style; `nil` (tests, screenshots, a launch from the command line) judges nothing.
+        @ObservationIgnored var pieceStyleJudge: (any PieceStyleJudging)?
+        /// The model the owner chose for the judge, in the app's defaults on a plain launch; a throwaway suite holding
+        /// none otherwise, so nothing judges on its own (decision 1069).
+        @ObservationIgnored var pieceStyleJudgeSetting = PieceStyleJudgeSetting(
+            defaults: UserDefaults(suiteName: "atelier-judge-\(UUID().uuidString)") ?? .standard)
+        /// The judge's chosen model, read again when the setting changes here, so the views redraw.
+        var chosenStyleJudgeModel: String?
+        /// The pieces being judged now, by ID.
+        var judgingPieceIDs: Set<String> = []
+        /// The last judging's words for a piece, by ID: a failure or a refusal; cleared when it is judged.
+        var pieceStyleNotes: [String: String] = [:]
+        /// The judging calls running, which waiting for in tests and screenshots ends.
+        @ObservationIgnored var styleJudgingTasks: [Task<Void, Never>] = []
+        /// Draws a model-only piece for the judge: `ModelPreview`'s picture; tests set a made-up file.
+        @ObservationIgnored var styleRenderer: PieceStyleJudgingPass.Renderer = { piece, model in
+            await StudioModel.renderForJudging(piece, model: model)
+        }
+        /// The room's style from its pieces, cached by layout and catalog.
+        @ObservationIgnored var piecesStyleCache: (layout: Layout, pieces: [Piece], blend: PieceStyleBlend)?
+
         // MARK: Placing pieces (`StudioModel+PlacePieces`, decisions 490 to 494)
 
         /// The piece a drag from the sidebar carries, set when the drag begins; the canvas reads it while the pointer

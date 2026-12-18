@@ -102,10 +102,20 @@
         @State private var boardFolder: URL?
         @State private var boardProblem: String?
 
+        /// The models the style judge offers, and where the owner's choice is kept (decision 1069).
+        let styleJudgeModels: [String]
+        let styleJudgeSetting: PieceStyleJudgeSetting
+        @State private var styleJudgeModel = ""
+
         init(
             dataDirectory: URL, spending: (any GenerationSpending)?, secrets: any SecretStore,
-            boardLocation: HouseBoardLocation = HouseBoardLocation(defaults: .standard)
+            boardLocation: HouseBoardLocation = HouseBoardLocation(defaults: .standard),
+            styleJudgeModels: [String] = [],
+            styleJudgeSetting: PieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
         ) {
+            self.styleJudgeModels = styleJudgeModels
+            self.styleJudgeSetting = styleJudgeSetting
+            _styleJudgeModel = State(initialValue: styleJudgeSetting.chosenModel(among: styleJudgeModels) ?? "")
             self.boardLocation = boardLocation
             _boardFolder = State(initialValue: boardLocation.chosenURL)
             self.dataDirectory = dataDirectory
@@ -151,6 +161,24 @@
                             .disabled(!tripo.canSave)
                             .keyboardShortcut(.defaultAction)
                     }
+                }
+                Section("Style judge") {
+                    Picker("Model", selection: $styleJudgeModel) {
+                        Text("None chosen").tag("")
+                        ForEach(styleJudgeModels, id: \.self) { Text($0).tag($0) }
+                    }
+                    .onChange(of: styleJudgeModel) {
+                        if styleJudgeModel.isEmpty {
+                            styleJudgeSetting.clear()
+                        } else {
+                            styleJudgeSetting.choose(styleJudgeModel)
+                        }
+                    }
+                    Text(
+                        "Judges a piece's style from its photo or model when it is added, once a model is chosen here "
+                            + "or in the piece sheet. Each judgment is one call, counted in the ledger."
+                    )
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Section("House project") {
                     LabeledContent("Window board folder") {
@@ -220,6 +248,8 @@
                     secrets: StudioLaunch.secrets,
                     // A screenshot never shows the owner's chosen folder: a throwaway suite holds none.
                     boardLocation: HouseBoardLocation(
+                        defaults: UserDefaults(suiteName: "atelier-settings-shot-\(UUID().uuidString)") ?? .standard),
+                    styleJudgeSetting: PieceStyleJudgeSetting(
                         defaults: UserDefaults(suiteName: "atelier-settings-shot-\(UUID().uuidString)") ?? .standard))
                 HStack {
                     Spacer()

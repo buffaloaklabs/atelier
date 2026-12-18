@@ -21,6 +21,20 @@
             }
         }
 
+        /// `--piece-styles`, the made-up readings for the screenshots (decision 1068), needs the made-up house.
+        @Test func pieceStylesNeedsTheFixtureHouse() throws {
+            let styles = ["--piece-styles", "Fixtures/studio/piece-styles.json"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--piece-styles", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/made-up/house"] + styles)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--piece-styles", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app"] + styles)
+            }
+            let options = try StudioLaunchOptions.parse(["app"] + house + room + styles)
+            #expect(options.pieceStyles?.lastPathComponent == "piece-styles.json")
+            #expect(!options.readsHouseLocation)
+        }
+
         @Test func suggestNeedsTheScriptAndARoom() throws {
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--suggest", "without --suggestion-script")) {
                 try StudioLaunchOptions.parse(["app"] + house + room + ["--suggest", "sofa-1"])

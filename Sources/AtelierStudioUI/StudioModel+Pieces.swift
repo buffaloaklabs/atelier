@@ -464,6 +464,9 @@
                 attachProblems[saved.id] = nil
                 pendingAttach = Task { await attachPending(pending, to: saved) }
             }
+            // A new piece is judged once, after its model lands, when the owner has chosen the judge's model
+            // (decisions 1062 and 1069).
+            judgeStyleAfterSave(saved.id, isNew: state.pieceID == nil, modelChanged: state.pendingModel != nil)
         }
 
         /// Waits for a pending model being attached after a save, for tests and screenshots.
@@ -518,6 +521,7 @@
                 }
             }
             reloadPieces(readingPlacements: false)
+            if case .success = outcome { judgeStyleAfterSave(id, isNew: false, modelChanged: true) }
             await waitForModelChecks()
         }
 

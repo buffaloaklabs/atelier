@@ -14,7 +14,9 @@
             Text("None").tag(String?.none)
             Divider()
             ForEach(model.styleChoices, id: \.id) { profile in
-                Text(profile.title).tag(Optional(profile.id))
+                // The style the placed pieces are closest to is marked (decision 1066).
+                Text(profile.id == model.closestStyleID ? "\(profile.title) — closest to your pieces" : profile.title)
+                    .tag(Optional(profile.id))
             }
             if let id = model.activeStyleID, !model.styleChoices.contains(where: { $0.id == id }) {
                 Divider()

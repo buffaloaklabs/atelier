@@ -299,11 +299,12 @@
                 let designer, let openRoom
             else { return }
             designerSheet = nil
+            let kept = sheet.keepsLockedPieces ? sheet.lockedItems : []
+            // The kept pieces' styles go into every call's prompt (decision 1065).
             let request = DesignRequest(
                 roomSlug: openRoom.slug, briefText: sheet.brief, profileIDs: sheet.checkedProfileIDs,
-                modelName: sheet.modelName, path: sheet.path,
-                keptItems: sheet.keepsLockedPieces ? sheet.lockedItems : [], attachPlanImage: sheet.attachPlanImage,
-                includeCoverings: sheet.suggestCoverings)
+                modelName: sheet.modelName, path: sheet.path, keptItems: kept, attachPlanImage: sheet.attachPlanImage,
+                includeCoverings: sheet.suggestCoverings, keptPieces: keptPieceNotes(for: kept))
             designRun = DesignRunState(
                 kind: .design, roomSlug: openRoom.slug, modelName: sheet.modelName,
                 cards: request.profileIDs.enumerated().map { index, profileID in
@@ -482,6 +483,13 @@
             Task { await refreshTally() }
         }
 
+        /// The items locked in any of `layouts`, each once by ID in the first layout's order: the pieces a critique
+        /// keeps, whose styles its prompts list (decision 1065).
+        nonisolated static func lockedItems(of layouts: [Layout]) -> [PlacedItem] {
+            var seen: Set<String> = []
+            return layouts.flatMap(\.items).filter { $0.locked && seen.insert($0.id).inserted }
+        }
+
         func dismissCritique() {
             critiqueSheet = nil
         }
@@ -512,7 +520,8 @@
                     text: sheet.brief, roomType: room.room.roomType, requiredZones: [], requiredKinds: [],
                     keptItems: []),
                 candidates: candidates, modelName: sheet.modelName, rounds: sheet.rounds,
-                attachPlanImages: sheet.attachPlanImages, playbook: playbook)
+                attachPlanImages: sheet.attachPlanImages, playbook: playbook,
+                keptPieces: keptPieceNotes(for: StudioModel.lockedItems(of: candidates.map(\.layout))))
             designRun = DesignRunState(
                 kind: .critique, roomSlug: openRoom.slug, modelName: sheet.modelName,
                 cards: [.init(id: 0, title: "Critic", stage: .critic(call: 0, ofAtMost: sheet.mostCalls))])
