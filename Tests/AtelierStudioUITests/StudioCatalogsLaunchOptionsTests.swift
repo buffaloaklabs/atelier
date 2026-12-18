@@ -20,6 +20,24 @@
             #expect(options.catalogsDemo && !options.catalogsPane)
         }
 
+        @Test func updateNeedsThePaneAndExcludesTheOtherFlows() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--catalogs-update", "without --catalogs-pane"))
+            {
+                try StudioLaunchOptions.parse(
+                    ["app"] + house + ["--catalogs-demo", "--catalogs-update", "example-home"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--catalogs-update", "--catalogs-remove")) {
+                try StudioLaunchOptions.parse(
+                    ["app"] + house + [
+                        "--catalogs-demo", "--catalogs-pane", "--catalogs-update", "example-home", "--catalogs-remove",
+                        "example-home",
+                    ])
+            }
+            let options = try StudioLaunchOptions.parse(
+                ["app"] + house + ["--catalogs-demo", "--catalogs-pane", "--catalogs-update", "example-home"])
+            #expect(options.catalogsUpdate == "example-home")
+        }
+
         @Test func thePaneAndItsFlowsNeedTheDemo() throws {
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--catalogs-pane", "without --catalogs-demo")) {
                 try StudioLaunchOptions.parse(["app"] + house + ["--catalogs-pane"])

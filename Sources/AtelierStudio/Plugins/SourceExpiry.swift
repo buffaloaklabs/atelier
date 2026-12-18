@@ -17,6 +17,16 @@ extension ProductSourceRef {
         guard let expiresAt else { return false }
         return now >= expiresAt.addingTimeInterval(Double(graceDays) * 86_400)
     }
+
+    /// This entry's `expiresAt` under a refresh limit of `refreshDays` (decision 1030): `fetchedAt` plus `refreshDays`
+    /// when that is earlier than its own, or when it had none, and its own otherwise, so a longer limit never extends
+    /// it. An entry read before stamps existed has no `fetchedAt` and keeps what it has.
+    public func expiry(underRefreshDays refreshDays: Int) -> Date? {
+        guard let fetchedAt else { return expiresAt }
+        let limit = fetchedAt.addingTimeInterval(Double(refreshDays) * 86_400)
+        guard let expiresAt else { return limit }
+        return min(expiresAt, limit)
+    }
 }
 
 /// Where the index's products are filtered for the studio and the CLI (decisions 874 and 913).
@@ -153,6 +163,29 @@ extension SuggestionStore {
         ((try? FileManager.default.contentsOfDirectory(atPath: photos.path)) ?? []).filter {
             ids.contains(($0 as NSString).deletingPathExtension)
         }.count
+    }
+
+    /// Moves each of `id`'s entries' `expiresAt` to its expiry under `refreshDays`
+    /// (`ProductSourceRef.expiry(underRefreshDays:)`), so a shorter refresh limit reaches what is already indexed and a
+    /// longer one changes nothing (decision 1030).
+    /// Rewrites `products.json` once, under the index's lock, and only when an entry moved; returns how many moved.
+    public func shortenExpiry(source id: String, refreshDays: Int) throws(SuggestionStoreError) -> Int {
+        guard hasIndex else { return 0 }
+        return try locked { () throws(SuggestionStoreError) -> Int in
+            var moved = 0
+            var products = try products()
+            for index in products.indices {
+                for entry in products[index].sources.indices where products[index].sources[entry].source == id {
+                    let current = products[index].sources[entry]
+                    let earlier = current.expiry(underRefreshDays: refreshDays)
+                    guard earlier != current.expiresAt else { continue }
+                    products[index].sources[entry].expiresAt = earlier
+                    moved += 1
+                }
+            }
+            if moved > 0 { try write(products: products) }
+            return moved
+        }
     }
 
     /// `purgeExpired(now:graceDays:)` for one source's entries only.

@@ -657,6 +657,9 @@
         @ObservationIgnored var thumbnailBinding: SuggestionThumbnailBinding?
         /// The thumbnails decoded this session, in memory only (decision 1013).
         @ObservationIgnored let suggestionThumbnails = SuggestionThumbnailCache()
+        /// The thumbnails of PIECES' saved-suggestion rows, in memory only, apart from Suggest…'s so closing the sheet
+        /// does not cancel theirs (decision 1032).
+        @ObservationIgnored let savedSuggestionThumbnails = SuggestionThumbnailCache()
 
         // MARK: Designer runs (`StudioModel+Designer`)
 

@@ -148,7 +148,7 @@ Good cases are small and awkward. Ten rows that each break one thing teach you m
 
 ### A source that allows no automated access
 
-Some sources allow no feed and no crawl, only a person browsing. A plugin can still carry their terms and read the pages its user sends to Drawing Room from Safari: set `"automatedAccess": "none"` and `"pages": { "from": "user", "extract": "jsonld", "maxPages": 1 }`, give `feed.url` as the site's address and `format` as `json`, and map any extra fields from the page's JSON-LD product (`"evidence.material": "material"`). Drawing Room fetches nothing, not even photos: each page is read from what was captured and added to the plugin's catalog, and its products are judged from their text. Only `feed.url`'s host is claimed; the page's address is kept without its query or fragment. Test it with a saved page, `tests/<case>/page.html`, which `plugins check` reads exactly as a sent page is read. `Fixtures/plugins/example-user-pages/` in the Drawing Room repository is a complete example. Only one installed plugin may read a given host; if two do, the pages go to neither.
+Some sources allow no feed and no crawl, only a person browsing. A plugin can still carry their terms and read the pages its user sends to Drawing Room from Safari: set `"automatedAccess": "none"` and `"pages": { "from": "user", "extract": "jsonld", "maxPages": 1 }`, give `feed.url` as the site's address and `format` as `json`, and map any extra fields from the page's JSON-LD product (`"evidence.material": "material"`). Drawing Room fetches nothing, not even photos: each page is read from what was captured and added to the plugin's catalog, and its products are judged from their text. Only `feed.url`'s host is claimed; the page's address is kept without its query or fragment, or the JSON-LD product's own `url` in that form when it is `https` on the page's host. Test it with a saved page, `tests/<case>/page.html`, which `plugins check` reads exactly as a sent page is read. `Fixtures/plugins/example-user-pages/` in the Drawing Room repository is a complete example. Only one installed plugin may read a given host; if two do, the pages go to neither.
 
 ## Tier 2, a program
 
@@ -208,7 +208,7 @@ The terms are data, stated by you and accepted by the person who installs the pl
 | `mayKeepPhotos` | When false, a photo is deleted once it is judged. An update that turns it off deletes the photos already kept. |
 | `mayKeepModels` | Recorded; Drawing Room keeps no model from a catalog in this version. |
 | `mayShowInApp` | When false, the studio hides the products; the command line still lists them. |
-| `refreshDays` | A product is expired this many days after it was fetched: hidden by default, shown only marked as expired with its price as last seen, never as current. |
+| `refreshDays` | A product is expired this many days after it was fetched: hidden by default, shown only marked as expired with its price as last seen, never as current. When an update or the owner's tightening shortens it, the products already stored expire by the shorter limit at once. |
 | `removalDeadlineDays` | An expired product is deleted after a grace of a week, or this many days when fewer. A product the source dropped goes at the next complete run. |
 | `automatedAccess` | `none`: nothing may fetch the source, so a feed, crawl or program plugin is refused, and only a plugin that reads the pages its user sends (above, "A source that allows no automated access") may say it; its photos are not fetched either. `feed`: the source's published feed or API only. `allowed`: a crawl of product pages, within `robots.txt` and the limits. |
 | `attribution` | Shown under each of the source's products in Suggest… and in the footer. |
@@ -249,6 +249,8 @@ When you publish a new version, the person who installed the plugin runs
 atelier plugins update example-lamps
 ```
 
+or presses Update… on the plugin in Drawing Room's Settings > Catalogs, which shows the same summary and asks the same question (a program plugin is updated from the command line for now).
+
 Drawing Room reads the plugin again from where it was installed: the same folder, or the same git address, checked out again at its newest commit. `--from <folder or https address>` reads it from somewhere else. The new copy is checked as an install is, and Drawing Room shows what changed, old beside new:
 
 - the version, and each manifest field that differs;
@@ -264,7 +266,7 @@ What an accepted update keeps:
 
 - **Settings and secrets** whose key the new version still declares the same way. A setting you removed loses its saved value, and a removed secret is deleted from the Keychain. A setting you turn from plain to secret, or the reverse, loses its value and must be set again, so avoid it.
 - **The owner's tightenings.**
-- **The products already fetched.** Where your new terms are stricter, they apply to the stored data at once: turning off `mayStoreProducts` deletes the stored products, turning off `mayKeepPhotos` deletes the photos kept, and a shorter `removalDeadlineDays` deletes expired products past the new grace. Looser terms apply from the next run.
+- **The products already fetched.** Where your new terms are stricter, they apply to the stored data at once: turning off `mayStoreProducts` deletes the stored products, turning off `mayKeepPhotos` deletes the photos kept, a shorter `refreshDays` moves the stored products' expiry earlier, to their fetch time plus the new days, and a shorter `removalDeadlineDays` deletes expired products past the new grace. Looser terms apply from the next run: a longer `refreshDays` never extends a product already stored.
 
 So, when you publish a version:
 

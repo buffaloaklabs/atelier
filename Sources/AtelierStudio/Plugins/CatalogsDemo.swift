@@ -10,7 +10,9 @@ import Foundation
 ///   so the pane shows the token as still needed.
 /// - `example-home` ("Example Home") was run 35 days ago, so its 30-day listings expired five days ago, within its seven-day removal deadline: expired but kept.
 ///
-/// Both plugins' products are indexed into `suggestions`, beside whatever the store already holds.
+/// Both plugins' products are indexed into `suggestions`, beside whatever the store already holds. Each is installed from
+/// its own folder under `demo-plugin-sources/`, which stays as its recorded origin, so `publishUpdate(of:in:)` can write
+/// a new version there for Update… to read (`--catalogs-update`, decision 1033).
 public enum CatalogsDemo {
     struct Plugin {
         var id: String
@@ -50,13 +52,10 @@ public enum CatalogsDemo {
     /// Installs both plugins into `dataDirectory`'s plugin store as an owner who accepted them, runs each over its
     /// stand-in network at its own time and indexes the products into `suggestions`.
     public static func install(into dataDirectory: URL, suggestions: SuggestionStore, now: Date) throws {
-        let scratch = dataDirectory.appending(path: ".demo-plugins", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: scratch) }
         let store = PluginStore(dataDirectory: dataDirectory)
         for plugin in plugins {
             let ran = now.addingTimeInterval(-Double(plugin.ranDaysAgo) * 86_400)
-            let folder = scratch.appending(path: plugin.id, directoryHint: .isDirectory)
+            let folder = sourceFolder(plugin.id, in: dataDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try ContractCoding.encoder.encode(manifest(plugin)).write(to: folder.appending(path: "plugin.json"))
             let installer = PluginInstaller(
@@ -76,6 +75,32 @@ public enum CatalogsDemo {
             _ = try CatalogIndexer.index(
                 plugin.id, store: suggestions, registry: SourceRegistry.loadInstalled(store: suggestions), now: ran)
         }
+    }
+
+    /// Where plugin `id` is installed from: `<dataDirectory>/demo-plugin-sources/<id>/`.
+    public static func sourceFolder(_ id: String, in dataDirectory: URL) -> URL {
+        dataDirectory.appending(path: "demo-plugin-sources/\(id)", directoryHint: .isDirectory)
+    }
+
+    /// Writes version 1.1.0 of plugin `id` where it was installed from, as its source publishing a new version would:
+    /// new terms (a later terms version, a removal deadline of three days in place of seven) and one more declared host,
+    /// `images.example.com`. Under it `example-home`'s listings, expired five days ago,
+    /// are past their removal deadline, so the update's summary says it deletes them.
+    public static func publishUpdate(of id: String, in dataDirectory: URL) throws {
+        guard let plugin = plugins.first(where: { $0.id == id }) else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: id])
+        }
+        try ContractCoding.encoder.encode(updatedManifest(plugin)).write(
+            to: sourceFolder(id, in: dataDirectory).appending(path: "plugin.json"))
+    }
+
+    static func updatedManifest(_ plugin: Plugin) -> PluginManifest {
+        var manifest = manifest(plugin)
+        manifest.version = "1.1.0"
+        manifest.terms.termsVersion = "2026-12-15"
+        manifest.terms.removalDeadlineDays = 3
+        manifest.network.hosts.append("images.example.com")
+        return manifest
     }
 
     static func manifest(_ plugin: Plugin) -> PluginManifest {

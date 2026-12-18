@@ -42,6 +42,12 @@
             .formStyle(.grouped)
             .frame(width: 560)
             .onAppear { model.reload() }
+            // Update…'s review (decision 1033), a sheet over the pane: what changed, then one question.
+            .sheet(
+                isPresented: Binding(get: { model.update != nil }, set: { if !$0 { model.cancelUpdate() } })
+            ) {
+                if let state = model.update { PluginUpdateSheet(model: model, state: state) }
+            }
         }
 
         /// The removal question in the pane itself: what goes, what stays, Cancel and Remove.
@@ -180,8 +186,12 @@
                     .multilineTextAlignment(.trailing)
                 }
                 if !row.intact {
-                    Text("Changed since you accepted it, so it will not run. Remove it and install it again.")
-                        .font(.callout).foregroundStyle(colors.hard)
+                    Text(
+                        "Changed since you accepted it, so it will not run. Update… reads it again from its source; "
+                            + "or remove it and install it again."
+                    )
+                    .font(.callout).foregroundStyle(colors.hard)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(row.settings) { setting in settingRow(row, setting) }
                 tightenings(row)
@@ -194,6 +204,12 @@
                         .help(model.running.contains(row.id) ? "Wait for the run to finish" : "Remove this plugin")
                     Spacer()
                     if model.running.contains(row.id) { ProgressView().controlSize(.small) }
+                    Button("Update…") { model.beginUpdate(row.id) }
+                        .disabled(model.running.contains(row.id) || model.update != nil)
+                        .help(
+                            model.running.contains(row.id)
+                                ? "Wait for the run to finish"
+                                : "Read it again from its source and review what changed")
                     Button("Run") { model.run(row.id) }
                         .disabled(!row.intact || model.running.contains(row.id) || !row.missingSettings.isEmpty)
                         .help(
@@ -294,6 +310,86 @@
                     }
                     .disabled(row.tightenings.isEmpty)
                 }
+            }
+        }
+    }
+
+    /// Update…'s sheet (decision 1033): the new version read from the plugin's source, `PluginUpdateSummary`'s lines as
+    /// `atelier plugins update` prints them, and one question, its button destructive when accepting deletes stored
+    /// data or adds reach; then what happened, or why it was refused, in words.
+    struct PluginUpdateSheet: View {
+        @Environment(\.studioColors) private var colors
+        let model: CatalogsModel
+        let state: CatalogsModel.UpdateState
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title).font(.headline)
+                content
+            }
+            .padding(20)
+            .frame(width: 600, alignment: .leading)
+        }
+
+        private var title: String {
+            switch state.phase {
+            case .preparing, .asking: "Update \(state.name)?"
+            case .applying: "Updating \(state.name)…"
+            case .done: "\(state.name)"
+            case .failed: "\(state.name) was not updated"
+            }
+        }
+
+        @ViewBuilder private var content: some View {
+            switch state.phase {
+            case .preparing:
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Reading \(state.name) again from its source…").foregroundStyle(.secondary)
+                }
+                buttons { Button("Cancel") { model.cancelUpdate() }.keyboardShortcut(.cancelAction) }
+            case .asking(let lines, let blocked, let destructive, let confirm):
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            Text(line).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .frame(maxHeight: 420)
+                if blocked {
+                    Text("The new version's manifest has errors; it cannot be updated.").foregroundStyle(colors.hard)
+                }
+                buttons {
+                    Button("Cancel") { model.cancelUpdate() }.keyboardShortcut(.cancelAction)
+                    Button(confirm, role: destructive ? .destructive : nil) { model.confirmUpdate() }
+                        .disabled(blocked)
+                        .help("Accept what changed")
+                }
+            case .applying:
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Swapping in the new copy…").foregroundStyle(.secondary)
+                }
+            case .done(let lines):
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        Text(line).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                buttons { Button("Done") { model.cancelUpdate() }.keyboardShortcut(.defaultAction) }
+            case .failed(let why):
+                Text(why).foregroundStyle(colors.hard).fixedSize(horizontal: false, vertical: true)
+                buttons { Button("Close") { model.cancelUpdate() }.keyboardShortcut(.defaultAction) }
+            }
+        }
+
+        private func buttons<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+            HStack {
+                Spacer()
+                content()
             }
         }
     }
