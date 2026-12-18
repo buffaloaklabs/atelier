@@ -57,6 +57,8 @@
             var target: SuggestionTarget?
             /// The source and terms of that suggestion, written to the piece once it is saved (decision 953).
             var origin: SuggestionOrigin?
+            /// That suggestion's thumbnail as Suggest… asked for it, shown on the saved piece's row (decision 1032).
+            var thumbnail: SuggestionThumbnailRequest?
 
             /// Whether the row waits on the owner or has stopped: nothing runs for it.
             var isIdle: Bool {
@@ -868,7 +870,8 @@
                     reloadPieces(readingPlacements: false)
                 }
                 if let target = row.target, let piece {
-                    suggestionPieceSaved(piece, target: target, source: row.origin?.source)
+                    suggestionPieceSaved(
+                        piece, target: target, source: row.origin?.source, thumbnail: row.thumbnail)
                 }
                 endListingRow(id)
                 return

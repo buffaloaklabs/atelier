@@ -335,5 +335,154 @@
             #expect(model.problem?.contains("nothing was removed") == true)
             #expect(model.rows.count == 1)
         }
+
+        // MARK: Update… (decision 1033)
+
+        /// Publishes a new version of the fixture's plugin where it was installed from.
+        private func publish(_ f: Fixture, _ edit: (inout PluginManifest) -> Void) throws {
+            var manifest = plugin().manifest
+            edit(&manifest)
+            try ContractCoding.encoder.encode(manifest).write(to: f.folder.appending(path: "plugin.json"))
+        }
+
+        @Test func anUpdateShowsWhatChangedAndChangesNothingUntilYes() async throws {
+            let f = try fixture()
+            try await installed(f)
+            let trust = try Data(contentsOf: PluginStore(dataDirectory: f.data).trustFile)
+            try publish(f) {
+                $0.version = "1.1.0"
+                $0.network.hosts.append("images.example.com")
+            }
+            f.model.beginUpdate("example-lamps")
+            #expect(f.model.update?.phase == .preparing)
+            await f.model.waitForIdle()
+            guard case .asking(let lines, let blocked, let destructive, let confirm)? = f.model.update?.phase else {
+                Issue.record("expected the summary, got \(String(describing: f.model.update))")
+                return
+            }
+            // The CLI's words, and a destructive yes for the host it adds.
+            #expect(lines.first == "Example Lamps 1.0.0 -> 1.1.0 (id example-lamps, tier 1)")
+            #expect(lines.contains("  hosts added: images.example.com"))
+            #expect(!blocked && destructive && confirm == "Accept and Update")
+            #expect(try Data(contentsOf: PluginStore(dataDirectory: f.data).trustFile) == trust)
+            #expect(f.model.rows.first?.version == "1.0.0")
+            f.model.confirmUpdate()
+            #expect(f.model.update?.phase == .applying)
+            await f.model.waitForIdle()
+            guard case .done(let words)? = f.model.update?.phase else {
+                Issue.record("expected the outcome, got \(String(describing: f.model.update))")
+                return
+            }
+            #expect(words.first == "Updated Example Lamps to 1.1.0.")
+            #expect(f.model.runResults["example-lamps"]?.hasPrefix("Updated Example Lamps to 1.1.0.") == true)
+            #expect(f.model.rows.first?.version == "1.1.0" && f.model.rows.first?.intact == true)
+            f.model.cancelUpdate()
+            #expect(f.model.update == nil)
+        }
+
+        @Test func cancelingAnUpdateRemovesTheStagedCopy() async throws {
+            let f = try fixture()
+            try await installed(f)
+            try publish(f) { $0.version = "1.2.0" }
+            f.model.beginUpdate("example-lamps")
+            await f.model.waitForIdle()
+            guard case .asking(_, _, let destructive, let confirm)? = f.model.update?.phase else {
+                Issue.record("expected the summary, got \(String(describing: f.model.update))")
+                return
+            }
+            #expect(!destructive && confirm == "Update")
+            f.model.cancelUpdate()
+            let root = PluginStore(dataDirectory: f.data).root
+            let left = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+            #expect(left.filter { $0.hasPrefix(".staging-") || $0.hasPrefix(".incoming-") }.isEmpty, "\(left)")
+            #expect(try PluginStore(dataDirectory: f.data).verify("example-lamps").manifest.version == "1.0.0")
+        }
+
+        @Test func anUnchangedUpdateSaysSoWithoutAsking() async throws {
+            let f = try fixture()
+            try await installed(f)
+            f.model.beginUpdate("example-lamps")
+            await f.model.waitForIdle()
+            guard case .done(let words)? = f.model.update?.phase else {
+                Issue.record("expected the outcome, got \(String(describing: f.model.update))")
+                return
+            }
+            #expect(words == ["Nothing changed: Example Lamps 1.0.0 is as you accepted it."])
+        }
+
+        @Test func anUpdateThatDeletesStoredDataAsksWithADestructiveButton() async throws {
+            let f = try fixture()
+            try await installed(f)
+            _ = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            f.model.run("example-lamps")
+            await f.model.waitForIdle()
+            #expect(try !SuggestionStore(dataDirectory: f.data).products().isEmpty)
+            try publish(f) {
+                $0.version = "1.1.0"
+                $0.terms.mayStoreProducts = false
+            }
+            f.model.beginUpdate("example-lamps")
+            await f.model.waitForIdle()
+            guard case .asking(let lines, _, let destructive, let confirm)? = f.model.update?.phase else {
+                Issue.record("expected the summary, got \(String(describing: f.model.update))")
+                return
+            }
+            #expect(destructive && confirm == "Delete and Update")
+            #expect(lines.contains { $0.contains("accepting deletes its") })
+            #expect(try !SuggestionStore(dataDirectory: f.data).products().isEmpty)
+            f.model.confirmUpdate()
+            await f.model.waitForIdle()
+            #expect(try SuggestionStore(dataDirectory: f.data).products().isEmpty)
+        }
+
+        @Test func anUpdateWhileTheCopyIsLockedIsRefusedAsBusy() async throws {
+            let f = try fixture()
+            try await installed(f)
+            try publish(f) { $0.version = "1.1.0" }
+            f.model.beginUpdate("example-lamps")
+            await f.model.waitForIdle()
+            let held = try PluginStore(dataDirectory: f.data).lockPlugin("example-lamps")
+            f.model.confirmUpdate()
+            await f.model.waitForIdle()
+            held.release()
+            guard case .failed(let why)? = f.model.update?.phase else {
+                Issue.record("expected the refusal, got \(String(describing: f.model.update))")
+                return
+            }
+            #expect(why == "Example Lamps is running or being updated elsewhere; update it when that ends.")
+            #expect(try PluginStore(dataDirectory: f.data).verify("example-lamps").manifest.version == "1.0.0")
+        }
+
+        @Test func anUpdateIsRefusedWhileThePaneRunsThePlugin() async throws {
+            let f = try fixture()
+            try await installed(f)
+            _ = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            f.model.run("example-lamps")
+            f.model.beginUpdate("example-lamps")
+            #expect(f.model.update?.phase == .failed("Example Lamps is running; update it when the run ends."))
+            await f.model.waitForIdle()
+        }
+
+        @Test func aProgramPluginsUpdateIsRefusedWhileNoProgramHostIsBound() async throws {
+            let data = try temporaryDirectory()
+            let installer = PluginInstaller(
+                store: PluginStore(dataDirectory: data), fetcher: StandInSourceFetcher(), now: { Self.fetched },
+                programs: StandInProgramHost())
+            _ = try installer.accept(
+                try await installer.prepare(.folder(repoRoot.appending(path: "Fixtures/plugins/example-sh-api"))))
+            let model = CatalogsModel(
+                dataDirectory: data,
+                services: PluginServices(transport: StandInTransport(), secrets: InMemoryPluginSecrets()),
+                now: { Self.fetched }, sleep: { _ in })
+            await model.waitForIdle()
+            let id = try #require(model.rows.first?.id)
+            model.beginUpdate(id)
+            await model.waitForIdle()
+            guard case .failed(let why)? = model.update?.phase else {
+                Issue.record("expected the refusal, got \(String(describing: model.update))")
+                return
+            }
+            #expect(why.contains("runs no program plugin yet") && why.contains("atelier plugins update \(id)"))
+        }
     }
 #endif

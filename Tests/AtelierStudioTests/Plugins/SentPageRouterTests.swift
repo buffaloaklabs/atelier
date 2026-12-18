@@ -261,6 +261,63 @@ struct SentPageRouterTests {
         #expect(try rig.newestCatalog().products.count == 1)
     }
 
+    /// The fixture's product node with no SKU and `url` set to `address`, a made-up address.
+    static func node(url address: String) -> String {
+        blocks[0].replacingOccurrences(of: "\"sku\": \"UP-7\", ", with: "\"url\": \"\(address)\", ")
+    }
+
+    @Test func theProductNodesOwnAddressOnThePagesHostIsItsIdentity() async throws {
+        let rig = try Rig()
+        defer { rig.clean() }
+        try await rig.install()
+        // A site that tells products apart only by the query: the node states each product's own address.
+        let page = Self.sent(
+            Self.page(
+                "/item?id=7&session=tok_9f8e7d6c",
+                jsonLD: [Self.node(url: "https://pages.example.com/products/up-7-moss/?ref=made-up#top")]))
+        #expect(rig.route([page])[page.id] == "Added to Example User Pages's catalog.")
+        let product = try #require(try rig.newestCatalog().products.first)
+        #expect(product.pageURL == "https://pages.example.com/products/up-7-moss")
+        #expect(product.itemID == product.pageURL)
+        let indexed = try #require(try rig.suggestions.products().first)
+        #expect(indexed.pageURL == "https://pages.example.com/products/up-7-moss")
+        // A second product on the same page address, with its own node address, is another product.
+        let other = Self.sent(
+            Self.page("/item?id=8", jsonLD: [Self.node(url: "/products/up-8-rust")]), after: 90)
+        _ = rig.route([other])
+        #expect(
+            Set(try rig.newestCatalog().products.map(\.itemID)) == [
+                "https://pages.example.com/products/up-7-moss", "https://pages.example.com/products/up-8-rust",
+            ])
+        for file in [
+            try #require(SourceRegistry.newestCatalogFile(in: rig.suggestions.sourceFolder(Self.id))),
+            rig.suggestions.productsFile,
+        ] {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for secret in ["session", "tok_9f8e7d6c", "ref=", "#top"] { #expect(!text.contains(secret), "\(secret)") }
+        }
+    }
+
+    @Test(arguments: [
+        "https://img.example.com/products/up-7",  // another host
+        "http://pages.example.com/products/up-7",  // not https
+        "https://pages.example.com:8443/products/up-7",  // another port
+        "https://user:pass@pages.example.com.evil.example/products/up-7",  // a lookalike host
+        "mailto:someone@example.com",  // not a web address
+    ])
+    func aNodeAddressElsewhereKeepsThePagesCanonicalAddress(_ address: String) throws {
+        let manifest = try PluginManifest.read(Data(contentsOf: Self.folder.appending(path: "plugin.json")))
+        let reading = SentPageReader.read(
+            jsonLD: [Self.node(url: address)],
+            pageURL: try #require(URL(string: "https://pages.example.com/p/up-7?x=1")),
+            manifest: manifest, fetchedAt: Self.installed)
+        guard case .product(let product) = reading else {
+            Issue.record("expected a product, got \(reading)")
+            return
+        }
+        #expect(product.pageURL == "https://pages.example.com/p/up-7" && product.itemID == product.pageURL)
+    }
+
     @Test func aPurgedProductIsNotCarriedForwardAndNothingIsRestampedFresh() async throws {
         let rig = try Rig()
         defer { rig.clean() }

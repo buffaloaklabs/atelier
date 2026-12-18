@@ -20,10 +20,24 @@ public struct SentPage: Sendable {
 enum SentPageReader {
     /// The page's address without its query, fragment or credentials (decision 1002): what a sent page is kept under,
     /// so a session token or an address in the query never reaches a catalog file, and one page sent twice with other
-    /// tracking is one product.
+    /// tracking is one product. The product node's own `url` takes the same form (decision 1031).
     static func canonical(_ url: URL) -> URL? {
         guard case .canonicalURL(let text)? = ProductIdentifier.canonicalURL(url.absoluteString) else { return nil }
         return URL(string: text)
+    }
+
+    /// The product node's own address (decision 1031): its `url`, resolved against the page and in `canonical`'s form,
+    /// when it is https on the page's own host and port and a public address; `nil` otherwise, and the page's canonical
+    /// address stands.
+    static func productAddress(of node: [String: Any]?, page: URL) -> URL? {
+        guard let text = ListingParser.text(node?["url"]),
+            let absolute = ListingParser.absolute(text, base: page.absoluteString),
+            let found = URL(string: absolute), let address = canonical(found), address.scheme == "https",
+            let host = address.host(), let pageHost = page.host(),
+            HostNames.normalized(host) == HostNames.normalized(pageHost), address.port == page.port,
+            URLGate.verdict(forLink: address).isAllowed
+        else { return nil }
+        return address
     }
 
     static func read(
@@ -35,21 +49,23 @@ enum SentPageReader {
             return .none("the page is not a public https address")
         }
         let gate = URLGate(hosts: manifest.network.hosts)
+        let node = PageProductReader.productNode(blocks: blocks, pageURL: pageURL)
+        // The product's own address where the site states one on this host, else the page's (decision 1031).
+        let address = productAddress(of: node, page: pageURL) ?? pageURL
         let found = PageProductReader.read(
-            blocks: blocks, pageURL: pageURL, source: manifest.id, fetchedAt: fetchedAt, gate: gate)
+            blocks: blocks, pageURL: pageURL, address: address, source: manifest.id, fetchedAt: fetchedAt, gate: gate)
         guard case .product(var product) = found else { return found }
-        product.pageURL = pageURL.absoluteString
-        guard var feed = manifest.feed, !feed.fields.isEmpty,
-            let node = PageProductReader.productNode(blocks: blocks, pageURL: pageURL),
+        product.pageURL = address.absoluteString
+        guard var feed = manifest.feed, !feed.fields.isEmpty, let node,
             JSONSerialization.isValidJSONObject(["product": node]),
             let document = try? JSONSerialization.data(withJSONObject: ["product": node])
         else { return .product(product) }
-        // The product node is the one record; the page's address is the page link unless the plugin maps one.
+        // The product node is the one record; its address is the page link unless the plugin maps one.
         feed.format = .json
         feed.rowPath = "product"
         feed.pagination = nil
         if feed.fields["pageURL"] == nil {
-            feed.fields["pageURL"] = .spec(FieldSpec(constant: pageURL.absoluteString))
+            feed.fields["pageURL"] = .spec(FieldSpec(constant: address.absoluteString))
         }
         var accumulator = FeedTranslator.Accumulator(
             feed: feed, source: manifest.id, fetchedAt: fetchedAt, gate: gate, redactor: SecretRedactor(secrets: []),
@@ -57,7 +73,7 @@ enum SentPageReader {
         accumulator.add(document, maxRecords: 1)
         guard let stub = accumulator.finish(paginationEnded: true).products.first else { return .product(product) }
         product = PageProductReader.merged(feed: stub, page: product)
-        product.pageURL = pageURL.absoluteString
+        product.pageURL = address.absoluteString
         return .product(product)
     }
 }

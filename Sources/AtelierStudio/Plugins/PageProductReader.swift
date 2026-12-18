@@ -30,7 +30,11 @@ enum PageProductReader {
     }
 
     /// `read(html:…)` over the page's JSON-LD blocks already extracted, as a captured page holds them (decision 999).
-    static func read(blocks: [String], pageURL: URL, source: String, fetchedAt: Date, gate: URLGate) -> Reading {
+    /// `address`, when given, is the product's own address (decision 1031): its page address and, with no SKU, product
+    /// ID or part number, its item ID; `pageURL` still chooses the node and resolves its photos.
+    static func read(
+        blocks: [String], pageURL: URL, address: URL? = nil, source: String, fetchedAt: Date, gate: URLGate
+    ) -> Reading {
         guard let product = productNode(blocks: blocks, pageURL: pageURL) else {
             return .none("the page has no product record")
         }
@@ -50,7 +54,8 @@ enum PageProductReader {
         if let mpn = clean(product["mpn"]) { identifiers.append(CatalogIdentifier(kind: .mpn, value: mpn)) }
         let sku = clean(product["sku"])
         if let sku { identifiers.append(CatalogIdentifier(kind: .sku, value: sku)) }
-        let itemID = sku ?? clean(product["productID"]) ?? clean(product["mpn"]) ?? pageURL.absoluteString
+        let page = address ?? pageURL
+        let itemID = sku ?? clean(product["productID"]) ?? clean(product["mpn"]) ?? page.absoluteString
 
         func size(_ key: String) -> String? {
             ListingParser.length(product[key]).map { Self.meters($0.value) }
@@ -75,7 +80,7 @@ enum PageProductReader {
         }
         return .product(
             CatalogProduct(
-                source: source, itemID: itemID, name: name, pageURL: pageURL.absoluteString, identifiers: identifiers,
+                source: source, itemID: itemID, name: name, pageURL: page.absoluteString, identifiers: identifiers,
                 maker: maker.map(ListingParser.clean).flatMap { $0.isEmpty ? nil : $0 },
                 category: clean(product["category"]), description: clean(product["description"]),
                 dimensions: dimensions.isEmpty ? nil : dimensions, offers: offers, photos: photos))

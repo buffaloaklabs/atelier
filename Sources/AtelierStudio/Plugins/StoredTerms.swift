@@ -9,6 +9,8 @@ public struct StoredTermsEffect: Sendable, Equatable {
     public var removed: SourcePurgeSummary?
     /// Photos deleted because its terms no longer let them be kept.
     public var photosDeleted = 0
+    /// Listings whose expiry moved earlier, under a shorter refresh limit (decision 1030).
+    public var expiryMoved = 0
     /// What a shorter removal deadline purged.
     public var purged: SourcePurgeSummary?
     public var problems: [String] = []
@@ -29,7 +31,7 @@ public struct StoredDataLoss: Sendable, Equatable {
     public var photos = 0
     public var judgments = 0
     public var catalogFiles = 0
-    /// Listings past the new grace, when the removal deadline is shorter.
+    /// Listings past the grace under the new terms, when the removal deadline or the refresh limit is shorter.
     public var expiredListings = 0
 
     public init() {}
@@ -46,7 +48,7 @@ public struct StoredDataLoss: Sendable, Equatable {
         if photos > 0 { parts.append("\(photos) photos") }
         if expiredListings > 0 {
             parts.append(
-                "\(expiredListings) expired listings past the new removal deadline (\(products) products, "
+                "\(expiredListings) expired listings past their removal deadline under the new terms (\(products) products, "
                     + "\(judgments) style judgments)")
         }
         return parts.isEmpty ? nil : "accepting deletes " + parts.joined(separator: " and ")
@@ -56,8 +58,10 @@ public struct StoredDataLoss: Sendable, Equatable {
 /// Terms applied to the data a source already fetched, shared by `plugins update` (decisions 991 and 994) and the
 /// owner's tightenings, in the CLI and the Catalogs pane (decision 992). It reads the terms in force alone, so applying
 /// them again does nothing more: where they do not let products be kept, the source's data is removed; where they do
-/// not let photos be kept, its products' photos are deleted (a photo another source may keep stays); and its listings
-/// past the grace (the week of decision 957, capped by the removal deadline) are purged. `preview` counts what this
+/// not let photos be kept, its products' photos are deleted (a photo another source may keep stays); where they set a
+/// shorter refresh limit than its listings were stamped with, their `expiresAt` moves earlier and never later
+/// (decision 1030); and its listings past the grace (the week of decision 957, capped by the removal deadline) are
+/// purged. `preview` counts what this
 /// would delete under terms not yet in force, for the question before an update.
 public enum StoredTerms {
     /// Applies the source's terms in force, as the registry reads them now. A source the registry does not know (never
@@ -76,6 +80,10 @@ public enum StoredTerms {
             }
             if !terms.mayKeepPhotos {
                 effect.photosDeleted = try suggestions.deletePhotos(ofSource: id, registry: registry)
+            }
+            // Before the purge, so a listing the shorter limit puts past its grace goes now (decision 1030).
+            if let days = terms.refreshDays {
+                effect.expiryMoved = try suggestions.shortenExpiry(source: id, refreshDays: days)
             }
             let purged = try suggestions.purgeExpired(source: id, now: now, graceDays: registry.graceDays(of: id))
             if !purged.isEmpty { effect.purged = purged }
@@ -114,8 +122,17 @@ public enum StoredTerms {
             loss.photos = suggestions.photoFiles(of: owners)
         }
         let grace = min(Int(SuggestionConstants.expiredGraceDays.value), terms.removalDeadlineDays ?? .max)
-        if grace < registry.graceDays(of: id) {
-            let pastGrace: (ProductSourceRef) -> Bool = { $0.isPastGrace(at: now, graceDays: grace) }
+        // Each listing's expiry as `enforce` would move it under a shorter refresh limit (decision 1030).
+        let restamped: (ProductSourceRef) -> ProductSourceRef = { entry in
+            var entry = entry
+            if let days = terms.refreshDays { entry.expiresAt = entry.expiry(underRefreshDays: days) }
+            return entry
+        }
+        let expiryMoves = mine.flatMap(\.sources).contains {
+            $0.source == id && restamped($0).expiresAt != $0.expiresAt
+        }
+        if grace < registry.graceDays(of: id) || expiryMoves {
+            let pastGrace: (ProductSourceRef) -> Bool = { restamped($0).isPastGrace(at: now, graceDays: grace) }
             loss.expiredListings = mine.flatMap(\.sources).filter { $0.source == id && pastGrace($0) }.count
             let gone = onlyMine { !pastGrace($0) }
             loss.products = gone.count
@@ -230,8 +247,11 @@ extension TermsTightening {
         if effect.photosDeleted > 0 {
             lines.append("Photos are no longer kept: \(effect.photosDeleted) photos were deleted.")
         }
+        if effect.expiryMoved > 0 {
+            lines.append("\(effect.expiryMoved) listings now expire sooner, under the shorter refresh limit.")
+        }
         if let purged = effect.purged, !purged.isEmpty {
-            lines.append("The shorter removal deadline dropped \(purged.sourceEntriesDropped) expired listings.")
+            lines.append("\(purged.sourceEntriesDropped) expired listings past their removal deadline were dropped.")
         }
         return lines + effect.problems
     }

@@ -56,6 +56,9 @@
             var target: SuggestionTarget
             /// The source it came from, whose credit the row shows while the source is installed (decision 951).
             var source: String?
+            /// The thumbnail Suggest… asked for the product, under the same policy; `nil` shows the placeholder
+            /// (decision 1032).
+            var thumbnail: SuggestionThumbnailRequest?
         }
 
         /// What a reading adds to its list: the credits to show with it and when it was read.
@@ -317,19 +320,64 @@
             }
             // The source and terms the suggestion carried, kept for the piece the import saves (decision 953).
             let origin = SuggestionOrigin.make(from: candidate.product, registry: sourceRegistry(), now: state.now)
+            let thumbnail = state.thumbnails[productID]
             closeSuggestions()
             guard let row = startListing(url: url, name: candidate.product.name) else { return }
             updateListingRow(row) {
                 $0.target = state.target
                 $0.origin = origin
+                $0.thumbnail = thumbnail
             }
         }
 
-        /// A targeted import's piece is saved: kept for Use for….
-        func suggestionPieceSaved(_ piece: Piece, target: SuggestionTarget, source: String? = nil) {
+        /// A targeted import's piece is saved: kept for Use for…, with the thumbnail Suggest… showed for it (decision
+        /// 1032). The image Suggest… already decoded is carried over; otherwise the row's own cache loads it, through a
+        /// loader from the same binding, when the row comes on screen.
+        func suggestionPieceSaved(
+            _ piece: Piece, target: SuggestionTarget, source: String? = nil,
+            thumbnail: SuggestionThumbnailRequest? = nil
+        ) {
             savedSuggestions.removeAll { $0.target == target && $0.pieceID == piece.id }
             savedSuggestions.insert(
-                SavedSuggestion(pieceID: piece.id, name: piece.name, target: target, source: source), at: 0)
+                SavedSuggestion(
+                    pieceID: piece.id, name: piece.name, target: target, source: source, thumbnail: thumbnail),
+                at: 0)
+            guard let thumbnail else { return }
+            if let image = suggestionThumbnails.image(for: thumbnail) {
+                savedSuggestionThumbnails.adopt(image, for: thumbnail)
+            }
+            if !savedSuggestionThumbnails.hasLoader {
+                savedSuggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
+            }
+        }
+
+        /// The saved rows' thumbnails let go of their loader once no saved row is left; their images stay in memory for
+        /// the session, as Suggest…'s do.
+        private func releaseSavedThumbnailsIfDone() {
+            if !savedSuggestions.contains(where: { $0.thumbnail != nil }) { savedSuggestionThumbnails.cancelAll() }
+        }
+
+        /// The thumbnail Suggest… would ask for the index's first product that may show one, under the same policy and
+        /// the bound loader's rule: `--suggest-saved`'s, over the made-up index (decision 1032).
+        func firstSuggestionThumbnail() -> SuggestionThumbnailRequest? {
+            guard let store = suggestionStore, let binding = thumbnailBinding, let products = try? store.products()
+            else { return nil }
+            let registry = SourceRegistry.loadInstalled(store: store)
+            let hosts = SuggestionThumbnailHostLookup(
+                plugins: PluginStore(dataDirectory: store.root.deletingLastPathComponent()))
+            let now = Date()
+            return products.lazy.compactMap {
+                SuggestionThumbnailPolicy.request(
+                    for: $0, registry: registry, now: now, hosts: hosts.hosts(of:), scripted: binding.scripted)
+            }.first
+        }
+
+        /// Asks for the saved rows' thumbnails and waits for them, for screenshots.
+        func prepareSavedSuggestionThumbnails() async {
+            for saved in savedSuggestions {
+                if let request = saved.thumbnail { savedSuggestionThumbnails.want(request) }
+            }
+            await savedSuggestionThumbnails.waitForLoads()
         }
 
         /// The words about where a piece imported from a suggestion came from, with its source's credit while the
@@ -378,13 +426,17 @@
             else { return }
             let operations = SuggestionUse.operations(item: item, piece: piece)
             let outcome = await apply(operations, named: SuggestionUse.stepName(itemID: item.id))
-            if outcome != nil { savedSuggestions.removeAll { $0.id == id } }
+            if outcome != nil {
+                savedSuggestions.removeAll { $0.id == id }
+                releaseSavedThumbnailsIfDone()
+            }
             if let selectedRoom { refreshPlacements(ofRoom: selectedRoom) }
         }
 
         /// Done: the saved piece stays in the catalog and leaves the list.
         func forgetSaved(_ id: UUID) {
             savedSuggestions.removeAll { $0.id == id }
+            releaseSavedThumbnailsIfDone()
         }
     }
 #endif
