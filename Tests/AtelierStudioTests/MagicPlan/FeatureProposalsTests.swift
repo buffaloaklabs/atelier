@@ -122,16 +122,17 @@ struct FeatureProposalsTests {
         #expect(!reading.proposals[0].isCheckedByDefault)
     }
 
-    @Test func stemMatchesAndUnmappedSymbolsAreListedUnchecked() throws {
+    @Test func aStemMatchIsListedUncheckedAndAnUnmappedSymbolIsOnlyCounted() throws {
         let (reading, _) = try reading([
             .plain("basecabinet15.us", width: 0.6, depth: 0.6, at: Vec2(x: 1, z: 2)),
             .plain("madeupplinth", width: 0.5, depth: 0.5, at: Vec2(x: 3, z: 2)),
             .plain("sofa", width: 2, depth: 0.9, at: Vec2(x: 2.5, z: 2)),
             .plain("toilet", width: 0.4, depth: 0.7, at: Vec2(x: 4, z: 2)),
         ])
-        #expect(reading.proposals.map(\.symbol) == ["basecabinet15.us", "madeupplinth"])
-        #expect(reading.proposals.map(\.feature.kind) == [.builtIn, .other])
-        #expect(reading.proposals.allSatisfy { $0.placement == .placed && !$0.isCheckedByDefault })
+        #expect(reading.proposals.map(\.symbol) == ["basecabinet15.us"])
+        #expect(reading.proposals.map(\.feature.kind) == [.builtIn])
+        #expect(reading.proposals.allSatisfy { $0.placement == .placed && !$0.isCheckedByDefault && !$0.isExact })
+        #expect(reading.others == 1)
     }
 
     @Test func wallMountedObjectsAreCounted() throws {

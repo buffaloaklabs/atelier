@@ -19,7 +19,7 @@ public enum RoomUpdateText {
         return "Update \(review.plan.before.name) from the plan of \(date)"
     }
 
-    /// "Matched by MagicPlan's room ID · 2 of 3 openings agree".
+    /// "Matched by MagicPlan's room ID · 2 openings agree · 1 removed".
     public static func match(_ review: RoomUpdateReview) -> String {
         let how =
             switch review.plan.match.how {
@@ -28,7 +28,18 @@ public enum RoomUpdateText {
             case .chosen: "Chosen by you"
             }
         let agreement = review.plan.openingAgreement
-        return "\(how) · \(agreement.agree) of \(agreement.total) opening\(agreement.total == 1 ? "" : "s") agree"
+        var parts = [how, "\(agreement.agree) opening\(agreement.agree == 1 ? " agrees" : "s agree")"]
+        if agreement.disagree > 0 {
+            parts.append("\(agreement.disagree) disagree\(agreement.disagree == 1 ? "s" : "")")
+        }
+        if agreement.removed > 0 { parts.append("\(agreement.removed) removed") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Whether the match line wants the owner's eye: a kept opening's uid disagrees, or the match came from the import
+    /// record or the owner's choice rather than MagicPlan's room ID.
+    public static func matchNeedsAttention(_ review: RoomUpdateReview) -> Bool {
+        review.plan.openingAgreement.disagree > 0 || review.plan.match.how != .sourceUID
     }
 
     /// Every section, in the design's order; Problems first when the updated room does not validate.
@@ -103,7 +114,7 @@ public enum RoomUpdateText {
                     case .outsideRoom: "outside the room, so not brought in"
                     case .noPosition: "no position in the plan, so not brought in"
                     }
-                parts.append("\(found.words): \(why)")
+                parts.append("\(found.words)\(found.isExact ? "" : " (matched by name)"): \(why)")
             case .onlyInDrawingRoom(let featureID):
                 parts.append("\(featureID) only in Drawing Room, kept")
             }
@@ -112,6 +123,9 @@ public enum RoomUpdateText {
             parts.append(
                 "\(plan.wallMounted) wall- or ceiling-mounted object\(plan.wallMounted == 1 ? "" : "s") not brought over"
             )
+        }
+        if plan.otherObjects > 0 {
+            parts.append("\(plan.otherObjects) other object\(plan.otherObjects == 1 ? "" : "s") not brought over")
         }
         return parts.isEmpty ? ["none"] : parts
     }

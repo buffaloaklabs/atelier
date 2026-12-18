@@ -84,6 +84,8 @@ public struct RoomUpdatePlan: Sendable {
     public var features: [FeatureOutcome]
     /// Wall- and ceiling-mounted objects not brought over.
     public var wallMounted: Int
+    /// Placed symbols the table does not name, counted and not brought over.
+    public var otherObjects: Int
     public var conflicts: [ValueConflict]
     /// The owner's answers carried: "door-1's swing", "the room's type".
     public var carried: [String]
@@ -94,8 +96,8 @@ public struct RoomUpdatePlan: Sendable {
     public var unconfirmed: [UnconfirmedValue]
     /// MagicPlan's proposals for the updated room, by its IDs: swings for doors still without one, and the type.
     public var magicPlanProposals: MagicPlanProposals
-    /// How many of the old room's openings share a uid with the new room's.
-    public var openingAgreement: (agree: Int, total: Int)
+    /// How the old room's openings compare with the new room's (decision 1041, as amended).
+    public var openingAgreement: OpeningAgreement
 
     /// A center or wall moved less than this is unchanged on the review: half a centimeter.
     public static let unchanged = 0.005
@@ -346,9 +348,10 @@ public struct RoomUpdatePlan: Sendable {
             match: match, correspondence: correspondence, before: old, room: normalized, issues: issues,
             walls: wallChanges(old: old, correspondence: correspondence), ceiling: ceiling, openings: openingChanges,
             proposals: proposals, accepted: accepted, features: outcomes, wallMounted: reading.wallMounted,
+            otherObjects: reading.others,
             conflicts: conflicts, carried: carried, dropped: dropped, finishesCarried: finishesCarried,
             finishesDropped: finishesDropped, unconfirmed: unconfirmed, magicPlanProposals: magicPlanProposals,
-            openingAgreement: RoomUpdateMatcher.openingAgreement(old: old, new: found.room))
+            openingAgreement: OpeningAgreement.of(old: old, correspondence: correspondence))
     }
 
     /// The walls' changes, old walls first in the old room's order, then the walls added.
@@ -400,5 +403,52 @@ public struct RoomUpdatePlan: Sendable {
     /// The importer's ID of the opening named `id` in the updated room.
     private static func rawID(_ id: String, _ correspondence: RoomCorrespondence) -> String {
         correspondence.openingIDs.first { $0.value == id }?.key ?? id
+    }
+}
+
+/// How the house room's openings compare with the found room's, shown beside the match (decision 1041, as amended): an
+/// opening whose `sourceUID` the new room has agrees; one gone from the new room is removed and counts against nothing;
+/// one whose place the new room holds with an opening of another uid disagrees, which is what suggests a wrong match.
+public struct OpeningAgreement: Sendable, Equatable {
+    public var agree: Int
+    public var removed: Int
+    public var disagree: Int
+
+    public init(agree: Int, removed: Int, disagree: Int) {
+        self.agree = agree
+        self.removed = removed
+        self.disagree = disagree
+    }
+
+    /// The comparison of `old`'s openings with the aligned room of `correspondence`: an old opening matched by its
+    /// `sourceUID` agrees; an unmatched old opening with a uid disagrees when an opening of the same class (a window
+    /// with a window, anything else with anything else) of another uid stands within `SourceUIDMatcher.centerTolerance`
+    /// of its place and was matched to no old opening, else it is removed; an old opening without a uid, matched by
+    /// position or not, neither agrees nor disagrees, and counts as removed when unmatched.
+    public static func of(old: Room, correspondence: RoomCorrespondence) -> OpeningAgreement {
+        let new = correspondence.aligned
+        let matched = Set(correspondence.matchedOpenings)
+        var agree = 0
+        var removed = 0
+        var disagree = 0
+        for opening in old.openings {
+            if matched.contains(opening.id) {
+                if opening.sourceUID != nil && !correspondence.matchedByPosition.contains(opening.id) { agree += 1 }
+                continue
+            }
+            guard let uid = opening.sourceUID, let span = opening.segment(in: old) else {
+                removed += 1
+                continue
+            }
+            let center = span.midpoint
+            let rival = new.openings.contains { other in
+                guard !matched.contains(other.id), (other.kind == .window) == (opening.kind == .window),
+                    let otherUID = other.sourceUID, otherUID != uid, let otherSpan = other.segment(in: new)
+                else { return false }
+                return otherSpan.midpoint.distance(to: center) <= SourceUIDMatcher.centerTolerance
+            }
+            if rival { disagree += 1 } else { removed += 1 }
+        }
+        return OpeningAgreement(agree: agree, removed: removed, disagree: disagree)
     }
 }

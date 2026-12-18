@@ -65,6 +65,8 @@ public struct FeatureReading: Sendable, Equatable {
     /// The wall- and ceiling-mounted objects not brought over: wall items that are not openings (outlets, switches,
     /// paintings) and wall cabinets, wall shelves and ceiling lights among the furniture.
     public var wallMounted: Int
+    /// The placed symbols the table does not name at all, counted and not brought over (decision 1045, as amended).
+    public var others: Int = 0
 
     public static let none = FeatureReading(proposals: [], wallMounted: 0)
 
@@ -72,8 +74,8 @@ public struct FeatureReading: Sendable, Equatable {
     static let wallMountedWords: Set<String> = ["Wall cabinet", "Ceiling light", "Wall shelf", "Cabinet with hood"]
 
     /// The features of `room`, the `index`th room of `floor`, in the frame of `found`, the room the importer made of
-    /// it: each furniture element the table names as a feature, or does not name at all (an `other`, unchecked), with
-    /// a position, a width and a depth. `x` and `y` are read room-relative, as a point is, and `angle` as radians; a
+    /// it: each furniture element the table names as a feature, exactly or by its stem (then unchecked), with a width
+    /// and a depth; a symbol the table does not name at all is counted in `others`, never proposed. `x` and `y` are read room-relative, as a point is, and `angle` as radians; a
     /// fireplace is turned to face away from its nearest wall whatever its angle.
     static func read(floor: MagicPlanPlanFile.Floor, room: MagicPlanPlanFile.Room, found: Room) -> FeatureReading {
         let translation = found.provenance.worldFromRoom.flatMap { $0.count == 16 ? Vec2(x: $0[12], z: $0[14]) : nil }
@@ -81,6 +83,7 @@ public struct FeatureReading: Sendable, Equatable {
         let polygon = found.outlinePolygon
         var proposals: [FeatureProposal] = []
         var wallMounted = room.items.filter { !Self.isOpening($0) }.count
+        var others = 0
         for (index, furniture) in room.furniture.enumerated() {
             let instance = furniture.instanceID.flatMap { floor.instances[$0] }
             guard let symbol = nonEmpty(furniture.symbolID) ?? nonEmpty(instance?.symbol) else { continue }
@@ -89,7 +92,9 @@ public struct FeatureReading: Sendable, Equatable {
             let words: String
             switch entry {
             case .feature(let featureKind, let featureWords): (kind, words) = (featureKind, featureWords)
-            case nil: (kind, words) = (.other, symbol)
+            case nil:
+                others += 1
+                continue
             case .notAPiece(let fixtureWords):
                 if Self.wallMountedWords.contains(fixtureWords) { wallMounted += 1 }
                 continue
@@ -121,9 +126,9 @@ public struct FeatureReading: Sendable, Equatable {
             proposals.append(
                 FeatureProposal(
                     id: id, symbol: symbol, words: words, feature: feature, heightFromFile: fromFile,
-                    isExact: entry != nil && MagicPlanFurnitureKinds.isExact(symbol), placement: placement))
+                    isExact: MagicPlanFurnitureKinds.isExact(symbol), placement: placement))
         }
-        return FeatureReading(proposals: proposals, wallMounted: wallMounted)
+        return FeatureReading(proposals: proposals, wallMounted: wallMounted, others: others)
     }
 
     /// The features of the found room named `name` on the floor named `floorName` of the `plan.xml` in `data`, in the

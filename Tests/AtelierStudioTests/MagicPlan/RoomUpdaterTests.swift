@@ -84,7 +84,19 @@ struct RoomUpdaterTests {
         defer { fixture.remove() }
         let review = try review(fixture)
         #expect(RoomUpdateText.title(review).hasPrefix("Update Made-up Living from the plan of "))
-        #expect(RoomUpdateText.match(review) == "Matched by MagicPlan's room ID · 2 of 3 openings agree")
+        #expect(RoomUpdateText.match(review) == "Matched by MagicPlan's room ID · 2 openings agree · 1 removed")
+        #expect(!RoomUpdateText.matchNeedsAttention(review))
+        var byRecord = review
+        byRecord.plan.match.how = .importRecord
+        #expect(RoomUpdateText.matchNeedsAttention(byRecord))
+        #expect(RoomUpdateText.match(byRecord).hasPrefix("Matched by name · "))
+        var disagreeing = review
+        disagreeing.plan.openingAgreement.disagree = 1
+        #expect(RoomUpdateText.matchNeedsAttention(disagreeing))
+        #expect(RoomUpdateText.match(disagreeing).contains("1 disagrees"))
+        var others = review
+        others.plan.otherObjects = 2
+        #expect(RoomUpdateText.features(others.plan).contains("2 other objects not brought over"))
         let sections = RoomUpdateText.sections(review)
         #expect(
             sections.map(\.label) == [

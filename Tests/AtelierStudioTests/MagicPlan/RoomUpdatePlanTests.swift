@@ -65,7 +65,7 @@ struct RoomUpdatePlanTests {
         #expect(plan.walls.contains { if case .split = $0 { true } else { false } })
         #expect(plan.walls.contains { if case .moved(_, let by) = $0 { abs(by - 0.04) < 1e-6 } else { false } })
         #expect(plan.openings.contains(.added(openingID: "door-2", kind: .door, needsSwing: true)))
-        #expect(plan.openingAgreement.agree == 2 && plan.openingAgreement.total == 3)
+        #expect(plan.openingAgreement == OpeningAgreement(agree: 2, removed: 1, disagree: 0))
     }
 
     @Test func aDoorsSwingKindAndGlassCarry() throws {
@@ -240,5 +240,14 @@ struct RoomUpdatePlanTests {
         let plan = plan(setup, choices: RoomUpdateChoices(keepOldValues: [.ceiling]))
         #expect(abs(plan.room.ceilingHeight - 2.0) < 1e-9)
         #expect(!plan.issues.isEmpty)
+    }
+
+    @Test func aKeptOpeningWithAnotherUIDDisagreesAndARemovedOneDoesNot() throws {
+        var setup = try setUp()
+        let index = try #require(setup.old.openings.firstIndex { $0.id == "door-1" })
+        // The same door in the same place, but MagicPlan now gives it another uid.
+        setup.old.openings[index].sourceUID = "a17e9999.00009999"
+        let plan = plan(setup)
+        #expect(plan.openingAgreement == OpeningAgreement(agree: 1, removed: 1, disagree: 1))
     }
 }

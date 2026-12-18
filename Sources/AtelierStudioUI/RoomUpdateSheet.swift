@@ -54,8 +54,7 @@
                     Text(RoomUpdateText.match(review))
                         .font(.caption)
                         .foregroundStyle(
-                            review.plan.openingAgreement.agree == review.plan.openingAgreement.total
-                                ? colors.secondaryText : colors.soft)
+                            RoomUpdateText.matchNeedsAttention(review) ? colors.soft : colors.secondaryText)
                 }
             }
         }
@@ -111,7 +110,7 @@
             }
             lines(
                 RoomUpdateText.features(review.plan).filter { part in
-                    part.contains("only in Drawing Room") || part.contains("not brought over")
+                    part.contains("only in Drawing Room") || part.hasSuffix("not brought over")
                 })
         }
 
@@ -119,6 +118,7 @@
             var label =
                 "\(proposal.words), \(Length.feetAndInches(proposal.feature.footprint.width)) × "
                 + "\(Length.feetAndInches(proposal.feature.footprint.depth))"
+            if !proposal.isExact { label += " · matched by name" }
             switch proposal.placement {
             case .placed: if !proposal.heightFromFile { label += " · height to confirm" }
             case .outsideRoom: label += " · outside the room"
