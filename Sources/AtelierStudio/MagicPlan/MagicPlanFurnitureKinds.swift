@@ -19,6 +19,16 @@ public enum MagicPlanFurnitureKinds {
         case kind(FurnitureKind, words: String)
         /// A fixture of the house, not furniture the owner moves: listed apart and never added.
         case notAPiece(words: String)
+        /// A floor-standing fixture of the house that a room update proposes as a `FixedFeature` of this kind (decision
+        /// 1045); for the furniture import it is a fixture, as `notAPiece` is.
+        case feature(FixedFeature.Kind, words: String)
+
+        /// The words, whatever the entry.
+        public var words: String {
+            switch self {
+            case .kind(_, let words), .notAPiece(let words), .feature(_, let words): words
+            }
+        }
     }
 
     /// Lowercased MagicPlan symbol to entry.
@@ -74,6 +84,20 @@ public enum MagicPlanFurnitureKinds {
             ("wall", "Wall"), ("staircaseupright", "Staircase"),
         ]
         for (symbol, words) in fixtures { table[symbol] = .notAPiece(words: words) }
+        // Floor-standing fixtures a room update proposes as fixed features (decision 1045): the fireplace, radiator,
+        // column, pillar and furnace, and kitchen cabinets, islands and counters as built-ins. Wall cabinets and ceiling
+        // lights hang on a wall or ceiling, which a `FixedFeature`'s floor footprint cannot say, so they stay fixtures.
+        let features: [(String, FixedFeature.Kind, String)] = [
+            ("fireplace", .fireplace, "Fireplace"), ("radiator", .radiator, "Radiator"), ("column", .column, "Column"),
+            ("pillar", .column, "Pillar"), ("furnace", .other, "Furnace"),
+            ("kitchencabinet", .builtIn, "Kitchen cabinet"), ("basecabinet", .builtIn, "Base cabinet"),
+            ("basecabinetcarousel", .builtIn, "Base cabinet"), ("basecabinetadjustable", .builtIn, "Base cabinet"),
+            ("basecabinetdrawers", .builtIn, "Base cabinet"),
+            ("basecabinetdrawersadjustable", .builtIn, "Base cabinet"),
+            ("basecabinetfiller", .builtIn, "Cabinet filler"), ("kitchenisland", .builtIn, "Kitchen island"),
+            ("islandkitchen", .builtIn, "Kitchen island"), ("counterkitchen", .builtIn, "Kitchen counter"),
+        ]
+        for (symbol, kind, words) in features { table[symbol] = .feature(kind, words: words) }
         // MagicPlan library symbols named by its public API, lowercased (decision 617).
         let library: [(String, Entry)] = [
             ("furniture-1519e280-8cf4-400e-9ff4-cfce103b5eff", .kind(.diningTable, words: "Dining table")),
@@ -107,6 +131,12 @@ public enum MagicPlanFurnitureKinds {
         if let entry = table[stem(of: lowered)] { return entry }
         if let match = lowered.wholeMatch(of: uuidSymbol) { return fixtureCategories[String(match.1)] }
         return nil
+    }
+
+    /// Whether the table names `symbol` itself, lowercased, rather than by its stem or category: a feature named so is
+    /// checked by default on a room update's review (decision 1045).
+    public static func isExact(_ symbol: String) -> Bool {
+        table[symbol.lowercased()] != nil
     }
 
     /// `symbol` without a region suffix (`.us`) and then without trailing digits: `basecabinet15.us` to `basecabinet`.

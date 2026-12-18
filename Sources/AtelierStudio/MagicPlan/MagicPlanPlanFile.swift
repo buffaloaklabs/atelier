@@ -40,7 +40,8 @@ struct MagicPlanPlanFile: Sendable {
         var uid: String?
     }
 
-    /// A `<furniture>`: what the furniture import reads of it, never its position or angle (decision 571).
+    /// A `<furniture>`: what the furniture import reads of it (decision 571), and its position and angle, which only a
+    /// fixed object's proposal reads (decision 1045).
     struct Furniture: Sendable, Equatable {
         /// `symbolId`, when the element carries one.
         var symbolID: String?
@@ -54,6 +55,11 @@ struct MagicPlanPlanFile: Sendable {
         var height: Double?
         /// A width or depth missing or not a finite number.
         var problems: [String] = []
+        /// `x` and `y`: its center, room-relative as a point is for a room's furniture, in the floor's frame for the
+        /// floor's own; `nil` when missing or not finite. An interpretation, unconfirmed on a real file (decision 1045).
+        var position: Vec2? = nil
+        /// `angle`, read as radians like a room's `rotation`; `nil` when missing or not finite.
+        var angle: Double? = nil
     }
 
     struct Room: Sendable, Equatable {
@@ -345,10 +351,13 @@ private final class Reader: NSObject, XMLParserDelegate {
         var problems: [String] = []
         let width = number(attributes, "width", in: "furniture", problems: &problems)
         let depth = number(attributes, "depth", in: "furniture", problems: &problems)
+        let x = attributes["x"].flatMap(MagicPlanPlanFile.finite)
+        let y = attributes["y"].flatMap(MagicPlanPlanFile.finite)
+        let position = x.flatMap { x in y.map { Vec2(x: x, z: $0) } }
         return MagicPlanPlanFile.Furniture(
             symbolID: attributes["symbolId"], instanceID: attributes["symbolInstance"], uid: attributes["uid"],
             width: width, depth: depth, height: attributes["height"].flatMap(MagicPlanPlanFile.finite),
-            problems: problems)
+            problems: problems, position: position, angle: attributes["angle"].flatMap(MagicPlanPlanFile.finite))
     }
 
     /// A non-negative whole number that fits an `Int`, or `nil` with a problem.

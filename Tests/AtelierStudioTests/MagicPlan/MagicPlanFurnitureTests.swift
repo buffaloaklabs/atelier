@@ -175,7 +175,8 @@ final class MagicPlanFurnitureTests {
         for (symbol, entry) in MagicPlanFurnitureKinds.table {
             #expect(symbol == symbol.lowercased() && !symbol.contains(" "), "\(symbol)")
             switch entry {
-            case .kind(_, let words), .notAPiece(let words): #expect(!words.isEmpty && words.first!.isUppercase)
+            case .kind(_, let words), .notAPiece(let words), .feature(_, let words):
+                #expect(!words.isEmpty && words.first!.isUppercase)
             }
         }
     }
@@ -203,6 +204,12 @@ final class MagicPlanFurnitureTests {
         "appliances-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10", "plumbing-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10",
     ])
     func theOwnersKitchenAndBathFixturesAreNotPieces(symbol: String) {
+        // Kitchen cabinets, islands and counters are now features a room update proposes (decision 1045): still never a
+        // piece.
+        switch MagicPlanFurnitureKinds.entry(for: symbol) {
+        case .notAPiece, .feature: return
+        default: break
+        }
         guard case .notAPiece = MagicPlanFurnitureKinds.entry(for: symbol) else {
             Issue.record("\(symbol) is not marked as a fixture")
             return

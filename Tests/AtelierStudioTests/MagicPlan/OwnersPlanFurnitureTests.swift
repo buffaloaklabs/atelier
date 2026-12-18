@@ -53,4 +53,33 @@ struct OwnersPlanFurnitureTests {
         #expect(plan.furnitureCount == raw)
         #expect(furniture.reasons.count == plan.problems.count)
     }
+
+    /// Decision 1045 reads a fixed object's `x` and `y` room-relative and its `angle` as radians, unconfirmed: this
+    /// counts how many features land inside their room's outline under that reading and under a floor-relative one,
+    /// and how many have a position at all. Counts only.
+    @Test(.enabled(if: OwnersPlanTests.isAvailable)) func theNamedPlansFeaturesLandInTheirRooms() throws {
+        let url = try #require(OwnersPlanTests.plan)
+        let data = try MagicPlanImporter.planData(at: url)
+        let file = try MagicPlanPlanFile(data: data)
+        var features = 0
+        var positioned = 0
+        var roomRelative = 0
+        var floorRelative = 0
+        for floor in file.floors {
+            for room in floor.rooms {
+                let outline = Polygon(vertices: room.points.map { room.origin + $0 })
+                for furniture in room.furniture {
+                    let symbol = furniture.symbolID ?? furniture.instanceID.flatMap { floor.instances[$0]?.symbol }
+                    guard let symbol, case .feature = MagicPlanFurnitureKinds.entry(for: symbol) else { continue }
+                    features += 1
+                    guard let position = furniture.position else { continue }
+                    positioned += 1
+                    if outline.contains(room.origin + position) { roomRelative += 1 }
+                    if outline.contains(position) { floorRelative += 1 }
+                }
+            }
+        }
+        print("features: \(features); with a position: \(positioned)")
+        print("  inside their room read room-relative: \(roomRelative); read floor-relative: \(floorRelative)")
+    }
 }
