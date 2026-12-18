@@ -40,8 +40,10 @@ public struct PieceStyleRequest: Sendable, Equatable {
             finish.part == .legs ? "\(finish.optionValue) legs" : finish.optionValue
         }
         if !finishes.isEmpty { lines.append("Finished in: \(finishes.joined(separator: ", ")).") }
+        // A product page's name and maker are cleaned as data before they reach a prompt (decision 1071).
         return PieceStyleRequest(
-            pieceID: piece.id, name: piece.name, maker: piece.maker ?? "", text: lines.joined(separator: "\n"),
+            pieceID: piece.id, name: QuotedName.clean(piece.name), maker: QuotedName.clean(piece.maker ?? ""),
+            text: lines.joined(separator: "\n"),
             imageFile: imageFile, origin: origin, sourceSHA256: sourceSHA256)
     }
 }
@@ -52,12 +54,21 @@ public struct PieceStyleOutcome: Sendable, Equatable {
     public var errorKind: JudgeErrorKind?
     /// Why the accounting refused the call, so none was made: the launch's cap, or the ledger.
     public var refusal: String?
+    /// The image did not decode, so no call was made (decision 1072): never judged from the text alone.
+    public var imageUnreadable: Bool
 
-    public init(judged: PieceStyle.Judged?, errorKind: JudgeErrorKind? = nil, refusal: String? = nil) {
+    public init(
+        judged: PieceStyle.Judged?, errorKind: JudgeErrorKind? = nil, refusal: String? = nil,
+        imageUnreadable: Bool = false
+    ) {
         self.judged = judged
         self.errorKind = errorKind
         self.refusal = refusal
+        self.imageUnreadable = imageUnreadable
     }
+
+    /// The outcome for an image that does not decode: no call.
+    public static let unreadableImage = PieceStyleOutcome(judged: nil, errorKind: .setup, imageUnreadable: true)
 }
 
 /// The style judge behind a seam for the owner's pieces (decision 1063): the app's `StudioPieceStyleJudge` over the
@@ -78,13 +89,16 @@ public final class StandInPieceStyleJudge: PieceStyleJudging, Sendable {
     private let answer: @Sendable (PieceStyleRequest, [DesignProfile]) async -> StyleJudgment?
     private let refusal: String?
     private let date: Date
+    private let unreadable: @Sendable (Data) -> Bool
     private let state = Mutex<[PieceStyleRequest]>([])
 
     public init(
         modelNames: [String] = ["stand-in"], promptVersion: Int = 2, refusal: String? = nil,
         date: Date = Date(timeIntervalSince1970: 1_800_000_000),
+        unreadable: @escaping @Sendable (Data) -> Bool = { _ in false },
         answer: @escaping @Sendable (PieceStyleRequest, [DesignProfile]) async -> StyleJudgment?
     ) {
+        self.unreadable = unreadable
         self.modelNames = modelNames
         self.promptVersion = promptVersion
         self.refusal = refusal
@@ -99,6 +113,10 @@ public final class StandInPieceStyleJudge: PieceStyleJudging, Sendable {
         _ request: PieceStyleRequest, profiles: [DesignProfile], modelName: String
     ) async -> PieceStyleOutcome {
         if let refusal { return PieceStyleOutcome(judged: nil, errorKind: .setup, refusal: refusal) }
+        // As the live judges do with an image that does not decode, a missing or empty file makes no call.
+        guard let data = try? Data(contentsOf: request.imageFile), !data.isEmpty, !unreadable(data) else {
+            return .unreadableImage
+        }
         state.withLock { $0.append(request) }
         guard let judgment = await answer(request, profiles) else {
             return PieceStyleOutcome(judged: nil, errorKind: .answer)

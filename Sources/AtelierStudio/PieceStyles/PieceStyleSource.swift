@@ -25,11 +25,12 @@ public enum PieceStyleSource {
     public static let maximumPhotoBytes = 20_000_000
 
     /// The first photo of the piece's catalog entry on this Mac, else its working model, else `nil` (a bare MagicPlan
-    /// piece, or a piece whose photos live on another Mac and which has no model).
+    /// piece, or a piece whose photos live on another Mac and which has no model). `skippingPhoto` looks at the model
+    /// alone, after the photo did not decode (decision 1072).
     public static func find(
-        for piece: Piece, catalog: (any ProductCatalogStoring)?, pieces: PieceCatalog
+        for piece: Piece, catalog: (any ProductCatalogStoring)?, pieces: PieceCatalog, skippingPhoto: Bool = false
     ) -> PieceStyleSourceFound? {
-        if let entryID = piece.catalogEntryID, let catalog,
+        if !skippingPhoto, let entryID = piece.catalogEntryID, let catalog,
             let entry = (try? catalog.entries())?.first(where: { $0.id == entryID }),
             let photo = catalog.photoURLs(for: entry).first,
             let data = try? Data(contentsOf: photo, options: .mappedIfSafe), data.count <= maximumPhotoBytes
@@ -45,7 +46,9 @@ public enum PieceStyleSource {
     }
 
     /// Whether `piece` should be judged on `found` under `promptVersion`: it has no judged reading, or one of another
-    /// source digest or prompt version. A Mac whose source differs judges again; one with no source never calls this.
+    /// source digest or prompt version. A Mac whose source differs judges again; one with no source never calls this. A
+    /// reading made before a profile shipped stays current: only Judge Style or `judge-styles --force` judges it again
+    /// (decision 1070).
     public static func needsJudging(_ piece: Piece, found: PieceStyleSourceFound, promptVersion: Int) -> Bool {
         guard let judged = piece.style?.judged else { return true }
         return judged.sourceSHA256 != found.sha256 || judged.promptVersion != promptVersion

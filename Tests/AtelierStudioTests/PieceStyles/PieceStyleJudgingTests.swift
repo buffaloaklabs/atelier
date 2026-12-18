@@ -74,6 +74,13 @@ final class PieceStyleJudgingTests {
         }
     }
 
+    /// A judge that finds the made-up "broken photo" unreadable.
+    private static func brokenPhotoJudge() -> StandInPieceStyleJudge {
+        StandInPieceStyleJudge(
+            unreadable: { $0 == Data("broken photo".utf8) },
+            answer: { _, profiles in StandInPieceStyleJudge.judgment(typical: ["japandi"], profiles: profiles) })
+    }
+
     private func pass(_ judge: StandInPieceStyleJudge) -> PieceStyleJudgingPass {
         PieceStyleJudgingPass(
             pieces: pieces, catalog: products, judge: judge, modelName: "stand-in", profiles: Self.profiles)
@@ -170,7 +177,7 @@ final class PieceStyleJudgingTests {
         try pieces.setStyleChoice(choice, of: piece.id)
         let skipped = try await pass(Self.judge()).run()
         #expect(skipped.ownersChoice == [piece.id])
-        let forced = try await pass(Self.judge()).run(pieceIDs: [piece.id], force: true)
+        let forced = try await pass(Self.judge()).run(pieceIDs: [piece.id], rejudge: true, includeOwnersChoice: true)
         #expect(forced.judged == [piece.id])
         let style = try #require(try pieces.piece(piece.id)?.style)
         #expect(style.choice == choice)
@@ -189,6 +196,43 @@ final class PieceStyleJudgingTests {
         #expect(drawn.judged == [piece.id])
         #expect(judge.requests.first?.imageFile == render)
         #expect(try pieces.piece(piece.id)?.style?.judged?.origin == .modelRender)
+        // The picture drawn for the judge is removed once judged (decision 1076).
+        #expect(!FileManager.default.fileExists(atPath: render.path))
+    }
+
+    /// `rejudge` judges a current reading again, as `judge-styles --force` does (decision 1070).
+    @Test func rejudgeJudgesACurrentReadingAgain() async throws {
+        let piece = try pieceWithPhoto("Chair")
+        _ = try await pass(Self.judge()).run()
+        let again = try await pass(Self.judge()).run(rejudge: true)
+        #expect(again.judged == [piece.id])
+    }
+
+    /// A photo that does not decode makes no call; the piece is judged on its model when one can be drawn, and never
+    /// recorded as a photo's reading (decision 1072).
+    @Test func anUndecodablePhotoFallsBackToTheModel() async throws {
+        var piece = try pieceWithPhoto("Chair", photo: "broken photo")
+        piece = try pieces.attachModel(from: try model(9), to: piece.id)
+        let render = directory.appending(path: "render.png")
+        try Data("made-up render".utf8).write(to: render)
+        let judge = Self.brokenPhotoJudge()
+        let summary = try await pass(judge).run(render: { _, _ in render })
+        #expect(summary.unreadablePhotos == [piece.id])
+        #expect(summary.judged == [piece.id])
+        #expect(summary.calls == 1)
+        #expect(judge.requests.map(\.origin) == [.modelRender])
+        #expect(try pieces.piece(piece.id)?.style?.judged?.origin == .modelRender)
+    }
+
+    @Test func anUndecodablePhotoWithNoModelIsNotJudged() async throws {
+        let piece = try pieceWithPhoto("Chair", photo: "broken photo")
+        let judge = Self.brokenPhotoJudge()
+        let summary = try await pass(judge).run()
+        #expect(summary.unreadablePhotos == [piece.id])
+        #expect(summary.failed == [piece.id: .setup])
+        #expect(summary.calls == 0)
+        #expect(judge.requests.isEmpty)
+        #expect(try pieces.piece(piece.id)?.style == nil)
     }
 
     @Test func dryRunJudgesNothing() async throws {
@@ -229,6 +273,18 @@ final class PieceStyleJudgingTests {
         #expect(try pieces.piece(bare.id)?.style == nil)
     }
 
+    /// A save that read the piece before a reading landed never writes the stale style back (decision 1076).
+    @Test func updateKeepsTheStoredStyle() async throws {
+        let piece = try pieceWithPhoto("Chair")
+        let before = try #require(try pieces.piece(piece.id))
+        _ = try await pass(Self.judge()).run()
+        var edited = before
+        edited.notes = "Edited in the sheet."
+        try pieces.update(edited)
+        #expect(try pieces.piece(piece.id)?.style?.judged != nil)
+        #expect(try pieces.piece(piece.id)?.notes == "Edited in the sheet.")
+    }
+
     // MARK: Words
 
     @Test func wordsForEachBasis() {
@@ -239,7 +295,15 @@ final class PieceStyleJudgingTests {
         #expect(
             PieceStyleText.closestLine(full, titles: titles)
                 == "Closest to your pieces: Japandi, then Retro · from 3 of 4 placed pieces")
-        let weak = PieceStyleBlend(closest: closest, runnerUp: nil, withReading: 1, placed: 4, scores: [])
+        let weak = PieceStyleBlend(
+            closest: PieceStyleBlend.Score(profileID: "japandi", score: 1, pieces: 1), runnerUp: nil, withReading: 1,
+            placed: 4, scores: [])
+        let tied = PieceStyleBlend(
+            closest: closest, runnerUp: PieceStyleBlend.Score(profileID: "retro", score: 1, pieces: 3), withReading: 3,
+            placed: 4, scores: [])
+        #expect(
+            PieceStyleText.closestLine(tied, titles: titles)
+                == "Closest to your pieces: Japandi and Retro, tied · from 3 of 4 placed pieces")
         #expect(PieceStyleText.basis(weak) == "from 1 of 4 placed pieces, one piece alone is a weak basis")
         #expect(PieceStyleText.emptyReason(full) == nil)
         let none = PieceStyleBlend(closest: nil, runnerUp: nil, withReading: 0, placed: 0, scores: [])

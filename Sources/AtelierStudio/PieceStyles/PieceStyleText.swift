@@ -11,10 +11,11 @@ public enum PieceStyleText {
     /// The designer sheet's tag on the closest style.
     public static let designerTag = "Your pieces"
 
-    /// "from 3 of 4 placed pieces", and for one piece alone ", one piece alone is a weak basis".
+    /// "from 3 of 4 placed pieces", counting the pieces whose readings consider the marked profile (decision 1070),
+    /// and for one piece alone ", one piece alone is a weak basis".
     public static func basis(_ blend: PieceStyleBlend) -> String {
         let noun = blend.placed == 1 ? "placed piece" : "placed pieces"
-        var text = "from \(blend.withReading) of \(blend.placed) \(noun)"
+        var text = "from \(blend.basisCount) of \(blend.placed) \(noun)"
         if blend.isWeakBasis { text += ", one piece alone is a weak basis" }
         return text
     }
@@ -24,7 +25,12 @@ public enum PieceStyleText {
     public static func closestLine(_ blend: PieceStyleBlend, titles: [String: String]) -> String? {
         guard let closest = blend.closest else { return nil }
         var names = title(closest.profileID, titles)
-        if let runnerUp = blend.runnerUp { names += ", then \(title(runnerUp.profileID, titles))" }
+        if let runnerUp = blend.runnerUp {
+            // An exact tie is said as one, not as an order (decision 1070).
+            names +=
+                blend.isTie
+                ? " and \(title(runnerUp.profileID, titles)), tied" : ", then \(title(runnerUp.profileID, titles))"
+        }
         return "\(closestBadge): \(names) · \(basis(blend))"
     }
 
@@ -37,6 +43,10 @@ public enum PieceStyleText {
         if blend.withReading == 0 {
             let count = blend.placed == 1 ? "The placed piece has" : "None of the \(blend.placed) placed pieces has"
             return "\(count) a style reading yet; choose or judge its style in the piece sheet."
+        }
+        if blend.scores.contains(where: { $0.score > 1e-9 }) {
+            return "No style is considered by at least half of the placed pieces' readings, so none is marked; judge "
+                + "the older pieces again in their piece sheets."
         }
         return "The placed pieces' readings call every style off, so none is marked as closest to your pieces."
     }

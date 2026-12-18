@@ -140,8 +140,8 @@ public struct PieceCatalog: Sendable {
         return piece
     }
 
-    /// Replaces the piece with the same ID; the ID and `modelFile` are kept as stored, and `catalogEntryID` unless the
-    /// piece sets one. A change of `kind` is refused
+    /// Replaces the piece with the same ID; the ID, `modelFile` and `style` are kept as stored, and `catalogEntryID`
+    /// unless the piece sets one. A change of `kind` is refused
     /// with `kindInUse` when `placements` (from `PiecePlacements`) lists the piece, naming those layouts.
     public func update(_ piece: Piece, placements: [PiecePlacement] = []) throws(PieceCatalogError) {
         try withLock { () throws(PieceCatalogError) in try updateLocked(piece, placements: placements) }
@@ -160,6 +160,9 @@ public struct PieceCatalog: Sendable {
         updated.catalogEntryID = piece.catalogEntryID ?? stored.catalogEntryID
         updated.modelFile = stored.modelFile
         updated.fullModelFile = stored.fullModelFile
+        // The style has its own setters, which write under this lock: a save never puts back a stale reading
+        // (decision 1076).
+        updated.style = stored.style
         // The outline stretches with the piece, as the export stretches its model (decision 421).
         updated.planOutline = stored.planOutline.map {
             PlanOutline.rescaled($0, from: stored.size, to: piece.size)

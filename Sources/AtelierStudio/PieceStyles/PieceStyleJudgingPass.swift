@@ -17,6 +17,8 @@ public struct PieceStyleJudgingSummary: Sendable, Equatable {
     public var wouldJudge: [String] = []
     /// Pieces whose call failed, by the failure's kind.
     public var failed: [String: JudgeErrorKind] = [:]
+    /// Pieces whose photo did not decode, so no call was made on it (decision 1072).
+    public var unreadablePhotos: [String] = []
     /// Pieces whose source changed while they were judged, so the reading was not written.
     public var changedMeanwhile: [String] = []
     /// Why the accounting refused a call, which stops the pass.
@@ -54,70 +56,91 @@ public struct PieceStyleJudgingPass: Sendable {
         self.profiles = profiles
     }
 
-    /// Runs over `pieceIDs`, or every piece. `force` judges a piece whose reading is current, and one with the owner's
-    /// choice, which is then kept above the judged reading (the piece sheet's Judge Style). `limit` caps the calls.
+    /// Runs over `pieceIDs`, or every piece. `rejudge` judges a piece whose reading is current, such as one judged
+    /// before a profile shipped (`judge-styles --force`, Judge Style; decision 1070); `includeOwnersChoice` judges a
+    /// piece whose style the owner chose, the choice staying above the reading (Judge Style). `limit` caps the calls. A
+    /// photo that does not decode is reported and the piece judged on its model when one can be drawn (decision 1072).
     public func run(
-        pieceIDs: [String]? = nil, force: Bool = false, dryRun: Bool = false, limit: Int? = nil,
-        render: Renderer? = nil
+        pieceIDs: [String]? = nil, rejudge: Bool = false, includeOwnersChoice: Bool = false, dryRun: Bool = false,
+        limit: Int? = nil, render: Renderer? = nil
     ) async throws(PieceCatalogError) -> PieceStyleJudgingSummary {
         var summary = PieceStyleJudgingSummary()
         let all = try pieces.pieces()
         let chosen = pieceIDs.map { ids in all.filter { ids.contains($0.id) } } ?? all
         for piece in chosen {
-            if Task.isCancelled { break }
-            if piece.style?.choice != nil, !force {
+            if Task.isCancelled || summary.refusal != nil { break }
+            if piece.style?.choice != nil, !includeOwnersChoice {
                 summary.ownersChoice.append(piece.id)
                 continue
             }
-            guard let found = PieceStyleSource.find(for: piece, catalog: catalog, pieces: pieces) else {
-                summary.noSource.append(piece.id)
-                continue
-            }
-            if found.origin == .modelRender, render == nil {
-                summary.modelOnly.append(piece.id)
-                continue
-            }
-            if !force, !PieceStyleSource.needsJudging(piece, found: found, promptVersion: judge.promptVersion) {
-                summary.current.append(piece.id)
-                continue
-            }
-            if dryRun {
-                summary.wouldJudge.append(piece.id)
-                continue
-            }
-            if let limit, summary.calls >= limit {
-                summary.stoppedAtLimit = true
-                break
-            }
-            var image = found.file
-            if found.origin == .modelRender {
-                guard let drawn = await render?(piece, found.file) else {
-                    summary.failed[piece.id] = .setup
-                    continue
+            var skipPhoto = false
+            while true {
+                guard
+                    let found = PieceStyleSource.find(
+                        for: piece, catalog: catalog, pieces: pieces, skippingPhoto: skipPhoto)
+                else {
+                    if !skipPhoto { summary.noSource.append(piece.id) } else { summary.failed[piece.id] = .setup }
+                    break
                 }
-                image = drawn
-            }
-            let request = PieceStyleRequest.make(
-                for: piece, imageFile: image, origin: found.origin, sourceSHA256: found.sha256)
-            let outcome = await judge.judge(request, profiles: profiles, modelName: modelName)
-            if let refusal = outcome.refusal {
-                summary.refusal = refusal
+                if found.origin == .modelRender, render == nil {
+                    summary.modelOnly.append(piece.id)
+                    break
+                }
+                if !rejudge, !PieceStyleSource.needsJudging(piece, found: found, promptVersion: judge.promptVersion) {
+                    summary.current.append(piece.id)
+                    break
+                }
+                if dryRun {
+                    summary.wouldJudge.append(piece.id)
+                    break
+                }
+                if let limit, summary.calls >= limit {
+                    summary.stoppedAtLimit = true
+                    return summary
+                }
+                var image = found.file
+                if found.origin == .modelRender {
+                    guard let drawn = await render?(piece, found.file) else {
+                        summary.failed[piece.id] = .setup
+                        break
+                    }
+                    image = drawn
+                }
+                let request = PieceStyleRequest.make(
+                    for: piece, imageFile: image, origin: found.origin, sourceSHA256: found.sha256)
+                let outcome = await judge.judge(request, profiles: profiles, modelName: modelName)
+                // The picture drawn for the judge is the pass's to remove (decision 1076).
+                if found.origin == .modelRender { try? FileManager.default.removeItem(at: image) }
+                if let refusal = outcome.refusal {
+                    summary.refusal = refusal
+                    break
+                }
+                if outcome.imageUnreadable {
+                    if found.origin == .photo {
+                        summary.unreadablePhotos.append(piece.id)
+                        skipPhoto = true
+                        continue
+                    }
+                    summary.failed[piece.id] = .setup
+                    break
+                }
+                summary.calls += 1
+                guard let judged = outcome.judged else {
+                    summary.failed[piece.id] = outcome.errorKind ?? .other
+                    break
+                }
+                // The source as it is now: a photo or model replaced during the call leaves the reading unwritten.
+                guard let stored = try pieces.piece(piece.id),
+                    PieceStyleSource.find(for: stored, catalog: catalog, pieces: pieces, skippingPhoto: skipPhoto)?
+                        .sha256 == found.sha256
+                else {
+                    summary.changedMeanwhile.append(piece.id)
+                    break
+                }
+                try pieces.setJudgedStyle(judged, of: piece.id)
+                summary.judged.append(piece.id)
                 break
             }
-            summary.calls += 1
-            guard let judged = outcome.judged else {
-                summary.failed[piece.id] = outcome.errorKind ?? .other
-                continue
-            }
-            // The source as it is now: a photo or model replaced during the call leaves the reading unwritten.
-            guard let stored = try pieces.piece(piece.id),
-                PieceStyleSource.find(for: stored, catalog: catalog, pieces: pieces)?.sha256 == found.sha256
-            else {
-                summary.changedMeanwhile.append(piece.id)
-                continue
-            }
-            try pieces.setJudgedStyle(judged, of: piece.id)
-            summary.judged.append(piece.id)
         }
         return summary
     }
