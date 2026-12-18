@@ -11,44 +11,49 @@
         @Environment(\.studioColors) private var colors
 
         var body: some View {
-            HStack(alignment: .top, spacing: 8) {
-                // The thumbnail Suggest… showed, through the same policy and loader, held in memory only (decision
-                // 1032); the check that it was saved sits on its corner.
-                SuggestionThumbnail(
-                    cache: model.savedSuggestionThumbnails, request: saved.thumbnail, name: saved.name
-                )
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, colors.done)
-                        .font(.system(size: 14))
-                        .offset(x: 4, y: 4)
-                        .accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(saved.name)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text("Saved for \(saved.target.itemID) in \(saved.target.roomSlug) / \(saved.target.variant)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let source = saved.source, let credit = model.suggestionCredit(forSource: source) {
-                        Text(credit)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 8) {
+                    // The thumbnail Suggest… showed, through the same policy and loader, held in memory only (decision
+                    // 1032); the check that it was saved sits on its corner.
+                    SuggestionThumbnail(
+                        cache: model.savedSuggestionThumbnails, request: saved.thumbnail, name: saved.name
+                    )
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, colors.done)
+                            .font(.system(size: 14))
+                            .offset(x: 4, y: 4)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(saved.name)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text("Saved for \(saved.target.itemID) in \(saved.target.roomSlug) / \(saved.target.variant)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                        if let source = saved.source, let credit = model.suggestionCredit(forSource: source) {
+                            Text(credit)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    HStack(spacing: 6) {
-                        Button("Use for \(saved.target.itemID)") { Task { await model.useSaved(saved.id) } }
-                            .disabled(!model.canUseSaved(saved))
-                            .help(model.useSavedHelp(saved))
-                        Button("Done") { model.forgetSaved(saved.id) }
-                            .help("Keep the piece in the catalog without using it")
-                    }
-                    .controlSize(.small)
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The buttons under the whole row, so the thumbnail leaves them their full width.
+                HStack(spacing: 6) {
+                    Button("Use for \(saved.target.itemID)") { Task { await model.useSaved(saved.id) } }
+                        .disabled(!model.canUseSaved(saved))
+                        .help(model.useSavedHelp(saved))
+                    Button("Done") { model.forgetSaved(saved.id) }
+                        .help("Keep the piece in the catalog without using it")
+                }
+                .controlSize(.small)
+                .padding(.top, 6)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
