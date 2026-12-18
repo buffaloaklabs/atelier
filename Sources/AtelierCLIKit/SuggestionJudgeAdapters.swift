@@ -30,7 +30,8 @@ struct StyleJudgeAdapter: ProductJudging {
             product, profiles: profiles, withPhoto: photo != nil, model: model, modelName: modelName,
             billing: billing, promptVersion: promptVersion)
         return ProductJudgingOutcome(
-            judgment: outcome.judgment, errorKind: outcome.errorKind, latencySeconds: outcome.record.latencySeconds)
+            judgment: outcome.judgment, errorKind: outcome.errorKind, latencySeconds: outcome.record.latencySeconds,
+            errorMessage: outcome.refusal ?? outcome.errorMessage)
     }
 }
 
@@ -50,7 +51,8 @@ struct KindProposerAdapter: KindProposing {
             case nil: nil
             }
         return KindProposalOutcome(
-            reading: reading, errorKind: proposal.errorKind, latencySeconds: proposal.record.latencySeconds)
+            reading: reading, errorKind: proposal.errorKind, latencySeconds: proposal.record.latencySeconds,
+            errorMessage: proposal.errorMessage)
     }
 }
 

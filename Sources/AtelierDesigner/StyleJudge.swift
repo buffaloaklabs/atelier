@@ -78,6 +78,8 @@ public struct StyleJudgeOutcome: Sendable {
     public var judgment: StyleJudgment?
     public var record: GenerationRecord
     public var errorKind: JudgeErrorKind?
+    /// The failure's message when the call failed (decision 1110).
+    public var errorMessage: String?
     /// Why the accounting refused the call, so none was made (decision 1063).
     public var refusal: String?
     /// Whether the accounting counted the call.
@@ -136,13 +138,16 @@ public enum StyleJudge {
                     return caught.withLock { $0 } ?? .other
                 }
             return StyleJudgeOutcome(
-                judgment: nil, record: call.record, errorKind: kind ?? .other, counted: call.counted)
+                judgment: nil, record: call.record, errorKind: kind ?? .other,
+                errorMessage: call.record.failure?.message, counted: call.counted)
         }
         switch wire.converted(profiles: ids, materialWords: words) {
         case .success(let judgment):
             return StyleJudgeOutcome(judgment: judgment, record: call.record, errorKind: nil, counted: call.counted)
-        case .failure:
-            return StyleJudgeOutcome(judgment: nil, record: call.record, errorKind: .answer, counted: call.counted)
+        case .failure(let problem):
+            return StyleJudgeOutcome(
+                judgment: nil, record: call.record, errorKind: .answer, errorMessage: problem.description,
+                counted: call.counted)
         }
     }
 }

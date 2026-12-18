@@ -25,11 +25,16 @@ public struct ProductJudgingRequest: Sendable, Equatable {
 public struct ProductJudgingOutcome: Sendable, Equatable {
     public var judgment: StyleJudgment?
     public var errorKind: JudgeErrorKind?
+    /// The failure's message, for the pass log (decision 1110).
+    public var errorMessage: String?
     public var latencySeconds: Double
 
-    public init(judgment: StyleJudgment?, errorKind: JudgeErrorKind?, latencySeconds: Double = 0) {
+    public init(
+        judgment: StyleJudgment?, errorKind: JudgeErrorKind?, latencySeconds: Double = 0, errorMessage: String? = nil
+    ) {
         self.judgment = judgment
         self.errorKind = errorKind
+        self.errorMessage = errorMessage
         self.latencySeconds = latencySeconds
     }
 }
@@ -53,11 +58,17 @@ public struct KindProposalOutcome: Sendable, Equatable {
     /// A kind or `notFurniture`, never `unmapped`; nil when the call failed.
     public var reading: SuggestionKindReading?
     public var errorKind: JudgeErrorKind?
+    /// The failure's message, for the pass log (decision 1110).
+    public var errorMessage: String?
     public var latencySeconds: Double
 
-    public init(reading: SuggestionKindReading?, errorKind: JudgeErrorKind?, latencySeconds: Double = 0) {
+    public init(
+        reading: SuggestionKindReading?, errorKind: JudgeErrorKind?, latencySeconds: Double = 0,
+        errorMessage: String? = nil
+    ) {
         self.reading = reading
         self.errorKind = errorKind
+        self.errorMessage = errorMessage
         self.latencySeconds = latencySeconds
     }
 }
