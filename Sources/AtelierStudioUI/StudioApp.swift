@@ -381,6 +381,7 @@
                         else { continue }
                         _ = await model.apply(.setPiece(itemID: itemID, piece: PieceAssignment(piece)))
                     }
+                    if let room = model.selectedRoom { model.refreshPlacements(ofRoom: room) }
                     await model.waitForPlacements()
                 }
             }

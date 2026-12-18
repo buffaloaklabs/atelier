@@ -45,7 +45,10 @@
                     }
                     // With sixteen styles the layout's own is often below the fold, so it opens scrolled to it
                     // (decision 851).
-                    .onAppear { proxy.scrollTo(model.activeStyleID, anchor: .center) }
+                    .onAppear {
+                        // A layout with no style opens on the style its pieces are closest to (decision 1066).
+                        proxy.scrollTo(model.activeStyleID ?? model.closestStyleID, anchor: .center)
+                    }
                 }
                 Divider()
                 HStack {
@@ -228,6 +231,8 @@
                 .foregroundStyle(colors.accent)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
+                .lineLimit(1)
+                .fixedSize()
                 .background(Capsule().fill(colors.accent.opacity(0.14)))
                 .overlay(Capsule().strokeBorder(colors.accent.opacity(0.45), lineWidth: 1))
         }
