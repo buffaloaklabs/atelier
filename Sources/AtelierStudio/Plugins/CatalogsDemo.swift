@@ -83,8 +83,8 @@ public enum CatalogsDemo {
     }
 
     /// Writes version 1.1.0 of plugin `id` where it was installed from, as its source publishing a new version would:
-    /// new terms (a later terms version, a removal deadline of three days in place of seven), one more declared host,
-    /// `images.example.com`, and one more optional setting. Under it `example-home`'s listings, expired five days ago,
+    /// new terms (a later terms version, a removal deadline of three days in place of seven) and one more declared host,
+    /// `images.example.com`. Under it `example-home`'s listings, expired five days ago,
     /// are past their removal deadline, so the update's summary says it deletes them.
     public static func publishUpdate(of id: String, in dataDirectory: URL) throws {
         guard let plugin = plugins.first(where: { $0.id == id }) else {
@@ -100,7 +100,6 @@ public enum CatalogsDemo {
         manifest.terms.termsVersion = "2026-12-15"
         manifest.terms.removalDeadlineDays = 3
         manifest.network.hosts.append("images.example.com")
-        manifest.settings.append(PluginSetting(key: "region", label: "Region", secret: false, required: false))
         return manifest
     }
 
