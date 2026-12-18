@@ -221,7 +221,7 @@ struct RoomUpdaterTests {
         #expect(throws: RoomUpdateError.store(.variantsChanged)) { try RoomUpdater.apply(review, house: fixture.house) }
     }
 
-    // MARK: Decision 1060
+    // MARK: Decision 1080
 
     @Test func deletingAnUpdatedRoomAndAddingItAgainKeepsOneIDSpace() throws {
         let fixture = try UpdateTestHouse.make(layouts: false)

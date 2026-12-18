@@ -44,10 +44,10 @@ public struct FoundRoom: Codable, Sendable, Equatable {
     public var log: ExtractionLog
     public var status: Status
     /// The room as the importer made it, kept when a fix (decision 357) changed `room`: what MagicPlan said, which a
-    /// later update compares with (decision 1060). `nil` when `room` is still the importer's.
+    /// later update compares with (decision 1080). `nil` when `room` is still the importer's.
     public var asImported: Room? = nil
     /// For a found room that updated a house room: the values still to measure and MagicPlan's proposals by the house
-    /// room's IDs, while `unconfirmed` and `proposals` stay by the importer's, beside `room` (decision 1060). Cleared
+    /// room's IDs, while `unconfirmed` and `proposals` stay by the importer's, beside `room` (decision 1080). Cleared
     /// when the found room is released.
     public var houseUnconfirmed: [UnconfirmedValue]? = nil
     public var houseProposals: MagicPlanProposals? = nil

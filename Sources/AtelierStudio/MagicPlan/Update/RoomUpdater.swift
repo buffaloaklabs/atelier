@@ -126,7 +126,7 @@ public enum RoomUpdater {
     /// What MagicPlan said at the newest import that added or updated the room `slug`, other than `recordID`: its found
     /// room as imported, which an update leaves as it is (decision 1052).
     static func previousImport(of slug: String, excluding recordID: String, library: ImportLibrary) -> PreviousImport? {
-        // Only a MagicPlan import says what MagicPlan said (decision 1060).
+        // Only a MagicPlan import says what MagicPlan said (decision 1080).
         for record in library.records().records where record.id != recordID && record.kind == .magicPlan {
             guard let found = record.rooms.first(where: { $0.status.slug == slug }) else { continue }
             let added = if case .added = found.status { true } else { false }

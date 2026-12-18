@@ -466,7 +466,7 @@ public struct ProjectStore: Sendable {
         }
     }
 
-    /// Takes back the history line `entry` an unconfirmed append may have left (decision 1061): under the history's
+    /// Takes back the history line `entry` an unconfirmed append may have left (decision 1081): under the history's
     /// `flock`, as `append` holds it, cuts a trailing fragment (as `append` would), then the last complete line when it
     /// is `entry`. Whether the history now holds no line of `entry`: false when it cannot be read, locked or cut, or
     /// when `entry` is there but not last, since cutting it would cut another writer's line too. Uses the file system

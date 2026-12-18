@@ -208,7 +208,7 @@ public struct ImportLibrary: Sendable {
         var found = record.rooms[index]
         guard !found.isAdded else { throw .alreadyAdded(index) }
         let applied: Room
-        // MagicPlan's own room is kept beside the fixed one (decision 1060).
+        // MagicPlan's own room is kept beside the fixed one (decision 1080).
         if found.asImported == nil { found.asImported = found.room }
         do throws(RoomAnswerError) {
             applied = try found.room.applying(answer)
@@ -269,7 +269,7 @@ public struct ImportLibrary: Sendable {
     }
 
     /// A found room's proposals and values to measure by the house room's IDs: those an update stored, else the
-    /// importer's own, which an added room shares (decision 1060).
+    /// importer's own, which an added room shares (decision 1080).
     static func pending(of found: FoundRoom) -> (proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]) {
         (found.houseProposals ?? found.proposals, found.houseUnconfirmed ?? found.unconfirmed)
     }

@@ -281,7 +281,7 @@ struct ProjectStoreUpdateRoomTests {
         }
     }
 
-    // MARK: Decision 1061
+    // MARK: Decision 1081
 
     private func line(_ variant: String) -> HistoryEntry {
         HistoryEntry(timestamp: date, variant: variant, roomAnswer: .ceilingHeight(2.5), actor: .user)
