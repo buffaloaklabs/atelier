@@ -17,7 +17,7 @@ public struct KindProposal: Sendable {
     /// The failure's message when the call failed (decision 1110).
     public var errorMessage: String?
     /// Whether the model declined to answer, a refusal or a guardrail violation (`JudgeErrorKind.isRefusal`): the
-    /// pass then asks its fallback kind model, else the keyword table (decisions 1120 and 1121).
+    /// pass then asks its next fallback kind model, else the keyword table (decisions 1120 and 1121).
     public var refused: Bool = false
 }
 

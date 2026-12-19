@@ -76,9 +76,10 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
     public var source: String
     public var judgeModel: String
     public var kindModel: String?
-    /// The kind model asked about a product `kindModel` refused; nil when none was, and in a pass written before it
-    /// existed (decision 1120).
-    public var kindFallbackModel: String?
+    /// The kind models asked in turn about a product `kindModel` refused; nil when none was, and in a pass written
+    /// before they existed (decision 1120). A pass that wrote one model as the string `kindFallbackModel` reads as a
+    /// list of it.
+    public var kindFallbackModels: [String]?
     public var promptHash: String
     public var startedAt: Date
     public var endedAt: Date?
@@ -86,9 +87,9 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
     public var products: Int
     public var judged: Int
     public var proposed: Int
-    /// Of `proposed`, those the fallback kind model gave, and those the keyword table gave (decisions 1120 and 1121);
-    /// nil in a pass written before they were counted.
-    public var proposedByFallback: Int?
+    /// Of `proposed`, those each fallback kind model gave by its name, and those the keyword table gave (decisions
+    /// 1120 and 1121); nil when none did, and in a pass written before they were counted.
+    public var proposedByFallback: [String: Int]?
     public var proposedByKeywords: Int?
     public var photosFailed: Int
     /// Each product whose last call failed, with the failure's kind.
@@ -112,6 +113,60 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
         self.failures = [:]
         self.problems = []
         self.summarized = false
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, source, judgeModel, kindModel, kindFallbackModels, promptHash, startedAt, endedAt, status
+        case products, judged, proposed, proposedByFallback, proposedByKeywords, photosFailed, failures, problems
+        case summarized
+        /// The one fallback model a pass wrote before the chain (decision 1120); read, never written.
+        case kindFallbackModel
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        source = try container.decode(String.self, forKey: .source)
+        judgeModel = try container.decode(String.self, forKey: .judgeModel)
+        kindModel = try container.decodeIfPresent(String.self, forKey: .kindModel)
+        kindFallbackModels =
+            try container.decodeIfPresent([String].self, forKey: .kindFallbackModels)
+            ?? container.decodeIfPresent(String.self, forKey: .kindFallbackModel).map { [$0] }
+        promptHash = try container.decode(String.self, forKey: .promptHash)
+        startedAt = try container.decode(Date.self, forKey: .startedAt)
+        endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
+        status = try container.decodeIfPresent(SuggestionPassStatus.self, forKey: .status)
+        products = try container.decode(Int.self, forKey: .products)
+        judged = try container.decode(Int.self, forKey: .judged)
+        proposed = try container.decode(Int.self, forKey: .proposed)
+        proposedByFallback = try container.decodeIfPresent([String: Int].self, forKey: .proposedByFallback)
+        proposedByKeywords = try container.decodeIfPresent(Int.self, forKey: .proposedByKeywords)
+        photosFailed = try container.decode(Int.self, forKey: .photosFailed)
+        failures = try container.decode([String: JudgeErrorKind].self, forKey: .failures)
+        problems = try container.decode([String].self, forKey: .problems)
+        summarized = try container.decode(Bool.self, forKey: .summarized)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(source, forKey: .source)
+        try container.encode(judgeModel, forKey: .judgeModel)
+        try container.encodeIfPresent(kindModel, forKey: .kindModel)
+        try container.encodeIfPresent(kindFallbackModels, forKey: .kindFallbackModels)
+        try container.encode(promptHash, forKey: .promptHash)
+        try container.encode(startedAt, forKey: .startedAt)
+        try container.encodeIfPresent(endedAt, forKey: .endedAt)
+        try container.encodeIfPresent(status, forKey: .status)
+        try container.encode(products, forKey: .products)
+        try container.encode(judged, forKey: .judged)
+        try container.encode(proposed, forKey: .proposed)
+        try container.encodeIfPresent(proposedByFallback, forKey: .proposedByFallback)
+        try container.encodeIfPresent(proposedByKeywords, forKey: .proposedByKeywords)
+        try container.encode(photosFailed, forKey: .photosFailed)
+        try container.encode(failures, forKey: .failures)
+        try container.encode(problems, forKey: .problems)
+        try container.encode(summarized, forKey: .summarized)
     }
 }
 

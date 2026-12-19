@@ -39,6 +39,20 @@ struct SuggestionGuardTests {
         #expect(found.isEmpty, "\(found)")
     }
 
+    /// No test that runs `atelier suggestions` resolves a real model (decision 1120): none binds the live environment,
+    /// and one that resolves a name through the real registry does so for `stand-in` alone, so the default kind
+    /// fallback chain's `claude-code:` model, whose descriptor would run the installed `claude`, is never made for real.
+    @Test func noSuggestionsCommandTestResolvesARealModel() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() where text.contains("SuggestionsCommand" + ".execute(") {
+            if text.contains("CommandEnvironment" + ".live") { found.append("\(name): binds the live environment") }
+            if text.contains("ModelRegistry" + ".descriptor(named:"), !text.contains(#"guard name == "stand-in""#) {
+                found.append("\(name): resolves a name other than stand-in through the registry")
+            }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
     /// Every test that runs `atelier suggestions index` binds the photo download's transport, so none reaches the
     /// network (decision 869).
     @Test func everySuggestionsIndexTestBindsTheTransport() throws {

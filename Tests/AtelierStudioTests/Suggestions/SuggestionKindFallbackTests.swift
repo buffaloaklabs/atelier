@@ -5,7 +5,8 @@ import Testing
 
 @testable import AtelierStudio
 
-/// A product the kind model refuses goes once to the fallback kind model, and then to the keyword table (decisions
+/// A product the kind model refuses goes to each fallback kind model in turn, once each, and then to the keyword table
+/// (decisions
 /// 1120 and 1121): stand-in seams, no model, no network.
 struct SuggestionKindFallbackTests {
     /// A made-up product whose category the table does not map, with its own name.
@@ -49,7 +50,7 @@ struct SuggestionKindFallbackTests {
     }
 
     static func run(
-        _ records: [FeedRecord], proposer: Proposer, fallback: Proposer?,
+        _ records: [FeedRecord], proposer: Proposer, fallbacks: [Proposer],
         sleeps: SuggestionIndexPassTests.Sleeps =
             SuggestionIndexPassTests.Sleeps()
     ) async throws -> (SuggestionPassSummary, SuggestionPassLog, SuggestionStore) {
@@ -57,7 +58,7 @@ struct SuggestionKindFallbackTests {
         let pass = SuggestionIndexPass(
             store: store, source: SuggestionIndexPassTests.TermsSource(keepsPhotos: false), records: records,
             judge: SuggestionIndexPassTests.Recorder().judge(), kindProposer: proposer.proposer,
-            kindFallback: fallback?.proposer, transport: nil, limit: nil, sleep: sleeps.sleep)
+            kindFallbacks: fallbacks.map(\.proposer), transport: nil, limit: nil, sleep: sleeps.sleep)
         let log = try SuggestionPassLog.create(in: store, source: "made-up", date: Date())
         return (try await pass.run(log: log), log, store)
     }
@@ -70,7 +71,7 @@ struct SuggestionKindFallbackTests {
         let onDevice = Proposer("on-device") { _, _ in Self.refusal }
         let pcc = Proposer("pcc") { _, _ in Self.kind(.armchair) }
         let (summary, log, store) = try await Self.run(
-            [Self.record("A1", name: "Made-Up Statement Piece")], proposer: onDevice, fallback: pcc)
+            [Self.record("A1", name: "Made-Up Statement Piece")], proposer: onDevice, fallbacks: [pcc])
         let product = try #require(try Self.product(named: "Made-Up Statement Piece", in: store))
         #expect(product.kind == .armchair)
         #expect(product.kindProposed)
@@ -78,7 +79,7 @@ struct SuggestionKindFallbackTests {
         #expect(onDevice.names == ["Made-Up Statement Piece"])
         #expect(pcc.names == ["Made-Up Statement Piece"])
         #expect(summary.proposed == 1)
-        #expect(summary.proposedByFallback == 1)
+        #expect(summary.proposedByFallback == [pcc.modelName: 1])
         #expect(summary.proposedByKeywords == 0)
         #expect(summary.failed == [.answer: 1])
         // The fallback's call is its own pair of lines under its own model, so the pass's ledger entry counts it.
@@ -89,8 +90,8 @@ struct SuggestionKindFallbackTests {
         #expect(counts.contains(SuggestionCallCount(model: "on-device", calls: 1, failed: 1)))
         #expect(counts.contains(SuggestionCallCount(model: "pcc", calls: 1, failed: 0)))
         let info = try #require(try log.info())
-        #expect(info.kindFallbackModel == "pcc")
-        #expect(info.proposedByFallback == 1)
+        #expect(info.kindFallbackModels == ["pcc"])
+        #expect(info.proposedByFallback == ["pcc": 1])
         #expect(info.failures.isEmpty)
     }
 
@@ -98,13 +99,13 @@ struct SuggestionKindFallbackTests {
         let onDevice = Proposer("on-device") { _, _ in Self.refusal }
         let pcc = Proposer("pcc") { _, _ in Self.refusal }
         let (summary, log, store) = try await Self.run(
-            [Self.record("A1", name: "Made-Up Velvet Accent Chair")], proposer: onDevice, fallback: pcc)
+            [Self.record("A1", name: "Made-Up Velvet Accent Chair")], proposer: onDevice, fallbacks: [pcc])
         let product = try #require(try Self.product(named: "Made-Up Velvet Accent Chair", in: store))
         #expect(product.kind == .armchair)
         #expect(product.kindProposed)
         #expect(product.kindProposedBy == .keywords)
         #expect(summary.proposedByKeywords == 1)
-        #expect(summary.proposedByFallback == 0)
+        #expect(summary.proposedByFallback.isEmpty)
         #expect(summary.failed == [.answer: 2])
         #expect(try log.info()?.proposedByKeywords == 1)
         // A keyword kind is furniture like any other, so the product is judged.
@@ -114,11 +115,11 @@ struct SuggestionKindFallbackTests {
     @Test func withNoFallbackARefusalGoesStraightToTheKeywords() async throws {
         let onDevice = Proposer("on-device") { _, _ in Self.refusal }
         let (summary, log, store) = try await Self.run(
-            [Self.record("A1", name: "Made-Up Round Coffee Table")], proposer: onDevice, fallback: nil)
+            [Self.record("A1", name: "Made-Up Round Coffee Table")], proposer: onDevice, fallbacks: [])
         #expect(try Self.product(named: "Made-Up Round Coffee Table", in: store)?.kind == .coffeeTable)
         #expect(summary.proposedByKeywords == 1)
         #expect(try log.calls().filter { $0.role == .kind }.allSatisfy { $0.model == "on-device" })
-        #expect(try log.info()?.kindFallbackModel == nil)
+        #expect(try log.info()?.kindFallbackModels == nil)
     }
 
     @Test func anAmbiguousNameIsLeftUnmapped() async throws {
@@ -126,7 +127,7 @@ struct SuggestionKindFallbackTests {
         let pcc = Proposer("pcc") { _, _ in Self.refusal }
         let (summary, log, store) = try await Self.run(
             [Self.record("A1", name: "Made-Up Sofa Bed"), Self.record("A2", name: "Made-Up Statement Piece")],
-            proposer: onDevice, fallback: pcc)
+            proposer: onDevice, fallbacks: [pcc])
         #expect(try Self.product(named: "Made-Up Sofa Bed", in: store)?.kindReading == .unmapped)
         #expect(try Self.product(named: "Made-Up Statement Piece", in: store)?.kindReading == .unmapped)
         #expect(summary.proposed == 0)
@@ -143,11 +144,69 @@ struct SuggestionKindFallbackTests {
         }
         let pcc = Proposer("pcc") { _, _ in Self.kind(.sofa) }
         let (summary, _, store) = try await Self.run(
-            [Self.record("A1", name: "Made-Up Linen Sofa")], proposer: onDevice, fallback: pcc)
+            [Self.record("A1", name: "Made-Up Linen Sofa")], proposer: onDevice, fallbacks: [pcc])
         #expect(pcc.names.isEmpty)
         // Nor the keywords, though the name reads as a sofa: only a refusal goes on.
         #expect(try Self.product(named: "Made-Up Linen Sofa", in: store)?.kindReading == .unmapped)
         #expect(summary.proposed == 0)
+    }
+
+    @Test func theFirstFallbackRefusingTheSecondAnswers() async throws {
+        let onDevice = Proposer("on-device") { _, _ in Self.refusal }
+        let pcc = Proposer("pcc") { _, _ in Self.refusal }
+        let claude = Proposer("claude-code:claude-sonnet-5-5") { _, _ in Self.kind(.bench) }
+        let (summary, log, store) = try await Self.run(
+            [Self.record("A1", name: "Made-Up Statement Piece")], proposer: onDevice, fallbacks: [pcc, claude])
+        #expect(try Self.product(named: "Made-Up Statement Piece", in: store)?.kind == .bench)
+        #expect([onDevice.names.count, pcc.names.count, claude.names.count] == [Int](repeating: 1, count: 3))
+        #expect(summary.proposedByFallback == ["claude-code:claude-sonnet-5-5": 1])
+        #expect(summary.proposedByKeywords == 0)
+        let kindLines = try log.calls().filter { $0.role == .kind && $0.phase == .ended }
+        #expect(kindLines.map(\.model) == ["on-device", "pcc", "claude-code:claude-sonnet-5-5"])
+        let counts = try log.callCounts()
+        #expect(counts.contains(SuggestionCallCount(model: "claude-code:claude-sonnet-5-5", calls: 1, failed: 0)))
+        #expect(counts.contains(SuggestionCallCount(model: "pcc", calls: 1, failed: 1)))
+        let info = try #require(try log.info())
+        #expect(info.kindFallbackModels == ["pcc", "claude-code:claude-sonnet-5-5"])
+        #expect(info.proposedByFallback == ["claude-code:claude-sonnet-5-5": 1])
+    }
+
+    @Test func theWholeChainRefusingLeavesItToTheKeywords() async throws {
+        let onDevice = Proposer("on-device") { _, _ in Self.refusal }
+        let pcc = Proposer("pcc") { _, _ in Self.refusal }
+        let claude = Proposer("claude-code:claude-sonnet-5-5") { _, _ in Self.refusal }
+        let (summary, _, store) = try await Self.run(
+            [Self.record("A1", name: "Made-Up Wool Area Rug")], proposer: onDevice, fallbacks: [pcc, claude])
+        let product = try #require(try Self.product(named: "Made-Up Wool Area Rug", in: store))
+        #expect(product.kind == .rug)
+        #expect(product.kindProposedBy == .keywords)
+        #expect([onDevice.names.count, pcc.names.count, claude.names.count] == [Int](repeating: 1, count: 3))
+        #expect(summary.proposedByKeywords == 1)
+        #expect(summary.failed == [.answer: 3])
+    }
+
+    @Test func anInvalidWordFromAFallbackStopsTheChain() async throws {
+        let onDevice = Proposer("on-device") { _, _ in Self.refusal }
+        let pcc = Proposer("pcc") { _, _ in KindProposalOutcome(reading: nil, errorKind: .answer) }
+        let claude = Proposer("claude-code:claude-sonnet-5-5") { _, _ in Self.kind(.bench) }
+        let (summary, _, store) = try await Self.run(
+            [Self.record("A1", name: "Made-Up Wool Area Rug")], proposer: onDevice, fallbacks: [pcc, claude])
+        #expect(claude.names.isEmpty)
+        #expect(try Self.product(named: "Made-Up Wool Area Rug", in: store)?.kindReading == .unmapped)
+        #expect(summary.proposed == 0)
+    }
+
+    @Test func aPassWrittenWithOneFallbackStringReadsAsAList() throws {
+        let json = """
+            {"schemaVersion":1,"source":"made-up","judgeModel":"pcc","kindModel":"on-device",\
+            "kindFallbackModel":"pcc","promptHash":"h","startedAt":"2026-12-18T10:00:00.000Z","products":1,\
+            "judged":0,"proposed":0,"photosFailed":0,"failures":{},"problems":[],"summarized":false}
+            """
+        let info = try ContractCoding.decoder.decode(SuggestionPassInfo.self, from: Data(json.utf8))
+        #expect(info.kindFallbackModels == ["pcc"])
+        let written = String(decoding: try ContractCoding.encoder.encode(info), as: UTF8.self)
+        #expect(written.contains("\"kindFallbackModels\""))
+        #expect(!written.contains("\"kindFallbackModel\""))
     }
 
     @Test func aThrottledFallbackBacksOffAndAsksTheFallbackAgain() async throws {
@@ -157,13 +216,13 @@ struct SuggestionKindFallbackTests {
         }
         let sleeps = SuggestionIndexPassTests.Sleeps()
         let (summary, _, store) = try await Self.run(
-            [Self.record("A1", name: "Made-Up Statement Piece")], proposer: onDevice, fallback: pcc, sleeps: sleeps)
+            [Self.record("A1", name: "Made-Up Statement Piece")], proposer: onDevice, fallbacks: [pcc], sleeps: sleeps)
         #expect(sleeps.waits == [.seconds(60), .seconds(120)])
         // The model that refused is asked once; each retry goes to the fallback.
         #expect(onDevice.names.count == 1)
         #expect(pcc.names.count == 3)
         #expect(try Self.product(named: "Made-Up Statement Piece", in: store)?.kind == .ottoman)
-        #expect(summary.proposedByFallback == 1)
+        #expect(summary.proposedByFallback == [pcc.modelName: 1])
         #expect(summary.status == .finished)
     }
 
@@ -171,7 +230,7 @@ struct SuggestionKindFallbackTests {
         let onDevice = Proposer("on-device") { _, _ in Self.refusal }
         let pcc = Proposer("pcc") { _, _ in KindProposalOutcome(reading: nil, errorKind: .quotaLimitReached) }
         let (summary, _, store) = try await Self.run(
-            [Self.record("A1", name: "Made-Up Accent Chair")], proposer: onDevice, fallback: pcc)
+            [Self.record("A1", name: "Made-Up Accent Chair")], proposer: onDevice, fallbacks: [pcc])
         #expect(summary.status == .throttled)
         // A throttle is not a refusal: the keywords never read the product, and the next pass asks again.
         #expect(try Self.product(named: "Made-Up Accent Chair", in: store)?.kindReading == .unmapped)
@@ -181,7 +240,7 @@ struct SuggestionKindFallbackTests {
     @Test func aKeywordKindIsClearedWhenTheTableLaterMapsTheCategory() async throws {
         let onDevice = Proposer("on-device") { _, _ in Self.refusal }
         let (_, _, store) = try await Self.run(
-            [Self.record("A1", name: "Made-Up Accent Chair")], proposer: onDevice, fallback: nil)
+            [Self.record("A1", name: "Made-Up Accent Chair")], proposer: onDevice, fallbacks: [])
         var record = Self.record("A1", name: "Made-Up Accent Chair")
         record.category = "Furniture > Living Room > Sofas"
         let products = SuggestionNormalizer.normalize(

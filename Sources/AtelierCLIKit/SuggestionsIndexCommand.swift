@@ -38,6 +38,21 @@ extension SuggestionsCommand {
         try log.markSummarized()
     }
 
+    /// The other vendor's model the default chain asks after the judge's (decision 1120).
+    static let otherVendorKindFallback = "claude-code:claude-sonnet-5-5"
+
+    /// The fallback kind models in the order asked: those `named`, else the judge's model then
+    /// `otherVendorKindFallback`; a stand-in judge's default chain is the stand-in alone, so a stand-in pass reaches no
+    /// real model. A model is listed once, and the kind model, which has just refused, never.
+    static func kindFallbackChain(named: [String], judge: String, kindModel: String) -> [String] {
+        let wanted =
+            !named.isEmpty
+            ? named : judge == SuggestionJudgmentLine.standInModel ? [judge] : [judge, otherVendorKindFallback]
+        var chain: [String] = []
+        for name in wanted where name != kindModel && !chain.contains(name) { chain.append(name) }
+        return chain
+    }
+
     /// `atelier suggestions index`.
     public struct Index: AsyncParsableCommand, Sendable {
         public static let configuration = CommandConfiguration(
@@ -47,9 +62,10 @@ extension SuggestionsCommand {
                 Reads the newest .csv the owner put under suggestions/sources/<source>/ in the data directory (or \
                 --feed), normalizes it into suggestions/products.json, asks the kind model for each product whose \
                 category the source's table does not map, and judges each piece of furniture's style once with \
-                --model, downloading its photo first, one at a time. A product the kind model refuses is asked once \
-                of --kind-fallback-model (the judge's model unless named; --no-kind-fallback asks none), and when \
-                that refuses too, its kind is read from whole words of its name and category, or left unmapped. Reads the made-up feed and any catalog (.catalog.jsonl) installed under its own source folder. Each \
+                --model, downloading its photo first, one at a time. A product the kind model refuses is asked of \
+                each --kind-fallback-model in turn (by default the judge's model, then claude-code:claude-sonnet-5-5; \
+                --no-kind-fallback asks none), and when the last refuses too, its kind is read from whole words of \
+                its name and category, or left unmapped. Reads the made-up feed and any catalog (.catalog.jsonl) installed under its own source folder. Each \
                 call is a line in suggestions/passes/<date>-<source>/calls.jsonl; the ledger gets one entry per \
                 model per pass. A throttle waits 60 s, doubling to 960 s, and the third in a row at 960 s stops the \
                 pass; run it again to resume. pcc runs only through the signed CLI (`just suggestions …`). Exit 0 \
@@ -77,9 +93,10 @@ extension SuggestionsCommand {
 
         @Option(
             help: ArgumentHelp(
-                "The model asked once for a product the kind model refuses; the judge's model (--model) by default.",
+                "A model asked about a product the kind models before it refused; repeat it for a chain, asked in "
+                    + "order. By default the judge's model (--model), then \(SuggestionsCommand.otherVendorKindFallback).",
                 valueName: "name"))
-        var kindFallbackModel: String?
+        var kindFallbackModel: [String] = []
 
         @Flag(help: "Ask no fallback model when the kind model refuses: the keyword table reads the product at once.")
         var noKindFallback = false
@@ -147,28 +164,33 @@ extension SuggestionsCommand {
             let judge = StyleJudgeAdapter(
                 model: try make(judgeDescriptor, console: console), modelName: judgeDescriptor.name,
                 billing: judgeDescriptor.billing, profiles: profiles, promptVersion: promptVersion)
-            if noKindFallback, kindFallbackModel != nil {
+            if noKindFallback, !kindFallbackModel.isEmpty {
                 throw ArgumentParser.ValidationError("--kind-fallback-model and --no-kind-fallback contradict.")
             }
             var proposer: KindProposerAdapter?
-            var fallback: KindProposerAdapter?
+            var fallbacks: [KindProposerAdapter] = []
             if !noKindModel {
                 let descriptor = try environment.descriptor(kindModel)
                 proposer = KindProposerAdapter(
                     model: try make(descriptor, console: console), modelName: descriptor.name,
                     billing: descriptor.billing)
-                // The fallback is the judge's model unless named: its calls are logged under its own name, so the
-                // pass's ledger entry for that model counts them with the judge's (decision 1120).
+                // Every model in the chain is resolved and made before any call, so an unavailable one is a usage
+                // error. Each fallback's calls are logged under its own name, so the pass's ledger entry for that
+                // model counts them (decision 1120).
                 if !noKindFallback {
-                    let fallbackDescriptor =
-                        try kindFallbackModel.map { try environment.descriptor($0) } ?? judgeDescriptor
-                    fallback = KindProposerAdapter(
-                        model: try make(fallbackDescriptor, console: console), modelName: fallbackDescriptor.name,
-                        billing: fallbackDescriptor.billing)
+                    for name in SuggestionsCommand.kindFallbackChain(
+                        named: kindFallbackModel, judge: judgeDescriptor.name, kindModel: descriptor.name)
+                    {
+                        let fallbackDescriptor = try environment.descriptor(name)
+                        fallbacks.append(
+                            KindProposerAdapter(
+                                model: try make(fallbackDescriptor, console: console),
+                                modelName: fallbackDescriptor.name, billing: fallbackDescriptor.billing))
+                    }
                 }
             }
             if judgeDescriptor.name == "stand-in" || (!noKindModel && kindModel == "stand-in")
-                || fallback?.modelName == "stand-in"
+                || fallbacks.contains { $0.modelName == "stand-in" }
             {
                 console.output(
                     "The stand-in model answers with made-up judgments and kinds, from the product's name alone. "
@@ -207,7 +229,7 @@ extension SuggestionsCommand {
             let log = try SuggestionPassLog.create(in: store, source: source, date: Date())
             let pass = SuggestionIndexPass(
                 store: store, source: reader, records: read.records, problems: read.problems,
-                complete: complete, stamp: stamp, judge: judge, kindProposer: proposer, kindFallback: fallback,
+                complete: complete, stamp: stamp, judge: judge, kindProposer: proposer, kindFallbacks: fallbacks,
                 transport: photoTransport, limit: limit, photoPause: SuggestionsCommand.photoPause,
                 now: clock)
             let summary = try await pass.run(log: log)
@@ -237,10 +259,12 @@ extension SuggestionsCommand {
             }
         }
 
-        /// " (n by the fallback model, m by keywords)" when either gave a kind, else nothing.
+        /// " (n by <model>, …, m by keywords)" when a fallback or the keywords gave a kind, else nothing.
         static func proposedWords(_ summary: SuggestionPassSummary) -> String {
             var parts: [String] = []
-            if summary.proposedByFallback > 0 { parts.append("\(summary.proposedByFallback) by the fallback model") }
+            for (model, count) in summary.proposedByFallback.sorted(by: { $0.key < $1.key }) where count > 0 {
+                parts.append("\(count) by \(model)")
+            }
             if summary.proposedByKeywords > 0 { parts.append("\(summary.proposedByKeywords) by keywords") }
             return parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))"
         }
