@@ -161,6 +161,24 @@ public enum SuggestionText {
         return "Size read from its page \(day)"
     }
 
+    // MARK: Products sold in several sizes (decision 1141)
+
+    /// A size as a merchant writes a plan size, width × depth in feet and inches, or a round rug's diameter:
+    /// "9′ 3″ × 13′ 0″", "7′ 10″ round"; nil without a width and depth.
+    public static func planSize(_ size: ProductSize?) -> String? {
+        guard let size, let width = size.width, let depth = size.depth else { return nil }
+        if size.isRound == true { return "\(Length.feetAndInches(max(width, depth))) round" }
+        return "\(Length.feetAndInches(min(width, depth))) × \(Length.feetAndInches(max(width, depth)))"
+    }
+
+    /// Which size of a product sold in several was chosen, and how many it is sold in: "9′ 3″ × 13′ 0″ · 1 of 8
+    /// sizes"; nil for a product of one size, or whose sizes all read the same.
+    public static func sizeChoice(_ candidate: SuggestionCandidate) -> String? {
+        guard let choice = candidate.sizeChoice, choice.sizeCount > 1, let size = planSize(choice.variant.size)
+        else { return nil }
+        return "\(size) · 1 of \(choice.sizeCount) sizes"
+    }
+
     /// The size-unknown section's heading: "Size unknown (3)".
     public static func sizeUnknownHeading(_ count: Int) -> String { "Size unknown (\(count))" }
 
@@ -184,6 +202,14 @@ public enum SuggestionText {
     public static func pageSizeRead(
         _ record: PageSizeRecord, name: String, itemID: String, listed: Bool, heldOut: Bool
     ) -> String {
+        if let options = record.options, options.count > 1 {
+            // Several sizes on the page (decision 1143): matching lists the one closest to the item.
+            let read = "Read \(options.count) sizes from the page of \(name)"
+            if heldOut { return read + "; each is far outside the kind's usual size, so its size stays unknown." }
+            return listed
+                ? read + "; the one closest to \(itemID) is listed with its suggestions."
+                : read + "; none is near \(itemID)'s size, so it is hidden."
+        }
         let size =
             [record.width, record.depth].map(Length.feetAndInches)
             + [record.height.map(Length.feetAndInches) ?? "?"]

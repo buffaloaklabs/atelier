@@ -244,6 +244,9 @@ mac-app-shots:
         # Suggest… over sofa-1 in the Japandi layout from a made-up index, and a piece saved from a suggestion's import
         # offered with Use for sofa-1 in the sidebar (decisions 872 and 873); no launch reads the owner's index.
         shot living-rect-suggest --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1
+        # Suggest… over rug-1: a made-up rug sold in six sizes, each only in its name, suggested at the size closest to
+        # the item with that size's price and page, "6′ 0″ × 9′ 0″ · 1 of 6 sizes" (decisions 1140 and 1141).
+        shot living-rect-suggest-rug-sizes --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest rug-1
         shot living-rect-suggest-use-for --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest-saved sofa-1=harbor-sofa
         # Suggest…'s Size unknown section open, one product's size being read from its page over the listing script's
         # page that never loads, and one sized earlier from its page listed with the sofas (decisions 980 to 986).

@@ -77,6 +77,8 @@ struct CatalogSnapshotTests {
             products[index]["sources"] = sources
         }
         root["products"] = products
+        // Written as version 1, before variants (decision 1141).
+        root["schemaVersion"] = 1
         let old = try JSONSerialization.data(withJSONObject: root)
         #expect(!String(decoding: old, as: UTF8.self).contains("fetchedAt"))
         let file = try ContractCoding.decoder.decode(SuggestionProductsFile.self, from: old)

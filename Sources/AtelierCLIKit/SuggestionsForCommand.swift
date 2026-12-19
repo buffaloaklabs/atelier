@@ -132,6 +132,7 @@ extension SuggestionsCommand {
                     "   \(SuggestionText.size(candidate)) (\(SuggestionText.difference(candidate, item: item.size)))"
                         + " · \(SuggestionText.price(product))\(Self.expiredMark(product, now: now))"
                         + " · \(product.sources.first?.source ?? "")")
+                if let chosen = SuggestionText.sizeChoice(candidate) { console.output("   \(chosen)") }
                 if let read = SuggestionText.pageSize(candidate) { console.output("   \(read)") }
                 if let credit = product.sources.first.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
                     console.output("   \(credit)")

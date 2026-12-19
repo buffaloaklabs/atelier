@@ -1,0 +1,290 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// Products sold in several sizes (decisions 1140 to 1144): each entry's size, price and page kept as a variant, the
+/// size in a rug's name read by Core, the variant closest to the item suggested, a page's several sizes kept, and the
+/// words. Made-up products only.
+struct SuggestionSizeVariantTests {
+    static let seen = Date(timeIntervalSince1970: 1_797_000_000)
+    static let maker = "Example Maker"
+    static let part = ProductIdentifier.makerPart(maker: maker, mpn: "EX-RUG-1")!
+
+    /// One size of a made-up rug, its size only in its name.
+    static func rugLine(_ itemID: String, _ size: String, price: Decimal) -> FeedRecord {
+        FeedRecord(
+            source: "example-rugs", itemID: itemID, identifiers: [part],
+            name: "Example Rug - \(size) - \(maker)", maker: maker, category: "Home Accessories > Floor Coverings",
+            dimensionFields: FeedDimensions(), description: "", price: Money(amount: price, currency: "USD"),
+            pageURL: "https://rugs.example.com/products/example-rug?size=\(itemID)", photoURLs: [], evidence: [:])
+    }
+
+    static let lines = [
+        rugLine("R-5-8", "5' X 8'", price: 300),
+        rugLine("R-6-9", "6' X 9'", price: 420),
+        rugLine("R-93-13", "9'3\" X 13'", price: 990),
+        rugLine("R-710-RD", "7'10\" Round", price: 510),
+        rugLine("R-27-76", "2'7\" X 7'6\"", price: 150),
+    ]
+
+    static func rugs() -> [SuggestionProduct] {
+        SuggestionNormalizer.normalize(lines, source: "example-rugs", into: [], seenAt: seen)
+    }
+
+    static func rugItem(width: Double, depth: Double) -> PlacedItem {
+        PlacedItem(
+            id: "rug-1", kind: .rug, name: "Rug", size: ItemSize(width: width, depth: depth, height: 0.01),
+            position: Vec2(x: 2, z: 2), yawDegrees: 0, placedBy: .user)
+    }
+
+    private func feet(_ feet: Double, _ inches: Double = 0) -> Double {
+        feet * Length.metersPerFoot + inches * Length.metersPerInch
+    }
+
+    // MARK: The index
+
+    @Test func floorCoveringsAreRugs() {
+        #expect(SuggestionKindTable.reading(category: "Home Accessories > Floor Coverings") == .kind(.rug))
+        #expect(SuggestionKindTable.reading(category: "Home > Rugs & Runners") == .kind(.rug))
+        #expect(SuggestionKindTable.reading(category: "Home > Runners") == .kind(.rug))
+    }
+
+    @Test func mergedEntriesKeepEachSizeAsAVariant() throws {
+        let products = Self.rugs()
+        #expect(products.count == 1)
+        let rug = try #require(products.first)
+        #expect(rug.kind == .rug)
+        let variants = try #require(rug.variants)
+        #expect(variants.map(\.entry.itemID) == ["R-5-8", "R-6-9", "R-93-13", "R-710-RD", "R-27-76"])
+        #expect(variants.allSatisfy { $0.size?.readFrom == .name })
+        let big = try #require(variants[2].size)
+        #expect(abs((big.width ?? 0) - feet(13)) < 1e-6)
+        #expect(abs((big.depth ?? 0) - feet(9, 3)) < 1e-6)
+        #expect(big.height == nil)
+        let round = try #require(variants[3].size)
+        #expect(round.isRound == true && round.width == round.depth)
+        #expect(variants[1].price?.price.amount == 420)
+        #expect(variants[1].pageURL.hasSuffix("size=R-6-9"))
+        #expect(SuggestionProduct.distinctSizeCount(rug.sizeVariants) == 5)
+    }
+
+    @Test func aSingleRugIsSizedByItsNameAndOtherKindsAreNot() throws {
+        let rug = SuggestionNormalizer.normalize(
+            [Self.rugLine("R-5-8", "5' X 8'", price: 300)], source: "example-rugs", into: [], seenAt: Self.seen)
+        #expect(rug.first?.variants == nil)
+        #expect(rug.first?.size?.readFrom == .name)
+        var art = Self.rugLine("ART-1", "2' X 3'", price: 80)
+        art.category = "Decor > Wall Art"
+        let framed = SuggestionNormalizer.normalize([art], source: "example-rugs", into: [], seenAt: Self.seen)
+        #expect(framed.first?.size == nil)
+    }
+
+    @Test func aProposedRugIsSizedByItsName() throws {
+        var line = Self.rugLine("R-6-9", "6' X 9'", price: 420)
+        line.category = "Home > Textiles"
+        let product = try #require(
+            SuggestionNormalizer.normalize([line], source: "example-rugs", into: [], seenAt: Self.seen).first)
+        #expect(product.size == nil)
+        let proposed = SuggestionNormalizer.proposing(.kind(.rug), for: product)
+        #expect(proposed.size?.readFrom == .name)
+    }
+
+    @Test func anEntryDroppedFromItsSourceTakesItsVariant() throws {
+        let complete = Array(Self.lines.prefix(2))
+        let products = SuggestionNormalizer.normalize(
+            complete, source: "example-rugs", into: Self.rugs(), seenAt: Self.seen)
+        #expect(products.first?.variants?.count == 2)
+        let one = SuggestionNormalizer.normalize(
+            [Self.lines[0]], source: "example-rugs", into: products, seenAt: Self.seen)
+        #expect(one.first?.variants == nil)
+    }
+
+    @Test func aFileOfVersionOneIsStillRead() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.write(products: Self.rugs())
+        var text = try String(contentsOf: store.productsFile, encoding: .utf8)
+        #expect(text.contains("\"schemaVersion\" : 2"))
+        text = text.replacingOccurrences(of: "\"schemaVersion\" : 2", with: "\"schemaVersion\" : 1")
+        try text.write(to: store.productsFile, atomically: true, encoding: .utf8)
+        #expect(try store.products().first?.variants?.count == 5)
+    }
+
+    // MARK: Matching
+
+    @Test func theSizeClosestToTheItemIsSuggestedWithItsPriceAndPage() throws {
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.rugItem(width: 2.65, depth: 1.8), profile: nil), products: Self.rugs(),
+            judgments: [:])
+        let candidate = try #require(list.candidates.first)
+        #expect(candidate.sizeChoice?.variant.entry.itemID == "R-6-9")
+        #expect(candidate.sizeChoice?.sizeCount == 5)
+        #expect(candidate.product.pageURL.hasSuffix("size=R-6-9"))
+        #expect(candidate.product.usdPrice?.amount == 420)
+        #expect(SuggestionText.sizeChoice(candidate) == "6′ 0″ × 9′ 0″ · 1 of 5 sizes")
+        // The fit check puts that size on the item.
+        let piece = SuggestionMatcher.transientPiece(for: candidate, item: Self.rugItem(width: 2.65, depth: 1.8))
+        #expect(abs(piece.size.width - feet(9)) < 1e-6)
+        #expect(abs(piece.size.depth - feet(6)) < 1e-6)
+    }
+
+    @Test func aBigRoomTakesTheBigSize() throws {
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.rugItem(width: 3.9, depth: 2.8), profile: nil), products: Self.rugs(),
+            judgments: [:])
+        let candidate = try #require(list.candidates.first)
+        #expect(SuggestionText.sizeChoice(candidate) == "9′ 3″ × 13′ 0″ · 1 of 5 sizes")
+        #expect(candidate.product.usdPrice?.amount == 990)
+    }
+
+    @Test func theBudgetReadsTheChosenSizesPrice() {
+        let query = SuggestionQuery(
+            item: Self.rugItem(width: 3.9, depth: 2.8), profile: nil, budget: Money(amount: 500, currency: "USD"))
+        let list = SuggestionMatcher.candidates(query, products: Self.rugs(), judgments: [:])
+        #expect(list.candidates.isEmpty)
+        #expect(list.hidden.overBudget == 1)
+    }
+
+    @Test func noSizeNearTheItemIsAnotherSize() {
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.rugItem(width: 1.2, depth: 1.2), profile: nil), products: Self.rugs(),
+            judgments: [:])
+        #expect(list.candidates.isEmpty && list.sizeUnknown.isEmpty)
+        #expect(list.hidden.sizeMismatch == 1)
+    }
+
+    @Test func entriesOfOneSizeSayNothingOfSizesAndTheCheaperIsShown() throws {
+        let lines = [Self.rugLine("A-6-9", "6' X 9'", price: 480), Self.rugLine("B-6-9", "6' x 9'", price: 410)]
+        let products = SuggestionNormalizer.normalize(lines, source: "example-rugs", into: [], seenAt: Self.seen)
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.rugItem(width: 2.65, depth: 1.8), profile: nil), products: products,
+            judgments: [:])
+        let candidate = try #require(list.candidates.first)
+        #expect(candidate.product.usdPrice?.amount == 410)
+        #expect(SuggestionText.sizeChoice(candidate) == nil)
+    }
+
+    // MARK: Import
+
+    @Test func theOriginRecordsTheChosenEntryAndSize() throws {
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.rugItem(width: 2.65, depth: 1.8), profile: nil), products: Self.rugs(),
+            judgments: [:])
+        let candidate = try #require(list.candidates.first)
+        let origin = try #require(
+            SuggestionOrigin.make(from: candidate, registry: SourceRegistry(sources: []), now: Self.seen))
+        #expect(origin.source == "example-rugs")
+        #expect(origin.itemID == "R-6-9")
+        #expect(abs((origin.width ?? 0) - feet(9)) < 1e-6)
+        #expect(abs((origin.depth ?? 0) - feet(6)) < 1e-6)
+        var form = PieceForm(unit: .centimeters)
+        form.set(.depth, to: "180")
+        let proposal = try #require(origin.sizeProposal(missingFrom: form))
+        #expect(proposal.width?.meters == origin.width)
+        #expect(proposal.depth == nil)
+        #expect(proposal.height == nil)
+    }
+
+    // MARK: Pages
+
+    static func product(_ kind: FurnitureKind) -> SuggestionProduct {
+        SuggestionProduct(
+            id: "example-rugs-page", sources: [ProductSourceRef(source: "example-rugs", itemID: "PAGE-1")],
+            identifiers: [], name: "Example Page Rug", maker: maker, category: nil, kindReading: .kind(kind),
+            size: nil, prices: [], pageURL: "https://rugs.example.com/products/page-rug", photoURL: nil)
+    }
+
+    static let groupPage = ProductPage(
+        finalURL: "https://rugs.example.com/products/page-rug",
+        jsonLD: [
+            """
+            {"@context": "https://schema.org", "@type": "ProductGroup", "name": "Example Page Rug",
+             "brand": {"@type": "Brand", "name": "Example Maker"},
+             "hasVariant": [
+               {"@type": "Product", "name": "Example Page Rug - 5' x 8'",
+                "url": "https://rugs.example.com/products/page-rug?size=5x8",
+                "offers": {"@type": "Offer", "price": "320.00", "priceCurrency": "USD"}},
+               {"@type": "Product", "name": "Example Page Rug - 8' x 10'",
+                "url": "https://rugs.example.com/products/page-rug?size=8x10",
+                "offers": {"@type": "Offer", "price": "640.00", "priceCurrency": "USD"}},
+               {"@type": "Product", "name": "Example Page Rug - 6' Round",
+                "url": "https://elsewhere.example.net/page-rug-round",
+                "offers": {"@type": "Offer", "price": "380.00", "priceCurrency": "USD"}}
+             ]}
+            """
+        ])
+
+    @Test func aPageKeepsEverySizeItOffers() throws {
+        let listing = ListingParser.parse(Self.groupPage)
+        #expect(listing.variantSizes?.count == 3)
+        let record = try #require(
+            SuggestionPageSizeReading.record(from: listing, product: Self.product(.rug), readAt: Self.seen))
+        let options = try #require(record.options)
+        #expect(options.count == 3)
+        #expect(options[0].price?.amount == 320)
+        #expect(options[1].pageURL == "https://rugs.example.com/products/page-rug?size=8x10")
+        // A variant's page on another host is not taken.
+        #expect(options[2].pageURL == nil)
+        #expect(options[2].isRound == true)
+        // The record is read as the first size offered, none being chosen.
+        #expect(abs(record.width - feet(8)) < 1e-6)
+        // Another kind takes no plan size from a variant's name.
+        #expect(
+            SuggestionPageSizeReading.record(from: listing, product: Self.product(.wallArt), readAt: Self.seen) == nil)
+    }
+
+    @Test func aPagesSizesAreMatchedLikeAnIndexsVariants() throws {
+        let listing = ListingParser.parse(Self.groupPage)
+        let record = try #require(
+            SuggestionPageSizeReading.record(from: listing, product: Self.product(.rug), readAt: Self.seen))
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.rugItem(width: 3.05, depth: 2.4), profile: nil),
+            products: [Self.product(.rug)], judgments: [:], pageSizes: SuggestionPageSizes([record]))
+        let candidate = try #require(list.candidates.first)
+        #expect(candidate.pageSize == record)
+        #expect(candidate.product.pageURL == "https://rugs.example.com/products/page-rug?size=8x10")
+        #expect(candidate.product.usdPrice?.amount == 640)
+        #expect(SuggestionText.sizeChoice(candidate) == "8′ 0″ × 10′ 0″ · 1 of 3 sizes")
+        #expect(SuggestionPageSizeReading.isListed(record, kind: .rug, item: Self.rugItem(width: 3.05, depth: 2.4)))
+        #expect(
+            SuggestionText.pageSizeRead(record, name: "Example Page Rug", itemID: "rug-1", listed: true, heldOut: false)
+                == "Read 3 sizes from the page of Example Page Rug; the one closest to rug-1 is listed with its "
+                + "suggestions.")
+    }
+
+    @Test func aPageSizesFileOfVersionOneIsStillRead() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.write(products: [Self.product(.rug)])
+        try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+        let old = """
+            {"schemaVersion": 1, "sizes": [{"source": "example-rugs", "itemID": "PAGE-1", "productID": "example-rugs-page",
+             "width": 2.4, "depth": 1.5, "pageURL": "https://rugs.example.com/products/page-rug",
+             "readAt": "2026-12-14T10:00:00Z"}]}
+            """
+        try Data(old.utf8).write(to: store.pageSizesFile)
+        let sizes = try store.pageSizes()
+        #expect(sizes.count == 1 && sizes.first?.options == nil)
+        let record = PageSizeRecord(
+            source: "example-rugs", itemID: "PAGE-1", productID: "example-rugs-page", width: 2.4, depth: 1.5,
+            height: nil, pageURL: "https://rugs.example.com/products/page-rug", readAt: Self.seen,
+            options: [PageSizeOption(width: 2.4, depth: 1.5), PageSizeOption(width: 3, depth: 2.4)])
+        try store.recordPageSize(record)
+        #expect(try store.pageSizes() == [record])
+        #expect(try String(contentsOf: store.pageSizesFile, encoding: .utf8).contains("\"schemaVersion\" : 2"))
+    }
+
+    /// The screenshot's made-up rug, sold in six sizes, is suggested for the Japandi layout's rug at 6′ × 9′.
+    @Test func theScriptsRugIsSuggestedAtItsClosestSize() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+            .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: Self.rugItem(width: 2.65, depth: 1.8), profile: nil), products: try store.products(),
+            judgments: [:])
+        let rug = try #require(list.candidates.first { $0.sizeChoice != nil })
+        #expect(SuggestionText.sizeChoice(rug) == "6′ 0″ × 9′ 0″ · 1 of 6 sizes")
+        #expect(rug.product.pageURL.hasSuffix("?size=6x9"))
+        #expect(SuggestionText.price(rug.product).hasPrefix("$460.00"))
+    }
+}

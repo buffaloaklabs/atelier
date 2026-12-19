@@ -158,6 +158,11 @@
                     "\(SuggestionText.size(candidate)) · \(SuggestionText.difference(candidate, item: state.item.size))"
                 )
                 .monospacedDigit()
+                if let chosen = SuggestionText.sizeChoice(candidate) {
+                    // The size chosen of a product sold in several (decision 1141).
+                    Label(chosen, systemImage: "square.resize").font(.caption).foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
                 if let read = SuggestionText.pageSize(candidate) {
                     Label(read, systemImage: "doc.text.magnifyingglass").font(.caption).foregroundStyle(.secondary)
                 }

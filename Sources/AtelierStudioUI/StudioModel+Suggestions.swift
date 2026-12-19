@@ -335,7 +335,8 @@
                 return
             }
             // The source and terms the suggestion carried, kept for the piece the import saves (decision 953).
-            let origin = SuggestionOrigin.make(from: candidate.product, registry: sourceRegistry(), now: state.now)
+            // The chosen size's entry and size too, for a product sold in several (decision 1142).
+            let origin = SuggestionOrigin.make(from: candidate, registry: sourceRegistry(), now: state.now)
             let thumbnail = state.thumbnails[productID]
             closeSuggestions()
             guard let row = startListing(url: url, name: candidate.product.name) else { return }
