@@ -47,7 +47,9 @@ extension SuggestionsCommand {
                 Reads the newest .csv the owner put under suggestions/sources/<source>/ in the data directory (or \
                 --feed), normalizes it into suggestions/products.json, asks the kind model for each product whose \
                 category the source's table does not map, and judges each piece of furniture's style once with \
-                --model, downloading its photo first, one at a time. Reads the made-up feed and any catalog (.catalog.jsonl) installed under its own source folder. Each \
+                --model, downloading its photo first, one at a time. A product the kind model refuses is asked once \
+                of --kind-fallback-model (the judge's model unless named; --no-kind-fallback asks none), and when \
+                that refuses too, its kind is read from whole words of its name and category, or left unmapped. Reads the made-up feed and any catalog (.catalog.jsonl) installed under its own source folder. Each \
                 call is a line in suggestions/passes/<date>-<source>/calls.jsonl; the ledger gets one entry per \
                 model per pass. A throttle waits 60 s, doubling to 960 s, and the third in a row at 960 s stops the \
                 pass; run it again to resume. pcc runs only through the signed CLI (`just suggestions …`). Exit 0 \
@@ -72,6 +74,15 @@ extension SuggestionsCommand {
 
         @Flag(help: "Ask no model for kinds: an unmapped product stays unmapped.")
         var noKindModel = false
+
+        @Option(
+            help: ArgumentHelp(
+                "The model asked once for a product the kind model refuses; the judge's model (--model) by default.",
+                valueName: "name"))
+        var kindFallbackModel: String?
+
+        @Flag(help: "Ask no fallback model when the kind model refuses: the keyword table reads the product at once.")
+        var noKindFallback = false
 
         @Option(help: ArgumentHelp("The judge's prompt version: 1 or 2.", valueName: "version"))
         var promptVersion: Int = SuggestionsCommand.defaultPromptVersion
@@ -136,14 +147,29 @@ extension SuggestionsCommand {
             let judge = StyleJudgeAdapter(
                 model: try make(judgeDescriptor, console: console), modelName: judgeDescriptor.name,
                 billing: judgeDescriptor.billing, profiles: profiles, promptVersion: promptVersion)
+            if noKindFallback, kindFallbackModel != nil {
+                throw ArgumentParser.ValidationError("--kind-fallback-model and --no-kind-fallback contradict.")
+            }
             var proposer: KindProposerAdapter?
+            var fallback: KindProposerAdapter?
             if !noKindModel {
                 let descriptor = try environment.descriptor(kindModel)
                 proposer = KindProposerAdapter(
                     model: try make(descriptor, console: console), modelName: descriptor.name,
                     billing: descriptor.billing)
+                // The fallback is the judge's model unless named: its calls are logged under its own name, so the
+                // pass's ledger entry for that model counts them with the judge's (decision 1120).
+                if !noKindFallback {
+                    let fallbackDescriptor =
+                        try kindFallbackModel.map { try environment.descriptor($0) } ?? judgeDescriptor
+                    fallback = KindProposerAdapter(
+                        model: try make(fallbackDescriptor, console: console), modelName: fallbackDescriptor.name,
+                        billing: fallbackDescriptor.billing)
+                }
             }
-            if judgeDescriptor.name == "stand-in" || (!noKindModel && kindModel == "stand-in") {
+            if judgeDescriptor.name == "stand-in" || (!noKindModel && kindModel == "stand-in")
+                || fallback?.modelName == "stand-in"
+            {
                 console.output(
                     "The stand-in model answers with made-up judgments and kinds, from the product's name alone. "
                         + "They are recorded under the model name stand-in; no real model is called.")
@@ -181,7 +207,7 @@ extension SuggestionsCommand {
             let log = try SuggestionPassLog.create(in: store, source: source, date: Date())
             let pass = SuggestionIndexPass(
                 store: store, source: reader, records: read.records, problems: read.problems,
-                complete: complete, stamp: stamp, judge: judge, kindProposer: proposer,
+                complete: complete, stamp: stamp, judge: judge, kindProposer: proposer, kindFallback: fallback,
                 transport: photoTransport, limit: limit, photoPause: SuggestionsCommand.photoPause,
                 now: clock)
             let summary = try await pass.run(log: log)
@@ -195,7 +221,7 @@ extension SuggestionsCommand {
                 .map { "\($0.value) \($0.key.rawValue)" }.joined(separator: ", ")
             console.output(
                 "\(log.folder.lastPathComponent): \(summary.products) products, \(summary.calls) calls, "
-                    + "\(summary.judged) judged, \(summary.proposed) kinds proposed, "
+                    + "\(summary.judged) judged, \(summary.proposed) kinds proposed\(Self.proposedWords(summary)), "
                     + "\(failures.isEmpty ? "no failures" : failures); \(summary.remaining) left to judge. "
                     + "Status: \(summary.status.rawValue).")
             for entry in summary.topFailureMessages() {
@@ -209,6 +235,14 @@ extension SuggestionsCommand {
             case .throttled: throw ExitCode(3)
             case .interrupted: throw ExitCode(130)
             }
+        }
+
+        /// " (n by the fallback model, m by keywords)" when either gave a kind, else nothing.
+        static func proposedWords(_ summary: SuggestionPassSummary) -> String {
+            var parts: [String] = []
+            if summary.proposedByFallback > 0 { parts.append("\(summary.proposedByFallback) by the fallback model") }
+            if summary.proposedByKeywords > 0 { parts.append("\(summary.proposedByKeywords) by keywords") }
+            return parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))"
         }
 
         private func feedURL(store: SuggestionStore, source: any SuggestionSource, console: Console) throws -> URL {
@@ -312,9 +346,11 @@ extension SuggestionsCommand {
                 let sized = list.filter { $0.size?.isMatchable == true }.count
                 let heldOut = list.filter { $0.size?.heldOut == true }.count
                 let proposed = list.filter(\.kindProposed).count
+                let byKeywords = list.filter { $0.kindProposedBy == .keywords }.count
                 var parts = ["\(sized) sized", "\(list.count - sized - heldOut) size unknown"]
                 if heldOut > 0 { parts.append("\(heldOut) held out") }
                 if proposed > 0 { parts.append("\(proposed) kind proposed") }
+                if byKeywords > 0 { parts.append("\(byKeywords) of them by keywords") }
                 console.output("  \(kind.rawValue): \(list.count) (\(parts.joined(separator: ", ")))")
             }
             let furniture = products.filter { $0.kind != nil }
@@ -326,6 +362,11 @@ extension SuggestionsCommand {
             let notFurniture = products.filter { $0.kindReading == .notFurniture }.count
             let unmapped = products.filter { $0.kindReading == .unmapped }.count
             console.output("Not furniture: \(notFurniture). Kind unmapped: \(unmapped).")
+            let byKeywords = products.filter { $0.kindProposedBy == .keywords }.count
+            if byKeywords > 0 {
+                console.output(
+                    "Kinds read from keywords after the kind models refused: \(byKeywords).")
+            }
             console.output("Priced in US dollars: \(products.filter { $0.usdPrice != nil }.count).")
             if let last = SuggestionPassLog.all(in: store).last, let info = try? last.info() {
                 let calls = ((try? last.callCounts()) ?? []).reduce(0) { $0 + $1.calls }

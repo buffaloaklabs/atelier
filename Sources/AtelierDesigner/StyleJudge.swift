@@ -58,6 +58,28 @@ extension JudgeErrorKind {
         }
     }
 
+    /// Whether a model call's error is the model declining to answer: a refusal or a guardrail violation, in the
+    /// current error type or the deprecated one. An answer that fails validation, a transport, throttle or setup failure
+    /// is not one (decision 1120).
+    public static func isRefusal(_ error: any Error) -> Bool {
+        if let current = error as? LanguageModelError {
+            switch current {
+            case .refusal, .guardrailViolation: return true
+            default: return false
+            }
+        }
+        return deprecatedIsRefusal(error)
+    }
+
+    @diagnose(DeprecatedDeclaration, as: ignored)
+    private static func deprecatedIsRefusal(_ error: any Error) -> Bool {
+        guard let error = error as? LanguageModelSession.GenerationError else { return false }
+        switch error {
+        case .refusal, .guardrailViolation: return true
+        default: return false
+        }
+    }
+
     /// The kind of the deprecated `LanguageModelSession.GenerationError`, which older executors still throw.
     @diagnose(DeprecatedDeclaration, as: ignored)
     private static func deprecatedKind(of error: any Error) -> JudgeErrorKind? {

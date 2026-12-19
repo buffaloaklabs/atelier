@@ -61,20 +61,26 @@ public struct KindProposalOutcome: Sendable, Equatable {
     /// The failure's message, for the pass log (decision 1110).
     public var errorMessage: String?
     public var latencySeconds: Double
+    /// Whether the model declined to answer, a refusal or a guardrail violation, as opposed to an answer that did not
+    /// validate or a transport, throttle or setup failure: only a refusal sends the product to the fallback kind model
+    /// and then the keyword table (decisions 1120 and 1121).
+    public var refused: Bool
 
     public init(
         reading: SuggestionKindReading?, errorKind: JudgeErrorKind?, latencySeconds: Double = 0,
-        errorMessage: String? = nil
+        errorMessage: String? = nil, refused: Bool = false
     ) {
         self.reading = reading
         self.errorKind = errorKind
         self.errorMessage = errorMessage
         self.latencySeconds = latencySeconds
+        self.refused = refused
     }
 }
 
 /// The kind proposer behind a seam (decision 869): `KindProposer` over the on-device model in the CLI, a stand-in in
-/// tests. It picks a kind from `FurnitureKind`'s cases or "not furniture", never a number.
+/// tests. It picks a kind from `FurnitureKind`'s cases or "not furniture", never a number. A pass may hold a second
+/// one, the fallback, asked once for a product the first refused (decision 1120).
 public protocol KindProposing: Sendable {
     var modelName: String { get }
     func propose(name: String, category: String?, text: String) async -> KindProposalOutcome

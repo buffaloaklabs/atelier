@@ -16,6 +16,9 @@ public struct KindProposal: Sendable {
     public var errorKind: JudgeErrorKind?
     /// The failure's message when the call failed (decision 1110).
     public var errorMessage: String?
+    /// Whether the model declined to answer, a refusal or a guardrail violation (`JudgeErrorKind.isRefusal`): the
+    /// pass then asks its fallback kind model, else the keyword table (decisions 1120 and 1121).
+    public var refused: Bool = false
 }
 
 /// Proposes a kind for a product whose category the source's table does not map (the suggestions design, 5.2;
@@ -49,10 +52,12 @@ public enum KindProposer {
         name: String, category: String?, text: String, model: any LanguageModel, modelName: String, billing: Billing
     ) async -> KindProposal {
         let caught = Mutex<JudgeErrorKind?>(nil)
+        let refused = Mutex(false)
         let call = await CallAccounting.uncounted.call(
             KindProposalWire.self, modelName: modelName, model: model, billing: billing,
             classifyFailure: { error in
                 caught.withLock { $0 = JudgeErrorKind.of(error) }
+                refused.withLock { $0 = JudgeErrorKind.isRefusal(error) }
                 return nil
             },
             path: path, instructions: instructions, text: request(name: name, category: category, text: text),
@@ -65,7 +70,8 @@ public enum KindProposer {
             let kind: JudgeErrorKind =
                 call.record.failure.map { $0.kind == .answer ? .answer : caught.withLock { $0 } ?? .other } ?? .other
             return KindProposal(
-                kind: nil, record: call.record, errorKind: kind, errorMessage: call.record.failure?.message)
+                kind: nil, record: call.record, errorKind: kind, errorMessage: call.record.failure?.message,
+                refused: refused.withLock { $0 })
         }
         if wire.kind == StyleJudgment.notFurnitureWord {
             return KindProposal(kind: .notFurniture, record: call.record, errorKind: nil)

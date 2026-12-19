@@ -7,7 +7,12 @@ public struct SuggestionPassSummary: Sendable, Equatable {
     /// Calls made, judging and proposing kinds.
     public var calls: Int
     public var judged: Int
+    /// Kinds proposed, by a model or the keyword table.
     public var proposed: Int
+    /// Of `proposed`, those the fallback kind model gave after the kind model refused (decision 1120).
+    public var proposedByFallback: Int = 0
+    /// Of `proposed`, those the keyword table gave after every kind model refused (decision 1121).
+    public var proposedByKeywords: Int = 0
     /// Failed calls by kind.
     public var failed: [JudgeErrorKind: Int]
     /// Photos that did not download; their products were judged on their text.
@@ -31,6 +36,11 @@ public struct SuggestionPassSummary: Sendable, Equatable {
 /// 60 s, doubling to 960 s, and the third in a row at 960 s stops the pass; a judgment resets the wait. A run after a
 /// stop skips what is judged, so a pass resumes where the last one stopped. Never a model call of its own: the judge
 /// and the proposer are seams.
+///
+/// A product the kind proposer refuses, a refusal or a guardrail violation and nothing else, is put once to
+/// `kindFallback`, its call logged under its own model, and when that refuses too, or there is none, read by
+/// `SuggestionKindKeywords`; a kind so read is recorded as the keywords' (decisions 1120 and 1121). A throttle on the
+/// fallback backs off as any other, and the retry asks the fallback again, not the proposer that refused.
 public struct SuggestionIndexPass: Sendable {
     /// The first wait after a throttle, doubled up to `longestWait`.
     public static let firstWait: Duration = .seconds(60)
@@ -51,6 +61,8 @@ public struct SuggestionIndexPass: Sendable {
     public var stamp: SourceStamp?
     public var judge: any ProductJudging
     public var kindProposer: (any KindProposing)?
+    /// The kind model asked once for a product `kindProposer` refused; nil to go straight to the keyword table.
+    public var kindFallback: (any KindProposing)?
     public var transport: (any HTTPTransport)?
     /// The most calls this pass makes.
     public var limit: Int?
@@ -62,7 +74,7 @@ public struct SuggestionIndexPass: Sendable {
     public init(
         store: SuggestionStore, source: any SuggestionSource, records: [FeedRecord], problems: [String] = [],
         complete: Bool = true, stamp: SourceStamp? = nil, judge: any ProductJudging, kindProposer: (any KindProposing)?,
-        transport: (any HTTPTransport)?, limit: Int?,
+        kindFallback: (any KindProposing)? = nil, transport: (any HTTPTransport)?, limit: Int?,
         photoPause: Duration = .seconds(1),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() }
@@ -75,6 +87,7 @@ public struct SuggestionIndexPass: Sendable {
         self.stamp = stamp
         self.judge = judge
         self.kindProposer = kindProposer
+        self.kindFallback = kindProposer == nil ? nil : kindFallback
         self.transport = transport
         self.limit = limit
         self.photoPause = photoPause
@@ -88,6 +101,7 @@ public struct SuggestionIndexPass: Sendable {
             source: source.id, judgeModel: judge.modelName, kindModel: kindProposer?.modelName,
             promptHash: judge.promptHash, startedAt: now())
         info.problems = problems
+        info.kindFallbackModel = kindFallback?.modelName
         try log.write(info)
         let seenAt = now()
         var products = try store.updateProducts { existing in
@@ -98,7 +112,7 @@ public struct SuggestionIndexPass: Sendable {
         // Kinds the pass proposed, applied to the index as it is when the pass ends rather than as it was when the
         // pass began, so another writer's fresher stamps and prices stand and a product it dropped stays dropped
         // (decision 958).
-        var proposedKinds: [String: SuggestionKindReading] = [:]
+        var proposedKinds: [String: (reading: SuggestionKindReading, origin: SuggestionKindOrigin)] = [:]
         // A product past its refresh deadline is kept for Show expired only: no model call and no photo fetch on it.
         let passNow = now()
         func isKeptExpired(_ product: SuggestionProduct) -> Bool {
@@ -110,6 +124,7 @@ public struct SuggestionIndexPass: Sendable {
 
         // Kinds first: a product the table cannot map is judged only once it has a kind.
         if let kindProposer {
+            var refusedByProposer: Set<String> = []
             var index = 0
             while index < products.count, status == .finished {
                 let product = products[index]
@@ -124,38 +139,64 @@ public struct SuggestionIndexPass: Sendable {
                     break
                 }
                 let record = records.first { $0.itemID == product.sources.first?.itemID }
+                // A product the kind model refused earlier in this pass, met again after a throttle on the fallback,
+                // goes to the fallback again, not back to the model that refused it.
+                let refusedEarlier = refusedByProposer.contains(product.id)
+                let asked: any KindProposing = refusedEarlier ? (kindFallback ?? kindProposer) : kindProposer
                 let callID = UUID()
                 let started = now()
                 try log.append(
                     SuggestionCallLine(
-                        id: callID, phase: .started, productID: product.id, role: .kind,
-                        model: kindProposer.modelName, startedAt: started))
+                        id: callID, phase: .started, productID: product.id, role: .kind, model: asked.modelName,
+                        startedAt: started))
                 state.calls += 1
-                let outcome = await kindProposer.propose(
+                let outcome = await asked.propose(
                     name: product.name, category: product.category, text: record?.description ?? "")
                 try log.append(
                     SuggestionCallLine(
-                        id: callID, phase: .ended, productID: product.id, role: .kind, model: kindProposer.modelName,
+                        id: callID, phase: .ended, productID: product.id, role: .kind, model: asked.modelName,
                         startedAt: started, endedAt: now(), latencySeconds: outcome.latencySeconds,
                         errorKind: outcome.reading == nil ? (outcome.errorKind ?? .other) : nil,
                         errorMessage: outcome.reading == nil ? outcome.errorMessage : nil))
-                if let reading = outcome.reading, reading != .unmapped {
-                    products[index] = SuggestionNormalizer.proposing(reading, for: product)
-                    proposedKinds[product.id] = reading
+                func propose(_ reading: SuggestionKindReading, by origin: SuggestionKindOrigin) {
+                    products[index] = SuggestionNormalizer.proposing(reading, for: product, by: origin)
+                    proposedKinds[product.id] = (reading, origin)
                     state.proposed += 1
-                    state.resetWait()
                     info.failures[product.id] = nil
+                    refusedByProposer.remove(product.id)
                     index += 1
+                }
+                if let reading = outcome.reading, reading != .unmapped {
+                    if refusedEarlier { state.proposedByFallback += 1 }
+                    propose(reading, by: .model)
+                    state.resetWait()
+                    continue
+                }
+                let kind = outcome.errorKind ?? .other
+                state.failed[kind, default: 0] += 1
+                state.noteMessage(outcome.errorMessage)
+                info.failures[product.id] = kind
+                if kind.isThrottle {
+                    if let stop = await state.backOff(sleep: sleep) { status = stop }
+                    continue
+                }
+                guard outcome.refused else {
+                    refusedByProposer.remove(product.id)
+                    index += 1
+                    continue
+                }
+                if !refusedEarlier, kindFallback != nil {
+                    // Asked next time round the loop, after the limit and a cancel are checked.
+                    refusedByProposer.insert(product.id)
+                    continue
+                }
+                // Every kind model refused: the keyword table, or unmapped as before.
+                if let keywordKind = SuggestionKindKeywords.kind(name: product.name, category: product.category) {
+                    state.proposedByKeywords += 1
+                    propose(.kind(keywordKind), by: .keywords)
                 } else {
-                    let kind = outcome.errorKind ?? .other
-                    state.failed[kind, default: 0] += 1
-                    state.noteMessage(outcome.errorMessage)
-                    info.failures[product.id] = kind
-                    if kind.isThrottle {
-                        if let stop = await state.backOff(sleep: sleep) { status = stop }
-                    } else {
-                        index += 1
-                    }
+                    refusedByProposer.remove(product.id)
+                    index += 1
                 }
             }
         }
@@ -231,10 +272,10 @@ public struct SuggestionIndexPass: Sendable {
         if !proposedKinds.isEmpty {
             products = try store.updateProducts { current in
                 current.map { product in
-                    guard let reading = proposedKinds[product.id], product.kindReading == .unmapped else {
+                    guard let proposal = proposedKinds[product.id], product.kindReading == .unmapped else {
                         return product
                     }
-                    return SuggestionNormalizer.proposing(reading, for: product)
+                    return SuggestionNormalizer.proposing(proposal.reading, for: product, by: proposal.origin)
                 }
             }
         } else {
@@ -250,11 +291,14 @@ public struct SuggestionIndexPass: Sendable {
         info.products = products.count
         info.judged = state.judged
         info.proposed = state.proposed
+        info.proposedByFallback = state.proposedByFallback
+        info.proposedByKeywords = state.proposedByKeywords
         info.photosFailed = state.photosFailed
         try log.write(info)
         return SuggestionPassSummary(
-            status: status, calls: state.calls, judged: state.judged, proposed: state.proposed, failed: state.failed,
-            photosFailed: state.photosFailed, remaining: remaining, products: products.count,
+            status: status, calls: state.calls, judged: state.judged, proposed: state.proposed,
+            proposedByFallback: state.proposedByFallback, proposedByKeywords: state.proposedByKeywords,
+            failed: state.failed, photosFailed: state.photosFailed, remaining: remaining, products: products.count,
             failureMessages: state.messages)
     }
 
@@ -281,6 +325,8 @@ public struct SuggestionIndexPass: Sendable {
         var calls = 0
         var judged = 0
         var proposed = 0
+        var proposedByFallback = 0
+        var proposedByKeywords = 0
         var photosFailed = 0
         var failed: [JudgeErrorKind: Int] = [:]
         var messages: [String: Int] = [:]

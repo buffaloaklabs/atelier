@@ -76,6 +76,9 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
     public var source: String
     public var judgeModel: String
     public var kindModel: String?
+    /// The kind model asked about a product `kindModel` refused; nil when none was, and in a pass written before it
+    /// existed (decision 1120).
+    public var kindFallbackModel: String?
     public var promptHash: String
     public var startedAt: Date
     public var endedAt: Date?
@@ -83,6 +86,10 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
     public var products: Int
     public var judged: Int
     public var proposed: Int
+    /// Of `proposed`, those the fallback kind model gave, and those the keyword table gave (decisions 1120 and 1121);
+    /// nil in a pass written before they were counted.
+    public var proposedByFallback: Int?
+    public var proposedByKeywords: Int?
     public var photosFailed: Int
     /// Each product whose last call failed, with the failure's kind.
     public var failures: [String: JudgeErrorKind]
