@@ -174,8 +174,10 @@
             throw CancellationError()
         }
 
-        /// Waits for the run and for every read and refresh it set off.
+        /// Waits for the run and for every read and refresh it set off. The sheet's list first, since a new opening's run
+        /// starts only once its list arrives.
         private func settle(_ model: StudioModel) async {
+            await model.waitForSuggestions()
             await model.waitForAutoSizeReads()
             await model.waitForSizeReads()
             await model.waitForSuggestions()
