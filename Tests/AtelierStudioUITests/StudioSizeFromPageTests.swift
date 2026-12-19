@@ -165,7 +165,7 @@
         /// An unreadable or newer page-size file is ignored, said once on the sheet, and never breaks the list
         /// (decision 989).
         @Test func anUnreadablePageSizeFileIsIgnoredAndSaidOnce() async throws {
-            for bytes in ["not json", #"{"schemaVersion": 2, "sizes": []}"#] {
+            for bytes in ["not json", #"{"schemaVersion": 3, "sizes": []}"#] {
                 let (model, store) = try await open(RecordingPageLoader(.success(try Self.page("product-group"))))
                 try Data(bytes.utf8).write(to: store.pageSizesFile)
                 model.refreshSuggestions()
