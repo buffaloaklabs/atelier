@@ -422,6 +422,13 @@
                         model.setSizeUnknownShown(true)
                         model.readSuggestionSize(product.product.id)
                     }
+                    // Reading sizes on its own over the script's made-up robots.txt and a page that never loads: the
+                    // shot waits for the first read to start, never for it to end (decision 1132).
+                    if options.suggestAutoRead {
+                        model.setSizeUnknownShown(true)
+                        model.setAutoReadsSizes(true)
+                        await model.waitForAutoSizeReadToStart()
+                    }
                 }
             }
             if let saved = options.suggestSaved {
@@ -956,6 +963,10 @@
             if options.readsHouseLocation {
                 model.pieceStyleJudge = services.pieceStyleJudge
                 model.pieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
+                // Reading sizes from pages on its own, on unless the owner turned it off (decision 1130).
+                let autoSizeRead = SuggestionAutoSizeReadSetting(defaults: .standard)
+                model.autoSizeReadSetting = autoSizeRead
+                model.autoReadsSizes = autoSizeRead.isOn
             }
             // Vision reads a Nix reading's image; `--nix-reading` sets a stand-in when the sheet opens (decision 859).
             model.scanTextReader = services.scanText

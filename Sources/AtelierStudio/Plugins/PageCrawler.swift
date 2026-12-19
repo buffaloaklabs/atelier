@@ -80,10 +80,7 @@ struct PageCrawler {
                     break
                 }
             }
-            let encodedPath = url.path(percentEncoded: true)
-            let path =
-                (encodedPath.isEmpty ? "/" : encodedPath) + (url.query(percentEncoded: true).map { "?" + $0 } ?? "")
-            if robots[host]?.allows(path) == false {
+            if robots[host]?.allows(RobotsRules.path(of: url)) == false {
                 state.note("robots.txt does not allow a page; skipped.")
                 continue
             }

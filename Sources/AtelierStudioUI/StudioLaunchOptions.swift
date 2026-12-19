@@ -227,6 +227,9 @@
         /// and start Read Size from Page on the product of that source item ID, over the script's made-up page, so no
         /// launch reaches a real one (decision 986).
         var suggestReadSize: String?
+        /// `--suggest-auto-read`: with `--suggest` and `--listing-script`, turn on reading sizes on its own and wait until
+        /// the first page is being read, over the script's made-up robots.txt and page (decision 1132).
+        var suggestAutoRead = false
         /// `--catalogs-demo`: two made-up catalog plugins installed in a temporary data directory, their products
         /// indexed there (beside the suggestion script's when both are given), so no launch reads or writes the
         /// owner's plugins and none reaches the network (decision 954).
@@ -523,6 +526,11 @@
                 if suggest == nil { throw .conflicting("--suggest-read-size", "without --suggest") }
                 if listingScript == nil { throw .conflicting("--suggest-read-size", "without --listing-script") }
             }
+            if suggestAutoRead {
+                if suggest == nil { throw .conflicting("--suggest-auto-read", "without --suggest") }
+                if listingScript == nil { throw .conflicting("--suggest-auto-read", "without --listing-script") }
+                if suggestReadSize != nil { throw .conflicting("--suggest-auto-read", "--suggest-read-size") }
+            }
             if catalogsDemo && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--catalogs-demo", house != nil ? "--house" : "without --fixture-house")
             }
@@ -816,6 +824,7 @@
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
+                case "--suggest-auto-read": options.suggestAutoRead = true
                 case "--catalogs-demo": options.catalogsDemo = true
                 case "--catalogs-pane": options.catalogsPane = true
                 case "--catalogs-install": options.catalogsInstall = try fileURL(for: argument)

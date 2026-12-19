@@ -48,6 +48,12 @@ struct RobotsRules: Sendable, Equatable {
 
     private init(rules: [Rule]) { self.rules = rules }
 
+    /// The path a rule is matched against for `url`: its percent-encoded path, `/` when empty, with its query.
+    static func path(of url: URL) -> String {
+        let encodedPath = url.path(percentEncoded: true)
+        return (encodedPath.isEmpty ? "/" : encodedPath) + (url.query(percentEncoded: true).map { "?" + $0 } ?? "")
+    }
+
     /// Whether the crawler may fetch `path` (with its query, as the URL gives it).
     func allows(_ path: String) -> Bool {
         var best: (length: Int, allow: Bool)?
