@@ -106,4 +106,14 @@ struct SuggestionAutoSizeReadTests {
         setting.set(true)
         #expect(setting.isOn)
     }
+
+    // MARK: Finding sizes (decision 1144)
+
+    @Test func theFindingRowCountsEachProductOnce() {
+        #expect(SuggestionAutoSizeRead.remaining(queued: [], reading: []) == 0)
+        #expect(SuggestionAutoSizeRead.remaining(queued: ["a", "b", "c"], reading: ["c", "d"]) == 4)
+        #expect(SuggestionSheetText.findingSizes(0) == nil)
+        #expect(SuggestionSheetText.findingSizes(1) == "Finding sizes for 1 more product…")
+        #expect(SuggestionSheetText.findingSizes(7) == "Finding sizes for 7 more products…")
+    }
 }

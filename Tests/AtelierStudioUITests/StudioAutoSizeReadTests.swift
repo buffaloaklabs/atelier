@@ -253,6 +253,36 @@
             #expect(model.notice == nil)
         }
 
+        /// The ranked list's last row counts the products still to find, down to none (decision 1144).
+        @Test func theFindingRowCountsDownAsEachReadEnds() async throws {
+            let loader = PermitPageLoader(try Self.page("product-group"), permits: 0)
+            let (model, _) = try await open(loader)
+            try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
+            let planned = min(
+                try #require(model.suggestionSheet?.sizeUnknown).count, SuggestionAutoSizeRead.maximumPerOpening)
+            #expect(model.sizesBeingFound == planned)
+            #expect(
+                SuggestionSheetText.findingSizes(model.sizesBeingFound)
+                    == "Finding sizes for \(planned) more products…")
+            loader.release(1)
+            try await until { model.sizesBeingFound == planned - 1 }
+            loader.release(100)
+            await settle(model)
+            #expect(model.sizesBeingFound == 0)
+            #expect(SuggestionSheetText.findingSizes(model.sizesBeingFound) == nil)
+        }
+
+        @Test func theFindingRowGoesWhenTheSheetCloses() async throws {
+            let loader = PermitPageLoader(try Self.page("product-group"), permits: 0)
+            let (model, _) = try await open(loader)
+            try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
+            #expect(model.sizesBeingFound > 0)
+            model.closeSuggestions()
+            #expect(model.sizesBeingFound == 0)
+            loader.release(10)
+            await settle(model)
+        }
+
         @Test func choosingAnotherItemStopsTheFirstItemsReads() async throws {
             let loader = PermitPageLoader(try Self.page("product-group"), permits: 0)
             let (model, _) = try await open(loader)
