@@ -199,15 +199,16 @@ extension Piece {
 ///
 /// Version 2 adds a rug's `surfaceImage` (decision 821), version 3 a piece of a later kind
 /// (`FurnitureKind.laterKinds`, decisions 836 and 837), version 4 a piece's `suggestedFrom` (decision 953) and version 5
-/// a piece's `style` (decision 1060). A catalog is written at the lowest version that holds it (`schemaVersion(for:)`),
+/// a piece's `style` (decision 1060) and version 6 a suggestion origin's entry or size (decision 1142). A catalog is written at the lowest version that holds it (`schemaVersion(for:)`),
 /// so a catalog without images, later kinds, suggestion origins or styles stays version 1, and an older build refuses
 /// one that has them rather than dropping them.
 public struct PieceList: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 5
+    public static let currentSchemaVersion = 6
 
-    /// The lowest version that holds `pieces`: 5 when any has a style reading, 4 when any records a suggestion's
+    /// The lowest version that holds `pieces`: 6 when any suggestion origin records its entry or size, 5 when any has a style reading, 4 when any records a suggestion's
     /// origin, 3 when any is of a later kind, 2 when any has an image, else 1.
     public static func schemaVersion(for pieces: [Piece]) -> Int {
+        if pieces.contains(where: { $0.suggestedFrom?.hasEntryOrSize == true }) { return 6 }
         if pieces.contains(where: { $0.style != nil }) { return 5 }
         if pieces.contains(where: { $0.suggestedFrom != nil }) { return 4 }
         return pieces.contains { $0.kind.isLaterKind } ? 3 : pieces.contains { $0.surfaceImage != nil } ? 2 : 1

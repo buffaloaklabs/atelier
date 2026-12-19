@@ -174,8 +174,10 @@
             throw CancellationError()
         }
 
-        /// Waits for the run and for every read and refresh it set off.
+        /// Waits for the run and for every read and refresh it set off. The sheet's list first, since a new opening's run
+        /// starts only once its list arrives.
         private func settle(_ model: StudioModel) async {
+            await model.waitForSuggestions()
             await model.waitForAutoSizeReads()
             await model.waitForSizeReads()
             await model.waitForSuggestions()
@@ -249,6 +251,36 @@
             #expect(loader.asked.count == 1)
             #expect(try store.pageSizes().allSatisfy { $0.itemID == "MU-0101" })
             #expect(model.notice == nil)
+        }
+
+        /// The ranked list's last row counts the products still to find, down to none (decision 1144).
+        @Test func theFindingRowCountsDownAsEachReadEnds() async throws {
+            let loader = PermitPageLoader(try Self.page("product-group"), permits: 0)
+            let (model, _) = try await open(loader)
+            try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
+            let planned = min(
+                try #require(model.suggestionSheet?.sizeUnknown).count, SuggestionAutoSizeRead.maximumPerOpening)
+            #expect(model.sizesBeingFound == planned)
+            #expect(
+                SuggestionSheetText.findingSizes(model.sizesBeingFound)
+                    == "Finding sizes for \(planned) more products…")
+            loader.release(1)
+            try await until { model.sizesBeingFound == planned - 1 }
+            loader.release(100)
+            await settle(model)
+            #expect(model.sizesBeingFound == 0)
+            #expect(SuggestionSheetText.findingSizes(model.sizesBeingFound) == nil)
+        }
+
+        @Test func theFindingRowGoesWhenTheSheetCloses() async throws {
+            let loader = PermitPageLoader(try Self.page("product-group"), permits: 0)
+            let (model, _) = try await open(loader)
+            try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
+            #expect(model.sizesBeingFound > 0)
+            model.closeSuggestions()
+            #expect(model.sizesBeingFound == 0)
+            loader.release(10)
+            await settle(model)
         }
 
         @Test func choosingAnotherItemStopsTheFirstItemsReads() async throws {

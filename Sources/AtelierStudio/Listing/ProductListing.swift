@@ -54,6 +54,34 @@ public struct ListedFootprint: Codable, Sendable, Equatable {
     }
 }
 
+/// One variant of a page's `ProductGroup` that gives a size (decision 1143): its own lettered width, depth and height,
+/// or, without them, a plan size in its name, whose width is not known; with its name, price and page when given.
+public struct ListedVariantSize: Codable, Sendable, Equatable {
+    public var width: Double?
+    public var depth: Double?
+    public var height: Double?
+    /// A plan size in the variant's name (`9'3" X 13'`, `7'10" Round`), read only when it gives no lettered size.
+    public var plan: ListedFootprint?
+    public var isRound: Bool?
+    public var name: String?
+    public var price: Money?
+    public var url: String?
+
+    public init(
+        width: Double? = nil, depth: Double? = nil, height: Double? = nil, plan: ListedFootprint? = nil,
+        isRound: Bool? = nil, name: String? = nil, price: Money? = nil, url: String? = nil
+    ) {
+        self.width = width
+        self.depth = depth
+        self.height = height
+        self.plan = plan
+        self.isRound = isRound
+        self.name = name
+        self.price = price
+        self.url = url
+    }
+}
+
 /// A 3D model a product page links to.
 public struct PageModelLink: Codable, Sendable, Equatable, Hashable {
     public enum Format: String, Codable, Sendable {
@@ -123,6 +151,9 @@ public struct ProductListing: Codable, Sendable, Equatable {
     /// The listed plan size the page is read as: the one its selection names, else the only one; `nil` when several are
     /// listed and none is chosen.
     public var footprint: ListedFootprint?
+    /// Each variant of the page's `ProductGroup` that gives a size, in the page's order (decision 1143); `nil` when none
+    /// does, and in listings read before it.
+    public var variantSizes: [ListedVariantSize]?
 
     /// The most photos kept: 24.
     public static let maximumPhotos = 24
@@ -133,8 +164,9 @@ public struct ProductListing: Codable, Sendable, Equatable {
         pageModels: [PageModelLink] = [], photos: [URL] = [], productURL: String, visibleText: String = "",
         notes: [String] = [], selection: ProductSelection? = nil, photoTexts: [String: String]? = nil,
         swatches: [URL]? = nil, swatchMeters: Double? = nil, footprints: [ListedFootprint]? = nil,
-        footprint: ListedFootprint? = nil
+        footprint: ListedFootprint? = nil, variantSizes: [ListedVariantSize]? = nil
     ) {
+        self.variantSizes = variantSizes
         self.footprints = footprints
         self.footprint = footprint
         self.swatchMeters = swatchMeters

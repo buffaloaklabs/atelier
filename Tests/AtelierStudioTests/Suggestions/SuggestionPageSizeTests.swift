@@ -95,7 +95,7 @@ struct SuggestionPageSizeTests {
     /// A removal deletes an unreadable or newer page-size file, since it deletes everything the source owns
     /// (decision 989).
     @Test func anUnreadableOrNewerFileIsDeletedByARemoval() throws {
-        for bytes in ["not json", #"{"schemaVersion": 2, "sizes": []}"#] {
+        for bytes in ["not json", #"{"schemaVersion": 3, "sizes": []}"#] {
             let later = SourceExpiryTests.day8.addingTimeInterval(86_400 * 30)
             let fixture = try SourceExpiryTests.fixture(furnitureExpiresAt: later)
             try Data(bytes.utf8).write(to: fixture.store.pageSizesFile)
@@ -122,8 +122,8 @@ struct SuggestionPageSizeTests {
     @Test func aNewerFileIsRefused() throws {
         let store = SuggestionStore(dataDirectory: try temporaryDirectory())
         try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
-        try Data(#"{"schemaVersion": 2, "sizes": []}"#.utf8).write(to: store.pageSizesFile)
-        #expect(throws: SuggestionStoreError.newerVersion(path: store.pageSizesFile.path, version: 2)) {
+        try Data(#"{"schemaVersion": 3, "sizes": []}"#.utf8).write(to: store.pageSizesFile)
+        #expect(throws: SuggestionStoreError.newerVersion(path: store.pageSizesFile.path, version: 3)) {
             try store.pageSizes()
         }
     }

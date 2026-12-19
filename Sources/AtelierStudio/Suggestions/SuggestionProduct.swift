@@ -43,6 +43,8 @@ public struct ProductSize: Codable, Sendable, Equatable {
         case text
         /// The product's page, read when the owner asked (`PageSizeRecord`, decision 983); never in `products.json`.
         case page
+        /// A plan size in the product's name, `9'3" X 13'` or `7'10" Round`, read for a rug alone (decision 1140).
+        case name
     }
 
     public var width: Double?
@@ -51,17 +53,60 @@ public struct ProductSize: Codable, Sendable, Equatable {
     public var readFrom: Source
     /// More than 50% outside the kind's `typicalSize` on some axis: a likely misreading, held out of size matching.
     public var heldOut: Bool
+    /// A round rug's size, its diameter both its width and depth (decision 1140); `nil` for any other.
+    public var isRound: Bool?
 
-    public init(width: Double?, depth: Double?, height: Double?, readFrom: Source, heldOut: Bool = false) {
+    public init(
+        width: Double?, depth: Double?, height: Double?, readFrom: Source, heldOut: Bool = false, isRound: Bool? = nil
+    ) {
         self.width = width
         self.depth = depth
         self.height = height
         self.readFrom = readFrom
         self.heldOut = heldOut
+        self.isRound = isRound
+    }
+
+    /// Whether `other` gives the same width and depth, within a millimeter, either way round: two sizes of a product
+    /// that read the same are one size (decision 1141).
+    public func isSamePlanSize(as other: ProductSize) -> Bool {
+        guard let width, let depth, let otherWidth = other.width, let otherDepth = other.depth else { return false }
+        let straight = abs(width - otherWidth) < 0.001 && abs(depth - otherDepth) < 0.001
+        let across = abs(width - otherDepth) < 0.001 && abs(depth - otherWidth) < 0.001
+        return (straight || across) && (isRound == true) == (other.isRound == true)
     }
 
     /// Width and depth both known and not held out: the size matching reads.
     public var isMatchable: Bool { width != nil && depth != nil && !heldOut }
+}
+
+/// One size of a product sold in several (decision 1141): a catalog entry merged into the product, with its own size,
+/// price and page, or one size its page lists. Kept on `SuggestionProduct.variants` while the product has more than
+/// one entry; matching chooses the one closest to the item.
+public struct ProductVariant: Codable, Sendable, Equatable {
+    /// The entry it was read from: its source and item ID, without the host's stamps, which the product's own
+    /// `sources` keep. For a size read from a page, the product's first entry.
+    public var entry: ProductSourceRef
+    /// The entry's name as written, which may hold its size (`Example Rug - 9'3" X 13'`).
+    public var name: String
+    /// Its size as read, held out against the product's kind as the product's own is; `nil` when none could be read.
+    public var size: ProductSize?
+    /// Its latest price, with the page it was seen on.
+    public var price: PriceSighting?
+    public var pageURL: String
+    public var affiliateURL: String?
+
+    public init(
+        entry: ProductSourceRef, name: String, size: ProductSize?, price: PriceSighting?, pageURL: String,
+        affiliateURL: String? = nil
+    ) {
+        self.entry = ProductSourceRef(source: entry.source, itemID: entry.itemID)
+        self.name = name
+        self.size = size
+        self.price = price
+        self.pageURL = pageURL
+        self.affiliateURL = affiliateURL
+    }
 }
 
 /// Where a proposed kind came from (decision 1121).
@@ -105,6 +150,10 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
     public var photoURL: String?
     /// Each source's own fields, `<source>.<field>` to the value as written: style, material, color.
     public var evidence: [String: String]
+    /// Each entry's own size, price and page while the product has more than one entry, in the order of `sources`
+    /// (decision 1141); `nil` for a product of one entry, whose own fields are its one size, and for one indexed before
+    /// variants were kept, until its next pass.
+    public var variants: [ProductVariant]?
 
     public init(
         id: String, aliases: [String] = [], sources: [ProductSourceRef], identifiers: [ProductIdentifier],
@@ -138,6 +187,34 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
         let first = sources.first
         sources.removeAll(where: drop)
         if sources.first != first { photoURL = nil }
+        variants?.removeAll { drop($0.entry) }
+        if (variants?.count ?? 0) < 2 { variants = nil }
+    }
+
+    /// The sizes matching chooses among (decision 1141): the variants whose size is matchable, when the product has at
+    /// least two variants; else none, and the product's own size stands.
+    public var sizeVariants: [ProductVariant] {
+        guard let variants, variants.count > 1 else { return [] }
+        return variants.filter { $0.size?.isMatchable == true }
+    }
+
+    /// How many distinct plan sizes `variants` give.
+    public static func distinctSizeCount(_ variants: [ProductVariant]) -> Int {
+        var distinct: [ProductSize] = []
+        for size in variants.compactMap(\.size) where !distinct.contains(where: { $0.isSamePlanSize(as: size) }) {
+            distinct.append(size)
+        }
+        return distinct.count
+    }
+
+    /// The product as one of its sizes shows it (decision 1141): that size, its price and its page, the rest as it is.
+    public func presenting(_ variant: ProductVariant) -> SuggestionProduct {
+        var shown = self
+        shown.size = variant.size
+        shown.pageURL = variant.pageURL
+        shown.affiliateURL = variant.affiliateURL
+        shown.prices = variant.price.map { [$0] } ?? []
+        return shown
     }
 
     /// The latest price seen.
@@ -151,8 +228,10 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
 }
 
 /// `products.json`: every product, rewritten whole at the end of a pass.
+///
+/// Version 2 adds a product's `variants` and a size read from a name (decision 1141); version 1 is still read.
 public struct SuggestionProductsFile: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var products: [SuggestionProduct]

@@ -214,10 +214,24 @@
         "mid-century-modern": "typical"
       },
       "visualWeight": "light"
+    },
+    {
+      "item": "MU-0201",
+      "legs": "none",
+      "materials": [
+        "wool"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "typical",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "light"
     }
   ],
   "moreFeeds": [
-    "suggestions/made-up-feed-unsized.csv"
+    "suggestions/made-up-feed-unsized.csv",
+    "suggestions/made-up-feed-rug-sizes.csv"
   ],
   "pageSizes": [
     {

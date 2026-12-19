@@ -16,11 +16,16 @@ public struct PageSizeRecord: Codable, Sendable, Equatable {
     /// The page read: the product's `pageURL`, never its affiliate link.
     public var pageURL: String
     public var readAt: Date
+    /// Every size the page offers when it offers more than one (decision 1143): its `ProductGroup`'s variants and the
+    /// plan sizes it lists. `width`, `depth` and `height` are still the size the page is read as, the chosen one, else
+    /// the first offered. `nil` for a page of one size, and in a record read before it.
+    public var options: [PageSizeOption]?
 
     public init(
         source: String, itemID: String, productID: String, width: Double, depth: Double, height: Double?,
-        pageURL: String, readAt: Date
+        pageURL: String, readAt: Date, options: [PageSizeOption]? = nil
     ) {
+        self.options = options
         self.source = source
         self.itemID = itemID
         self.productID = productID
@@ -33,6 +38,35 @@ public struct PageSizeRecord: Codable, Sendable, Equatable {
 
     /// The key a record is found by: its source and item ID.
     public var key: PageSizeKey { PageSizeKey(source: source, itemID: itemID) }
+}
+
+/// One size a product's page offers (decision 1143): its width and depth in meters, as the page gives them or, for a
+/// rug's plan size, the longer length as the width; its height when given; the words it was read from; and the price
+/// and page address of that size when the page's variant gives them.
+public struct PageSizeOption: Codable, Sendable, Equatable {
+    public var width: Double
+    public var depth: Double
+    public var height: Double?
+    /// The variant's name or the listed line, as written.
+    public var label: String?
+    public var price: Money?
+    /// The variant's own page, when the page names one; else the page read.
+    public var pageURL: String?
+    /// A round rug's size.
+    public var isRound: Bool?
+
+    public init(
+        width: Double, depth: Double, height: Double? = nil, label: String? = nil, price: Money? = nil,
+        pageURL: String? = nil, isRound: Bool? = nil
+    ) {
+        self.width = width
+        self.depth = depth
+        self.height = height
+        self.label = label
+        self.price = price
+        self.pageURL = pageURL
+        self.isRound = isRound
+    }
 }
 
 /// A source and its item ID, which a page size is kept under.
@@ -50,9 +84,10 @@ public struct PageSizeKey: Sendable, Hashable {
     }
 }
 
-/// `page-sizes.json`: every size read from a page, rewritten whole under the index's lock.
+/// `page-sizes.json`: every size read from a page, rewritten whole under the index's lock. Version 2 adds a record's
+/// `options` (decision 1143); version 1 is still read.
 public struct PageSizesFile: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var sizes: [PageSizeRecord]
@@ -89,11 +124,27 @@ public struct SuggestionPageSizes: Sendable {
     /// `product` with its page size in place when its own is not matchable, and the record applied; `product` as it is
     /// and `nil` when its own size stands, no page was read, or the product's page is no longer the one read
     /// (decision 989).
+    /// A product sold in several sizes the index already knows keeps them too. A record that keeps several sizes gives
+    /// the product one variant for each, which matching chooses among (decision 1143).
     public func applied(to product: SuggestionProduct) -> (product: SuggestionProduct, record: PageSizeRecord?) {
-        if product.size?.isMatchable == true { return (product, nil) }
+        if product.size?.isMatchable == true || !product.sizeVariants.isEmpty { return (product, nil) }
         guard let record = record(for: product), record.pageURL == product.pageURL else { return (product, nil) }
         var sized = product
         sized.size = SuggestionPageSizeReading.size(of: record, kind: product.kind)
+        if let options = record.options, options.count > 1, let entry = product.sources.first {
+            let seen = record.readAt
+            sized.variants = options.map { option in
+                ProductVariant(
+                    entry: entry, name: option.label ?? product.name,
+                    size: SuggestionPageSizeReading.size(of: option, kind: product.kind),
+                    price: option.price.map {
+                        PriceSighting(price: $0, seenAt: seen, pageURL: option.pageURL ?? record.pageURL)
+                    }
+                        ?? product.latestPrice,
+                    pageURL: option.pageURL ?? product.pageURL,
+                    affiliateURL: option.pageURL == nil ? product.affiliateURL : nil)
+            }
+        }
         return (sized, record)
     }
 }
@@ -124,9 +175,97 @@ public enum SuggestionPageSizeReading {
             height: height, pageURL: product.pageURL, readAt: readAt)
     }
 
+    /// A record from a whole listing (decision 1143): the size the page is read as, as `record(from:footprint:…)` reads
+    /// it, and every size the page offers: its `ProductGroup` variants' lettered sizes for any kind, and for a rug the
+    /// plan sizes in its variants' names and the plan sizes it lists, the longer length as the width. A page that
+    /// offers several sizes and chooses none is read as the first it offers, the others kept as options, which matching
+    /// chooses among. `nil` when the page gives no size at all.
+    public static func record(
+        from listing: ProductListing, product: SuggestionProduct, readAt: Date
+    ) -> PageSizeRecord? {
+        var options: [PageSizeOption] = []
+        func add(_ option: PageSizeOption) {
+            guard option.width > 0, option.depth > 0 else { return }
+            if let index = options.firstIndex(where: { isSame($0, option) }) {
+                options[index].price = options[index].price ?? option.price
+                options[index].pageURL = options[index].pageURL ?? option.pageURL
+                options[index].label = options[index].label ?? option.label
+            } else {
+                options.append(option)
+            }
+        }
+        let rug = product.kind == .rug
+        for variant in listing.variantSizes ?? [] {
+            if let width = variant.width, let depth = variant.depth {
+                add(
+                    PageSizeOption(
+                        width: width, depth: depth, height: variant.height.flatMap { $0 > 0 ? $0 : nil },
+                        label: variant.name, price: variant.price, pageURL: variant.url))
+            } else if rug, let plan = variant.plan {
+                add(
+                    PageSizeOption(
+                        width: plan.longer, depth: plan.shorter, label: variant.name, price: variant.price,
+                        pageURL: variant.url, isRound: variant.isRound))
+            }
+        }
+        if rug {
+            for footprint in listing.footprints ?? [] {
+                add(PageSizeOption(width: footprint.longer, depth: footprint.shorter, label: footprint.quote))
+            }
+        }
+        // A variant's own page on another host than the page read is not taken: the page read is opened instead.
+        let host = URL(string: product.pageURL)?.host()?.lowercased()
+        for index in options.indices {
+            guard let page = options[index].pageURL else { continue }
+            if URL(string: page)?.host()?.lowercased() != host || !Piece.isWebAddress(page) {
+                options[index].pageURL = nil
+            }
+        }
+        var record = record(
+            from: listing.dimensions, footprint: listing.footprint, product: product, readAt: readAt)
+        if record == nil, let first = options.first, let ref = product.sources.first {
+            record = PageSizeRecord(
+                source: ref.source, itemID: ref.itemID, productID: product.id, width: first.width, depth: first.depth,
+                height: first.height, pageURL: product.pageURL, readAt: readAt)
+        }
+        guard var found = record else { return nil }
+        if options.count > 1 {
+            // The size the page is read as is one of its options.
+            let primary = PageSizeOption(width: found.width, depth: found.depth, height: found.height)
+            if !options.contains(where: { isSame($0, primary) }) { options.insert(primary, at: 0) }
+            found.options = options
+        }
+        return found
+    }
+
+    private static func isSame(_ a: PageSizeOption, _ b: PageSizeOption) -> Bool {
+        let straight = abs(a.width - b.width) < 0.001 && abs(a.depth - b.depth) < 0.001
+        let across = abs(a.width - b.depth) < 0.001 && abs(a.depth - b.width) < 0.001
+        return (straight || across) && (a.isRound == true) == (b.isRound == true)
+    }
+
+    /// Whether any size `record` gives would be listed for `item` (decision 1143).
+    public static func isListed(_ record: PageSizeRecord, kind: FurnitureKind?, item: PlacedItem) -> Bool {
+        let sizes = [size(of: record, kind: kind)] + (record.options ?? []).map { size(of: $0, kind: kind) }
+        return sizes.contains { SuggestionMatcher.isWithinTolerance($0, item: item) }
+    }
+
     /// The size a record gives, held out as the index's own sizes are when an axis lies far outside the kind's range.
     public static func size(of record: PageSizeRecord, kind: FurnitureKind?) -> ProductSize {
-        var size = ProductSize(width: record.width, depth: record.depth, height: record.height, readFrom: .page)
+        let round = record.options?.first {
+            abs($0.width - record.width) < 0.001 && abs($0.depth - record.depth) < 0.001
+        }?
+        .isRound
+        var size = ProductSize(
+            width: record.width, depth: record.depth, height: record.height, readFrom: .page, isRound: round)
+        size.heldOut = SuggestionNormalizer.isHeldOut(size, kind: kind)
+        return size
+    }
+
+    /// The size one of a page's options gives, held out likewise.
+    public static func size(of option: PageSizeOption, kind: FurnitureKind?) -> ProductSize {
+        var size = ProductSize(
+            width: option.width, depth: option.depth, height: option.height, readFrom: .page, isRound: option.isRound)
         size.heldOut = SuggestionNormalizer.isHeldOut(size, kind: kind)
         return size
     }

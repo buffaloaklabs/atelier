@@ -1,5 +1,27 @@
 import Foundation
 
+/// A plan size read from a name (`ProductDimensions.planSize(inName:)`, decision 1140): two lengths in meters in the
+/// name's order, which is the width not known, and whether it is a round rug's diameter (both lengths the same).
+public struct NamedPlanSize: Sendable, Equatable {
+    public var first: Double
+    public var second: Double
+    public var isRound: Bool
+
+    public init(first: Double, second: Double, isRound: Bool) {
+        self.first = first
+        self.second = second
+        self.isRound = isRound
+    }
+
+    public var longer: Double { max(first, second) }
+    public var shorter: Double { min(first, second) }
+
+    /// Both lengths within a millimeter of `other`'s, in either order, and the same shape.
+    public func isSameSize(as other: NamedPlanSize) -> Bool {
+        isRound == other.isRound && abs(longer - other.longer) < 0.001 && abs(shorter - other.shorter) < 0.001
+    }
+}
+
 /// A product page's dimensions, read by Core from the page's own text or structured data, never from a model's
 /// answer (decision 432). Every length is in meters and in (0, 6].
 public enum ProductDimensions {
@@ -118,6 +140,65 @@ public enum ProductDimensions {
         else { return nil }
         return (first, second)
     }
+
+    /// A plan size written in a product's or a variant's name (decision 1140): a pair of lengths such as `9'3" X 13'`
+    /// or `5 x 8 ft`, or a round rug's diameter, `7'10" Round`, which is its width and depth. Feet and inches together
+    /// (`9'3"`) are one length. A length with no unit takes the other's (feet when the other is written in feet and
+    /// inches); a pair with no unit at all, such as a name's `10x7`, is not read. A lettered run (`21"W x 34"L`) or a run
+    /// of three lengths is not a plan size. `nil` unless the name holds exactly one such size, since two cannot be
+    /// told apart. Like `unletteredPair`, which number is the width is not known: the caller decides, and only a rug
+    /// takes one (decision 1091).
+    public static func planSize(inName name: String) -> NamedPlanSize? {
+        let text = normalize(name)
+        var found: [NamedPlanSize] = []
+        func add(_ size: NamedPlanSize) {
+            if !found.contains(where: { $0.isSameSize(as: size) }) { found.append(size) }
+        }
+        // A length after an `x` is the end of a longer run, never a plan size of its own.
+        func followsARun(_ range: Range<String.Index>) -> Bool {
+            let before = text[..<range.lowerBound].trimmingCharacters(in: .whitespaces).lowercased()
+            return before.hasSuffix("x") && before.dropLast().last.map { $0.isNumber || " \"'".contains($0) } ?? false
+                || before.hasSuffix("×")
+        }
+        for match in text.matches(of: namedPairPattern) where !followsARun(match.range) {
+            let first = String(match.output.first)
+            let second = String(match.output.second)
+            let firstUnit = unitOf(first)
+            let secondUnit = unitOf(second)
+            guard let fallback = secondUnit ?? firstUnit,
+                let a = namedLength(first, unit: firstUnit == nil ? fallback : nil),
+                let b = namedLength(second, unit: secondUnit == nil ? fallback : nil)
+            else { continue }
+            add(NamedPlanSize(first: a, second: b, isRound: false))
+        }
+        for match in text.matches(of: namedRoundPattern) where !followsARun(match.range) {
+            let length = String(match.output.length)
+            guard unitOf(length) != nil, let diameter = namedLength(length, unit: nil) else { continue }
+            add(NamedPlanSize(first: diameter, second: diameter, isRound: true))
+        }
+        return found.count == 1 ? found[0] : nil
+    }
+
+    /// The unit a name's length is written in: `ft` for feet, with or without inches after; `nil` with none.
+    private static func unitOf(_ length: String) -> String? {
+        let trimmed = length.trimmingCharacters(in: .whitespaces)
+        if trimmed.contains("'") { return "ft" }
+        guard let unit = trimmed.firstMatch(of: /(?i)("|cm|mm|ft|feet|inches|inch|in|m)\.?$/) else { return nil }
+        return unitWord(Substring(unit.output.1))
+    }
+
+    /// A name's length in meters, `unit` appended when it has none of its own.
+    private static func namedLength(_ length: String, unit: String?) -> Double? {
+        var text = length.trimmingCharacters(in: .whitespaces)
+        while text.hasSuffix(".") { text.removeLast() }
+        if let unit { text += " \(unit)" }
+        return Length.parse(text.lowercased()).flatMap(checked)
+    }
+
+    nonisolated(unsafe) private static let namedPairPattern =
+        /(?i)(?:^|[^0-9.a-z])(?<first>[0-9]+(?:\.[0-9]+)?\s*(?:'\s*(?:[0-9]+(?:\.[0-9]+)?\s*")?|"|cm\b|mm\b|ft\b\.?|feet\b|inches\b|inch\b|in\b\.?|m\b)?)\s*[x×]\s*(?<second>[0-9]+(?:\.[0-9]+)?\s*(?:'\s*(?:[0-9]+(?:\.[0-9]+)?\s*")?|"|cm\b|mm\b|ft\b\.?|feet\b|inches\b|inch\b|in\b\.?|m\b)?)(?!\s*[x×]\s*[0-9])(?!\s?(?:w|d|h|l|width|depth|height|length)\b)(?![0-9.])/
+    nonisolated(unsafe) private static let namedRoundPattern =
+        /(?i)(?:^|[^0-9.a-z])(?<length>[0-9]+(?:\.[0-9]+)?\s*(?:'\s*(?:[0-9]+(?:\.[0-9]+)?\s*")?|"|cm\b|mm\b|ft\b\.?|feet\b|inches\b|inch\b|in\b\.?|m\b))\s*(?:round|diameter|dia\b)/
 
     nonisolated(unsafe) private static let labelUnit =
         /(?i)(?<label>[a-z]+)\s*\((?<unit>inches|inch|in|cm|mm|ft)\.?\)\s*:?\s*(?<number>[0-9]+(?:\.[0-9]+)?)/

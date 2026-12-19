@@ -62,9 +62,36 @@ struct SuggestionOriginTests {
         let old = try ContractCoding.decoder.decode(PieceList.self, from: data)
         #expect(old.schemaVersion == 1)
         _ = try old.validated()
-        #expect(throws: ValidationError.self) { try PieceList(schemaVersion: 6, pieces: []).validated() }
+        #expect(throws: ValidationError.self) { try PieceList(schemaVersion: 7, pieces: []).validated() }
         // An older build, whose newest version is 3, refuses what holds an origin.
         let withOrigin = PieceList(pieces: [piece(Self.origin)])
         #expect(withOrigin.schemaVersion > 3)
+    }
+}
+
+/// The entry and size a suggestion origin records, version 6 of the piece catalog (decision 1142).
+struct SuggestionOriginEntryTests {
+    private func piece(_ origin: SuggestionOrigin) -> Piece {
+        var piece = PieceTests.harbor
+        piece.suggestedFrom = origin
+        return piece
+    }
+
+    @Test func anEntryAndSizeMakeVersion6AndMatchTheSchema() throws {
+        let origin = SuggestionOrigin(source: "example-rugs", itemID: "RUG-93-13", width: 3.96, depth: 2.82)
+        let list = PieceList(pieces: [piece(origin)])
+        #expect(list.schemaVersion == 6)
+        let data = try ContractCoding.encoder.encode(list)
+        #expect(try ContractCoding.decoder.decode(PieceList.self, from: data) == list)
+        #expect(try list.validated() == list)
+        #expect(
+            JSONSchemaValidator.validate(data, against: PieceList.jsonSchema, definitions: ContractSchemas.definitions)
+                == [])
+        #expect(PieceList(pieces: [piece(SuggestionOrigin(source: "example-rugs"))]).schemaVersion == 4)
+    }
+
+    @Test func anEmptyEntryOrABadSizeIsRefused() {
+        let bad = SuggestionOrigin(source: "example-rugs", itemID: "", width: -1, height: .nan)
+        #expect(throws: ValidationError.self) { try PieceList(pieces: [piece(bad)]).validated() }
     }
 }

@@ -752,6 +752,8 @@
         private func pieceSheetProposing(_ row: ListingRow) -> PieceSheetState {
             var form = PieceForm(unit: preferredPieceUnit)
             if let review = row.review { form.apply(review.proposal) }
+            // A suggestion's chosen size fills what the page left empty, proposed (decision 1142).
+            if let proposal = row.origin?.sizeProposal(missingFrom: form) { form.apply(proposal) }
             if form.text(.productURL).isEmpty {
                 form.set(.productURL, to: row.review?.listing.productURL ?? row.url.absoluteString)
             }

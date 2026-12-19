@@ -244,12 +244,16 @@ mac-app-shots:
         # Suggest… over sofa-1 in the Japandi layout from a made-up index, and a piece saved from a suggestion's import
         # offered with Use for sofa-1 in the sidebar (decisions 872 and 873); no launch reads the owner's index.
         shot living-rect-suggest --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1
+        # Suggest… over rug-1: a made-up rug sold in six sizes, each only in its name, suggested at the size closest to
+        # the item with that size's price and page, "6′ 0″ × 9′ 0″ · 1 of 6 sizes" (decisions 1140 and 1141).
+        shot living-rect-suggest-rug-sizes --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest rug-1
         shot living-rect-suggest-use-for --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest-saved sofa-1=harbor-sofa
         # Suggest…'s Size unknown section open, one product's size being read from its page over the listing script's
         # page that never loads, and one sized earlier from its page listed with the sofas (decisions 980 to 986).
         shot living-rect-suggest-size-unknown --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script-reading.json" --suggest sofa-1 --suggest-read-size MU-0102
         # The same section read on its own (decisions 1130 to 1132): the first product's page being read after the
-        # script's made-up robots.txt allowed it, the page never loading, and the line and setting under the section.
+        # script's made-up robots.txt allowed it, the page never loading, and the line and setting under the section;
+        # the ranked list ends in the row counting the products still to find (decision 1144).
         shot living-rect-suggest-auto-read --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script-auto-read.json" --suggest sofa-1 --suggest-auto-read
         # Settings' Catalogs pane over two made-up plugins installed in a temporary data directory (decision 954): the
         # installed plugins with their terms and what they still need, the install review of the sample plugin, the

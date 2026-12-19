@@ -27,7 +27,14 @@ public enum SuggestionKindTable {
             (.coffeeTable, ["coffee tables"]), (.sideTable, ["side tables", "end tables", "accent tables"]),
             (.consoleTable, ["console tables"]), (.tvStand, ["tv stands", "media consoles"]),
             (.bookshelf, ["bookcases", "bookshelves"]), (.shelvingUnit, ["shelving", "etageres", "shelving units"]),
-            (.rug, ["rugs", "area rugs"]), (.floorLamp, ["floor lamps"]), (.tableLamp, ["table lamps"]),
+            (
+                .rug,
+                [
+                    "rugs", "area rugs", "floor coverings", "floor covering", "runners", "rug runners",
+                    "runner rugs", "round rugs", "outdoor rugs", "rugs and runners", "rugs & runners", "doormats",
+                    "door mats",
+                ]
+            ), (.floorLamp, ["floor lamps"]), (.tableLamp, ["table lamps"]),
             (.wallLamp, ["wall lamps", "sconces", "wall sconces"]),
             (.ceilingLight, ["ceiling lights", "pendants", "chandeliers"]),
             (.bed, ["beds", "bed frames", "platform beds"]), (.crib, ["cribs"]), (.nightstand, ["nightstands"]),

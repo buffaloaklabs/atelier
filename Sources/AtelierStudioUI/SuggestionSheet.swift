@@ -91,12 +91,13 @@
         }
 
         @ViewBuilder private var list: some View {
+            let finding = SuggestionSheetText.findingSizes(model.sizesBeingFound)
             if let problem = state.problem {
                 Text(problem).foregroundStyle(colors.hard).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if state.isLoading {
                 Text("Reading the index…").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if state.candidates.isEmpty {
+            } else if state.candidates.isEmpty, finding == nil {
                 Text(SuggestionText.empty(state.hidden, kind: state.item.kind, includingSizeUnknown: false))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -105,6 +106,11 @@
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(state.candidates) { candidate in
                             row(candidate)
+                            Divider()
+                        }
+                        // While sizes are read from pages, the list's last row, or its only one (decision 1144).
+                        if let finding {
+                            findingRow(finding)
                             Divider()
                         }
                         let hidden = SuggestionText.hidden(state.hidden, includingSizeUnknown: false)
@@ -117,6 +123,16 @@
                     }
                 }
             }
+        }
+
+        private func findingRow(_ words: String) -> some View {
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text(words).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
         }
 
         private func row(_ candidate: SuggestionCandidate) -> some View {
@@ -158,6 +174,11 @@
                     "\(SuggestionText.size(candidate)) · \(SuggestionText.difference(candidate, item: state.item.size))"
                 )
                 .monospacedDigit()
+                if let chosen = SuggestionText.sizeChoice(candidate) {
+                    // The size chosen of a product sold in several (decision 1141).
+                    Label(chosen, systemImage: "square.resize").font(.caption).foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
                 if let read = SuggestionText.pageSize(candidate) {
                     Label(read, systemImage: "doc.text.magnifyingglass").font(.caption).foregroundStyle(.secondary)
                 }

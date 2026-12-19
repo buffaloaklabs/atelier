@@ -75,6 +75,9 @@ public struct SuggestionCandidate: Sendable, Identifiable {
     public var fit: PieceFitCell?
     /// The size read from the product's page that this candidate is matched by, when it is (decision 984).
     public var pageSize: PageSizeRecord?
+    /// For a product sold in several sizes, the one chosen as closest to the item, which `product` shows (decision
+    /// 1141); `nil` for a product of one size.
+    public var sizeChoice: SuggestionSizeChoice?
 
     public var id: String { product.id }
 
@@ -82,6 +85,19 @@ public struct SuggestionCandidate: Sendable, Identifiable {
     public var orientedSize: (width: Double?, depth: Double?, height: Double?) {
         let size = product.size
         return swapped ? (size?.depth, size?.width, size?.height) : (size?.width, size?.depth, size?.height)
+    }
+}
+
+/// The size chosen of a product sold in several (decision 1141): the variant, and how many distinct sizes the product
+/// offers.
+public struct SuggestionSizeChoice: Sendable, Equatable {
+    public var variant: ProductVariant
+    /// The distinct plan sizes among the product's sized variants, the chosen one included.
+    public var sizeCount: Int
+
+    public init(variant: ProductVariant, sizeCount: Int) {
+        self.variant = variant
+        self.sizeCount = sizeCount
     }
 }
 
@@ -135,11 +151,23 @@ public enum SuggestionMatcher {
                 hidden.dismissed += 1
                 continue
             }
-            let (product, pageSize) = pageSizes.applied(to: stored)
+            var (product, pageSize) = pageSizes.applied(to: stored)
             var closeness = 0.0
             var swapped = false
-            let sized = product.size?.isMatchable == true
-            if let size = product.size, sized {
+            var choice: SuggestionSizeChoice?
+            let options = product.sizeVariants
+            let sized = !options.isEmpty || product.size?.isMatchable == true
+            if !options.isEmpty {
+                // A product sold in several sizes is matched by the one closest to the item (decision 1141).
+                guard let best = closestVariant(options, item: item) else {
+                    hidden.sizeMismatch += 1
+                    continue
+                }
+                (closeness, swapped) = (best.closeness, best.swapped)
+                choice = SuggestionSizeChoice(
+                    variant: best.variant, sizeCount: SuggestionProduct.distinctSizeCount(options))
+                product = product.presenting(best.variant)
+            } else if let size = product.size, sized {
                 guard let fit = sizeFit(size, item: item) else {
                     hidden.sizeMismatch += 1
                     continue
@@ -174,7 +202,7 @@ public enum SuggestionMatcher {
             let candidate = SuggestionCandidate(
                 product: product, judgment: judgment?.judgment, sizeCloseness: closeness, swapped: swapped,
                 style: style, tasteMatches: taste, score: score,
-                heightPosition: heightPosition(product, kind: item.kind), pageSize: pageSize)
+                heightPosition: heightPosition(product, kind: item.kind), pageSize: pageSize, sizeChoice: choice)
             if sized {
                 list.append(candidate)
             } else {
@@ -198,6 +226,39 @@ public enum SuggestionMatcher {
         }
         if a.product.name != b.product.name { return a.product.name < b.product.name }
         return a.product.id < b.product.id
+    }
+
+    /// The variant closest to `item` within the tolerances: the highest closeness; on a tie, the lower US dollar price,
+    /// an unpriced one last; then the earlier (decision 1141). `nil` when none is within them.
+    static func closestVariant(
+        _ variants: [ProductVariant], item: PlacedItem
+    ) -> (variant: ProductVariant, closeness: Double, swapped: Bool)? {
+        var best: (variant: ProductVariant, closeness: Double, swapped: Bool)?
+        for variant in variants {
+            guard let size = variant.size, let fit = sizeFit(size, item: item) else { continue }
+            guard let current = best else {
+                best = (variant, fit.closeness, fit.swapped)
+                continue
+            }
+            if fit.closeness > current.closeness + 1e-9
+                || (abs(fit.closeness - current.closeness) <= 1e-9 && isCheaper(variant, than: current.variant))
+            {
+                best = (variant, fit.closeness, fit.swapped)
+            }
+        }
+        return best
+    }
+
+    private static func isCheaper(_ a: ProductVariant, than b: ProductVariant) -> Bool {
+        func dollars(_ variant: ProductVariant) -> Decimal? {
+            guard let price = variant.price?.price, price.currency == "USD" else { return nil }
+            return price.amount
+        }
+        switch (dollars(a), dollars(b)) {
+        case (let left?, let right?): return left < right
+        case (.some, nil): return true
+        default: return false
+        }
     }
 
     /// Whether `size` would be listed for `item` by size: matchable and within the tolerances (decision 982).

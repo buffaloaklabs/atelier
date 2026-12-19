@@ -18,7 +18,8 @@ struct SuggestionOriginProductTests {
         #expect(
             origin
                 == SuggestionOrigin(
-                    source: "example-furniture", termsVersion: "1", fetchedAt: Self.day1, expiresAt: Self.day8))
+                    source: "example-furniture", termsVersion: "1", fetchedAt: Self.day1, expiresAt: Self.day8,
+                    itemID: "1", width: product.size?.width, depth: product.size?.depth, height: product.size?.height))
     }
 
     @Test func theFirstShownEntryWinsOverAnExpiredFirstOne() throws {
@@ -41,7 +42,7 @@ struct SuggestionOriginProductTests {
         let product = SuggestionMatcherTests.product("m")
         let origin = try #require(
             SuggestionOrigin.make(from: product, registry: try SourceExpiryTests.registry(), now: Self.day1))
-        #expect(origin == SuggestionOrigin(source: "made-up"))
+        #expect(origin == SuggestionOrigin(source: "made-up", itemID: "m", width: 2.2, depth: 0.95, height: 0.85))
     }
 
     @Test func aProductWithNoSourceHasNoOrigin() throws {

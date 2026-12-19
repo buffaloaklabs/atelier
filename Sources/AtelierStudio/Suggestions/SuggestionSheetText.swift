@@ -38,6 +38,13 @@ public enum SuggestionSheetText {
         return amount
     }
 
+    /// The last row of the ranked list while sizes are read from pages (decision 1144): "Finding sizes for 7 more
+    /// products…", "Finding sizes for 1 more product…"; nil when none remain.
+    public static func findingSizes(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1 ? "Finding sizes for 1 more product…" : "Finding sizes for \(count) more products…"
+    }
+
     /// The sheet's title: "Suggestions for sofa-1".
     public static func title(itemID: String) -> String { "Suggestions for \(itemID)" }
 

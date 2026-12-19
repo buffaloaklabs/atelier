@@ -20,6 +20,9 @@
             var failedHosts: Set<String> = []
             /// The product whose page the run is reading.
             var current: String?
+            /// The product the run took from `pending` and is checking or pausing before, counted as still to find
+            /// (decision 1144).
+            var next: String?
             /// The product whose read stopped for a click, to be read again after it.
             var yielded: String?
 
@@ -77,6 +80,7 @@
             }
             autoSizeRead.considered.subtract(autoSizeRead.pending)
             autoSizeRead.pending = []
+            autoSizeRead.next = nil
             autoSizeRead.yielded = nil
             isAutoReadingSizes = false
         }
@@ -87,6 +91,18 @@
             guard let current = autoSizeRead.current, current != productID else { return }
             autoSizeRead.yielded = current
             cancelSizeRead(current)
+        }
+
+        /// How many products the open sheet is still finding sizes for, on its own or by a click (decision 1144): the
+        /// count the ranked list's last row shows while it is above zero.
+        var sizesBeingFound: Int {
+            guard let state = suggestionSheet else { return 0 }
+            let clicked = sizeReads.values.filter { $0.isReading && $0.target == state.target }.map(\.productID)
+            var queued: [String] = []
+            if autoSizeRead.target == state.target {
+                queued = autoSizeRead.pending + [autoSizeRead.next, autoSizeRead.current].compactMap { $0 }
+            }
+            return SuggestionAutoSizeRead.remaining(queued: queued, reading: clicked)
         }
 
         /// Waits for the open sheet's run to end, for tests and screenshots.
@@ -110,6 +126,8 @@
             reading: while autoSizeRead.run == run, !Task.isCancelled, !pending.isEmpty {
                 let product = pending.removeFirst()
                 autoSizeRead.pending = pending.map(\.id)
+                autoSizeRead.next = product.id
+                defer { if autoSizeRead.run == run { autoSizeRead.next = nil } }
                 guard isAutoReadable(product.id, target: target), let url = URL(string: product.pageURL),
                     let host = url.host()?.lowercased(), !autoSizeRead.failedHosts.contains(host)
                 else { continue }

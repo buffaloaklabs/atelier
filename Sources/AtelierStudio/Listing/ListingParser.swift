@@ -42,6 +42,7 @@ public enum ListingParser {
         var productPhotos: [String] = []
         var makerIsBrand = true
         var variantCount = 0
+        var variantSizes: [ListedVariantSize] = []
         if let product {
             name = text(product["name"])
             // A slug is no maker's name; a group read in place of a bare `Product` may take that product's brand when
@@ -57,6 +58,7 @@ public enum ListingParser {
             price = offerPrice(product["offers"]) ?? lowestPrice(variants.map { $0["offers"] })
             productPhotos = imageURLs(product["image"])
             variantCount = variants.count
+            variantSizes = variants.compactMap { listedVariantSize($0, base: page.finalURL) }
             // A retailer selling its own designs often names no brand: the seller, else the site's organization.
             if maker == nil,
                 let seller = sellerName(product["offers"]) ?? variants.lazy.compactMap({ sellerName($0["offers"]) })
@@ -189,7 +191,27 @@ public enum ListingParser {
             notes: notes, selection: selection, photoTexts: collected.photos.isEmpty ? nil : collected.texts,
             swatches: selection == nil ? nil : collected.swatches,
             swatchMeters: selection == nil ? nil : swatchMeters(page.visibleText),
-            footprints: footprints.isEmpty ? nil : footprints, footprint: footprint)
+            footprints: footprints.isEmpty ? nil : footprints, footprint: footprint,
+            variantSizes: variantSizes.isEmpty ? nil : variantSizes)
+    }
+
+    /// A `ProductGroup` variant's size (decision 1143): its lettered width and depth, else a plan size in its name;
+    /// `nil` when it gives neither.
+    static func listedVariantSize(_ variant: [String: Any], base: String) -> ListedVariantSize? {
+        let name = text(variant["name"])
+        var size = ListedVariantSize(
+            name: name, price: offerPrice(variant["offers"])?.value,
+            url: text(variant["url"]).flatMap { absolute($0, base: base) })
+        if let width = length(variant["width"])?.value, let depth = length(variant["depth"])?.value {
+            size.width = width
+            size.depth = depth
+            size.height = length(variant["height"])?.value
+            return size
+        }
+        guard let name, let plan = ProductDimensions.planSize(inName: name) else { return nil }
+        size.plan = ListedFootprint(first: plan.first, second: plan.second, quote: String(name.prefix(200)))
+        size.isRound = plan.isRound ? true : nil
+        return size
     }
 
     /// The width of the page's fabric swatch, from the first line naming a swatch's size or measure ("Swatch size: 4\"
