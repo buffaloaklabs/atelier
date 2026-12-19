@@ -1,5 +1,28 @@
 {
   "$defs" : {
+    "CatalogFetchGroup" : {
+      "additionalProperties" : false,
+      "description" : "Products a catalog header says were fetched later than its fetchedAt, at this time.",
+      "properties" : {
+        "fetchedAt" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "itemIDs" : {
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        }
+      },
+      "required" : [
+        "fetchedAt",
+        "itemIDs"
+      ],
+      "type" : "object"
+    },
     "CatalogHeader" : {
       "additionalProperties" : false,
       "properties" : {
@@ -13,6 +36,13 @@
         },
         "formatVersion" : {
           "type" : "integer"
+        },
+        "laterFetches" : {
+          "items" : {
+            "$ref" : "#/$defs/CatalogFetchGroup"
+          },
+          "minItems" : 1,
+          "type" : "array"
         },
         "source" : {
           "pattern" : "^[a-z0-9-]{1,40}$",

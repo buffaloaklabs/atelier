@@ -56,8 +56,10 @@ public enum PluginCeilings {
     public static let cancelGraceSeconds = 5.0
     /// The deadline of the last `cancel` or `shutdown` line, which ignores the task's cancellation.
     public static let politeWriteSeconds = 1.0
-    /// The largest response body the host sends a program, in bytes (a line holds at most `ProgramProtocol.maximumLine`).
-    public static let programResponseBytes = 512 * 1024
+    /// The largest response body the host sends a program, in bytes, whatever the manifest's `network.maxBytes` says: a
+    /// program's limit is the smaller of the two (decision 1150). A host line holds at most
+    /// `ProgramProtocol.maximumHostLine`, room for this many bytes as base64.
+    public static let programResponseBytes = 8 * 1024 * 1024
     /// The most lines of a program's standard error kept, and the most bytes read of it.
     public static let programErrorLines = 20
     public static let programErrorBytes = 64 * 1024
@@ -70,6 +72,11 @@ public enum PluginCeilings {
     /// The most output the host holds unread, in lines and bytes (decision 970).
     public static let programMaxQueuedLines = 1_024
     public static let programMaxQueuedBytes = 16 * 1024 * 1024
+    /// The largest state file the host keeps for a program between runs, in bytes; a larger or unreadable one is
+    /// ignored, and the next run starts a new pass (decision 1151).
+    public static let programStateFileBytes = 64 * 1024
+    /// The most addresses a run under `automatedAccess: feed` remembers from the feed's answers (decision 1153).
+    public static let programGivenAddresses = 200_000
     /// The most files and folders a scratch folder may hold.
     public static let programScratchEntries = 100_000
 }

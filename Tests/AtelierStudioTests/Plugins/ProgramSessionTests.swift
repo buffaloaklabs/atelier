@@ -19,6 +19,7 @@ enum ProgramFixture {
             PluginSetting(key: "storeID", label: "Store"),
             PluginSetting(key: "apiKey", label: "API key", secret: true, required: true),
         ]
+        manifest.program?.feeds = ["https://api.example.com/v1/items"]
         edit(&manifest)
         return manifest
     }
@@ -40,15 +41,29 @@ enum ProgramFixture {
         #"{"type":"done","id":1,"count":\#(count),"complete":\#(complete),"fetches":\#(fetches)}"#
     }
 
+    /// A stand-in network whose every `robots.txt` the tests name is missing, which allows everything.
+    static func noRobots() -> StandInTransport {
+        StandInTransport([
+            "https://api.example.com/robots.txt": .body(Data(), status: 404),
+            "https://shop.example.com/robots.txt": .body(Data(), status: 404),
+        ])
+    }
+
+    /// `access` is the terms' in force, `allowed` by default so a test about something else fetches any address;
+    /// `robots` answers the policy's own `robots.txt` requests.
     static func session(
         _ manifest: PluginManifest? = nil, host: StandInProgramHost, transport: StandInTransport = StandInTransport(),
+        access: CatalogTerms.AutomatedAccess = .allowed, robots: StandInTransport = noRobots(),
         maxRecords: Int = 100, elapsed: @escaping @Sendable () -> Double = { 0 }
     ) -> ProgramSession {
         let manifest = manifest ?? Self.manifest()
+        let settings = ResolvedSettings(values: ["storeID": "123", "apiKey": secret], secretValues: [secret])
+        let policy = ProgramFetchPolicy(
+            access: access, manifest: manifest, settings: settings, robotsTransport: robots,
+            redactor: SecretRedactor(secrets: [secret]))
         return ProgramSession(
-            manifest: manifest,
-            settings: ResolvedSettings(values: ["storeID": "123", "apiKey": secret], secretValues: [secret]),
-            host: host, launch: launch, transport: transport, redactor: SecretRedactor(secrets: [secret]),
+            manifest: manifest, settings: settings, host: host, launch: launch, transport: transport, policy: policy,
+            redactor: SecretRedactor(secrets: [secret]),
             expectedHeader: CatalogHeader(
                 source: manifest.id, termsVersion: manifest.terms.termsVersion, complete: true,
                 terms: manifest.terms.catalogTerms),

@@ -16,17 +16,22 @@ public struct PolicedTransport: HTTPTransport {
     private let secretHeaderNames: Set<String>
     private let clock: @Sendable () -> ContinuousClock.Instant
     private let allowsPost: Bool
+    private let hopCheck: (any FetchHopChecking)?
 
     /// The largest request body a POST may carry.
     public static let maximumBodyBytes = 64 * 1024
 
     /// `secretHeaderNames` are the headers that carry a secret (any case); they are dropped from a request that
-    /// follows a redirect to another host; `"*"` drops every header (a program's, decision 962).
+    /// follows a redirect to another host; `"*"` drops every header (a program's, decision 962). `hopCheck` judges each
+    /// redirect's target after the gate (a program's `robots.txt` and access rules, decision 1152); the first hop is the
+    /// caller's to judge.
     public init(
         base: any HTTPTransport, gate: URLGate, pacer: RequestPacer, limits: (maxBytes: Int64, timeoutSeconds: Double),
         redactor: SecretRedactor, secretHeaderNames: Set<String>, allowsPost: Bool = false,
+        hopCheck: (any FetchHopChecking)? = nil,
         clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
+        self.hopCheck = hopCheck
         self.allowsPost = allowsPost
         self.clock = clock
         self.base = base
@@ -57,6 +62,9 @@ public struct PolicedTransport: HTTPTransport {
         let started = clock()
         for hop in 0...PluginCeilings.maximumRedirects {
             if case .refused(let why) = gate.verdict(forFetching: current.url) { throw refusal(why) }
+            if hop > 0, let hopCheck, let why = await hopCheck.refusal(forHop: current.url, hop: hop) {
+                throw refusal(why)
+            }
             do {
                 try await pacer.wait()
             } catch {

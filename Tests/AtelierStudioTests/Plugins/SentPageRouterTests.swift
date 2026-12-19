@@ -373,7 +373,10 @@ struct SentPageRouterTests {
         try await rig.install()
         let scratch = try pluginTestFolder("sent-pages-program")
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let program = ProgramFixture.manifest { $0.network.hosts = ["pages.example.com"] }
+        let program = ProgramFixture.manifest {
+            $0.network.hosts = ["pages.example.com"]
+            $0.program?.feeds = ["https://pages.example.com/v1/items"]
+        }
         let folder = try writeMadeUpPlugin(
             in: scratch, named: program.id, manifest: program, extra: ["bin/plugin": "#!/bin/sh\nexit 0\n"])
         let installer = PluginInstaller(

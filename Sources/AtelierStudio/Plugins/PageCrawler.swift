@@ -139,19 +139,14 @@ struct PageCrawler {
 
     /// The `robots.txt` of `page`'s host: missing means everything is allowed, and any other trouble means nothing is.
     private func fetchRobots(for page: URL, state: inout State) async -> RobotsRules {
-        guard var components = URLComponents(url: page, resolvingAgainstBaseURL: false) else { return .refuseAll }
-        components.path = "/robots.txt"
-        components.query = nil
-        guard let url = components.url else { return .refuseAll }
+        guard let url = RobotsRules.address(for: page) else { return .refuseAll }
         guard let response = await get(url, state: &state) else { return .refuseAll }
-        switch response.status {
-        case 200: return RobotsRules(parsing: String(decoding: response.body.prefix(500_000), as: UTF8.self))
-        case 404, 410: return .allowAll
-        default:
+        guard let rules = RobotsRules.reading(status: response.status, body: response.body) else {
             state.note("robots.txt answered with status \(response.status), so no page of its host is read.")
             state.unreadPages += 1
             return .refuseAll
         }
+        return rules
     }
 
     private enum SitemapReading {

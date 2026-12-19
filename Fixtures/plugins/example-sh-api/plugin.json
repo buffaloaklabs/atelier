@@ -27,6 +27,7 @@
   ],
   "program": {
     "executable": "bin/plugin",
-    "interpreter": "/bin/sh"
+    "interpreter": "/bin/sh",
+    "feeds": ["https://api.example.com/v1/items"]
   }
 }

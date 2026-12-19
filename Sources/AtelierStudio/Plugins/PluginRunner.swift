@@ -151,22 +151,33 @@ public struct PluginRunner: Sendable {
         return try writeSnapshot(
             id: id, manifest: manifest, terms: terms, result: result, limit: limit, fetchedAt: fetchedAt,
             previous: previous, counts: counting.counts, redacted: redacted,
-            acceptedHash: installed.record.treeSHA256)
+            acceptedHash: installed.record.treeSHA256
+        ).summary
+    }
+
+    /// A program's pass, for its snapshot (decisions 1151 and 1154): when each product of the last snapshot was fetched,
+    /// and the pass under way, if any.
+    struct ProgramSnapshotTimes {
+        var previous: [String: Date]
+        var pass: ProgramPassState?
     }
 
     /// Merges `result` with the last snapshot and writes the new one (decision 917), the same for a feed and a program.
+    /// For a program, `times` carries each product's own fetch time into the header and lets a pass over several runs end
+    /// complete with the products of all its runs; the second value is whether the header kept those times.
     private func writeSnapshot(
         id: String, manifest: PluginManifest, terms: SuggestionSourceTerms, result: TranslationResult, limit: Int?,
         fetchedAt: Date, previous: [CatalogProduct], counts: (requests: Int, bytes: Int64),
-        redacted: (String) -> String, acceptedHash: String
-    ) throws(PluginRunError) -> PluginRunSummary {
-        guard !result.products.isEmpty || !result.deletes.isEmpty else {
+        redacted: (String) -> String, acceptedHash: String, times: ProgramSnapshotTimes? = nil
+    ) throws(PluginRunError) -> (summary: PluginRunSummary, timesKept: Bool) {
+        guard !result.products.isEmpty || !result.deletes.isEmpty || (times?.pass != nil && result.reachedEnd) else {
             throw .nothingReadable(redacted(result.problems.first ?? "no row gave an item, a name and a page link"))
         }
-        let complete =
+        var complete =
             result.reachedEnd && !result.stoppedAtMaximum && limit == nil && result.invalidRows * 2 <= result.rows
             // Pages that repeat an item overlapped, so the feed likely skipped others: nothing may be dropped (1008).
             && !(manifest.feed?.pagination != nil && result.duplicateRows > 0)
+        var problems = result.problems
 
         // The feed took time; the plugin may have been removed or its copy changed meanwhile, and a removed plugin's
         // late write must not bring its catalog folder back (decision 958).
@@ -183,15 +194,52 @@ public struct PluginRunner: Sendable {
             }
         }
         let folder = store.sourceFolder(id)
+        var carried = previous
+        if complete, let pass = times?.pass {
+            // The pass's earlier runs wrote their products into the snapshot; those are the pass's too (decision 1151).
+            if pass.fetchTimesKept {
+                carried = previous.filter { (times?.previous[$0.itemID] ?? .distantPast) >= pass.passStartedAt }
+            } else {
+                complete = false
+                problems.append(
+                    "The pass ended, but a catalog file of it could not keep each product's fetch time, so products "
+                        + "it did not list were kept; the next pass drops them.")
+            }
+        }
         let products =
-            complete
+            complete && times?.pass == nil
             ? result.products
-            : CatalogSnapshot.merged(previous: previous, upserts: result.products, deletes: Set(result.deletes))
+            : CatalogSnapshot.merged(
+                previous: complete ? carried : previous, upserts: result.products, deletes: Set(result.deletes))
         let before = Set(previous.map(\.itemID))
         let after = Set(products.map(\.itemID))
-        let header = CatalogHeader(
+        var header = CatalogHeader(
             source: id, termsVersion: manifest.terms.termsVersion, complete: complete, terms: CatalogTerms(terms),
             fetchedAt: fetchedAt)
+        var timesKept = true
+        if let times {
+            // Each product's own fetch: the oldest is the header's, the later ones listed by time (decision 1154).
+            let upserted = Set(result.products.map(\.itemID))
+            let fetched = products.map {
+                upserted.contains($0.itemID) ? fetchedAt : times.previous[$0.itemID] ?? fetchedAt
+            }
+            let oldest = fetched.min() ?? fetchedAt
+            var groups: [Date: [String]] = [:]
+            for (product, time) in zip(products, fetched) where time > oldest {
+                groups[time, default: []].append(product.itemID)
+            }
+            header.fetchedAt = oldest
+            header.laterFetches =
+                groups.isEmpty
+                ? nil : groups.keys.sorted().map { CatalogFetchGroup(fetchedAt: $0, itemIDs: groups[$0] ?? []) }
+            if header.laterFetches != nil, (Self.headerLineBytes(header) ?? .max) > CatalogReader.maximumLineBytes {
+                header.laterFetches = nil
+                timesKept = false
+                problems.append(
+                    "The catalog's header could not list each product's fetch time within the line limit, so every "
+                        + "product is stamped with the oldest.")
+            }
+        }
         let file = folder.appending(path: CatalogFileName.name(for: fetchedAt))
         guard !FileManager.default.fileExists(atPath: file.path) else {
             throw .storeFailed("a catalog file for this second exists; run again in a second")
@@ -208,10 +256,18 @@ public struct PluginRunner: Sendable {
         } catch {
             throw .storeFailed(redacted(error.localizedDescription))
         }
-        return PluginRunSummary(
+        let summary = PluginRunSummary(
             file: file, products: products.count, added: after.subtracting(before).count,
             removed: before.subtracting(after).count, complete: complete, requests: counts.requests,
-            bytes: counts.bytes, problems: result.problems.map(redacted))
+            bytes: counts.bytes, problems: problems.map(redacted))
+        return (summary, timesKept)
+    }
+
+    /// The bytes of `header`'s line, without its line feed.
+    static func headerLineBytes(_ header: CatalogHeader) -> Int? {
+        let encoder = ContractCoding.encoder
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(CatalogLine.header(header)))?.count
     }
 
     // MARK: A program plugin
@@ -233,33 +289,98 @@ public struct PluginRunner: Sendable {
         let launch = prepared.launch
         guard let program = manifest.program else { throw .programRefused("the manifest names no program") }
 
+        // Under `feed` access a program may fetch only its declared feed and what the feed's answers give (1153).
+        if terms.automatedAccess == .feed, program.feeds.isEmpty {
+            throw .termsForbid(
+                "they allow only the source's feed, and the program names no feed address in program.feeds")
+        }
+
         let limits = PluginManifestValidator.effectiveLimits(manifest.network)
         let counting = CountingTransport(base: transport)
-        let policed = PolicedTransport(
-            base: counting, gate: URLGate(hosts: manifest.network.hosts),
-            pacer: RequestPacer(requestsPerSecond: limits.requestsPerSecond, sleep: sleep),
-            limits: (limits.maxBytes, limits.timeoutSeconds), redactor: redactor, secretHeaderNames: ["*"],
-            allowsPost: program.allowsPost)
+        let (policed, policy) = ProgramFetchPolicy.transport(
+            base: counting, manifest: manifest, access: terms.automatedAccess, settings: settings,
+            redactor: redactor, sleep: sleep)
         let fetchedAt = now()
-        let previous = Self.previousSnapshot(in: store.sourceFolder(id), source: id)
+        let folder = store.sourceFolder(id)
+        let previous = Self.previousCatalog(in: folder, source: id, fallback: fetchedAt)
+        // The pass under way, if the copy that saved it is the one running (decision 1151).
+        let pass = ProgramPassState.read(in: folder, treeSHA256: installed.record.treeSHA256)
         let session = ProgramSession(
             manifest: manifest, settings: settings, host: programs, launch: launch, transport: policed,
-            redactor: redactor,
+            policy: policy, redactor: redactor,
             expectedHeader: CatalogHeader(
                 source: id, termsVersion: manifest.terms.termsVersion, complete: true,
                 terms: manifest.terms.catalogTerms),
             fetchedAt: fetchedAt, maxRecords: limits.maxRecords, elapsed: elapsed)
-        let outcome = await session.run(.read(limit: limit, offline: false))
+        let outcome = await session.run(.read(limit: limit, offline: false, state: pass?.cursor))
         var result = outcome.translation
         if let failure = outcome.failure { result.problems.append("The run ended early: \(failure).") }
-        guard !result.products.isEmpty || !result.deletes.isEmpty else {
+        let endsPass = outcome.reachedEnd && pass != nil
+        guard !result.products.isEmpty || !result.deletes.isEmpty || endsPass else {
+            savePass(outcome, pass: pass, folder: folder, fetchedAt: fetchedAt, timesKept: true, installed: installed)
             if let failure = outcome.failure { throw .programFailed(redacted(failure)) }
             throw .nothingReadable(redacted(result.problems.first ?? "the program sent no product that reads"))
         }
-        return try writeSnapshot(
+        var (summary, timesKept) = try writeSnapshot(
             id: id, manifest: manifest, terms: terms, result: result, limit: limit, fetchedAt: fetchedAt,
-            previous: previous, counts: counting.counts, redacted: redacted,
-            acceptedHash: installed.record.treeSHA256)
+            previous: previous.products, counts: counting.counts, redacted: redacted,
+            acceptedHash: installed.record.treeSHA256,
+            times: ProgramSnapshotTimes(previous: previous.times, pass: pass))
+        if let problem = savePass(
+            outcome, pass: pass, folder: folder, fetchedAt: fetchedAt, timesKept: timesKept, installed: installed)
+        {
+            summary.problems.append(redacted(problem))
+        }
+        return summary
+    }
+
+    /// Keeps or clears the pass after a run (decision 1151): a run whose program said `done` with `complete: true` ends
+    /// the pass; one that sent a `state` keeps its cursor for the next run; one that sent none leaves the pass as it was.
+    /// Returns why the cursor could not be kept, when it could not.
+    @discardableResult
+    private func savePass(
+        _ outcome: ProgramOutcome, pass: ProgramPassState?, folder: URL, fetchedAt: Date, timesKept: Bool,
+        installed: InstalledPlugin
+    ) -> String? {
+        if outcome.reachedEnd {
+            ProgramPassState.clear(in: folder)
+            return nil
+        }
+        var next: ProgramPassState
+        if let cursor = outcome.state {
+            next = ProgramPassState(
+                cursor: cursor, passStartedAt: pass?.passStartedAt ?? fetchedAt, savedAt: now(),
+                treeSHA256: installed.record.treeSHA256, fetchTimesKept: pass?.fetchTimesKept ?? true)
+        } else if let pass {
+            next = pass
+        } else {
+            return nil
+        }
+        next.fetchTimesKept = next.fetchTimesKept && timesKept
+        guard next != pass else { return nil }
+        do {
+            try next.write(in: folder)
+            return nil
+        } catch {
+            return "Where the program got to could not be kept, so its next run starts its pass again: "
+                + error.localizedDescription
+        }
+    }
+
+    /// The newest catalog file's products and when each was fetched: its header's `itemFetchTimes`, else its
+    /// `fetchedAt`, else `fallback` (decision 1154).
+    static func previousCatalog(
+        in folder: URL, source: String, fallback: Date
+    ) -> (products: [CatalogProduct], times: [String: Date]) {
+        guard let file = SourceRegistry.newestCatalogFile(in: folder), let data = try? Data(contentsOf: file) else {
+            return ([], [:])
+        }
+        let read = CatalogReader.read(data, expectedSource: source)
+        let base = read.header?.fetchedAt ?? fallback
+        let later = read.header?.itemFetchTimes ?? [:]
+        var times: [String: Date] = [:]
+        for product in read.products { times[product.itemID] = later[product.itemID] ?? base }
+        return (read.products, times)
     }
 
     // MARK: Steps

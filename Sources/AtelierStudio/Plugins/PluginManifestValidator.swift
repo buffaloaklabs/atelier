@@ -63,7 +63,7 @@ public enum PluginManifestValidator {
         let settingKeys = validateSettings(manifest.settings, error: error)
 
         if manifest.tier == 2 {
-            validateProgram(manifest, error: error)
+            validateProgram(manifest, settingKeys: settingKeys, error: error, warning: warning)
             return findings
         }
         if manifest.program != nil { error("/program", "belongs to a tier 2 plugin") }
@@ -129,7 +129,10 @@ public enum PluginManifestValidator {
     }
 
     /// The rules of a tier-2 manifest (decision 960).
-    private static func validateProgram(_ manifest: PluginManifest, error: (String, String) -> Void) {
+    private static func validateProgram(
+        _ manifest: PluginManifest, settingKeys: Set<String>, error: (String, String) -> Void,
+        warning: (String, String) -> Void
+    ) {
         if manifest.feed != nil { error("/feed", "belongs to a tier 1 plugin; a program fetches through the host") }
         if manifest.terms.automatedAccess == .none {
             error("/terms/automatedAccess", "none means nothing may fetch for this plugin; use feed or allowed")
@@ -160,7 +163,24 @@ public enum PluginManifestValidator {
         if let seconds = program.maxRunSeconds, seconds < 1 || Double(seconds) > PluginCeilings.maxRunSeconds {
             error("/program/maxRunSeconds", "must be 1 to \(Int(PluginCeilings.maxRunSeconds))")
         }
+        // The feed's addresses, which `automatedAccess: feed` limits a program to (decision 1153).
+        if program.feeds.count > maximumProgramFeeds {
+            error("/program/feeds", "may list at most \(maximumProgramFeeds) addresses")
+        }
+        let hosts = Set(manifest.network.hosts.map(HostNames.normalized))
+        for (index, feed) in program.feeds.enumerated() {
+            validateFeedURL(feed, hosts: hosts, settingKeys: settingKeys, path: "/program/feeds/\(index)", error: error)
+        }
+        if manifest.terms.automatedAccess == .feed, program.feeds.isEmpty {
+            warning(
+                "/program/feeds",
+                "the terms allow only the source's feed, and a program may fetch only the addresses listed here; "
+                    + "with none it cannot run")
+        }
     }
+
+    /// The most feed addresses a program may list.
+    public static let maximumProgramFeeds = 10
 
     /// The largest JSON or XML response parsed: the manifest's, never above the ceiling, and never above `maxBytes`.
     public static func documentLimit(_ network: PluginNetwork) -> Int64 {
@@ -304,9 +324,9 @@ public enum PluginManifestValidator {
     }
 
     private static func validateFeedURL(
-        _ text: String, hosts: Set<String>, settingKeys: Set<String>, error: (String, String) -> Void
+        _ text: String, hosts: Set<String>, settingKeys: Set<String>, path: String = "/feed/url",
+        error: (String, String) -> Void
     ) {
-        let path = "/feed/url"
         guard let schemeEnd = text.range(of: "://") else {
             error(path, "must be an https address")
             return

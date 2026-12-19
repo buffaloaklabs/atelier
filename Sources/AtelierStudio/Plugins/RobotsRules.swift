@@ -2,7 +2,7 @@ import Foundation
 
 /// A host's `robots.txt`, as it applies to a crawler that names no product token: the `*` group's `Allow` and
 /// `Disallow` lines, the longest matching rule winning and an `Allow` winning a tie (RFC 9309). `*` matches any run of
-/// characters and a final `$` the end of the path.
+/// characters and a final `$` the end of the path. `Sitemap` lines, which belong to no group, are kept as written.
 struct RobotsRules: Sendable, Equatable {
     private struct Rule: Equatable {
         var allow: Bool
@@ -10,9 +10,33 @@ struct RobotsRules: Sendable, Equatable {
     }
 
     private var rules: [Rule]
+    /// The addresses of the file's `Sitemap` lines, in order, each once.
+    private(set) var sitemaps: [String] = []
 
     static let allowAll = RobotsRules(rules: [])
     static let refuseAll = RobotsRules(rules: [Rule(allow: false, pattern: "/")])
+
+    /// The most bytes of a `robots.txt` read.
+    static let maximumBytes = 500_000
+
+    /// What a `robots.txt` answer means, as the crawler reads it (decisions 943 and 1152): a 200 is parsed (its first
+    /// `maximumBytes`), a 404 or 410 allows everything, and any other status is `nil`, which allows nothing.
+    static func reading(status: Int, body: Data) -> RobotsRules? {
+        switch status {
+        case 200: RobotsRules(parsing: String(decoding: body.prefix(maximumBytes), as: UTF8.self))
+        case 404, 410: .allowAll
+        default: nil
+        }
+    }
+
+    /// The `robots.txt` address of `url`'s host: the same scheme, host and port, the path `/robots.txt`, no query.
+    static func address(for url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        components.path = "/robots.txt"
+        components.query = nil
+        components.fragment = nil
+        return components.url
+    }
 
     /// The rules of a `robots.txt` body.
     init(parsing text: String) {
@@ -40,6 +64,9 @@ struct RobotsRules: Sendable, Equatable {
                     groups[groups.count - 1].rules.append(
                         Rule(allow: pair[0].lowercased() == "allow", pattern: pair[1]))
                 }
+            case "sitemap":
+                inAgents = false
+                if !pair[1].isEmpty, !sitemaps.contains(pair[1]) { sitemaps.append(pair[1]) }
             default: inAgents = false
             }
         }

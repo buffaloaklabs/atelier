@@ -153,8 +153,8 @@ public enum SuggestionNormalizer {
 
     private static func applying(_ stamp: SourceStamp?, to product: inout SuggestionProduct, ref: ProductSourceRef) {
         guard let stamp, let index = product.sources.firstIndex(of: ref) else { return }
-        product.sources[index].fetchedAt = stamp.fetchedAt
-        product.sources[index].expiresAt = stamp.expiresAt
+        product.sources[index].fetchedAt = stamp.fetchedAt(of: ref.itemID)
+        product.sources[index].expiresAt = stamp.expiresAt(of: ref.itemID)
         product.sources[index].termsVersion = stamp.termsVersion
     }
 
@@ -212,14 +212,26 @@ public struct SourceStamp: Sendable, Equatable {
     public var refreshDays: Int?
     public var termsVersion: String?
 
-    public init(fetchedAt: Date, refreshDays: Int?, termsVersion: String?) {
+    /// Items fetched at another time than `fetchedAt`: a catalog header's `itemFetchTimes` (decision 1154).
+    public var itemFetchTimes: [String: Date]
+
+    public init(fetchedAt: Date, refreshDays: Int?, termsVersion: String?, itemFetchTimes: [String: Date] = [:]) {
         self.fetchedAt = fetchedAt
         self.refreshDays = refreshDays
         self.termsVersion = termsVersion
+        self.itemFetchTimes = itemFetchTimes
     }
 
     /// `fetchedAt` plus `refreshDays` days; `nil` without `refreshDays`.
     public var expiresAt: Date? {
         refreshDays.map { fetchedAt.addingTimeInterval(Double($0) * 86_400) }
+    }
+
+    /// When `itemID` was fetched: its own time when the stamp gives one, else `fetchedAt`.
+    public func fetchedAt(of itemID: String) -> Date { itemFetchTimes[itemID] ?? fetchedAt }
+
+    /// `fetchedAt(of:)` plus `refreshDays` days; `nil` without `refreshDays`.
+    public func expiresAt(of itemID: String) -> Date? {
+        refreshDays.map { fetchedAt(of: itemID).addingTimeInterval(Double($0) * 86_400) }
     }
 }

@@ -76,7 +76,8 @@ struct PluginManifestValidatorTests {
     }
 
     static func program(_ edit: (inout PluginProgram) -> Void = { _ in }) -> PluginManifest {
-        var program = PluginProgram(executable: "bin/plugin", interpreter: "/bin/sh")
+        var program = PluginProgram(
+            executable: "bin/plugin", interpreter: "/bin/sh", feeds: ["https://feeds.example.com/v1/items"])
         edit(&program)
         return Self.manifest {
             $0.tier = 2

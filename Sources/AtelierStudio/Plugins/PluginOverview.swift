@@ -49,6 +49,10 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
     /// The hosts whose sent pages reach no catalog because another installed plugin reads them too, each with that
     /// plugin's name (decision 999).
     public var sharedPageHosts: [String: [String]] = [:]
+    /// Whether a program plugin is partway through a pass, its place kept for its next run (decision 1151).
+    public var midPass = false
+    /// Whether a program plugin's terms allow only its feed and it names no feed address, so it cannot run (1153).
+    public var lacksFeedAddress = false
 
     /// The required settings that have no value.
     public var missingSettings: [String] { settings.filter { $0.required && !$0.isSet }.map(\.key) }
@@ -92,7 +96,12 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
                 expiredProducts: products.flatMap(\.sources).filter { $0.source == id && $0.isExpired(at: now) }.count,
                 settings: statuses, readsSentPages: plugin.manifest.feed?.pages?.from == .user,
                 crawlsPages: plugin.manifest.feed?.pages.map { $0.from != .user } ?? false,
-                sharedPageHosts: sharedHosts(of: plugin, among: plugins))
+                sharedPageHosts: sharedHosts(of: plugin, among: plugins),
+                midPass: ProgramPassState.read(
+                    in: suggestions.sourceFolder(id), treeSHA256: plugin.record.treeSHA256) != nil,
+                lacksFeedAddress: plugin.manifest.tier == 2
+                    && plugin.record.tightenings.effectiveTerms(of: plugin.manifest.terms).automatedAccess == .feed
+                    && (plugin.manifest.program?.feeds.isEmpty ?? true))
         }
     }
 }

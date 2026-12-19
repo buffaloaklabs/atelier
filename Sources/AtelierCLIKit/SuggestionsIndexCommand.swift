@@ -156,7 +156,7 @@ extension SuggestionsCommand {
                 complete = header.complete
                 stamp = SourceStamp(
                     fetchedAt: header.fetchedAt ?? clock(), refreshDays: reader.terms.refreshDays,
-                    termsVersion: header.termsVersion)
+                    termsVersion: header.termsVersion, itemFetchTimes: header.itemFetchTimes)
             }
             let environment = CommandEnvironment.current
             let profiles = try SuggestionsCommand.profiles(console: console)

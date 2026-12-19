@@ -35,9 +35,10 @@ public enum CatalogIndexer {
             return CatalogIndexResult(products: 0, skipped: "its catalog is incomplete")
         }
         let fetched = header.fetchedAt ?? now
+        // Each product by its own fetch when the header gives it, as a program's pass over several runs does (1154).
         let stamp = SourceStamp(
             fetchedAt: fetched, refreshDays: source.terms.refreshDays,
-            termsVersion: header.termsVersion)
+            termsVersion: header.termsVersion, itemFetchTimes: header.itemFetchTimes)
         let records = catalog.products.map(FeedRecord.init)
         try store.updateProducts { existing in
             SuggestionNormalizer.normalize(
