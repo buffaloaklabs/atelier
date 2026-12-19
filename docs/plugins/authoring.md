@@ -176,15 +176,20 @@ Start from `Fixtures/plugins/example-sh-api/` in the Drawing Room repository, a 
              "mayKeepModels": false, "mayShowInApp": true, "refreshDays": 7, "automatedAccess": "feed" },
   "network": { "hosts": ["api.example.com"], "maxRecords": 5000 },
   "settings": [{ "key": "apiKey", "label": "API key", "secret": true, "required": true }],
-  "program": { "executable": "bin/plugin", "interpreter": "/bin/sh" }
+  "program": { "executable": "bin/plugin", "interpreter": "/bin/sh",
+               "feeds": ["https://api.example.com/v1/items"] }
 }
 ```
 
-A tier-2 manifest has a `program` and no `feed`. `interpreter` is for a script, and its real location must be in `/bin`, `/usr/bin` or a Homebrew keg; leave it out for a compiled program, which must be a Mach-O file signed at least ad hoc (`codesign --sign - bin/plugin`). `manifest.md` has the details and `protocol.md` the messages.
+A tier-2 manifest has a `program` and no `feed`. `interpreter` is for a script, and its real location must be in `/bin`, `/usr/bin` or a Homebrew keg; leave it out for a compiled program, which must be a Mach-O file signed at least ad hoc (`codesign --sign - bin/plugin`). `feeds` names the source's published feed or API: under `"automatedAccess": "feed"` the program may fetch only those addresses (with any query), `robots.txt`, and the addresses their answers give, and without one it does not run. `manifest.md` has the details and `protocol.md` the messages.
 
 ### What the program does
 
 The program reads one JSON object a line on standard input and writes one a line on standard output. It answers Drawing Room's `hello`, then, for a `read`, asks Drawing Room to fetch each page it needs (`fetch`), reads each `response`, sends a `product` for each record and ends with `done`. It never sees a secret: it writes `{apiKey}` where the key belongs in a request, and Drawing Room fills it in after the request leaves the program. It has no network, no home folder, and can write only a scratch folder.
+
+Drawing Room checks each host's `robots.txt` before it fetches a page for the program, and refuses a disallowed one with a `fetchError` of kind `refused`; you need not read `robots.txt` yourself, though you may, and Drawing Room then reads the same answer. Record a `robots.txt` in your test cases (a 404 allows everything) for each host your program fetches pages from other than its feed addresses: a check with none recorded cannot read it and refuses every page of that host.
+
+A catalog too large for one run (an hour, 10,000 fetches, 2 GB of answers) can be read over several runs. Send `{"type":"state","cursor":"..."}` after the records it covers, at most 4,096 bytes of your own text, such as the next page or the last item read; end a run that left some of the catalog unread with `done` and `complete: false`. The next run's `read` carries `"state": {"cursor": "..."}` and resumes there; the run that reaches the end sends `complete: true`, and Drawing Room writes the products of every run of the pass and drops the rest. The cursor is forgotten when the pass ends and when the plugin is updated or removed, so a `read` whose `state` is `null` starts from the beginning.
 
 ### Testing a program
 
@@ -218,7 +223,7 @@ The terms are data, stated by you and accepted by the person who installs the pl
 | `mayShowInApp` | When false, the studio hides the products; the command line still lists them. |
 | `refreshDays` | A product is expired this many days after it was fetched: hidden by default, shown only marked as expired with its price as last seen, never as current. When an update or the owner's tightening shortens it, the products already stored expire by the shorter limit at once. |
 | `removalDeadlineDays` | An expired product is deleted after a grace of a week, or this many days when fewer. A product the source dropped goes at the next complete run. |
-| `automatedAccess` | `none`: nothing may fetch the source, so a feed, crawl or program plugin is refused, and only a plugin that reads the pages its user sends (above, "A source that allows no automated access") may say it; its photos are not fetched either. `feed`: the source's published feed or API only. `allowed`: a crawl of product pages, within `robots.txt` and the limits. |
+| `automatedAccess` | `none`: nothing may fetch the source, so a feed, crawl or program plugin is refused, and only a plugin that reads the pages its user sends (above, "A source that allows no automated access") may say it; its photos are not fetched either. `feed`: the source's published feed or API only; a program reaches only its `program.feeds`, `robots.txt` and the addresses their answers give. `allowed`: a crawl of product pages, within `robots.txt` and the limits, a program's fetches included. |
 | `attribution` | Shown under each of the source's products in Suggest… and in the footer. |
 
 The owner may tighten any of these (`atelier plugins tighten`): stop keeping products, photos or models, hide the products, shorten the refresh or removal days, or forbid automated access. A tightening is kept across updates, applies to the data already stored as soon as it is made, and terms only ever become stricter than yours.

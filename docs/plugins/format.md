@@ -41,7 +41,8 @@ Every example uses made-up names: hosts on `example.com`, makers that do not exi
 | `termsVersion` | The version of the terms, non-empty text. |
 | `complete` | Whether the pass that wrote the file read the source to its end. Only a complete file may drop products it does not list. |
 | `terms` | What the source's terms allow: `mayStoreProducts`, `mayKeepPhotos`, `mayKeepModels`, `mayShowInApp` (booleans), `refreshDays` and `removalDeadlineDays` (whole numbers of at least 1, or absent for no limit), `automatedAccess` (`none`, `feed` or `allowed`) and `attribution` (text, or absent). The meanings are in `manifest.md`. |
-| `fetchedAt` | When the data was fetched, an ISO 8601 time in UTC. Optional; written by Drawing Room. |
+| `fetchedAt` | When the data was fetched, an ISO 8601 time in UTC: for a file whose products were fetched at different times, the oldest. Optional; written by Drawing Room. |
+| `laterFetches` | A list of `{"fetchedAt": "...", "itemIDs": ["...", ...]}`: the products fetched later than `fetchedAt`, by when. A product in none was fetched at `fetchedAt`; a group no later than `fetchedAt` is not read. Optional; written by Drawing Room for a program plugin's catalog read over several runs (decision 1154), and left out when it would make the header longer than a line may be, in which case every product counts as fetched at `fetchedAt`. |
 
 Drawing Room writes the header itself, from the manifest the owner accepted and the owner's tightenings; it is the only authority for a source's terms. Unknown keys in a header are ignored. A header that is not on the first line, or does not validate, makes the whole file unreadable.
 
@@ -99,7 +100,9 @@ Every file Drawing Room writes is a full snapshot of the source: the last snapsh
 
 A plugin that reads the pages the owner sends (`from: "user"` in `manifest.md`) writes a snapshot each time pages are added: `complete: false`, the last snapshot with the new pages' products upserted, carrying forward only the products the suggestion index still lists within their deadlines. Its header's `fetchedAt` is the oldest time any of its products was sent, never when the snapshot was written, so indexing the file can expire a product early and never late.
 
-Drawing Room stamps each product it indexes with the header's `fetchedAt` and `termsVersion`, and with an expiry `refreshDays` after `fetchedAt`.
+Drawing Room stamps each product it indexes with its fetch time (its `laterFetches` time, else the header's `fetchedAt`) and the header's `termsVersion`, and with an expiry `refreshDays` after that time. A reader that ignores `laterFetches` stamps every product with `fetchedAt`, which can expire a product early and never late.
+
+A program plugin's catalog may be read over several runs, a pass (`protocol.md`, `state`): each run writes a snapshot `complete: false` with the products read so far, each with its own fetch time, and the run that ends the pass writes `complete: true` with the products of all its runs.
 
 ## Versioning
 

@@ -74,14 +74,14 @@ extension PluginCheck {
         }
         let redactor = SecretRedactor(secrets: secrets)
         let limits = PluginManifestValidator.effectiveLimits(manifest.network)
-        let policed = PolicedTransport(
-            base: transport, gate: URLGate(hosts: manifest.network.hosts),
-            pacer: RequestPacer(requestsPerSecond: PluginCeilings.requestsPerSecond, sleep: { _ in }),
-            limits: (limits.maxBytes, limits.timeoutSeconds), redactor: redactor, secretHeaderNames: ["*"],
-            allowsPost: manifest.program?.allowsPost ?? false)
+        let resolved = ResolvedSettings(values: values, secretValues: secrets)
+        // The manifest's own access and `robots.txt` rules, over the recorded answers (decisions 1152 and 1153).
+        let (policed, policy) = ProgramFetchPolicy.transport(
+            base: transport, manifest: manifest, access: manifest.terms.automatedAccess, settings: resolved,
+            redactor: redactor, sleep: { _ in })
         return ProgramSession(
-            manifest: manifest, settings: ResolvedSettings(values: values, secretValues: secrets), host: host,
-            launch: prepared.launch, transport: policed, redactor: redactor,
+            manifest: manifest, settings: resolved, host: host,
+            launch: prepared.launch, transport: policed, policy: policy, redactor: redactor,
             expectedHeader: CatalogHeader(
                 source: manifest.id, termsVersion: manifest.terms.termsVersion, complete: true,
                 terms: manifest.terms.catalogTerms),

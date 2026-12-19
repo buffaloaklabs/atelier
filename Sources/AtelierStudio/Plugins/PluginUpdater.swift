@@ -284,6 +284,12 @@ public struct PluginUpdater: Sendable {
         }
         let stored = StoredTerms.applyManifest(manifest.terms, to: id, suggestions: suggestions, now: installer.now())
         problems += stored.problems
+        // A program's pass belongs to the copy that began it: an update starts the next run on a new pass (1151).
+        let folder = suggestions.sourceFolder(id)
+        if ProgramPassState.exists(in: folder), ProgramPassState.read(in: folder, treeSHA256: record.treeSHA256) == nil
+        {
+            ProgramPassState.clear(in: folder)
+        }
         return PluginUpdateOutcome(
             installed: InstalledPlugin(manifest: manifest, folder: store.folder(id), record: record, intact: true),
             settingsDropped: settingsDropped, secretsDeleted: secretsDeleted, stored: stored, problems: problems)

@@ -4,7 +4,8 @@
 # A made-up tier-2 plugin: it speaks the host protocol (docs/plugins/manifest.md) on stdin and stdout, asks the host to
 # fetch each page of a made-up product API, and sends one product for every line. The API answers in lines of
 # `id|name|price`, and a line `next=<page>` when there is another page. It has no network of its own and sees no secret:
-# the host fills `{apiKey}` into the request header after the program has asked.
+# the host fills `{apiKey}` into the request header after the program has asked. After each page with another after it,
+# it sends a `state` cursor, so a run cut short resumes at the next page.
 
 send() { printf '%s\n' "$1"; }
 
@@ -21,7 +22,9 @@ case "$request" in
 esac
 
 store=$(printf '%s' "$request" | sed -n 's/.*"storeID":"\([^"]*\)".*/\1/p')
-page=1
+# A run that the host cut short left a cursor, `page=<n>`, which the next run's request hands back: resume there.
+page=$(printf '%s' "$request" | sed -n 's/.*"state":{"cursor":"page=\([0-9]*\)"}.*/\1/p')
+page=${page:-1}
 count=0
 fetches=0
 while [ -n "$page" ]; do
@@ -43,6 +46,8 @@ while [ -n "$page" ]; do
   done <<ROWS
 $rows
 ROWS
+  # Where to resume if the run ends here: the products of this page are already sent.
+  if [ -n "$page" ]; then send "{\"type\":\"state\",\"cursor\":\"page=$page\"}"; fi
 done
 
 send "{\"type\":\"done\",\"count\":$count,\"complete\":true,\"fetches\":$fetches}"

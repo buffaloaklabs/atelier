@@ -39,11 +39,12 @@ public enum PluginInstallSummary {
                 + " (\(program.executable))",
             "  it runs in a sandbox on this Mac: it writes only a scratch folder, has no network, and Drawing Room "
                 + "fetches for it from the hosts above",
-        ] + programReach(program) + [
-            "  its limits: \(PluginCeilings.programCPUSeconds) s of CPU, "
-                + "\(PluginCeilings.programMemoryBytes / (1024 * 1024)) MiB of memory, "
-                + "\(Int(program.maxRunSeconds.map(Double.init) ?? PluginCeilings.maxRunSeconds)) s in all"
-        ]
+        ] + (program.feeds.isEmpty ? [] : ["  its feed addresses: " + program.feeds.joined(separator: ", ")])
+            + programReach(program) + [
+                "  its limits: \(PluginCeilings.programCPUSeconds) s of CPU, "
+                    + "\(PluginCeilings.programMemoryBytes / (1024 * 1024)) MiB of memory, "
+                    + "\(Int(program.maxRunSeconds.map(Double.init) ?? PluginCeilings.maxRunSeconds)) s in all"
+            ]
     }
 
     /// What a program may also read and run beyond its own folder, and where a linked interpreter really is.

@@ -118,7 +118,9 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         "type", "maxPages", "path", "param", "sizeParam", "size", "start", "in", "tokenPath", "totalPath",
     ]
     private static let pagesKeys: Set<String> = ["from", "extract", "maxPages"]
-    private static let programKeys: Set<String> = ["executable", "interpreter", "allowsPost", "maxRunSeconds"]
+    private static let programKeys: Set<String> = [
+        "executable", "interpreter", "allowsPost", "maxRunSeconds", "feeds",
+    ]
     private static let specKeys: Set<String> = [
         "column", "columns", "split", "constant", "pattern", "group", "unit", "join", "template",
     ]
@@ -298,15 +300,23 @@ public struct PluginProgram: Codable, Sendable, Equatable {
     public var allowsPost: Bool
     /// The longest a run may take, in seconds, under the host's ceiling.
     public var maxRunSeconds: Int?
+    /// The source's published feed or API: https addresses on the declared hosts, which may hold `{key}` slots of
+    /// declared settings. Under `automatedAccess: feed` a program may fetch only these (any query), `robots.txt` and the
+    /// addresses their answers give; under `allowed` they are fetched without a `robots.txt` check (decision 1153).
+    public var feeds: [String]
 
-    public init(executable: String, interpreter: String? = nil, allowsPost: Bool = false, maxRunSeconds: Int? = nil) {
+    public init(
+        executable: String, interpreter: String? = nil, allowsPost: Bool = false, maxRunSeconds: Int? = nil,
+        feeds: [String] = []
+    ) {
         self.executable = executable
         self.interpreter = interpreter
         self.allowsPost = allowsPost
         self.maxRunSeconds = maxRunSeconds
+        self.feeds = feeds
     }
 
-    private enum CodingKeys: String, CodingKey { case executable, interpreter, allowsPost, maxRunSeconds }
+    private enum CodingKeys: String, CodingKey { case executable, interpreter, allowsPost, maxRunSeconds, feeds }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -314,6 +324,16 @@ public struct PluginProgram: Codable, Sendable, Equatable {
         interpreter = try container.decodeIfPresent(String.self, forKey: .interpreter)
         allowsPost = try container.decodeIfPresent(Bool.self, forKey: .allowsPost) ?? false
         maxRunSeconds = try container.decodeIfPresent(Int.self, forKey: .maxRunSeconds)
+        feeds = try container.decodeIfPresent([String].self, forKey: .feeds) ?? []
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(executable, forKey: .executable)
+        try container.encodeIfPresent(interpreter, forKey: .interpreter)
+        try container.encode(allowsPost, forKey: .allowsPost)
+        try container.encodeIfPresent(maxRunSeconds, forKey: .maxRunSeconds)
+        if !feeds.isEmpty { try container.encode(feeds, forKey: .feeds) }
     }
 }
 

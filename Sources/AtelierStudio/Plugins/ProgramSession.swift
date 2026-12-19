@@ -24,7 +24,7 @@ public struct ProgramOutcome: Sendable, Equatable {
     public var checkNotOffered = false
     /// The responses and refusals the host sent the program.
     public var fetches = 0
-    /// The program's last `state` cursor; v1 keeps none (decision 961).
+    /// The program's last `state` cursor, which the runner keeps for the next run of a pass (decision 1151).
     public var state: String?
     /// The whole conversation, `> ` for the host's lines and `< ` for the program's, when the session was asked to record
     /// it (decision 967).
@@ -62,7 +62,8 @@ public struct ProgramOutcome: Sendable, Equatable {
 /// `PluginProgramHosting` does, and every wait takes its length from the seam's `nextEvent`, so a test controls time.
 public struct ProgramSession: Sendable {
     public enum Mode: Sendable, Equatable {
-        case read(limit: Int?, offline: Bool)
+        /// `state` is the cursor handed back from the last run of a pass under way (decision 1151).
+        case read(limit: Int?, offline: Bool, state: String? = nil)
         case check
     }
 
@@ -81,16 +82,19 @@ public struct ProgramSession: Sendable {
     private let totalSeconds: Double
     private let elapsed: @Sendable () -> Double
     private let record: Bool
+    private let policy: ProgramFetchPolicy
 
     /// `elapsed` is seconds on a monotonic clock; `expectedHeader` is the host's own header, which a program's `header`
-    /// message must agree with.
+    /// message must agree with. `policy` judges each fetch's first hop (`robots.txt` and the terms' access, decisions
+    /// 1152 and 1153); `transport` should judge its redirects by the same policy.
     public init(
         manifest: PluginManifest, settings: ResolvedSettings, host: any PluginProgramHosting, launch: ProgramLaunch,
-        transport: any HTTPTransport, redactor: SecretRedactor, expectedHeader: CatalogHeader, fetchedAt: Date,
-        maxRecords: Int, record: Bool = false,
+        transport: any HTTPTransport, policy: ProgramFetchPolicy, redactor: SecretRedactor,
+        expectedHeader: CatalogHeader, fetchedAt: Date, maxRecords: Int, record: Bool = false,
         elapsed: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.record = record
+        self.policy = policy
         self.manifest = manifest
         self.program = manifest.program ?? PluginProgram(executable: "")
         self.settings = settings
@@ -102,7 +106,11 @@ public struct ProgramSession: Sendable {
         self.expectedHeader = expectedHeader
         self.fetchedAt = fetchedAt
         self.maxRecords = maxRecords
-        self.responseCap = PluginCeilings.programResponseBytes
+        // The manifest's own response limit, under the host's ceiling for a program (decision 1150).
+        self.responseCap = Int(
+            min(
+                PluginManifestValidator.effectiveLimits(manifest.network).maxBytes,
+                Int64(PluginCeilings.programResponseBytes)))
         self.totalSeconds = min(
             Double(manifest.program?.maxRunSeconds ?? Int(PluginCeilings.maxRunSeconds)), PluginCeilings.maxRunSeconds)
         self.elapsed = elapsed
@@ -125,7 +133,7 @@ public struct ProgramSession: Sendable {
         let requestID = 1
         let isCheck = mode == .check
         let limit: Int = {
-            if case .read(let limit, _) = mode, let limit { return min(limit, maxRecords) }
+            if case .read(let limit, _, _) = mode, let limit { return min(limit, maxRecords) }
             return maxRecords
         }()
 
@@ -184,8 +192,8 @@ public struct ProgramSession: Sendable {
             let request: HostMessage
             switch mode {
             case .check: request = .check(id: requestID, settings: names)
-            case .read(let limit, let offline):
-                request = .read(id: requestID, settings: names, limit: limit, offline: offline)
+            case .read(let limit, let offline, let state):
+                request = .read(id: requestID, settings: names, state: state, limit: limit, offline: offline)
             }
             if await !send(request.encoded()) { fail("the program closed its input") }
         }
@@ -495,6 +503,7 @@ public struct ProgramSession: Sendable {
             return refused("the address does not read")
         }
         if case .refused(let why) = gate.verdict(forFetching: address) { return refused(why) }
+        if let why = await policy.refusal(forHop: address, hop: 0) { return refused(why) }
         var filled: [String: String] = [:]
         for (name, value) in headers {
             let lower = name.lowercased()
@@ -532,12 +541,14 @@ public struct ProgramSession: Sendable {
                 id: id, kind: .tooLarge, message: "the response is larger than \(responseCap) bytes"
             ).encoded()
         }
+        // What the answer says of `robots.txt` and, under feed access, the addresses it gives, from what the server sent.
+        policy.learn(from: response, for: address)
         var headersOut = response.headers.mapValues { redactor.redact($0) }
         headersOut = headersOut.filter { !redactor.contains($0.key) }
         // Redacted as bytes, so a body that is not UTF-8 (an error page in Latin-1) leaks no key either (decision 970).
         let bodyOut = redactor.redact(response.body)
         let line = HostMessage.response(id: id, status: response.status, headers: headersOut, body: bodyOut).encoded()
-        if line.count > ProgramProtocol.maximumLine {
+        if line.count > ProgramProtocol.maximumHostLine {
             return HostMessage.fetchError(id: id, kind: .tooLarge, message: "the response does not fit in one line")
                 .encoded()
         }

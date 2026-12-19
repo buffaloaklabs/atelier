@@ -152,7 +152,9 @@ struct PublishedProtocolTests {
         }
         let stated = [
             "\(grouped(ProgramProtocol.maximumLine)) bytes (1 MiB)",
-            "\(grouped(PluginCeilings.programResponseBytes)) bytes (512 KiB)",
+            "\(grouped(PluginCeilings.programResponseBytes)) bytes (8 MiB)",
+            "\(grouped(ProgramProtocol.maximumHostLine)) bytes (16 MiB)",
+            "at most \(grouped(PluginCeilings.programGivenAddresses)) such addresses",
             "\(grouped(ProgramProtocol.maximumCursorBytes)) bytes",
             "cut to \(ProgramProtocol.maximumMessageLength) characters",
             "at most \(ProgramProtocol.maximumResponseHeaders) headers",
