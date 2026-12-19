@@ -47,6 +47,13 @@ public enum SuggestionAutoSizeRead {
             }.map(\.id))
     }
 
+    /// How many products the open sheet is still finding sizes for (decision 1144): those its run on its own has queued,
+    /// is about to read or is reading, and those whose Read Size from Page the owner clicked and is under way, each
+    /// counted once.
+    public static func remaining(queued: [String], reading: [String]) -> Int {
+        Set(queued).union(reading).count
+    }
+
     /// The sheet's one line while sizes are read on their own.
     public static let readingLine = "Reading sizes from the merchants' pages, one at a time."
     /// The setting's label in the sheet.

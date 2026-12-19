@@ -44,8 +44,8 @@ struct SuggestionUseTests {
         let script = try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
         let profile = SuggestionMatcherTests.profile(id: "japandi", version: 2)
         try script.install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [profile])
-        // The made-up feed's 45 and the unsized feed's 3 (decision 986).
-        #expect(try store.products().count == 48)
+        // The made-up feed's 45, the unsized feed's 3 (decision 986) and one rug sold in six sizes (decision 1141).
+        #expect(try store.products().count == 49)
         let judgments = try store.judgments()
         #expect(judgments.count == script.judgments.count)
         let id = SuggestionNormalizer.productID(source: "made-up", itemID: "MU-0001")

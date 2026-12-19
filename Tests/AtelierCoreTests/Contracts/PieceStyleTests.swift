@@ -85,8 +85,8 @@ struct PieceStyleTests {
         #expect(PieceList.schemaVersion(for: [piece]) == 4)
     }
 
-    @Test func version6IsRefused() {
-        #expect(throws: ValidationError.self) { try PieceList(schemaVersion: 6, pieces: []).validated() }
+    @Test func version7IsRefused() {
+        #expect(throws: ValidationError.self) { try PieceList(schemaVersion: 7, pieces: []).validated() }
     }
 
     @Test func styleRoundTripsThroughContractCoding() throws {

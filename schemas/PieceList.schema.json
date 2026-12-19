@@ -610,6 +610,11 @@
       "additionalProperties" : false,
       "description" : "The catalog source and terms of the suggestion a piece was imported from.",
       "properties" : {
+        "depth" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
         "expiresAt" : {
           "description" : "ISO 8601 date and time.",
           "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
@@ -620,6 +625,14 @@
           "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
           "type" : "string"
         },
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "itemID" : {
+          "type" : "string"
+        },
         "source" : {
           "description" : "The catalog source's ID.",
           "pattern" : "^[a-z0-9-]{1,40}$",
@@ -627,6 +640,11 @@
         },
         "termsVersion" : {
           "type" : "string"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
         }
       },
       "required" : [

@@ -13,8 +13,9 @@ public enum SuggestionNormalizer {
         "\(source)-\(SHA256Digest.hex(of: Data(itemID.utf8)).prefix(10))"
     }
 
-    /// The size a record gives: the fields when they give a width or depth, else the description's lettered phrases;
-    /// nil when neither does. Held out when some axis is far outside `kind`'s typical size.
+    /// The size a record gives: the fields when they give a width or depth, else the description's lettered phrases,
+    /// else, for a rug, a plan size in its name (decision 1140); nil when none does. Held out when some axis is far
+    /// outside `kind`'s typical size.
     public static func size(of record: FeedRecord, kind: FurnitureKind?) -> ProductSize? {
         let fields = record.dimensionFields
         let width = fields.width.flatMap(ProductDimensions.length)
@@ -29,10 +30,22 @@ public enum SuggestionNormalizer {
                 size = ProductSize(width: text.width, depth: text.depth, height: text.height, readFrom: .text)
             }
         }
+        if size == nil { size = nameSize(record.name, kind: kind) }
         if var found = size {
             found.heldOut = isHeldOut(found, kind: kind)
             size = found
         }
+        return size
+    }
+
+    /// The plan size a rug's name gives (decision 1140): the longer length its width, since a rug is matched either way
+    /// round, and no height; a round rug's diameter both. `nil` for any other kind, whose two lengths in a name may be a
+    /// picture's width and height, and when the name gives none or several (decision 1091's reading).
+    public static func nameSize(_ name: String, kind: FurnitureKind?) -> ProductSize? {
+        guard kind == .rug, let plan = ProductDimensions.planSize(inName: name) else { return nil }
+        var size = ProductSize(
+            width: plan.longer, depth: plan.shorter, height: nil, readFrom: .name, isRound: plan.isRound ? true : nil)
+        size.heldOut = isHeldOut(size, kind: kind)
         return size
     }
 
@@ -80,6 +93,11 @@ public enum SuggestionNormalizer {
             }
             var product = products[index]
             if !product.sources.contains(ref) { product.sources.append(ref) }
+            // With a second entry, the first's own size, price and page, which the product shows, become its variant
+            // before the others join; a product indexed before variants were kept gains them on its next pass.
+            if product.sources.count > 1, product.variants == nil, let first = product.sources.first {
+                product.variants = [seed(product, first)]
+            }
             if product.id != id, !product.aliases.contains(id) { product.aliases.append(id) }
             for identifier in record.identifiers where !product.identifiers.contains(identifier) {
                 product.identifiers.append(identifier)
@@ -101,11 +119,36 @@ public enum SuggestionNormalizer {
                 product.size = size(of: record, kind: product.kind)
             }
             addSighting(record, to: &product, seenAt: seenAt)
+            if product.variants != nil { upsertVariant(record, ref: ref, into: &product) }
             for (field, value) in record.evidence { product.evidence["\(source).\(field)"] = value }
             applying(stamp, to: &product, ref: ref)
             products[index] = product
         }
         return products
+    }
+
+    /// The variant of `product`'s first entry, from the fields it shows, which are that entry's.
+    private static func seed(_ product: SuggestionProduct, _ first: ProductSourceRef) -> ProductVariant {
+        ProductVariant(
+            entry: first, name: product.name, size: product.size,
+            price: product.prices.last { $0.pageURL == product.pageURL }, pageURL: product.pageURL,
+            affiliateURL: product.affiliateURL)
+    }
+
+    /// `record`'s variant in place of any earlier one of its entry, in the order of the product's sources (decision
+    /// 1141).
+    private static func upsertVariant(
+        _ record: FeedRecord, ref: ProductSourceRef, into product: inout SuggestionProduct
+    ) {
+        let variant = ProductVariant(
+            entry: ref, name: record.name, size: size(of: record, kind: product.kind),
+            price: product.prices.last { $0.pageURL == record.pageURL }, pageURL: record.pageURL,
+            affiliateURL: record.affiliateURL)
+        var variants = (product.variants ?? []).filter { $0.entry != ref }
+        variants.append(variant)
+        let order = product.sources
+        variants.sort { (order.firstIndex(of: $0.entry) ?? .max) < (order.firstIndex(of: $1.entry) ?? .max) }
+        product.variants = variants
     }
 
     private static func applying(_ stamp: SourceStamp?, to product: inout SuggestionProduct, ref: ProductSourceRef) {
@@ -144,11 +187,21 @@ public enum SuggestionNormalizer {
         product.kindReading = reading
         product.kindProposed = true
         product.kindProposedBy = origin
-        if var size = product.size {
-            size.heldOut = isHeldOut(size, kind: reading.kind)
-            product.size = size
+        product.size = sized(product.size, name: product.name, kind: reading.kind)
+        product.variants = product.variants?.map { variant in
+            var variant = variant
+            variant.size = sized(variant.size, name: variant.name, kind: reading.kind)
+            return variant
         }
         return product
+    }
+
+    /// `size` held out again against `kind`; with none, or one read from a name, the name's plan size for `kind`
+    /// (decision 1140), so a product proposed a rug is sized by its name as a mapped one is.
+    private static func sized(_ size: ProductSize?, name: String, kind: FurnitureKind?) -> ProductSize? {
+        guard var size, size.readFrom != .name else { return nameSize(name, kind: kind) }
+        size.heldOut = isHeldOut(size, kind: kind)
+        return size
     }
 }
 

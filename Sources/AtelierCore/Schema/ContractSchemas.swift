@@ -672,8 +672,12 @@ extension SuggestionOrigin: SchemaDescribed {
                 "termsVersion": .text,
                 "fetchedAt": .date,
                 "expiresAt": .date,
+                "itemID": .text,
+                "width": .positiveMeters,
+                "depth": .positiveMeters,
+                "height": .positiveMeters,
             ],
-            optional: ["termsVersion", "fetchedAt", "expiresAt"],
+            optional: ["termsVersion", "fetchedAt", "expiresAt", "itemID", "width", "depth", "height"],
             description: "The catalog source and terms of the suggestion a piece was imported from.")
     }
 }

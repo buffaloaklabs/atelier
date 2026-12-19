@@ -58,8 +58,7 @@
                         return
                     }
                     if let record = SuggestionPageSizeReading.record(
-                        from: review.listing.dimensions, footprint: review.listing.footprint, product: product,
-                        readAt: Date())
+                        from: review.listing, product: product, readAt: Date())
                     {
                         outcome = await Self.keep(record, in: store)
                     } else {
@@ -110,10 +109,13 @@
             switch outcome {
             case .success(let record):
                 sizeReads[product.id] = nil
-                let size = SuggestionPageSizeReading.size(of: record, kind: product.kind)
+                let sizes =
+                    [SuggestionPageSizeReading.size(of: record, kind: product.kind)]
+                    + (record.options ?? []).map { SuggestionPageSizeReading.size(of: $0, kind: product.kind) }
                 let message = SuggestionText.pageSizeRead(
                     record, name: product.name, itemID: target.itemID,
-                    listed: SuggestionMatcher.isWithinTolerance(size, item: item), heldOut: size.heldOut)
+                    listed: SuggestionPageSizeReading.isListed(record, kind: product.kind, item: item),
+                    heldOut: sizes.allSatisfy(\.heldOut))
                 if sheetUp {
                     suggestionSheet?.sizeReadMessage = message
                 } else if !automatic {
