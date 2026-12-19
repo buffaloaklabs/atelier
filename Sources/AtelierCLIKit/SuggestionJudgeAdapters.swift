@@ -52,7 +52,7 @@ struct KindProposerAdapter: KindProposing {
             }
         return KindProposalOutcome(
             reading: reading, errorKind: proposal.errorKind, latencySeconds: proposal.record.latencySeconds,
-            errorMessage: proposal.errorMessage)
+            errorMessage: proposal.errorMessage, refused: proposal.refused)
     }
 }
 

@@ -89,6 +89,7 @@ public enum SuggestionNormalizer {
                 if reading != .unmapped || !product.kindProposed {
                     product.kindReading = reading
                     product.kindProposed = false
+                    product.kindProposedBy = nil
                 }
                 product.name = record.name
                 product.maker = record.maker
@@ -134,12 +135,15 @@ public enum SuggestionNormalizer {
         }
     }
 
-    /// `product` with a proposed kind: the kind, marked proposed, and its size held out again against that kind.
-    public static func proposing(_ reading: SuggestionKindReading, for product: SuggestionProduct) -> SuggestionProduct
-    {
+    /// `product` with a proposed kind: the kind, marked proposed with where it came from, and its size held out again
+    /// against that kind.
+    public static func proposing(
+        _ reading: SuggestionKindReading, for product: SuggestionProduct, by origin: SuggestionKindOrigin = .model
+    ) -> SuggestionProduct {
         var product = product
         product.kindReading = reading
         product.kindProposed = true
+        product.kindProposedBy = origin
         if var size = product.size {
             size.heldOut = isHeldOut(size, kind: reading.kind)
             product.size = size

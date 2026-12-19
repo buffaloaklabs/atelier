@@ -64,6 +64,14 @@ public struct ProductSize: Codable, Sendable, Equatable {
     public var isMatchable: Bool { width != nil && depth != nil && !heldOut }
 }
 
+/// Where a proposed kind came from (decision 1121).
+public enum SuggestionKindOrigin: String, Codable, Sendable, Equatable {
+    /// A kind model's answer, the kind model's or the fallback's.
+    case model
+    /// `SuggestionKindKeywords`' reading of the product's name and category, after the models refused it.
+    case keywords
+}
+
 /// One product of the suggestion index, in Drawing Room's vocabulary (the suggestions design, 5.2 and 5.4): its kind,
 /// its measured size and where it was read, its identifiers, maker and name as written, its price sightings, its page,
 /// its photo and each source's evidence. Its ID never changes once given.
@@ -83,6 +91,10 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
     public var kindReading: SuggestionKindReading
     /// Whether the kind is the kind proposer's, not the category table's.
     public var kindProposed: Bool
+    /// Where a proposed kind came from: a model, or the keyword table after the models refused (decision 1121). nil
+    /// for a kind the category table gave, and for one proposed before this was recorded, which a model proposed. No
+    /// rule, score, matcher or prompt reads it; `suggestions status` counts it.
+    public var kindProposedBy: SuggestionKindOrigin?
     public var size: ProductSize?
     /// Each price seen, oldest first; a sighting is added only when the price changed.
     public var prices: [PriceSighting]

@@ -33,6 +33,37 @@ struct KindProposerTests {
         #expect(proposal.errorKind == .answer)
     }
 
+    @Test func aGuardrailViolationIsARefusal() async {
+        let proposal = await Self.propose(
+            ScriptedLanguageModel([
+                .failure(LanguageModelError.guardrailViolation(.init(debugDescription: "May contain unsafe content")))
+            ]))
+        #expect(proposal.kind == nil)
+        #expect(proposal.errorKind == .answer)
+        #expect(proposal.refused)
+    }
+
+    @Test func aRefusalIsARefusal() async {
+        let proposal = await Self.propose(
+            ScriptedLanguageModel([
+                .failure(LanguageModelError.refusal(.init(explanation: "No.", debugDescription: "refused")))
+            ]))
+        #expect(proposal.errorKind == .answer)
+        #expect(proposal.refused)
+    }
+
+    @Test func anInvalidWordOrAThrottleIsNoRefusal() async {
+        let word = await Self.propose(ScriptedLanguageModel(responses: [#"{"kind": "settee"}"#]))
+        #expect(word.errorKind == .answer)
+        #expect(!word.refused)
+        let throttle = await Self.propose(
+            ScriptedLanguageModel([
+                .failure(LanguageModelError.rateLimited(.init(resetDate: nil, debugDescription: "")))
+            ]))
+        #expect(throttle.errorKind == .rateLimited)
+        #expect(!throttle.refused)
+    }
+
     @Test func promptPinsAmericanEnglishAndCutsText() async throws {
         let model = ScriptedLanguageModel(responses: [#"{"kind": "sofa"}"#])
         _ = await Self.propose(model, text: String(repeating: "a", count: 2000))
