@@ -1,0 +1,6 @@
+{
+  "pageFailure" : "hangs",
+  "robots" : {
+    "shop.example.com" : "User-agent: *\nDisallow: /cart\n"
+  }
+}

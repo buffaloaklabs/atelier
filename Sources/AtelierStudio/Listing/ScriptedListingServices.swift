@@ -34,12 +34,16 @@ public struct ListingScript: Codable, Sendable, Equatable {
     /// The models are the assets' textured ones, their materials naming their textures as a generated model's do
     /// (`Assets.textured`; decision 680), when the assets have them.
     public var texturedModels: Bool
+    /// Each made-up host's `robots.txt`, by host, which the stand-in network answers; a host not listed answers
+    /// nothing, so a read on its own skips its pages (decision 1131).
+    public var robots: [String: String]
 
     public init(
         page: String?, pageFailure: PageFailure? = nil, withoutPageModels: Bool = false, generator: Generator = .done,
         photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10, cataloged: Bool = false,
-        texturedModels: Bool = false
+        texturedModels: Bool = false, robots: [String: String] = [:]
     ) {
+        self.robots = robots
         self.page = page
         self.pageFailure = pageFailure
         self.withoutPageModels = withoutPageModels
@@ -53,6 +57,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD, cataloged, texturedModels
+        case robots
     }
 
     /// Every key but `page` or `pageFailure` may be left out, for its default.
@@ -67,6 +72,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
         capUSD = try container.decodeIfPresent(Decimal.self, forKey: .capUSD) ?? 10
         cataloged = try container.decodeIfPresent(Bool.self, forKey: .cataloged) ?? false
         texturedModels = try container.decodeIfPresent(Bool.self, forKey: .texturedModels) ?? false
+        robots = try container.decodeIfPresent([String: String].self, forKey: .robots) ?? [:]
     }
 }
 
@@ -156,6 +162,7 @@ public struct ScriptedListingServices: Sendable {
             page = .success(decoded)
         }
         let transport = StandInTransport()
+        for (host, body) in script.robots { transport.stub("https://\(host)/robots.txt", .body(Data(body.utf8))) }
         var stats: [String: PhotoStats] = [:]
         if case .success(let loaded) = page {
             if let swatch = assets.swatch {

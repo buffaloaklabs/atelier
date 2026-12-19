@@ -219,6 +219,23 @@
                     Text(SuggestionText.sizeUnknownHidden(count, kind: state.item.kind))
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if count > 0, model.listingServices != nil {
+                    // Reading sizes on its own, and the setting that turns it off (decision 1130).
+                    HStack(alignment: .firstTextBaseline) {
+                        if model.isAutoReadingSizes {
+                            Label(SuggestionAutoSizeRead.readingLine, systemImage: "ruler")
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle(
+                            SuggestionAutoSizeRead.settingLabel,
+                            isOn: Binding(get: { model.autoReadsSizes }, set: { model.setAutoReadsSizes($0) })
+                        )
+                        .toggleStyle(.checkbox)
+                        .help(SuggestionAutoSizeRead.settingHelp)
+                    }
+                    .font(.caption)
+                }
                 if let problem = state.pageSizesProblem {
                     Label(problem, systemImage: "exclamationmark.triangle").font(.caption)
                         .foregroundStyle(colors.soft)

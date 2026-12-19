@@ -43,6 +43,9 @@
             var thumbnails: [String: SuggestionThumbnailRequest] = [:]
             /// Each source's declared hosts, looked up once for the sheet's life (decision 1022).
             var thumbnailHosts: SuggestionThumbnailHostLookup?
+            /// The size-unknown products a read on its own may load: current, under terms the studio may show (decision
+            /// 1130).
+            var autoReadable: Set<String> = []
             var isLoading = true
             var isChecking = false
             var problem: String?
@@ -73,6 +76,8 @@
             var pageSizesProblem: String?
             /// The thumbnails the rows may load, under each source's effective terms and its plugin's policy.
             var thumbnails: [String: SuggestionThumbnailRequest] = [:]
+            /// The size-unknown products a read on its own may load (decision 1130).
+            var autoReadable: Set<String> = []
         }
 
         /// Whether Suggest… may open on the selected item: the index is set and a piece may be chosen.
@@ -105,6 +110,9 @@
             state.thumbnailHosts = SuggestionThumbnailHostLookup(
                 plugins: PluginStore(dataDirectory: store.root.deletingLastPathComponent()))
             suggestionSheet = state
+            // A new opening: its own count of reads on their own, and its own hosts skipped (decision 1130).
+            stopAutoSizeReads()
+            autoSizeRead.reset(for: target)
             // A failure is remembered while a sheet is up and asked for again when one opens (decision 1013).
             suggestionThumbnails.forgetFailures()
             suggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
@@ -159,6 +167,8 @@
                         annotations.expired = Set(
                             shown.filter { SuggestionAttribution.isExpired($0, now: now, registry: registry) }
                                 .map(\.id))
+                        annotations.autoReadable = SuggestionAutoSizeRead.readable(
+                            list.sizeUnknown.map(\.product), registry: registry, now: now)
                         if let hosts = query.thumbnailHosts {
                             annotations.thumbnails = SuggestionThumbnailPolicy.requests(
                                 for: shown, registry: registry, now: now, hosts: hosts, scripted: scripted)
@@ -206,16 +216,19 @@
                 state.now = annotations.now
                 state.pageSizesProblem = annotations.pageSizesProblem
                 state.thumbnails = annotations.thumbnails
+                state.autoReadable = annotations.autoReadable
                 state.isChecking = checking && !list.candidates.isEmpty
                 state.problem = nil
             case .failure(let error):
                 state.candidates = []
                 state.sizeUnknown = []
                 state.thumbnails = [:]
+                state.autoReadable = []
                 state.isChecking = false
                 state.problem = error.description
             }
             suggestionSheet = state
+            startAutoSizeReads()
         }
 
         /// Waits until the sheet's reading and checks end, for tests and screenshots.
@@ -229,6 +242,9 @@
             suggestionGeneration += 1
             suggestionSheet = nil
             suggestionThumbnails.cancelAll()
+            // Closing the sheet stops its reads on their own, the page under way included (decision 1130).
+            stopAutoSizeReads()
+            autoSizeRead.reset(for: nil)
         }
 
         /// Asks for the thumbnails of the rows a screenshot shows, the list's first and, when the size-unknown section is

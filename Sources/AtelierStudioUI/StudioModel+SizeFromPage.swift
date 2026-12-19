@@ -15,9 +15,13 @@
         /// and the read is not counted as an import (decision 989). The read goes on when the sheet goes down; a size
         /// found is kept in the index while a product still lists it (decisions 983 and 987), any open sheet is read
         /// again, and the line or a notice says what was read. Not Interested on the product cancels the read.
-        /// `services` stands in for the model's own, for a scripted launch.
+        /// `services` stands in for the model's own, for a scripted launch. An `automatic` read is one Suggest… started on
+        /// its own (decision 1130): it ends quietly, never in a notice. A click takes priority over it: the read on its
+        /// own under way stops, to be tried again after the click's (`StudioModel+AutoSizeRead`).
         @discardableResult
-        func readSuggestionSize(_ productID: String, services given: ListingServices? = nil) -> Bool {
+        func readSuggestionSize(
+            _ productID: String, services given: ListingServices? = nil, automatic: Bool = false
+        ) -> Bool {
             guard let state = suggestionSheet, let store = suggestionStore,
                 let candidate = state.sizeUnknown.first(where: { $0.product.id == productID })
             else { return false }
@@ -33,8 +37,10 @@
                 sizeReads[productID] = SuggestionSizeRead(
                     productID: productID, name: product.name, target: target,
                     status: SuggestionSizeRead.notSecure(product.pageURL))
+                sizeReadFailures.insert(productID)
                 return false
             }
+            if !automatic { yieldAutoSizeRead(to: productID) }
             // A size read imports nothing, so the dataset-match measurement does not count it (decision 989).
             services.datasets = nil
             sizeReads[productID] = SuggestionSizeRead(productID: productID, name: product.name, target: target)
@@ -68,7 +74,7 @@
                     outcome = .failure(.status(SuggestionSizeRead.failed(error)))
                 }
                 try? FileManager.default.removeItem(at: folder)
-                self?.sizeReadEnded(product, item: item, target: target, outcome: outcome)
+                self?.sizeReadEnded(product, item: item, target: target, outcome: outcome, automatic: automatic)
             }
             return true
         }
@@ -97,7 +103,7 @@
 
         private func sizeReadEnded(
             _ product: SuggestionProduct, item: PlacedItem, target: SuggestionTarget,
-            outcome: Result<PageSizeRecord, SizeReadFailure>
+            outcome: Result<PageSizeRecord, SizeReadFailure>, automatic: Bool
         ) {
             sizeReadTasks[product.id] = nil
             let sheetUp = suggestionSheet?.target == target
@@ -110,14 +116,16 @@
                     listed: SuggestionMatcher.isWithinTolerance(size, item: item), heldOut: size.heldOut)
                 if sheetUp {
                     suggestionSheet?.sizeReadMessage = message
-                } else {
+                } else if !automatic {
                     notice = Notice(message: message)
                 }
                 // Any sheet up, over this item or another, is read again, so none offers the read twice (decision 989).
                 if suggestionSheet != nil { refreshSuggestions() }
             case .failure(.status(let status)):
                 sizeReads[product.id]?.status = status
-                if !sheetUp, case .failed(_, let reason) = status {
+                sizeReadFailures.insert(product.id)
+                // A read on its own fails quietly, on its row alone (decision 1130).
+                if !sheetUp, !automatic, case .failed(_, let reason) = status {
                     notice = Notice(message: "The size of \(product.name) could not be read: \(reason)")
                 }
             }

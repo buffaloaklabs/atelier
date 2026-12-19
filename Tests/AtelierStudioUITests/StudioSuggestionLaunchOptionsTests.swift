@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AtelierStudio
     import Foundation
     import Testing
 
@@ -70,6 +71,31 @@
             }
             let options = try StudioLaunchOptions.parse(["app"] + house + script + room + listing + suggest + read)
             #expect(options.suggestReadSize == "MU-0102")
+        }
+
+        /// `--suggest-auto-read` reads on its own over the listing script's made-up robots.txt and page alone (decision
+        /// 1132).
+        @Test func autoReadNeedsSuggestAndTheListingScript() throws {
+            let listing = ["--listing-script", "Fixtures/studio/listing-script-auto-read.json"]
+            let suggest = ["--suggest", "sofa-1"]
+            let auto = ["--suggest-auto-read"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--suggest-auto-read", "without --suggest")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + room + listing + auto)
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--suggest-auto-read", "without --listing-script")
+            ) {
+                try StudioLaunchOptions.parse(["app"] + house + script + room + suggest + auto)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--suggest-auto-read", "--suggest-read-size")) {
+                try StudioLaunchOptions.parse(
+                    ["app"] + house + script + room + listing + suggest + auto + ["--suggest-read-size", "MU-0102"])
+            }
+            let options = try StudioLaunchOptions.parse(["app"] + house + script + room + listing + suggest + auto)
+            #expect(options.suggestAutoRead)
+            let decoded = try JSONDecoder().decode(
+                ListingScript.self, from: Data(contentsOf: repoRoot.appending(path: listing[1])))
+            #expect(decoded.pageFailure == .hangs && decoded.robots["shop.example.com"] != nil)
         }
     }
 #endif
