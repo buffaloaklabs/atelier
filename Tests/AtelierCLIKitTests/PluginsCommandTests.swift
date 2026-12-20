@@ -140,6 +140,23 @@ struct PluginsCommandTests {
         #expect(try PluginStore(dataDirectory: world.data).installedIDs() == ["example-feed"])
     }
 
+    /// A plugin that reads only the pages the owner sends is not told to run (decision 1172).
+    @Test func installOfASendOnlyPluginNamesSendToDrawingRoom() async throws {
+        let world = try World()
+        defer {
+            world.clean()
+            try? PluginStore(dataDirectory: world.data).remove("example-user-pages")
+        }
+        let fixture = BakeoffCommandSupport.playbookRoot.deletingLastPathComponent()
+            .appending(path: "Fixtures/plugins/example-user-pages")
+        let result = try await world.run(["install", fixture.path, "--yes"])
+        #expect(result.exit == nil, "\(result.errors)")
+        #expect(result.output.contains("send it a product page from pages.example.com with Send to Drawing Room"))
+        #expect(!result.output.contains("plugins run"))
+        let feed = try await world.run(["install", try world.plugin().path, "--yes"])
+        #expect(feed.output.contains("Run it with `atelier plugins run example-feed`."))
+    }
+
     @Test func installWithNoTerminalAsksNothingAndInstallsNothing() async throws {
         let world = try World()
         defer { world.clean() }

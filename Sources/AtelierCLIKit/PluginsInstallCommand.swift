@@ -79,7 +79,13 @@ extension PluginsCommand {
             for setting in manifest.settings where setting.required {
                 console.output("Set \(setting.key) with `atelier plugins set \(manifest.id) \(setting.key)`.")
             }
-            console.output("Run it with `atelier plugins run \(manifest.id)`.")
+            if manifest.tier == 1, manifest.feed?.pages?.from == .user {
+                let host = manifest.feed.flatMap { URL(string: $0.url)?.host() } ?? "its site"
+                console.output(
+                    "It fetches nothing: send it a product page from \(host) with Send to Drawing Room in Safari.")
+            } else {
+                console.output("Run it with `atelier plugins run \(manifest.id)`.")
+            }
         }
     }
 
