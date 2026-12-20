@@ -59,6 +59,33 @@ struct SurfaceTileReaderTests {
         #expect(found.map(\.url?.lastPathComponent) == ["good.png"])
     }
 
+    @Test func theBestScoringCandidateComesFirst() async throws {
+        let transport = StandInTransport([
+            url("flat"): .body(try bytes(Self.flat)), url("lattice"): .body(try bytes(Self.lattice)),
+        ])
+        let found = await reader(transport).candidates(
+            for: page(["flat", "lattice"]), reading: SurfacePageReading(product: .wallpaper))
+        #expect(found.map(\.url?.lastPathComponent) == ["lattice.png", "flat.png"])
+        guard case .lattice = found[0].finding else {
+            Issue.record("expected a lattice, found \(found[0].finding)")
+            return
+        }
+        #expect(found[0].finding.score > 0)
+        #expect(found[1].finding.score == 0)
+    }
+
+    @Test func tiesKeepPageOrder() async throws {
+        let lattice = try bytes(Self.lattice)
+        let flat = try bytes(Self.flat)
+        let transport = StandInTransport([
+            url("flat-b"): .body(flat), url("lattice-b"): .body(lattice), url("flat-a"): .body(flat),
+            url("lattice-a"): .body(lattice),
+        ])
+        let found = await reader(transport).candidates(
+            for: page(["flat-b", "lattice-b", "flat-a", "lattice-a"]), reading: SurfacePageReading(product: .tile))
+        #expect(found.map(\.url?.lastPathComponent) == ["lattice-b.png", "lattice-a.png", "flat-b.png", "flat-a.png"])
+    }
+
     /// Review Focus 5: an HTML page served as an image, a body over the cap, an empty file and a 1 × 1 pixel are each
     /// skipped, and the good swatch is still ranked.
     @Test func unusableCandidatesAreSkipped() async throws {
