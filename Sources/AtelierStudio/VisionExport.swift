@@ -147,13 +147,6 @@ public struct VisionExport: Sendable, Equatable {
         return (files, rugImages, named)
     }
 
-    /// Whether the headset would paint anything of the layout: a proposed wall finish with a color or an image, or a
-    /// rug piece's image (decision 844).
-    public static func hasAnchoredPaint(room: Room, layout: Layout, pieces: [Piece]) -> Bool {
-        RoomSurfaces.proposedWallFinishes(room: room, layout: layout).contains { $0.finish.isPainted }
-            || !anchoredImages(room: room, layout: layout, pieces: pieces, library: nil).rugImages.isEmpty
-    }
-
     /// Whether the export shows any image.
     public static func namesImages(room: Room, layout: Layout, pieces: [Piece]) -> Bool {
         !namedImages(room: room, layout: layout, pieces: pieces).isEmpty

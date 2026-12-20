@@ -248,24 +248,4 @@ struct VisionExportTests {
         #expect(
             Set(VisionExport.namedImages(room: room, layout: layout, pieces: pieces)) == [floor, stretched, tiled, rug])
     }
-
-    @Test func anchoredPaintNeedsAProposalWithAColorOrAnImage() throws {
-        var room = try house.store(forRoom: "living-rect").room()
-        room.surfaces = RoomSurfaces(
-            walls: SurfaceFinish(kind: .paint, color: LabColor(l: 90, a: 0, b: 3), source: .lab))
-        var (layout, _) = try layout("good")
-        #expect(!VisionExport.hasAnchoredPaint(room: room, layout: layout, pieces: []))
-        layout.proposedSurfaces = RoomSurfaces(
-            walls: SurfaceFinish(kind: .wood, source: .imported(from: .magicPlan, value: "Hardwood")))
-        #expect(!VisionExport.hasAnchoredPaint(room: room, layout: layout, pieces: []))
-        layout.proposedSurfaces = RoomSurfaces(wallFinishes: [
-            WallFinish(
-                wallID: "wall-2",
-                finish: SurfaceFinish(kind: .paint, color: LabColor(l: 50, a: 10, b: 10), source: .hex))
-        ])
-        #expect(VisionExport.hasAnchoredPaint(room: room, layout: layout, pieces: []))
-        let rug = try store(2)
-        let (_, rugLayout, pieces) = try roomAndRug(wall: rug, rug: rug)
-        #expect(VisionExport.hasAnchoredPaint(room: room, layout: rugLayout, pieces: pieces))
-    }
 }
