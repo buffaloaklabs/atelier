@@ -1,9 +1,10 @@
 import Foundation
 
-/// An image stretched over a whole surface (decision 820): a wall, through its finish, or a rug's top, through its
-/// piece (decision 821). The image itself is a file in the house's `images/` folder, named by the SHA-256 digest of
-/// its bytes, so the same image pasted twice is stored once. No rule, solver, plan or prompt reads one; the USDZ
-/// export and the studio's canvas do.
+/// An image over a whole surface (decision 820): a wall or the floor, through its finish (decision 1183), or a rug's
+/// top, through its piece (decision 821). Without a `tile` it is stretched over the surface; with one it is repeated
+/// at the tile's real size (decision 1183), which a rug's image never is. The image itself is a file in the house's
+/// `images/` folder, named by the SHA-256 digest of its bytes, so the same image pasted twice is stored once. No rule,
+/// solver, plan or prompt reads one; the USDZ export and the studio's canvas do.
 public struct SurfaceImage: Codable, Sendable, Hashable {
     /// The stored file's format: PNG or JPEG, nothing else (decision 823).
     public enum FileExtension: String, Codable, Sendable, CaseIterable {
@@ -15,13 +16,38 @@ public struct SurfaceImage: Codable, Sendable, Hashable {
     /// its extension.
     public var digest: String
     public var fileExtension: FileExtension
-    /// The image turned clockwise in 90° steps, 0 to 3, before it is stretched over the surface.
+    /// The image turned clockwise in 90° steps, 0 to 3, before it is stretched over the surface. A tiled floor image
+    /// keeps 0, since its tile's `directionDegrees` turns it (decision 1183).
     public var quarterTurns: Int
+    /// How the image repeats, when it is tiled at a real size rather than stretched (decision 1183); written only when
+    /// present, so an untiled image encodes as before.
+    public var tile: SurfaceTile?
 
-    public init(digest: String, fileExtension: FileExtension, quarterTurns: Int = 0) {
+    public init(digest: String, fileExtension: FileExtension, quarterTurns: Int = 0, tile: SurfaceTile? = nil) {
         self.digest = digest
         self.fileExtension = fileExtension
         self.quarterTurns = quarterTurns
+        self.tile = tile
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case digest, fileExtension, quarterTurns, tile
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        digest = try container.decode(String.self, forKey: .digest)
+        fileExtension = try container.decode(FileExtension.self, forKey: .fileExtension)
+        quarterTurns = try container.decode(Int.self, forKey: .quarterTurns)
+        tile = try container.decodeIfPresent(SurfaceTile.self, forKey: .tile)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(digest, forKey: .digest)
+        try container.encode(fileExtension, forKey: .fileExtension)
+        try container.encode(quarterTurns, forKey: .quarterTurns)
+        try container.encodeIfPresent(tile, forKey: .tile)
     }
 
     /// The stored file's name in `images/`: `<digest>.<ext>`.
@@ -39,15 +65,21 @@ public struct SurfaceImage: Codable, Sendable, Hashable {
 
     /// Problems with the image, each with its JSON Pointer path under `path`.
     func check(at path: String, into issues: inout IssueList) {
+        Self.checkDigest(digest, at: "\(path)/digest", into: &issues)
+        if !(0...3).contains(quarterTurns) {
+            issues.add("\(path)/quarterTurns", "is \(quarterTurns), not from 0 to 3")
+        }
+        tile?.check(at: "\(path)/tile", into: &issues)
+    }
+
+    /// A problem at `path` when `digest` is not 64 lowercase hexadecimal characters.
+    static func checkDigest(_ digest: String, at path: String, into issues: inout IssueList) {
         let hex = digest.utf8.allSatisfy {
             (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0)
                 || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains($0)
         }
         if digest.utf8.count != 64 || !hex {
-            issues.add("\(path)/digest", "is not 64 lowercase hexadecimal characters")
-        }
-        if !(0...3).contains(quarterTurns) {
-            issues.add("\(path)/quarterTurns", "is \(quarterTurns), not from 0 to 3")
+            issues.add(path, "is not 64 lowercase hexadecimal characters")
         }
     }
 }

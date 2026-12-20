@@ -35,7 +35,7 @@ public enum ContractSchemas {
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
-            SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self,
+            SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self, SurfaceTile.self,
             WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self,
             CatalogTerms.self, CatalogHeader.self, CatalogFetchGroup.self, CatalogOffer.self, CatalogMedia.self,
             CatalogOption.self,
@@ -1437,10 +1437,73 @@ extension SurfaceImage: SchemaDescribed {
                 "fileExtension": .cases(of: FileExtension.self),
                 "quarterTurns": .number(
                     minimum: 0, maximum: 3, description: "Whole quarter turns clockwise, 0 to 3."),
+                "tile": SurfaceTile.reference,
             ],
+            optional: ["tile"],
             description:
-                "An image in the house's `images/` folder, `<digest>.<fileExtension>`, stretched over a whole wall "
-                + "or a rug's top.")
+                "An image in the house's `images/` folder, `<digest>.<fileExtension>`, stretched over a whole wall, "
+                + "the floor or a rug's top, or with a `tile` repeated at a real size over a wall or the floor.")
+    }
+}
+
+extension SurfaceTile: SchemaDescribed {
+    public static let schemaName = "SurfaceTile"
+    public static var jsonSchema: JSONSchema {
+        let size = JSONSchema.number(
+            minimum: SurfaceTile.minimumSize, maximum: SurfaceTile.maximumSize,
+            description:
+                "Meters, from \(String(format: "%g", SurfaceTile.minimumSize)) to "
+                + "\(String(format: "%g", SurfaceTile.maximumSize)).")
+        let pixels = JSONSchema.integer
+        return .record(
+            [
+                "width": size,
+                "height": size,
+                "match": .oneOf([
+                    .tagged(Match.Tag.straight.rawValue),
+                    .tagged(Match.Tag.halfDrop.rawValue),
+                    .tagged(Match.Tag.offset.rawValue, ["denominator": .integer]),
+                ]),
+                "repeatWidth": size,
+                "repeatHeight": size,
+                "widthSource": .cases(of: SizeSource.self),
+                "heightSource": .cases(of: SizeSource.self),
+                "original": .record(
+                    [
+                        "digest": .string(
+                            enum: nil, pattern: SurfaceImage.digestPattern,
+                            description: "The SHA-256 digest of the original swatch's bytes: its name in `images/`."),
+                        "fileExtension": .cases(of: SurfaceImage.FileExtension.self),
+                        "pixelWidth": pixels,
+                        "pixelHeight": pixels,
+                    ],
+                    description: "The original swatch the repeat was cut from, kept so it can be marked again."),
+                "crop": .record(
+                    ["x": pixels, "y": pixels, "width": pixels, "height": pixels],
+                    description: "The rectangle in the original's pixels one repeat came from, +y down."),
+                "page": .string(
+                    enum: nil, pattern: "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",
+                    description: "The product page's address, at most \(SurfaceTile.maximumPageLength) characters."),
+                "plank": .record(
+                    [
+                        "faceWidth": size,
+                        "count": .integer,
+                        "seams": .array(items: .number(minimum: nil, maximum: nil, description: nil), minItems: nil),
+                        "grainVertical": .boolean,
+                    ],
+                    description:
+                        "A plank floor's reading: the face width read from the page, the planks counted across the "
+                        + "repeat, and the seams found, in the original's pixels across the grain."),
+                "directionDegrees": .number(
+                    minimum: 0, maximum: nil, exclusiveMaximum: 180,
+                    description:
+                        "A floor's direction, degrees counterclockwise from +x as seen from above, in [0, 180); "
+                        + "absent for the longest wall's."),
+            ],
+            optional: ["page", "plank", "directionDegrees"],
+            description:
+                "How a surface image repeats: the stored straight unit's real size (`width` × `height`), the match, "
+                + "the repeat as read, where each size came from, and the swatch it was cut from.")
     }
 }
 

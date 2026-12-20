@@ -54,10 +54,10 @@ struct RoomSurfacesTests {
     @Test func aVersionTwoBuildRefusesSurfaces() {
         var room = Samples.room
         room.surfaces = RoomSurfaces(floor: Self.oak)
-        room.schemaVersion = 9
+        room.schemaVersion = 10
         #expect(
             room.normalized().issues.contains {
-                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 8")
+                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 9")
             })
     }
 
@@ -163,19 +163,83 @@ struct RoomSurfacesTests {
         #expect(try ContractCoding.decoder.decode(Room.self, from: data) == validated)
     }
 
-    @Test func aFloorImageIsRefused() {
+    @Test func aFloorImageIsAccepted() throws {
         var room = Samples.room
         room.surfaces = RoomSurfaces(floor: SurfaceFinish(kind: .wood, source: .image, image: Samples.wallImage))
-        #expect(room.normalized().issues.map(\.path) == ["/surfaces/floor/image"])
-        #expect(throws: ValidationError.self) { try room.validated() }
+        let validated = try room.validated()
+        #expect(validated.schemaVersion == 9)
+        let data = try ContractCoding.encoder.encode(validated)
+        #expect(try ContractCoding.decoder.decode(Room.self, from: data) == validated)
         var layout = Samples.layout
         layout.proposedSurfaces = room.surfaces
+        #expect(try layout.validated(in: Samples.room).schemaVersion == 7)
+    }
+
+    @Test func aWallTileWithADirectionIsRefused() {
+        var tiled = Samples.tiledImage
+        tiled.tile?.directionDegrees = 30
+        var room = Samples.room
+        room.surfaces = RoomSurfaces(walls: SurfaceFinish(kind: .tile, source: .image, image: tiled))
         #expect(
-            throws: ValidationError(issues: [
+            room.normalized().issues == [
                 ValidationIssue(
-                    path: "/proposedSurfaces/floor/image", problem: "is set; an image may finish a wall, not the floor")
+                    path: "/surfaces/walls/image/tile/directionDegrees",
+                    problem: "is set; only a floor's tile has a direction")
             ])
-        ) { try layout.validated(in: Samples.room) }
+        room.surfaces = RoomSurfaces(wallFinishes: [
+            WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .tile, source: .image, image: tiled))
+        ])
+        #expect(
+            room.normalized().issues.map(\.path) == ["/surfaces/wallFinishes/0/finish/image/tile/directionDegrees"])
+        room.surfaces = RoomSurfaces(floor: SurfaceFinish(kind: .tile, source: .image, image: tiled))
+        #expect(room.normalized().issues.isEmpty)
+    }
+
+    @Test func aTiledFloorImageMustNotBeTurned() {
+        var turned = Samples.tiledImage
+        turned.quarterTurns = 1
+        var room = Samples.room
+        room.surfaces = RoomSurfaces(floor: SurfaceFinish(kind: .wood, source: .image, image: turned))
+        #expect(room.normalized().issues.map(\.path) == ["/surfaces/floor/image/quarterTurns"])
+        room.surfaces = RoomSurfaces(walls: SurfaceFinish(kind: .wood, source: .image, image: turned))
+        #expect(room.normalized().issues.isEmpty)
+        room.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, source: .image, image: Samples.wallImage))
+        #expect(room.normalized().issues.isEmpty)
+    }
+
+    @Test func roomWithTiledImageMatchesItsSchema() throws {
+        var floorTile = Samples.tiledImage
+        floorTile.tile?.directionDegrees = 90
+        var room = Samples.room
+        room.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, source: .image, image: floorTile),
+            walls: SurfaceFinish(kind: .tile, source: .image, image: Samples.tiledImage))
+        let validated = try room.validated()
+        let data = try ContractCoding.encoder.encode(validated)
+        let issues = JSONSchemaValidator.validate(
+            data, against: Room.jsonSchema, definitions: ContractSchemas.definitions)
+        #expect(issues.isEmpty, "\(issues)")
+        #expect(try ContractCoding.decoder.decode(Room.self, from: data) == validated)
+        var straight = validated
+        straight.surfaces?.walls?.image?.tile?.match = .straight
+        straight.surfaces?.walls?.image?.tile?.height = 0.3
+        straight.surfaces?.walls?.image?.tile?.plank = nil
+        straight.surfaces?.walls?.image?.tile?.page = nil
+        let straightData = try ContractCoding.encoder.encode(straight)
+        #expect(
+            JSONSchemaValidator.validate(
+                straightData, against: Room.jsonSchema, definitions: ContractSchemas.definitions
+            ).isEmpty)
+        var halfDrop = validated
+        halfDrop.surfaces?.walls?.image?.tile?.match = .halfDrop
+        halfDrop.surfaces?.walls?.image?.tile?.width = 1.2
+        halfDrop.surfaces?.walls?.image?.tile?.height = 0.3
+        #expect(
+            JSONSchemaValidator.validate(
+                try ContractCoding.encoder.encode(halfDrop), against: Room.jsonSchema,
+                definitions: ContractSchemas.definitions
+            ).isEmpty)
     }
 
     @Test func roomWithWallImageMatchesItsSchema() throws {

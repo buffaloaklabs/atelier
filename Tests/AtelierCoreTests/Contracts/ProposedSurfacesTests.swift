@@ -33,7 +33,7 @@ struct ProposedSurfacesTests {
     }
 
     @Test func aLayoutWithProposalsIsVersionTwo() throws {
-        #expect(Layout.currentSchemaVersion == 6)
+        #expect(Layout.currentSchemaVersion == 7)
         let base = Samples.layout
         #expect(base.schemaVersion == 1)
         let proposed = Layout(
@@ -44,7 +44,7 @@ struct ProposedSurfacesTests {
         set.proposedSurfaces = RoomSurfaces(floor: Self.oak)
         #expect(try set.validated(in: Samples.room).schemaVersion == 2)
         var newer = set
-        newer.schemaVersion = 7
+        newer.schemaVersion = 8
         #expect(throws: ValidationError.self) { try newer.validated(in: Samples.room) }
     }
 
