@@ -219,6 +219,36 @@ struct VisionExportTests {
         #expect(VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: nil).files.isEmpty)
     }
 
+    /// The headset is sent no floor image and no tiled image, so iCloud Drive is not asked for them (decision 1186);
+    /// the USDZ export's lists keep them.
+    @Test func anchoredImagesLeaveOutTheFloorAndTiles() throws {
+        let floor = try store(4)
+        let stretched = try store(5)
+        var tiled = try store(6)
+        tiled.tile = SurfaceTile(
+            width: 0.5, height: 0.5, match: .straight, repeatWidth: 0.5, repeatHeight: 0.5, widthSource: .page,
+            heightSource: .page,
+            original: SurfaceTile.Original(
+                digest: tiled.digest, fileExtension: tiled.fileExtension, pixelWidth: 1, pixelHeight: 1),
+            crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 1, height: 1))
+        let rug = try store(2)
+        let library = SurfaceImageLibrary(house: house)
+        var (room, layout, pieces) = try roomAndRug(wall: stretched, rug: rug)
+        room.surfaces = nil
+        layout.proposedSurfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, source: .image, image: floor),
+            wallFinishes: [
+                WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .paint, source: .image, image: stretched)),
+                WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .paint, source: .image, image: tiled)),
+            ])
+        let found = VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: library)
+        #expect(found.named == [stretched, rug])
+        #expect(Set(found.files.keys) == [stretched.fileName, rug.fileName])
+        // The USDZ export's lists keep the floor's and the tiled image.
+        #expect(
+            Set(VisionExport.namedImages(room: room, layout: layout, pieces: pieces)) == [floor, stretched, tiled, rug])
+    }
+
     @Test func anchoredPaintNeedsAProposalWithAColorOrAnImage() throws {
         var room = try house.store(forRoom: "living-rect").room()
         room.surfaces = RoomSurfaces(

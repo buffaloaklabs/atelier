@@ -121,16 +121,19 @@ public struct VisionExport: Sendable, Equatable {
     /// What an anchored send draws (decision 846): the files of the layout's proposed wall images and of its rug
     /// pieces' images (a piece with a model left out), by file name, each whose file `library` has; the rug pieces'
     /// images by piece ID; and every image named, each once, file or not, for iCloud Drive to be asked for. Never the
-    /// room's recorded finishes' images, which the headset does not draw (decision 844).
+    /// room's recorded finishes' images, which the headset does not draw (decision 844), and never the floor's image or
+    /// a tiled image, which the scene's stripped copy does not name (`HeadsetSurfaces`, decision 1186), so iCloud Drive
+    /// is not asked for files the headset will not draw.
     public static func anchoredImages(
         room: Room, layout: Layout, pieces: [Piece], library: SurfaceImageLibrary?
     ) -> (files: [String: URL], rugImages: [String: SurfaceImage], named: [SurfaceImage]) {
         var named = RoomSurfaces.proposedWallFinishes(room: room, layout: layout).compactMap(\.finish.image)
+            .filter { $0.tile == nil }
         var rugImages: [String: SurfaceImage] = [:]
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for item in layout.items where item.kind == .rug {
             guard let pieceID = item.pieceID, let piece = byID[pieceID], piece.modelFile == nil,
-                let image = piece.surfaceImage
+                let image = piece.surfaceImage, image.tile == nil
             else { continue }
             rugImages[pieceID] = image
             named.append(image)

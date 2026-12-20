@@ -946,6 +946,15 @@ owner's device check is `docs/anchored-viewer.md`.
   `shown` with `finishes: true`; an older headset never asks and answers without it, and an older Mac sends no image.
   An image the headset cannot keep, or the Mac no longer has, is dropped, never the scene: the scene shows without it
   and the headset's panel says which. An image over the frame cap is left out on the Mac, with a note.
+- **The stripped copy** (decision 1186). The headset never draws the floor and stretches every image it draws, and an
+  older build refuses a room at version 9 or a layout at version 7. So `SceneMessage.make` builds the scene from
+  `HeadsetSurfaces.stripped(room:layout:)`: the room and layout with every floor image removed and every tiled image
+  removed from its finish, the color kept, a finish that was only its image becoming `.lab` with no color (its kind's
+  default, which the headset does not paint). The copy is validated again, so its versions fall back to the lowest
+  that holds them, at most `Room` 8 and `Layout` 6, and a headset of any build neither refuses the scene nor counts an
+  image missing. When anything was removed the send's notes say "Tiled finishes show as their color on the headset."
+  `VisionExport.anchoredImages` leaves out the same images, so iCloud Drive is not asked for them, and a scene's
+  `checked()` refuses a tiled rug image. Send to Vision Pro's Apple viewer reads the USDZ, which keeps the tiling.
 - **The Mac** (decision 526). The Send sheet's segmented choice picks Apple's viewer or Anchored in the room; with no
   headset paired it asks for the code. While a session is on, every commit, undo, redo, change of layout in the same
   room and answer that changes the room sends again through a `SendCoalescer` (one send in flight, the latest
