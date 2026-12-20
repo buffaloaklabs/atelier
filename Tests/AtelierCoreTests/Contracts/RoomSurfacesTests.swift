@@ -117,6 +117,30 @@ struct RoomSurfacesTests {
         #expect(try validated.validated() == validated)
     }
 
+    /// Whether a wall's finish comes from an entry of its own, by `effective`'s precedence (decision 1185).
+    @Test func wallHasOwnFinishFollowsThePrecedence() {
+        var room = Samples.room
+        var layout = Samples.layout
+        #expect(!RoomSurfaces.wallHasOwnFinish("wall-2", room: room, layout: layout))
+        // The room's `walls`, then the room's entry.
+        room.surfaces = RoomSurfaces(walls: Self.paint)
+        #expect(!RoomSurfaces.wallHasOwnFinish("wall-2", room: room, layout: layout))
+        room.surfaces?.wallFinishes = [WallFinish(wallID: "wall-2", finish: Self.green)]
+        #expect(RoomSurfaces.wallHasOwnFinish("wall-2", room: room, layout: layout))
+        #expect(RoomSurfaces.wallHasOwnFinish("wall-2", room: room, layout: nil))
+        #expect(!RoomSurfaces.wallHasOwnFinish("wall-1", room: room, layout: layout))
+        // A layout proposing only a floor leaves the room's walls in place.
+        layout.proposedSurfaces = RoomSurfaces(floor: Self.oak)
+        #expect(RoomSurfaces.wallHasOwnFinish("wall-2", room: room, layout: layout))
+        // The layout's `walls` comes before the room's entry.
+        layout.proposedSurfaces = RoomSurfaces(walls: Self.green)
+        #expect(!RoomSurfaces.wallHasOwnFinish("wall-2", room: room, layout: layout))
+        // The layout's entry comes first of all.
+        layout.proposedSurfaces?.wallFinishes = [WallFinish(wallID: "wall-1", finish: Self.paint)]
+        #expect(RoomSurfaces.wallHasOwnFinish("wall-1", room: room, layout: layout))
+        #expect(!RoomSurfaces.wallHasOwnFinish("wall-2", room: room, layout: layout))
+    }
+
     @Test func aMergedWallsFinishIsReported() {
         var room = makeRoom(outline: [
             Vec2(x: 0, z: 0), Vec2(x: 0, z: 2.5), Vec2(x: 0, z: 5), Vec2(x: 4, z: 5), Vec2(x: 4, z: 0),

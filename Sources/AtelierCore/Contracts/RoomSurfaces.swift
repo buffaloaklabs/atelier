@@ -135,6 +135,17 @@ public struct RoomSurfaces: Codable, Sendable, Equatable {
         return result
     }
 
+    /// Whether wall `wallID`'s effective finish, by `effective(room:layout:)`'s precedence, comes from an entry of its
+    /// own in `wallFinishes`, the layout's or the room's, rather than from a `walls` finish the room's walls share. A
+    /// tiled image on a wall with its own finish starts its repeat at the wall's start; one shared by the walls runs on
+    /// around the room (decision 1185).
+    public static func wallHasOwnFinish(_ wallID: String, room: Room, layout: Layout?) -> Bool {
+        let proposed = layout?.proposedSurfaces
+        if proposed?.wallFinishes.contains(where: { $0.wallID == wallID }) == true { return true }
+        if proposed?.walls != nil { return false }
+        return room.surfaces?.wallFinishes.contains { $0.wallID == wallID } == true
+    }
+
     /// One entry per wall the layout proposes a finish for, in wall order: the layout's own entry for the wall, else
     /// its proposal's `walls` (decision 844). Never reads `room.surfaces`: what the room records is what is there, and
     /// the anchored viewer paints only what a layout proposes changing.

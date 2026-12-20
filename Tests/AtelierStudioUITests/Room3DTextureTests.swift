@@ -92,6 +92,46 @@
             #expect(Room3DModels.previewCopies(of: ["made-up-chair": chair], in: views)["made-up-chair"] != copy)
         }
 
+        /// A tiled wall's and floor's materials keep `repeat` as SceneKit loads them (decisions 1182 and 1185), so the
+        /// view needs no fix of its own.
+        @Test func aTiledWallAndFloorKeepTheirWrapInSceneKit() throws {
+            let folder = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let bytes = SyntheticGLB.png(red: 140, green: 100, blue: 60)
+            let tile = SurfaceTile(
+                width: 0.3, height: 0.6, match: .straight, repeatWidth: 0.3, repeatHeight: 0.6, widthSource: .owner,
+                heightSource: .owner,
+                original: SurfaceTile.Original(
+                    digest: String(repeating: "ab", count: 32), fileExtension: .png, pixelWidth: 40, pixelHeight: 30),
+                crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 20, height: 15))
+            let wallImage = SurfaceImage(digest: SHA256Digest.hex(of: bytes), fileExtension: .png, tile: tile)
+            var floorTile = tile
+            floorTile.directionDegrees = 30
+            let floorImage = SurfaceImage(digest: wallImage.digest, fileExtension: .png, tile: floorTile)
+            let imageFile = folder.appending(path: wallImage.fileName)
+            try bytes.write(to: imageFile)
+            var room = try fixtureCatalog.room("living-rect")
+            room.surfaces = RoomSurfaces(
+                floor: SurfaceFinish(kind: .wood, source: .image, image: floorImage),
+                walls: SurfaceFinish(kind: .paint, source: .image, image: wallImage))
+            let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            let url = folder.appending(path: "tiled.usdz")
+            try USDExporter.export(
+                room: room, layout: layout, to: url,
+                options: USDExportOptions(imageFiles: [wallImage.fileName: imageFile]))
+            let scene = try SCNScene(url: url, options: nil)
+            var tiled: [SCNMaterial] = []
+            scene.rootNode.enumerateHierarchy { node, _ in
+                tiled += (node.geometry?.materials ?? []).filter { $0.name?.hasPrefix("TiledImage") == true }
+            }
+            // The floor's and the walls' roughness differ, so two materials, each on several meshes.
+            #expect(Set(tiled.compactMap(\.name)) == ["TiledImage", "TiledImage_2"])
+            for material in tiled {
+                #expect(Self.isTexture(material.diffuse.contents), "\(material.name ?? "")")
+                #expect(material.diffuse.wrapS == .repeat && material.diffuse.wrapT == .repeat)
+            }
+        }
+
         @Test func aModelThatCannotBeCopiedIsReferencedAsItIs() throws {
             let folder = try temporaryDirectory()
             defer { try? FileManager.default.removeItem(at: folder) }

@@ -75,16 +75,17 @@ public struct VisionExport: Sendable, Equatable {
             rugImages: images.rugImages)
     }
 
-    /// Every image the room's and layout's walls and the layout's rug pieces name (decision 825): the walls' from
-    /// `RoomSurfaces.effective(room:layout:)`, the rugs' from the pieces the layout's rug items name, a rug piece with
-    /// a model left out. `files` holds each whose file `library` has, by its name (none without a library);
-    /// `rugImages` each rug piece's image, by piece ID, file or not, so the exporter can say which surface it drew in
-    /// its color.
+    /// Every image the room's and layout's floor and walls and the layout's rug pieces name (decisions 825 and 1185):
+    /// the floor's and the walls' from `RoomSurfaces.effective(room:layout:)`, the rugs' from the pieces the layout's
+    /// rug items name, a rug piece with a model left out. `files` holds each whose file `library` has, by its name
+    /// (none without a library); `rugImages` each rug piece's image, by piece ID, file or not, so the exporter can say
+    /// which surface it drew in its color.
     public static func surfaceImages(
         room: Room, layout: Layout?, pieces: [Piece], library: SurfaceImageLibrary?
     ) -> (files: [String: URL], rugImages: [String: SurfaceImage]) {
-        var named: [SurfaceImage] = RoomSurfaces.effective(room: room, layout: layout).wallFinishes
-            .compactMap(\.finish.image)
+        let surfaces = RoomSurfaces.effective(room: room, layout: layout)
+        var named: [SurfaceImage] = [surfaces.floor?.image].compactMap { $0 }
+        named += surfaces.wallFinishes.compactMap(\.finish.image)
         var rugImages: [String: SurfaceImage] = [:]
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for item in layout?.items ?? [] where item.kind == .rug {
@@ -101,10 +102,12 @@ public struct VisionExport: Sendable, Equatable {
         return (files, rugImages)
     }
 
-    /// Every image the room's or layout's walls, or a rug piece without a model the layout names, show, each once:
-    /// what a send asks iCloud Drive for by name before it exports (decision 825).
+    /// Every image the room's or layout's floor or walls, or a rug piece without a model the layout names, show, each
+    /// once: what a send asks iCloud Drive for by name before it exports (decisions 825 and 1185).
     public static func namedImages(room: Room, layout: Layout, pieces: [Piece]) -> [SurfaceImage] {
-        var named = RoomSurfaces.effective(room: room, layout: layout).wallFinishes.compactMap(\.finish.image)
+        let surfaces = RoomSurfaces.effective(room: room, layout: layout)
+        var named: [SurfaceImage] = [surfaces.floor?.image].compactMap { $0 }
+        named += surfaces.wallFinishes.compactMap(\.finish.image)
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for item in layout.items where item.kind == .rug {
             if let piece = item.pieceID.flatMap({ byID[$0] }), piece.modelFile == nil, let image = piece.surfaceImage {

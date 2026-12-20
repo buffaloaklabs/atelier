@@ -17,20 +17,8 @@ final class USDExporterImageTests {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    /// A made-up 4 × 2 PNG, written under its digest's name, as the house's `images/` holds it.
     private func storedImage(quarterTurns: Int = 0, seed: UInt8 = 40) throws -> (SurfaceImage, URL) {
-        let rgba = (0..<8).flatMap { index -> [UInt8] in [seed &+ UInt8(index * 20), 90, 200, 255] }
-        let drawn = directory.appending(path: "drawn-\(UUID().uuidString).png")
-        #expect(FinishImage.writePNG(rgba, width: 4, height: 2, to: drawn))
-        let bytes = try Data(contentsOf: drawn)
-        let image = SurfaceImage(
-            digest: SHA256Digest.hex(of: bytes), fileExtension: .png, quarterTurns: quarterTurns)
-        let folder = directory.appending(path: "images")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appending(path: image.fileName)
-        try? FileManager.default.removeItem(at: url)
-        try FileManager.default.moveItem(at: drawn, to: url)
-        return (image, url)
+        try storedSurfaceImage(in: directory, quarterTurns: quarterTurns, seed: seed)
     }
 
     private func livingRect() throws -> (Room, Layout) {
@@ -43,47 +31,6 @@ final class USDExporterImageTests {
         let url = directory.appendingPathComponent("\(UUID().uuidString).usdz")
         let result = try USDExporter.export(room: room, layout: layout, to: url, options: options)
         return (url, try USDStage.open(url), result)
-    }
-
-    private func binding(_ stage: USDStage, _ path: String) -> String? {
-        stage.prim(at: USDLayer.Path(path)).relationship(named: USDToken("material:binding")).targets.first
-            .map { "\($0)" }
-    }
-
-    /// A mesh's faces in its own frame: corners, their texture coordinates and the first corner's normal, by face.
-    private struct MeshFaces {
-        var points: [[SIMD3<Double>]]
-        var coordinates: [[SIMD2<Double>]]
-        var normals: [SIMD3<Double>]
-    }
-
-    private func faces(_ stage: USDStage, _ path: String) throws -> MeshFaces {
-        let prim = stage.prim(at: USDLayer.Path(path))
-        let points: USDArray<USDValue.Vec3f> = try #require(prim.attribute(named: USDToken("points")).value())
-        let normals: USDArray<USDValue.Vec3f> = try #require(prim.attribute(named: USDToken("normals")).value())
-        let counts: USDArray<Int32> = try #require(prim.attribute(named: USDToken("faceVertexCounts")).value())
-        let indices: USDArray<Int32> = try #require(prim.attribute(named: USDToken("faceVertexIndices")).value())
-        let st: USDArray<USDValue.Vec2f>? = prim.attribute(named: USDToken("primvars:st")).value()
-        var result = MeshFaces(points: [], coordinates: [], normals: [])
-        var cursor = 0
-        for count in counts {
-            let corners = (0..<Int(count)).map { Int(indices[cursor + $0]) }
-            cursor += Int(count)
-            result.points.append(
-                corners.map { SIMD3(Double(points[$0].x), Double(points[$0].y), Double(points[$0].z)) })
-            result.coordinates.append(
-                corners.map { index in st.map { SIMD2(Double($0[index].x), Double($0[index].y)) } ?? .zero })
-            let normal = normals[corners[0]]
-            result.normals.append(SIMD3(Double(normal.x), Double(normal.y), Double(normal.z)))
-        }
-        return result
-    }
-
-    private func subsetIndices(_ stage: USDStage, _ path: String) -> [Int]? {
-        let subset = stage.prim(at: USDLayer.Path(path))
-        guard subset.isValid else { return nil }
-        let indices: USDArray<Int32>? = subset.attribute(named: USDToken("indices")).value()
-        return indices.map { $0.map(Int.init) }
     }
 
     private func roomWithWallImage(

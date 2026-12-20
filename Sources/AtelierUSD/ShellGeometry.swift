@@ -108,11 +108,17 @@ struct MeshData: Equatable, Sendable {
         }
     }
 
-    /// Adds a flat polygon at height `y`, split into triangles, facing up or down.
-    mutating func addPolygon(_ polygon: [Vec2], y: Double, facingUp: Bool) {
+    /// Adds a flat polygon at height `y`, split into triangles, facing up or down. With `textureCoordinates`, which
+    /// gives a plan point's image coordinate (`x` the image's `s`, `z` its `t`), every triangle carries the image
+    /// (decision 1185).
+    mutating func addPolygon(
+        _ polygon: [Vec2], y: Double, facingUp: Bool, textureCoordinates: ((Vec2) -> Vec2)? = nil
+    ) {
         let normal = Vec3(x: 0, y: facingUp ? 1 : -1, z: 0)
         for triangle in ShellGeometry.triangulate(polygon) {
-            addFace(triangle.map { Vec3($0, y: y) }, normal: normal)
+            addFace(
+                triangle.map { Vec3($0, y: y) }, normal: normal,
+                textureCoordinates: textureCoordinates.map { triangle.map($0) })
         }
     }
 
@@ -125,6 +131,23 @@ struct MeshData: Equatable, Sendable {
             high = Vec3(x: max(high.x, point.x), y: max(high.y, point.y), z: max(high.z, point.z))
         }
         return (low, high)
+    }
+}
+
+/// How a wall carries its image (decisions 824 and 1185): its quarter turns, and for a tiled image its tile, how far
+/// along the room's walls the wall starts (`before`, 0 for a wall with a finish of its own) and the room's ceiling
+/// height, where every repeat's top edge sits.
+struct WallImage: Equatable, Sendable {
+    var quarterTurns: Int
+    var tile: SurfaceTile?
+    var before: Double
+    var ceilingHeight: Double
+
+    init(quarterTurns: Int, tile: SurfaceTile? = nil, before: Double = 0, ceilingHeight: Double = 0) {
+        self.quarterTurns = quarterTurns
+        self.tile = tile
+        self.before = before
+        self.ceilingHeight = ceilingHeight
     }
 }
 
@@ -184,17 +207,19 @@ enum ShellGeometry {
         return pieces
     }
 
-    /// Adds wall `index`'s pieces to `mesh`. With `quarterTurns`, the wall carries an image (decision 824): each
-    /// piece is split at the wall's ends, so the parts past a corner carry none, and every face on the wall line
-    /// facing into the room carries the image stretched over the wall's whole rectangle: `u` from the wall's `end`
-    /// (0) to its `start` (1), so it reads unmirrored from inside the room, `v` from the floor (0) to the wall's
-    /// height (1), turned `quarterTurns` clockwise. An opening's gap has no face, so it shows no image; a sill's and
-    /// a lintel's inside faces show the part of the image that would be there.
+    /// Adds wall `index`'s pieces to `mesh`. With `image`, the wall carries an image (decision 824): each piece is
+    /// split at the wall's ends, so the parts past a corner carry none, and every face on the wall line facing into
+    /// the room carries the image. An untiled image is stretched over the wall's whole rectangle: `u` from the wall's
+    /// `end` (0) to its `start` (1), so it reads unmirrored from inside the room, `v` from the floor (0) to the wall's
+    /// height (1), turned `quarterTurns` clockwise. A tiled one is repeated at its tile's size
+    /// (`SurfaceTexture.tiledWall`, decision 1185): `u` in tile widths from `image.before` meters ahead of the wall's
+    /// start, `v` in tile heights from the room's ceiling. An opening's gap has no face, so it shows no image; a sill's
+    /// and a lintel's inside faces show the part of the image that would be there.
     static func addWall(
-        _ index: Int, in room: Room, thickness: Double, image quarterTurns: Int?, to mesh: inout MeshData
+        _ index: Int, in room: Room, thickness: Double, image: WallImage?, to mesh: inout MeshData
     ) {
         let pieces = wallPieces(of: index, in: room, thickness: thickness)
-        guard let quarterTurns else {
+        guard let image else {
             for piece in pieces { mesh.addPrism(piece) }
             return
         }
@@ -203,14 +228,21 @@ enum ShellGeometry {
         let direction = wall.segment.direction
         let inward = wall.inwardNormal
         func along(_ point: Vec2) -> Double { (point - wall.start).dot(direction) }
-        func image(_ corners: [Vec3], _ normal: Vec3) -> [Vec2]? {
+        func coordinates(_ corners: [Vec3], _ normal: Vec3) -> [Vec2]? {
             guard abs(normal.x - inward.x) < 1e-9, abs(normal.z - inward.z) < 1e-9, abs(normal.y) < 1e-9,
                 corners.allSatisfy({ abs((Vec2(x: $0.x, z: $0.z) - wall.start).dot(inward)) < 1e-9 })
             else { return nil }
             return corners.map { corner in
-                let u = 1 - along(Vec2(x: corner.x, z: corner.z)) / length
-                let v = corner.y / wall.height
-                let st = SurfaceTexture.coordinate(u: u, v: v, quarterTurns: quarterTurns)
+                let distance = along(Vec2(x: corner.x, z: corner.z))
+                let st =
+                    if let tile = image.tile {
+                        SurfaceTexture.tiledWall(
+                            along: distance, y: corner.y, before: image.before, ceilingHeight: image.ceilingHeight,
+                            tile: tile, quarterTurns: image.quarterTurns)
+                    } else {
+                        SurfaceTexture.coordinate(
+                            u: 1 - distance / length, v: corner.y / wall.height, quarterTurns: image.quarterTurns)
+                    }
                 return Vec2(x: st.s, z: st.t)
             }
         }
@@ -227,7 +259,7 @@ enum ShellGeometry {
                 let q = wall.start + direction * to
                 let part = Prism(base: [p, q, q + outward, p + outward], bottom: piece.bottom, top: piece.top)
                 let inside = from >= -1e-9 && to <= length + 1e-9
-                mesh.addPrism(part, image: inside ? image : nil)
+                mesh.addPrism(part, image: inside ? coordinates : nil)
             }
         }
     }

@@ -173,6 +173,23 @@ struct VisionExportTests {
         #expect(Set(found.files.keys) == [wall.fileName])
     }
 
+    /// The floor's image, the room's or the layout's proposal, is named and found like a wall's (decision 1185).
+    @Test func aFloorImageIsNamedAndFound() throws {
+        let recorded = try store(4)
+        let proposed = try store(5)
+        let library = SurfaceImageLibrary(house: house)
+        var room = try house.store(forRoom: "living-rect").room()
+        room.surfaces = RoomSurfaces(floor: SurfaceFinish(kind: .wood, source: .image, image: recorded))
+        var (layout, _) = try layout("good")
+        var found = VisionExport.surfaceImages(room: room, layout: layout, pieces: [], library: library)
+        #expect(found.files == [recorded.fileName: try library.fileURL(for: recorded).get()])
+        #expect(VisionExport.namedImages(room: room, layout: layout, pieces: []) == [recorded])
+        layout.proposedSurfaces = RoomSurfaces(floor: SurfaceFinish(kind: .tile, source: .image, image: proposed))
+        found = VisionExport.surfaceImages(room: room, layout: layout, pieces: [], library: library)
+        #expect(found.files == [proposed.fileName: try library.fileURL(for: proposed).get()])
+        #expect(VisionExport.namedImages(room: room, layout: layout, pieces: []) == [proposed])
+    }
+
     // MARK: The anchored viewer (decision 846)
 
     @Test func anchoredImagesAreProposalsOnly() throws {
