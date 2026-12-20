@@ -77,21 +77,35 @@ public enum SurfacePageReader {
         reading.name = listing.name
         reading.page = [page.canonicalURL, page.finalURL].lazy.compactMap { $0 }.first(where: Piece.isWebAddress)
 
-        // The repeat and the match.
+        // The repeat. A value with two lengths is width then height, unless V and H markers say otherwise.
         var randomRepeat = false
         for value in fields(lines, verticalRepeatLabels) + fields(lines, repeatLabels) {
             if isRandom(value) {
                 randomRepeat = true
                 break
             }
-            let found = positiveLengths(in: value)
+            let found = markedLengths(in: value).filter { $0.meters.isFinite && $0.meters > 0 }
             if found.count >= 2 {
-                reading.repeatWidth = found[0]
-                reading.repeatHeight = found[1]
+                let vertical = found.firstIndex { $0.marker == .vertical }
+                let horizontal = found.firstIndex { $0.marker == .horizontal }
+                switch (horizontal, vertical) {
+                case (let h?, let v?) where h != v:
+                    (reading.repeatWidth, reading.repeatHeight) = (found[h].meters, found[v].meters)
+                case (nil, let v?):
+                    (reading.repeatWidth, reading.repeatHeight) = (found[v == 0 ? 1 : 0].meters, found[v].meters)
+                case (let h?, nil):
+                    (reading.repeatWidth, reading.repeatHeight) = (found[h].meters, found[h == 0 ? 1 : 0].meters)
+                default:
+                    (reading.repeatWidth, reading.repeatHeight) = (found[0].meters, found[1].meters)
+                }
                 break
             }
             if let first = found.first {
-                reading.repeatHeight = first
+                if first.marker == .horizontal {
+                    reading.repeatWidth = first.meters
+                } else {
+                    reading.repeatHeight = first.meters
+                }
                 break
             }
         }
@@ -100,19 +114,9 @@ public enum SurfacePageReader {
                 fields(lines, horizontalRepeatLabels).lazy.compactMap { positiveLengths(in: $0).first }
                 .first
         }
-        for value in fields(lines, matchLabels) {
-            if let match = match(value) {
-                reading.match = match
-                if isRandom(value) { randomRepeat = true }
-                break
-            }
-        }
-        if randomRepeat {
-            reading.repeatWidth = nil
-            reading.repeatHeight = nil
-            reading.match = reading.match ?? .straight
-            reading.notes.append("The page gives a random match: the pattern has no repeat to line up.")
-        }
+        // The match's values are read once the product is known, since a wallpaper's "offset" is its half drop.
+        let matchValues = fields(lines, matchLabels)
+        if matchValues.contains(where: isRandom) { randomRepeat = true }
         reading.rollWidth = fields(lines, rollWidthLabels).lazy.compactMap { positiveLengths(in: $0).first }.first
 
         // A tile's face size.
@@ -152,7 +156,29 @@ public enum SurfacePageReader {
         // What the page sells.
         let heading = words([listing.name, page.title, page.metaDescription].compactMap { $0 }.joined(separator: " "))
         let body = words(lines.joined(separator: " "))
-        reading.product = product(kind: kind, heading: heading, body: body, reading: reading)
+        let matchRead = randomRepeat || matchValues.contains { match($0, wallpaper: true) != .unknown }
+        reading.product = product(kind: kind, heading: heading, body: body, reading: reading, matchRead: matchRead)
+
+        // The match.
+        for value in matchValues {
+            switch match(value, wallpaper: reading.product == .wallpaper) {
+            case .match(let match):
+                reading.match = match
+            case .unsupportedDrop(let fraction):
+                reading.notes.append(
+                    "The page gives a \(fraction) drop match, which Drawing Room does not draw: the swatch's repeat "
+                        + "decides the match.")
+            case .unknown:
+                continue
+            }
+            break
+        }
+        if randomRepeat {
+            reading.repeatWidth = nil
+            reading.repeatHeight = nil
+            reading.match = reading.match ?? .straight
+            reading.notes.append("The page gives a random match: the pattern has no repeat to line up.")
+        }
         if reading.product == .plank || reading.product == .tile {
             reading.layoutNotDrawn = notDrawnLayouts.first {
                 containsWord($0, in: heading) || containsWord($0, in: body)
@@ -253,23 +279,38 @@ public enum SurfacePageReader {
         return containsWord("random", in: lower) || lower.contains("free match")
     }
 
-    /// The match a value names.
-    static func match(_ value: String) -> SurfaceTile.Match? {
+    /// What a match's value says.
+    enum MatchReading: Equatable {
+        case match(SurfaceTile.Match)
+        /// A drop by a third or a quarter, which no `SurfaceTile.Match` draws: "⅓" or "¼".
+        case unsupportedDrop(String)
+        case unknown
+    }
+
+    /// The match a value names. A drop by half ("Half drop", "1/2 Drop", "Drop match") is a half drop; a drop by a
+    /// third or a quarter is not drawn, so the swatch's shear decides. A random or free match is straight. An offset
+    /// by a third or a quarter is that offset; a brick is a half brick; a bare "offset" or "1/2 offset" is a half drop
+    /// on a wallpaper, where the word means one, and a half brick on anything else.
+    static func match(_ value: String, wallpaper: Bool) -> MatchReading {
         let lower = value.lowercased()
         let spaced = words(value)
-        if isRandom(value) { return .straight }
-        if spaced.contains("half drop") || spaced.contains("drop match") { return .halfDrop }
-        if lower.contains("1/4") || lower.contains("¼") || spaced.contains("quarter") { return .offset(denominator: 4) }
-        if lower.contains("1/3") || lower.contains("⅓") || spaced.contains("third") { return .offset(denominator: 3) }
-        if spaced.contains("half brick") || spaced.contains("brick") || spaced.contains("offset")
-            || lower.contains("1/2")
-        {
-            return .offset(denominator: 2)
+        let quarter = lower.contains("1/4") || lower.contains("¼") || containsWord("quarter", in: spaced)
+        let third = lower.contains("1/3") || lower.contains("⅓") || containsWord("third", in: spaced)
+        let half = lower.contains("1/2") || lower.contains("½") || containsWord("half", in: spaced)
+        if isRandom(value) { return .match(.straight) }
+        if containsWord("drop", in: spaced) {
+            if third { return .unsupportedDrop("⅓") }
+            if quarter { return .unsupportedDrop("¼") }
+            return .match(.halfDrop)
         }
-        if spaced.contains("straight") || spaced.contains("set match") || spaced.contains("straight across") {
-            return .straight
+        if quarter { return .match(.offset(denominator: 4)) }
+        if third { return .match(.offset(denominator: 3)) }
+        if containsWord("brick", in: spaced) { return .match(.offset(denominator: 2)) }
+        if containsWord("offset", in: spaced) || half {
+            return .match(wallpaper ? .halfDrop : .offset(denominator: 2))
         }
-        return nil
+        if containsWord("straight", in: spaced) || spaced.contains("set match") { return .match(.straight) }
+        return .unknown
     }
 
     /// Whether the page labels lengths as a range ("Lengths: 12 in to 72 in", "random lengths"), as a plank floor's
@@ -282,25 +323,27 @@ public enum SurfacePageReader {
         }
     }
 
-    /// What the page sells: a `wood` finish's page, or one whose words name a plank, is a plank floor; then a
-    /// wallpaper by its words or by a repeat, match or roll width read; then a `tile` finish's page or one whose
-    /// words name a tile, or a tile size read.
+    /// What the page sells: a `wood` finish's page is a plank floor and a `tile` finish's a tile. Otherwise the
+    /// words of the product's name, title and meta description, then of the text: a wallpaper's words first; a plank's
+    /// unless the page gives a repeat, a match or a roll width, which a plank floor never does ("Faux Wood Plank
+    /// Wallpaper" is a wallpaper); then a tile's. With no such word, a repeat, match or roll width read makes a
+    /// wallpaper, a tile size a tile and a plank width a plank.
     static func product(
-        kind: SurfaceKind?, heading: String, body: String, reading: SurfacePageReading
+        kind: SurfaceKind?, heading: String, body: String, reading: SurfacePageReading, matchRead: Bool
     ) -> SurfacePageReading.Product {
         let plankWords = ["plank", "planks", "strip", "hardwood", "engineered", "lvp", "floorboard", "floorboards"]
         let wallpaperWords = ["wallpaper", "wallpapers", "wallcovering", "wallcoverings"]
         let tileWords = ["tile", "tiles", "porcelain", "ceramic", "mosaic", "terrazzo"]
         if kind == .wood { return .plank }
         if kind == .tile { return .tile }
+        let patterned =
+            matchRead || reading.repeatHeight != nil || reading.repeatWidth != nil || reading.rollWidth != nil
         for text in [heading, body] {
-            if plankWords.contains(where: { containsWord($0, in: text) }) { return .plank }
             if wallpaperWords.contains(where: { containsWord($0, in: text) }) { return .wallpaper }
+            if !patterned, plankWords.contains(where: { containsWord($0, in: text) }) { return .plank }
             if tileWords.contains(where: { containsWord($0, in: text) }) { return .tile }
         }
-        if reading.repeatHeight != nil || reading.repeatWidth != nil || reading.rollWidth != nil {
-            return .wallpaper
-        }
+        if patterned { return .wallpaper }
         if reading.tileWidth != nil { return .tile }
         if reading.plankFaceWidth != nil || reading.plankWidthsNamed.count > 1 { return .plank }
         return .unknown
@@ -316,9 +359,10 @@ public enum SurfacePageReader {
 
     // MARK: Lengths
 
-    /// A unit of length as a page writes it; a unit of letters ends where the word does.
+    /// A unit of length as a page writes it, ending where the word does and not followed by an area's or a volume's
+    /// power ("m2", "ft²").
     private static let unitPattern =
-        #"(?:millimet(?:er|re)s?|mm(?![a-z])|centimet(?:er|re)s?|cm(?![a-z])|met(?:er|re)s?|m(?![a-z])|inch(?:es)?|in(?![a-z])|feet|foot|ft(?![a-z])|"|')"#
+        #"(?:(?:millimet(?:er|re)s?|mm|centimet(?:er|re)s?|cm|met(?:er|re)s?|m|inch(?:es)?|in|feet|foot|ft)(?![a-z0-9²³])|"(?![0-9²³])|'(?![0-9²³]))"#
     private static let numberPattern = #"(?<![0-9a-z.])([0-9]+(?:\.[0-9]+)?)"#
 
     /// Feet and inches together; a size with one unit for both numbers, or a unit each; a single length.
@@ -343,28 +387,51 @@ public enum SurfacePageReader {
         }
     }
 
+    /// Which way a length runs, when the page marks it: "27 in V", "21 in (H)", "27 in vertical".
+    enum Marker: Equatable {
+        case vertical
+        case horizontal
+    }
+
+    /// A V or H marker, or the word, right after a length.
+    private static let markerPattern = try? NSRegularExpression(
+        pattern: #"^\s*\(?\s*(v|vert|vertical|h|horiz|horizontal)(?![a-z])"#, options: [.caseInsensitive])
+
     /// Every length in `text`, in meters, in order: feet and inches together ("1 ft 8.5 in", `8' 6"`), a size with
     /// one unit for both numbers ("12 x 24 in", "30 x 60 cm"), and single lengths in millimeters, centimeters,
-    /// meters, inches or feet. Fractions ("20 1/2 in", "20½″") are read first; a number with no unit is not a length.
-    /// Each length is read by `Length.parse`.
+    /// meters, inches or feet. Fractions ("20 1/2 in", "20½″") are read first; a number with no unit is not a length,
+    /// and an area ("2.18 m2", "15 ft²") is not one. Each length is read by `Length.parse`.
     static func lengths(in text: String) -> [Double] {
+        markedLengths(in: text).map(\.meters)
+    }
+
+    /// `lengths(in:)`, each single length with the V or H marker written right after it, if any.
+    static func markedLengths(in text: String) -> [(meters: Double, marker: Marker?)] {
         let normalized = normalizedForLengths(text)
         let range = NSRange(normalized.startIndex..., in: normalized)
-        var found: [Double] = []
+        var found: [(meters: Double, marker: Marker?)] = []
+        func marker(after match: NSTextCheckingResult) -> Marker? {
+            guard let end = Range(match.range, in: normalized)?.upperBound else { return nil }
+            let rest = String(normalized[end...])
+            guard let found = markerPattern?.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)),
+                let word = group(found, 1, in: rest)
+            else { return nil }
+            return word.lowercased().hasPrefix("v") ? .vertical : .horizontal
+        }
         for match in lengthPattern?.matches(in: normalized, range: range) ?? [] {
             if let feet = group(match, 1, in: normalized), let inches = group(match, 2, in: normalized) {
-                if let meters = Length.parse("\(feet) ft \(inches) in") { found.append(meters) }
+                if let meters = Length.parse("\(feet) ft \(inches) in") { found.append((meters, marker(after: match))) }
             } else if let first = group(match, 3, in: normalized), let second = group(match, 5, in: normalized),
                 let secondUnit = group(match, 6, in: normalized)
             {
                 let firstUnit = group(match, 4, in: normalized) ?? secondUnit
                 for (number, unit) in [(first, firstUnit), (second, secondUnit)] {
-                    if let meters = parse(number, unit) { found.append(meters) }
+                    if let meters = parse(number, unit) { found.append((meters, nil)) }
                 }
             } else if let value = group(match, 7, in: normalized), let unit = group(match, 8, in: normalized),
                 let meters = parse(value, unit)
             {
-                found.append(meters)
+                found.append((meters, marker(after: match)))
             }
         }
         return found

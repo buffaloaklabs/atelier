@@ -18,16 +18,20 @@ public enum SwatchFinding: Sendable, Equatable {
     }
 }
 
-/// One downloaded swatch: its address (none for a dropped file), its bytes, its pixels and what was found in them.
+/// One downloaded swatch: its address (none for a dropped file), the file its bytes were kept in, its pixels and what
+/// was found in them. The bytes stay on disk, not in memory, so a page's candidates hold their decoded images alone;
+/// the chosen one's file is what the house stores.
 public struct SwatchCandidate: Sendable, Equatable {
     public var url: URL?
-    public var bytes: Data
+    /// The downloaded bytes, in the reader's work folder; `nil` for bytes handed to `analyze`, which the caller
+    /// keeps.
+    public var file: URL?
     public var image: SwatchImage
     public var finding: SwatchFinding
 
-    public init(url: URL?, bytes: Data, image: SwatchImage, finding: SwatchFinding) {
+    public init(url: URL?, file: URL?, image: SwatchImage, finding: SwatchFinding) {
         self.url = url
-        self.bytes = bytes
+        self.file = file
         self.image = image
         self.finding = finding
     }
@@ -39,6 +43,9 @@ public struct SwatchCandidate: Sendable, Equatable {
 public struct SurfaceTileReader: Sendable {
     /// The most bytes one candidate may hold, by its declared length and by the bytes received. Changeable.
     public static let maximumImageBytes: Int64 = 20 * 1024 * 1024
+    /// The most pixels a swatch may decode to, 64 megapixels (64,000,000): the coder refuses more from the image's
+    /// header, so a small file cannot decode to gigabytes. Changeable.
+    public static let maximumDecodedPixels = 64_000_000
     /// The smallest short side, in pixels, of a decoded swatch worth reading: a 1 × 1 pixel or a tracking image is
     /// skipped, as an undecodable file is. Changeable.
     public static let minimumDecodedSide = 32
@@ -47,8 +54,8 @@ public struct SurfaceTileReader: Sendable {
     private let coder: any SwatchImageCoding
     private let workFolder: URL
 
-    /// `workFolder` holds each download while it is read; it is created when missing, and each file is removed once
-    /// read.
+    /// `workFolder` holds each download; it is created when missing. A candidate's file stays there, and every other
+    /// download is removed once read; the caller removes the folder when it is done with the candidates.
     public init(transport: any HTTPTransport, coder: any SwatchImageCoding, workFolder: URL) {
         self.transport = transport
         self.coder = coder
@@ -64,15 +71,25 @@ public struct SurfaceTileReader: Sendable {
         for (index, url) in SwatchCandidates.collect(page).enumerated() {
             if Task.isCancelled { break }
             let file = workFolder.appending(path: "swatch-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: file) }
             do {
                 try await transport.download(url, to: file, maximumBytes: Self.maximumImageBytes) { _ in }
             } catch {
+                try? FileManager.default.removeItem(at: file)
                 continue
             }
-            guard let bytes = try? Data(contentsOf: file), Int64(bytes.count) <= Self.maximumImageBytes,
-                let candidate = analyze(bytes, url: url, reading: reading)
-            else { continue }
+            // The bytes live only inside this closure, so they are released once decoded or skipped: only the decoded
+            // image is held.
+            let analyzed: SwatchCandidate? = {
+                guard let bytes = try? Data(contentsOf: file), Int64(bytes.count) <= Self.maximumImageBytes else {
+                    return nil
+                }
+                return analyze(bytes, url: url, reading: reading)
+            }()
+            guard var candidate = analyzed else {
+                try? FileManager.default.removeItem(at: file)
+                continue
+            }
+            candidate.file = file
             found.append((index, candidate))
         }
         return found.sorted {
@@ -98,6 +115,6 @@ public struct SurfaceTileReader: Sendable {
             case .failure(let refusal): finding = .none(TileText.noRepeat(refusal))
             }
         }
-        return SwatchCandidate(url: url, bytes: bytes, image: image, finding: finding)
+        return SwatchCandidate(url: url, file: nil, image: image, finding: finding)
     }
 }

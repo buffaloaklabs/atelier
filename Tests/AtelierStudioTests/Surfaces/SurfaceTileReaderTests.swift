@@ -37,6 +37,27 @@ struct SurfaceTileReaderTests {
         #expect(coder.decode(Data()) == nil)
     }
 
+    /// The pixel cap is checked from the header: a coder with a lower cap refuses an image it would otherwise read.
+    @Test func theStandInCoderRefusesTooManyPixels() throws {
+        let image = MadeUpSwatches.lattice(cell: (width: 10, height: 10), shear: 1, across: 2, down: 2)
+        #expect(StandInSwatchImageCoder(maximumPixels: 400).decode(try bytes(image)) == image)
+        #expect(StandInSwatchImageCoder(maximumPixels: 399).decode(try bytes(image)) == nil)
+    }
+
+    /// A header declaring 10,000 × 10,000 pixels, over `maximumDecodedPixels`, is skipped without being decoded.
+    @Test func anImageOverThePixelCapIsSkipped() async throws {
+        var header = Data("SWATCH1\n".utf8)
+        for value in [UInt32(10_000), UInt32(10_000)] {
+            withUnsafeBytes(of: value.littleEndian) { header.append(contentsOf: $0) }
+        }
+        header.append(Data(count: 4096))
+        #expect(10_000 * 10_000 > SurfaceTileReader.maximumDecodedPixels)
+        let transport = StandInTransport([url("huge-pixels"): .body(header), url("good"): .body(try bytes(Self.flat))])
+        let found = await reader(transport).candidates(
+            for: page(["huge-pixels", "good"]), reading: SurfacePageReading(product: .wallpaper))
+        #expect(found.map(\.url?.lastPathComponent) == ["good.png"])
+    }
+
     @Test func theBestScoringCandidateComesFirst() async throws {
         let transport = StandInTransport([
             url("flat"): .body(try bytes(Self.flat)), url("lattice"): .body(try bytes(Self.lattice)),
@@ -79,6 +100,10 @@ struct SurfaceTileReaderTests {
         let found = await reader(transport).candidates(
             for: page(["html", "huge", "empty", "pixel", "good"]), reading: SurfacePageReading(product: .wallpaper))
         #expect(found.map(\.url?.lastPathComponent) == ["good.png"])
+        // Only the kept candidate's bytes stay, on disk.
+        let file = try #require(found.first?.file)
+        #expect(coder.decode(try Data(contentsOf: file)) == Self.lattice)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [file.lastPathComponent])
     }
 
     @Test func noCandidateDownloadedGivesNone() async throws {

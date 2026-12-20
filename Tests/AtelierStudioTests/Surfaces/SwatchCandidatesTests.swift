@@ -66,4 +66,18 @@ struct SwatchCandidatesTests {
             ])
         #expect(SwatchCandidates.collect(page).map(\.lastPathComponent) == ["lazy-large.jpg"])
     }
+
+    @Test func theLargestImageAtAnAddressDecides() {
+        let page = ProductPage(
+            finalURL: "https://www.example.com/grid",
+            images: [
+                ProductPage.PageImage(
+                    url: "https://images.example.com/chip.jpg?w=80", width: 80, height: 80, alt: "Colorway",
+                    inControl: true),
+                ProductPage.PageImage(
+                    url: "https://images.example.com/chip.jpg?w=1200", width: 1200, height: 1200, alt: "Colorway"),
+            ])
+        #expect(
+            SwatchCandidates.collect(page).map(\.absoluteString) == ["https://images.example.com/chip.jpg?w=1200"])
+    }
 }

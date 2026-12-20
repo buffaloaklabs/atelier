@@ -84,10 +84,49 @@ struct SurfacePageReaderTests {
     @Test(arguments: [
         ("Half drop", SurfaceTile.Match.halfDrop), ("Straight match", .straight), ("Set match", .straight),
         ("Half brick", .offset(denominator: 2)), ("1/3 offset", .offset(denominator: 3)),
+        ("1/2 Drop", .halfDrop), ("Half-Drop", .halfDrop), ("Drop match", .halfDrop), ("Offset", .halfDrop),
+        ("1/2 offset", .halfDrop),
     ])
     func matchesReadByName(_ text: String, _ match: SurfaceTile.Match) {
         let reading = SurfacePageReader.read(page("Wallpaper\nPattern match: \(text)"), kind: nil)
+        #expect(reading.product == .wallpaper)
         #expect(reading.match == match, "\(text)")
+    }
+
+    /// On a tile, an offset is a half brick, never a half drop.
+    @Test(arguments: ["1/2 offset", "Offset"])
+    func aTilesOffsetIsAHalfBrick(_ text: String) {
+        let reading = SurfacePageReader.read(page("Porcelain tile\nPattern match: \(text)"), kind: .tile)
+        #expect(reading.match == .offset(denominator: 2), "\(text)")
+    }
+
+    /// A drop by a third or a quarter is not drawn: the swatch's shear decides, and the reading says so.
+    @Test(arguments: ["1/3 Drop", "¼ drop"])
+    func aThirdOrQuarterDropIsLeftToTheSwatch(_ text: String) {
+        let reading = SurfacePageReader.read(page("Wallpaper\nPattern match: \(text)"), kind: nil)
+        #expect(reading.match == nil, "\(text)")
+        #expect(reading.notes.contains { $0.contains("drop match") }, "\(reading.notes)")
+    }
+
+    @Test func aWallpapersWordsWinOverAPlanks() {
+        #expect(
+            SurfacePageReader.read(page("Peel and stick", title: "Faux Wood Plank Wallpaper"), kind: nil).product
+                == .wallpaper)
+        let patterned = SurfacePageReader.read(
+            page("Pattern repeat: 21 in\nMatch: Straight", title: "Made-Up Barn Plank"), kind: nil)
+        #expect(patterned.product == .wallpaper)
+    }
+
+    @Test(arguments: ["Repeat: 27 in V x 21 in H", "Pattern repeat: 21 in H x 27 in V", "Repeat: 27 in (V), 21 in"])
+    func vAndHMarkersAreHonored(_ line: String) {
+        let reading = SurfacePageReader.read(page("Wallpaper\n\(line)"), kind: nil)
+        #expect(abs((reading.repeatHeight ?? 0) - 0.6858) < 1e-9, "\(line)")
+        #expect(abs((reading.repeatWidth ?? 0) - 0.5334) < 1e-9, "\(line)")
+    }
+
+    @Test(arguments: ["2.18 m2", "5.3 m²", "56 ft²", "12 cm2"])
+    func anAreaIsNotALength(_ text: String) {
+        #expect(SurfacePageReader.read(page("Wallpaper\nRoll width: \(text)"), kind: nil).rollWidth == nil, "\(text)")
     }
 
     @Test(arguments: ["Engineered hardwood floor", "Made-up LVP flooring", "Wide oak plank"])

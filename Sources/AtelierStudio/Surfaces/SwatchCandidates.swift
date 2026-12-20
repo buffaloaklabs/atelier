@@ -15,33 +15,35 @@ public enum SwatchCandidates {
     /// least `minimumSide` on its short side (or its declared srcset width), each once by address without query, page
     /// order.
     ///
-    /// An image the product's record or Open Graph names is checked against the page's image of the same address
-    /// when there is one, and kept when the page shows no such image, since its size is unknown; a page image whose
-    /// size the page does not give at all is skipped. At most `maximumCount`.
+    /// Each address is checked against the largest of the page's images at that address, with or without a query;
+    /// an image the product's record or Open Graph names that the page does not show is kept, its size unknown, and a
+    /// page image whose size the page does not give at all is skipped. "Page order" is this order: the JSON-LD
+    /// images, then Open Graph's, then the swatches in page order. At most `maximumCount`.
     public static func collect(_ page: ProductPage) -> [URL] {
         let base = page.finalURL
+        // A page may show one image at several sizes; the largest stands for its address.
         var imagesByKey: [String: ProductPage.PageImage] = [:]
         for image in page.images {
-            if let key = ListingParser.imageKey(image.url, base: base), imagesByKey[key] == nil {
-                imagesByKey[key] = image
-            }
+            guard let key = ListingParser.imageKey(image.url, base: base) else { continue }
+            if let kept = imagesByKey[key], shortSide(kept) >= shortSide(image) { continue }
+            imagesByKey[key] = image
         }
         let listing = ListingParser.parse(page)
         let swatches = ListingParser.swatchLikeImages(
             page.images, base: base, selection: listing.selection, productName: listing.name)
         let named = ListingParser.productImageURLs(page) + page.openGraphImages
+        // A swatch is fetched at its address's largest size.
         let ordered =
-            named.map { (raw: $0, image: imagesByKey[ListingParser.imageKey($0, base: base) ?? ""]) }
-            + swatches.map { (raw: $0.url, image: Optional($0)) }
+            named + swatches.map { imagesByKey[ListingParser.imageKey($0.url, base: base) ?? ""]?.url ?? $0.url }
 
         var seen: Set<String> = []
         var found: [URL] = []
-        for (raw, image) in ordered {
+        for raw in ordered {
             guard let key = ListingParser.imageKey(raw, base: base),
                 let absolute = ListingParser.absolute(raw, base: base),
                 let url = URL(string: absolute)
             else { continue }
-            if let image, !isLargeEnough(image) { continue }
+            if let image = imagesByKey[key], !isLargeEnough(image) { continue }
             guard seen.insert(key).inserted else { continue }
             found.append(url)
             if found.count == maximumCount { break }
@@ -52,7 +54,12 @@ public enum SwatchCandidates {
     /// Whether a page image is at least `minimumSide` on its short side, or, not yet loaded (0 by 0), declares a
     /// `srcset` width that is.
     static func isLargeEnough(_ image: ProductPage.PageImage) -> Bool {
-        if image.width == 0 && image.height == 0 { return (image.declaredWidth ?? 0) >= minimumSide }
-        return min(image.width, image.height) >= minimumSide
+        shortSide(image) >= minimumSide
+    }
+
+    /// An image's short side in pixels, or a lazy image's declared `srcset` width; 0 when the page gives neither.
+    static func shortSide(_ image: ProductPage.PageImage) -> Int {
+        if image.width == 0 && image.height == 0 { return image.declaredWidth ?? 0 }
+        return min(image.width, image.height)
     }
 }
