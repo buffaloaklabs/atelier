@@ -1,7 +1,8 @@
 import Foundation
 
-/// Made-up swatches drawn in pure Swift (decision 1187): a repeating motif on a lattice, for the repeat finder's tests
-/// and the `--surface-page` screenshots. Nothing here comes from a real product.
+/// Made-up swatches drawn in pure Swift (decisions 1187 and 1188): a repeating motif on a lattice and a plank floor,
+/// for the repeat and plank finders' tests and the `--surface-page` screenshots. Nothing here comes from a real
+/// product.
 public enum MadeUpSwatches {
     /// `across × down` cells of `cell` pixels, each holding the same motif: an ellipse and a smaller rectangle off its
     /// center, on a pale ground, so the motif has no symmetry the finder could mistake for a repeat.
@@ -69,6 +70,119 @@ public enum MadeUpSwatches {
                     bytes[offset + 1] = byte(color.1 * light + jitter)
                     bytes[offset + 2] = byte(color.2 * light + jitter)
                 }
+            }
+        }
+        return SwatchImage(width: width, height: height, rgba: rgba)
+    }
+
+    /// A made-up plank floor (decision 1188): planks of `widths` pixels stacked down the image with the grain along x,
+    /// `length` pixels long, the image `length × widths.sum()`. Each plank has its own tone, a darkened row along each
+    /// long edge (`seamStrength`, so two planks meet in a two-pixel seam and the image's top and bottom rows are a
+    /// plank's edge), and three to five soft dark grain streaks at seeded places across it, each up to `streakStrength`
+    /// deep and fading along the grain. `buttJoints` adds one end joint per plank at a seeded place along it, a dark
+    /// line across the plank of `seamStrength` with the tone changing past it, as a new board starts.
+    ///
+    /// `angleDegrees` turns the floor counterclockwise as seen about the image's center, the image keeping its size:
+    /// the planks repeat across it in the order given, so a floor turned near a quarter shows more of them. A turned
+    /// floor is drawn with four samples a pixel. `seed` draws the tones, streaks, joints and a fine noise.
+    public static func planks(
+        widths: [Int], length: Int, buttJoints: Bool, seamStrength: Double, streakStrength: Double,
+        angleDegrees: Double = 0, seed: UInt64 = 1
+    ) -> SwatchImage {
+        let plankWidths = widths.map { max($0, 1) }
+        let width = max(length, 0)
+        let height = plankWidths.reduce(0, +)
+        guard width > 0, height > 0 else { return SwatchImage(width: width, height: height, rgba: []) }
+        var random = SplitMix(state: seed)
+        struct Streak {
+            var center: Double
+            var halfWidth: Double
+            var depth: Double
+            var wavelength: Double
+            var phase: Double
+        }
+        struct Board {
+            var top: Double
+            var width: Double
+            var tone: Double
+            var jointTone: Double
+            var joint: Double?
+            var streaks: [Streak]
+        }
+        var boards = [Board]()
+        var top = 0.0
+        for plankWidth in plankWidths {
+            let side = Double(plankWidth)
+            let tone = (random.nextUnit() * 2 - 1) * 0.06
+            let jointTone = (random.nextUnit() * 2 - 1) * 0.06
+            let joint: Double? = buttJoints ? random.nextUnit() * Double(width) : nil
+            let streakCount = 3 + Int(random.nextUnit() * 3)
+            var streaks = [Streak]()
+            for _ in 0..<streakCount {
+                streaks.append(
+                    Streak(
+                        center: 2 + random.nextUnit() * max(side - 4, 0), halfWidth: 0.8 + random.nextUnit() * 1.2,
+                        depth: streakStrength * (0.5 + 0.5 * random.nextUnit()),
+                        wavelength: Double(width) * (0.4 + random.nextUnit()), phase: random.nextUnit() * 2 * .pi))
+            }
+            boards.append(
+                Board(top: top, width: side, tone: tone, jointTone: jointTone, joint: joint, streaks: streaks))
+            top += side
+        }
+        let total = Double(height)
+        let wood = (0.62, 0.45, 0.30)
+        let radians = angleDegrees * .pi / 180
+        let cosine = cos(radians)
+        let sine = sin(radians)
+        let halfWidth = Double(width) / 2
+        let halfHeight = Double(height) / 2
+        let samples: [(Double, Double)] =
+            angleDegrees == 0 ? [(0.5, 0.5)] : [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
+
+        /// The floor's brightness at a point of the plank frame: u along the grain, v across it.
+        func shade(_ u: Double, _ v: Double) -> Double {
+            let across = (v.truncatingRemainder(dividingBy: total) + total).truncatingRemainder(dividingBy: total)
+            var index = 0
+            while index < boards.count - 1 && across >= boards[index].top + boards[index].width {
+                index += 1
+            }
+            let board = boards[index]
+            let t = across - board.top
+            var light = 1.0
+            if let joint = board.joint {
+                light += abs(u - joint) < 1 ? -seamStrength : (u > joint ? board.jointTone : board.tone)
+            } else {
+                light += board.tone
+            }
+            for streak in board.streaks {
+                let reach = 1 - abs(t - streak.center) / streak.halfWidth
+                guard reach > 0 else { continue }
+                let fade = 0.75 + 0.25 * sin(2 * .pi * u / streak.wavelength + streak.phase)
+                light *= 1 - streak.depth * reach * fade
+            }
+            if t < 1 || t >= board.width - 1 {
+                light *= 1 - seamStrength
+            }
+            return light
+        }
+
+        var rgba = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                var light = 0.0
+                for sample in samples {
+                    let dx = Double(x) + sample.0 - halfWidth
+                    let dy = Double(y) + sample.1 - halfHeight
+                    let u = dx * cosine - dy * sine + halfWidth
+                    let v = dx * sine + dy * cosine + halfHeight
+                    light += shade(u, v)
+                }
+                light /= Double(samples.count)
+                light += (random.nextUnit() * 2 - 1) * 0.015
+                let offset = (y * width + x) * 4
+                rgba[offset] = byte(wood.0 * light)
+                rgba[offset + 1] = byte(wood.1 * light)
+                rgba[offset + 2] = byte(wood.2 * light)
             }
         }
         return SwatchImage(width: width, height: height, rgba: rgba)

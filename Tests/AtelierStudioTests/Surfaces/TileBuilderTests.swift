@@ -109,6 +109,45 @@ struct TileBuilderTests {
         #expect(worst <= 2)
     }
 
+    private static let digest = "3f9a0c4e1b7d2a65" + String(repeating: "0", count: 48)
+
+    @Test(arguments: [0.0, 87.0])
+    func aPlankUnitIsWholePlanksAcrossWithTheGrainAlongS(angle: Double) throws {
+        let drawn = MadeUpSwatches.planks(
+            widths: Array(repeating: 40, count: 6), length: 600, buttJoints: true, seamStrength: 0.6,
+            streakStrength: 0.3, angleDegrees: angle)
+        let found = try PlankFinder.find(in: drawn).get()
+        let unit = TileBuilder.plankUnit(from: drawn, finding: found, seedDigest: Self.digest)
+        #expect(abs(Double(unit.height) - Double(found.count) * found.spacing) <= 1)
+        let alongGrain = found.grainVertical ? found.crop.height : found.crop.width
+        #expect(unit.width == alongGrain)
+    }
+
+    @Test func thePlankShiftIsStaggeredAndRepeatable() throws {
+        let drawn = MadeUpSwatches.planks(
+            widths: Array(repeating: 40, count: 6), length: 600, buttJoints: false, seamStrength: 0.6,
+            streakStrength: 0.3)
+        let found = try PlankFinder.find(in: drawn).get()
+        let shifts = TileBuilder.plankShifts(count: found.count, length: found.crop.width, seedDigest: Self.digest)
+        #expect(shifts.count == found.count)
+        #expect(Set(shifts).count == shifts.count)
+        #expect(shifts.allSatisfy { $0 >= 0 && $0 < found.crop.width })
+        let unit = TileBuilder.plankUnit(from: drawn, finding: found, seedDigest: Self.digest)
+        #expect(unit == TileBuilder.plankUnit(from: drawn, finding: found, seedDigest: Self.digest))
+        // Each strip of the unit is the crop's strip shifted cyclically by its own amount.
+        let crop = drawn.cropped(found.crop)
+        let first = Int(found.seams[0].rounded())
+        for (strip, shift) in shifts.enumerated() {
+            let y = Int(found.seams[strip].rounded()) - first + 4
+            for x in stride(from: 0, to: unit.width, by: 37) {
+                #expect(pixel(unit, (x + shift) % unit.width, y) == pixel(crop, x, y))
+            }
+        }
+        let other = TileBuilder.plankUnit(
+            from: drawn, finding: found, seedDigest: "77" + String(repeating: "1", count: 62))
+        #expect(other != unit)
+    }
+
     @Test func aQuarterTurnMovesTheTopRowToTheRightColumn() {
         let source = Self.repeatImage
         let turned = source.turnedQuarter()
