@@ -816,7 +816,7 @@
         },
         "plank" : {
           "additionalProperties" : false,
-          "description" : "A plank floor's reading: the face width read from the page, the planks counted across the repeat, and the seams found, in the original's pixels across the grain.",
+          "description" : "A plank floor's reading: the face width read from the page, the planks counted across the repeat, the seams found, in the original's pixels across the grain, and their slope.",
           "properties" : {
             "count" : {
               "type" : "integer"
@@ -835,6 +835,12 @@
                 "type" : "number"
               },
               "type" : "array"
+            },
+            "slope" : {
+              "description" : "Across the grain per pixel along it, in the original turned so its grain runs along x; the crop lies in the frame sheared straight by it. Absent when straight.",
+              "maximum" : 0.1227845609029046,
+              "minimum" : -0.1227845609029046,
+              "type" : "number"
             }
           },
           "required" : [

@@ -136,6 +136,28 @@ struct SurfaceTileTests {
         #expect(paths(tile).isEmpty)
     }
 
+    @Test func aPlankSlopeRoundTripsAndIsEncodedOnlyWhenPresent() throws {
+        // The sample's plank has no slope, and its JSON names none.
+        let straight = try ContractCoding.encoder.encode(Samples.tile)
+        #expect(!String(decoding: straight, as: UTF8.self).contains("slope"))
+        var tile = Samples.tile
+        tile.plank?.slope = -0.0523
+        #expect(paths(tile).isEmpty)
+        let data = try ContractCoding.encoder.encode(tile)
+        #expect(String(decoding: data, as: UTF8.self).contains(#""slope" : -0.0523"#))
+        let decoded = try ContractCoding.decoder.decode(SurfaceTile.self, from: data)
+        #expect(decoded == tile && decoded.plank?.slope == -0.0523)
+    }
+
+    @Test(arguments: [Double.nan, Double.infinity, 0.13, -0.13])
+    func aPlankSlopeOutsideTanSevenDegreesIsRefused(slope: Double) {
+        var tile = Samples.tile
+        tile.plank?.slope = slope
+        #expect(paths(tile) == ["/tile/plank/slope"])
+        tile.plank?.slope = SurfaceTile.Plank.maximumSlope
+        #expect(paths(tile).isEmpty)
+    }
+
     @Test(arguments: [-1, 180, Double.nan])
     func directionDegreesOutsideZeroTo180IsRefused(degrees: Double) {
         var tile = Samples.tile

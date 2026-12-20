@@ -1490,10 +1490,16 @@ extension SurfaceTile: SchemaDescribed {
                         "count": .integer,
                         "seams": .array(items: .number(minimum: nil, maximum: nil, description: nil), minItems: nil),
                         "grainVertical": .boolean,
+                        "slope": .number(
+                            minimum: -SurfaceTile.Plank.maximumSlope, maximum: SurfaceTile.Plank.maximumSlope,
+                            description:
+                                "Across the grain per pixel along it, in the original turned so its grain runs "
+                                + "along x; the crop lies in the frame sheared straight by it. Absent when straight."),
                     ],
+                    optional: ["slope"],
                     description:
                         "A plank floor's reading: the face width read from the page, the planks counted across the "
-                        + "repeat, and the seams found, in the original's pixels across the grain."),
+                        + "repeat, the seams found, in the original's pixels across the grain, and their slope."),
                 "directionDegrees": .number(
                     minimum: 0, maximum: nil, exclusiveMaximum: 180,
                     description:

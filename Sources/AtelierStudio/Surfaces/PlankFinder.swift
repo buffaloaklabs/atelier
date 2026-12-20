@@ -40,6 +40,17 @@ public struct PlankFinding: Sendable, Equatable {
     }
 }
 
+extension PlankFinding {
+    /// The reading a tile stores (decision 1188): `faceWidth` from the page, the count, the seams, the grain's axis and
+    /// the slope, absent when it is 0, so `TileBuilder.plankUnit(from:plank:crop:seedDigest:)` rebuilds the same unit
+    /// from the stored original and `crop`.
+    public func plank(faceWidth: Double) -> SurfaceTile.Plank {
+        SurfaceTile.Plank(
+            faceWidth: faceWidth, count: count, seams: seams, grainVertical: grainVertical,
+            slope: slope == 0 ? nil : slope)
+    }
+}
+
 /// Why no planks were counted.
 public enum PlankRefusal: Error, Sendable, Equatable {
     /// The grain runs more than `PlankFinder.axisTolerance` from both axes, at this many degrees counterclockwise from
@@ -164,7 +175,7 @@ public enum PlankFinder {
         while turnedGrain > .pi / 2 { turnedGrain -= .pi }
         while turnedGrain <= -.pi / 2 { turnedGrain += .pi }
         // The grain is within `axisTolerance` of the axis here; the slope never leaves that and the refinement's reach.
-        let steepest = tan((axisTolerance + slopeRefinementDegrees) * .pi / 180)
+        let steepest = min(tan((axisTolerance + slopeRefinementDegrees) * .pi / 180), SurfaceTile.Plank.maximumSlope)
         let slope = min(max(refinedSlope(gradients, from: tan(turnedGrain)), -steepest), steepest)
 
         let profile = SeamProfile(gradients, slope: slope)

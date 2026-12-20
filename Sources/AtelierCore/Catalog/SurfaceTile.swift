@@ -72,12 +72,21 @@ public struct SurfaceTile: Codable, Sendable, Hashable {
         public var seams: [Double]
         /// Whether the original's grain runs vertically, so the crop was turned a quarter before the unit was built.
         public var grainVertical: Bool
+        /// How far a seam moves across the grain per pixel along it, in the original turned so its grain runs along x
+        /// (decision 1188): the unit is built after each column is sheared back by its rounded offset from the middle
+        /// column, and `crop` lies in that sheared frame, so rebuilding the unit needs it. Absent, and not encoded,
+        /// for a swatch read straight; at most `maximumSlope` either way.
+        public var slope: Double?
 
-        public init(faceWidth: Double, count: Int, seams: [Double], grainVertical: Bool) {
+        /// The steepest slope stored: tan 7°, the plank finder's axis tolerance of 5° and its 2° refinement.
+        public static let maximumSlope = tan(7 * Double.pi / 180)
+
+        public init(faceWidth: Double, count: Int, seams: [Double], grainVertical: Bool, slope: Double? = nil) {
             self.faceWidth = faceWidth
             self.count = count
             self.seams = seams
             self.grainVertical = grainVertical
+            self.slope = slope
         }
     }
 
@@ -214,6 +223,10 @@ public struct SurfaceTile: Codable, Sendable, Hashable {
             if plank.count < 1 { issues.add("\(path)/plank/count", "is \(plank.count); it must be at least 1") }
             for (index, seam) in plank.seams.enumerated() where !seam.isFinite {
                 issues.add("\(path)/plank/seams/\(index)", "is not finite")
+            }
+            if let slope = plank.slope, !(slope.isFinite && abs(slope) <= Plank.maximumSlope) {
+                issues.add(
+                    "\(path)/plank/slope", "is \(slope), not a finite slope within ±\(Plank.maximumSlope) (tan 7°)")
             }
         }
         if let directionDegrees, !(directionDegrees.isFinite && (0..<180).contains(directionDegrees)) {

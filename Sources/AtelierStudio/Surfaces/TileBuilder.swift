@@ -67,9 +67,9 @@ extension TileBuilder {
     ///
     /// Before cutting, each column of the (turned) swatch is sheared across the grain by its rounded offset from the
     /// middle column, `finding.slope`, so a swatch a few degrees off the axis gives seams that run straight and a unit
-    /// that wraps without a step. Strip k runs from seam k to seam k + 1, each bound snapped to the darkest row within
-    /// the analysis factor's rows of the seam, and moves right by `plankShifts(count:length:seedDigest:)`'s k-th shift
-    /// (decision 1188).
+    /// that wraps without a step. Strip k runs from seam k to seam k + 1, each bound snapped to the edge between the
+    /// darkest pair of neighboring rows within the analysis factor's rows of the seam, and moves right by
+    /// `plankShifts(count:length:seedDigest:)`'s k-th shift (decision 1188).
     public static func plankUnit(from original: SwatchImage, finding: PlankFinding, seedDigest: String) -> SwatchImage {
         let (straight, bounds) = plankStrips(from: original, finding: finding)
         let length = straight.width
@@ -90,6 +90,20 @@ extension TileBuilder {
             }
         }
         return SwatchImage(width: length, height: straight.height, rgba: bytes)
+    }
+
+    /// The plank unit rebuilt from what a tile stores (decision 1188): the original, the tile's `crop` and its
+    /// `plank`, whose `slope`, absent for a swatch read straight, sheared the crop's frame. It equals the unit
+    /// `plankUnit(from:finding:seedDigest:)` built from the finding the tile was made from.
+    public static func plankUnit(
+        from original: SwatchImage, plank: SurfaceTile.Plank, crop: SurfaceTile.PixelRect, seedDigest: String
+    ) -> SwatchImage {
+        let first = plank.seams.first ?? 0
+        let last = plank.seams.last ?? first
+        let finding = PlankFinding(
+            grainVertical: plank.grainVertical, spacing: (last - first) / Double(max(plank.count, 1)),
+            seams: plank.seams, count: plank.count, crop: crop, score: 0, slope: plank.slope ?? 0)
+        return plankUnit(from: original, finding: finding, seedDigest: seedDigest)
     }
 
     /// The straightened crop, the grain along x, and its strips' row bounds, `count + 1` of them from 0 to its height.
@@ -115,11 +129,13 @@ extension TileBuilder {
         var bounds = [0]
         for index in 1..<finding.count {
             let seam = Int(finding.seams[index].rounded()) - start
-            let low = max(seam - factor, bounds[bounds.count - 1] + 1)
+            // A seam is two dark rows, one on each plank's edge, so the bound is the edge between the darkest pair
+            // of neighboring rows: row r − 1 ends the strip before and row r starts this one.
+            let low = max(seam - factor, bounds[bounds.count - 1] + 1, 1)
             let high = min(seam + factor, height - 1)
             var best = min(max(seam, bounds[bounds.count - 1]), height)
             if low <= high {
-                best = (low...high).min { rowMean($0) < rowMean($1) } ?? best
+                best = (low...high).min { rowMean($0 - 1) + rowMean($0) < rowMean($1 - 1) + rowMean($1) } ?? best
             }
             bounds.append(best)
         }

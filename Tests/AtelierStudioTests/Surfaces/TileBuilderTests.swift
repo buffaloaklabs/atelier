@@ -157,6 +157,40 @@ struct TileBuilderTests {
         #expect(other != unit)
     }
 
+    @Test func eachBoundIsTheEdgeBetweenASeamsTwoDarkRows() throws {
+        // The drawn seams lie between rows 40k − 1 and 40k, and the crop starts at the first seam's row, 1, so the
+        // bounds must be exactly 39, 79, 119, 159 and 199; a bound one row off fails.
+        let drawn = MadeUpSwatches.planks(
+            widths: Array(repeating: 40, count: 6), length: 600, buttJoints: true, seamStrength: 0.6,
+            streakStrength: 0.3)
+        let found = try PlankFinder.find(in: drawn).get()
+        #expect(found.crop.y == 1 && found.count == 6)
+        let (_, bounds) = TileBuilder.plankStrips(from: drawn, finding: found)
+        #expect(bounds == [0, 39, 79, 119, 159, 199, found.crop.height])
+    }
+
+    @Test(arguments: [0.0, 3.0, 87.0])
+    func aUnitRebuiltFromTheStoredPlankEqualsTheOneBuiltFromTheFinding(angle: Double) throws {
+        let drawn = MadeUpSwatches.planks(
+            widths: Array(repeating: 40, count: 6), length: 600, buttJoints: true, seamStrength: 0.6,
+            streakStrength: 0.3, angleDegrees: angle)
+        let found = try PlankFinder.find(in: drawn).get()
+        let stored = found.plank(faceWidth: 0.127)
+        #expect((stored.slope == nil) == (found.slope == 0))
+        // Through the contract's coding, as the tile is saved and read again.
+        let data = try ContractCoding.encoder.encode(stored)
+        let read = try ContractCoding.decoder.decode(SurfaceTile.Plank.self, from: data)
+        let rebuilt = TileBuilder.plankUnit(from: drawn, plank: read, crop: found.crop, seedDigest: Self.digest)
+        #expect(rebuilt == TileBuilder.plankUnit(from: drawn, finding: found, seedDigest: Self.digest))
+    }
+
+    @Test func theFinderNeverStoresASlopeTheTileRefuses() {
+        #expect(
+            abs(
+                tan((PlankFinder.axisTolerance + PlankFinder.slopeRefinementDegrees) * .pi / 180)
+                    - SurfaceTile.Plank.maximumSlope) < 1e-12)
+    }
+
     @Test func theFallbackShiftIsExplicitWhenTheDrawsRunOut() {
         // Five strips three pixels long cannot all stand apart; every strip still gets a shift in range, and the
         // same digest gives the same shifts.
@@ -179,12 +213,20 @@ struct TileBuilderTests {
         let (straight, bounds) = TileBuilder.plankStrips(from: drawn, finding: found)
         let luma = straight.luminance()
         let width = straight.width
-        // Each inner bound sits on a seam row at both ends of the length.
+        // Each inner bound is exactly the edge between its seam's two dark rows across the whole length, and stays on
+        // the seam at both ends of it. An end column may read one row off, since the shear moves whole rows and
+        // leaves up to half a row of the drawn slope, but the bound never may.
+        func rowMean(_ row: Int) -> Double {
+            (0..<width).map { luma[row * width + $0] }.reduce(0, +) / Double(width)
+        }
         for bound in bounds.dropFirst().dropLast() {
+            let rows = max(bound - 3, 1)...min(bound + 3, straight.height - 1)
+            #expect(rows.min { rowMean($0 - 1) + rowMean($0) < rowMean($1 - 1) + rowMean($1) } == bound)
             for x in [0, width - 1] {
-                let rows = max(bound - 3, 0)...min(bound + 3, straight.height - 1)
-                let darkest = rows.min { columnLuma(luma, width: width, x, $0) < columnLuma(luma, width: width, x, $1) }
-                #expect(abs((darkest ?? -10) - bound) <= 1)
+                func pair(_ row: Int) -> Double {
+                    columnLuma(luma, width: width, x, row - 1) + columnLuma(luma, width: width, x, row)
+                }
+                #expect(abs((rows.min { pair($0) < pair($1) } ?? -10) - bound) <= 1)
             }
         }
         // Each strip's first and last columns match: no step at the wrap. The swatch cut without the shear does not.
