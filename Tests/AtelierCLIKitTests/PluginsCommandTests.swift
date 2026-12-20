@@ -395,7 +395,7 @@ struct PluginsCommandTests {
         try world.secrets.save(Self.secret, plugin: "example-feed", key: "feedToken")
         let result = try await world.run(["run", "example-feed"])
         #expect(result.exit == nil, "\(result.errors)")
-        #expect(result.output.contains("2 products (2 added, 0 removed), complete; 1 requests"))
+        #expect(result.output.contains("2 products (2 added, 0 removed), complete; 1 request,"))
         #expect(result.output.contains("atelier suggestions index example-feed"))
         #expect(!result.output.contains(Self.secret) && !result.errors.contains(Self.secret))
         let store = SuggestionStore(dataDirectory: world.data)

@@ -58,17 +58,22 @@ extension PluginsCommand {
             console.output(
                 "Wrote \(summary.file.path): \(summary.products) products (\(summary.added) added, "
                     + "\(summary.removed) removed), \(summary.complete ? "complete" : "incomplete"); "
-                    + "\(summary.requests) requests, \(ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file))."
+                    + "\(Self.counted(summary.requests, "request")), \(ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file))."
             )
             if !summary.complete {
                 console.output("The snapshot is incomplete, so no product it does not list was dropped.")
             }
             if !summary.problems.isEmpty {
-                console.output("\(summary.problems.count) problems:")
+                console.output("\(Self.counted(summary.problems.count, "problem")):")
                 for problem in summary.problems.prefix(20) { console.output("  \(problem)") }
                 if summary.problems.count > 20 { console.output("  and \(summary.problems.count - 20) more.") }
             }
             console.output("Index it with `atelier suggestions index \(id)`.")
+        }
+
+        /// A count with its noun, singular for one: "1 request", "5 requests".
+        static func counted(_ count: Int, _ noun: String) -> String {
+            "\(count) \(noun)\(count == 1 ? "" : "s")"
         }
     }
 }
