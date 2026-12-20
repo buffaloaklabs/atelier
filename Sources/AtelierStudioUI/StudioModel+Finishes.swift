@@ -15,6 +15,8 @@
         var selectedWallID: String?
         /// A paint color's page the sheet's form reads as it shows, as `--paint-page` asks (decision 838); taken once.
         var pageAddress: String?
+        /// A surface product's page the sheet's tile area reads as it shows (decision 1190); taken once.
+        var surfacePageAddress: String?
         /// A Nix reading's image the sheet's form reads as it shows, as `--nix-reading` asks (decision 859); taken once.
         var nixImage: SurfaceImageSource?
         /// The finishes the sheet opened over, the room's or the layout's: Save refuses when they changed meanwhile.
@@ -47,8 +49,11 @@
                 start: target == .room ? roomSurfaces : proposedSurfaces)
         }
 
+        /// Closes the sheet, by Save, Cancel, Escape or the room or layout changing under it, and removes the files of
+        /// any page its tile area read (decision 1190).
         func closeFinishSheet() {
             finishSheet = nil
+            discardSurfaceRead()
         }
 
         /// Gives the open room the finishes `surfaces` (`nil` or empty for none) in place of `start`, the finishes the

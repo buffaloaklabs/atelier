@@ -15,6 +15,8 @@
         /// Why the last image could not be entered, or why this one is not drawn.
         let problem: String?
         var isEnabled = true
+        /// Whether Turn is offered: not for a tiled image, which a floor's direction turns (decision 1190).
+        var canTurn = true
         let onSource: (SurfaceImageSource) -> Void
         let onTurn: () -> Void
         let onRemove: () -> Void
@@ -31,7 +33,7 @@
                         Button("Choose Image…", action: choose)
                         Button("Paste") { paste() }
                         if image != nil {
-                            Button("Turn", action: onTurn)
+                            if canTurn { Button("Turn", action: onTurn) }
                             Button("Remove", role: .destructive, action: onRemove)
                         }
                     }

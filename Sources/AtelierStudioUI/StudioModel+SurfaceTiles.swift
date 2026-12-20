@@ -100,21 +100,31 @@
 
         /// Stores the candidate's downloaded file as the tile's original (through the preparer and the library),
         /// decodes the stored file, and proposes a form on those pixels. A candidate with no file, bytes that were
-        /// handed to `analyze`, stores its decoded pixels.
+        /// handed to `analyze`, stores its pixels encoded as PNG off the main actor. A candidate whose file is not in
+        /// the window's current read is refused with `staleRead` and nothing is stored: an earlier read's files went
+        /// with it (decision 1190).
         func proposeTile(
             from candidate: SwatchCandidate, reading: SurfacePageReading, page: String?, surface: TileSurface
         ) async -> Result<(TileForm, SwatchImage), SurfaceImageError> {
             let name = candidate.url?.lastPathComponent ?? "The swatch"
             let source: SurfaceImageSource
             if let file = candidate.file {
+                guard let folder = surfaceReadFolder,
+                    file.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL
+                else { return .failure(.unreadable(name: name, reason: Self.staleRead)) }
                 source = .file(file)
-            } else if let bytes = swatchCoder.png(candidate.image) {
-                source = .data(bytes, name: name)
             } else {
-                return .failure(.notAnImage(name: name))
+                let coder = swatchCoder
+                let image = candidate.image
+                let bytes = await Task.detached(priority: .userInitiated) { coder.png(image) }.value
+                guard let bytes else { return .failure(.notAnImage(name: name)) }
+                source = .data(bytes, name: name)
             }
             return await proposeTile(from: source, reading: reading, page: page, surface: surface)
         }
+
+        /// Why a candidate from an earlier read is not proposed.
+        static let staleRead = "a newer read of the page replaced it"
 
         /// A dropped or pasted swatch, through the same finding: stored as the original, decoded from the stored file
         /// and proposed. With no reading, the swatch is read for its repeat; the page's address is the reading's, else
@@ -150,8 +160,10 @@
             }.value
         }
 
-        /// Builds the form's straight unit from `original`, the stored original's pixels, encodes it as PNG and
-        /// stores it, and names it with the form's tile. The unit is one unit, never tiled over the surface.
+        /// Builds the form's straight unit from `original`, the stored original's pixels, scales it to at most
+        /// `TileForm.maximumUnitSide` on its long side (`storedUnit(from:)`; decision 1190), encodes it as PNG and
+        /// stores it, and names it with the form's tile, whose real size the scaling leaves alone. The unit is one
+        /// unit, never tiled over the surface.
         func storeTiledImage(_ form: TileForm, original: SwatchImage) async -> Result<SurfaceImage, TiledImageError> {
             let tile: SurfaceTile
             switch form.tile() {
@@ -164,7 +176,7 @@
             let library = surfaceImageLibrary
             let coder = swatchCoder
             return await Task.detached(priority: .userInitiated) { () -> Result<SurfaceImage, TiledImageError> in
-                let unit = form.unit(from: original)
+                let unit = form.storedUnit(from: original)
                 guard unit.width > 0, unit.height > 0, let png = coder.png(unit) else { return .failure(.encode) }
                 do throws(SurfaceImageError) {
                     let stored = try library.store(

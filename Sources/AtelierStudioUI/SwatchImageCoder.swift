@@ -33,16 +33,7 @@
         }
 
         func png(_ image: SwatchImage) -> Data? {
-            guard image.width > 0, image.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else {
-                return nil
-            }
-            var pixels = image.rgba
-            let drawn = pixels.withUnsafeMutableBytes { raw -> CGImage? in
-                CGContext(
-                    data: raw.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
-                    bytesPerRow: image.width * 4, space: space,
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
-            }
+            let drawn = Self.cgImage(image)
             let output = NSMutableData()
             guard let drawn,
                 let destination = CGImageDestinationCreateWithData(
@@ -51,6 +42,21 @@
             CGImageDestinationAddImage(destination, drawn, nil)
             guard CGImageDestinationFinalize(destination) else { return nil }
             return output as Data
+        }
+
+        /// The pixels as an image to draw (decision 1190), in sRGB, premultiplied; `nil` for an empty image. The finish
+        /// sheet calls it off the main actor.
+        static func cgImage(_ image: SwatchImage) -> CGImage? {
+            guard image.width > 0, image.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else {
+                return nil
+            }
+            var pixels = image.rgba
+            return pixels.withUnsafeMutableBytes { raw -> CGImage? in
+                CGContext(
+                    data: raw.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                    bytesPerRow: image.width * 4, space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+            }
         }
     }
 #endif

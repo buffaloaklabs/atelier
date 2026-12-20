@@ -42,6 +42,12 @@ public enum TileText {
         return whole == 0 ? "½″" : "\(whole)½″"
     }
 
+    /// A floor's default direction, along the room's longest wall (decision 1190).
+    public static let alongTheLongestWall = "Along the longest wall"
+
+    /// A floor's direction along one wall: "Along wall-2".
+    public static func along(_ wallID: String) -> String { "Along \(wallID)" }
+
     public static let unconfirmed = "Counted from the swatch: check it, then Accept."
 
     /// The page's repeat and the swatch's differ in shape by `percent`: the page's size is kept.

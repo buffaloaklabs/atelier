@@ -180,4 +180,77 @@ struct TileFormTests {
         let validated = try room.validated()
         #expect(validated.surfaces?.floor?.image?.tile == tile)
     }
+
+    // MARK: The correction view's edits (decision 1190)
+
+    /// A stored tile opens again as the form that made it, so the correction view can mark it again.
+    @Test func aTileReadsBackAsItsForm() throws {
+        var form = try proposed(
+            Self.planks, SurfacePageReading(product: .plank, plankFaceWidth: 0.127), surface: .floor)
+        form.directionDegrees = 90
+        let tile = try form.tile().get()
+        let again = TileForm(tile, surface: .floor)
+        #expect(try again.tile().get() == tile)
+        #expect(again.unit(from: Self.planks) == form.unit(from: Self.planks))
+        #expect(again.notes.isEmpty)
+        let wall = try proposed(Self.halfDrop, SurfacePageReading(product: .wallpaper, repeatHeight: 0.6858))
+        #expect(try TileForm(try wall.tile().get(), surface: .wall).tile().get() == (try wall.tile().get()))
+    }
+
+    /// A box dragged by hand keeps the swatch's scale for a counted side and the page's or the owner's size as it is.
+    @Test func aCountedSideScalesWithTheCrop() throws {
+        var form = try proposed(Self.halfDrop, SurfacePageReading(product: .wallpaper, repeatHeight: 0.6858))
+        let width = try #require(form.repeatWidth?.value)
+        let before = form.crop
+        form.recrop(
+            to: SurfaceTile.PixelRect(x: before.x, y: before.y, width: before.width * 2, height: before.height + 5))
+        #expect(abs((form.repeatWidth?.value ?? 0) - 2 * width) < 1e-9)
+        #expect(form.widthSource == .counted)
+        #expect(form.repeatHeight?.value == 0.6858 && form.heightSource == .page)
+        #expect(form.crop.width == before.width * 2)
+    }
+
+    /// A plank box dragged by hand, or given a match, is tiled as cut: its count no longer holds.
+    @Test func aDraggedPlankCropTilesStraight() throws {
+        var form = try proposed(
+            Self.planks, SurfacePageReading(product: .plank, plankFaceWidth: 0.127), surface: .floor)
+        let height = try #require(form.repeatHeight?.value)
+        let crop = form.crop
+        form.recrop(to: SurfaceTile.PixelRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height / 2))
+        #expect(form.plank == nil && form.match == .straight)
+        #expect(abs((form.repeatHeight?.value ?? 0) - height * Double(crop.height / 2) / Double(crop.height)) < 1e-9)
+        #expect(form.widthSource == .counted && form.heightSource == .counted)
+        let unit = form.unit(from: Self.planks)
+        #expect(unit.width == crop.width && unit.height == crop.height / 2)
+
+        var matched = try proposed(
+            Self.planks, SurfacePageReading(product: .plank, plankFaceWidth: 0.127), surface: .floor)
+        matched.choose(.halfDrop)
+        #expect(matched.plank == nil && matched.match == .halfDrop)
+    }
+
+    /// A floor's direction: along the longest wall first, then along each wall by its ID.
+    @Test func theFloorsDirectionChoicesNameEachWall() throws {
+        let room = try room()
+        let choices = TileForm.directionChoices(in: room)
+        #expect(choices.count == room.walls.count + 1)
+        #expect(choices.first?.wallID == nil)
+        #expect(choices.first?.degrees == SurfaceTile.floorDirection(of: room))
+        #expect(choices.first?.title == TileText.alongTheLongestWall)
+        let second = try #require(room.walls.dropFirst().first)
+        #expect(choices[2].wallID == second.id && choices[2].title == "Along \(second.id)")
+        #expect(choices[2].degrees == SurfaceTile.degrees(alongLineOf: second.end - second.start))
+    }
+
+    /// The unit stored is scaled to at most `maximumUnitSide` on its long side, its shape kept; its real size is the
+    /// tile's, unchanged.
+    @Test func theStoredUnitIsCappedAtItsLongSide() throws {
+        let form = try proposed(Self.halfDrop, SurfacePageReading(product: .wallpaper, repeatHeight: 0.6858))
+        let unit = form.unit(from: Self.halfDrop)
+        #expect(form.storedUnit(from: Self.halfDrop) == unit)
+        let capped = form.storedUnit(from: Self.halfDrop, maximumSide: 42)
+        #expect(max(capped.width, capped.height) == 42)
+        #expect(abs(Double(capped.width) / Double(capped.height) - Double(unit.width) / Double(unit.height)) < 0.05)
+        #expect(TileForm.maximumUnitSide == 4096)
+    }
 }

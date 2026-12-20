@@ -239,3 +239,80 @@ public struct TileForm: Sendable, Equatable {
         return TileBuilder.unit(from: original.cropped(crop), match: match)
     }
 }
+
+// MARK: The correction view's edits (decision 1190)
+
+extension TileForm {
+    /// The longest side, in pixels, of a unit as stored. A half drop's unit is twice its crop across and an offset's
+    /// several crops down, so a unit can reach 4 × the original's 4,096 pixels; the stored unit is scaled down to this,
+    /// its real size unchanged. Changeable.
+    public static let maximumUnitSide = 4_096
+
+    /// A stored tile as the form that made it, for marking it again: its crop, match, sizes and where each came from,
+    /// its page, its planks and a floor's direction, with no notes.
+    public init(_ tile: SurfaceTile, surface: TileSurface) {
+        self.init(
+            original: tile.original, crop: tile.crop, match: tile.match, repeatWidth: LengthEntry(tile.repeatWidth),
+            repeatHeight: LengthEntry(tile.repeatHeight), widthSource: tile.widthSource,
+            heightSource: tile.heightSource, page: tile.page, plank: tile.plank, surface: surface,
+            directionDegrees: surface == .floor ? tile.directionDegrees : nil, notes: [])
+    }
+
+    /// The unit as stored: `unit(from:)` scaled down, its shape kept, to at most `maximumSide` pixels on its long
+    /// side; a unit already within it as it is.
+    public func storedUnit(from original: SwatchImage, maximumSide: Int = TileForm.maximumUnitSide) -> SwatchImage {
+        unit(from: original).scaled(toFit: maximumSide)
+    }
+
+    /// The box dragged to `crop` by hand. A counted side keeps the swatch's scale, so it grows or shrinks with the box;
+    /// a side from the page or the owner keeps its size. A plank floor's box dragged by hand is tiled as cut, its count
+    /// no longer holding: the planks go, the match is straight, and a swatch read turned has its sides swapped to the
+    /// box as it lies.
+    public mutating func recrop(to newCrop: SurfaceTile.PixelRect) {
+        dropPlanks()
+        if widthSource == .counted, let width = repeatWidth?.value, crop.width > 0 {
+            repeatWidth = LengthEntry(width * Double(newCrop.width) / Double(crop.width))
+        }
+        if heightSource == .counted, let height = repeatHeight?.value, crop.height > 0 {
+            repeatHeight = LengthEntry(height * Double(newCrop.height) / Double(crop.height))
+        }
+        crop = newCrop
+    }
+
+    /// The match chosen by hand. A plank floor given a match is tiled as cut, as `recrop(to:)` says.
+    public mutating func choose(_ newMatch: SurfaceTile.Match) {
+        guard newMatch != match else { return }
+        dropPlanks()
+        match = newMatch
+    }
+
+    private mutating func dropPlanks() {
+        guard let plank else { return }
+        if plank.grainVertical {
+            // The plank unit was turned so its width ran along the grain; the box as cut is not.
+            swap(&repeatWidth, &repeatHeight)
+            swap(&widthSource, &heightSource)
+        }
+        self.plank = nil
+        match = .straight
+    }
+
+    /// One choice of a floor's direction: along the longest wall (`wallID` `nil`, the tile's default), or along a wall.
+    public struct DirectionChoice: Sendable, Equatable {
+        public var wallID: String?
+        public var title: String
+        public var degrees: Double
+    }
+
+    /// The floor's direction choices: along the longest wall first, then along each wall in the room's order.
+    public static func directionChoices(in room: Room) -> [DirectionChoice] {
+        let longest = DirectionChoice(
+            wallID: nil, title: TileText.alongTheLongestWall, degrees: SurfaceTile.floorDirection(of: room))
+        return [longest]
+            + room.walls.map {
+                DirectionChoice(
+                    wallID: $0.id, title: TileText.along($0.id),
+                    degrees: SurfaceTile.degrees(alongLineOf: $0.end - $0.start))
+            }
+    }
+}

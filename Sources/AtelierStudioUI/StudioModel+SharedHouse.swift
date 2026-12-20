@@ -200,9 +200,10 @@
         }
 
         /// What a window let go for another house stops (decision 755): its watcher, the waiting list's inbox watcher
-        /// and the app's observers for it.
+        /// and the app's observers for it, and the files of a surface page the finish sheet read (decision 1190).
         func tearDownForSwitch() {
             stopWatchingHouse()
+            discardSurfaceRead()
             inboxWatcher?.stop()
             inboxWatcher = nil
             for observer in launchObservers { NotificationCenter.default.removeObserver(observer) }

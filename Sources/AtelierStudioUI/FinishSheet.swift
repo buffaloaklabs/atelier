@@ -50,8 +50,9 @@
     }
 
     /// The finish sheet (decision 768): the room's floor or walls, or the layout's proposal for them. One form edits
-    /// a finish's kind, its color as L*a*b*, hex or a photo's sample, its name and its LRV, and for walls an image
-    /// (decision 826). For walls a list of every
+    /// a finish's kind, its color as L*a*b*, hex or a photo's sample, its name and its LRV, and an image, for the walls
+    /// (decision 826) and the floor (decision 1190), stretched or tiled from a product page (`TileArea`). For walls a
+    /// list of every
     /// wall by ID and length sits beside it, the walls' own finish first; selecting a wall's row highlights it on the
     /// plan, and the wall is "Same as the walls" until given its own. Save is off while a form holds a mistake, which
     /// shows under it. One Save is one change: one answer for the room, one undoable step for the layout.
@@ -166,6 +167,8 @@
                 }
             }
             .padding(20)
+            // However the sheet goes, a page its tile area read leaves no files behind (decision 1190).
+            .onDisappear { model.discardSurfaceRead() }
         }
 
         private var canSave: Bool {
@@ -240,6 +243,11 @@
             }
         }
 
+        /// Gives the floor's form `image`, as it stands now (decision 1190); a form cleared meanwhile takes nothing.
+        static func applying(_ image: SurfaceImage, toFloor floor: inout FinishForm?) {
+            floor?.image = image
+        }
+
         /// Fills the floor's form, the walls' (`row` `nil`) or a wall's own with `paint`, as the forms stand now
         /// (decision 838); a row whose form was cleared meanwhile takes nothing, and gives `nil`.
         static func importing(
@@ -308,9 +316,13 @@
                     let row = model.finishSheet?.selectedWallID
                     FinishFormView(
                         form: Binding(get: { form }, set: { binding.wrappedValue = $0 }), photoProblem: $photoProblem,
-                        model: state.surface == .walls ? model : nil,
+                        model: model, room: room,
+                        tileSurface: state.surface == .floor ? .floor : .wall,
                         enterImage: { image in
-                            FinishSheet.applying(image, toRow: row, walls: &walls, own: &own)
+                            switch state.surface {
+                            case .floor: FinishSheet.applying(image, toFloor: &floor)
+                            case .walls: FinishSheet.applying(image, toRow: row, walls: &walls, own: &own)
+                            }
                         },
                         readPage: model.canReadPaintPage ? { await model.readPaintPage($0) } : nil,
                         importPaint: { paint in
@@ -329,6 +341,10 @@
                         takeNixImage: {
                             defer { model.finishSheet?.nixImage = nil }
                             return model.finishSheet?.nixImage
+                        },
+                        takeSurfacePageAddress: {
+                            defer { model.finishSheet?.surfacePageAddress = nil }
+                            return model.finishSheet?.surfacePageAddress
                         }
                     )
                     // A row's own import notes, reset when another row is selected.
@@ -380,12 +396,17 @@
         var description: String { "\(row): \(error.description)" }
     }
 
-    /// One finish's fields: kind, color entry, name and LRV, and with a model, a wall's image (decision 826).
+    /// One finish's fields: kind, color entry, name and LRV, and with a model, the surface's image, stretched (decision
+    /// 826) or tiled (decision 1190).
     private struct FinishFormView: View {
         @Binding var form: FinishForm
         @Binding var photoProblem: String?
-        /// The window, when the form takes an image: walls only, never the floor.
+        /// The window, when the form takes an image: the walls' forms and the floor's.
         let model: StudioModel?
+        /// The room the forms are for: a floor tile's direction is along one of its walls.
+        var room: Room?
+        /// Which surface a tile is for.
+        var tileSurface: TileSurface = .wall
         /// Puts a stored image on the form's row as it stands then.
         var enterImage: (SurfaceImage) -> Void = { _ in }
         /// Reads a paint color's page (decision 838); `nil` when the app has no page loader.
@@ -400,6 +421,8 @@
         var importNix: (NixScan) -> PaintImport? = { _ in nil }
         /// The Nix image the sheet was opened to read, taken once.
         var takeNixImage: () -> SurfaceImageSource? = { nil }
+        /// The surface product's page the sheet was opened to read, taken once (decision 1190).
+        var takeSurfacePageAddress: () -> String? = { nil }
         @State private var isReadingNix = false
         @State private var nixNotes: [String] = []
         @State private var nixProblem: String?
@@ -476,8 +499,24 @@
             }
         }
 
-        /// The wall's image: entered by drop, paste or Choose Image…, stored at once, turned or removed here.
+        /// The surface's image: entered by drop, paste or Choose Image…, stored at once, turned or removed here; or
+        /// tiled from a product page's swatch in the tile area under it (decision 1190).
         private func imageArea(_ model: StudioModel) -> some View {
+            VStack(alignment: .leading, spacing: 10) {
+                stretchedImage(model)
+                if let room {
+                    TileArea(
+                        model: model, surface: tileSurface, kind: form.kind, room: room, image: form.image,
+                        enterImage: { image in
+                            enterImage(image)
+                            imageProblem = nil
+                        },
+                        takePageAddress: takeSurfacePageAddress)
+                }
+            }
+        }
+
+        private func stretchedImage(_ model: StudioModel) -> some View {
             let image = form.image
             let cache = model.surfaceImageCache
             let thumbnail = image.flatMap { cache.image(for: $0, in: model.surfaceImageLibrary) }
@@ -486,6 +525,7 @@
             }
             return SurfaceImageControl(
                 image: image, thumbnail: thumbnail, problem: imageProblem ?? missing?.description,
+                canTurn: image?.tile == nil,
                 onSource: { source in Task { await enter(source, model: model) } },
                 onTurn: { form.image = form.image?.turned() },
                 onRemove: {

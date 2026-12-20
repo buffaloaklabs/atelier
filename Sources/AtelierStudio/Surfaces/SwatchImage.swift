@@ -56,6 +56,52 @@ public struct SwatchImage: Sendable, Equatable {
         return SwatchImage(width: cropWidth, height: cropHeight, rgba: bytes)
     }
 
+    /// The image scaled down, its shape kept, to at most `maximumSide` pixels on its long side, each pixel the mean of
+    /// the source pixels it covers; an image already within it as it is (decision 1190).
+    public func scaled(toFit maximumSide: Int) -> SwatchImage {
+        let long = max(width, height)
+        guard maximumSide > 0, long > maximumSide else { return self }
+        let factor = Double(maximumSide) / Double(long)
+        let newWidth = max(1, width == long ? maximumSide : Int((Double(width) * factor).rounded()))
+        let newHeight = max(1, height == long ? maximumSide : Int((Double(height) * factor).rounded()))
+        // Each target column and row covers a run of source ones, at least one.
+        func spans(_ source: Int, _ target: Int) -> [Range<Int>] {
+            (0..<target).map { index in
+                let start = index * source / target
+                let end = max((index + 1) * source / target, start + 1)
+                return start..<min(end, source)
+            }
+        }
+        let columns = spans(width, newWidth)
+        let rows = spans(height, newHeight)
+        var bytes = [UInt8](repeating: 0, count: newWidth * newHeight * 4)
+        rgba.withUnsafeBufferPointer { source in
+            bytes.withUnsafeMutableBufferPointer { target in
+                for (y, rowSpan) in rows.enumerated() {
+                    for (x, columnSpan) in columns.enumerated() {
+                        var sums = (0, 0, 0, 0)
+                        for row in rowSpan {
+                            for column in columnSpan {
+                                let from = (row * width + column) * 4
+                                sums.0 += Int(source[from])
+                                sums.1 += Int(source[from + 1])
+                                sums.2 += Int(source[from + 2])
+                                sums.3 += Int(source[from + 3])
+                            }
+                        }
+                        let count = rowSpan.count * columnSpan.count
+                        let to = (y * newWidth + x) * 4
+                        target[to] = UInt8((sums.0 + count / 2) / count)
+                        target[to + 1] = UInt8((sums.1 + count / 2) / count)
+                        target[to + 2] = UInt8((sums.2 + count / 2) / count)
+                        target[to + 3] = UInt8((sums.3 + count / 2) / count)
+                    }
+                }
+            }
+        }
+        return SwatchImage(width: newWidth, height: newHeight, rgba: bytes)
+    }
+
     /// The image turned a quarter clockwise: its top row becomes its right column.
     public func turnedQuarter() -> SwatchImage {
         let newWidth = height

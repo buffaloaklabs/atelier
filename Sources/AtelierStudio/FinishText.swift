@@ -31,11 +31,13 @@ public enum FinishText {
     }
 
     /// A finish beside its chip: "Wood · White oak", "Paint", "Paint · Chantilly Lace · image" when it shows an image
-    /// (decision 826), or "Not set".
+    /// (decision 826), "Wood · White oak · tiled" when the image is tiled (decision 1190), or "Not set". The floor and
+    /// the walls read alike.
     public static func chip(_ finish: SurfaceFinish?) -> String {
         guard let finish else { return "Not set" }
         let named = finish.name.map { "\(kind(finish.kind)) · \($0)" } ?? kind(finish.kind)
-        return finish.image == nil ? named : "\(named) · image"
+        guard let image = finish.image else { return named }
+        return image.tile == nil ? "\(named) · image" : "\(named) · tiled"
     }
 
     /// The walls' finish, and how many walls have their own: "Paint · Chantilly Lace · 2 walls differ", "1 wall

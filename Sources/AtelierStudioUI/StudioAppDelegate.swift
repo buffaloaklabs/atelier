@@ -39,6 +39,8 @@
             StudioLaunch.services.killChildProcesses()
             // A capture's work folders, which can hold hundreds of megabytes (decision 427).
             StudioLaunch.shared.model?.removeCaptureFolders()
+            // A surface page's downloaded swatches, when the finish sheet is up as the app quits (decision 1190).
+            StudioLaunch.shared.model?.discardSurfaceRead()
         }
     }
 

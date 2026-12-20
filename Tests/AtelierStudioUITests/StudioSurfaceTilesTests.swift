@@ -312,6 +312,93 @@
             #expect(transport.folders.allSatisfy { !exists($0) })
             #expect(model.surfaceReadFolder == nil)
         }
+
+        // MARK: The finish sheet's reads (decision 1190)
+
+        /// A candidate from an earlier read, whose files went with it, is never proposed: nothing is stored.
+        @Test func aCandidateFromAnEarlierReadIsRefused() async throws {
+            let model = await openGood(transport: try wallpaperTransport())
+            let first = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)
+            let stale = try #require(first.candidates.first)
+            let second = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)
+            defer { model.discardSurfaceRead() }
+            let refused = await model.proposeTile(
+                from: stale, reading: first.reading, page: first.page, surface: .wall)
+            let expected = SurfaceImageError.unreadable(
+                name: "fernhollow-trellis-swatch.jpg", reason: StudioModel.staleRead)
+            #expect(refused.failure == expected)
+            #expect(imagesFolderContents().isEmpty)
+            _ = try await model.proposeTile(
+                from: try #require(second.candidates.first), reading: second.reading, page: second.page, surface: .wall
+            ).get()
+            #expect(imagesFolderContents().count == 1)
+        }
+
+        /// A new read empties the sheet's candidates as it starts, and an earlier read ending later is not taken.
+        @Test func aNewReadReplacesTheCandidatesAtOnce() async throws {
+            let model = await openGood(transport: try wallpaperTransport())
+            let read = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)
+            defer { model.discardSurfaceRead() }
+            var reads = TileReads()
+            let first = reads.begin()
+            #expect(reads.isReading && reads.read == nil)
+            let tookFirst = reads.finish(read, id: first)
+            #expect(tookFirst)
+            #expect(reads.read == read && !reads.isReading)
+            #expect(reads.holds(try #require(read.candidates.first)))
+            let second = reads.begin()
+            #expect(reads.read == nil && reads.isReading)
+            #expect(!reads.holds(try #require(read.candidates.first)))
+            let tookLate = reads.finish(read, id: first)
+            #expect(!tookLate)
+            #expect(reads.read == nil)
+            let tookSecond = reads.finish(read, id: second)
+            #expect(tookSecond)
+            reads.discard()
+            #expect(reads.read == nil && !reads.isReading)
+            let tookAfterDiscard = reads.finish(read, id: second)
+            #expect(!tookAfterDiscard)
+        }
+
+        /// Closing the finish sheet, by Save, Cancel, Escape or the window going, removes the read's files.
+        @Test func closingTheSheetDiscardsTheRead() async throws {
+            let model = await openGood(transport: try wallpaperTransport())
+            model.openFinishSheet(.room, .floor)
+            _ = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)
+            let folder = try #require(model.surfaceReadFolder)
+            model.closeFinishSheet()
+            #expect(!exists(folder) && model.surfaceReadFolder == nil)
+            model.openFinishSheet(.room, .walls)
+            _ = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)
+            let again = try #require(model.surfaceReadFolder)
+            model.tearDownForSwitch()
+            #expect(!exists(again) && model.surfaceReadFolder == nil)
+        }
+
+        /// A half drop's unit is two repeats across: one over `TileForm.maximumUnitSide` is stored scaled to it, its
+        /// shape and the tile's real size kept.
+        @Test func aLargeUnitIsStoredAtTheCap() async throws {
+            let model = await openGood()
+            let (width, height) = (2_100, 12)
+            var rgba = [UInt8](repeating: 0, count: width * height * 4)
+            for index in 0..<(width * height) {
+                (rgba[index * 4], rgba[index * 4 + 1], rgba[index * 4 + 2], rgba[index * 4 + 3]) =
+                    (UInt8(index % width % 256), 90, 160, 255)
+            }
+            let pixels = SwatchImage(width: width, height: height, rgba: rgba)
+            let original = SurfaceTile.Original(
+                digest: String(repeating: "9f", count: 32), fileExtension: .png, pixelWidth: width, pixelHeight: height)
+            let form = TileForm(
+                original: original, crop: SurfaceTile.PixelRect(x: 0, y: 0, width: width, height: height),
+                match: .halfDrop, repeatWidth: LengthEntry(0.5), repeatHeight: LengthEntry(0.5), widthSource: .owner,
+                heightSource: .owner, page: nil, plank: nil, surface: .wall, directionDegrees: nil, notes: [])
+            let image = try await model.storeTiledImage(form, original: pixels).get()
+            let stored = try #require(coder.decode(try Data(contentsOf: imagesFolder.appending(path: image.fileName))))
+            #expect(stored.width == TileForm.maximumUnitSide)
+            #expect(stored.height == 12)
+            #expect(image.tile?.width == 1.0 && image.tile?.height == 0.5)
+            #expect(stored == form.storedUnit(from: pixels))
+        }
     }
 
     /// A preparer that stores the bytes it is given as they are, as a PNG: what is stored is what was chosen.
