@@ -221,7 +221,7 @@ def Xform "Room" (
             def Shader "Texture"
             {
                 uniform token info:id = "UsdUVTexture"
-                asset inputs:file = @<package>[0/5ba796521614f9902c6fcc57dedf1950d17aa4a9898904fce06e256a1bc82bdd.png]@
+                asset inputs:file = @<package>[0/<digest>.png]@
                 token inputs:sourceColorSpace = "sRGB"
                 float2 inputs:st.connect = </Room/Looks/Image/Coordinates.outputs:result>
                 token inputs:wrapS = "clamp"
@@ -254,7 +254,7 @@ def Xform "Room" (
             def Shader "Texture"
             {
                 uniform token info:id = "UsdUVTexture"
-                asset inputs:file = @<package>[0/5ba796521614f9902c6fcc57dedf1950d17aa4a9898904fce06e256a1bc82bdd.png]@
+                asset inputs:file = @<package>[0/<digest>.png]@
                 token inputs:sourceColorSpace = "sRGB"
                 float2 inputs:st.connect = </Room/Looks/Image_2/Coordinates.outputs:result>
                 token inputs:wrapS = "clamp"

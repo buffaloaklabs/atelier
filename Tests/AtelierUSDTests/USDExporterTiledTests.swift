@@ -76,7 +76,9 @@ final class USDExporterTiledTests {
             .replacing(#/@[^@\[]*\.usdz\[/#, with: "@<package>[")
         let saved = try #require(
             Bundle.module.url(forResource: "living-rect-good-images", withExtension: "usda", subdirectory: "Resources"))
-        #expect(text == (try String(contentsOf: saved, encoding: .utf8)))
+        // The image's digest is set aside in both texts, since another ImageIO may write the PNG's bytes differently.
+        func withoutDigests(_ text: String) -> String { text.replacing(#/[0-9a-f]{64}\.png/#, with: "<digest>.png") }
+        #expect(withoutDigests(text) == withoutDigests(try String(contentsOf: saved, encoding: .utf8)))
     }
 
     // MARK: Tiled walls
