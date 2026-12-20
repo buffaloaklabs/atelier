@@ -50,6 +50,9 @@
         /// What judges a piece's style (decision 1063): `StyleJudge` over the launch's budget, from
         /// `AtelierStudioModels`; `nil` judges nothing.
         public var pieceStyleJudge: (any PieceStyleJudging)?
+        /// What reads the Claude account the app's Claude calls bill to, for Settings' Accounts pane (decision 1181):
+        /// `claude auth status --json`, from `AtelierStudioModels`; `nil` says no reader is linked.
+        public var claudeAccount: (any ClaudeAccountReading)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -62,8 +65,10 @@
             cloudFiles: (any CloudFiles)? = nil, fileCoordinator: (any FileCoordinating)? = nil,
             makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
             appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
-            plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil
+            plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil,
+            claudeAccount: (any ClaudeAccountReading)? = nil
         ) {
+            self.claudeAccount = claudeAccount
             self.pieceStyleJudge = pieceStyleJudge
             self.plugins = plugins
             self.scanText = scanText
@@ -122,6 +127,8 @@
             replaced.plugins = PluginServices(
                 transport: StandInTransport(), secrets: InMemoryPluginSecrets(), fetcher: StandInSourceFetcher())
             replaced.secrets = scripted ? InMemorySecretStore.withMadeUpKey() : InMemorySecretStore()
+            // Never the owner's Claude account: a made-up one (decision 1181).
+            replaced.claudeAccount = StandInClaudeAccountReader()
             replaced.listingInbox = nil
             // A made-up inbox in its place, named by `--listing-inbox` (decision 507).
             if let index = arguments.firstIndex(of: "--listing-inbox"), index + 1 < arguments.count {
@@ -175,6 +182,8 @@
                     .tabItem { Label("Generation", systemImage: "wand.and.stars") }
                     CatalogsView(model: StudioLaunch.shared.model?.catalogs() ?? StudioLaunch.catalogs())
                         .tabItem { Label("Catalogs", systemImage: "books.vertical") }
+                    AccountSettingsView(reader: StudioLaunch.services.claudeAccount)
+                        .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                 }
             }
         }
@@ -1140,6 +1149,7 @@
             if options.hidesSidebar { model.showsSidebar = false }
             if options.renameHouse { model.openRenameHouse() }
             if options.generationSettings { model.showsGenerationSettings = true }
+            if options.accountSettings { model.showsAccountSettings = true }
 
             switch loaded {
             case nil:

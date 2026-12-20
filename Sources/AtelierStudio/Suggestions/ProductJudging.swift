@@ -28,19 +28,25 @@ public struct ProductJudgingOutcome: Sendable, Equatable {
     /// The failure's message, for the pass log (decision 1110).
     public var errorMessage: String?
     public var latencySeconds: Double
+    /// Whether the model declined to answer, a refusal or a guardrail violation: the pass asks the next judge in its
+    /// chain about this product alone (decision 1180).
+    public var refused: Bool
 
     public init(
-        judgment: StyleJudgment?, errorKind: JudgeErrorKind?, latencySeconds: Double = 0, errorMessage: String? = nil
+        judgment: StyleJudgment?, errorKind: JudgeErrorKind?, latencySeconds: Double = 0, errorMessage: String? = nil,
+        refused: Bool = false
     ) {
         self.judgment = judgment
         self.errorKind = errorKind
         self.errorMessage = errorMessage
         self.latencySeconds = latencySeconds
+        self.refused = refused
     }
 }
 
 /// The style judge behind a seam (decision 869): `StyleJudge` over `pcc` in the signed CLI, `StandInProductJudge` in
-/// tests and screenshots. The studio never judges a suggestion; it judges the owner's pieces through
+/// tests and screenshots. A pass may hold more, the fallbacks, asked once the judges before them reach their usage
+/// limit, or about one product they refused (decision 1180); every judge of a pass judges under the same prompt hash. The studio never judges a suggestion; it judges the owner's pieces through
 /// `PieceStyleJudging` (decision 1063).
 public protocol ProductJudging: Sendable {
     var modelName: String { get }

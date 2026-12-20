@@ -723,6 +723,8 @@
         var showsModelCalls = false
         /// Settings' Generation pane shown as a sheet, for `--generation-settings`.
         var showsGenerationSettings = false
+        /// Settings' Accounts pane shown as a sheet, for `--account-settings` (decision 1181).
+        var showsAccountSettings = false
         /// Settings' Catalogs pane shown as a sheet, for `--catalogs-pane` (decision 954).
         var showsCatalogs = false
         /// Makes the Catalogs pane's state over this launch's data directory and live parts, once, when first needed

@@ -86,4 +86,9 @@ public enum JudgeErrorKind: String, Codable, Sendable, CaseIterable {
         default: false
         }
     }
+
+    /// Whether the model's usage limit for the account is spent, Private Cloud Compute's daily quota or a CLI's usage
+    /// limit, so further calls to it fail until the limit resets: the suggestion index moves on to the next model in its
+    /// chain (decision 1180). Still a throttle, which a model with none after it backs off from.
+    public var isUsageLimit: Bool { self == .quotaLimitReached }
 }

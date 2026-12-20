@@ -138,6 +138,10 @@
             .background {
                 Color.clear.sheet(isPresented: $model.showsGenerationSettings) { GenerationSettingsSheet(model: model) }
             }
+            // Settings' Accounts pane (decision 1181).
+            .background {
+                Color.clear.sheet(isPresented: $model.showsAccountSettings) { AccountSettingsSheet(model: model) }
+            }
             // Settings' Catalogs pane (decision 954).
             .background {
                 Color.clear.sheet(isPresented: $model.showsCatalogs) {

@@ -7,6 +7,11 @@ public struct SuggestionPassSummary: Sendable, Equatable {
     /// Calls made, judging and proposing kinds.
     public var calls: Int
     public var judged: Int
+    /// Of `judged`, those each judge made, by model name (decision 1180).
+    public var judgedBy: [String: Int] = [:]
+    /// The models that reached their usage limit and were passed over for the next in their chain, in the order they
+    /// reached it (decision 1180).
+    public var limitReached: [String] = []
     /// Kinds proposed, by a model or the keyword table.
     public var proposed: Int
     /// Of `proposed`, those each fallback kind model gave after the models before it refused, by model name
@@ -43,6 +48,14 @@ public struct SuggestionPassSummary: Sendable, Equatable {
 /// is none, it is read by `SuggestionKindKeywords`, and a kind so read is recorded as the keywords' (decisions 1120 and
 /// 1121). Any other failure stops the chain where it is, the product left for the next pass. A throttle backs off as
 /// any other, and the retry asks the same model again, never one that refused.
+///
+/// The judge has a chain too, `judgeFallbacks` (decision 1180). A model that reaches its usage limit
+/// (`JudgeErrorKind.isUsageLimit`) while a model after it in its chain has not is passed over for the rest of the pass,
+/// in the kind chain and the judge chain alike, and the product is asked of the next one at once; the last model of a
+/// chain that reaches its limit backs off as any throttle does, so a spent chain ends the pass `throttled`. A product a
+/// judge refuses is asked of the next judge, that product alone, and the products after it go back to the first judge
+/// not passed over. The product's photo is downloaded once and kept until the product leaves the queue, so a
+/// fallback sees the photo the first judge saw.
 public struct SuggestionIndexPass: Sendable {
     /// The first wait after a throttle, doubled up to `longestWait`.
     public static let firstWait: Duration = .seconds(60)
@@ -62,6 +75,9 @@ public struct SuggestionIndexPass: Sendable {
     /// What each record's source entry is stamped with: when it was fetched, when it expires and under which terms.
     public var stamp: SourceStamp?
     public var judge: any ProductJudging
+    /// The judges asked once the judges before them reach their usage limit, or about a product they refused; every one
+    /// judges under `judge`'s prompt hash (decision 1180).
+    public var judgeFallbacks: [any ProductJudging]
     public var kindProposer: (any KindProposing)?
     /// The kind models asked in turn about a product `kindProposer` refused, each once; empty to go straight to the
     /// keyword table.
@@ -76,7 +92,8 @@ public struct SuggestionIndexPass: Sendable {
 
     public init(
         store: SuggestionStore, source: any SuggestionSource, records: [FeedRecord], problems: [String] = [],
-        complete: Bool = true, stamp: SourceStamp? = nil, judge: any ProductJudging, kindProposer: (any KindProposing)?,
+        complete: Bool = true, stamp: SourceStamp? = nil, judge: any ProductJudging,
+        judgeFallbacks: [any ProductJudging] = [], kindProposer: (any KindProposing)?,
         kindFallbacks: [any KindProposing] = [], transport: (any HTTPTransport)?, limit: Int?,
         photoPause: Duration = .seconds(1),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
@@ -89,6 +106,7 @@ public struct SuggestionIndexPass: Sendable {
         self.complete = complete
         self.stamp = stamp
         self.judge = judge
+        self.judgeFallbacks = judgeFallbacks
         self.kindProposer = kindProposer
         self.kindFallbacks = kindProposer == nil ? [] : kindFallbacks
         self.transport = transport
@@ -105,6 +123,7 @@ public struct SuggestionIndexPass: Sendable {
             promptHash: judge.promptHash, startedAt: now())
         info.problems = problems
         info.kindFallbackModels = kindFallbacks.isEmpty ? nil : kindFallbacks.map(\.modelName)
+        info.judgeFallbackModels = judgeFallbacks.isEmpty ? nil : judgeFallbacks.map(\.modelName)
         try log.write(info)
         let seenAt = now()
         var products = try store.updateProducts { existing in
@@ -124,12 +143,23 @@ public struct SuggestionIndexPass: Sendable {
 
         var state = RunState()
         var status = SuggestionPassStatus.finished
+        // The models past their usage limit, passed over for the rest of the pass in every chain (decision 1180).
+        var spent: Set<String> = []
+        /// The first model at or after `place` not passed over, else the chain's last, which then backs off.
+        func usable(_ names: [String], from place: Int) -> Int {
+            (place..<names.count).first { !spent.contains(names[$0]) } ?? names.count - 1
+        }
+        /// Whether a model after `place` is not passed over.
+        func hasUsable(_ names: [String], after place: Int) -> Bool {
+            (place + 1..<names.count).contains { !spent.contains(names[$0]) }
+        }
 
         // Kinds first: a product the table cannot map is judged only once it has a kind.
         if let kindProposer {
             // Each product's place in the chain, once a model has refused it: 1 for the first fallback, and so on.
             var stage: [String: Int] = [:]
             let chain: [any KindProposing] = [kindProposer] + kindFallbacks
+            let chainNames = chain.map(\.modelName)
             var index = 0
             while index < products.count, status == .finished {
                 let product = products[index]
@@ -146,7 +176,7 @@ public struct SuggestionIndexPass: Sendable {
                 let record = records.first { $0.itemID == product.sources.first?.itemID }
                 // A product a model refused earlier in this pass goes to the next model in the chain; after a throttle,
                 // to the same model again, never back to one that refused it.
-                let place = stage[product.id] ?? 0
+                let place = usable(chainNames, from: stage[product.id] ?? 0)
                 let asked = chain[place]
                 let callID = UUID()
                 let started = now()
@@ -181,6 +211,13 @@ public struct SuggestionIndexPass: Sendable {
                 state.failed[kind, default: 0] += 1
                 state.noteMessage(outcome.errorMessage)
                 info.failures[product.id] = kind
+                if kind.isUsageLimit, hasUsable(chainNames, after: place) {
+                    // The next model is asked at once, and this one is passed over for the rest of the pass.
+                    spent.insert(asked.modelName)
+                    state.limitReached.append(asked.modelName)
+                    state.resetWait()
+                    continue
+                }
                 if kind.isThrottle {
                     if let stop = await state.backOff(sleep: sleep) { status = stop }
                     continue
@@ -212,6 +249,18 @@ public struct SuggestionIndexPass: Sendable {
                 && judged[products[index].id]?.isCurrent(promptHash: judge.promptHash, judgedBy: judge.modelName)
                     != true
         }
+        let judges: [any ProductJudging] = [judge] + judgeFallbacks
+        let judgeNames = judges.map(\.modelName)
+        // Each product's place in the judge chain, once a judge has refused it.
+        var judgeStage: [String: Int] = [:]
+        // The product whose photo was fetched, and the photo when it downloaded: kept while the product is retried.
+        var photoProduct: String?
+        var heldPhoto: (file: URL, sha256: String)?
+        func releasePhoto() {
+            if let heldPhoto, !source.terms.mayKeepPhotos { try? FileManager.default.removeItem(at: heldPhoto.file) }
+            heldPhoto = nil
+            photoProduct = nil
+        }
         var downloaded = 0
         while let index = queue.first, status == .finished {
             if let stop = state.stopBeforeCall(limit: limit) {
@@ -219,18 +268,24 @@ public struct SuggestionIndexPass: Sendable {
                 break
             }
             let product = products[index]
-            var photo: (file: URL, sha256: String)?
-            if let transport, let address = product.photoURL, let url = URL(string: address) {
-                if downloaded > 0 {
-                    do { try await sleep(photoPause) } catch {
-                        status = .interrupted
-                        break
+            if photoProduct != product.id {
+                releasePhoto()
+                if let transport, let address = product.photoURL, let url = URL(string: address) {
+                    if downloaded > 0 {
+                        do { try await sleep(photoPause) } catch {
+                            status = .interrupted
+                            break
+                        }
                     }
+                    downloaded += 1
+                    heldPhoto = await download(url, for: product.id, transport: transport)
+                    if heldPhoto == nil { state.photosFailed += 1 }
                 }
-                downloaded += 1
-                photo = await download(url, for: product.id, transport: transport)
-                if photo == nil { state.photosFailed += 1 }
+                photoProduct = product.id
             }
+            let photo = heldPhoto
+            let place = usable(judgeNames, from: judgeStage[product.id] ?? 0)
+            let asked = judges[place]
             let record = records.first { $0.itemID == product.sources.first?.itemID }
             let request = ProductJudgingRequest(
                 productID: product.id, name: product.name, maker: product.maker ?? "",
@@ -239,26 +294,28 @@ public struct SuggestionIndexPass: Sendable {
             let started = now()
             try log.append(
                 SuggestionCallLine(
-                    id: callID, phase: .started, productID: product.id, role: .judge, model: judge.modelName,
+                    id: callID, phase: .started, productID: product.id, role: .judge, model: asked.modelName,
                     startedAt: started))
             state.calls += 1
-            let outcome = await judge.judge(request)
-            if let photo, !source.terms.mayKeepPhotos { try? FileManager.default.removeItem(at: photo.file) }
+            let outcome = await asked.judge(request)
             try log.append(
                 SuggestionCallLine(
-                    id: callID, phase: .ended, productID: product.id, role: .judge, model: judge.modelName,
+                    id: callID, phase: .ended, productID: product.id, role: .judge, model: asked.modelName,
                     startedAt: started, endedAt: now(), latencySeconds: outcome.latencySeconds,
                     errorKind: outcome.judgment == nil ? (outcome.errorKind ?? .other) : nil,
                     errorMessage: outcome.judgment == nil ? outcome.errorMessage : nil))
             if let judgment = outcome.judgment {
                 try store.appendJudgment(
                     SuggestionJudgmentLine(
-                        productID: product.id, judgment: judgment, model: judge.modelName,
-                        promptVersion: judge.promptVersion, promptHash: judge.promptHash,
-                        profileVersions: judge.profileVersions, photoSHA256: photo?.sha256, date: now()))
+                        productID: product.id, judgment: judgment, model: asked.modelName,
+                        promptVersion: asked.promptVersion, promptHash: asked.promptHash,
+                        profileVersions: asked.profileVersions, photoSHA256: photo?.sha256, date: now()))
                 state.judged += 1
+                state.judgedBy[asked.modelName, default: 0] += 1
                 state.resetWait()
                 info.failures[product.id] = nil
+                judgeStage[product.id] = nil
+                releasePhoto()
                 queue.removeFirst()
                 continue
             }
@@ -266,12 +323,27 @@ public struct SuggestionIndexPass: Sendable {
             state.failed[kind, default: 0] += 1
             state.noteMessage(outcome.errorMessage)
             info.failures[product.id] = kind
+            if kind.isUsageLimit, hasUsable(judgeNames, after: place) {
+                // The rest of the pass goes to the next judge, this product first (decision 1180).
+                spent.insert(asked.modelName)
+                state.limitReached.append(asked.modelName)
+                state.resetWait()
+                continue
+            }
             if kind.isThrottle {
                 if let stop = await state.backOff(sleep: sleep) { status = stop }
-            } else {
-                queue.removeFirst()
+                continue
             }
+            if outcome.refused, hasUsable(judgeNames, after: place) {
+                // The next judge is asked about this product alone, after the limit and a cancel are checked.
+                judgeStage[product.id] = place + 1
+                continue
+            }
+            judgeStage[product.id] = nil
+            releasePhoto()
+            queue.removeFirst()
         }
+        releasePhoto()
         if status == .finished, Task.isCancelled { status = .interrupted }
 
         if !proposedKinds.isEmpty {
@@ -295,13 +367,16 @@ public struct SuggestionIndexPass: Sendable {
         info.status = status
         info.products = products.count
         info.judged = state.judged
+        info.judgedBy = state.judgedBy.isEmpty ? nil : state.judgedBy
+        info.limitReached = state.limitReached.isEmpty ? nil : state.limitReached
         info.proposed = state.proposed
         info.proposedByFallback = state.proposedByFallback.isEmpty ? nil : state.proposedByFallback
         info.proposedByKeywords = state.proposedByKeywords
         info.photosFailed = state.photosFailed
         try log.write(info)
         return SuggestionPassSummary(
-            status: status, calls: state.calls, judged: state.judged, proposed: state.proposed,
+            status: status, calls: state.calls, judged: state.judged, judgedBy: state.judgedBy,
+            limitReached: state.limitReached, proposed: state.proposed,
             proposedByFallback: state.proposedByFallback, proposedByKeywords: state.proposedByKeywords,
             failed: state.failed, photosFailed: state.photosFailed, remaining: remaining, products: products.count,
             failureMessages: state.messages)
@@ -329,6 +404,8 @@ public struct SuggestionIndexPass: Sendable {
     private struct RunState {
         var calls = 0
         var judged = 0
+        var judgedBy: [String: Int] = [:]
+        var limitReached: [String] = []
         var proposed = 0
         var proposedByFallback: [String: Int] = [:]
         var proposedByKeywords = 0
