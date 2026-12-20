@@ -155,7 +155,8 @@
 
         /// Prepares the image `source` holds and stores it in the house's `images/`, off the main actor (decision 826):
         /// the image a finish or a rug shows from then on, stored when it is entered, before any Save. The same image
-        /// entered twice is one file.
+        /// entered twice is one file. A tiled image, an original and its unit, is stored by `proposeTile` and
+        /// `storeTiledImage` (`StudioModel+SurfaceTiles`, decision 1189) through the same preparer and library.
         func storeSurfaceImage(from source: SurfaceImageSource) async -> Result<SurfaceImage, SurfaceImageError> {
             let preparer = surfaceImagePreparer
             let library = surfaceImageLibrary
