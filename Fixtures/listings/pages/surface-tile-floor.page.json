@@ -1,0 +1,30 @@
+{
+  "arLinks": [],
+  "finalURL": "https://www.example.com/tile/quarry-mist-12x24",
+  "images": [
+    {
+      "alt": "Quarry Mist tile face",
+      "height": 1600,
+      "url": "https://images.example.com/tile/quarry-mist-face.jpg",
+      "width": 800
+    },
+    {
+      "alt": "Laid",
+      "height": 1000,
+      "url": "https://images.example.com/tile/quarry-mist-laid.jpg",
+      "width": 1000
+    }
+  ],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org\", \"@type\": \"Product\", \"name\": \"Quarry Mist Porcelain Floor Tile\", \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Tile Works\"}, \"image\": [\"https://images.example.com/tile/quarry-mist-face.jpg\"], \"offers\": {\"@type\": \"Offer\", \"price\": \"6.49\", \"priceCurrency\": \"USD\"}, \"additionalProperty\": [{\"@type\": \"PropertyValue\", \"name\": \"Tile Size\", \"value\": \"12 in x 24 in\"}, {\"@type\": \"PropertyValue\", \"name\": \"Material\", \"value\": \"Porcelain\"}]}"
+  ],
+  "metaDescription": "Quarry Mist, a made-up matte porcelain floor tile, 12 in x 24 in.",
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [
+    "https://images.example.com/tile/quarry-mist-room.jpg"
+  ],
+  "siteName": "Made-Up Tile Works",
+  "title": "Made-Up Quarry Mist Porcelain Floor Tile 12 x 24 | Made-Up Tile Works",
+  "visibleText": "Quarry Mist Porcelain Floor Tile\nMatte porcelain for floors and walls.\nSpecifications\nNominal Size: 12 in x 24 in\nThickness: 9 mm\nCoverage: 15.5 sq ft per box"
+}

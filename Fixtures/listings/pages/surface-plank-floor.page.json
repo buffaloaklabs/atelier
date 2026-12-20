@@ -1,0 +1,30 @@
+{
+  "arLinks": [],
+  "finalURL": "https://www.example.com/flooring/harbor-oak-engineered",
+  "images": [
+    {
+      "alt": "Harbor Oak engineered hardwood",
+      "height": 1200,
+      "url": "https://images.example.com/flooring/harbor-oak-swatch.jpg",
+      "width": 1200
+    },
+    {
+      "alt": "Room",
+      "height": 1000,
+      "url": "https://images.example.com/flooring/harbor-oak-room.jpg",
+      "width": 1500
+    }
+  ],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org\", \"@type\": \"Product\", \"name\": \"Harbor Oak Engineered Hardwood\", \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Floor Supply\"}, \"image\": [\"https://images.example.com/flooring/harbor-oak-swatch.jpg\"], \"offers\": {\"@type\": \"Offer\", \"price\": \"6.49\", \"priceCurrency\": \"USD\"}}"
+  ],
+  "metaDescription": "Harbor Oak, a made-up engineered hardwood plank floor.",
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [
+    "https://images.example.com/flooring/harbor-oak-room.jpg"
+  ],
+  "siteName": "Made-Up Floor Supply",
+  "title": "Made-Up Harbor Oak Engineered Hardwood Plank | Made-Up Floor Supply",
+  "visibleText": "Harbor Oak Engineered Hardwood\nWire-brushed white oak over a plywood core.\n5 in face width, 5.25 in overall, 23.5 sq ft per box\nLengths: 12 in to 72 in\nThickness: 1/2 in"
+}

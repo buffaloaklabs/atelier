@@ -1,0 +1,22 @@
+{
+  "arLinks": [],
+  "finalURL": "https://www.example.com/flooring/larchwood-herringbone",
+  "images": [
+    {
+      "alt": "Larchwood herringbone",
+      "height": 1200,
+      "url": "https://images.example.com/flooring/larchwood-swatch.jpg",
+      "width": 1200
+    }
+  ],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org\", \"@type\": \"Product\", \"name\": \"Larchwood Herringbone Engineered Oak\", \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Floor Supply\"}, \"image\": [\"https://images.example.com/flooring/larchwood-swatch.jpg\"], \"offers\": {\"@type\": \"Offer\", \"price\": \"6.49\", \"priceCurrency\": \"USD\"}}"
+  ],
+  "metaDescription": "Larchwood, a made-up engineered oak floor laid in herringbone.",
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "siteName": "Made-Up Floor Supply",
+  "title": "Made-Up Larchwood Herringbone Engineered Oak | Made-Up Floor Supply",
+  "visibleText": "Larchwood Herringbone Engineered Oak\nEngineered oak blocks for a herringbone pattern.\nSpecifications\nPlank Width: 4 in\nPlank Length: 24 in"
+}
