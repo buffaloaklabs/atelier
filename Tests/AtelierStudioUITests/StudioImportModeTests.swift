@@ -366,9 +366,9 @@
 
         @Test func aSecondAnswerWhileOneIsWrittenIsIgnored() async throws {
             let model = try await added()
-            async let first: Void = model.answer(.door(openingID: "door-1", kind: .door, swing: hinged))
-            async let second: Void = model.answer(.ceilingHeight(2.6))
-            _ = await (first, second)
+            // The second answer is sent from inside the first, while it is still in flight, so the test never races.
+            model.afterAnswerWritten = { await model.answer(.ceilingHeight(2.6)) }
+            await model.answer(.door(openingID: "door-1", kind: .door, swing: hinged))
             #expect(model.notice?.message != ProjectStoreError.roomChanged.description)
             #expect(try house.store(forRoom: "made-up-living").history().count == 1)
             #expect(!model.isAnswering)
