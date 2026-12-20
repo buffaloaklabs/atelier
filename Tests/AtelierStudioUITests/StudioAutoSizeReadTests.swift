@@ -212,22 +212,21 @@
             #expect(robotsRequests(transport) == 1)
         }
 
-        @Test func atMostTwelveAreReadAnOpening() async throws {
+        /// One opening reads every product of the section, with no limit (decision 1170).
+        @Test func everyProductOfTheSectionIsReadInOneOpening() async throws {
             let loader = PermitPageLoader(try Self.page("product-group"))
             let transport = Self.network()
             let (model, _) = try await open(loader, transport: transport, automatic: false, extra: 15)
             let shown = try #require(model.suggestionSheet?.sizeUnknown).map(\.product)
-            #expect(shown.count > SuggestionAutoSizeRead.maximumPerOpening)
+            #expect(shown.count > 12)
             model.setAutoReadsSizes(true)
             await settle(model)
-            #expect(
-                loader.asked
-                    == shown.prefix(SuggestionAutoSizeRead.maximumPerOpening).compactMap { URL(string: $0.pageURL) })
+            #expect(loader.asked == shown.compactMap { URL(string: $0.pageURL) })
             // The refreshes after each read start no second run in the same opening.
             model.refreshSuggestions()
             await settle(model)
-            #expect(loader.asked.count == SuggestionAutoSizeRead.maximumPerOpening)
-            // A new opening has its own twelve, and reads the host's robots.txt from the launch's cache.
+            #expect(loader.asked.count == shown.count)
+            // A new opening reads nothing again, since every size is kept, and the host's robots.txt was read once.
             model.closeSuggestions()
             model.openSuggestions()
             await settle(model)
@@ -258,8 +257,7 @@
             let loader = PermitPageLoader(try Self.page("product-group"), permits: 0)
             let (model, _) = try await open(loader)
             try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
-            let planned = min(
-                try #require(model.suggestionSheet?.sizeUnknown).count, SuggestionAutoSizeRead.maximumPerOpening)
+            let planned = try #require(model.suggestionSheet?.sizeUnknown).count
             #expect(model.sizesBeingFound == planned)
             #expect(
                 SuggestionSheetText.findingSizes(model.sizesBeingFound)
