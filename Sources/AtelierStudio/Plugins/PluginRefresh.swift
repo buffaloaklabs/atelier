@@ -14,7 +14,8 @@ public enum PluginRefresh {
     }
 
     /// A plugin is due when it was never run, its last fetch time is unknown, or its listings expire within a day
-    /// under its effective `refreshDays`; one whose terms set no refresh limit is due only with `all`. A plugin that
+    /// under its effective `refreshDays`, or it is a program partway through a pass; one whose terms set no refresh limit
+    /// is due only with `all`. A plugin that
     /// changed since it was accepted, lacks a required setting, or whose terms keep no products or allow no automated
     /// access cannot run, whatever `all` says.
     public static func verdict(_ plugin: PluginSummary, now: Date, all: Bool) -> Verdict {
@@ -30,7 +31,12 @@ public enum PluginRefresh {
         if plugin.crawlsPages && plugin.terms.automatedAccess != .allowed {
             return .cannot("reading its pages is a crawl, which its terms in force do not allow")
         }
+        if plugin.lacksFeedAddress {
+            return .cannot("its terms allow only its feed, and its program names no feed address")
+        }
         if all { return .due("every plugin was asked for") }
+        // A program partway through a pass runs again until the pass ends (decision 1151).
+        if plugin.midPass { return .due("it is partway through a pass") }
         guard let run = plugin.lastRun else { return .due("it was never run") }
         // A run cut short wrote a newer file but indexed nothing, so the listings of the last complete run still age.
         if !run.complete { return .due("its last run was incomplete") }

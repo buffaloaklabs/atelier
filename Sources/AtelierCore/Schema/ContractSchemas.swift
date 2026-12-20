@@ -37,7 +37,8 @@ public enum ContractSchemas {
             SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self,
             WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self,
-            CatalogTerms.self, CatalogHeader.self, CatalogOffer.self, CatalogMedia.self, CatalogOption.self,
+            CatalogTerms.self, CatalogHeader.self, CatalogFetchGroup.self, CatalogOffer.self, CatalogMedia.self,
+            CatalogOption.self,
             CatalogIdentifier.self, FeedDimensionsText.self, CatalogVariant.self, CatalogProduct.self,
             PluginManifest.self, PluginTerms.self, PluginNetwork.self, PluginSetting.self, PluginFeed.self,
             PluginPagination.self, PluginPages.self, PluginProgram.self,
@@ -1075,7 +1076,17 @@ extension CatalogHeader: SchemaDescribed {
                 "complete": .boolean,
                 "terms": CatalogTerms.reference,
                 "fetchedAt": .date,
-            ], optional: ["fetchedAt"])
+                "laterFetches": .array(items: CatalogFetchGroup.reference, minItems: 1),
+            ], optional: ["fetchedAt", "laterFetches"])
+    }
+}
+
+extension CatalogFetchGroup: SchemaDescribed {
+    public static let schemaName = "CatalogFetchGroup"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["fetchedAt": .date, "itemIDs": .array(items: .text, minItems: 1)],
+            description: "Products a catalog header says were fetched later than its fetchedAt, at this time.")
     }
 }
 
@@ -1229,8 +1240,8 @@ extension PluginProgram: SchemaDescribed {
         .record(
             [
                 "executable": .text, "interpreter": .text, "allowsPost": .boolean,
-                "maxRunSeconds": .integer,
-            ], optional: ["interpreter", "allowsPost", "maxRunSeconds"],
+                "maxRunSeconds": .integer, "feeds": .array(items: .text, minItems: 1),
+            ], optional: ["interpreter", "allowsPost", "maxRunSeconds", "feeds"],
             description: "A tier-2 plugin's program: run as `interpreter executable`, or itself when it is signed.")
     }
 }

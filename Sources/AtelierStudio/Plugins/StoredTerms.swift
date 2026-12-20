@@ -72,6 +72,8 @@ public enum StoredTerms {
         guard let terms = registry.source(id: id)?.terms else { return effect }
         do {
             if !terms.mayStoreProducts {
+                // A program's pass is part of what it stored (decision 1151).
+                ProgramPassState.clear(in: suggestions.sourceFolder(id))
                 let stored = try suggestions.products().contains { $0.sources.contains { $0.source == id } }
                 if stored || SourceRegistry.newestCatalogFile(in: suggestions.sourceFolder(id)) != nil {
                     effect.removed = try suggestions.removeSource(id)

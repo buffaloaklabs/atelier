@@ -564,7 +564,8 @@ struct PluginsCommandTests {
         let folder = try world.plugin(named: "program") {
             $0.tier = 2
             $0.feed = nil
-            $0.program = PluginProgram(executable: "bin/plugin", interpreter: "/bin/sh")
+            $0.program = PluginProgram(
+                executable: "bin/plugin", interpreter: "/bin/sh", feeds: ["https://\($0.network.hosts[0])/feed"])
         }
         try FileManager.default.removeItem(at: folder.appending(path: "tests"))
         try FileManager.default.createDirectory(at: folder.appending(path: "bin"), withIntermediateDirectories: true)

@@ -5,8 +5,11 @@ import Foundation
 public enum ProgramProtocol {
     public static let version = 1
     public static let formatVersion = 1
-    /// The longest line either side may write, in bytes.
+    /// The longest line a program may write, in bytes.
     public static let maximumLine = 1_048_576
+    /// The longest line the host writes, in bytes: room for a response body of `PluginCeilings.programResponseBytes`
+    /// as base64 with its headers (decision 1150). A response whose line would be longer is a `tooLarge` fetch error.
+    public static let maximumHostLine = 16 * 1_048_576
     /// The longest `state` cursor, in bytes.
     public static let maximumCursorBytes = 4_096
     /// The longest `problem` or `error` message kept, in characters.
@@ -180,8 +183,10 @@ public enum ProgramMessage: Sendable, Equatable {
 /// What the host says, each as one line of compact JSON with sorted keys (decision 961).
 public enum HostMessage: Sendable, Equatable {
     case hello
-    /// `settings` holds each declared setting's value, and for a secret `{"secret": true, "set": <bool>}`.
-    case read(id: Int, settings: [String: SettingValue], limit: Int?, offline: Bool)
+    /// `settings` holds each declared setting's value, and for a secret `{"secret": true, "set": <bool>}`. `state` is the
+    /// cursor the program's last `state` message gave in an earlier run of the pass under way, sent as
+    /// `{"cursor": <text>}`, or `null` at the start of a pass (decision 1151).
+    case read(id: Int, settings: [String: SettingValue], state: String? = nil, limit: Int?, offline: Bool)
     case check(id: Int, settings: [String: SettingValue])
     case response(id: String, status: Int, headers: [String: String], body: Data)
     case fetchError(id: String, kind: FetchErrorKind, message: String)
@@ -207,9 +212,10 @@ public enum HostMessage: Sendable, Equatable {
                 "type": "hello", "protocols": [ProgramProtocol.version],
                 "formatVersions": [ProgramProtocol.formatVersion], "host": ProgramProtocol.host,
             ]
-        case .read(let id, let settings, let limit, let offline):
+        case .read(let id, let settings, let state, let limit, let offline):
             object = [
-                "type": "read", "id": id, "settings": Self.settingsObject(settings), "state": NSNull(),
+                "type": "read", "id": id, "settings": Self.settingsObject(settings),
+                "state": state.map { ["cursor": $0] as Any } ?? NSNull(),
                 "limit": limit as Any? ?? NSNull(), "offline": offline,
             ]
         case .check(let id, let settings):

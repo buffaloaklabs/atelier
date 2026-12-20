@@ -73,10 +73,15 @@ public struct CatalogHeader: Codable, Sendable, Equatable {
     /// When the host fetched the file's data, so a file indexed late is stamped by when it was fetched (decision 917).
     /// Written by the host; a file without it was written before the field existed.
     public var fetchedAt: Date?
+    /// The products fetched later than `fetchedAt`, by when (decision 1154): a program plugin's catalog read over
+    /// several runs of one pass carries each product's own fetch time, `fetchedAt` being the oldest. A product listed in
+    /// none was fetched at `fetchedAt`. Written by the host; a reader that ignores it stamps every product with
+    /// `fetchedAt`, which expires a product early and never late.
+    public var laterFetches: [CatalogFetchGroup]?
 
     public init(
         formatVersion: Int = CatalogHeader.currentFormatVersion, source: String, termsVersion: String,
-        complete: Bool, terms: CatalogTerms, fetchedAt: Date? = nil
+        complete: Bool, terms: CatalogTerms, fetchedAt: Date? = nil, laterFetches: [CatalogFetchGroup]? = nil
     ) {
         self.formatVersion = formatVersion
         self.source = source
@@ -84,6 +89,19 @@ public struct CatalogHeader: Codable, Sendable, Equatable {
         self.complete = complete
         self.terms = terms
         self.fetchedAt = fetchedAt
+        self.laterFetches = laterFetches
+    }
+
+    /// Each item's fetch time where `laterFetches` gives one later than `fetchedAt`; an item absent here was fetched
+    /// at `fetchedAt`. A time that is not later than `fetchedAt` is not read, so a header never stamps a product
+    /// fresher than the file says unless the host wrote it so.
+    public var itemFetchTimes: [String: Date] {
+        guard let fetchedAt, let laterFetches else { return [:] }
+        var times: [String: Date] = [:]
+        for group in laterFetches where group.fetchedAt > fetchedAt {
+            for item in group.itemIDs { times[item] = max(times[item] ?? group.fetchedAt, group.fetchedAt) }
+        }
+        return times
     }
 
     /// Whether `source` is a valid source name.
@@ -119,6 +137,17 @@ public struct CatalogHeader: Codable, Sendable, Equatable {
         let found = issues()
         guard found.isEmpty else { throw CatalogFormatError(issues: found) }
         return self
+    }
+}
+
+/// Products a catalog file's header says were fetched at one time (decision 1154).
+public struct CatalogFetchGroup: Codable, Sendable, Equatable {
+    public var fetchedAt: Date
+    public var itemIDs: [String]
+
+    public init(fetchedAt: Date, itemIDs: [String]) {
+        self.fetchedAt = fetchedAt
+        self.itemIDs = itemIDs
     }
 }
 
