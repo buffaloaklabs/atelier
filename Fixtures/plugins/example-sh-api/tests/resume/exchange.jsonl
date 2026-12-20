@@ -1,0 +1,12 @@
+> {"formatVersions":[1],"host":"drawing-room/1","protocols":[1],"type":"hello"}
+< {"type":"hello","protocol":1,"formatVersion":1,"id":"example-sh-api","version":"0.1.0","capabilities":["read","check"]}
+> {"id":1,"limit":null,"offline":true,"settings":{"apiKey":{"secret":true,"set":true},"storeID":"123"},"state":{"cursor":"page=2"},"type":"read"}
+< {"type":"fetch","id":"page-2","method":"GET","url":"https://api.example.com/v1/items?store=123&page=2","headers":{"Authorization":"Bearer {apiKey}"}}
+> {"body":"EX-SH-3|Example Willow Coffee Table|329.00\nnext=3\n","headers":{"Content-Type":"text/plain"},"id":"page-2","status":200,"type":"response"}
+< {"type":"product","itemID":"EX-SH-3","name":"Example Willow Coffee Table","pageURL":"https://shop.example.com/p/EX-SH-3","category":"Furniture > Living Room","offers":[{"amount":"329.00","currency":"USD"}]}
+< {"type":"state","cursor":"page=3"}
+< {"type":"fetch","id":"page-3","method":"GET","url":"https://api.example.com/v1/items?store=123&page=3","headers":{"Authorization":"Bearer {apiKey}"}}
+> {"body":"EX-SH-4|Example Linen Floor Lamp|189.00\n","headers":{"Content-Type":"text/plain"},"id":"page-3","status":200,"type":"response"}
+< {"type":"product","itemID":"EX-SH-4","name":"Example Linen Floor Lamp","pageURL":"https://shop.example.com/p/EX-SH-4","category":"Furniture > Living Room","offers":[{"amount":"189.00","currency":"USD"}]}
+< {"type":"done","count":2,"complete":true,"fetches":2}
+> {"type":"shutdown"}

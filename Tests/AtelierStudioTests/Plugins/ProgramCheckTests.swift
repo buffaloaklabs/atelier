@@ -148,4 +148,36 @@ struct ProgramCheckTests {
         #expect(replay.cases[1].difference == nil, "\(replay.cases[1])")
         #expect(mismatches.all.count >= 1)
     }
+
+    /// A case's `state.json` is handed to the program as `read`'s `state`, as a real run's kept cursor is (decision 1160),
+    /// and one that is not `{"cursor": "<text>"}` fails its case before the program runs.
+    @Test func aCasesStateFileIsTheReadsStartingState() async throws {
+        let parent = try pluginTestFolder()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let folder = try Self.plugin(in: parent)
+        let state = folder.appending(path: "tests/basic/\(PluginCheck.stateFileName)")
+        try Data(#"{"cursor": "page=2"}"#.utf8).write(to: state)
+        let host = StandInProgramHost(script: Self.program())
+        let report = await PluginCheck.runProgram(folder: folder, host: host, ownerTrusts: true)
+        #expect(report.isClean, "\(report)")
+        let read = try #require(host.processes.last?.written.dropFirst().first)
+        #expect(read.contains(#""state":{"cursor":"page=2"}"#), "\(read)")
+
+        for (bad, words) in [
+            (#"{"cursor": 2}"#, "only a text"), (#"{"cursor": "a", "page": 2}"#, "only a text"),
+            ("[]", "is not an object"), ("not json", "is not an object"),
+            (
+                #"{"cursor": "\#(String(repeating: "x", count: ProgramProtocol.maximumCursorBytes + 1))"}"#,
+                "longer than"
+            ),
+        ] {
+            try Data(bad.utf8).write(to: state)
+            let refused = StandInProgramHost(script: Self.program())
+            let result = await PluginCheck.runProgram(folder: folder, host: refused, ownerTrusts: true)
+            let basic = try #require(result.cases.first { $0.name == "basic" })
+            #expect(basic.difference?.contains(words) == true, "\(bad): \(basic)")
+            // Only the (check) run started a program.
+            #expect(refused.launches.count == 1)
+        }
+    }
 }

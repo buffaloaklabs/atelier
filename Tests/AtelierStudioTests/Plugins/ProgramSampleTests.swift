@@ -15,16 +15,32 @@ struct ProgramSampleTests {
         try String(contentsOf: folder.appending(path: path), encoding: .utf8)
     }
 
-    /// A host whose program replays the recorded check or read exchange, whichever its first request asks for.
+    /// The recorded read exchanges, by case.
+    static let readCases = ["basic", "resume"]
+
+    /// A host whose program replays the recorded check exchange, or the read exchange whose `read` line is the one the
+    /// host sends (each case's settings and starting state make its line its own).
     static func replayHost(strict: Bool, log: StandInProgramHost.MismatchLog = .init()) throws -> StandInProgramHost {
-        let read = StandInProgramHost.replaying(try text("tests/basic/exchange.jsonl"), strict: strict, mismatches: log)
+        let reads = try readCases.map { name in
+            let exchange = try text("tests/\(name)/exchange.jsonl")
+            let hostLines = exchange.split(separator: "\n").filter { $0.hasPrefix(">") }
+            let readLine =
+                hostLines.count > 1 ? String(hostLines[1].dropFirst()).trimmingCharacters(in: .whitespaces) : ""
+            return (readLine, StandInProgramHost.replaying(exchange, strict: strict, mismatches: log))
+        }
         let check = StandInProgramHost.replaying(
             try text("tests/check.exchange.jsonl"), strict: strict, mismatches: log)
         return StandInProgramHost {
             let chosen = Mutex<StandInProgramHost.Script?>(nil)
             return { index, line in
-                if index == 1 { chosen.withLock { $0 = line.contains("\"type\":\"check\"") ? check : read } }
-                return (chosen.withLock { $0 } ?? read)(index, line)
+                if index == 1 {
+                    let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let script =
+                        line.contains("\"type\":\"check\"")
+                        ? check : (reads.first { $0.0 == trimmed } ?? reads[0]).1
+                    chosen.withLock { $0 = script }
+                }
+                return (chosen.withLock { $0 } ?? reads[0].1)(index, line)
             }
         }
     }
@@ -43,8 +59,22 @@ struct ProgramSampleTests {
         let report = await PluginCheck.runProgram(folder: Self.folder, host: host, ownerTrusts: true)
         #expect(report.isClean, "\(report)")
         #expect(log.all.isEmpty, "\(log.all)")
-        #expect(report.cases.map(\.name) == ["(check)", "basic"] && report.cases[1].products == 3)
+        #expect(report.cases.map(\.name) == ["(check)", "basic", "resume"] && report.cases[1].products == 3)
         #expect(report.cases[1].compared && report.cases[1].difference == nil)
+        // The resumed case starts at page 2 from its `state.json`, as a real run would from its kept cursor (1160).
+        #expect(report.cases[2].products == 2 && report.cases[2].compared && report.cases[2].difference == nil)
+    }
+
+    @Test func theResumedCaseIsHandedItsCursorInTheRead() async throws {
+        let log = StandInProgramHost.MismatchLog()
+        let host = try Self.replayHost(strict: true, log: log)
+        _ = await PluginCheck.runProgram(folder: Self.folder, host: host, ownerTrusts: true)
+        let reads = host.processes.compactMap { $0.written.count > 1 ? $0.written[1] : nil }
+            .filter { $0.contains("\"type\":\"read\"") }
+        #expect(reads.count == 2)
+        #expect(reads.contains { $0.contains(#""state":null"#) })
+        #expect(reads.contains { $0.contains(#""state":{"cursor":"page=2"}"#) })
+        #expect(log.all.isEmpty, "\(log.all)")
     }
 
     @Test func aHostLineThatChangedFailsTheReplay() async throws {

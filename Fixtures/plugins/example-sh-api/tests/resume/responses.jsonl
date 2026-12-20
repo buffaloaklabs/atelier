@@ -1,0 +1,2 @@
+{"url":"https://api.example.com/v1/items?store=123&page=2","status":200,"headers":{"Content-Type":"text/plain"},"body":"EX-SH-3|Example Willow Coffee Table|329.00\nnext=3\n"}
+{"url":"https://api.example.com/v1/items?store=123&page=3","status":200,"headers":{"Content-Type":"text/plain"},"body":"EX-SH-4|Example Linen Floor Lamp|189.00\n"}
