@@ -229,9 +229,13 @@ struct QuoteMatcher {
         let words = QuoteMatcher.words(in: quote)
         let letters = Set(words.compactMap(QuoteMatcher.field(of:)))
         if !letters.isEmpty, letters != [field] { return .failure(.wrongLetter) }
+        // "L" or "length" is a bed's depth and often a sofa's width, so it confirms either, never a height.
+        if field == .height, words.contains(where: QuoteMatcher.lengthWords.contains) { return .failure(.wrongLetter) }
         var rest = quote
-        for letter in QuoteMatcher.letterWords { rest = QuoteMatcher.removingWord(letter, from: rest) }
-        rest = rest.replacingOccurrences(of: ":", with: " ")
+        for letter in QuoteMatcher.letterWords { rest = QuoteMatcher.removingWord(letter.0, from: rest) }
+        for word in QuoteMatcher.lengthWords { rest = QuoteMatcher.removingWord(word, from: rest) }
+        // A letter in parentheses or brackets, as in `63.9″ (W)`, leaves its marks behind.
+        rest = String(rest.map { ":()[]".contains($0) ? " " : $0 })
         rest = QuoteMatcher.decimalPoints(rest).trimmingCharacters(in: .whitespaces)
         if rest.contains("/") { return .failure(.fraction) }
 
@@ -333,6 +337,9 @@ struct QuoteMatcher {
         ("h", .height), ("high", .height), ("height", .height), ("tall", .height),
     ]
 
+    /// Words for a length that a page may give for either the width or the depth (decision 1171).
+    static let lengthWords: Set<String> = ["l", "length", "long"]
+
     private static func field(of word: String) -> Field? {
         letterWords.first { $0.0 == word }?.1
     }
@@ -341,11 +348,11 @@ struct QuoteMatcher {
         text.split { !$0.isLetter }.map(String.init)
     }
 
-    private static func removingWord(_ entry: (String, Field), from text: String) -> String {
+    private static func removingWord(_ removed: String, from text: String) -> String {
         var result = ""
         var word = ""
         func flush() {
-            if word != entry.0 { result += word }
+            if word != removed { result += word }
             word = ""
         }
         for character in text {

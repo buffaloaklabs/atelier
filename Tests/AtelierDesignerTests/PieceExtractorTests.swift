@@ -95,6 +95,30 @@ struct PieceExtractorTests {
         #expect(proposal.dropped.first?.contains("another dimension") == true)
     }
 
+    /// A page that labels each length in parentheses, with "L" for a bed's depth (decision 1171).
+    @Test func lettersInParenthesesAndLForLengthAreRead() async throws {
+        let description = "Made-up Platform Bed. Dimensions: 63.9″ (W) x 84.3″ (L) x 12.3″ (H)."
+        let (result, _) = await extract(
+            description,
+            answer: """
+                {"width": {"quote": "63.9″ (W)", "value": 63.9, "unit": "in"},
+                 "depth": {"quote": "84.3″ (L)", "value": 84.3, "unit": "in"},
+                 "height": {"quote": "12.3″ (H)", "value": 12.3, "unit": "in"}}
+                """)
+        let proposal = try #require(result.proposal)
+        #expect(abs((proposal.width?.meters ?? 0) - 1.62306) < 1e-9)
+        #expect(abs((proposal.depth?.meters ?? 0) - 2.14122) < 1e-9)
+        #expect(abs((proposal.height?.meters ?? 0) - 0.31242) < 1e-9)
+        #expect(proposal.dropped.isEmpty, "\(proposal.dropped)")
+        // "L" confirms a width too, as a sofa's length, but never a height.
+        let (sofa, _) = await extract(
+            "Made-up Sofa, 84\" L.", answer: widthOnly("84\" L", value: 84, unit: "in"))
+        #expect(abs((try #require(sofa.proposal).width?.meters ?? 0) - 2.1336) < 1e-9)
+        let (tall, _) = await extract(
+            "Made-up Sofa, 84\" L.", answer: #"{"height": {"quote": "84\" L", "value": 84, "unit": "in"}}"#)
+        #expect(try #require(tall.proposal).height == nil)
+    }
+
     @Test func aQuoteInsideALongerNumberIsDropped() async throws {
         let description = "Harbor Sofa, SKU 8412. Width 2.13 m."
         let (result, _) = await extract(description, answer: widthOnly("84", value: 84, unit: "in"))
