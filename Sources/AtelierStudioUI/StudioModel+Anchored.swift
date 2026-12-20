@@ -247,20 +247,23 @@
             }
         }
 
-        /// The images the payload names, each once: the proposed walls' and the rugs'.
+        /// The images the payload's scene names, each once: the proposed walls' and the rugs', never the floor's or a
+        /// tiled one, which the scene's stripped copy does not name (`HeadsetSurfaces`, decision 1186), so iCloud
+        /// Drive is not asked for them.
         private static func namedImages(of payload: AnchoredPayload) -> [SurfaceImage] {
             var seen: Set<String> = []
             let walls = RoomSurfaces.proposedWallFinishes(room: payload.room, layout: payload.layout)
                 .compactMap(\.finish.image)
             let rugs = payload.rugImages.keys.sorted().compactMap { payload.rugImages[$0] }
-            return (walls + rugs).filter { seen.insert($0.fileName).inserted }
+            return (walls + rugs).filter { $0.tile == nil && seen.insert($0.fileName).inserted }
         }
 
-        /// Whether the headset would paint anything of the payload (decision 844).
+        /// Whether the headset would paint anything of the payload (decision 844): a rug's image, or a proposed wall
+        /// with a color or an untiled image, as the stripped copy leaves it (decision 1186).
         private static func paints(_ payload: AnchoredPayload) -> Bool {
             !payload.rugImages.isEmpty
                 || RoomSurfaces.proposedWallFinishes(room: payload.room, layout: payload.layout).contains {
-                    $0.finish.isPainted
+                    $0.finish.color != nil || $0.finish.image.map { $0.tile == nil } == true
                 }
         }
 
