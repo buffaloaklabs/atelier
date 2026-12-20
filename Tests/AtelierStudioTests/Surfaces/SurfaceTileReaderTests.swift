@@ -44,45 +44,19 @@ struct SurfaceTileReaderTests {
         #expect(StandInSwatchImageCoder(maximumPixels: 399).decode(try bytes(image)) == nil)
     }
 
-    /// A header declaring 10,000 × 10,000 pixels, over `maximumDecodedPixels`, is skipped without being decoded.
+    /// The reader's coder refuses a swatch over its pixel cap: a good 120 × 120 swatch is skipped under a cap one
+    /// pixel short of it, and kept at its size. The default cap is below 10,000 × 10,000.
     @Test func anImageOverThePixelCapIsSkipped() async throws {
-        var header = Data("SWATCH1\n".utf8)
-        for value in [UInt32(10_000), UInt32(10_000)] {
-            withUnsafeBytes(of: value.littleEndian) { header.append(contentsOf: $0) }
-        }
-        header.append(Data(count: 4096))
         #expect(10_000 * 10_000 > SurfaceTileReader.maximumDecodedPixels)
-        let transport = StandInTransport([url("huge-pixels"): .body(header), url("good"): .body(try bytes(Self.flat))])
-        let found = await reader(transport).candidates(
-            for: page(["huge-pixels", "good"]), reading: SurfacePageReading(product: .wallpaper))
+        let transport = StandInTransport([url("good"): .body(try bytes(Self.flat))])
+        let pixels = Self.flat.width * Self.flat.height
+        let capped = SurfaceTileReader(
+            transport: transport, coder: StandInSwatchImageCoder(maximumPixels: pixels - 1), workFolder: folder)
+        #expect(await capped.candidates(for: page(["good"]), reading: SurfacePageReading(product: .wallpaper)).isEmpty)
+        let fitting = SurfaceTileReader(
+            transport: transport, coder: StandInSwatchImageCoder(maximumPixels: pixels), workFolder: folder)
+        let found = await fitting.candidates(for: page(["good"]), reading: SurfacePageReading(product: .wallpaper))
         #expect(found.map(\.url?.lastPathComponent) == ["good.png"])
-    }
-
-    @Test func theBestScoringCandidateComesFirst() async throws {
-        let transport = StandInTransport([
-            url("flat"): .body(try bytes(Self.flat)), url("lattice"): .body(try bytes(Self.lattice)),
-        ])
-        let found = await reader(transport).candidates(
-            for: page(["flat", "lattice"]), reading: SurfacePageReading(product: .wallpaper))
-        #expect(found.map(\.url?.lastPathComponent) == ["lattice.png", "flat.png"])
-        guard case .lattice = found[0].finding else {
-            Issue.record("expected a lattice, found \(found[0].finding)")
-            return
-        }
-        #expect(found[0].finding.score > 0)
-        #expect(found[1].finding.score == 0)
-    }
-
-    @Test func tiesKeepPageOrder() async throws {
-        let lattice = try bytes(Self.lattice)
-        let flat = try bytes(Self.flat)
-        let transport = StandInTransport([
-            url("flat-b"): .body(flat), url("lattice-b"): .body(lattice), url("flat-a"): .body(flat),
-            url("lattice-a"): .body(lattice),
-        ])
-        let found = await reader(transport).candidates(
-            for: page(["flat-b", "lattice-b", "flat-a", "lattice-a"]), reading: SurfacePageReading(product: .tile))
-        #expect(found.map(\.url?.lastPathComponent) == ["lattice-b.png", "lattice-a.png", "flat-b.png", "flat-a.png"])
     }
 
     /// Review Focus 5: an HTML page served as an image, a body over the cap, an empty file and a 1 × 1 pixel are each

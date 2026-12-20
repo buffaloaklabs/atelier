@@ -67,17 +67,18 @@ struct SwatchCandidatesTests {
         #expect(SwatchCandidates.collect(page).map(\.lastPathComponent) == ["lazy-large.jpg"])
     }
 
+    /// The record names `chip.jpg`, which the page shows small first and large later: the largest image at the
+    /// address decides, so it is kept.
     @Test func theLargestImageAtAnAddressDecides() {
+        let ld = #"{"@type": "Product", "name": "Made-Up Chip", "image": ["https://images.example.com/chip.jpg"]}"#
         let page = ProductPage(
-            finalURL: "https://www.example.com/grid",
+            finalURL: "https://www.example.com/grid", jsonLD: [ld],
             images: [
+                ProductPage.PageImage(url: "https://images.example.com/chip.jpg?w=80", width: 80, height: 80, alt: ""),
                 ProductPage.PageImage(
-                    url: "https://images.example.com/chip.jpg?w=80", width: 80, height: 80, alt: "Colorway",
-                    inControl: true),
-                ProductPage.PageImage(
-                    url: "https://images.example.com/chip.jpg?w=1200", width: 1200, height: 1200, alt: "Colorway"),
+                    url: "https://images.example.com/chip.jpg?w=1200", width: 1200, height: 900,
+                    alt: "Made-Up Chip in a sitting room"),
             ])
-        #expect(
-            SwatchCandidates.collect(page).map(\.absoluteString) == ["https://images.example.com/chip.jpg?w=1200"])
+        #expect(SwatchCandidates.collect(page).map(\.absoluteString) == ["https://images.example.com/chip.jpg"])
     }
 }
