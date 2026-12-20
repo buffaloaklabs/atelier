@@ -80,12 +80,21 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
     /// before they existed (decision 1120). A pass that wrote one model as the string `kindFallbackModel` reads as a
     /// list of it.
     public var kindFallbackModels: [String]?
+    /// The judges asked once `judgeModel` reaches its usage limit, or about a product it refused; nil when none was, and
+    /// in a pass written before they existed (decision 1180).
+    public var judgeFallbackModels: [String]?
     public var promptHash: String
     public var startedAt: Date
     public var endedAt: Date?
     public var status: SuggestionPassStatus?
     public var products: Int
     public var judged: Int
+    /// Of `judged`, those each judge made, by model name; nil when none was judged, and in a pass written before it was
+    /// counted (decision 1180).
+    public var judgedBy: [String: Int]?
+    /// The models that reached their usage limit and were passed over for the next in their chain, in order; nil when
+    /// none did (decision 1180).
+    public var limitReached: [String]?
     public var proposed: Int
     /// Of `proposed`, those each fallback kind model gave by its name, and those the keyword table gave (decisions
     /// 1120 and 1121); nil when none did, and in a pass written before they were counted.
@@ -116,8 +125,9 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, source, judgeModel, kindModel, kindFallbackModels, promptHash, startedAt, endedAt, status
-        case products, judged, proposed, proposedByFallback, proposedByKeywords, photosFailed, failures, problems
+        case schemaVersion, source, judgeModel, kindModel, kindFallbackModels, judgeFallbackModels, promptHash
+        case startedAt, endedAt, status, products, judged, judgedBy, limitReached, proposed, proposedByFallback,
+            proposedByKeywords, photosFailed, failures, problems
         case summarized
         /// The one fallback model a pass wrote before the chain (decision 1120); read, never written.
         case kindFallbackModel
@@ -132,12 +142,15 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
         kindFallbackModels =
             try container.decodeIfPresent([String].self, forKey: .kindFallbackModels)
             ?? container.decodeIfPresent(String.self, forKey: .kindFallbackModel).map { [$0] }
+        judgeFallbackModels = try container.decodeIfPresent([String].self, forKey: .judgeFallbackModels)
         promptHash = try container.decode(String.self, forKey: .promptHash)
         startedAt = try container.decode(Date.self, forKey: .startedAt)
         endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
         status = try container.decodeIfPresent(SuggestionPassStatus.self, forKey: .status)
         products = try container.decode(Int.self, forKey: .products)
         judged = try container.decode(Int.self, forKey: .judged)
+        judgedBy = try container.decodeIfPresent([String: Int].self, forKey: .judgedBy)
+        limitReached = try container.decodeIfPresent([String].self, forKey: .limitReached)
         proposed = try container.decode(Int.self, forKey: .proposed)
         proposedByFallback = try container.decodeIfPresent([String: Int].self, forKey: .proposedByFallback)
         proposedByKeywords = try container.decodeIfPresent(Int.self, forKey: .proposedByKeywords)
@@ -154,12 +167,15 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
         try container.encode(judgeModel, forKey: .judgeModel)
         try container.encodeIfPresent(kindModel, forKey: .kindModel)
         try container.encodeIfPresent(kindFallbackModels, forKey: .kindFallbackModels)
+        try container.encodeIfPresent(judgeFallbackModels, forKey: .judgeFallbackModels)
         try container.encode(promptHash, forKey: .promptHash)
         try container.encode(startedAt, forKey: .startedAt)
         try container.encodeIfPresent(endedAt, forKey: .endedAt)
         try container.encodeIfPresent(status, forKey: .status)
         try container.encode(products, forKey: .products)
         try container.encode(judged, forKey: .judged)
+        try container.encodeIfPresent(judgedBy, forKey: .judgedBy)
+        try container.encodeIfPresent(limitReached, forKey: .limitReached)
         try container.encode(proposed, forKey: .proposed)
         try container.encodeIfPresent(proposedByFallback, forKey: .proposedByFallback)
         try container.encodeIfPresent(proposedByKeywords, forKey: .proposedByKeywords)

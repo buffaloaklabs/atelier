@@ -29,6 +29,12 @@ public struct SuggestionsCommand: AsyncParsableCommand {
     /// The pause between two photo downloads while indexing; tests bind zero.
     @TaskLocal public static var photoPause: Duration = .seconds(1)
 
+    /// How the index pass waits after a throttle; tests bind one that returns at once, so a spent chain ends the pass
+    /// throttled without the waits (decision 1180).
+    @TaskLocal public static var throttleSleep: @Sendable (Duration) async throws -> Void = {
+        try await Task.sleep(for: $0)
+    }
+
     /// The time the commands take as now; tests bind a fixed one, and `nil` is the clock's.
     @TaskLocal public static var now: Date?
 

@@ -209,6 +209,29 @@ struct StyleJudgeTests {
         #expect(JudgeErrorKind.of(LanguageModelSession.Error.concurrentRequests).isThrottle)
     }
 
+    /// A CLI's usage limit reads as Private Cloud Compute's quota, a usage limit, so the suggestion index moves on to its
+    /// next judge (decision 1180).
+    @Test func aCLIUsageLimitIsAUsageLimit() async {
+        struct UsageLimit: GenerationFailureClassifying {
+            var failureKind: GenerationRecord.Failure.Kind { .limit }
+            var rawAnswer: String? { nil }
+        }
+        let outcome = await Self.judge(ScriptedLanguageModel([.failure(UsageLimit())]))
+        #expect(outcome.errorKind == .quotaLimitReached)
+        #expect(outcome.errorKind?.isUsageLimit == true)
+        #expect(!outcome.refused)
+        #expect(JudgeErrorKind.rateLimited.isUsageLimit == false)
+    }
+
+    @Test func aRefusalIsMarkedRefused() async {
+        let outcome = await Self.judge(
+            ScriptedLanguageModel([
+                .failure(LanguageModelError.guardrailViolation(.init(debugDescription: "May contain unsafe content")))
+            ]))
+        #expect(outcome.errorKind == .answer)
+        #expect(outcome.refused)
+    }
+
     @Test func networkFailureIsNotAThrottle() async {
         let outcome = await Self.judge(
             ScriptedLanguageModel([

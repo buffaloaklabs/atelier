@@ -106,6 +106,9 @@ public struct StyleJudgeOutcome: Sendable {
     public var refusal: String?
     /// Whether the accounting counted the call.
     public var counted: Bool = false
+    /// Whether the model declined to answer, a refusal or a guardrail violation (`JudgeErrorKind.isRefusal`): the
+    /// suggestion index asks the next judge in its chain about that product alone (decision 1180).
+    public var refused: Bool = false
 }
 
 /// Judges one product's style against the profiles (decision 784): one call, its photo attached when asked, answering
@@ -133,10 +136,12 @@ public enum StyleJudge {
                 counted: false)
         }
         let caught = Mutex<JudgeErrorKind?>(nil)
+        let refused = Mutex(false)
         let call = await accounting.call(
             StyleJudgmentWire.self, modelName: modelName, model: model, billing: billing,
             classifyFailure: { error in
                 caught.withLock { $0 = JudgeErrorKind.of(error) }
+                refused.withLock { $0 = JudgeErrorKind.isRefusal(error) }
                 // The descriptor's reading of a CLI's errors, such as its usage limit, which the accounting releases.
                 return classifyFailure?(error)
             },
@@ -157,11 +162,15 @@ public enum StyleJudge {
             let kind: JudgeErrorKind? =
                 call.record.failure.map { failure in
                     if failure.kind == .answer { return .answer }
+                    // A CLI's usage limit (`CLIModelError`'s `limit`) reads as Private Cloud Compute's quota does, so
+                    // the suggestion index moves on to the next judge in its chain (decision 1180).
+                    if call.hitUsageLimit { return .quotaLimitReached }
                     return caught.withLock { $0 } ?? .other
                 }
             return StyleJudgeOutcome(
                 judgment: nil, record: call.record, errorKind: kind ?? .other,
-                errorMessage: call.record.failure?.message, counted: call.counted)
+                errorMessage: call.record.failure?.message, counted: call.counted,
+                refused: refused.withLock { $0 })
         }
         switch wire.converted(profiles: ids, materialWords: words) {
         case .success(let judgment):

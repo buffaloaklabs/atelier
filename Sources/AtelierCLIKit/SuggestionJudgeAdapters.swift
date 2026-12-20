@@ -13,6 +13,8 @@ struct StyleJudgeAdapter: ProductJudging {
     let billing: Billing
     let profiles: [DesignProfile]
     let promptVersion: Int
+    /// The descriptor's reading of its model's errors, such as the Claude API's.
+    var classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)?
 
     var promptHash: String { StyleJudgePrompt.hash(profiles: profiles, version: promptVersion) }
     var profileVersions: [String: Int] {
@@ -28,10 +30,10 @@ struct StyleJudgeAdapter: ProductJudging {
             photo: photo)
         let outcome = await StyleJudge.judge(
             product, profiles: profiles, withPhoto: photo != nil, model: model, modelName: modelName,
-            billing: billing, promptVersion: promptVersion)
+            billing: billing, promptVersion: promptVersion, classifyFailure: classifyFailure)
         return ProductJudgingOutcome(
             judgment: outcome.judgment, errorKind: outcome.errorKind, latencySeconds: outcome.record.latencySeconds,
-            errorMessage: outcome.refusal ?? outcome.errorMessage)
+            errorMessage: outcome.refusal ?? outcome.errorMessage, refused: outcome.refused)
     }
 }
 

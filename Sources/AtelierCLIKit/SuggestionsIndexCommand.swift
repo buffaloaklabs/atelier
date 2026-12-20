@@ -53,6 +53,17 @@ extension SuggestionsCommand {
         return chain
     }
 
+    /// The judges asked once the judge reaches its usage limit, in order: those `named`, else
+    /// `otherVendorKindFallback`, Claude through its subscription (decision 1180). A stand-in judge's default chain is
+    /// empty, so a stand-in pass reaches no real model. A model is listed once, and the judge itself never.
+    static func judgeFallbackChain(named: [String], judge: String) -> [String] {
+        let wanted =
+            !named.isEmpty ? named : judge == SuggestionJudgmentLine.standInModel ? [] : [otherVendorKindFallback]
+        var chain: [String] = []
+        for name in wanted where name != judge && !chain.contains(name) { chain.append(name) }
+        return chain
+    }
+
     /// `atelier suggestions index`.
     public struct Index: AsyncParsableCommand, Sendable {
         public static let configuration = CommandConfiguration(
@@ -65,7 +76,10 @@ extension SuggestionsCommand {
                 --model, downloading its photo first, one at a time. A product the kind model refuses is asked of \
                 each --kind-fallback-model in turn (by default the judge's model, then claude-code:claude-sonnet-5-5; \
                 --no-kind-fallback asks none), and when the last refuses too, its kind is read from whole words of \
-                its name and category, or left unmapped. Reads the made-up feed and any catalog (.catalog.jsonl) installed under its own source folder. Each \
+                its name and category, or left unmapped. When the judge reaches its usage limit (Private Cloud \
+                Compute's daily quota), the rest of the pass is judged by each --judge-fallback-model in turn (by \
+                default claude-code:claude-sonnet-5-5; --no-judge-fallback asks none), and a product a judge refuses \
+                is asked of the next; a judgment by any of them counts as current. Reads the made-up feed and any catalog (.catalog.jsonl) installed under its own source folder. Each \
                 call is a line in suggestions/passes/<date>-<source>/calls.jsonl; the ledger gets one entry per \
                 model per pass. A throttle waits 60 s, doubling to 960 s, and the third in a row at 960 s stops the \
                 pass; run it again to resume. pcc runs only through the signed CLI (`just suggestions …`). Exit 0 \
@@ -100,6 +114,18 @@ extension SuggestionsCommand {
 
         @Flag(help: "Ask no fallback model when the kind model refuses: the keyword table reads the product at once.")
         var noKindFallback = false
+
+        @Option(
+            help: ArgumentHelp(
+                "A judge asked once the judges before it reach their usage limit, or about a product they refused; "
+                    + "repeat it for a chain, asked in order. By default \(SuggestionsCommand.otherVendorKindFallback).",
+                valueName: "name"))
+        var judgeFallbackModel: [String] = []
+
+        @Flag(
+            help:
+                "Ask no fallback judge: when the judge reaches its usage limit, the pass backs off and ends throttled.")
+        var noJudgeFallback = false
 
         @Option(help: ArgumentHelp("The judge's prompt version: 1 or 2.", valueName: "version"))
         var promptVersion: Int = SuggestionsCommand.defaultPromptVersion
@@ -163,9 +189,28 @@ extension SuggestionsCommand {
             let judgeDescriptor = try environment.descriptor(model)
             let judge = StyleJudgeAdapter(
                 model: try make(judgeDescriptor, console: console), modelName: judgeDescriptor.name,
-                billing: judgeDescriptor.billing, profiles: profiles, promptVersion: promptVersion)
+                billing: judgeDescriptor.billing, profiles: profiles, promptVersion: promptVersion,
+                classifyFailure: judgeDescriptor.classifyFailure)
             if noKindFallback, !kindFallbackModel.isEmpty {
                 throw ArgumentParser.ValidationError("--kind-fallback-model and --no-kind-fallback contradict.")
+            }
+            if noJudgeFallback, !judgeFallbackModel.isEmpty {
+                throw ArgumentParser.ValidationError("--judge-fallback-model and --no-judge-fallback contradict.")
+            }
+            // Every judge in the chain is resolved and made before any call, so an unavailable one is a usage error;
+            // each judges under the same profiles and prompt version, so under the same prompt hash (decision 1180).
+            var judgeFallbacks: [StyleJudgeAdapter] = []
+            if !noJudgeFallback {
+                for name in SuggestionsCommand.judgeFallbackChain(
+                    named: judgeFallbackModel, judge: judgeDescriptor.name)
+                {
+                    let descriptor = try environment.descriptor(name)
+                    judgeFallbacks.append(
+                        StyleJudgeAdapter(
+                            model: try make(descriptor, console: console), modelName: descriptor.name,
+                            billing: descriptor.billing, profiles: profiles, promptVersion: promptVersion,
+                            classifyFailure: descriptor.classifyFailure))
+                }
             }
             var proposer: KindProposerAdapter?
             var fallbacks: [KindProposerAdapter] = []
@@ -190,7 +235,8 @@ extension SuggestionsCommand {
                 }
             }
             if judgeDescriptor.name == "stand-in" || (!noKindModel && kindModel == "stand-in")
-                || fallbacks.contains { $0.modelName == "stand-in" }
+                || fallbacks.contains(where: { $0.modelName == "stand-in" })
+                || judgeFallbacks.contains(where: { $0.modelName == "stand-in" })
             {
                 console.output(
                     "The stand-in model answers with made-up judgments and kinds, from the product's name alone. "
@@ -229,9 +275,10 @@ extension SuggestionsCommand {
             let log = try SuggestionPassLog.create(in: store, source: source, date: Date())
             let pass = SuggestionIndexPass(
                 store: store, source: reader, records: read.records, problems: read.problems,
-                complete: complete, stamp: stamp, judge: judge, kindProposer: proposer, kindFallbacks: fallbacks,
+                complete: complete, stamp: stamp, judge: judge, judgeFallbacks: judgeFallbacks, kindProposer: proposer,
+                kindFallbacks: fallbacks,
                 transport: photoTransport, limit: limit, photoPause: SuggestionsCommand.photoPause,
-                now: clock)
+                sleep: SuggestionsCommand.throttleSleep, now: clock)
             let summary = try await pass.run(log: log)
             try await SuggestionsCommand.summarize(
                 log, ledger: ledger, note: "suggestions index \(log.folder.lastPathComponent)")
@@ -243,11 +290,15 @@ extension SuggestionsCommand {
                 .map { "\($0.value) \($0.key.rawValue)" }.joined(separator: ", ")
             console.output(
                 "\(log.folder.lastPathComponent): \(summary.products) products, \(summary.calls) calls, "
-                    + "\(summary.judged) judged, \(summary.proposed) kinds proposed\(Self.proposedWords(summary)), "
+                    + "\(summary.judged) judged\(Self.judgedWords(summary, judge: judge.modelName)), "
+                    + "\(summary.proposed) kinds proposed\(Self.proposedWords(summary)), "
                     + "\(failures.isEmpty ? "no failures" : failures); \(summary.remaining) left to judge. "
                     + "Status: \(summary.status.rawValue).")
             for entry in summary.topFailureMessages() {
                 console.output("  \(entry.count) x \(entry.message)")
+            }
+            for model in summary.limitReached {
+                console.output("\(model) reached its usage limit; the models after it in its chain were asked instead.")
             }
             if summary.photosFailed > 0 {
                 console.output("\(summary.photosFailed) photos did not download; those products were judged on text.")
@@ -257,6 +308,15 @@ extension SuggestionsCommand {
             case .throttled: throw ExitCode(3)
             case .interrupted: throw ExitCode(130)
             }
+        }
+
+        /// " (n by <model>, …)" when a judge other than `judge` judged any product, else nothing (decision 1180).
+        static func judgedWords(_ summary: SuggestionPassSummary, judge: String) -> String {
+            guard summary.judgedBy.contains(where: { $0.key != judge && $0.value > 0 }) else { return "" }
+            let parts = summary.judgedBy.filter { $0.value > 0 }
+                .sorted { $0.key == judge ? true : $1.key == judge ? false : $0.key < $1.key }
+                .map { "\($0.value) by \($0.key)" }
+            return " (\(parts.joined(separator: ", ")))"
         }
 
         /// " (n by <model>, …, m by keywords)" when a fallback or the keywords gave a kind, else nothing.
@@ -383,6 +443,18 @@ extension SuggestionsCommand {
             console.output(
                 "Judged under prompt version \(promptVersion): \(current) of \(furniture.count); \(stale) under "
                     + "another prompt or profile version; \(furniture.count - current - stale) not yet.")
+            // Which model made each current judgment, a fallback judge's included (decision 1180).
+            var currentByModel: [String: Int] = [:]
+            for product in furniture {
+                if let line = judgments[product.id], line.promptHash == hash {
+                    currentByModel[line.model, default: 0] += 1
+                }
+            }
+            if !currentByModel.isEmpty {
+                let parts = currentByModel.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+                    .map { "\($0.key) \($0.value)" }
+                console.output("  Judged by model: \(parts.joined(separator: ", ")).")
+            }
             let notFurniture = products.filter { $0.kindReading == .notFurniture }.count
             let unmapped = products.filter { $0.kindReading == .unmapped }.count
             console.output("Not furniture: \(notFurniture). Kind unmapped: \(unmapped).")
@@ -397,6 +469,13 @@ extension SuggestionsCommand {
                 console.output(
                     "Last pass: \(last.folder.lastPathComponent), \(info.status?.rawValue ?? "did not end"), "
                         + "\(calls) calls.")
+                if let judgedBy = info.judgedBy, judgedBy.keys.contains(where: { $0 != info.judgeModel }) {
+                    let parts = judgedBy.sorted { $0.key < $1.key }.map { "\($0.value) by \($0.key)" }
+                    console.output("  Judged in it: \(parts.joined(separator: ", ")).")
+                }
+                for model in info.limitReached ?? [] {
+                    console.output("  \(model) reached its usage limit in it; the next model in its chain went on.")
+                }
                 let messages = SuggestionPassLog.topMessages((try? last.failureMessages()) ?? [:], limit: 5)
                 if !messages.isEmpty {
                     console.output("Failed calls in the last pass, by message:")

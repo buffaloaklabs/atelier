@@ -97,7 +97,7 @@
             let onDevice = Self.model(profiles: profiles, kind: nil)
             let pcc = Self.model(profiles: profiles, kind: "loveseat")
             let captured = try await Self.run(
-                ["index", "made-up", "--limit", "2", "--no-kind-fallback"], data: data,
+                ["index", "made-up", "--limit", "2", "--no-kind-fallback", "--no-judge-fallback"], data: data,
                 models: ["on-device": onDevice, "pcc": pcc])
             let text = captured.outputText
             #expect(text.contains("1 kinds proposed (1 by keywords)"), "\(text) \(captured.errorText)")
@@ -121,7 +121,10 @@
             let pcc = Self.model(profiles: profiles, kind: "sofa")
             let other = Self.model(profiles: profiles, kind: "armchair")
             let captured = try await Self.run(
-                ["index", "made-up", "--limit", "4", "--kind-fallback-model", "made-up-fallback"], data: data,
+                [
+                    "index", "made-up", "--limit", "4", "--kind-fallback-model", "made-up-fallback",
+                    "--no-judge-fallback",
+                ], data: data,
                 models: ["on-device": onDevice, "pcc": pcc, "made-up-fallback": other])
             #expect(captured.outputText.contains("2 by made-up-fallback"), "\(captured.outputText)")
             #expect(Self.kindRequests(pcc) == 0)
@@ -213,7 +216,7 @@
                 _ = try await Self.run(
                     [
                         "index", "made-up", "--kind-fallback-model", "pcc", "--kind-fallback-model",
-                        "codex:no-such-model",
+                        "codex:no-such-model", "--no-judge-fallback",
                     ],
                     data: data, models: ["on-device": model, "pcc": model])
             }
