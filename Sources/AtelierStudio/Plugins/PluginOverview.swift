@@ -53,6 +53,9 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
     public var midPass = false
     /// Whether a program plugin's terms allow only its feed and it names no feed address, so it cannot run (1153).
     public var lacksFeedAddress = false
+    /// The requests a second a run of it makes, after the host's ceiling: `plugins refresh` waits at least one such
+    /// interval between the runs of a pass (decision 1161).
+    public var requestsPerSecond = PluginCeilings.defaultRequestsPerSecond
 
     /// The required settings that have no value.
     public var missingSettings: [String] { settings.filter { $0.required && !$0.isSet }.map(\.key) }
@@ -101,7 +104,8 @@ public struct PluginSummary: Sendable, Equatable, Identifiable {
                     in: suggestions.sourceFolder(id), treeSHA256: plugin.record.treeSHA256) != nil,
                 lacksFeedAddress: plugin.manifest.tier == 2
                     && plugin.record.tightenings.effectiveTerms(of: plugin.manifest.terms).automatedAccess == .feed
-                    && (plugin.manifest.program?.feeds.isEmpty ?? true))
+                    && (plugin.manifest.program?.feeds.isEmpty ?? true),
+                requestsPerSecond: PluginManifestValidator.effectiveLimits(plugin.manifest.network).requestsPerSecond)
         }
     }
 }

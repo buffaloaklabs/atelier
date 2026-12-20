@@ -17,6 +17,13 @@ public struct PluginRunSummary: Sendable, Equatable {
     public var bytes: Int64
     /// Rows skipped and fields dropped, each naming its line and free of every secret.
     public var problems: [String]
+    /// The products and deletes the run itself read: a feed's, or those a program sent.
+    public var sent = 0
+    /// For a program plugin (decision 1151): the cursor its run was handed, `nil` at the start of a pass.
+    public var passCursorBefore: String?
+    /// For a program plugin: the cursor kept for its next run, `nil` when no pass is under way after the run (it ended,
+    /// or none began). `plugins refresh` runs the plugin again while it changes (decision 1161).
+    public var passCursorAfter: String?
 }
 
 /// Why a run wrote nothing. Every text is redacted.
@@ -259,7 +266,7 @@ public struct PluginRunner: Sendable {
         let summary = PluginRunSummary(
             file: file, products: products.count, added: after.subtracting(before).count,
             removed: before.subtracting(after).count, complete: complete, requests: counts.requests,
-            bytes: counts.bytes, problems: problems.map(redacted))
+            bytes: counts.bytes, problems: problems.map(redacted), sent: result.products.count + result.deletes.count)
         return (summary, timesKept)
     }
 
@@ -326,25 +333,25 @@ public struct PluginRunner: Sendable {
             previous: previous.products, counts: counting.counts, redacted: redacted,
             acceptedHash: installed.record.treeSHA256,
             times: ProgramSnapshotTimes(previous: previous.times, pass: pass))
-        if let problem = savePass(
+        let kept = savePass(
             outcome, pass: pass, folder: folder, fetchedAt: fetchedAt, timesKept: timesKept, installed: installed)
-        {
-            summary.problems.append(redacted(problem))
-        }
+        if let problem = kept.problem { summary.problems.append(redacted(problem)) }
+        summary.passCursorBefore = pass?.cursor
+        summary.passCursorAfter = kept.cursor
         return summary
     }
 
     /// Keeps or clears the pass after a run (decision 1151): a run whose program said `done` with `complete: true` ends
     /// the pass; one that sent a `state` keeps its cursor for the next run; one that sent none leaves the pass as it was.
-    /// Returns why the cursor could not be kept, when it could not.
+    /// Returns why the cursor could not be kept, when it could not, and the cursor kept for the next run, if any.
     @discardableResult
     private func savePass(
         _ outcome: ProgramOutcome, pass: ProgramPassState?, folder: URL, fetchedAt: Date, timesKept: Bool,
         installed: InstalledPlugin
-    ) -> String? {
+    ) -> (problem: String?, cursor: String?) {
         if outcome.reachedEnd {
             ProgramPassState.clear(in: folder)
-            return nil
+            return (nil, nil)
         }
         var next: ProgramPassState
         if let cursor = outcome.state {
@@ -354,16 +361,19 @@ public struct PluginRunner: Sendable {
         } else if let pass {
             next = pass
         } else {
-            return nil
+            return (nil, nil)
         }
         next.fetchTimesKept = next.fetchTimesKept && timesKept
-        guard next != pass else { return nil }
+        guard next != pass else { return (nil, next.cursor) }
         do {
             try next.write(in: folder)
-            return nil
+            return (nil, next.cursor)
         } catch {
-            return "Where the program got to could not be kept, so its next run starts its pass again: "
-                + error.localizedDescription
+            // The file still holds the earlier cursor, if any.
+            return (
+                "Where the program got to could not be kept, so its next run starts its pass again: "
+                    + error.localizedDescription, pass?.cursor
+            )
         }
     }
 

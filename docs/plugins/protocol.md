@@ -54,7 +54,7 @@ host     shutdown         (or cancel, when the host ends the run)
 | `type` | Fields | When |
 |---|---|---|
 | `hello` | `protocols`: the versions the host speaks, `[1]`; `formatVersions`: the catalog formats it reads, `[1]`; `host`: `"drawing-room/1"` | First, once. |
-| `read` | `id`: `1`; `settings`; `state`: `{"cursor": "<text>"}`, the cursor of the program's last `state` message in an earlier run of the pass under way, or `null` at the start of a pass and always in a check; `limit`: the most records wanted, or `null`; `offline`: `true` when the host answers fetches from recorded responses (`atelier plugins check`) | After the handshake, for a read run. |
+| `read` | `id`: `1`; `settings`; `state`: `{"cursor": "<text>"}`, the cursor of the program's last `state` message in an earlier run of the pass under way, or `null` at the start of a pass; in `atelier plugins check`, a case's `state.json` cursor, else `null`; `limit`: the most records wanted, or `null`; `offline`: `true` when the host answers fetches from recorded responses (`atelier plugins check`) | After the handshake, for a read run. |
 | `check` | `id`: `1`; `settings` | After the handshake, for a check run, only when the program listed `check` in its capabilities. |
 | `response` | `id`: the fetch's `id`; `status`: the HTTP status; `headers`: a map of text; `body`: the body as text, or `bodyBase64` in its place when the body is not UTF-8 text or holds a NUL | The answer to a `fetch`. |
 | `fetchError` | `id`: the fetch's `id`; `kind`: `refused`, `tooLarge`, `timedOut`, `unreachable` or `canceled`; `message` | The answer to a `fetch` that produced no response. |

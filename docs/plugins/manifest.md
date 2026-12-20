@@ -275,7 +275,7 @@ Besides what a fetch returns, a program can read the machine's host name and the
 
 ### Testing a program offline
 
-Put a case in `tests/<case>/` with `responses.jsonl` (one `{"url": "...", "status": 200, "headers": {}, "body": "..."}` a line, answered in order for each address), optionally `settings.json` (`{"storeID":"123"}`) and `expected.jsonl`. Then
+Put a case in `tests/<case>/` with `responses.jsonl` (one `{"url": "...", "status": 200, "headers": {}, "body": "..."}` a line, answered in order for each address), optionally `settings.json` (`{"storeID":"123"}`), `state.json` (`{"cursor":"page=2"}`, the cursor the case's `read` starts from, handed to the program as `state` exactly as a real run hands back a kept one, to test resuming partway through a pass; without it the case starts a pass) and `expected.jsonl`. Then
 
 ```sh
 atelier plugins check path/to/plugin --trust

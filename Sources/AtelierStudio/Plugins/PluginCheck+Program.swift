@@ -16,7 +16,8 @@ extension PluginCheck {
     /// The offline check of a program plugin (decision 967): the manifest's findings, then the program asked to `check`
     /// once and to `read` once per case, each over a `StandInTransport` that answers from the case's `responses.jsonl`
     /// (`{url, status, headers, body}` a line, in the order asked per address), with `settings.json` beside it for the
-    /// settings and `expected.jsonl` for the products it should make. It makes no request, and it runs the program only
+    /// settings, `state.json` for the cursor a run partway through a pass starts from (decision 1160) and
+    /// `expected.jsonl` for the products it should make. It makes no request, and it runs the program only
     /// when `ownerTrusts` is true: the owner's yes, or a plugin already installed. `writeFiles` rewrites each case's
     /// `expected.jsonl` and `exchange.jsonl` (the recording the stand-in host replays) from what the program does now.
     public static func runProgram(
@@ -139,6 +140,12 @@ extension PluginCheck {
             }
             settings = object
         }
+        // A case may start partway through a pass, from the cursor a real run would hand back (decision 1160).
+        let start: String?
+        switch startingCursor(root.appending(path: stateFileName)) {
+        case .success(let cursor): start = cursor
+        case .failure(let why): return failed(name, why.message)
+        }
         let prepared: PreparedProgram
         do { prepared = try await ProgramLaunchBuilder.make(manifest: manifest, folder: folder, host: host) } catch {
             return failed(name, error.description)
@@ -147,7 +154,7 @@ extension PluginCheck {
         let outcome = await session(
             manifest: manifest, host: host, prepared: prepared, settings: settings, transport: transport,
             record: writeFiles, elapsed: elapsed
-        ).run(.read(limit: nil, offline: true))
+        ).run(.read(limit: nil, offline: true, state: start))
         let encoder = ContractCoding.encoder
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let lines = outcome.products.compactMap {
@@ -178,6 +185,34 @@ extension PluginCheck {
             }
         }
         return report
+    }
+
+    /// A case's starting state, `tests/<case>/state.json` (decision 1160).
+    public static let stateFileName = "state.json"
+
+    struct StateFileProblem: Error { var message: String }
+
+    /// The cursor in a case's `state.json`, written as the host hands it to the program in `read`'s `state`:
+    /// `{"cursor": "<text>"}`, at most `ProgramProtocol.maximumCursorBytes`. No file is `nil`, a run from the start of a
+    /// pass; a file that is not that object, or holds another key, is refused, so a typo is not read as a fresh pass.
+    static func startingCursor(_ file: URL) -> Result<String?, StateFileProblem> {
+        guard FileManager.default.fileExists(atPath: file.path) else { return .success(nil) }
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int,
+            size <= PluginCeilings.programStateFileBytes, let data = try? Data(contentsOf: file),
+            let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else {
+            return .failure(StateFileProblem(message: "state.json is not an object such as {\"cursor\": \"page=2\"}."))
+        }
+        guard Set(object.keys) == ["cursor"], let cursor = object["cursor"] as? String else {
+            return .failure(
+                StateFileProblem(message: "state.json must hold only a text \"cursor\", as a read's state does."))
+        }
+        guard cursor.utf8.count <= ProgramProtocol.maximumCursorBytes else {
+            return .failure(
+                StateFileProblem(
+                    message: "state.json's cursor is longer than \(ProgramProtocol.maximumCursorBytes) bytes."))
+        }
+        return .success(cursor)
     }
 
     /// A stand-in network that answers from `file`: each line `{url, status, headers, body}` (or `{url, error}` with

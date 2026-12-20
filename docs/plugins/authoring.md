@@ -200,7 +200,7 @@ A case for a program is `tests/<case>/responses.jsonl`, the responses its reques
 {"url": "https://api.example.com/v1/items?page=2", "error": "timedOut"}
 ```
 
-and optionally `settings.json` (the non-secret values, `{"storeID": "123"}`) and `expected.jsonl`. Then:
+and optionally `settings.json` (the non-secret values, `{"storeID": "123"}`), `state.json` and `expected.jsonl`. `state.json` is `{"cursor": "..."}`, a cursor your program sent in an earlier run: the case's `read` carries it as `state`, as a real run's does partway through a pass, so you can test that your program resumes there. A case without it starts from the beginning, with `state` `null`. Each case is one run and must end complete, so a resuming case records the responses from its cursor to the end of the catalog. Then:
 
 ```sh
 atelier plugins check . --trust
