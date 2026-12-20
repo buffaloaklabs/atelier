@@ -68,6 +68,9 @@
         /// `--generation-settings`: show Settings' Generation pane as a sheet over the window, so a screenshot, which
         /// writes the studio's window alone, shows it (decision 451).
         var generationSettings = false
+        /// `--account-settings`: show Settings' Accounts pane as a sheet over the window, so a screenshot shows it; a
+        /// screenshot launch reads a made-up account, never the owner's (decision 1181).
+        var accountSettings = false
         /// `--reshow-sidebar`: with `--screenshot`, hide the sidebar and show it again once the window has drawn, as the
         /// toolbar's button would, before the window is written (decision 416).
         var reshowsSidebar = false
@@ -684,6 +687,7 @@
                 case "--show-3d": options.showsRoom3D = true
                 case "--rename-house": options.renameHouse = true
                 case "--generation-settings": options.generationSettings = true
+                case "--account-settings": options.accountSettings = true
                 case "--reshow-sidebar": options.reshowsSidebar = true
                 case "--improve": options.improve = true
                 case "--style-gallery": options.styleGallery = true

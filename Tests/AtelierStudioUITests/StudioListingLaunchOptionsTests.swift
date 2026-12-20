@@ -139,6 +139,23 @@
             #expect(try StudioLaunchOptions.parse(["app"] + house + ["--generation-settings"]).generationSettings)
         }
 
+        @Test func accountSettingsParses() throws {
+            #expect(try StudioLaunchOptions.parse(["app"] + house + ["--account-settings"]).accountSettings)
+        }
+
+        /// A screenshot or scripted launch reads the made-up Claude account, never the one the app gives; any other
+        /// launch keeps it (decision 1181).
+        @MainActor @Test func aScreenshotLaunchShowsTheMadeUpClaudeAccount() async throws {
+            var services = StudioServices()
+            services.claudeAccount = StandInClaudeAccountReader(status: .signedOut)
+            let shot = StudioApp.servicesForLaunch(services, arguments: ["app"] + house + ["--screenshot", "x.png"])
+            #expect(await shot.claudeAccount?.read() == .signedIn(StandInClaudeAccountReader.madeUpAccount))
+            let scripted = StudioApp.servicesForLaunch(services, arguments: ["app"] + house + script)
+            #expect(await scripted.claudeAccount?.read() == .signedIn(StandInClaudeAccountReader.madeUpAccount))
+            let plain = StudioApp.servicesForLaunch(services, arguments: ["app"] + house)
+            #expect(await plain.claudeAccount?.read() == .signedOut)
+        }
+
         /// A scripted launch keeps its secrets in memory, set before any scene reads them, whatever store the app
         /// gives; any other launch keeps the given store.
         @Test func aScriptedLaunchNeverReachesTheGivenStore() throws {

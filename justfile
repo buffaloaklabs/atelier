@@ -311,6 +311,8 @@ mac-app-shots:
         # (decision 616).
         ATELIER_DATA_DIR="$PWD/build/listing-shot" TZ=America/Los_Angeles shot listing-rows --fixture-house "$house" --room living-rect --layout good --listing-rows "$PWD/Fixtures/studio/listing-rows.json"
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot settings-generation --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --generation-settings
+        # Settings' Accounts tab over the made-up Claude account a screenshot launch always reads (decision 1181).
+        TZ=America/Los_Angeles shot living-rect-settings-accounts --fixture-house "$house" --room living-rect --layout good --account-settings
         # Send to Drawing Room's waiting list over made-up snapshots, each launch over a fresh copy because collecting
         # moves them: never the owner's inbox or queue (decisions 502 and 507).
         waiting_shot() {

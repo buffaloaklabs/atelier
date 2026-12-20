@@ -27,6 +27,28 @@ struct StudioServicesImportTests {
         #expect(found.isEmpty, "\(found)")
     }
 
+    /// Nor may a test run the real `claude auth status`, which reads the owner's Claude login (decision 1181): no file
+    /// under `Tests/` makes the live account reader with its default runner or runs the command with its default runner.
+    @Test func noTestReadsTheOwnersClaudeAccount() throws {
+        let forbidden = [
+            "LiveClaudeAccountReader" + "()", "ClaudeAuthStatus.run" + "()",
+            "SystemSubprocess(timeout: ClaudeAuthStatus",
+        ]
+        var found: [String] = []
+        let files = FileManager.default.enumerator(at: Self.testsRoot, includingPropertiesForKeys: nil)
+        while let url = files?.nextObject() as? URL {
+            guard url.pathExtension == "swift", url.lastPathComponent != "StudioServicesImportTests.swift" else {
+                continue
+            }
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for name in forbidden where text.contains(name) { found.append("\(url.lastPathComponent): \(name)") }
+            if text.contains("LiveClaudeAccountReader" + "("), !text.contains("runner: ") {
+                found.append("\(url.lastPathComponent): a live account reader without a recorded runner")
+            }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
     /// Nor may a test reach a Vision Pro or the owner's remembered one: `LiveSpatialPreview` browses for the headset,
     /// opens sessions on it and reads `ATELIER_DATA_DIR`, as `RememberedVisionPro.standardURL()` does, and the app's
     /// defaults hold the owner's Send settings. The one observer named is the compile probe's, never called
