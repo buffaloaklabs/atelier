@@ -190,4 +190,89 @@ struct ProgramPassTests {
         #expect(stamp.expiresAt(of: "A") == start.addingTimeInterval(60 + 86_400))
         #expect(stamp.expiresAt(of: "B") == start.addingTimeInterval(86_400))
     }
+
+    // MARK: A refresh runs a pass to its end (decision 1161)
+
+    /// A program that reads its cursor from `read`: none starts at 0, `c<n>` resumes at n; each run sends product
+    /// `EX-<n>` and, below `last`, the cursor `c<n+1>` and `complete: false`. With `stuck`, it always sends `c1`.
+    static func pagedProgram(last: Int, stuck: Bool = false) -> StandInProgramHost.Script {
+        { index, line in
+            switch index {
+            case 0: return [.line(Fixture.hello)]
+            case 1:
+                let page =
+                    line.range(of: #""cursor":"c"#).flatMap { range in
+                        Int(line[range.upperBound...].prefix { $0.isNumber })
+                    } ?? 0
+                var lines: [StandInProgramHost.Reply] = [.line(Fixture.product("EX-\(page)"))]
+                if page < last { lines.append(.line(state(stuck ? "c1" : "c\(page + 1)"))) }
+                return lines + [.line(Fixture.done(count: 1, complete: page >= last))]
+            default: return []
+            }
+        }
+    }
+
+    static func refresh(_ rig: ProgramRig, maximumRuns: Int = PluginRefresh.maximumPassRuns) async
+        -> PluginRefresh.PassRuns
+    {
+        let runner = rig.runner()
+        let clock = rig.clock
+        return await PluginRefresh.runPass(
+            maximumRuns: maximumRuns, pause: { clock.advance(1) },
+            run: { () async throws(PluginRunError) in try await runner.run("example-program") })
+    }
+
+    @Test func aRefreshRunsAPassUntilItEndsAndTheLastRunIsComplete() async throws {
+        let rig = try await ProgramRig(host: StandInProgramHost(script: Self.pagedProgram(last: 2)))
+        defer { rig.clean() }
+        let passRuns = await Self.refresh(rig)
+        #expect(passRuns.stop == .finished)
+        #expect(passRuns.runs.map(\.complete) == [false, false, true])
+        #expect(passRuns.runs.map(\.passCursorBefore) == [nil, "c1", "c2"])
+        #expect(passRuns.runs.map(\.passCursorAfter) == ["c1", "c2", nil])
+        #expect(Set(try Self.catalog(rig).products.map(\.itemID)) == ["EX-0", "EX-1", "EX-2"])
+        #expect(!ProgramPassState.exists(in: rig.store.sourceFolder("example-program")))
+    }
+
+    @Test func aRefreshStopsAPassThatMakesNoProgress() async throws {
+        let rig = try await ProgramRig(host: StandInProgramHost(script: Self.pagedProgram(last: 5, stuck: true)))
+        defer { rig.clean() }
+        let passRuns = await Self.refresh(rig)
+        // The first run moves from no cursor to c1; the second is handed c1 and sends c1 back.
+        #expect(passRuns.stop == .noProgress && passRuns.runs.count == 2)
+        #expect(passRuns.last?.complete == false)
+    }
+
+    @Test func aRefreshMakesAtMostItsRunsAndTheNextGoesOn() async throws {
+        let rig = try await ProgramRig(host: StandInProgramHost(script: Self.pagedProgram(last: 10)))
+        defer { rig.clean() }
+        let first = await Self.refresh(rig, maximumRuns: 3)
+        #expect(first.stop == .runLimit && first.runs.count == 3)
+        #expect(first.last?.passCursorAfter == "c3")
+        rig.clock.advance(1)
+        let next = await Self.refresh(rig, maximumRuns: 3)
+        #expect(next.runs.first?.passCursorBefore == "c3")
+        #expect(PluginRefresh.maximumPassRuns == 8)
+    }
+
+    @Test func aRefreshStopsAtAFailedRunAndRunsAPluginWithNoPassOnce() async throws {
+        let calls = Mutex(0)
+        let failed = await PluginRefresh.runPass(
+            pause: {},
+            run: { () async throws(PluginRunError) -> PluginRunSummary in
+                calls.withLock { $0 += 1 }
+                throw .programFailed("made up")
+            })
+        #expect(failed.stop == .failed(.programFailed("made up")) && failed.runs.isEmpty)
+        #expect(calls.withLock { $0 } == 1)
+
+        let rig = try await ProgramRig(
+            host: StandInProgramHost(
+                script: Self.script(products: ["EX-1"], cursor: nil, complete: true, reads: ReadLog())))
+        defer { rig.clean() }
+        let once = await Self.refresh(rig)
+        #expect(once.stop == .finished && once.runs.count == 1 && once.last?.complete == true)
+        #expect(PluginRefresh.pauseBetweenRuns(requestsPerSecond: 4) == .seconds(1))
+        #expect(PluginRefresh.pauseBetweenRuns(requestsPerSecond: 0.5) == .seconds(2))
+    }
 }
