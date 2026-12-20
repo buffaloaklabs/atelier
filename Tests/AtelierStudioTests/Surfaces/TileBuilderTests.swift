@@ -132,20 +132,81 @@ struct TileBuilderTests {
         #expect(shifts.count == found.count)
         #expect(Set(shifts).count == shifts.count)
         #expect(shifts.allSatisfy { $0 >= 0 && $0 < found.crop.width })
+        // Neighbors stand apart, the last and the first too, since the unit repeats down the floor.
+        let clearance = Int(TileBuilder.minimumStagger * Double(found.crop.width))
+        for (index, shift) in shifts.enumerated() {
+            let next = shifts[(index + 1) % shifts.count]
+            let apart = abs(shift - next)
+            #expect(min(apart, found.crop.width - apart) >= clearance)
+        }
         let unit = TileBuilder.plankUnit(from: drawn, finding: found, seedDigest: Self.digest)
         #expect(unit == TileBuilder.plankUnit(from: drawn, finding: found, seedDigest: Self.digest))
-        // Each strip of the unit is the crop's strip shifted cyclically by its own amount.
-        let crop = drawn.cropped(found.crop)
-        let first = Int(found.seams[0].rounded())
+        // Each strip of the unit, its first and last rows included, is the straightened crop's strip shifted
+        // cyclically by its own amount.
+        let (straight, bounds) = TileBuilder.plankStrips(from: drawn, finding: found)
+        #expect(bounds.count == found.count + 1 && bounds.first == 0 && bounds.last == unit.height)
         for (strip, shift) in shifts.enumerated() {
-            let y = Int(found.seams[strip].rounded()) - first + 4
-            for x in stride(from: 0, to: unit.width, by: 37) {
-                #expect(pixel(unit, (x + shift) % unit.width, y) == pixel(crop, x, y))
+            for y in [bounds[strip], bounds[strip] + 4, bounds[strip + 1] - 1] {
+                for x in stride(from: 0, to: unit.width, by: 37) {
+                    #expect(pixel(unit, (x + shift) % unit.width, y) == pixel(straight, x, y))
+                }
             }
         }
         let other = TileBuilder.plankUnit(
             from: drawn, finding: found, seedDigest: "77" + String(repeating: "1", count: 62))
         #expect(other != unit)
+    }
+
+    @Test func theFallbackShiftIsExplicitWhenTheDrawsRunOut() {
+        // Five strips three pixels long cannot all stand apart; every strip still gets a shift in range, and the
+        // same digest gives the same shifts.
+        let shifts = TileBuilder.plankShifts(count: 5, length: 3, seedDigest: Self.digest)
+        #expect(shifts.count == 5 && shifts.allSatisfy { (0..<3).contains($0) })
+        #expect(shifts == TileBuilder.plankShifts(count: 5, length: 3, seedDigest: Self.digest))
+    }
+
+    /// The mean luma of three columns around `x`, clamped, at row `y`.
+    private func columnLuma(_ luma: [Double], width: Int, _ x: Int, _ y: Int) -> Double {
+        (-1...1).map { luma[y * width + min(max(x + $0, 0), width - 1)] }.reduce(0, +) / 3
+    }
+
+    @Test(arguments: [3.0, 87.0])
+    func aSlantedSwatchIsStraightenedSoTheUnitWrapsWithoutAStep(angle: Double) throws {
+        let drawn = MadeUpSwatches.planks(
+            widths: Array(repeating: 40, count: 6), length: 600, buttJoints: false, seamStrength: 0.6,
+            streakStrength: 0.3, angleDegrees: angle)
+        let found = try PlankFinder.find(in: drawn).get()
+        let (straight, bounds) = TileBuilder.plankStrips(from: drawn, finding: found)
+        let luma = straight.luminance()
+        let width = straight.width
+        // Each inner bound sits on a seam row at both ends of the length.
+        for bound in bounds.dropFirst().dropLast() {
+            for x in [0, width - 1] {
+                let rows = max(bound - 3, 0)...min(bound + 3, straight.height - 1)
+                let darkest = rows.min { columnLuma(luma, width: width, x, $0) < columnLuma(luma, width: width, x, $1) }
+                #expect(abs((darkest ?? -10) - bound) <= 1)
+            }
+        }
+        // Each strip's first and last columns match: no step at the wrap. The swatch cut without the shear does not.
+        func wrapDifference(_ image: SwatchImage) -> Double {
+            let values = image.luminance()
+            var worst = 0.0
+            for strip in 0..<found.count {
+                var sum = 0.0
+                for y in bounds[strip]..<bounds[strip + 1] {
+                    sum += abs(
+                        columnLuma(values, width: image.width, 1, y)
+                            - columnLuma(values, width: image.width, image.width - 2, y))
+                }
+                worst = max(worst, sum / Double(bounds[strip + 1] - bounds[strip]))
+            }
+            return worst
+        }
+        #expect(wrapDifference(straight) <= 0.05)
+        var unsheared = found
+        unsheared.slope = 0
+        #expect(
+            wrapDifference(TileBuilder.plankStrips(from: drawn, finding: unsheared).0) > 2 * wrapDifference(straight))
     }
 
     @Test func aQuarterTurnMovesTheTopRowToTheRightColumn() {

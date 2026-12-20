@@ -15,14 +15,20 @@ public struct PlankFinding: Sendable, Equatable {
     /// The whole planks between the first seam used and the last.
     public var count: Int
     /// Whole planks across, from the first seam to the last, and the swatch's full length along the grain, in the
-    /// input's pixels.
+    /// input's pixels after the straightening shear, which leaves the middle column in place (`slope`). Only seams
+    /// inside the band the shear fills with the swatch are used.
     public var crop: SurfaceTile.PixelRect
     /// The seams' mean height in the seam profile, above the profile's median, in median absolute deviations: the
     /// higher, the clearer the seams.
     public var score: Double
+    /// How far a seam moves across the grain per pixel along it, in the (turned) swatch with the grain along x: a seam
+    /// at row r in the middle column lies at r + (x − length / 2) × slope in column x. `TileBuilder.plankUnit` shears
+    /// each column back by its rounded offset before cutting, so the seams run straight.
+    public var slope: Double
 
     public init(
-        grainVertical: Bool, spacing: Double, seams: [Double], count: Int, crop: SurfaceTile.PixelRect, score: Double
+        grainVertical: Bool, spacing: Double, seams: [Double], count: Int, crop: SurfaceTile.PixelRect, score: Double,
+        slope: Double = 0
     ) {
         self.grainVertical = grainVertical
         self.spacing = spacing
@@ -30,6 +36,7 @@ public struct PlankFinding: Sendable, Equatable {
         self.count = count
         self.crop = crop
         self.score = score
+        self.slope = slope
     }
 }
 
@@ -112,6 +119,11 @@ public enum PlankFinder {
     static let phaseAnchors = 32
     /// The shortest analyzed side, in pixels. Changeable.
     static let minimumAnalysisSide = 16
+    /// How far, in degrees, the halves' seam profiles may correct the tensor's slope. Changeable.
+    static let slopeRefinementDegrees = 2.0
+    /// The least normalized correlation, from −1 to 1, the halves' seam profiles need for their offset to refine the
+    /// slope. Changeable.
+    static let halfProfileAgreement = 0.5
 
     public static func find(in image: SwatchImage) -> Result<PlankFinding, PlankRefusal> {
         guard image.width > 0, image.height > 0 else { return .failure(.noConsistentSpacing) }
@@ -119,12 +131,17 @@ public enum PlankFinder {
         let width = image.width / factor
         let height = image.height / factor
         guard min(width, height) >= minimumAnalysisSide else { return .failure(.noConsistentSpacing) }
-        let luma = RepeatFinder.downsampledLuma(image, factor: factor, width: width, height: height)
-        let gradients = Gradients(luma, width: width, height: height)
+        let raw = RepeatFinder.downsampledLuma(image, factor: factor, width: width, height: height)
+        // The tensor reads the luma halved again and blurred: the angle needs no finer grid, and the halves' seam
+        // profiles refine the slope later.
+        let halfWidth = width / 2
+        let halfHeight = height / 2
+        let half = halved(raw, width: width, height: height)
+        let rawBlurred = Self.blurred(half, width: halfWidth, height: halfHeight)
 
         // The grain in the image's own frame (+y down); `seen` is counterclockwise from +x as seen (+y up).
-        let blurred = Gradients(Self.blurred(luma, width: width, height: height), width: width, height: height)
-        let grain = (blurred.dominantAngle() ?? -.pi / 2) + .pi / 2
+        let rawAngle = Gradients(rawBlurred, width: halfWidth, height: halfHeight).dominantAngle()
+        let grain = (rawAngle ?? -.pi / 2) + .pi / 2
         var seen = (-grain * 180 / .pi).truncatingRemainder(dividingBy: 180)
         if seen < 0 { seen += 180 }
         let vertical: Bool
@@ -136,7 +153,21 @@ public enum PlankFinder {
             return .failure(.grainOffAxis(degrees: seen))
         }
 
-        let profile = SeamProfile(gradients, grain: grain, vertical: vertical)
+        // From here on the swatch is read turned when its grain ran vertically, so the grain runs along x.
+        let along = vertical ? height : width
+        let acrossCount = vertical ? width : height
+        let luma = vertical ? turned(raw, width: width, height: height) : raw
+        let gradients = Gradients(luma, width: along, height: acrossCount)
+        // Turning a quarter clockwise turns every direction by +90° in the image's frame.
+        // A flat swatch has no angle, and reads as level.
+        var turnedGrain = rawAngle.map { (vertical ? $0 + .pi / 2 : $0) + .pi / 2 } ?? 0
+        while turnedGrain > .pi / 2 { turnedGrain -= .pi }
+        while turnedGrain <= -.pi / 2 { turnedGrain += .pi }
+        // The grain is within `axisTolerance` of the axis here; the slope never leaves that and the refinement's reach.
+        let steepest = tan((axisTolerance + slopeRefinementDegrees) * .pi / 180)
+        let slope = min(max(refinedSlope(gradients, from: tan(turnedGrain)), -steepest), steepest)
+
+        let profile = SeamProfile(gradients, slope: slope)
         guard profile.values.count >= minimumAnalysisSide else { return .failure(.noConsistentSpacing) }
         let peaks = profile.peaks()
         guard !peaks.isEmpty else { return .failure(.noConsistentSpacing) }
@@ -170,21 +201,107 @@ public enum PlankFinder {
             }
         }
 
+        // Only the seams inside the band the straightening shear fills with the swatch are used.
         let scale = Double(factor)
-        let seams = chosen.seams.map { (profile.origin + $0) * scale }
+        let length = vertical ? image.height : image.width
+        let across = vertical ? image.width : image.height
+        let band = TileBuilder.straightBand(length: length, across: across, slope: slope)
+        let seams = chosen.seams.map { (profile.origin + $0) * scale }.filter { band.contains(Int($0.rounded())) }
+        guard seams.count - 1 >= minimumPlanks else { return .failure(.tooFewPlanks(max(seams.count - 1, 0))) }
         let first = seams[0]
         let last = seams[seams.count - 1]
-        let across = vertical ? image.width : image.height
-        let start = min(max(Int(first.rounded()), 0), across)
-        let end = min(max(Int(last.rounded()), start), across)
+        let start = Int(first.rounded())
+        let end = Int(last.rounded())
         let crop =
             vertical
-            ? SurfaceTile.PixelRect(x: start, y: 0, width: end - start, height: image.height)
-            : SurfaceTile.PixelRect(x: 0, y: start, width: image.width, height: end - start)
+            ? SurfaceTile.PixelRect(x: start, y: 0, width: end - start, height: length)
+            : SurfaceTile.PixelRect(x: 0, y: start, width: length, height: end - start)
         return .success(
             PlankFinding(
-                grainVertical: vertical, spacing: (last - first) / Double(chosen.count), seams: seams,
-                count: chosen.count, crop: crop, score: chosen.score / profile.spread))
+                grainVertical: vertical, spacing: (last - first) / Double(seams.count - 1), seams: seams,
+                count: seams.count - 1, crop: crop, score: chosen.score / profile.spread, slope: slope))
+    }
+
+    /// A row-major grid box-downsampled by 2, the odd last row and column dropped.
+    static func halved(_ values: [Double], width: Int, height: Int) -> [Double] {
+        let halfWidth = width / 2
+        let halfHeight = height / 2
+        var result = [Double](repeating: 0, count: halfWidth * halfHeight)
+        values.withUnsafeBufferPointer { source in
+            result.withUnsafeMutableBufferPointer { target in
+                for y in 0..<halfHeight {
+                    let top = 2 * y * width
+                    let bottom = top + width
+                    for x in 0..<halfWidth {
+                        target[y * halfWidth + x] =
+                            (source[top + 2 * x] + source[top + 2 * x + 1] + source[bottom + 2 * x]
+                                + source[bottom + 2 * x + 1]) * 0.25
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /// A row-major grid turned a quarter clockwise, as `SwatchImage.turnedQuarter` turns pixels: the result is `height`
+    /// wide and `width` tall.
+    static func turned(_ values: [Double], width: Int, height: Int) -> [Double] {
+        var result = [Double](repeating: 0, count: values.count)
+        values.withUnsafeBufferPointer { source in
+            result.withUnsafeMutableBufferPointer { target in
+                for y in 0..<height {
+                    for x in 0..<width {
+                        target[x * height + (height - 1 - y)] = source[y * width + x]
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /// The seams' slope refined from the offset between the left half's seam profile and the right half's, each
+    /// sheared by the tensor's slope: the halves' centers lie half the length apart, so an offset d corrects the slope
+    /// by d over that. The tensor's slope stands when the halves agree less than `halfProfileAgreement` or the best
+    /// offset lies at the edge of the `slopeRefinementDegrees` searched.
+    static func refinedSlope(_ gradients: Gradients, from tensorSlope: Double) -> Double {
+        let width = gradients.width
+        guard width >= 2 * minimumAnalysisSide else { return tensorSlope }
+        let left = SeamProfile(gradients, slope: tensorSlope, columns: 0..<(width / 2))
+        let right = SeamProfile(gradients, slope: tensorSlope, columns: (width / 2)..<width)
+        guard left.values.count >= minimumAnalysisSide, right.values.count >= minimumAnalysisSide else {
+            return tensorSlope
+        }
+        let reach = Int((Double(width) / 2 * tan(slopeRefinementDegrees * .pi / 180)).rounded(.up)) + 1
+        let leftMean = left.values.reduce(0, +) / Double(left.values.count)
+        let rightMean = right.values.reduce(0, +) / Double(right.values.count)
+        // The normalized correlation of the right half's profile, shifted by `offset` bins, against the left's.
+        func agreement(_ offset: Int) -> Double {
+            var product = 0.0
+            var leftSquares = 0.0
+            var rightSquares = 0.0
+            let shift = Int((left.origin - right.origin).rounded())
+            for index in left.values.indices {
+                let other = index + shift + offset
+                guard other >= 0 && other < right.values.count else { continue }
+                let a = left.values[index] - leftMean
+                let b = right.values[other] - rightMean
+                product += a * b
+                leftSquares += a * a
+                rightSquares += b * b
+            }
+            return product / max((leftSquares * rightSquares).squareRoot(), 1e-12)
+        }
+        let scores = (-reach...reach).map { agreement($0) }
+        guard let bestIndex = scores.indices.max(by: { scores[$0] < scores[$1] }), bestIndex > 0,
+            bestIndex < scores.count - 1, scores[bestIndex] >= halfProfileAgreement
+        else { return tensorSlope }
+        let before = scores[bestIndex - 1]
+        let here = scores[bestIndex]
+        let after = scores[bestIndex + 1]
+        let curvature = before - 2 * here + after
+        let fraction = curvature < 0 ? min(max(0.5 * (before - after) / curvature, -0.5), 0.5) : 0
+        let offset = Double(bestIndex - reach) + fraction
+        return tensorSlope + offset / (Double(width) / 2)
     }
 
     /// The luma blurred by [1, 2, 1] / 4 across and down, twice, edges clamped: the structure tensor reads a thin seam
@@ -192,22 +309,28 @@ public enum PlankFinder {
     static func blurred(_ luma: [Double], width: Int, height: Int) -> [Double] {
         var values = luma
         var scratch = luma
-        for _ in 0..<2 {
-            for row in 0..<height {
-                let base = row * width
-                for column in 0..<width {
-                    let left = values[base + max(column - 1, 0)]
-                    let right = values[base + min(column + 1, width - 1)]
-                    scratch[base + column] = (left + 2 * values[base + column] + right) / 4
-                }
-            }
-            for row in 0..<height {
-                let up = max(row - 1, 0) * width
-                let down = min(row + 1, height - 1) * width
-                let base = row * width
-                for column in 0..<width {
-                    values[base + column] =
-                        (scratch[up + column] + 2 * scratch[base + column] + scratch[down + column]) / 4
+        values.withUnsafeMutableBufferPointer { values in
+            scratch.withUnsafeMutableBufferPointer { scratch in
+                for _ in 0..<2 {
+                    for row in 0..<height {
+                        let base = row * width
+                        let last = base + width - 1
+                        scratch[base] = (3 * values[base] + values[min(base + 1, last)]) / 4
+                        scratch[last] = (3 * values[last] + values[max(last - 1, base)]) / 4
+                        guard width > 2 else { continue }
+                        for index in (base + 1)..<last {
+                            scratch[index] = (values[index - 1] + 2 * values[index] + values[index + 1]) * 0.25
+                        }
+                    }
+                    for row in 0..<height {
+                        let up = max(row - 1, 0) * width
+                        let down = min(row + 1, height - 1) * width
+                        let base = row * width
+                        for column in 0..<width {
+                            values[base + column] =
+                                (scratch[up + column] + 2 * scratch[base + column] + scratch[down + column]) / 4
+                        }
+                    }
                 }
             }
         }
@@ -250,6 +373,7 @@ public enum PlankFinder {
         // Each match notes whether its predicted seam lay within the tolerance of the profile's ends, where a seam may
         // fall outside the swatch or show only as a weak edge.
         var best: (seams: [(peak: Peak, atEnd: Bool)], missing: Int, total: Double)?
+        let ordered = peaks.sorted { $0.position < $1.position }
         for anchor in peaks.sorted(by: { $0.height > $1.height }).prefix(phaseAnchors) {
             let phase = anchor.position.truncatingRemainder(dividingBy: spacing)
             var seams = [(peak: Peak, atEnd: Bool)]()
@@ -258,8 +382,7 @@ public enum PlankFinder {
             var predicted = phase - spacing * ((phase + tolerance) / spacing).rounded(.down)
             while predicted <= length + tolerance {
                 let atEnd = predicted < tolerance || predicted > length - tolerance
-                let near = peaks.filter { abs($0.position - predicted) <= tolerance }
-                if let peak = near.max(by: { $0.height < $1.height }) {
+                if let peak = highestPeak(in: ordered, near: predicted, within: tolerance) {
                     seams.append((peak, atEnd))
                     total += peak.height
                 } else if !atEnd {
@@ -290,6 +413,29 @@ public enum PlankFinder {
             spacing: spacing, seams: seams.map(\.position), count: seams.count - 1,
             score: seams.map(\.height).reduce(0, +) / Double(seams.count), median: median,
             strongestUnmatched: strongestUnmatched)
+    }
+
+    /// The highest of `ordered` (sorted by position) within `tolerance` of `position`, found by binary search.
+    static func highestPeak(in ordered: [Peak], near position: Double, within tolerance: Double) -> Peak? {
+        var low = 0
+        var high = ordered.count
+        while low < high {
+            let middle = (low + high) / 2
+            if ordered[middle].position < position - tolerance {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        var best: Peak?
+        var index = low
+        while index < ordered.count && ordered[index].position <= position + tolerance {
+            if best == nil || ordered[index].height > best!.height {
+                best = ordered[index]
+            }
+            index += 1
+        }
+        return best
     }
 
     /// The luma's Sobel gradients, edges clamped, each divided by 8.
@@ -333,10 +479,14 @@ public enum PlankFinder {
             var xx = 0.0
             var yy = 0.0
             var xy = 0.0
-            for index in x.indices {
-                xx += x[index] * x[index]
-                yy += y[index] * y[index]
-                xy += x[index] * y[index]
+            x.withUnsafeBufferPointer { gx in
+                y.withUnsafeBufferPointer { gy in
+                    for index in 0..<gx.count {
+                        xx += gx[index] * gx[index]
+                        yy += gy[index] * gy[index]
+                        xy += gx[index] * gy[index]
+                    }
+                }
             }
             guard xx + yy > 1e-12 * Double(max(x.count, 1)) else { return nil }
             return 0.5 * atan2(2 * xy, xx - yy)
@@ -347,48 +497,58 @@ public enum PlankFinder {
     struct SeamProfile {
         /// The smoothed profile, one value per analyzed pixel across the grain.
         let values: [Double]
-        /// Bin 0's lower edge across the grain, in analyzed pixels of the snapped axis at the swatch's middle: a
-        /// profile coordinate plus this is an analyzed coordinate.
+        /// Bin 0's lower edge across the grain, in analyzed rows of the (turned) swatch where a seam crosses its
+        /// middle: a profile coordinate plus this is an analyzed coordinate.
         let origin: Double
         let median: Double
         /// The profile's median absolute deviation, at least a tiny positive number.
         let spread: Double
 
-        init(_ gradients: Gradients, grain: Double, vertical: Bool) {
+        /// The profile of `columns`, each pixel binned at its row less (x − center) × `slope`, so a seam sloping by
+        /// `slope` falls in one bin, its row where it crosses the swatch's middle.
+        init(_ gradients: Gradients, slope: Double, columns: Range<Int>? = nil) {
             let width = gradients.width
             let height = gradients.height
-            // The unit normal to the grain, pointing along +y when the grain is horizontal and +x when vertical.
-            var normalX = -sin(grain)
-            var normalY = cos(grain)
-            if vertical ? normalX < 0 : normalY < 0 {
-                normalX = -normalX
-                normalY = -normalY
-            }
+            let columns = columns ?? 0..<width
+            let angle = atan(slope)
+            let normalX = -sin(angle)
+            let normalY = cos(angle)
             let centerX = Double(width) / 2
-            let centerY = Double(height) / 2
-            let middle = vertical ? centerX : centerY
             func across(_ column: Int, _ row: Int) -> Double {
-                (Double(column) + 0.5 - centerX) * normalX + (Double(row) + 0.5 - centerY) * normalY + middle
+                Double(row) + 0.5 - (Double(column) + 0.5 - centerX) * slope
             }
-            let corners = [across(0, 0), across(width - 1, 0), across(0, height - 1), across(width - 1, height - 1)]
+            let firstColumn = columns.lowerBound
+            let lastColumn = max(columns.upperBound - 1, firstColumn)
+            let corners = [
+                across(firstColumn, 0), across(lastColumn, 0), across(firstColumn, height - 1),
+                across(lastColumn, height - 1),
+            ]
             let start = (corners.min() ?? 0).rounded(.down)
             let binCount = Int((corners.max() ?? 0) - start) + 2
             var sums = [Double](repeating: 0, count: binCount)
             var weights = [Double](repeating: 0, count: binCount)
-            for row in 0..<height {
-                for column in 0..<width {
-                    let index = row * width + column
-                    let magnitude = abs(gradients.x[index] * normalX + gradients.y[index] * normalY)
-                    let position = across(column, row) - start - 0.5
-                    let lower = Int(position.rounded(.down))
-                    let fraction = position - Double(lower)
-                    if lower >= 0 && lower < binCount {
-                        sums[lower] += (1 - fraction) * magnitude
-                        weights[lower] += 1 - fraction
-                    }
-                    if lower + 1 >= 0 && lower + 1 < binCount {
-                        sums[lower + 1] += fraction * magnitude
-                        weights[lower + 1] += fraction
+            gradients.x.withUnsafeBufferPointer { gx in
+                gradients.y.withUnsafeBufferPointer { gy in
+                    sums.withUnsafeMutableBufferPointer { sums in
+                        weights.withUnsafeMutableBufferPointer { weights in
+                            for row in 0..<height {
+                                for column in columns {
+                                    let index = row * width + column
+                                    let magnitude = abs(gx[index] * normalX + gy[index] * normalY)
+                                    let position = across(column, row) - start - 0.5
+                                    let lower = Int(position.rounded(.down))
+                                    let fraction = position - Double(lower)
+                                    if lower >= 0 && lower < binCount {
+                                        sums[lower] += (1 - fraction) * magnitude
+                                        weights[lower] += 1 - fraction
+                                    }
+                                    if lower + 1 >= 0 && lower + 1 < binCount {
+                                        sums[lower + 1] += fraction * magnitude
+                                        weights[lower + 1] += fraction
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

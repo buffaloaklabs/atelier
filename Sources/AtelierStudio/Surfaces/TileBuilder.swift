@@ -53,35 +53,29 @@ public enum TileBuilder {
 }
 
 extension TileBuilder {
-    /// The least distance, as a fraction of the length, between neighboring strips' shifts, so their end joints do not
-    /// line up (decision 1188). Changeable.
-    static let minimumStagger = 0.2
-    /// How many draws a strip's shift may take to stand clear of its neighbor's and differ from every earlier strip's.
+    /// The least distance, as a fraction of the length, between neighboring strips' shifts, the last strip's and the
+    /// first's included since the unit repeats down the floor, so their end joints do not line up (decision 1188).
     /// Changeable.
+    static let minimumStagger = 0.2
+    /// How many seeded draws a strip's shift may take to stand clear of its neighbors' and differ from every earlier
+    /// strip's, before the explicit fallback picks it. Changeable.
     static let maximumShiftDraws = 32
 
     /// The plank unit: `crop` (turned a quarter when `grainVertical`, so the grain runs along s), each plank strip
     /// shifted cyclically along the grain by a fraction from `SeededGenerator(seed:)` (Core), seeded with the first 8
     /// bytes of `seedDigest` read as hex, so one swatch always gives the same bytes.
     ///
-    /// Strip k runs from seam k to seam k + 1, each rounded to a row of the unit, and moves right by
-    /// `plankShifts(count:length:seedDigest:)`'s k-th shift (decision 1188).
+    /// Before cutting, each column of the (turned) swatch is sheared across the grain by its rounded offset from the
+    /// middle column, `finding.slope`, so a swatch a few degrees off the axis gives seams that run straight and a unit
+    /// that wraps without a step. Strip k runs from seam k to seam k + 1, each bound snapped to the darkest row within
+    /// the analysis factor's rows of the seam, and moves right by `plankShifts(count:length:seedDigest:)`'s k-th shift
+    /// (decision 1188).
     public static func plankUnit(from original: SwatchImage, finding: PlankFinding, seedDigest: String) -> SwatchImage {
-        var crop = original.cropped(finding.crop)
-        if finding.grainVertical {
-            crop = crop.turnedQuarter()
-        }
-        let length = crop.width
-        let height = crop.height
-        guard length > 0, height > 0, finding.count > 0, finding.seams.count > finding.count else { return crop }
-        let origin = finding.grainVertical ? finding.crop.x : finding.crop.y
-        var bounds = [0]
-        for index in 1..<finding.count {
-            bounds.append(min(max(Int(finding.seams[index].rounded()) - origin, bounds[bounds.count - 1]), height))
-        }
-        bounds.append(height)
+        let (straight, bounds) = plankStrips(from: original, finding: finding)
+        let length = straight.width
+        guard length > 0, straight.height > 0, bounds.count == finding.count + 1 else { return straight }
         let shifts = plankShifts(count: finding.count, length: length, seedDigest: seedDigest)
-        var bytes = [UInt8](repeating: 0, count: crop.rgba.count)
+        var bytes = [UInt8](repeating: 0, count: straight.rgba.count)
         for strip in 0..<finding.count {
             let shift = shifts[strip]
             for y in bounds[strip]..<bounds[strip + 1] {
@@ -90,36 +84,124 @@ extension TileBuilder {
                     let from = row + x * 4
                     let to = row + ((x + shift) % length) * 4
                     for channel in 0..<4 {
-                        bytes[to + channel] = crop.rgba[from + channel]
+                        bytes[to + channel] = straight.rgba[from + channel]
                     }
                 }
             }
         }
-        return SwatchImage(width: length, height: height, rgba: bytes)
+        return SwatchImage(width: length, height: straight.height, rgba: bytes)
     }
 
-    /// Each plank strip's shift along the grain, in pixels in 0 ..< `length`: seeded draws, each redrawn up to
-    /// `maximumShiftDraws` times until it lies at least `minimumStagger` of the length from the strip before's,
-    /// circularly, and differs from every earlier strip's. A length shorter than the count cannot give every strip
-    /// its own shift.
+    /// The straightened crop, the grain along x, and its strips' row bounds, `count + 1` of them from 0 to its height.
+    static func plankStrips(from original: SwatchImage, finding: PlankFinding) -> (SwatchImage, [Int]) {
+        let image = finding.grainVertical ? original.turnedQuarter() : original
+        let start = finding.grainVertical ? finding.crop.x : finding.crop.y
+        let extent = finding.grainVertical ? finding.crop.width : finding.crop.height
+        let straight = straightened(image, slope: finding.slope, rows: start..<(start + max(extent, 0)))
+        let height = straight.height
+        guard straight.width > 0, height > 0, finding.count > 0, finding.seams.count > finding.count else {
+            return (straight, [])
+        }
+        let factor = max(
+            1, (max(original.width, original.height) + PlankFinder.analysisSide - 1) / PlankFinder.analysisSide)
+        let luma = straight.luminance()
+        func rowMean(_ row: Int) -> Double {
+            var sum = 0.0
+            for x in 0..<straight.width {
+                sum += luma[row * straight.width + x]
+            }
+            return sum / Double(straight.width)
+        }
+        var bounds = [0]
+        for index in 1..<finding.count {
+            let seam = Int(finding.seams[index].rounded()) - start
+            let low = max(seam - factor, bounds[bounds.count - 1] + 1)
+            let high = min(seam + factor, height - 1)
+            var best = min(max(seam, bounds[bounds.count - 1]), height)
+            if low <= high {
+                best = (low...high).min { rowMean($0) < rowMean($1) } ?? best
+            }
+            bounds.append(best)
+        }
+        bounds.append(height)
+        return (straight, bounds)
+    }
+
+    /// The rows the straightening shear fills with the swatch, in the (turned) swatch's rows: column x reads row
+    /// y + `shearOffset(x)`, so a row is filled at every column only between the largest upward offset and the
+    /// largest downward one.
+    static func straightBand(length: Int, across: Int, slope: Double) -> ClosedRange<Int> {
+        guard length > 0 else { return 0...max(across, 0) }
+        let ends = [
+            shearOffset(0, length: length, slope: slope), shearOffset(length - 1, length: length, slope: slope),
+        ]
+        let lower = max(0, -(ends.min() ?? 0))
+        let upper = max(lower, across - max(0, ends.max() ?? 0))
+        return lower...upper
+    }
+
+    /// Column x's shear: its offset across the grain from the middle column, rounded to a whole row.
+    static func shearOffset(_ x: Int, length: Int, slope: Double) -> Int {
+        Int(((Double(x) + 0.5 - Double(length) / 2) * slope).rounded())
+    }
+
+    /// `rows` of `image` sheared straight: row y of column x is the image's row y + `shearOffset(x)`, clamped to the
+    /// image, so a seam sloping by `slope` runs along one row.
+    static func straightened(_ image: SwatchImage, slope: Double, rows: Range<Int>) -> SwatchImage {
+        let width = image.width
+        let height = rows.count
+        guard width > 0, height > 0, image.height > 0 else { return SwatchImage(width: 0, height: 0, rgba: []) }
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        for x in 0..<width {
+            let offset = shearOffset(x, length: width, slope: slope)
+            for y in 0..<height {
+                let source = min(max(rows.lowerBound + y + offset, 0), image.height - 1)
+                let from = (source * width + x) * 4
+                let to = (y * width + x) * 4
+                for channel in 0..<4 {
+                    bytes[to + channel] = image.rgba[from + channel]
+                }
+            }
+        }
+        return SwatchImage(width: width, height: height, rgba: bytes)
+    }
+
+    /// Each plank strip's shift along the grain, in pixels in 0 ..< `length`. Each is a seeded draw, redrawn up to
+    /// `maximumShiftDraws` times until it differs from every earlier strip's and lies at least `minimumStagger` of the
+    /// length, circularly, from its neighbors': the strip before, and for the last strip the first too, which it meets
+    /// when the unit repeats down the floor. When the draws run out, the fallback is explicit: of the shifts no earlier
+    /// strip has, the one farthest from its neighbors, the lowest on a tie. A length shorter than the count cannot
+    /// give every strip its own shift.
     static func plankShifts(count: Int, length: Int, seedDigest: String) -> [Int] {
         guard count > 0, length > 0 else { return [] }
         var generator = SeededGenerator(seed: seed(from: seedDigest))
         let clearance = Int((minimumStagger * Double(length)).rounded(.down))
+        func apart(_ a: Int, _ b: Int) -> Int {
+            let distance = abs(a - b)
+            return min(distance, length - distance)
+        }
         var shifts = [Int]()
-        for _ in 0..<count {
-            var candidate = 0
-            for _ in 0..<maximumShiftDraws {
-                candidate = min(Int(generator.unit() * Double(length)), length - 1)
-                let distinct = !shifts.contains(candidate)
-                let clear =
-                    shifts.last.map { previous in
-                        let apart = abs(candidate - previous)
-                        return min(apart, length - apart) >= clearance
-                    } ?? true
-                if distinct && clear { break }
+        for strip in 0..<count {
+            var neighbors = shifts.last.map { [$0] } ?? []
+            if strip == count - 1 && count > 2 {
+                neighbors.append(shifts[0])
             }
-            shifts.append(candidate)
+            func nearest(_ candidate: Int) -> Int {
+                neighbors.map { apart(candidate, $0) }.min() ?? length
+            }
+            var chosen: Int?
+            for _ in 0..<maximumShiftDraws {
+                let candidate = min(Int(generator.unit() * Double(length)), length - 1)
+                if !shifts.contains(candidate) && nearest(candidate) >= clearance {
+                    chosen = candidate
+                    break
+                }
+            }
+            if chosen == nil {
+                let free = (0..<length).filter { !shifts.contains($0) }
+                chosen = free.max { (nearest($0), -$0) < (nearest($1), -$1) } ?? 0
+            }
+            shifts.append(chosen ?? 0)
         }
         return shifts
     }

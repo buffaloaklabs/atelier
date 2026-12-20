@@ -56,21 +56,33 @@ struct PlankFinderTests {
     @Test func onePlankIsRefused() {
         let image = MadeUpSwatches.planks(
             widths: [40], length: 600, buttJoints: false, seamStrength: 0.6, streakStrength: 0.3)
-        guard case .tooFewPlanks(let count) = refusal(image) else {
-            Issue.record("expected tooFewPlanks, got \(PlankFinder.find(in: image))")
-            return
-        }
-        #expect(count < PlankFinder.minimumPlanks)
+        #expect(refusal(image) == .tooFewPlanks(1))
     }
 
     @Test func twoPlanksAreRefused() {
         let image = MadeUpSwatches.planks(
             widths: [40, 40], length: 600, buttJoints: false, seamStrength: 0.6, streakStrength: 0.3)
-        guard case .tooFewPlanks(let count) = refusal(image) else {
-            Issue.record("expected tooFewPlanks, got \(PlankFinder.find(in: image))")
-            return
+        #expect(refusal(image) == .tooFewPlanks(2))
+    }
+
+    @Test func aDoubledSpacingIsRefusedWhenOneInteriorSeamIsFaint() {
+        // Six 40-pixel planks with the seam at rows 119 and 120 painted over by the rows beside it: the 80-pixel
+        // spacing that skips it still leaves the seams at 40 and 200 unexplained, so it must not be read.
+        var image = MadeUpSwatches.planks(
+            widths: Array(repeating: 40, count: 6), length: 600, buttJoints: false, seamStrength: 0.6,
+            streakStrength: 0.3)
+        let rowBytes = image.width * 4
+        for (target, source) in [(119, 118), (120, 121)] {
+            for index in 0..<rowBytes {
+                image.rgba[target * rowBytes + index] = image.rgba[source * rowBytes + index]
+            }
         }
-        #expect(count < PlankFinder.minimumPlanks)
+        switch PlankFinder.find(in: image) {
+        case .failure(let refusal):
+            #expect(refusal == .noConsistentSpacing)
+        case .success(let found):
+            #expect(abs(found.spacing - 40) <= 1.5)
+        }
     }
 
     @Test func anIrregularSwatchIsRefused() {
@@ -86,6 +98,9 @@ struct PlankFinderTests {
         let horizontal = try finding(nearHorizontal)
         #expect(!horizontal.grainVertical)
         #expect(abs(horizontal.spacing - 40) <= 1.5)
+        // The shear leaves about 16 rows empty at each side, so the edge seams fall outside the band: four planks.
+        #expect(horizontal.count == 4)
+        #expect(abs(atan(horizontal.slope) * 180 / .pi + 3) <= 0.25)
 
         let nearVertical = MadeUpSwatches.planks(
             widths: Array(repeating: 40, count: 6), length: 600, buttJoints: false, seamStrength: 0.6,
@@ -93,7 +108,8 @@ struct PlankFinderTests {
         let vertical = try finding(nearVertical)
         #expect(vertical.grainVertical)
         #expect(abs(vertical.spacing - 40) <= 1.5)
-        #expect(vertical.count >= PlankFinder.minimumPlanks)
+        #expect(vertical.count == 14)
+        #expect(abs(atan(vertical.slope) * 180 / .pi - 3) <= 0.25)
         // The crop runs whole planks across x and the image's full height along the grain.
         #expect(vertical.crop.y == 0 && vertical.crop.height == nearVertical.height)
         #expect(abs(Double(vertical.crop.width) - Double(vertical.count) * vertical.spacing) <= 1)
