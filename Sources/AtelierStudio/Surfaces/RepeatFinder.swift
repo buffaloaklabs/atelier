@@ -11,7 +11,8 @@ public struct RepeatFinding: Sendable, Equatable {
     /// (k × periodX / n, periodY / n). n = 2 is a half drop or a half brick, which the swatch alone cannot tell apart.
     public var shear: Int
     /// One repeat, in the input image's pixels: `periodX / 2 × periodY` for n = 2 (the half drop's repeat), and
-    /// `periodX × periodY / n` otherwise. It lies near the center of the input and always inside it.
+    /// `periodX × periodY / n` otherwise. It lies near the center of the input and always inside it. For another match
+    /// label, as a half brick's `offset(denominator: 2)`, `RepeatFinder.crop(of:as:)` gives the repeat that label needs.
     public var crop: SurfaceTile.PixelRect
     /// How many straight units the swatch shows across and down.
     public var repeatsAcross: Double
@@ -133,14 +134,9 @@ public enum RepeatFinder {
         guard across >= minimumRepeats, down >= minimumRepeats else {
             return .failure(.tooFewRepeats(across: across, down: down))
         }
-        let size =
-            shear == 2 ? (width: periodX / 2, height: periodY) : (width: periodX, height: periodY / Double(shear))
-        let cropWidth = min(max(Int(size.width.rounded()), 1), image.width)
-        let cropHeight = min(max(Int(size.height.rounded()), 1), image.height)
-        let crop = SurfaceTile.PixelRect(
-            x: min(max((image.width - cropWidth) / 2, 0), image.width - cropWidth),
-            y: min(max((image.height - cropHeight) / 2, 0), image.height - cropHeight),
-            width: cropWidth, height: cropHeight)
+        let crop = centeredCrop(
+            shear == 2 ? (periodX / 2, periodY) : (periodX, periodY / Double(shear)), imageWidth: image.width,
+            imageHeight: image.height)
         return .success(
             RepeatFinding(
                 periodX: periodX, periodY: periodY, shear: shear, crop: crop, repeatsAcross: across,
@@ -157,6 +153,27 @@ public enum RepeatFinder {
         case .halfDrop: (finding.periodX / 2, finding.periodY)
         case .offset(let denominator): (finding.periodX, finding.periodY / Double(max(denominator, 1)))
         }
+    }
+
+    /// One repeat for a match label, sized as `repeatSize(of:as:)` gives it, centered in the input and clamped inside
+    /// it. The finding's own `crop` is the half drop's for n = 2; a half brick, `offset(denominator: 2)`, needs this
+    /// one, `periodX × periodY / 2`, for `TileBuilder` to build the right unit.
+    public static func crop(of finding: RepeatFinding, as match: SurfaceTile.Match) -> SurfaceTile.PixelRect {
+        // The input's size, which the repeat counts were taken against.
+        let imageWidth = max(Int((finding.repeatsAcross * finding.periodX).rounded()), 1)
+        let imageHeight = max(Int((finding.repeatsDown * finding.periodY).rounded()), 1)
+        return centeredCrop(repeatSize(of: finding, as: match), imageWidth: imageWidth, imageHeight: imageHeight)
+    }
+
+    private static func centeredCrop(
+        _ size: (width: Double, height: Double), imageWidth: Int, imageHeight: Int
+    ) -> SurfaceTile.PixelRect {
+        let cropWidth = min(max(Int(size.width.rounded()), 1), imageWidth)
+        let cropHeight = min(max(Int(size.height.rounded()), 1), imageHeight)
+        return SurfaceTile.PixelRect(
+            x: min(max((imageWidth - cropWidth) / 2, 0), imageWidth - cropWidth),
+            y: min(max((imageHeight - cropHeight) / 2, 0), imageHeight - cropHeight),
+            width: cropWidth, height: cropHeight)
     }
 
     // MARK: - The analysis

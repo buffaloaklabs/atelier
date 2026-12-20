@@ -79,9 +79,9 @@ struct RepeatFinderTests {
         #expect(found.shear == 1)
     }
 
-    @Test(arguments: [0.0, 0.08])
-    func aGradientAloneHasNoLattice(noise: Double) {
-        let image = Self.gradient(width: 240, height: 280, strength: 0.6, noise: noise)
+    @Test(arguments: [(240, 280, 0.0), (240, 280, 0.08), (512, 512, 0.0), (512, 512, 0.08)])
+    func aGradientAloneHasNoLattice(size: (width: Int, height: Int, noise: Double)) {
+        let image = Self.gradient(width: size.width, height: size.height, strength: 0.6, noise: size.noise)
         #expect(RepeatFinder.find(in: image) == .failure(.noLattice))
     }
 
@@ -108,8 +108,14 @@ struct RepeatFinderTests {
             expectInside(found.crop, image)
             #expect(found.periodX < Double(image.width))
             #expect(found.periodY < Double(image.height))
-        case .failure:
-            break
+        case .failure(let refusal):
+            if size.width == 2000 {
+                // Analyzed at 500 × 15, under `minimumAnalysisSide`.
+                #expect(refusal == .tooSmall)
+            }
+        }
+        if size.width == 2000 {
+            #expect(RepeatFinder.find(in: image) == .failure(.tooSmall))
         }
     }
 
@@ -120,6 +126,19 @@ struct RepeatFinderTests {
         let found = try finding(odd)
         expectInside(found.crop, odd)
         #expect(found.periodX < Double(odd.width) / 2 && found.periodY < Double(odd.height) / 2)
+    }
+
+    @Test func aHalfBrickCropAgreesWithItsRepeatSize() throws {
+        // A half drop turned a quarter is a half brick: rows of 56 × 40 cells, each shifted by half a cell.
+        let image = MadeUpSwatches.lattice(cell: (40, 56), shear: 2, across: 6, down: 5).turnedQuarter()
+        let found = try finding(image)
+        #expect(found.shear == 2)
+        let brick = RepeatFinder.crop(of: found, as: .offset(denominator: 2))
+        let size = RepeatFinder.repeatSize(of: found, as: .offset(denominator: 2))
+        #expect(brick.width == Int(size.width.rounded()) && brick.height == Int(size.height.rounded()))
+        #expect(brick.width == 56 && brick.height == 40)
+        expectInside(brick, image)
+        #expect(RepeatFinder.crop(of: found, as: .halfDrop) == found.crop)
     }
 
     @Test func aRepeatsSizeFollowsTheMatch() {

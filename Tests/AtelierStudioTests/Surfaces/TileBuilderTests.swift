@@ -80,6 +80,35 @@ struct TileBuilderTests {
         #expect(worst <= 2)
     }
 
+    @Test func aHalfBrickAndAHalfDropBuildTheSameStraightUnit() throws {
+        // A half drop turned a quarter is a half brick, `offset(denominator: 2)`, of 56 × 40 cells.
+        let drawn = MadeUpSwatches.lattice(cell: (40, 56), shear: 2, across: 6, down: 5).turnedQuarter()
+        let found = try RepeatFinder.find(in: drawn).get()
+        #expect(found.shear == 2)
+        let brickCrop = RepeatFinder.crop(of: found, as: .offset(denominator: 2))
+        let dropCrop = RepeatFinder.crop(of: found, as: .halfDrop)
+        let brick = TileBuilder.unit(from: drawn.cropped(brickCrop), match: .offset(denominator: 2))
+        let drop = TileBuilder.unit(from: drawn.cropped(dropCrop), match: .halfDrop)
+        #expect(brick.width == 56 && brick.height == 80)
+        #expect(drop.width == brick.width && drop.height == brick.height)
+        // Each unit starts at its own crop's phase, so the two agree once shifted by the crops' offset.
+        let shiftX = brickCrop.x - dropCrop.x
+        let shiftY = brickCrop.y - dropCrop.y
+        var worst = 0
+        for y in 0..<brick.height {
+            for x in 0..<brick.width {
+                let fromX = ((x + shiftX) % drop.width + drop.width) % drop.width
+                let fromY = ((y + shiftY) % drop.height + drop.height) % drop.height
+                for channel in 0..<4 {
+                    let a = Int(brick.rgba[(y * brick.width + x) * 4 + channel])
+                    let b = Int(drop.rgba[(fromY * drop.width + fromX) * 4 + channel])
+                    worst = max(worst, abs(a - b))
+                }
+            }
+        }
+        #expect(worst <= 2)
+    }
+
     @Test func aQuarterTurnMovesTheTopRowToTheRightColumn() {
         let source = Self.repeatImage
         let turned = source.turnedQuarter()
