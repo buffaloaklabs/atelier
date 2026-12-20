@@ -270,11 +270,12 @@ extension TileForm {
     }
 
     /// The box dragged to `newCrop` by hand. A plank floor stays planks (decision 1190): the box's two edges across the
-    /// grain snap to the nearest seams found, at least one plank apart, the seams between them kept and counted, its
-    /// length along the grain left as it was, since the unit uses the swatch's full length, and a counted side across
-    /// the grain made the planks kept times the face width; the unit is still built by `TileBuilder.plankUnit`. Any
-    /// other box keeps the swatch's scale for a counted side, which grows or shrinks with it, and a side from the page
-    /// or the owner keeps its size.
+    /// grain snap to the nearest seams found, at least `minimumPlanks` apart when the seams allow it, the seams between
+    /// them kept and counted; its length along the grain is left as it was, since the unit uses the swatch's full
+    /// length; a counted side across the grain becomes the planks kept times the face width, and an accepted or typed
+    /// one is scaled by the planks kept over the planks before; the unit is still built by `TileBuilder.plankUnit`.
+    /// Any other box keeps the swatch's scale for a counted side, which grows or shrinks with it, and a side from the
+    /// page or the owner keeps its size.
     public mutating func recrop(to newCrop: SurfaceTile.PixelRect) {
         if let plank {
             recropPlanks(plank, to: newCrop)
@@ -300,10 +301,12 @@ extension TileForm {
         }
         var first = nearest(low)
         var last = nearest(high)
-        if last <= first {
-            // At least one plank: the far edge takes the next seam, or the near edge the one before.
-            if first + 1 < seams.count { last = first + 1 } else { first = last - 1 }
-        }
+        // At least two planks where the seams allow it: one strip alone repeats with its seam straight across the
+        // floor, so the far edge takes later seams, then the near edge earlier ones.
+        let minimum = min(Self.minimumPlanks, seams.count - 1)
+        if last < first { swap(&first, &last) }
+        if last - first < minimum { last = min(first + minimum, seams.count - 1) }
+        if last - first < minimum { first = last - minimum }
         let kept = Array(seams[first...last])
         var updated = plank
         updated.seams = kept
@@ -315,10 +318,17 @@ extension TileForm {
             vertical
             ? SurfaceTile.PixelRect(x: start, y: crop.y, width: end - start, height: crop.height)
             : SurfaceTile.PixelRect(x: crop.x, y: start, width: crop.width, height: end - start)
+        // The side across the grain follows the planks kept, whoever set it: counted, it is the planks times the
+        // face width; accepted or typed, it is scaled by the planks kept over the planks before.
         if heightSource == .counted {
             repeatHeight = LengthEntry(Double(updated.count) * updated.faceWidth)
+        } else if let height = repeatHeight?.value, plank.count > 0, updated.count != plank.count {
+            repeatHeight = LengthEntry(height * Double(updated.count) / Double(plank.count))
         }
     }
+
+    /// The fewest planks a dragged plank box keeps when the seams found allow it (decision 1190). Changeable.
+    public static let minimumPlanks = 2
 
     /// The match chosen by hand; a plank floor's is straight, and the sheet offers none while it is planks.
     public mutating func choose(_ newMatch: SurfaceTile.Match) {
