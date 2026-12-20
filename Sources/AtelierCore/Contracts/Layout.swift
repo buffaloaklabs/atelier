@@ -5,9 +5,9 @@ public struct Layout: Codable, Sendable, Equatable {
     /// Version 2 adds `proposedSurfaces` (decision 762), version 3 a wall's image in them (decision 820) and version 4
     /// an item of a later kind (`FurnitureKind.laterKinds`, decisions 836 and 837) and version 5 `proposedCoverings`
     /// (decision 882) and version 6 a drapery over a proposed covering (decision 902) and version 7 a proposed floor
-    /// image or a tiled image (decisions 1183 and 1184); a build refuses a layout newer than it reads. A layout is written at the lowest version that
-    /// holds it (`schemaVersion(forProposedSurfaces:items:proposedCoverings:)`, which `init` and `validated(in:)`
-    /// apply), so a layout without proposals or later kinds stays version 1.
+    /// image or a tiled image (decisions 1183 and 1184); a build refuses a layout newer than it reads. A layout is
+    /// written at the lowest version that holds it (`schemaVersion(forProposedSurfaces:items:proposedCoverings:)`,
+    /// which `init` and `validated(in:)` apply), so a layout without proposals or later kinds stays version 1.
     public static let currentSchemaVersion = 7
 
     /// The lowest version that holds a layout with these proposals: 7 with a floor image or a tiled image among them, 3

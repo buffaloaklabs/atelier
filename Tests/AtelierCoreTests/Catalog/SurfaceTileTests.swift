@@ -100,6 +100,8 @@ struct SurfaceTileTests {
         #expect(paths(.init(x: 0, y: 0, width: 600, height: 0)) == ["/tile/crop/height"])
         #expect(paths(.init(x: 601, y: 0, width: 600, height: 300)) == ["/tile/crop/width"])
         #expect(paths(.init(x: 0, y: 601, width: 600, height: 300)) == ["/tile/crop/height"])
+        #expect(paths(.init(x: .max, y: 0, width: 1, height: 300)) == ["/tile/crop/width"])
+        #expect(paths(.init(x: 0, y: .max, width: 600, height: .max)) == ["/tile/crop/height"])
         var tile = Samples.tile
         tile.original.pixelWidth = 0
         #expect(self.paths(tile).contains("/tile/original/pixelWidth"))

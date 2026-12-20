@@ -56,12 +56,13 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// `roomAnswer` for an answer. A line is written at the lowest version that holds it: a layout edit's line keeps
 /// `schemaVersion` 1, as before room-type lines existed, so an older build still reads it; a room-type line is version
 /// 2, a `setPiece` line version 3 (decision 306), an answer's line version 4, and a finishes line (a `surfaces` answer
-/// or a `setSurfaces` edit) version 5 (decision 763), a finishes line holding a wall's image version 6 (decision
-/// 820), a line of a later kind version 7 (decisions 836 and 837), a door's answer that says its `leaves` (a pair
-/// of doors) version 8 (decision 860), a door's answer that makes the opening a passage, with no swing, version 9
-/// (decision 862) and a coverings line (a `coverings` or `glazed` answer or a `setCoverings` edit) version 10 (decision
-/// 883), a coverings line holding a drapery over a covering version 11 (decision 902), a room update's line version
-/// 12 (decision 1047) and a finishes line holding a floor image or a tiled image version 13 (decision 1184), so an older build refuses any of them as written by a newer version rather than as malformed.
+/// or a `setSurfaces` edit) version 5 (decision 763), a finishes line holding a wall's image version 6 (decision 820),
+/// a line of a later kind version 7 (decisions 836 and 837), a door's answer that says its `leaves` (a pair of doors)
+/// version 8 (decision 860), a door's answer that makes the opening a passage, with no swing, version 9 (decision 862)
+/// and a coverings line (a `coverings` or `glazed` answer or a `setCoverings` edit) version 10 (decision 883), a
+/// coverings line holding a drapery over a covering version 11 (decision 902), a room update's line version 12
+/// (decision 1047) and a finishes line holding a floor image or a tiled image version 13 (decision 1184), so an older
+/// build refuses any of them as written by a newer version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
     public static let currentSchemaVersion = 13
@@ -82,8 +83,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let layeredCoveringsSchemaVersion = 11
     /// The version a finishes line holding an image is written at (decision 820).
     public static let surfaceImageSchemaVersion = 6
-    /// The version a `place`, `add` or `setPiece` line of a later kind is written at (`FurnitureKind.laterKinds`, decisions
-    /// 836 and 837).
+    /// The version a `place`, `add` or `setPiece` line of a later kind is written at (`FurnitureKind.laterKinds`,
+    /// decisions 836 and 837).
     public static let laterKindSchemaVersion = 7
     /// The version a door's answer that says its `leaves` is written at (decision 860).
     public static let doorLeavesSchemaVersion = 8
@@ -219,9 +220,9 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
 
     /// The lowest version that holds `operation`: `tiledSurfacesSchemaVersion` for a `setSurfaces` holding a floor
     /// image or a tiled image, `surfaceImageSchemaVersion` for another `setSurfaces` holding an image,
-    /// `roomSurfacesSchemaVersion` for another `setSurfaces`,
-    /// `pieceSchemaVersion` for a `setPiece` and for a `place` whose item names a piece (decision 316), else
-    /// `editSchemaVersion`; `laterKindSchemaVersion` before all of these for a `place`, `add` or `setPiece` of a later kind.
+    /// `roomSurfacesSchemaVersion` for another `setSurfaces`, `pieceSchemaVersion` for a `setPiece` and for a `place`
+    /// whose item names a piece (decision 316), else `editSchemaVersion`; `laterKindSchemaVersion` before all of these
+    /// for a `place`, `add` or `setPiece` of a later kind.
     public static func schemaVersion(for operation: EditOperation) -> Int {
         switch operation {
         case .place(let item) where item.kind.isLaterKind: laterKindSchemaVersion

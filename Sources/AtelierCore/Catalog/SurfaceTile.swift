@@ -236,8 +236,11 @@ public struct SurfaceTile: Codable, Sendable, Hashable {
         if start < 0 { issues.add("\(path)/\(startName)", "is \(start); it must be at least 0") }
         if length <= 0 {
             issues.add("\(path)/\(lengthName)", "is \(length); it must be at least 1")
-        } else if start >= 0 && start + length > limit {
-            issues.add("\(path)/\(lengthName)", "runs to \(start + length), past the original's \(limit) pixels")
+        } else if start >= 0 && (limit < 1 || length > limit - start) {
+            // Compared as a remainder, never as `start + length`, which a decoded `Int.max` would overflow.
+            issues.add(
+                "\(path)/\(lengthName)",
+                "is \(length), past the original's \(limit) pixels from \(startName) \(start)")
         }
     }
 }
