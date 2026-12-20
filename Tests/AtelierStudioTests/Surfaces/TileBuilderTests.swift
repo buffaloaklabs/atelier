@@ -1,0 +1,112 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// The straight unit built from one repeat (decision 1187).
+struct TileBuilderTests {
+    /// A repeat whose every pixel differs from its neighbors, so any misplaced pixel shows.
+    private static let repeatImage: SwatchImage = {
+        let width = 12
+        let height = 10
+        var rgba = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                rgba[offset] = UInt8(x * 20)
+                rgba[offset + 1] = UInt8(y * 25)
+                rgba[offset + 2] = UInt8((x * 7 + y * 13) % 256)
+            }
+        }
+        return SwatchImage(width: width, height: height, rgba: rgba)
+    }()
+
+    private func pixel(_ image: SwatchImage, _ x: Int, _ y: Int) -> [UInt8] {
+        let offset = (y * image.width + x) * 4
+        return Array(image.rgba[offset..<offset + 4])
+    }
+
+    @Test func aStraightUnitIsTheRepeat() {
+        #expect(TileBuilder.unit(from: Self.repeatImage, match: .straight) == Self.repeatImage)
+    }
+
+    @Test func aHalfDropUnitIsTwiceAsWideWithTheRightHalfDropped() {
+        let source = Self.repeatImage
+        let unit = TileBuilder.unit(from: source, match: .halfDrop)
+        let width = source.width
+        let height = source.height
+        #expect(unit.width == 2 * width && unit.height == height)
+        for y in 0..<height {
+            for x in 0..<width {
+                #expect(pixel(unit, x, y) == pixel(source, x, y))
+                let dropped = ((y - height / 2) % height + height) % height
+                #expect(pixel(unit, width + x, y) == pixel(source, x, dropped))
+            }
+        }
+    }
+
+    @Test(arguments: [2, 3, 4])
+    func anOffsetUnitShiftsEachRow(denominator: Int) {
+        let source = Self.repeatImage
+        let unit = TileBuilder.unit(from: source, match: .offset(denominator: denominator))
+        let width = source.width
+        let height = source.height
+        #expect(unit.width == width && unit.height == denominator * height)
+        for row in 0..<denominator {
+            let shift = row * width / denominator
+            for y in 0..<height {
+                for x in 0..<width {
+                    #expect(pixel(unit, (x + shift) % width, row * height + y) == pixel(source, x, y))
+                }
+            }
+        }
+    }
+
+    @Test func theUnitTilesSeamlesslyAgainstTheDrawnLattice() throws {
+        let drawn = MadeUpSwatches.lattice(cell: (40, 56), shear: 2, across: 6, down: 5)
+        let found = try RepeatFinder.find(in: drawn).get()
+        #expect(found.shear == 2)
+        #expect(found.crop.width == 40 && found.crop.height == 56)
+        let unit = TileBuilder.unit(from: drawn.cropped(found.crop), match: .halfDrop)
+        // The unit starts at the crop's own phase in the drawn lattice, so it must equal the drawn image there.
+        let expected = drawn.cropped(
+            SurfaceTile.PixelRect(x: found.crop.x, y: found.crop.y, width: unit.width, height: unit.height))
+        #expect(expected.width == unit.width && expected.height == unit.height)
+        var worst = 0
+        for index in unit.rgba.indices {
+            worst = max(worst, abs(Int(unit.rgba[index]) - Int(expected.rgba[index])))
+        }
+        #expect(worst <= 2)
+    }
+
+    @Test func aQuarterTurnMovesTheTopRowToTheRightColumn() {
+        let source = Self.repeatImage
+        let turned = source.turnedQuarter()
+        #expect(turned.width == source.height && turned.height == source.width)
+        for y in 0..<source.height {
+            for x in 0..<source.width {
+                #expect(pixel(turned, source.height - 1 - y, x) == pixel(source, x, y))
+            }
+        }
+        #expect(turned.turnedQuarter().turnedQuarter().turnedQuarter().turnedQuarter() == turned)
+    }
+
+    @Test func aCropIsCutToTheImage() {
+        let source = Self.repeatImage
+        let inside = source.cropped(SurfaceTile.PixelRect(x: 2, y: 3, width: 4, height: 5))
+        #expect(inside.width == 4 && inside.height == 5)
+        #expect(pixel(inside, 1, 2) == pixel(source, 3, 5))
+        let reaching = source.cropped(SurfaceTile.PixelRect(x: 10, y: -2, width: 8, height: 4))
+        #expect(reaching.width == 2 && reaching.height == 2)
+        let outside = source.cropped(SurfaceTile.PixelRect(x: 40, y: 40, width: 8, height: 4))
+        #expect(outside.width == 0 && outside.height == 0 && outside.rgba.isEmpty)
+    }
+
+    @Test func lumaUsesRecSevenOhNineWeights() {
+        let image = SwatchImage(width: 2, height: 1, rgba: [255, 0, 0, 255, 0, 0, 255, 255])
+        let luma = image.luminance()
+        #expect(abs(luma[0] - 0.2126) < 1e-12)
+        #expect(abs(luma[1] - 0.0722) < 1e-12)
+    }
+}
