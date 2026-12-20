@@ -73,8 +73,24 @@
             self.state = state
             self.room = room
             self.start = start
-            _floor = State(initialValue: start?.floor.map { FinishForm($0) })
-            _walls = State(initialValue: start?.walls.map { FinishForm($0) })
+            var floor = start?.floor.map { FinishForm($0) }
+            var walls = start?.walls.map { FinishForm($0) }
+            // Opened from a page sent from Safari (decision 1191): the surface has a form for the tile area to propose
+            // into, of the kind the page reads as.
+            if state.sentPageID != nil, let product = state.sentPageProduct {
+                switch state.surface {
+                case .floor:
+                    var form = floor ?? FinishForm(nil)
+                    form.kind = FinishSheetState.formKind(for: product, current: form.kind)
+                    floor = form
+                case .walls:
+                    var form = walls ?? FinishForm(nil)
+                    form.kind = FinishSheetState.formKind(for: product, current: form.kind)
+                    walls = form
+                }
+            }
+            _floor = State(initialValue: floor)
+            _walls = State(initialValue: walls)
             var own: [String: FinishForm] = [:]
             for entry in start?.wallFinishes ?? [] { own[entry.wallID] = FinishForm(entry.finish) }
             _own = State(initialValue: own)
@@ -176,17 +192,11 @@
             return false
         }
 
+        /// Closes the sheet and writes its finishes; a page sent from Safari whose tile they hold leaves the waiting
+        /// list then (decision 1191).
         private func save() {
             guard case .success(let surfaces) = result else { return }
-            let target = state.target
-            model.closeFinishSheet()
-            let start = start
-            Task {
-                switch target {
-                case .room: await model.setRoomSurfaces(surfaces, replacing: start)
-                case .layout: await model.setProposedSurfaces(surfaces, replacing: start)
-                }
-            }
+            model.saveFinishSheet(surfaces)
         }
 
         // MARK: The walls' list
@@ -345,7 +355,8 @@
                         takeSurfacePageAddress: {
                             defer { model.finishSheet?.surfacePageAddress = nil }
                             return model.finishSheet?.surfacePageAddress
-                        }
+                        },
+                        takeSentPageID: { model.takeSentPageID() }
                     )
                     // A row's own import notes, reset when another row is selected.
                     .id(row ?? "")
@@ -423,6 +434,8 @@
         var takeNixImage: () -> SurfaceImageSource? = { nil }
         /// The surface product's page the sheet was opened to read, taken once (decision 1190).
         var takeSurfacePageAddress: () -> String? = { nil }
+        /// The page sent from Safari the sheet was opened to read, taken once (decision 1191).
+        var takeSentPageID: () -> UUID? = { nil }
         @State private var isReadingNix = false
         @State private var nixNotes: [String] = []
         @State private var nixProblem: String?
@@ -511,7 +524,7 @@
                             enterImage(image)
                             imageProblem = nil
                         },
-                        takePageAddress: takeSurfacePageAddress)
+                        takePageAddress: takeSurfacePageAddress, takeSentPageID: takeSentPageID)
                 }
             }
         }

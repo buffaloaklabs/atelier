@@ -57,6 +57,8 @@
         let enterImage: (SurfaceImage) -> Void
         /// The page the sheet was opened to read, taken once.
         var takePageAddress: () -> String? = { nil }
+        /// The page sent from Safari the sheet was opened to read, taken once (decision 1191).
+        var takeSentPageID: () -> UUID? = { nil }
         @State private var address = ""
         @State private var reads = TileReads()
         @State private var thumbnails: [CGImage?] = []
@@ -70,6 +72,8 @@
         @State private var showsCorrection = false
         /// The direction last chosen, so a wall in line with another reads back as the one chosen.
         @State private var chosenDirection: TileForm.DirectionChoice?
+        /// The page sent from Safari the newest read is of, when it is one: a tile stored from it is noted as its.
+        @State private var sentID: UUID?
         @Environment(\.studioColors) private var colors
 
         /// The side of a candidate's thumbnail and the swatch preview's longest side, in points.
@@ -78,7 +82,7 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
-                if model.canReadSurfacePage { pageField }
+                if model.canReadSurfacePage || !model.sentSurfacePages.isEmpty { pageField }
                 if !reads.isReading, let read = reads.read {
                     if read.candidates.isEmpty { dropWell } else { candidates(read) }
                 }
@@ -91,8 +95,11 @@
                 if let form { proposal(form) }
             }
             .task {
-                // `--surface-page`'s address, read once as the sheet shows.
-                if model.canReadSurfacePage, let pending = takePageAddress() {
+                // A page sent from Safari the sheet was opened for (decision 1191), else `--surface-page`'s address,
+                // read once as the sheet shows.
+                if let id = takeSentPageID() {
+                    await readSent(id)
+                } else if model.canReadSurfacePage, let pending = takePageAddress() {
                     address = pending
                     await read()
                 } else if form == nil, let tile = image?.tile {
@@ -124,8 +131,45 @@
                 Text("Tile it from a product page")
                     .font(.caption)
                     .foregroundStyle(colors.secondaryText)
-                pageEntry
+                if model.canReadSurfacePage { pageEntry }
+                if !model.sentSurfacePages.isEmpty { sentPages }
+                if let sentName {
+                    Text(TileArea.sentLine(name: sentName))
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+        }
+
+        /// The pages sent from Safari and still waiting, by name and site (decision 1191).
+        private var sentPages: some View {
+            HStack(spacing: 6) {
+                Menu("Choose a Sent Page…") {
+                    ForEach(model.sentSurfacePages) { listing in
+                        Button(TileArea.sentPageTitle(listing)) { Task { await readSent(listing.id) } }
+                    }
+                }
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(reads.isReading || isWorking)
+                // The field shows the read's progress when there is one.
+                if reads.isReading, !model.canReadSurfacePage { ProgressView().controlSize(.small) }
+            }
+        }
+
+        /// The menu's item for a sent page: its name and its site.
+        static func sentPageTitle(_ listing: WaitingListing) -> String { "\(listing.name) · \(listing.site)" }
+
+        /// Under the field while a sent page's read is shown.
+        static func sentLine(name: String) -> String {
+            "From \(name), sent from Safari. Saving with its tile removes it from Waiting to import."
+        }
+
+        /// The sent page the newest read is of, by its name in the waiting list.
+        private var sentName: String? {
+            guard let sentID else { return nil }
+            return model.waitingListings.first { $0.id == sentID }?.name
         }
 
         private var pageEntry: some View {
@@ -147,18 +191,38 @@
         private func read() async {
             guard !reads.isReading, !isWorking else { return }
             let id = reads.begin()
+            begin(sent: nil)
+            switch await model.readSurfacePage(address, kind: kind) {
+            case .success(let made): await take(made, problem: nil, id: id)
+            case .failure(let error): await take(nil, problem: error.description, id: id)
+            }
+        }
+
+        /// Reads a page sent from Safari from its waiting file, no page loaded (decision 1191).
+        private func readSent(_ sent: UUID) async {
+            guard !reads.isReading, !isWorking else { return }
+            let id = reads.begin()
+            begin(sent: sent)
+            switch await model.readSentSurfacePage(sent, kind: kind) {
+            case .success(let made): await take(made, problem: nil, id: id)
+            case .failure(let error): await take(nil, problem: error.description, id: id)
+            }
+        }
+
+        private func begin(sent: UUID?) {
+            sentID = sent
             thumbnails = []
             chosen = nil
             problem = nil
-            let result = await model.readSurfacePage(address, kind: kind)
-            let read: SurfaceTileRead?
-            switch result {
-            case .success(let made): read = made
-            case .failure(let error):
-                read = nil
-                if id == reads.current { problem = error.description }
+        }
+
+        /// Takes a read that ended, when it is the newest begun, and proposes its best candidate.
+        private func take(_ ended: SurfaceTileRead?, problem failure: String?, id: Int) async {
+            if let failure, id == reads.current {
+                problem = failure
+                sentID = nil
             }
-            guard reads.finish(read, id: id), let read else { return }
+            guard reads.finish(ended, id: id), let read = ended else { return }
             let images = read.candidates.map(\.image)
             thumbnails = await Task.detached(priority: .userInitiated) {
                 images.map { SwatchImageCoder.cgImage($0.scaled(toFit: Int(TileArea.thumbnailSide * 2))) }
@@ -303,6 +367,8 @@
             case .success(let image):
                 enterImage(image)
                 problem = nil
+                // A tile from a page sent from Safari: a Save holding it removes the page (decision 1191).
+                if let sentID, let page = image.tile?.page { model.noteSentPageTile(sentID, page: page) }
             case .failure(let error):
                 problem = error.description
             }
