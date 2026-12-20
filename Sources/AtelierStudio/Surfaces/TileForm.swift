@@ -46,6 +46,9 @@ public struct TileForm: Sendable, Equatable {
     public var directionDegrees: Double?
     /// What the sheet says beside the tile: the aspect disagreeing, a layout not drawn as laid, the fallback.
     public var notes: [String]
+    /// Every seam the plank finder found, across the grain in the original's pixels, so a plank box dragged smaller
+    /// can be dragged back out to seams it dropped (decision 1190); empty for a form that is not planks.
+    public private(set) var foundSeams: [Double]
 
     /// How far the page's repeat and the swatch's may differ in shape, `|page aspect / swatch aspect − 1|`, before the
     /// sheet says so. Changeable.
@@ -69,6 +72,7 @@ public struct TileForm: Sendable, Equatable {
         self.surface = surface
         self.directionDegrees = directionDegrees
         self.notes = notes
+        foundSeams = plank?.seams ?? []
     }
 
     /// A proposal from a reading and the stored original's pixels, re-analyzed on those pixels so `crop` is in them.
@@ -129,6 +133,7 @@ public struct TileForm: Sendable, Equatable {
         crop = finding.crop
         match = .straight
         plank = finding.plank(faceWidth: faceWidth)
+        foundSeams = finding.seams
         repeatWidth = LengthEntry(Double(along) * scale)
         repeatHeight = LengthEntry(Double(finding.count) * faceWidth)
         widthSource = .counted
@@ -264,12 +269,17 @@ extension TileForm {
         unit(from: original).scaled(toFit: maximumSide)
     }
 
-    /// The box dragged to `crop` by hand. A counted side keeps the swatch's scale, so it grows or shrinks with the box;
-    /// a side from the page or the owner keeps its size. A plank floor's box dragged by hand is tiled as cut, its count
-    /// no longer holding: the planks go, the match is straight, and a swatch read turned has its sides swapped to the
-    /// box as it lies.
+    /// The box dragged to `newCrop` by hand. A plank floor stays planks (decision 1190): the box's two edges across the
+    /// grain snap to the nearest seams found, at least one plank apart, the seams between them kept and counted, its
+    /// length along the grain left as it was, since the unit uses the swatch's full length, and a counted side across
+    /// the grain made the planks kept times the face width; the unit is still built by `TileBuilder.plankUnit`. Any
+    /// other box keeps the swatch's scale for a counted side, which grows or shrinks with it, and a side from the page
+    /// or the owner keeps its size.
     public mutating func recrop(to newCrop: SurfaceTile.PixelRect) {
-        dropPlanks()
+        if let plank {
+            recropPlanks(plank, to: newCrop)
+            return
+        }
         if widthSource == .counted, let width = repeatWidth?.value, crop.width > 0 {
             repeatWidth = LengthEntry(width * Double(newCrop.width) / Double(crop.width))
         }
@@ -279,21 +289,54 @@ extension TileForm {
         crop = newCrop
     }
 
-    /// The match chosen by hand. A plank floor given a match is tiled as cut, as `recrop(to:)` says.
+    private mutating func recropPlanks(_ plank: SurfaceTile.Plank, to newCrop: SurfaceTile.PixelRect) {
+        let seams = foundSeams.count >= 2 ? foundSeams : plank.seams
+        guard seams.count >= 2 else { return }
+        let vertical = plank.grainVertical
+        let low = Double(vertical ? newCrop.x : newCrop.y)
+        let high = Double(vertical ? newCrop.x + newCrop.width : newCrop.y + newCrop.height)
+        func nearest(_ edge: Double) -> Int {
+            seams.indices.min { abs(seams[$0] - edge) < abs(seams[$1] - edge) } ?? 0
+        }
+        var first = nearest(low)
+        var last = nearest(high)
+        if last <= first {
+            // At least one plank: the far edge takes the next seam, or the near edge the one before.
+            if first + 1 < seams.count { last = first + 1 } else { first = last - 1 }
+        }
+        let kept = Array(seams[first...last])
+        var updated = plank
+        updated.seams = kept
+        updated.count = kept.count - 1
+        self.plank = updated
+        let start = Int(kept[0].rounded())
+        let end = Int(kept[kept.count - 1].rounded())
+        crop =
+            vertical
+            ? SurfaceTile.PixelRect(x: start, y: crop.y, width: end - start, height: crop.height)
+            : SurfaceTile.PixelRect(x: crop.x, y: start, width: crop.width, height: end - start)
+        if heightSource == .counted {
+            repeatHeight = LengthEntry(Double(updated.count) * updated.faceWidth)
+        }
+    }
+
+    /// The match chosen by hand; a plank floor's is straight, and the sheet offers none while it is planks.
     public mutating func choose(_ newMatch: SurfaceTile.Match) {
-        guard newMatch != match else { return }
-        dropPlanks()
+        guard newMatch != match, plank == nil else { return }
         match = newMatch
     }
 
-    private mutating func dropPlanks() {
+    /// "Not planks", the owner's explicit choice: the box is tiled as cut, the planks and their stagger dropped, the
+    /// match straight, and a swatch read turned has its sides swapped to the box as it lies, since the plank unit was
+    /// turned so its width ran along the grain.
+    public mutating func notPlanks() {
         guard let plank else { return }
         if plank.grainVertical {
-            // The plank unit was turned so its width ran along the grain; the box as cut is not.
             swap(&repeatWidth, &repeatHeight)
             swap(&widthSource, &heightSource)
         }
         self.plank = nil
+        foundSeams = []
         match = .straight
     }
 

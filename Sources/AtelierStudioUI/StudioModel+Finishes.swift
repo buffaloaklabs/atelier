@@ -50,10 +50,10 @@
         }
 
         /// Closes the sheet, by Save, Cancel, Escape or the room or layout changing under it, and removes the files of
-        /// any page its tile area read (decision 1190).
+        /// any page its tile area read, off the main actor (decision 1190).
         func closeFinishSheet() {
             finishSheet = nil
-            discardSurfaceRead()
+            discardSurfaceReadInBackground()
         }
 
         /// Gives the open room the finishes `surfaces` (`nil` or empty for none) in place of `start`, the finishes the

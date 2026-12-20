@@ -68,6 +68,8 @@
         @State private var isWorking = false
         @State private var isTargeted = false
         @State private var showsCorrection = false
+        /// The direction last chosen, so a wall in line with another reads back as the one chosen.
+        @State private var chosenDirection: TileForm.DirectionChoice?
         @Environment(\.studioColors) private var colors
 
         /// The side of a candidate's thumbnail and the swatch preview's longest side, in points.
@@ -335,6 +337,10 @@
             case .failure(let error):
                 Text(error.description).font(.caption).foregroundStyle(colors.hard)
                     .fixedSize(horizontal: false, vertical: true)
+                if image?.tile != nil {
+                    Text(TileText.earlierTileKept).font(.caption).foregroundStyle(colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if let plank = form.plank {
                 Text(TileText.planks(count: plank.count, faceWidth: plank.faceWidth))
@@ -371,14 +377,19 @@
         /// A floor's direction: along the longest wall, the tile's default, or along one wall.
         private func direction(_ form: TileForm) -> some View {
             let choices = TileForm.directionChoices(in: room)
+            let degrees = form.directionDegrees ?? SurfaceTile.floorDirection(of: room)
+            func same(_ choice: TileForm.DirectionChoice) -> Bool { abs(choice.degrees - degrees) < 1e-9 }
+            // The choice made, while the form still runs its way; else the first that runs the same way.
             let selected =
-                choices.first(where: { abs($0.degrees - (form.directionDegrees ?? -1)) < 1e-9 })?.wallID
+                chosenDirection.flatMap { same($0) ? $0.wallID : nil }
+                ?? choices.first(where: same)?.wallID
             return Picker(
                 "Runs",
                 selection: Binding<String?>(
                     get: { selected },
                     set: { wallID in
                         guard let choice = choices.first(where: { $0.wallID == wallID }) else { return }
+                        chosenDirection = choice
                         self.form?.directionDegrees = choice.degrees
                         Task { await store() }
                     })
@@ -441,7 +452,7 @@
                     path.addRect(CGRect(x: whole.x, y: whole.y, width: whole.width, height: whole.height))
                     path.addRect(box)
                 }
-                .fill(Color.black.opacity(0.35), style: FillStyle(eoFill: true))
+                .fill(colors.scrim, style: FillStyle(eoFill: true))
                 if let plank = form.plank {
                     Path { path in
                         for seam in plank.seams {

@@ -86,10 +86,21 @@
         }
 
         /// Removes the current read's candidates: the finish sheet calls it when it closes or reads another page.
+        /// The folder goes at once, on the calling actor; `closeFinishSheet()` uses `discardSurfaceReadInBackground()`
+        /// instead, and quitting this.
         func discardSurfaceRead() {
             guard let folder = surfaceReadFolder else { return }
             surfaceReadFolder = nil
             try? FileManager.default.removeItem(at: folder)
+        }
+
+        /// Forgets the current read at once and removes its folder off the main actor; the task is returned so a
+        /// caller or a test can wait for it.
+        @discardableResult
+        func discardSurfaceReadInBackground() -> Task<Void, Never>? {
+            guard let folder = surfaceReadFolder else { return nil }
+            surfaceReadFolder = nil
+            return Task { await Self.removeSurfaceReadFolder(folder) }
         }
 
         nonisolated private static func removeSurfaceReadFolder(_ folder: URL) async {

@@ -210,23 +210,47 @@ struct TileFormTests {
         #expect(form.crop.width == before.width * 2)
     }
 
-    /// A plank box dragged by hand, or given a match, is tiled as cut: its count no longer holds.
-    @Test func aDraggedPlankCropTilesStraight() throws {
+    /// A plank box dragged by hand stays planks (decision 1190): its edges across the grain snap to the seams found,
+    /// the planks between them are counted, its length along the grain is kept, and its unit is the plank unit of
+    /// the new box, staggered; dragged back out, it takes the seams it dropped. Only "Not planks" tiles it as cut.
+    @Test func aDraggedPlankBoxKeepsItsPlanks() throws {
         var form = try proposed(
             Self.planks, SurfacePageReading(product: .plank, plankFaceWidth: 0.127), surface: .floor)
-        let height = try #require(form.repeatHeight?.value)
+        let found = try #require(form.plank)
+        #expect(found.count == 6 && !found.grainVertical)
         let crop = form.crop
-        form.recrop(to: SurfaceTile.PixelRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height / 2))
-        #expect(form.plank == nil && form.match == .straight)
-        #expect(abs((form.repeatHeight?.value ?? 0) - height * Double(crop.height / 2) / Double(crop.height)) < 1e-9)
-        #expect(form.widthSource == .counted && form.heightSource == .counted)
+        // The bottom edge dragged to just past the third seam from the top: two planks.
+        let third = found.seams[2]
+        form.recrop(
+            to: SurfaceTile.PixelRect(
+                x: crop.x + 30, y: crop.y, width: crop.width - 60, height: Int(third.rounded()) + 3 - crop.y))
+        let plank = try #require(form.plank)
+        #expect(plank.count == 2)
+        #expect(plank.seams == Array(found.seams[0...2]))
+        #expect(form.match == .straight)
+        #expect(form.crop.x == crop.x && form.crop.width == crop.width)
+        #expect(form.crop.y == Int(found.seams[0].rounded()) && form.crop.height == Int(third.rounded()) - form.crop.y)
+        #expect(abs((form.repeatHeight?.value ?? 0) - 2 * 0.127) < 1e-9)
+        #expect(form.heightSource == .counted)
         let unit = form.unit(from: Self.planks)
-        #expect(unit.width == crop.width && unit.height == crop.height / 2)
-
-        var matched = try proposed(
-            Self.planks, SurfacePageReading(product: .plank, plankFaceWidth: 0.127), surface: .floor)
-        matched.choose(.halfDrop)
-        #expect(matched.plank == nil && matched.match == .halfDrop)
+        #expect(
+            unit
+                == TileBuilder.plankUnit(
+                    from: Self.planks, plank: plank, crop: form.crop, seedDigest: form.original.digest))
+        #expect(unit.height == form.crop.height && unit.width == crop.width)
+        // An edge dragged onto the other keeps one plank.
+        form.recrop(to: SurfaceTile.PixelRect(x: crop.x, y: form.crop.y, width: crop.width, height: 8))
+        #expect(form.plank?.count == 1)
+        // Dragged back out to the whole swatch, it takes every seam found again.
+        form.recrop(to: SurfaceTile.PixelRect(x: 0, y: 0, width: crop.width, height: Self.planks.height))
+        #expect(form.plank?.count == 6 && form.plank?.seams == found.seams)
+        // No match is chosen for planks; "Not planks" tiles the box as cut.
+        form.choose(.halfDrop)
+        #expect(form.match == .straight && form.plank != nil)
+        form.notPlanks()
+        #expect(form.plank == nil && form.foundSeams.isEmpty)
+        form.choose(.halfDrop)
+        #expect(form.match == .halfDrop)
     }
 
     /// A floor's direction: along the longest wall first, then along each wall by its ID.

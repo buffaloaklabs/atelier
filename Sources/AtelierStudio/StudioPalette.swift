@@ -15,6 +15,12 @@ public struct StudioPalette: Sendable, Equatable {
     /// The unselected gap badge's capsule: `chrome.border`'s plain value in every mode, since Increase Contrast's
     /// darker outline would carry the badge's text at under 4.5:1.
     public var badge: PlanTheme.Color
+    /// Over a swatch outside the repeat's box, in the tile area and the correction view (decision 1190): black at
+    /// 35%, 55% under Increase Contrast, so the box stands out more.
+    public var scrim: PlanTheme.Color
+    /// The outline of the correction view's corner handles, drawn on the accent over the swatch: white, and the
+    /// darkest text under Increase Contrast in light, where a light swatch would wash white out.
+    public var handleOutline: PlanTheme.Color
 
     public static func palette(dark: Bool, increasedContrast: Bool) -> StudioPalette {
         let plan = PlanTheme.blueprint(dark: dark, increasedContrast: increasedContrast)
@@ -43,7 +49,9 @@ public struct StudioPalette: Sendable, Equatable {
             ringSoft: PlanTheme.Color(hex: dark ? 0xFFC24D : 0xB86E00),
             ringHard: hard,
             ringTrack: PlanTheme.Color(hex: dark ? 0x2C3A4A : 0xD3DCE8),
-            badge: PlanTheme.Color(hex: dark ? 0x2C3A4A : 0xD3DCE8))
+            badge: PlanTheme.Color(hex: dark ? 0x2C3A4A : 0xD3DCE8),
+            scrim: PlanTheme.Color(hex: 0x000000, alpha: increasedContrast ? 0.55 : 0.35),
+            handleOutline: PlanTheme.Color(hex: increasedContrast && !dark ? 0x14273D : 0xFFFFFF))
     }
 
     /// A pair the contrast test checks: what is drawn, what it is drawn on, and the ratio it must reach.

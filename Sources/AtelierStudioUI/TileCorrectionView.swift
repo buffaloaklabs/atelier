@@ -7,8 +7,8 @@
     /// the finish sheet: the stored original with the repeat's box, or a plank floor's seams, and a handle at each of
     /// the box's corners to drag (`TileCropGeometry`); the repeat's width and height typed in feet and inches; the
     /// match; Accept for a size counted from the swatch; Cancel and Done. Done hands the corrected form back, and the
-    /// tile area stores its new unit through `storeTiledImage`. A plank floor's box dragged, or given a match, is
-    /// tiled as cut (`TileForm.recrop(to:)`).
+    /// tile area stores its new unit through `storeTiledImage`. A plank floor's box snaps to its seams and stays planks
+    /// (`TileForm.recrop(to:)`), its match straight and the picker off; Not Planks tiles the box as cut instead.
     struct TileCorrectionView: View {
         @State private var form: TileForm
         /// The original drawn, perhaps reduced; the box is placed by `pixelSize`, the original's own size.
@@ -44,7 +44,7 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Mark the Repeat").font(.headline).foregroundStyle(colors.text)
-                Text("Drag the box's corners to one repeat of the pattern.")
+                Text(instruction)
                     .font(.callout)
                     .foregroundStyle(colors.secondaryText)
                 swatch
@@ -66,10 +66,15 @@
                             Text(entry.title).tag(entry.match)
                         }
                     }
+                    .disabled(form.plank != nil)
                     if let plank = form.plank {
                         LabeledContent("Planks") {
-                            Text(TileText.planks(count: plank.count, faceWidth: plank.faceWidth))
-                                .foregroundStyle(colors.secondaryText)
+                            HStack(spacing: 8) {
+                                Text(TileText.planks(count: plank.count, faceWidth: plank.faceWidth))
+                                    .foregroundStyle(colors.secondaryText)
+                                Button("Not Planks") { form.notPlanks() }
+                                    .controlSize(.small)
+                            }
                         }
                     }
                 }
@@ -98,6 +103,12 @@
                 }
             }
             .padding(20)
+        }
+
+        private var instruction: String {
+            form.plank == nil
+                ? "Drag the box's corners to one repeat of the pattern."
+                : "Drag the box's corners: its edges across the planks snap to the seams."
         }
 
         private var canFinish: Bool {
@@ -147,7 +158,7 @@
             let point = geometry.point(of: corner, of: form.crop)
             return RoundedRectangle(cornerRadius: 2)
                 .fill(colors.accent)
-                .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(Color.white, lineWidth: 1.5) }
+                .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(colors.handleOutline, lineWidth: 1.5) }
                 .frame(width: Self.handleSide, height: Self.handleSide)
                 .contentShape(Rectangle().inset(by: -6))
                 .position(x: point.x, y: point.y)

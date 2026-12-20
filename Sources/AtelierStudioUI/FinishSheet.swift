@@ -168,7 +168,7 @@
             }
             .padding(20)
             // However the sheet goes, a page its tile area read leaves no files behind (decision 1190).
-            .onDisappear { model.discardSurfaceRead() }
+            .onDisappear { model.discardSurfaceReadInBackground() }
         }
 
         private var canSave: Bool {

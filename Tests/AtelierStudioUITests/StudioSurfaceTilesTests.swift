@@ -367,7 +367,10 @@
             _ = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)
             let folder = try #require(model.surfaceReadFolder)
             model.closeFinishSheet()
-            #expect(!exists(folder) && model.surfaceReadFolder == nil)
+            // The folder is removed off the main actor: the read is forgotten at once, the files soon after.
+            #expect(model.surfaceReadFolder == nil)
+            for _ in 0..<500 where exists(folder) { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(!exists(folder))
             model.openFinishSheet(.room, .walls)
             _ = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)
             let again = try #require(model.surfaceReadFolder)

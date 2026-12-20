@@ -48,6 +48,10 @@ public enum TileText {
     /// A floor's direction along one wall: "Along wall-2".
     public static func along(_ wallID: String) -> String { "Along \(wallID)" }
 
+    /// Under a new proposal that makes no tile yet, while the form still shows an earlier tile (decision 1190).
+    public static let earlierTileKept =
+        "The earlier tiled image stays the surface's image until this swatch's size is entered."
+
     public static let unconfirmed = "Counted from the swatch: check it, then Accept."
 
     /// The page's repeat and the swatch's differ in shape by `percent`: the page's size is kept.
