@@ -12,7 +12,7 @@
             var task: Task<Void, Never>?
             /// Counts runs, so a stopped run's last steps change nothing.
             var run = 0
-            /// The products this opening has planned, counted against `SuggestionAutoSizeRead.maximumPerOpening`.
+            /// The products this opening has planned, so no later run of the same opening plans them again.
             var considered: Set<String> = []
             /// The planned products not yet reached, given back to the opening when the run stops.
             var pending: [String] = []
@@ -40,7 +40,7 @@
         }
 
         /// Starts reading, one page at a time, the sizes of the open sheet's Size unknown products, in the order shown,
-        /// at most 12 an opening (decision 1130): only with the setting on, the sheet's list read, the listing services
+        /// every one an opening (decisions 1130 and 1170): only with the setting on, the sheet's list read, the listing services
         /// set and no run under way. Skips a product with a size kept from its page, one under way or failed this
         /// launch, one not https, and one expired or whose terms keep it out of the app.
         func startAutoSizeReads() {
@@ -53,8 +53,7 @@
             let failures = sizeReadFailures
             let queue = SuggestionAutoSizeRead.plan(
                 sizeUnknown: state.sizeUnknown, readable: state.autoReadable,
-                skipping: { considered.contains($0) || reads[$0] != nil || failures.contains($0) },
-                limit: SuggestionAutoSizeRead.maximumPerOpening - considered.count)
+                skipping: { considered.contains($0) || reads[$0] != nil || failures.contains($0) })
             guard !queue.isEmpty else { return }
             autoSizeRead.considered.formUnion(queue.map(\.id))
             autoSizeRead.pending = queue.map(\.id)

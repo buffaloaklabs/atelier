@@ -13,19 +13,16 @@ struct SuggestionAutoSizeReadTests {
         return SuggestionTextTests.candidate(product)
     }
 
-    @Test func atMostTwelveAreReadInTheOrderShown() {
-        let shown = (1...20).map { Self.unsized("sofa-\($0)") }
+    /// Every product of the section is planned, in the order shown, with no limit an opening (decision 1170).
+    @Test func everyProductIsReadInTheOrderShown() {
+        let shown = (1...40).map { Self.unsized("sofa-\($0)") }
         let plan = SuggestionAutoSizeRead.plan(
             sizeUnknown: shown, readable: Set(shown.map(\.id)), skipping: { _ in false })
-        #expect(plan.map(\.id) == shown.prefix(12).map(\.id))
-        // What an opening already considered leaves room for fewer.
+        #expect(plan.map(\.id) == shown.map(\.id))
+        // What an opening already considered is not planned again.
         let rest = SuggestionAutoSizeRead.plan(
-            sizeUnknown: shown, readable: Set(shown.map(\.id)), skipping: { _ in false }, limit: 2)
-        #expect(rest.map(\.id) == ["sofa-1", "sofa-2"])
-        #expect(
-            SuggestionAutoSizeRead.plan(
-                sizeUnknown: shown, readable: Set(shown.map(\.id)), skipping: { _ in false }, limit: 0
-            ).isEmpty)
+            sizeUnknown: shown, readable: Set(shown.map(\.id)), skipping: { $0 != "sofa-39" && $0 != "sofa-40" })
+        #expect(rest.map(\.id) == ["sofa-39", "sofa-40"])
     }
 
     @Test func sizedFailedInsecureAndUnreadableProductsAreSkipped() {

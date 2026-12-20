@@ -2,27 +2,19 @@ import Foundation
 
 /// Reading sizes from pages on its own while Suggest… is open (decision 1130, amending 981): the products of the open
 /// sheet's Size unknown section, as if the owner had clicked Read Size from Page on each, under the limits the owner
-/// approved. This is the plan and its words; the studio runs it one page at a time (`StudioModel+AutoSizeRead`).
+/// approved, with no limit on how many an opening reads (decision 1170). This is the plan and its words; the studio runs
+/// it one page at a time (`StudioModel+AutoSizeRead`).
 public enum SuggestionAutoSizeRead {
-    /// The most products read on their own per opening of the sheet.
-    public static let maximumPerOpening = 12
     /// The pause before each page load after the first of a run.
     public static let pause: Duration = .seconds(5)
 
-    /// The products of `sizeUnknown` to read, in the order shown, at most `limit`: each current under a source whose
+    /// The products of `sizeUnknown` to read, in the order shown: each current under a source whose
     /// terms let the studio show it (`readable`), on an `https` page, with no size kept from its page and not
     /// `skipping` (one under way, failed this launch, or already considered in this opening).
     public static func plan(
-        sizeUnknown: [SuggestionCandidate], readable: Set<String>, skipping: (String) -> Bool,
-        limit: Int = maximumPerOpening
+        sizeUnknown: [SuggestionCandidate], readable: Set<String>, skipping: (String) -> Bool
     ) -> [SuggestionProduct] {
-        guard limit > 0 else { return [] }
-        var planned: [SuggestionProduct] = []
-        for candidate in sizeUnknown where isEligible(candidate, readable: readable, skipping: skipping) {
-            planned.append(candidate.product)
-            if planned.count == limit { break }
-        }
-        return planned
+        sizeUnknown.filter { isEligible($0, readable: readable, skipping: skipping) }.map(\.product)
     }
 
     /// Whether one product of the section may be read on its own now.
@@ -59,7 +51,7 @@ public enum SuggestionAutoSizeRead {
     /// The setting's label in the sheet.
     public static let settingLabel = "Read sizes from pages automatically"
     public static let settingHelp =
-        "While Suggest… is open, read the size of up to 12 products of this section from their pages, one at a time, "
+        "While Suggest… is open, read the size of every product of this section from its page, one at a time, "
         + "skipping a page the site's robots.txt does not allow"
 }
 
