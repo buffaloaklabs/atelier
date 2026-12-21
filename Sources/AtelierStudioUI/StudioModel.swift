@@ -554,6 +554,12 @@
         @ObservationIgnored var styleRenderer: PieceStyleJudgingPass.Renderer = { piece, model in
             await StudioModel.renderForJudging(piece, model: model)
         }
+        /// Judge Styles of All Pieces…'s question, which shows while it is set (`StudioModel+JudgeAllStyles`, decision
+        /// 1396).
+        var judgeAllStylesQuestion: JudgeAllStylesQuestion?
+        /// Its run, shown under PIECES while it runs and as a summary after, until dismissed.
+        var judgeAllStyles: JudgeAllStylesRun?
+        @ObservationIgnored var judgeAllStylesTask: Task<Void, Never>?
         /// The room's style from its pieces, cached by layout and catalog.
         @ObservationIgnored var piecesStyleCache:
             (layout: Layout, pieces: [Piece], profiles: [String: Int], blend: PieceStyleBlend)?

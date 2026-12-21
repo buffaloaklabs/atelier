@@ -24,6 +24,10 @@
                         Button("Add from Product Page…") { model.openListing() }
                             .disabled(!model.canAddFromProductPage)
                             .help(model.listingServices == nil ? "Not available in this build" : "")
+                        Divider()
+                        // Every piece without a reading, after a question (decision 1396).
+                        Button(JudgeAllStylesText.command) { Task { await model.requestJudgeAllStyles() } }
+                            .disabled(!model.canJudgeAllStyles)
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -36,6 +40,10 @@
                 .padding(.horizontal, 8)
                 .padding(.top, 14)
                 .padding(.bottom, 8)
+                // Judge Styles of All Pieces…'s progress, then its summary (decision 1396).
+                if let run = model.judgeAllStyles {
+                    JudgeAllStylesLine(model: model, run: run)
+                }
                 // iCloud's copies of the catalog or a model (decision 757).
                 if !model.pieceConflictCopies.isEmpty {
                     ConflictCopyRow(copies: model.pieceConflictCopies)

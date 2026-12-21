@@ -234,6 +234,15 @@
         /// `--piece-styles <file.json>`: made-up style readings written into the fixture house's pieces and those pieces
         /// put on items at launch, with no model call (decision 1068); needs `--fixture-house`.
         var pieceStyles: URL?
+        /// `--judge-all-styles <ask|judging>`: with `--piece-styles`, made-up models on `grand-sofa` and
+        /// `long-haul-sofa` and a stand-in judge whose model is `stand-in`, then Judge Styles of All Pieces…'s question
+        /// (`ask`) or its run held on its first call (`judging`), so no model is called (decision 1396).
+        var judgeAllStyles: JudgeAllStylesShot?
+
+        /// What `--judge-all-styles` shows.
+        enum JudgeAllStylesShot: String, Sendable, Equatable {
+            case ask, judging
+        }
         /// `--suggestion-script <file.json>`: a made-up suggestion index installed in a temporary folder in place of
         /// the owner's, so no launch from the command line reads or writes it (decision 873).
         var suggestionScript: URL?
@@ -531,6 +540,9 @@
         func checkSuggestionOptions() throws(ParseError) {
             if pieceStyles != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--piece-styles", house != nil ? "--house" : "without --fixture-house")
+            }
+            if judgeAllStyles != nil && pieceStyles == nil {
+                throw .conflicting("--judge-all-styles", "without --piece-styles")
             }
             if suggestionScript != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--suggestion-script", house != nil ? "--house" : "without --fixture-house")
@@ -859,6 +871,10 @@
                 case "--listing-script": options.listingScript = try fileURL(for: argument)
                 case "--suggestion-script": options.suggestionScript = try fileURL(for: argument)
                 case "--piece-styles": options.pieceStyles = try fileURL(for: argument)
+                case "--judge-all-styles":
+                    let text = try value(for: argument)
+                    guard let shot = JudgeAllStylesShot(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.judgeAllStyles = shot
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
