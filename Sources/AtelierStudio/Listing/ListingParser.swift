@@ -39,7 +39,6 @@ public enum ListingParser {
         var mpn: String?
         var dimensions = StructuredDimensions()
         var price: ReadValue<Money>?
-        var productPhotos: [String] = []
         var makerIsBrand = true
         var variantCount = 0
         var variantSizes: [ListedVariantSize] = []
@@ -56,7 +55,6 @@ public enum ListingParser {
             dimensions.height = length(product["height"])
             let variants = flatten(product["hasVariant"] ?? [Any]())
             price = offerPrice(product["offers"]) ?? lowestPrice(variants.map { $0["offers"] })
-            productPhotos = imageURLs(product["image"])
             variantCount = variants.count
             variantSizes = variants.compactMap { listedVariantSize($0, base: page.finalURL) }
             // A retailer selling its own designs often names no brand: the seller, else the site's organization.
@@ -85,7 +83,6 @@ public enum ListingParser {
                     price = ReadValue(value: money, quote: [amount, currency].compactMap { $0 }.joined(separator: " "))
                 }
             }
-            productPhotos = properties["image"] ?? []
         }
         name = name.map(clean).flatMap { $0.isEmpty ? nil : $0 }
         maker = maker.map(clean).flatMap { $0.isEmpty ? nil : $0 }
@@ -182,7 +179,7 @@ public enum ListingParser {
         }
         if models.isEmpty { notes.append(ListingNotes.noPageModel) }
         let collected = collectPhotos(
-            product: productPhotos, openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
+            product: productImageURLs(page), openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
             selection: selection, productName: name)
 
         return ProductListing(
@@ -567,6 +564,49 @@ public enum ListingParser {
         return min(image.width, image.height) >= minimumPhotoSide
     }
 
+    /// The image URLs the page's own product record names: its JSON-LD product's `image`, else its microdata
+    /// product's, as the page wrote them. Read as `parse` reads them, for the photos and for a surface's swatch
+    /// candidates (decision 1189).
+    static func productImageURLs(_ page: ProductPage) -> [String] {
+        var nodes: [[String: Any]] = []
+        for text in page.jsonLD {
+            guard let data = text.data(using: .utf8),
+                let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+            else { continue }
+            nodes.append(contentsOf: flatten(object))
+        }
+        let canonical = page.canonicalURL.flatMap(ProductIdentifier.canonicalURL)
+        if let product = chooseProductNode(nodes: nodes, canonical: canonical) {
+            return imageURLs(product["image"])
+        }
+        if let microdata = page.microdata.first(where: { $0.type.hasSuffix("/Product") || $0.type == "Product" }) {
+            return microdata.properties["image"] ?? []
+        }
+        return []
+    }
+
+    /// The page's images that look like swatches (`PhotoText.looksLikeSwatch`, decision 566), in page order, each
+    /// with an http or https address: the ones `collectPhotos` never offers as a photo unless the product's record
+    /// names them, and a surface's swatch candidates (decision 1189).
+    static func swatchLikeImages(
+        _ images: [ProductPage.PageImage], base: String, selection: ProductSelection?, productName: String?
+    ) -> [ProductPage.PageImage] {
+        images.filter {
+            imageKey($0.url, base: base) != nil
+                && PhotoText.looksLikeSwatch($0, productName: productName, selection: selection)
+        }
+    }
+
+    /// An image's address resolved against `base`, without its query or fragment: one image's key however a page
+    /// sizes it; `nil` unless it is an http or https address.
+    static func imageKey(_ raw: String, base: String) -> String? {
+        guard let absolute = absolute(raw, base: base), let url = URL(string: absolute) else { return nil }
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.query = nil
+        components?.fragment = nil
+        return components?.string ?? absolute
+    }
+
     /// The product photos (the record's, then Open Graph's, then the page's large images that are not inside a
     /// control, those naming the selection's hand first), what the page says of each, and the swatches of the
     /// selection's fabric (decision 542).
@@ -574,13 +614,7 @@ public enum ListingParser {
         product: [String], openGraph: [String], images: [ProductPage.PageImage], base: String,
         selection: ProductSelection? = nil, productName: String? = nil
     ) -> (photos: [URL], texts: [String: String], swatches: [URL]) {
-        func key(_ raw: String) -> String? {
-            guard let absolute = absolute(raw, base: base), let url = URL(string: absolute) else { return nil }
-            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            components?.query = nil
-            components?.fragment = nil
-            return components?.string ?? absolute
-        }
+        func key(_ raw: String) -> String? { imageKey(raw, base: base) }
         var imagesByKey: [String: ProductPage.PageImage] = [:]
         for image in images {
             if let key = key(image.url), imagesByKey[key] == nil { imagesByKey[key] = image }
@@ -590,10 +624,10 @@ public enum ListingParser {
             return parts.filter { !$0.isEmpty }.joined(separator: " | ")
         }
         // A swatch, by any of its images on the page, is never offered as a photo (decision 566).
-        var swatchKeys: Set<String> = []
-        for image in images where PhotoText.looksLikeSwatch(image, productName: productName, selection: selection) {
-            if let key = key(image.url) { swatchKeys.insert(key) }
-        }
+        let swatchKeys = Set(
+            swatchLikeImages(images, base: base, selection: selection, productName: productName).compactMap {
+                key($0.url)
+            })
         var large = images.filter { isLarge($0) && $0.inControl != true }
         if let hand = selection?.handedness {
             let named = large.filter { Handedness.read([$0.alt, $0.caption ?? ""].joined(separator: " ; ")) == hand }

@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AtelierCore
     import AtelierStudioUI
     import DrawingRoomLink
     import Foundation
@@ -91,7 +92,7 @@
                     invalidSummary: payload.invalidSummary, pieceModels: payload.pieceModels,
                     imageFiles: payload.imageFiles, rugImages: payload.rugImages, digests: digests)
             } catch {
-                throw .failed("A piece's model or an image could not be read: \(error.localizedDescription)")
+                throw Self.sceneError(error)
             }
             do throws(LinkError) {
                 let shown = try await session.send(made.scene, files: made.files, imageFiles: made.imageFiles)
@@ -144,6 +145,17 @@
                 return first
             }
             return (found, seen.withLock { $0 })
+        }
+
+        /// Why the scene could not be made, as the window says it: a room or layout that no longer validates once its
+        /// floor and tiled images are removed for the headset (`HeadsetSurfaces.stripped`) says so, and anything else
+        /// is a file that could not be read.
+        static func sceneError(_ error: any Error) -> AnchoredViewerError {
+            if let invalid = error as? ValidationError {
+                let problems = invalid.issues.map(\.description).joined(separator: "; ")
+                return .failed("The room or layout could not be prepared for the Vision Pro: \(problems)")
+            }
+            return .failed("A piece's model or an image could not be read: \(error.localizedDescription)")
         }
 
         /// A link error as the window says it.

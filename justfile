@@ -226,6 +226,15 @@ mac-app-shots:
         shot living-rect-rug-image --fixture-house "$house" --room living-rect --layout good --rug-image rug-1 --select-item rug-1
         shot living-rect-rug-piece-sheet --fixture-house "$house" --room living-rect --layout good --rug-image rug-1 --edit-piece made-up-rug
         shot living-rect-wall-image-sheet --fixture-house "$house" --room living-rect --layout good --wall-image wall-4 --finish-sheet walls@wall-4
+        # Tiled surfaces (decision 1192): made-up wallpaper, tile and plank pages read into the finish sheet through a
+        # stand-in loader, each swatch drawn by `MadeUpSwatches` and served with the pages' other images by a stand-in
+        # transport, so no launch reaches an address; and the correction view over the planks' proposal and the straight tile's.
+        pages="$PWD/Fixtures/listings/pages"
+        shot living-rect-tile-wallpaper-sheet --fixture-house "$house" --room living-rect --layout good --finish-sheet walls --surface-page "$pages/surface-wallpaper-half-drop.page.json"
+        shot living-rect-tile-floor-sheet --fixture-house "$house" --room living-rect --layout good --finish-sheet floor --surface-page "$pages/surface-tile-floor.page.json"
+        shot living-rect-plank-floor-sheet --fixture-house "$house" --room living-rect --layout good --finish-sheet floor --surface-page "$pages/surface-plank-floor.page.json"
+        shot living-rect-tile-correction --fixture-house "$house" --room living-rect --layout good --finish-sheet floor --surface-page "$pages/surface-plank-floor.page.json" --tile-correction
+        shot living-rect-tile-correction-straight --fixture-house "$house" --room living-rect --layout good --finish-sheet floor --surface-page "$pages/surface-tile-floor.page.json" --tile-correction
         # The views nearest the design boards: one hard failure and two soft with the chair selected; the owner's
         # dark screenshot; soft failures only.
         shot living-rect-board --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1
@@ -326,6 +335,12 @@ mac-app-shots:
         waiting_shot living-rect-waiting
         waiting_shot living-rect-waiting-opened --listing-script "$listing.json" --open-waiting 1
         waiting_shot living-rect-waiting-refused --listing-script "$listing.json" --open-waiting 2 --listing-stop failed
+        # A made-up wallpaper page sent from Safari, used as the walls' image from its row (decisions 1191 and 1192),
+        # its swatches from the same stand-in transport, over a fresh inbox of that page alone.
+        rm -rf build/waiting-shot
+        mkdir -p build/waiting-shot/inbox
+        cp Fixtures/listings/surface-queue/*.json build/waiting-shot/inbox/
+        ATELIER_DATA_DIR="$PWD/build/waiting-shot/data" TZ=America/Los_Angeles shot living-rect-sent-surface-sheet --fixture-house "$house" --room living-rect --layout good --listing-inbox "$PWD/build/waiting-shot/inbox" --now 2026-12-09T18:00:00Z --use-sent-page 0
         # Items added by a click: a lamp on the coffee table and art on the wall over the sofa (decision 314).
         shot living-rect-add-lamp --fixture-house "$house" --room living-rect --layout good --add tableLamp@1.4,3.2
         shot living-rect-add-wall-art --fixture-house "$house" --room living-rect --layout good --add wallArt@1.8,4.8
@@ -359,6 +374,10 @@ mac-app-shots:
         # The same with a made-up textured chair whose texture is named on its material, as a generated model's is, a
         # made-up wallpaper and a made-up rug image, each drawn with its texture (decision 854).
         shot living-rect-3d-textured --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --set-piece armchair-1=reading-lounge-chair --wall-image wall-4 --rug-image rug-1 --show-3d
+        # Tiled surfaces in 3D (decision 1192): a made-up half-drop wallpaper on the walls with a plank floor along the
+        # longest wall, and a made-up tile floor, each stored as the finish sheet stores a tile.
+        shot living-rect-3d-tiled --fixture-house "$house" --room living-rect --layout good --tiled-finish walls=wallpaper --tiled-finish floor=planks --show-3d
+        shot living-rect-3d-tile-floor --fixture-house "$house" --room living-rect --layout good --tiled-finish floor=tile --show-3d
         # Send to Vision Pro over a made-up headset (`--spatial-preview`), so no launch reaches a real one, with the data
         # directory under `build/` (decision 393). Each send starts from the 3D view, where its button is (decision 834).
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-send --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --spatial-preview none

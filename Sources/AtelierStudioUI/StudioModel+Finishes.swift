@@ -15,10 +15,23 @@
         var selectedWallID: String?
         /// A paint color's page the sheet's form reads as it shows, as `--paint-page` asks (decision 838); taken once.
         var pageAddress: String?
+        /// A surface product's page the sheet's tile area reads as it shows (decision 1190); taken once.
+        var surfacePageAddress: String?
+        /// A page sent from Safari the sheet's tile area reads as it shows (decision 1191); taken once.
+        var sentPageID: UUID?
+        /// What that page, or the surface page the sheet was opened to read, reads as, which gives the surface's form
+        /// its kind as the sheet opens (`formKind`).
+        var sentPageProduct: SurfacePageReading.Product?
+        /// The pages sent from Safari a tiled image was stored from in this sheet, each with the tiled images stored
+        /// from it here: a Save whose finishes hold one of them removes the page from the waiting list (decision 1191).
+        var sentPageTiles: [UUID: Set<SurfaceImage>] = [:]
         /// A Nix reading's image the sheet's form reads as it shows, as `--nix-reading` asks (decision 859); taken once.
         var nixImage: SurfaceImageSource?
         /// The finishes the sheet opened over, the room's or the layout's: Save refuses when they changed meanwhile.
         var start: RoomSurfaces?
+
+        /// The sent pages a tiled image was stored from in this sheet.
+        var consumedSentPages: Set<UUID> { Set(sentPageTiles.keys) }
     }
 
     /// Floor and wall finishes (decision 767). The room's change through the answer path, saved to `room.json` with an
@@ -47,8 +60,11 @@
                 start: target == .room ? roomSurfaces : proposedSurfaces)
         }
 
+        /// Closes the sheet, by Save, Cancel, Escape or the room or layout changing under it, and removes the files of
+        /// any page its tile area read, off the main actor (decision 1190).
         func closeFinishSheet() {
             finishSheet = nil
+            discardSurfaceReadInBackground()
         }
 
         /// Gives the open room the finishes `surfaces` (`nil` or empty for none) in place of `start`, the finishes the
@@ -155,7 +171,8 @@
 
         /// Prepares the image `source` holds and stores it in the house's `images/`, off the main actor (decision 826):
         /// the image a finish or a rug shows from then on, stored when it is entered, before any Save. The same image
-        /// entered twice is one file.
+        /// entered twice is one file. A tiled image, an original and its unit, is stored by `proposeTile` and
+        /// `storeTiledImage` (`StudioModel+SurfaceTiles`, decision 1189) through the same preparer and library.
         func storeSurfaceImage(from source: SurfaceImageSource) async -> Result<SurfaceImage, SurfaceImageError> {
             let preparer = surfaceImagePreparer
             let library = surfaceImageLibrary

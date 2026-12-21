@@ -7,8 +7,9 @@ import USDKit
 /// The file is in the room's own frame, unchanged: meters (`metersPerUnit` 1), Y up, floor at y = 0, +x and +z as in
 /// plan. Under the default prim `/Room`:
 ///
-/// - `Floor`: the outline as a polygon mesh at y = 0, facing up. `Ceiling`, with `includeCeiling`: the same at the
-///   ceiling height, facing down.
+/// - `Floor`: the outline as a polygon mesh at y = 0, facing up, with an `ImageFaces` subset of every face when the
+///   floor's finish has an image (decision 1185). `Ceiling`, with `includeCeiling`: the same at the ceiling height,
+///   facing down.
 /// - `Walls/<wall>`: one mesh per wall, boxes `wallThickness` deep on the outside of the wall line and as high as the
 ///   wall, with a gap for each opening (`ShellGeometry.wallPieces`). So the room's inside measures what the room does.
 /// - `Features/<feature>`: each fixed feature as a box from the floor to its height.
@@ -22,7 +23,9 @@ import USDKit
 /// - `Coverings/<opening>`: each window's or glazed door's effective covering (`OpeningCovering.effective`) as thin
 ///   panels in its color (`CoveringGeometry`, decision 884), bound to `Covering`, `Covering_2`, …, one per look.
 /// - `Looks/<material>`: matte `UsdPreviewSurface` materials, neutral for the shell and one color per group of kinds
-///   (`Palette`).
+///   (`Palette`); and the images' materials, a stretched image's clamped, `Image`, `Image_2`, …, a tiled one's
+///   repeated, `TiledImage`, `TiledImage_2`, …, the floor's first, then the walls' and the rugs' (decisions 824 and
+///   1185).
 ///
 /// A wall, feature or item prim is named by its ID made a valid USD name (`USDNames`: `sofa-1` becomes `sofa_1`), and
 /// carries the ID itself as its `displayName`. The same input always gives the same stage.
@@ -153,26 +156,66 @@ public enum USDExporter {
                 index == 0 ? "Covering" : "Covering_\(index + 1)", color: look.color, roughness: look.roughness)
         }
 
-        // Images last (decision 824): one material per distinct file, roughness and opacity, `Image`, `Image_2`, …,
-        // in wall order, then item order. An image whose file is not given is drawn in the surface's color, noted.
+        // Images last (decision 824): one material per distinct file, roughness, opacity and wrap, in the floor's,
+        // then wall order, then item order. A stretched image's is clamped and named `Image`, `Image_2`, …; a tiled
+        // one's repeats and is named `TiledImage`, `TiledImage_2`, …, each counted apart (decision 1185), so an export
+        // without tiles names its materials as before. An image whose file is not given is drawn in the surface's
+        // color, noted.
         var imageKeys: [ImageMaterialKey] = []
         func imageMaterial(_ key: ImageMaterialKey) -> String {
             if !imageKeys.contains(key) { imageKeys.append(key) }
-            let index = imageKeys.firstIndex(of: key) ?? 0
-            return index == 0 ? "Image" : "Image_\(index + 1)"
+            let ordinal = imageKeys.prefix { $0 != key }.filter { $0.wrap == key.wrap }.count + 1
+            return key.wrap.materialName(ordinal)
         }
         func missing(_ subject: String, _ image: SurfaceImage) {
             notes.append("\(subject): its image \(image.fileName) is not on this Mac, so it is drawn in its color.")
         }
+        var floorImage: (material: String, coordinates: (Vec2) -> Vec2)?
+        if let finish = surfaces.floor, let image = finish.image {
+            if let file = options.imageFiles[image.fileName] {
+                let key = ImageMaterialKey(
+                    file: file, roughness: Palette.roughness(of: finish.kind), opacity: 1,
+                    wrap: image.tile == nil ? .clamp : .repeat)
+                let coordinates: (Vec2) -> Vec2
+                if let tile = image.tile {
+                    let degrees = tile.directionDegrees ?? SurfaceTile.floorDirection(of: room)
+                    coordinates = { point in
+                        let st = SurfaceTexture.tiledFloor(point, tile: tile, directionDegrees: degrees)
+                        return Vec2(x: st.s, z: st.t)
+                    }
+                } else {
+                    let box = room.outlinePolygon.boundingBox
+                    let bounds = (min: box.min, max: box.max)
+                    coordinates = { point in
+                        let st = SurfaceTexture.stretchedFloor(
+                            point, bounds: bounds, quarterTurns: image.quarterTurns)
+                        return Vec2(x: st.s, z: st.t)
+                    }
+                }
+                floorImage = (imageMaterial(key), coordinates)
+            } else {
+                missing("floor", image)
+            }
+        }
+        var before = 0.0
         let wallImages: [SurfaceImageUse?] = room.walls.map { wall in
+            defer { before += wall.length }
             guard let finish = surfaces.finish(ofWall: wall.id), let image = finish.image else { return nil }
             guard let file = options.imageFiles[image.fileName] else {
                 missing(wall.id, image)
                 return nil
             }
             let key = ImageMaterialKey(
-                file: file, roughness: Palette.roughness(of: finish.kind), opacity: options.wallOpacity)
-            return SurfaceImageUse(material: imageMaterial(key), quarterTurns: image.quarterTurns)
+                file: file, roughness: Palette.roughness(of: finish.kind), opacity: options.wallOpacity,
+                wrap: image.tile == nil ? .clamp : .repeat)
+            // A tiled repeat shared by the walls runs on around the room from the first wall's start; one on a wall
+            // with its own finish starts at that wall's start.
+            let own = RoomSurfaces.wallHasOwnFinish(wall.id, room: room, layout: layout)
+            return SurfaceImageUse(
+                material: imageMaterial(key),
+                wall: WallImage(
+                    quarterTurns: image.quarterTurns, tile: image.tile, before: own ? 0 : before,
+                    ceilingHeight: room.ceilingHeight))
         }
         var rugImages: [String: SurfaceImageUse] = [:]
         for item in items where item.kind == .rug {
@@ -183,18 +226,18 @@ public enum USDExporter {
                 missing(item.id, image)
                 continue
             }
-            let key = ImageMaterialKey(file: file, roughness: 1, opacity: 1)
-            rugImages[item.id] = SurfaceImageUse(material: imageMaterial(key), quarterTurns: image.quarterTurns)
+            let key = ImageMaterialKey(file: file, roughness: 1, opacity: 1, wrap: .clamp)
+            rugImages[item.id] = SurfaceImageUse(
+                material: imageMaterial(key), wall: WallImage(quarterTurns: image.quarterTurns))
         }
-        for (index, key) in imageKeys.enumerated() {
+        for key in imageKeys {
             writer.imageMaterial(
-                index == 0 ? "Image" : "Image_\(index + 1)", file: key.file, roughness: key.roughness,
-                opacity: key.opacity)
+                imageMaterial(key), file: key.file, roughness: key.roughness, opacity: key.opacity, wrap: key.wrap)
         }
 
         var floor = MeshData()
-        floor.addPolygon(room.outline, y: 0, facingUp: true)
-        try writer.mesh("/Room/Floor", floor, material: "Floor")
+        floor.addPolygon(room.outline, y: 0, facingUp: true, textureCoordinates: floorImage?.coordinates)
+        try writer.mesh("/Room/Floor", floor, material: "Floor", imageMaterial: floorImage?.material)
         if options.includeCeiling {
             var ceiling = MeshData()
             ceiling.addPolygon(room.outline, y: room.ceilingHeight, facingUp: false)
@@ -205,7 +248,7 @@ public enum USDExporter {
         for (index, name) in USDNames.primNames(for: room.walls.map(\.id)).enumerated() {
             var mesh = MeshData()
             ShellGeometry.addWall(
-                index, in: room, thickness: wallThickness, image: wallImages[index]?.quarterTurns, to: &mesh)
+                index, in: room, thickness: wallThickness, image: wallImages[index]?.wall, to: &mesh)
             try writer.mesh(
                 "/Room/Walls/\(name)", mesh, material: wallMaterials[index], displayName: room.walls[index].id,
                 imageMaterial: wallImages[index]?.material)
@@ -365,17 +408,32 @@ public enum USDExporter {
     }
 }
 
-/// A wall's or rug's image as the stage draws it: its material's name and its turns.
+/// A wall's or rug's image as the stage draws it: its material's name, its turns and, on a wall, its tile.
 private struct SurfaceImageUse {
     var material: String
-    var quarterTurns: Int
+    var wall: WallImage
+    var quarterTurns: Int { wall.quarterTurns }
 }
 
-/// What makes two image materials the same: the file, and the surface's roughness and opacity.
+/// What makes two image materials the same: the file, the surface's roughness and opacity, and whether the image is
+/// stretched (clamped) or tiled (repeated; decision 1185).
 private struct ImageMaterialKey: Equatable {
     var file: URL
     var roughness: Double
     var opacity: Double
+    var wrap: Wrap
+
+    /// How the texture is sampled past its edges, written as `UsdUVTexture`'s `wrapS` and `wrapT`.
+    enum Wrap: String {
+        case clamp
+        case `repeat`
+
+        /// The `ordinal`th material of this wrap's name: `Image`, `Image_2`, … or `TiledImage`, `TiledImage_2`, ….
+        func materialName(_ ordinal: Int) -> String {
+            let base = self == .clamp ? "Image" : "TiledImage"
+            return ordinal == 1 ? base : "\(base)_\(ordinal)"
+        }
+    }
 }
 
 /// What an export noted: a model drawn as a box and why, a model referenced through its first root prim with a mesh for want of a
@@ -440,10 +498,11 @@ private struct StageWriter {
         ]
     }
 
-    /// A material at `/Room/Looks/<name>` whose diffuse color is the image at `file`, stretched by the mesh's `st`
-    /// coordinates (decision 824): a `UsdUVTexture` in sRGB, clamped at its edges, reading `st` through a
-    /// `UsdPrimvarReader_float2`. The texture's alpha is not read.
-    func imageMaterial(_ name: String, file: URL, roughness: Double, opacity: Double) {
+    /// A material at `/Room/Looks/<name>` whose diffuse color is the image at `file`, placed by the mesh's `st`
+    /// coordinates (decision 824): a `UsdUVTexture` in sRGB, reading `st` through a `UsdPrimvarReader_float2`, its
+    /// `wrapS` and `wrapT` `clamp` for a stretched image and `repeat` for a tiled one (decision 1185). The texture's
+    /// alpha is not read.
+    func imageMaterial(_ name: String, file: URL, roughness: Double, opacity: Double, wrap: ImageMaterialKey.Wrap) {
         let path = "/Room/Looks/\(name)"
         let material = define(path, type: "Material")
         let reader = define("\(path)/Coordinates", type: "Shader")
@@ -459,8 +518,10 @@ private struct StageWriter {
             .setValue(USDLayer.AssetPath(file.path))
         texture.makeAttribute(named: USDToken("inputs:sourceColorSpace"), as: .token, custom: false)
             .setValue(USDToken("sRGB"))
-        texture.makeAttribute(named: USDToken("inputs:wrapS"), as: .token, custom: false).setValue(USDToken("clamp"))
-        texture.makeAttribute(named: USDToken("inputs:wrapT"), as: .token, custom: false).setValue(USDToken("clamp"))
+        texture.makeAttribute(named: USDToken("inputs:wrapS"), as: .token, custom: false)
+            .setValue(USDToken(wrap.rawValue))
+        texture.makeAttribute(named: USDToken("inputs:wrapT"), as: .token, custom: false)
+            .setValue(USDToken(wrap.rawValue))
         texture.makeAttribute(named: USDToken("inputs:st"), as: .float2, custom: false).connections = [
             USDLayer.Path("\(path)/Coordinates.outputs:result")
         ]

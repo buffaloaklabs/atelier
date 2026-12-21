@@ -2,7 +2,12 @@ import AtelierCore
 import Foundation
 
 extension SceneMessage {
-    /// The scene of `layout` in `room`, each item whose piece maps to a file in `pieceModels` (by piece ID) naming
+    /// What a send's notes say when the scene was built from a copy without floor or tiled images (decision 1186).
+    public static let tiledFinishesNote = "Tiled finishes show as their color on the headset."
+
+    /// The scene of `layout` in `room`, built from `HeadsetSurfaces.stripped(room:layout:)`'s copy, so it names no
+    /// floor image and no tiled image, and `notes` ends with `tiledFinishesNote` when anything was removed
+    /// (decision 1186); in it, each item whose piece maps to a file in `pieceModels` (by piece ID) naming
     /// that file's digest; and the files by digest, for answering `needModels`. With images (decision 842): each rug
     /// item whose piece is in `rugImages` (by piece ID) and not in `pieceModels` carries its piece's image, and each
     /// image file a proposed wall finish (`RoomSurfaces.proposedWallFinishes`, never the room's own) or such a rug
@@ -15,6 +20,7 @@ extension SceneMessage {
         imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:], digests: ModelDigests,
         limits: FrameLimits = .standard, sendID: UUID = UUID()
     ) async throws -> (scene: SceneMessage, files: [String: URL], imageFiles: [String: URL], notes: [String]) {
+        let (room, layout, stripped) = try HeadsetSurfaces.stripped(room: room, layout: layout)
         var models: [ItemModel] = []
         var files: [String: URL] = [:]
         var rugs: [RugImage] = []
@@ -24,7 +30,7 @@ extension SceneMessage {
                 let (digest, byteCount) = try await digests.digest(of: file)
                 models.append(ItemModel(itemID: item.id, digest: digest, byteCount: byteCount))
                 files[digest] = file
-            } else if item.kind == .rug, let image = rugImages[pieceID] {
+            } else if item.kind == .rug, let image = rugImages[pieceID], image.tile == nil {
                 rugs.append(RugImage(itemID: item.id, image: image))
             }
         }
@@ -51,6 +57,7 @@ extension SceneMessage {
             imagesByDigest[image.digest] = file
         }
         scene.images = images.isEmpty ? nil : images
+        if stripped { notes.append(tiledFinishesNote) }
         return (scene, files, imagesByDigest, notes)
     }
 }

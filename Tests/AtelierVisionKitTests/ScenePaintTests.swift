@@ -126,6 +126,35 @@ struct ScenePaintTests {
         #expect(!paint.hasProposals)
     }
 
+    /// The Mac sends no tiled image's file (`VisionExport.anchoredImages`) and a scene built from the stripped copy names
+    /// none, so the headset counts none missing (decision 1186).
+    @Test func aStrippedSceneIsNotMissingImages() async throws {
+        let folder = try visionFolder()
+        let file = folder.appending(path: Self.stripes.fileName)
+        try Data(repeating: 9, count: 100).write(to: file)
+        let tile = SurfaceTile(
+            width: 0.5, height: 0.5, match: .straight, repeatWidth: 0.5, repeatHeight: 0.5, widthSource: .page,
+            heightSource: .page,
+            original: SurfaceTile.Original(
+                digest: String(repeating: "f", count: 64), fileExtension: .png, pixelWidth: 100, pixelHeight: 100),
+            crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 100, height: 100))
+        let tiled = SurfaceImage(digest: String(repeating: "e", count: 64), fileExtension: .png, tile: tile)
+        var scene = try goodScene()
+        scene.layout.proposedSurfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, source: .image, image: Self.rugImage),
+            wallFinishes: [
+                WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .paint, source: .image, image: Self.stripes)),
+                WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .paint, source: .image, image: tiled)),
+            ])
+        let layout = try scene.layout.validated(in: scene.room)
+        let made = try await SceneMessage.make(
+            room: scene.room, layout: layout, layoutName: scene.layoutName, invalidSummary: nil, pieceModels: [:],
+            imageFiles: [Self.stripes.fileName: file], digests: ModelDigests())
+        let paint = ScenePaint.make(scene: made.scene, imageFiles: [Self.stripes.fileName: file])
+        #expect(!paint.isMissingImages)
+        #expect(paint.walls.map(\.wallID) == ["wall-2"])
+    }
+
     @Test func theBudgetReducesLargeScenes() {
         let side = (width: 4096, height: 4096)
         #expect(ScenePaint.maximumTextureSide(pixelSizes: Array(repeating: side, count: 4)) == nil)

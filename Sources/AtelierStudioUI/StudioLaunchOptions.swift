@@ -44,6 +44,22 @@
         /// `--rug-image <item-id>`: give that rug a made-up rug image drawn at launch, which makes it the piece
         /// `made-up-rug` (decision 829). Needs `--room`.
         var rugImage: String?
+        /// `--surface-page <file.page.json>`: the finish sheet's tile area reads this saved wallpaper, tile or plank
+        /// page as the sheet shows, through a stand-in loader, each swatch it names a made-up one from a stand-in
+        /// transport (`StudioLaunch.scriptedSwatchTransport(for:)`), so no launch reaches an address (decision 1192).
+        /// Needs `--finish-sheet`.
+        var surfacePage: URL?
+        /// `--tile-correction`: once `--surface-page`'s best candidate is proposed, open the correction view over the
+        /// proposal (decision 1192). Needs `--surface-page`.
+        var tileCorrection = false
+        /// `--tiled-finish <floor|walls>=<wallpaper|tile|planks>`, repeatable: tile the room's floor or walls with a
+        /// made-up swatch at launch, its original and unit stored as the finish sheet stores them, as `--wall-image`
+        /// gives a wall an image (decision 1192). Needs `--room`.
+        var tiledFinishes: [TiledFinishLaunch] = []
+        /// `--use-sent-page <n>`: once the made-up inbox is collected, use the n-th waiting page, newest first, as a
+        /// floor or wall image, as its row's Use as Floor or Wall Image… does, its swatches from the same stand-in
+        /// transport as `--surface-page`'s (decision 1192). Needs `--listing-inbox` and `--room`.
+        var useSentPage: Int?
         /// `--coverings <file.json>`: give the room and the layout the coverings in the file at launch, the room's as
         /// an answer and the layout's as an edit (decision 888). Needs `--room`.
         var coverings: URL?
@@ -379,6 +395,7 @@
                     (hoverPiece != nil, "--hover-piece"), (addToRoom != nil, "--add-to-room"),
                     (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
                     (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
+                    (!tiledFinishes.isEmpty, "--tiled-finish"), (useSentPage != nil, "--use-sent-page"),
                     (coverings != nil, "--coverings"), (coveringSheet != nil, "--covering-sheet"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
@@ -704,6 +721,16 @@
                 case "--nix-reading": options.nixReading = try fileURL(for: argument)
                 case "--wall-image": options.wallImage = try value(for: argument)
                 case "--rug-image": options.rugImage = try value(for: argument)
+                case "--surface-page": options.surfacePage = try fileURL(for: argument)
+                case "--tile-correction": options.tileCorrection = true
+                case "--tiled-finish":
+                    let text = try value(for: argument)
+                    guard let tiled = TiledFinishLaunch(text) else { throw .invalidValue(argument, text) }
+                    options.tiledFinishes.append(tiled)
+                case "--use-sent-page":
+                    let text = try value(for: argument)
+                    guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
+                    options.useSentPage = index
                 case "--coverings": options.coverings = try fileURL(for: argument)
                 case "--covering-sheet":
                     let text = try value(for: argument)
@@ -924,15 +951,34 @@
     }
 
     extension StudioLaunchOptions {
-        /// The finish options (decisions 768 and 829): each needs `--room`, the room whose finishes they show, and they
-        /// exclude Compare All, whose inspector has no Room section.
+        /// The finish options (decisions 768, 829 and 1192): each needs `--room`, the room whose finishes they show, and
+        /// they exclude Compare All, whose inspector has no Room section. `--surface-page` needs the sheet and reads
+        /// through the loader `--paint-page` would, so not both; `--tile-correction` needs `--surface-page`; and
+        /// `--use-sent-page` opens the sheet itself, from the made-up inbox. `--tiled-finish` and `--surface-page`
+        /// store made-up tiles in the house and save its finishes, so each needs `--fixture-house`, never `--house`, as
+        /// `--piece-styles` does (decision 1192).
         func checkFinishOptions() throws(ParseError) {
+            for (isSet, name) in [(!tiledFinishes.isEmpty, "--tiled-finish"), (surfacePage != nil, "--surface-page")]
+            where isSet && (house != nil || fixtureHouse == nil) {
+                throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
+            }
             let flags = [
                 (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
                 (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
+                (!tiledFinishes.isEmpty, "--tiled-finish"), (useSentPage != nil, "--use-sent-page"),
             ]
             if paintPage != nil, finishSheet == nil { throw .conflicting("--paint-page", "without --finish-sheet") }
             if nixReading != nil, finishSheet == nil { throw .conflicting("--nix-reading", "without --finish-sheet") }
+            if surfacePage != nil {
+                if finishSheet == nil { throw .conflicting("--surface-page", "without --finish-sheet") }
+                if paintPage != nil { throw .conflicting("--surface-page", "--paint-page") }
+            }
+            if tileCorrection, surfacePage == nil { throw .conflicting("--tile-correction", "without --surface-page") }
+            if useSentPage != nil {
+                if listingInbox == nil { throw .conflicting("--use-sent-page", "without --listing-inbox") }
+                if finishSheet != nil { throw .conflicting("--use-sent-page", "--finish-sheet") }
+                if openWaiting != nil { throw .conflicting("--use-sent-page", "--open-waiting") }
+            }
             for (isSet, name) in flags where isSet {
                 if room == nil { throw .conflicting(name, "without --room") }
                 if compareAll { throw .conflicting(name, "--compare-all") }
@@ -1022,6 +1068,32 @@
                 guard surface == .walls, !parts[1].isEmpty else { return nil }
                 wallID = String(parts[1])
             }
+        }
+    }
+
+    /// `--tiled-finish`'s value: the surface tiled and the made-up swatch it is tiled with (decision 1192).
+    struct TiledFinishLaunch: Sendable, Equatable {
+        var surface: TileSurface
+        var swatch: SampleSurfaceImages.Swatch
+
+        init(surface: TileSurface, swatch: SampleSurfaceImages.Swatch) {
+            self.surface = surface
+            self.swatch = swatch
+        }
+
+        /// From `floor=<swatch>` or `walls=<swatch>`, the swatch `wallpaper`, `tile` or `planks`; `nil` for anything
+        /// else.
+        init?(_ text: String) {
+            let parts = text.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, let swatch = SampleSurfaceImages.Swatch(rawValue: String(parts[1])) else {
+                return nil
+            }
+            switch parts[0] {
+            case "floor": surface = .floor
+            case "walls": surface = .wall
+            default: return nil
+            }
+            self.swatch = swatch
         }
     }
 

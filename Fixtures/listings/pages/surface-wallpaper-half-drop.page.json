@@ -1,0 +1,19 @@
+{
+  "arLinks": [],
+  "finalURL": "https://www.example.com/wallcoverings/fernhollow-trellis",
+  "images": [
+    {"alt": "Fernhollow Trellis wallpaper roll", "height": 1500, "url": "https://images.example.com/wallcoverings/fernhollow-trellis-roll.jpg?w=1200", "width": 1200},
+    {"alt": "Pattern detail", "height": 900, "url": "https://images.example.com/wallcoverings/fernhollow-trellis-swatch.jpg", "width": 900},
+    {"alt": "Sample", "height": 64, "url": "https://images.example.com/wallcoverings/icon-sample.png", "width": 64}
+  ],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org\", \"@type\": \"Product\", \"name\": \"Fernhollow Trellis Wallpaper\", \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Wallcoverings\"}, \"image\": [\"https://images.example.com/wallcoverings/fernhollow-trellis-roll.jpg?w=1200\"], \"offers\": {\"@type\": \"Offer\", \"price\": \"148.00\", \"priceCurrency\": \"USD\"}}"
+  ],
+  "metaDescription": "Fernhollow Trellis, a made-up block-printed wallpaper on a pale ground. Half drop match.",
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": ["https://images.example.com/wallcoverings/fernhollow-trellis-room.jpg"],
+  "siteName": "Made-Up Wallcoverings",
+  "title": "Made-Up Fernhollow Trellis Wallpaper | Made-Up Wallcoverings",
+  "visibleText": "Fernhollow Trellis Wallpaper\nSold by the double roll. Order a sample before you buy.\nSpecifications\nVertical Repeat\n27 in\nHorizontal Repeat\n21 in\nMatch\nHalf Drop\nRoll Width\n20.5 in\nRoll Length\n33 ft"
+}

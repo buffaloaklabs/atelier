@@ -1,0 +1,22 @@
+{
+  "arLinks": [],
+  "finalURL": "https://www.example.com/flooring/old-mill-mixed",
+  "images": [
+    {
+      "alt": "Old Mill hardwood",
+      "height": 1200,
+      "url": "https://images.example.com/flooring/old-mill-swatch.jpg",
+      "width": 1200
+    }
+  ],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org\", \"@type\": \"Product\", \"name\": \"Old Mill Mixed Width Hardwood\", \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Floor Supply\"}, \"image\": [\"https://images.example.com/flooring/old-mill-swatch.jpg\"], \"offers\": {\"@type\": \"Offer\", \"price\": \"6.49\", \"priceCurrency\": \"USD\"}}"
+  ],
+  "metaDescription": "Old Mill, a made-up solid hardwood floor in three plank widths.",
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "siteName": "Made-Up Floor Supply",
+  "title": "Made-Up Old Mill Mixed Width Hardwood Flooring | Made-Up Floor Supply",
+  "visibleText": "Old Mill Mixed Width Hardwood\nSolid white oak, laid in a random mix of widths.\nSpecifications\nPlank Widths: 3 in, 5 in and 7 in\nLengths: random, 12 in to 84 in"
+}

@@ -78,7 +78,8 @@ public struct SceneMessage: Codable, Sendable, Equatable {
     }
 
     /// The images and rug images (decision 842): each image a valid digest of a file the scene names, of a size
-    /// within `limits`, listed once; each rug image a rug of the layout without a model, listed once.
+    /// within `limits`, listed once; each rug image a rug of the layout without a model, listed once, and never tiled
+    /// (decision 1186).
     private func checkImages(limits: FrameLimits) throws(LinkError) {
         var rugs: Set<String> = []
         let modelled = Set(models.map(\.itemID))
@@ -94,6 +95,7 @@ public struct SceneMessage: Codable, Sendable, Equatable {
             guard LinkFrame.isDigest(rug.image.digest) else {
                 throw .malformed("\(rug.itemID)'s image digest is not 64 lowercase hex digits")
             }
+            guard rug.image.tile == nil else { throw .malformed("\(rug.itemID)'s image is tiled") }
         }
         let named = Set(namedImages.map(\.fileName))
         var digests: Set<String> = []

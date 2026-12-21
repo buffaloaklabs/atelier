@@ -1372,7 +1372,7 @@
     },
     "SurfaceImage" : {
       "additionalProperties" : false,
-      "description" : "An image in the house's `images/` folder, `<digest>.<fileExtension>`, stretched over a whole wall or a rug's top.",
+      "description" : "An image in the house's `images/` folder, `<digest>.<fileExtension>`, stretched over a whole wall, the floor or a rug's top, or with a `tile` repeated at a real size over a wall or the floor.",
       "properties" : {
         "digest" : {
           "description" : "The SHA-256 digest of the stored file's bytes: its name in `images/`.",
@@ -1391,12 +1391,221 @@
           "maximum" : 3,
           "minimum" : 0,
           "type" : "number"
+        },
+        "tile" : {
+          "$ref" : "#/$defs/SurfaceTile"
         }
       },
       "required" : [
         "digest",
         "fileExtension",
         "quarterTurns"
+      ],
+      "type" : "object"
+    },
+    "SurfaceTile" : {
+      "additionalProperties" : false,
+      "description" : "How a surface image repeats: the stored straight unit's real size (`width` × `height`), the match, the repeat as read, where each size came from, and the swatch it was cut from.",
+      "properties" : {
+        "crop" : {
+          "additionalProperties" : false,
+          "description" : "The rectangle in the original's pixels one repeat came from, +y down.",
+          "properties" : {
+            "height" : {
+              "type" : "integer"
+            },
+            "width" : {
+              "type" : "integer"
+            },
+            "x" : {
+              "type" : "integer"
+            },
+            "y" : {
+              "type" : "integer"
+            }
+          },
+          "required" : [
+            "height",
+            "width",
+            "x",
+            "y"
+          ],
+          "type" : "object"
+        },
+        "directionDegrees" : {
+          "description" : "A floor's direction, degrees counterclockwise from +x as seen from above, in [0, 180); absent for the longest wall's.",
+          "exclusiveMaximum" : 180,
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "height" : {
+          "description" : "Meters, from 0.01 to 10.",
+          "maximum" : 10,
+          "minimum" : 0.01,
+          "type" : "number"
+        },
+        "heightSource" : {
+          "enum" : [
+            "page",
+            "counted",
+            "owner"
+          ],
+          "type" : "string"
+        },
+        "match" : {
+          "oneOf" : [
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "straight"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "halfDrop"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "denominator" : {
+                  "type" : "integer"
+                },
+                "type" : {
+                  "const" : "offset"
+                }
+              },
+              "required" : [
+                "denominator",
+                "type"
+              ],
+              "type" : "object"
+            }
+          ]
+        },
+        "original" : {
+          "additionalProperties" : false,
+          "description" : "The original swatch the repeat was cut from, kept so it can be marked again.",
+          "properties" : {
+            "digest" : {
+              "description" : "The SHA-256 digest of the original swatch's bytes: its name in `images/`.",
+              "pattern" : "^[0-9a-f]{64}$",
+              "type" : "string"
+            },
+            "fileExtension" : {
+              "enum" : [
+                "png",
+                "jpg"
+              ],
+              "type" : "string"
+            },
+            "pixelHeight" : {
+              "type" : "integer"
+            },
+            "pixelWidth" : {
+              "type" : "integer"
+            }
+          },
+          "required" : [
+            "digest",
+            "fileExtension",
+            "pixelHeight",
+            "pixelWidth"
+          ],
+          "type" : "object"
+        },
+        "page" : {
+          "description" : "The product page's address, at most 2048 characters.",
+          "pattern" : "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",
+          "type" : "string"
+        },
+        "plank" : {
+          "additionalProperties" : false,
+          "description" : "A plank floor's reading: the face width read from the page, the planks counted across the repeat, the seams found, in the original's pixels across the grain, and their slope.",
+          "properties" : {
+            "count" : {
+              "type" : "integer"
+            },
+            "faceWidth" : {
+              "description" : "Meters, from 0.01 to 10.",
+              "maximum" : 10,
+              "minimum" : 0.01,
+              "type" : "number"
+            },
+            "grainVertical" : {
+              "type" : "boolean"
+            },
+            "seams" : {
+              "items" : {
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "slope" : {
+              "description" : "Across the grain per pixel along it, in the original turned so its grain runs along x; the crop lies in the frame sheared straight by it. Absent when straight.",
+              "maximum" : 0.1227845609029046,
+              "minimum" : -0.1227845609029046,
+              "type" : "number"
+            }
+          },
+          "required" : [
+            "count",
+            "faceWidth",
+            "grainVertical",
+            "seams"
+          ],
+          "type" : "object"
+        },
+        "repeatHeight" : {
+          "description" : "Meters, from 0.01 to 10.",
+          "maximum" : 10,
+          "minimum" : 0.01,
+          "type" : "number"
+        },
+        "repeatWidth" : {
+          "description" : "Meters, from 0.01 to 10.",
+          "maximum" : 10,
+          "minimum" : 0.01,
+          "type" : "number"
+        },
+        "width" : {
+          "description" : "Meters, from 0.01 to 10.",
+          "maximum" : 10,
+          "minimum" : 0.01,
+          "type" : "number"
+        },
+        "widthSource" : {
+          "enum" : [
+            "page",
+            "counted",
+            "owner"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "crop",
+        "height",
+        "heightSource",
+        "match",
+        "original",
+        "repeatHeight",
+        "repeatWidth",
+        "width",
+        "widthSource"
       ],
       "type" : "object"
     },

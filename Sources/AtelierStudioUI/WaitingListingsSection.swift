@@ -104,6 +104,11 @@
             .contextMenu {
                 Button(item.status == .waiting ? "Import" : "Open") { model.openImport(item) }
                     .disabled(!model.canOpenImport(item))
+                // A waiting page as a surface, not a piece (decision 1191).
+                if item.rowID == nil, let waiting = item.waiting {
+                    Button("Use as Floor or Wall Image…") { Task { await model.useSentPageAsSurface(waiting.id) } }
+                        .disabled(!model.canUseSentPageAsSurface(waiting.id))
+                }
                 Button(removeTitle) { model.removeImport(item) }
                     .disabled(item.status == .placing)
             }

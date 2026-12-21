@@ -1,0 +1,59 @@
+import AtelierCore
+import Foundation
+
+/// What the anchored viewer is sent of a room's and a layout's finishes (decision 1186). The headset never draws the
+/// floor and stretches every image it draws, and a headset running an older build refuses a room at version 9 or a
+/// layout at version 7 and reads a floor's image as missing; so the Mac sends a copy with every floor image removed and
+/// every tiled image removed from its finish, the color kept.
+public enum HeadsetSurfaces {
+    /// `room` and `layout` with every floor image removed and every tiled image removed from its finish, its color kept;
+    /// a finish whose source was `.image` becomes `.lab` with no color (its kind's default, which the headset does not
+    /// paint, `isPainted` false). Both validated again, so their versions fall to the lowest that holds them. When
+    /// nothing is removed, `room` and `layout` are returned as given and `changed` is false.
+    public static func stripped(room: Room, layout: Layout) throws(ValidationError) -> (
+        room: Room, layout: Layout, changed: Bool
+    ) {
+        var copyRoom = room
+        var copyLayout = layout
+        var changed = false
+        if let surfaces = room.surfaces, let stripped = strip(surfaces) {
+            copyRoom.surfaces = stripped
+            changed = true
+        }
+        if let proposed = layout.proposedSurfaces, let stripped = strip(proposed) {
+            copyLayout.proposedSurfaces = stripped
+            changed = true
+        }
+        guard changed else { return (room, layout, false) }
+        let validRoom = try copyRoom.validated()
+        let validLayout = try copyLayout.validated(in: validRoom)
+        return (validRoom, validLayout, true)
+    }
+
+    /// `surfaces` without its floor's image and its tiled images, or nil when it has neither.
+    private static func strip(_ surfaces: RoomSurfaces) -> RoomSurfaces? {
+        var copy = surfaces
+        var changed = false
+        if let floor = surfaces.floor, floor.image != nil {
+            copy.floor = withoutImage(floor)
+            changed = true
+        }
+        if let walls = surfaces.walls, walls.image?.tile != nil {
+            copy.walls = withoutImage(walls)
+            changed = true
+        }
+        for index in copy.wallFinishes.indices where copy.wallFinishes[index].finish.image?.tile != nil {
+            copy.wallFinishes[index].finish = withoutImage(copy.wallFinishes[index].finish)
+            changed = true
+        }
+        return changed ? copy : nil
+    }
+
+    /// `finish` without its image; a finish that was only its image says its color was typed, and has none.
+    private static func withoutImage(_ finish: SurfaceFinish) -> SurfaceFinish {
+        var copy = finish
+        copy.image = nil
+        if copy.source == .image { copy.source = .lab }
+        return copy
+    }
+}

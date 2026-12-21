@@ -173,6 +173,23 @@ struct VisionExportTests {
         #expect(Set(found.files.keys) == [wall.fileName])
     }
 
+    /// The floor's image, the room's or the layout's proposal, is named and found like a wall's (decision 1185).
+    @Test func aFloorImageIsNamedAndFound() throws {
+        let recorded = try store(4)
+        let proposed = try store(5)
+        let library = SurfaceImageLibrary(house: house)
+        var room = try house.store(forRoom: "living-rect").room()
+        room.surfaces = RoomSurfaces(floor: SurfaceFinish(kind: .wood, source: .image, image: recorded))
+        var (layout, _) = try layout("good")
+        var found = VisionExport.surfaceImages(room: room, layout: layout, pieces: [], library: library)
+        #expect(found.files == [recorded.fileName: try library.fileURL(for: recorded).get()])
+        #expect(VisionExport.namedImages(room: room, layout: layout, pieces: []) == [recorded])
+        layout.proposedSurfaces = RoomSurfaces(floor: SurfaceFinish(kind: .tile, source: .image, image: proposed))
+        found = VisionExport.surfaceImages(room: room, layout: layout, pieces: [], library: library)
+        #expect(found.files == [proposed.fileName: try library.fileURL(for: proposed).get()])
+        #expect(VisionExport.namedImages(room: room, layout: layout, pieces: []) == [proposed])
+    }
+
     // MARK: The anchored viewer (decision 846)
 
     @Test func anchoredImagesAreProposalsOnly() throws {
@@ -202,23 +219,33 @@ struct VisionExportTests {
         #expect(VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: nil).files.isEmpty)
     }
 
-    @Test func anchoredPaintNeedsAProposalWithAColorOrAnImage() throws {
-        var room = try house.store(forRoom: "living-rect").room()
-        room.surfaces = RoomSurfaces(
-            walls: SurfaceFinish(kind: .paint, color: LabColor(l: 90, a: 0, b: 3), source: .lab))
-        var (layout, _) = try layout("good")
-        #expect(!VisionExport.hasAnchoredPaint(room: room, layout: layout, pieces: []))
-        layout.proposedSurfaces = RoomSurfaces(
-            walls: SurfaceFinish(kind: .wood, source: .imported(from: .magicPlan, value: "Hardwood")))
-        #expect(!VisionExport.hasAnchoredPaint(room: room, layout: layout, pieces: []))
-        layout.proposedSurfaces = RoomSurfaces(wallFinishes: [
-            WallFinish(
-                wallID: "wall-2",
-                finish: SurfaceFinish(kind: .paint, color: LabColor(l: 50, a: 10, b: 10), source: .hex))
-        ])
-        #expect(VisionExport.hasAnchoredPaint(room: room, layout: layout, pieces: []))
+    /// The headset is sent no floor image and no tiled image, so iCloud Drive is not asked for them (decision 1186);
+    /// the USDZ export's lists keep them.
+    @Test func anchoredImagesLeaveOutTheFloorAndTiles() throws {
+        let floor = try store(4)
+        let stretched = try store(5)
+        var tiled = try store(6)
+        tiled.tile = SurfaceTile(
+            width: 0.5, height: 0.5, match: .straight, repeatWidth: 0.5, repeatHeight: 0.5, widthSource: .page,
+            heightSource: .page,
+            original: SurfaceTile.Original(
+                digest: tiled.digest, fileExtension: tiled.fileExtension, pixelWidth: 1, pixelHeight: 1),
+            crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 1, height: 1))
         let rug = try store(2)
-        let (_, rugLayout, pieces) = try roomAndRug(wall: rug, rug: rug)
-        #expect(VisionExport.hasAnchoredPaint(room: room, layout: rugLayout, pieces: pieces))
+        let library = SurfaceImageLibrary(house: house)
+        var (room, layout, pieces) = try roomAndRug(wall: stretched, rug: rug)
+        room.surfaces = nil
+        layout.proposedSurfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, source: .image, image: floor),
+            wallFinishes: [
+                WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .paint, source: .image, image: stretched)),
+                WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .paint, source: .image, image: tiled)),
+            ])
+        let found = VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: library)
+        #expect(found.named == [stretched, rug])
+        #expect(Set(found.files.keys) == [stretched.fileName, rug.fileName])
+        // The USDZ export's lists keep the floor's and the tiled image.
+        #expect(
+            Set(VisionExport.namedImages(room: room, layout: layout, pieces: pieces)) == [floor, stretched, tiled, rug])
     }
 }

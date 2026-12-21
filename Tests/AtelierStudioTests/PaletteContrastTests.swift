@@ -67,13 +67,17 @@ struct PaletteContrastTests {
     }
 
     @Test(arguments: [false, true])
-    func increasedContrastChangesOnlySecondaryTextAndBorder(dark: Bool) {
+    func increasedContrastChangesOnlySecondaryTextBorderAndTileMarks(dark: Bool) {
         let plain = StudioPalette.palette(dark: dark, increasedContrast: false)
         var strong = StudioPalette.palette(dark: dark, increasedContrast: true)
         #expect(strong.secondaryText != plain.secondaryText)
         #expect(strong.border != plain.border)
+        #expect(strong.scrim != plain.scrim)
         strong.secondaryText = plain.secondaryText
         strong.border = plain.border
+        // The tile area's scrim and the correction view's handle outline (decision 1190).
+        strong.scrim = plain.scrim
+        strong.handleOutline = plain.handleOutline
         #expect(strong == plain)
     }
 
@@ -84,5 +88,21 @@ struct PaletteContrastTests {
         #expect(dark.secondaryText == PlanTheme.Color(hex: 0xC3D1E0))
         #expect(light.border == PlanTheme.Color(hex: 0x6F86A3))
         #expect(dark.border == PlanTheme.Color(hex: 0x647C98))
+    }
+
+    /// The tile area's scrim and the correction view's handle outline (decision 1190): the scrim darker and the
+    /// light handle outline dark under Increase Contrast.
+    @Test func theTileMarksHaveIncreasedContrastVariants() {
+        for dark in [false, true] {
+            let plain = StudioPalette.palette(dark: dark, increasedContrast: false)
+            let increased = StudioPalette.palette(dark: dark, increasedContrast: true)
+            #expect(plain.scrim == PlanTheme.Color(hex: 0x000000, alpha: 0.35))
+            #expect(increased.scrim == PlanTheme.Color(hex: 0x000000, alpha: 0.55))
+            #expect(plain.handleOutline == PlanTheme.Color(hex: 0xFFFFFF))
+        }
+        let light = StudioPalette.palette(dark: false, increasedContrast: true)
+        let dark = StudioPalette.palette(dark: true, increasedContrast: true)
+        #expect(light.handleOutline == PlanTheme.Color(hex: 0x14273D))
+        #expect(dark.handleOutline == PlanTheme.Color(hex: 0xFFFFFF))
     }
 }

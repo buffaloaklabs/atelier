@@ -218,4 +218,45 @@ struct LinkMessageTests {
             rugImages: ["rug-piece": c, "modelled-rug": d], digests: ModelDigests())
         #expect(without.scene.images?.map(\.digest) == [c.digest])
     }
+
+    // MARK: Tiled finishes (decision 1186)
+
+    @Test func makeStripsTiledFinishesAndSaysSo() async throws {
+        let folder = try temporaryFolder()
+        let stretched = Self.image("b")
+        let tiled = SurfaceImage(digest: madeUpDigest("c"), fileExtension: .png, tile: HeadsetSurfacesTests.tile())
+        var files: [String: URL] = [:]
+        for image in [stretched, tiled] {
+            let url = folder.appending(path: image.fileName)
+            try Data(repeating: 9, count: 100).write(to: url)
+            files[image.fileName] = url
+        }
+        let room = try linkFixtures.room("living-rect")
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good")
+        layout.proposedSurfaces = RoomSurfaces(wallFinishes: [
+            WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .paint, source: .image, image: stretched)),
+            WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .paint, source: .image, image: tiled)),
+        ])
+        layout = try layout.validated(in: room)
+        let made = try await SceneMessage.make(
+            room: room, layout: layout, layoutName: "living-rect – good", invalidSummary: nil, pieceModels: [:],
+            imageFiles: files, digests: ModelDigests())
+        #expect(made.notes.contains(SceneMessage.tiledFinishesNote))
+        #expect(made.scene.images?.map(\.digest) == [stretched.digest])
+        #expect(Set(made.imageFiles.keys) == [stretched.digest])
+        #expect(made.scene.layout.proposedSurfaces?.finish(ofWall: "wall-3")?.image == nil)
+        #expect(try made.scene.checked() == made.scene)
+        // Without a tile, no note.
+        layout.proposedSurfaces?.wallFinishes.removeLast()
+        let plain = try await SceneMessage.make(
+            room: room, layout: try layout.validated(in: room), layoutName: "living-rect – good", invalidSummary: nil,
+            pieceModels: [:], imageFiles: files, digests: ModelDigests())
+        #expect(!plain.notes.contains(SceneMessage.tiledFinishesNote))
+    }
+
+    @Test func aTiledRugImageIsRefused() throws {
+        var scene = try Self.sceneWithImages()
+        scene.rugImages?[0].image.tile = HeadsetSurfacesTests.tile()
+        #expect(throws: LinkError.malformed("rug-1's image is tiled")) { try scene.checked() }
+    }
 }

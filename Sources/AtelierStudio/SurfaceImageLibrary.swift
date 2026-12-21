@@ -92,11 +92,14 @@ public enum SurfaceImageProblem: Error, Sendable, Equatable, CustomStringConvert
     case missing(fileName: String)
     /// `images/` or the file is a link or not a regular file.
     case notAFile(fileName: String)
+    /// The file is there but does not decode as an image, or is larger than an image may be.
+    case notAnImage(fileName: String)
 
     public var description: String {
         switch self {
         case .missing(let fileName): "The image \(fileName) is not on this Mac yet."
         case .notAFile(let fileName): "The image \(fileName) is not a regular file in the house's images folder."
+        case .notAnImage(let fileName): "The image \(fileName) can't be read as an image."
         }
     }
 }

@@ -50,8 +50,9 @@
     }
 
     /// The finish sheet (decision 768): the room's floor or walls, or the layout's proposal for them. One form edits
-    /// a finish's kind, its color as L*a*b*, hex or a photo's sample, its name and its LRV, and for walls an image
-    /// (decision 826). For walls a list of every
+    /// a finish's kind, its color as L*a*b*, hex or a photo's sample, its name and its LRV, and an image, for the walls
+    /// (decision 826) and the floor (decision 1190), stretched or tiled from a product page (`TileArea`). For walls a
+    /// list of every
     /// wall by ID and length sits beside it, the walls' own finish first; selecting a wall's row highlights it on the
     /// plan, and the wall is "Same as the walls" until given its own. Save is off while a form holds a mistake, which
     /// shows under it. One Save is one change: one answer for the room, one undoable step for the layout.
@@ -72,11 +73,36 @@
             self.state = state
             self.room = room
             self.start = start
-            _floor = State(initialValue: start?.floor.map { FinishForm($0) })
-            _walls = State(initialValue: start?.walls.map { FinishForm($0) })
+            let forms = FinishSheet.initialForms(start: start, state: state)
+            _floor = State(initialValue: forms.floor)
+            _walls = State(initialValue: forms.walls)
             var own: [String: FinishForm] = [:]
             for entry in start?.wallFinishes ?? [] { own[entry.wallID] = FinishForm(entry.finish) }
             _own = State(initialValue: own)
+        }
+
+        /// The floor's and the walls' forms as the sheet opens, over `start`. Opened from a page sent from Safari
+        /// (decision 1191), or to read `--surface-page`'s page (decision 1192), the sheet's surface has a form for the
+        /// tile area to propose into, empty when it had no finish, of the kind the page reads as
+        /// (`FinishSheetState.formKind`); the other surface's is left as it was.
+        static func initialForms(
+            start: RoomSurfaces?, state: FinishSheetState
+        ) -> (floor: FinishForm?, walls: FinishForm?) {
+            var floor = start?.floor.map { FinishForm($0) }
+            var walls = start?.walls.map { FinishForm($0) }
+            guard state.sentPageID != nil || state.surfacePageAddress != nil, let product = state.sentPageProduct
+            else { return (floor, walls) }
+            switch state.surface {
+            case .floor:
+                var form = floor ?? FinishForm(nil)
+                form.kind = FinishSheetState.formKind(for: product, current: form.kind)
+                floor = form
+            case .walls:
+                var form = walls ?? FinishForm(nil)
+                form.kind = FinishSheetState.formKind(for: product, current: form.kind)
+                walls = form
+            }
+            return (floor, walls)
         }
 
         /// The surfaces the forms make, the walls' entries in the room's wall order; `nil` when nothing is set. The
@@ -134,6 +160,10 @@
             }
         }
 
+        /// The tallest the editor grows before it scrolls, in points: the sheet with its title, notes and buttons
+        /// fits the window's default 900-point height.
+        static let maximumEditorHeight: CGFloat = 620
+
         /// What an unset finish reads: the room has none, or the layout proposes none.
         private var unsetText: String { state.target == .room ? "Not set" : FinishText.proposed(nil, room: nil) }
 
@@ -142,7 +172,14 @@
                 Text(title).font(.headline).foregroundStyle(colors.text)
                 HStack(alignment: .top, spacing: 14) {
                     if state.surface == .walls { wallList }
-                    editor.frame(width: 330, alignment: .topLeading)
+                    // The tile area makes the editor taller than a window: it scrolls past `maximumEditorHeight`, the
+                    // walls' list staying put, so Save and Cancel stay on screen (decision 1192). The padding leaves
+                    // room for a scroller beside the editor.
+                    ScrollView(.vertical) {
+                        editor.frame(width: 330, alignment: .topLeading)
+                            .padding(.trailing, 16)
+                    }
+                    .frame(maxHeight: Self.maximumEditorHeight)
                 }
                 Text(FinishText.approximate)
                     .font(.caption)
@@ -166,6 +203,8 @@
                 }
             }
             .padding(20)
+            // However the sheet goes, a page its tile area read leaves no files behind (decision 1190).
+            .onDisappear { model.discardSurfaceReadInBackground() }
         }
 
         private var canSave: Bool {
@@ -173,17 +212,11 @@
             return false
         }
 
+        /// Closes the sheet and writes its finishes; a page sent from Safari whose tile they hold leaves the waiting
+        /// list then (decision 1191).
         private func save() {
             guard case .success(let surfaces) = result else { return }
-            let target = state.target
-            model.closeFinishSheet()
-            let start = start
-            Task {
-                switch target {
-                case .room: await model.setRoomSurfaces(surfaces, replacing: start)
-                case .layout: await model.setProposedSurfaces(surfaces, replacing: start)
-                }
-            }
+            model.saveFinishSheet(surfaces)
         }
 
         // MARK: The walls' list
@@ -238,6 +271,11 @@
             } else {
                 walls?.image = image
             }
+        }
+
+        /// Gives the floor's form `image`, as it stands now (decision 1190); a form cleared meanwhile takes nothing.
+        static func applying(_ image: SurfaceImage, toFloor floor: inout FinishForm?) {
+            floor?.image = image
         }
 
         /// Fills the floor's form, the walls' (`row` `nil`) or a wall's own with `paint`, as the forms stand now
@@ -308,9 +346,13 @@
                     let row = model.finishSheet?.selectedWallID
                     FinishFormView(
                         form: Binding(get: { form }, set: { binding.wrappedValue = $0 }), photoProblem: $photoProblem,
-                        model: state.surface == .walls ? model : nil,
+                        model: model, room: room,
+                        tileSurface: state.surface == .floor ? .floor : .wall,
                         enterImage: { image in
-                            FinishSheet.applying(image, toRow: row, walls: &walls, own: &own)
+                            switch state.surface {
+                            case .floor: FinishSheet.applying(image, toFloor: &floor)
+                            case .walls: FinishSheet.applying(image, toRow: row, walls: &walls, own: &own)
+                            }
                         },
                         readPage: model.canReadPaintPage ? { await model.readPaintPage($0) } : nil,
                         importPaint: { paint in
@@ -329,7 +371,12 @@
                         takeNixImage: {
                             defer { model.finishSheet?.nixImage = nil }
                             return model.finishSheet?.nixImage
-                        }
+                        },
+                        takeSurfacePageAddress: {
+                            defer { model.finishSheet?.surfacePageAddress = nil }
+                            return model.finishSheet?.surfacePageAddress
+                        },
+                        takeSentPageID: { model.takeSentPageID() }
                     )
                     // A row's own import notes, reset when another row is selected.
                     .id(row ?? "")
@@ -380,12 +427,17 @@
         var description: String { "\(row): \(error.description)" }
     }
 
-    /// One finish's fields: kind, color entry, name and LRV, and with a model, a wall's image (decision 826).
+    /// One finish's fields: kind, color entry, name and LRV, and with a model, the surface's image, stretched (decision
+    /// 826) or tiled (decision 1190).
     private struct FinishFormView: View {
         @Binding var form: FinishForm
         @Binding var photoProblem: String?
-        /// The window, when the form takes an image: walls only, never the floor.
+        /// The window, when the form takes an image: the walls' forms and the floor's.
         let model: StudioModel?
+        /// The room the forms are for: a floor tile's direction is along one of its walls.
+        var room: Room?
+        /// Which surface a tile is for.
+        var tileSurface: TileSurface = .wall
         /// Puts a stored image on the form's row as it stands then.
         var enterImage: (SurfaceImage) -> Void = { _ in }
         /// Reads a paint color's page (decision 838); `nil` when the app has no page loader.
@@ -400,6 +452,10 @@
         var importNix: (NixScan) -> PaintImport? = { _ in nil }
         /// The Nix image the sheet was opened to read, taken once.
         var takeNixImage: () -> SurfaceImageSource? = { nil }
+        /// The surface product's page the sheet was opened to read, taken once (decision 1190).
+        var takeSurfacePageAddress: () -> String? = { nil }
+        /// The page sent from Safari the sheet was opened to read, taken once (decision 1191).
+        var takeSentPageID: () -> UUID? = { nil }
         @State private var isReadingNix = false
         @State private var nixNotes: [String] = []
         @State private var nixProblem: String?
@@ -476,8 +532,24 @@
             }
         }
 
-        /// The wall's image: entered by drop, paste or Choose Image…, stored at once, turned or removed here.
+        /// The surface's image: entered by drop, paste or Choose Image…, stored at once, turned or removed here; or
+        /// tiled from a product page's swatch in the tile area under it (decision 1190).
         private func imageArea(_ model: StudioModel) -> some View {
+            VStack(alignment: .leading, spacing: 10) {
+                stretchedImage(model)
+                if let room {
+                    TileArea(
+                        model: model, surface: tileSurface, kind: form.kind, room: room, image: form.image,
+                        enterImage: { image in
+                            enterImage(image)
+                            imageProblem = nil
+                        },
+                        takePageAddress: takeSurfacePageAddress, takeSentPageID: takeSentPageID)
+                }
+            }
+        }
+
+        private func stretchedImage(_ model: StudioModel) -> some View {
             let image = form.image
             let cache = model.surfaceImageCache
             let thumbnail = image.flatMap { cache.image(for: $0, in: model.surfaceImageLibrary) }
@@ -486,6 +558,7 @@
             }
             return SurfaceImageControl(
                 image: image, thumbnail: thumbnail, problem: imageProblem ?? missing?.description,
+                canTurn: image?.tile == nil,
                 onSource: { source in Task { await enter(source, model: model) } },
                 onTurn: { form.image = form.image?.turned() },
                 onRemove: {

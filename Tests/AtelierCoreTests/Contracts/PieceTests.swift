@@ -169,6 +169,16 @@ struct PieceTests {
         #expect(issues(PieceList(pieces: [bad])).map(\.path) == ["/pieces/0/surfaceImage/quarterTurns"])
     }
 
+    @Test func aRugImageWithATileIsRefused() {
+        var rug = PieceTests.rug
+        rug.surfaceImage = Samples.tiledImage
+        #expect(
+            issues(PieceList(pieces: [rug])) == [
+                ValidationIssue(
+                    path: "/pieces/0/surfaceImage/tile", problem: "is set; a rug's image is stretched, never tiled")
+            ])
+    }
+
     @Test func aCatalogWithAnImageIsVersionTwo() throws {
         #expect(PieceList.currentSchemaVersion == 6)
         #expect(PieceList.schemaVersion(for: [PieceTests.harbor]) == 1)

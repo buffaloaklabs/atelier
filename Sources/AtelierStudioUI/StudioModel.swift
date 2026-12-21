@@ -624,6 +624,17 @@
         /// The loader the finish sheet reads a paint color's page with when it is not the listing services' own:
         /// `--paint-page`'s saved page (decision 838).
         @ObservationIgnored var paintPageLoader: (any ProductPageLoading)?
+        /// What downloads a surface page's swatch candidates when it is not the listing services' own transport:
+        /// `nil` until the app or a test sets one, so no test reaches the network (decision 1189).
+        @ObservationIgnored var swatchTransport: (any HTTPTransport)?
+        /// What decodes a swatch and encodes a tile's unit: ImageIO in the app, the stand-in coder in tests.
+        @ObservationIgnored var swatchCoder: any SwatchImageCoding = SwatchImageCoder()
+        /// The folder the current surface read's candidates are kept in, removed when the read is discarded or
+        /// replaced (`discardSurfaceRead()`); `nil` when no read keeps one.
+        @ObservationIgnored var surfaceReadFolder: URL?
+        /// A launch's read of a surface page into the finish sheet's tile area, while the screenshot waits for it
+        /// (`--surface-page`, `--use-sent-page`; decision 1192); `nil` for every other launch and in the app.
+        @ObservationIgnored var launchTileRead: LaunchTileRead?
         /// What reads a Nix reading's image for the finish sheet (decision 859): Vision in the app, `--nix-reading`'s
         /// stand-in in a scripted launch, `nil` in tests unless one sets it, when the image's swatch is sampled.
         @ObservationIgnored var scanTextReader: (any ScanTextReading)?

@@ -517,7 +517,7 @@
                 }
             }
             if options.finishes != nil || options.finishSheet != nil || options.wallImage != nil
-                || options.rugImage != nil
+                || options.rugImage != nil || !options.tiledFinishes.isEmpty
             {
                 let previous = pendingEdit
                 pendingEdit = Task {
@@ -535,6 +535,8 @@
                         await model.applyLaunchImages(wall: options.wallImage, rug: options.rugImage)
                         if let id = options.editPiece, model.pieceSheet == nil { model.openPiece(id) }
                     }
+                    // Made-up tiles, stored as the finish sheet stores them (decision 1192).
+                    if !options.tiledFinishes.isEmpty { await model.applyLaunchTiles(options.tiledFinishes) }
                     if let sheet = options.finishSheet {
                         var pageAddress: String?
                         if let url = options.paintPage {
@@ -559,11 +561,39 @@
                                 model.notice = .init(message: "The Nix reading could not be read: \(error)")
                             }
                         }
+                        // A made-up surface page through the stand-in loader, its swatches from the stand-in
+                        // transport, so no launch reaches an address (decision 1192).
+                        var surfacePageAddress: String?
+                        var surfaceProduct: SurfacePageReading.Product?
+                        if let url = options.surfacePage {
+                            do {
+                                let page = try ProductPage.decoded(from: Data(contentsOf: url))
+                                model.paintPageLoader = SnapshotPageLoader(page: page)
+                                model.swatchTransport = StudioLaunch.scriptedSwatchTransport(for: options)
+                                surfacePageAddress = page.finalURL
+                                surfaceProduct = SurfacePageReader.read(page, kind: nil).product
+                            } catch {
+                                model.notice = .init(message: "The surface page could not be read: \(error)")
+                            }
+                        }
                         model.openFinishSheet(sheet.target, sheet.surface)
                         model.finishSheet?.selectedWallID = sheet.wallID
                         model.finishSheet?.pageAddress = pageAddress
                         model.finishSheet?.nixImage = nixImage
+                        if let surfacePageAddress, model.finishSheet != nil {
+                            model.finishSheet?.surfacePageAddress = surfacePageAddress
+                            model.finishSheet?.sentPageProduct = surfaceProduct
+                            model.launchTileRead = LaunchTileRead(opensCorrection: options.tileCorrection)
+                            await model.waitForLaunchTileRead()
+                        }
                     }
+                }
+            }
+            if let index = options.useSentPage {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await StudioLaunch.useSentPage(index, options: options, model: model)
                 }
             }
             if options.coverings != nil || options.coveringSheet != nil {
@@ -749,6 +779,29 @@
                 return nil
             }
             return ListingQueue(inbox: inbox, queue: ListingQueue.queueURL(catalog: LocalProductCatalog.standardURL()))
+        }
+
+        /// The made-up swatches a launch that reads a surface page downloads in place of the network
+        /// (`--surface-page`, `--use-sent-page`; decision 1192); `nil` for every other launch.
+        static func scriptedSwatchTransport(for options: StudioLaunchOptions) -> (any HTTPTransport)? {
+            guard options.surfacePage != nil || options.useSentPage != nil else { return nil }
+            return SampleSurfaceImages.swatchTransport()
+        }
+
+        /// `--use-sent-page`: the made-up inbox's waiting page `index` used as a floor or wall image, as its row's Use
+        /// as Floor or Wall Image… does, its swatches the made-up ones (decision 1192).
+        @MainActor private static func useSentPage(_ index: Int, options: StudioLaunchOptions, model: StudioModel) async
+        {
+            await model.waitForVariants()
+            await model.waitForWaitingListings()
+            guard model.waitingListings.indices.contains(index) else {
+                model.notice = .init(message: "There is no waiting page \(index) to use.")
+                return
+            }
+            model.swatchTransport = scriptedSwatchTransport(for: options)
+            model.launchTileRead = LaunchTileRead(opensCorrection: false)
+            await model.useSentPageAsSurface(model.waitingListings[index].id)
+            await model.waitForLaunchTileRead()
         }
 
         /// `--listing-url` taken to `--listing-stop` over the script's services (decision 451).

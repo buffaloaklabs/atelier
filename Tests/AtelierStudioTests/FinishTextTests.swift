@@ -48,4 +48,26 @@ struct FinishTextTests {
                 == "Paint · Chantilly Lace · image")
         #expect(FinishText.chip(SurfaceFinish(kind: .paint, source: .image, image: image)) == "Paint · image")
     }
+
+    /// A tiled image reads " · tiled" on the floor as on the walls, an untiled one " · image" (decision 1190).
+    @Test func aTiledFloorReadsTiled() {
+        let original = SurfaceTile.Original(
+            digest: String(repeating: "d5", count: 32), fileExtension: .png, pixelWidth: 600, pixelHeight: 240)
+        let tile = SurfaceTile(
+            width: 1.2, height: 0.762, match: .straight, repeatWidth: 1.2, repeatHeight: 0.762, widthSource: .owner,
+            heightSource: .owner, original: original,
+            crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 600, height: 240))
+        let image = SurfaceImage(digest: String(repeating: "e6", count: 32), fileExtension: .png, tile: tile)
+        let floor = SurfaceFinish(kind: .wood, name: "White oak", source: .lab, image: image)
+        #expect(FinishText.chip(floor) == "Wood · White oak · tiled")
+        #expect(FinishText.walls(RoomSurfaces(walls: floor), wallCount: 4) == "Wood · White oak · tiled")
+        #expect(FinishText.proposed(floor, room: nil) == "Wood · White oak · tiled")
+    }
+
+    @Test func aFloorImageReadsImageAsWallsDo() {
+        let image = SurfaceImage(digest: String(repeating: "f7", count: 32), fileExtension: .jpg)
+        let floor = SurfaceFinish(kind: .tile, name: "Slate", source: .lab, image: image)
+        #expect(FinishText.chip(floor) == "Tile · Slate · image")
+        #expect(FinishText.chip(floor) == FinishText.walls(RoomSurfaces(walls: floor), wallCount: 4))
+    }
 }

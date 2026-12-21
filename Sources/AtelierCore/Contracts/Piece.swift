@@ -311,6 +311,9 @@ public struct PieceList: Codable, Sendable, Equatable {
             if let image = piece.surfaceImage {
                 if piece.kind != .rug { issues.add("\(path)/surfaceImage", "is set, but only a rug shows an image") }
                 image.check(at: "\(path)/surfaceImage", into: &issues)
+                if image.tile != nil {
+                    issues.add("\(path)/surfaceImage/tile", "is set; a rug's image is stretched, never tiled")
+                }
             }
         }
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }

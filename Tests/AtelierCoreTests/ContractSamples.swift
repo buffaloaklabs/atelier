@@ -56,6 +56,21 @@ enum Samples {
     static let wallImage = SurfaceImage(
         digest: String(repeating: "ab", count: 32), fileExtension: .png, quarterTurns: 1)
 
+    /// A made-up running-bond tile, its rows offset by a third (decision 1183): a 0.6 × 0.3 m repeat, built three rows
+    /// tall, from a made-up 1200 × 900 swatch whose digest no real file has.
+    static let tile = SurfaceTile(
+        width: 0.6, height: 0.9, match: .offset(denominator: 3), repeatWidth: 0.6, repeatHeight: 0.3,
+        widthSource: .page, heightSource: .counted,
+        original: SurfaceTile.Original(
+            digest: String(repeating: "ef", count: 32), fileExtension: .jpg, pixelWidth: 1200, pixelHeight: 900),
+        crop: SurfaceTile.PixelRect(x: 100, y: 50, width: 600, height: 300),
+        page: "https://example.com/made-up-tile",
+        plank: SurfaceTile.Plank(faceWidth: 0.1, count: 3, seams: [200, 300.5], grainVertical: false))
+
+    /// A made-up image tiled by `tile` (decision 1183).
+    static let tiledImage = SurfaceImage(
+        digest: String(repeating: "12", count: 32), fileExtension: .png, quarterTurns: 0, tile: tile)
+
     /// `room` with an image on its walls and on one wall of its own, over a kept color, version 4 (decision 820).
     static let roomWithWallImage: Room = {
         var copy = room

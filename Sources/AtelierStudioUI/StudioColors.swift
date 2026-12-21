@@ -63,6 +63,8 @@
         var ringHard: Color { Self.color(palette.ringHard) }
         var ringTrack: Color { Self.color(palette.ringTrack) }
         var badge: Color { Self.color(palette.badge) }
+        var scrim: Color { Self.color(palette.scrim) }
+        var handleOutline: Color { Self.color(palette.handleOutline) }
         /// The app's tint: `chrome.selection`, never the accent, since SwiftUI draws white on the tint.
         var tint: Color { selection }
     }

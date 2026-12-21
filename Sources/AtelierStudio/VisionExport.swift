@@ -75,16 +75,17 @@ public struct VisionExport: Sendable, Equatable {
             rugImages: images.rugImages)
     }
 
-    /// Every image the room's and layout's walls and the layout's rug pieces name (decision 825): the walls' from
-    /// `RoomSurfaces.effective(room:layout:)`, the rugs' from the pieces the layout's rug items name, a rug piece with
-    /// a model left out. `files` holds each whose file `library` has, by its name (none without a library);
-    /// `rugImages` each rug piece's image, by piece ID, file or not, so the exporter can say which surface it drew in
-    /// its color.
+    /// Every image the room's and layout's floor and walls and the layout's rug pieces name (decisions 825 and 1185):
+    /// the floor's and the walls' from `RoomSurfaces.effective(room:layout:)`, the rugs' from the pieces the layout's
+    /// rug items name, a rug piece with a model left out. `files` holds each whose file `library` has, by its name
+    /// (none without a library); `rugImages` each rug piece's image, by piece ID, file or not, so the exporter can say
+    /// which surface it drew in its color.
     public static func surfaceImages(
         room: Room, layout: Layout?, pieces: [Piece], library: SurfaceImageLibrary?
     ) -> (files: [String: URL], rugImages: [String: SurfaceImage]) {
-        var named: [SurfaceImage] = RoomSurfaces.effective(room: room, layout: layout).wallFinishes
-            .compactMap(\.finish.image)
+        let surfaces = RoomSurfaces.effective(room: room, layout: layout)
+        var named: [SurfaceImage] = [surfaces.floor?.image].compactMap { $0 }
+        named += surfaces.wallFinishes.compactMap(\.finish.image)
         var rugImages: [String: SurfaceImage] = [:]
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for item in layout?.items ?? [] where item.kind == .rug {
@@ -101,10 +102,12 @@ public struct VisionExport: Sendable, Equatable {
         return (files, rugImages)
     }
 
-    /// Every image the room's or layout's walls, or a rug piece without a model the layout names, show, each once:
-    /// what a send asks iCloud Drive for by name before it exports (decision 825).
+    /// Every image the room's or layout's floor or walls, or a rug piece without a model the layout names, show, each
+    /// once: what a send asks iCloud Drive for by name before it exports (decisions 825 and 1185).
     public static func namedImages(room: Room, layout: Layout, pieces: [Piece]) -> [SurfaceImage] {
-        var named = RoomSurfaces.effective(room: room, layout: layout).wallFinishes.compactMap(\.finish.image)
+        let surfaces = RoomSurfaces.effective(room: room, layout: layout)
+        var named: [SurfaceImage] = [surfaces.floor?.image].compactMap { $0 }
+        named += surfaces.wallFinishes.compactMap(\.finish.image)
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for item in layout.items where item.kind == .rug {
             if let piece = item.pieceID.flatMap({ byID[$0] }), piece.modelFile == nil, let image = piece.surfaceImage {
@@ -118,16 +121,19 @@ public struct VisionExport: Sendable, Equatable {
     /// What an anchored send draws (decision 846): the files of the layout's proposed wall images and of its rug
     /// pieces' images (a piece with a model left out), by file name, each whose file `library` has; the rug pieces'
     /// images by piece ID; and every image named, each once, file or not, for iCloud Drive to be asked for. Never the
-    /// room's recorded finishes' images, which the headset does not draw (decision 844).
+    /// room's recorded finishes' images, which the headset does not draw (decision 844), and never the floor's image or
+    /// a tiled image, which the scene's stripped copy does not name (`HeadsetSurfaces`, decision 1186), so iCloud Drive
+    /// is not asked for files the headset will not draw.
     public static func anchoredImages(
         room: Room, layout: Layout, pieces: [Piece], library: SurfaceImageLibrary?
     ) -> (files: [String: URL], rugImages: [String: SurfaceImage], named: [SurfaceImage]) {
         var named = RoomSurfaces.proposedWallFinishes(room: room, layout: layout).compactMap(\.finish.image)
+            .filter { $0.tile == nil }
         var rugImages: [String: SurfaceImage] = [:]
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for item in layout.items where item.kind == .rug {
             guard let pieceID = item.pieceID, let piece = byID[pieceID], piece.modelFile == nil,
-                let image = piece.surfaceImage
+                let image = piece.surfaceImage, image.tile == nil
             else { continue }
             rugImages[pieceID] = image
             named.append(image)
@@ -139,13 +145,6 @@ public struct VisionExport: Sendable, Equatable {
             if case .success(let url) = library?.fileURL(for: image) { files[image.fileName] = url }
         }
         return (files, rugImages, named)
-    }
-
-    /// Whether the headset would paint anything of the layout: a proposed wall finish with a color or an image, or a
-    /// rug piece's image (decision 844).
-    public static func hasAnchoredPaint(room: Room, layout: Layout, pieces: [Piece]) -> Bool {
-        RoomSurfaces.proposedWallFinishes(room: room, layout: layout).contains { $0.finish.isPainted }
-            || !anchoredImages(room: room, layout: layout, pieces: pieces, library: nil).rugImages.isEmpty
     }
 
     /// Whether the export shows any image.

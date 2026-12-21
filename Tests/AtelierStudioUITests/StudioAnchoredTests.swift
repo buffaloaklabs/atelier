@@ -381,6 +381,63 @@
             #expect(viewer.sent.last.map { Set($0.imageFiles.keys) } == [second.fileName])
         }
 
+        /// `image` tiled in a made-up half-meter straight repeat cut from itself.
+        private func tiled(_ image: SurfaceImage) -> SurfaceImage {
+            var copy = image
+            copy.tile = SurfaceTile(
+                width: 0.5, height: 0.5, match: .straight, repeatWidth: 0.5, repeatHeight: 0.5, widthSource: .page,
+                heightSource: .page,
+                original: SurfaceTile.Original(
+                    digest: image.digest, fileExtension: image.fileExtension, pixelWidth: 1, pixelHeight: 1),
+                crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 1, height: 1))
+            return copy
+        }
+
+        /// The stripped scene names no floor image and no tiled image, so iCloud Drive is not asked for them
+        /// (decision 1186).
+        @Test func theFloorsAndTiledImagesAreNotAskedOfICloud() async throws {
+            let (model, _) = await open()
+            let cloud = StandInCloudFiles()
+            model.houseCloud = cloud
+            await model.sendToVisionPro()
+            await model.waitForAnchoredSends()
+            model.dismissSend()
+            let floor = try storedImage(6)
+            let wall = tiled(try storedImage(7))
+            await model.setProposedSurfaces(
+                RoomSurfaces(
+                    floor: SurfaceFinish(kind: .wood, source: .image, image: floor),
+                    wallFinishes: [
+                        WallFinish(
+                            wallID: "wall-2",
+                            finish: SurfaceFinish(
+                                kind: .paint, source: .image, image: wall))
+                    ]),
+                replacing: model.proposedSurfaces)
+            await model.waitForAnchoredSends()
+            #expect(cloud.downloadedFiles.isEmpty)
+            let stretched = try storedImage(8)
+            await propose(model, wall: "wall-3", SurfaceFinish(kind: .other, source: .image, image: stretched))
+            #expect(
+                cloud.downloadedFiles == [[house.url.appending(path: "images").appending(path: stretched.fileName)]])
+        }
+
+        /// A proposal whose only look is a tiled image is not painted by the headset, so an older headset is not told
+        /// it cannot show it (decision 1186).
+        @Test func aTiledImageAloneIsNotPaint() async throws {
+            let (model, viewer) = await open()
+            viewer.drawsFinishes = false
+            await model.sendToVisionPro()
+            await model.waitForAnchoredSends()
+            model.dismissSend()
+            let image = tiled(try storedImage(9))
+            await propose(model, SurfaceFinish(kind: .paint, source: .image, image: image))
+            #expect(model.anchoredFinishesNote == nil)
+            await propose(
+                model, SurfaceFinish(kind: .paint, color: LabColor(l: 80, a: 2, b: 12), source: .lab, image: image))
+            #expect(model.anchoredFinishesNote == StudioModel.olderHeadsetNote)
+        }
+
         @Test func aSessionStartAsksForTheImagesAlreadyNamed() async throws {
             let (model, _) = await open()
             let image = try storedImage(5)

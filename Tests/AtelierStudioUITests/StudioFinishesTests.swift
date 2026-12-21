@@ -351,5 +351,71 @@
                 FinishSheet.importing(
                     .failure(.noColor), surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own) == nil)
         }
+
+        // MARK: Floor images and tiles (decision 1190)
+
+        private static let tiledFloor: SurfaceImage = {
+            let original = SurfaceTile.Original(
+                digest: String(repeating: "a1", count: 32), fileExtension: .png, pixelWidth: 600, pixelHeight: 240)
+            let tile = SurfaceTile(
+                width: 1.905, height: 0.762, match: .straight, repeatWidth: 1.905, repeatHeight: 0.762,
+                widthSource: .owner, heightSource: .owner, original: original,
+                crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 600, height: 240), directionDegrees: 90)
+            return SurfaceImage(digest: String(repeating: "b2", count: 32), fileExtension: .png, tile: tile)
+        }()
+
+        private func schemaVersion(of file: URL) throws -> Int? {
+            let object = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+            return object?["schemaVersion"] as? Int
+        }
+
+        @Test func aFloorImageIsSavedOnTheRoom() async throws {
+            let model = try await openGood()
+            var floor = oak
+            floor.image = SurfaceImage(digest: String(repeating: "c3", count: 32), fileExtension: .jpg)
+            let wanted = RoomSurfaces(floor: floor)
+            await model.setRoomSurfaces(wanted, replacing: model.roomSurfaces)
+            #expect(model.notice == nil)
+            let store = try house.store(forRoom: "living-rect")
+            #expect(try schemaVersion(of: store.url.appending(path: "room.json")) == 9)
+            #expect(try store.room().surfaces?.floor?.image == floor.image)
+            #expect(model.roomSurfaces == wanted)
+            #expect(FinishText.chip(model.roomSurfaces?.floor) == "Wood · White oak · image")
+        }
+
+        @Test func aTiledProposalIsAnUndoableEdit() async throws {
+            let model = try await openGood()
+            var floor = oak
+            floor.image = Self.tiledFloor
+            let proposal = RoomSurfaces(floor: floor)
+            await model.setProposedSurfaces(proposal, replacing: model.proposedSurfaces)
+            let store = try house.store(forRoom: "living-rect")
+            let file = store.url.appending(path: "designs/good.json")
+            #expect(try schemaVersion(of: file) == 7)
+            #expect(try store.layout(variant: "good").proposedSurfaces == proposal)
+            #expect(model.session?.undoName == "Proposed Finishes")
+            #expect(FinishText.proposed(model.proposedSurfaces?.floor, room: nil) == "Wood · White oak · tiled")
+            await model.undo()
+            #expect(model.proposedSurfaces == nil)
+            #expect(try store.layout(variant: "good").proposedSurfaces == nil)
+            #expect(try schemaVersion(of: file).map { $0 < 7 } == true)
+            await model.redo()
+            #expect(model.proposedSurfaces == proposal)
+        }
+
+        /// An image entered for the floor lands on the floor's form, and the sheet's surfaces carry it.
+        @Test func theSheetMakesAFloorWithItsImage() throws {
+            let room = try fixtureCatalog.room("living-rect")
+            var floor: FinishForm? = FinishForm(oak)
+            FinishSheet.applying(Self.tiledFloor, toFloor: &floor)
+            #expect(floor?.image == Self.tiledFloor)
+            let made = try #require(try FinishSheet.surfaces(floor: floor, walls: nil, own: [:], room: room).get())
+            #expect(made.floor?.image == Self.tiledFloor && made.floor?.name == "White oak")
+            #expect(made.walls == nil && made.wallFinishes.isEmpty)
+            // A floor form cleared meanwhile takes nothing.
+            var cleared: FinishForm? = nil
+            FinishSheet.applying(Self.tiledFloor, toFloor: &cleared)
+            #expect(cleared == nil)
+        }
     }
 #endif

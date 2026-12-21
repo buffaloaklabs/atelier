@@ -118,8 +118,9 @@ public struct SurfaceFinish: Codable, Sendable, Equatable {
     /// The owner's or the source's words, a paint code included. A label only.
     public var name: String?
     public var source: FinishSource
-    /// An image stretched over the whole surface (decision 820), on a wall only: the room's or a proposal's `walls`
-    /// entry, or a wall's own. It covers the color, which is kept for when the image is removed.
+    /// An image over the whole surface (decision 820), stretched, or repeated at its tile's real size: on a wall,
+    /// through the room's or a proposal's `walls` entry or a wall's own, or on the floor (decision 1183). It covers the
+    /// color, which is kept for when the image is removed.
     public var image: SurfaceImage?
 
     /// The longest `name` or imported value, after trimming.
