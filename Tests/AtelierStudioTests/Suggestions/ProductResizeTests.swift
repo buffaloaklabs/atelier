@@ -128,17 +128,21 @@ struct ProductResizeTests {
         #expect(size == expected)
     }
 
+    /// A taller chair, 1.1 m outside the height tolerance, over the same footprints, so the two resizes together add
+    /// no hard failure.
     @Test func aGroupResizesEveryItemInOneOffer() throws {
         let setting = try Plan.setting()
         let armchair = try #require(setting.layout.item("armchair-1"))
-        let nearest = try Self.nearest([Plan.product("wide", like: armchair, width: 1.2)], for: armchair)
+        var product = Plan.product("tall", like: armchair)
+        product.size = ProductSize(width: 0.85, depth: 0.85, height: 1.1, readFrom: .fields, heldOut: false)
+        let nearest = try Self.nearest([product], for: armchair)
         let fits = Self.stub(.fits(plainScore: 0.9), report: setting.report)
         let result = try Self.check(nearest, items: ["armchair-1", "reading-chair-1"], setting, fitCheck: fits)
         guard case .offered(let operations, let size, let delta) = result else {
             Issue.record("\(result)")
             return
         }
-        let expected = ItemSize(width: 1.2, depth: 0.85, height: 0.85)
+        let expected = ItemSize(width: 0.85, depth: 0.85, height: 1.1)
         #expect(
             operations == [
                 .resize(itemID: "armchair-1", size: expected), .resize(itemID: "reading-chair-1", size: expected),
@@ -166,13 +170,43 @@ struct ProductResizeTests {
         #expect(words == "reading-chair-1 is locked")
     }
 
+    /// Two armchairs side by side, 5 cm apart, each `.fits` resized alone (stubbed), overlap once both are widened to
+    /// 1.2 m: the combined layout adds a hard failure, so no offer.
+    @Test func aGroupWhoseResizedMembersCollideIsRefused() throws {
+        let setting = try Plan.setting()
+        var layout = setting.layout
+        var left = try #require(layout.item("armchair-1"))
+        left.id = "chair-a"
+        left.zoneID = nil
+        left.yawDegrees = 0
+        left.position = Vec2(x: 1.5, z: 2.0)
+        var right = left
+        right.id = "chair-b"
+        right.position = Vec2(x: 2.4, z: 2.0)
+        layout.items = [left, right]
+        layout.zones = []
+        layout = try layout.validated(in: setting.room.room)
+        let before = RuleCatalog.standard.evaluate(prepared: setting.room, layout: layout)
+        #expect(before.isValid)
+
+        let nearest = try Self.nearest([Plan.product("wide", like: left, width: 1.2)], for: left)
+        let fits = Self.stub(.fits(plainScore: 0.9), report: before)
+        let result = try Self.check(nearest, items: ["chair-a", "chair-b"], setting, layout: layout, fitCheck: fits)
+        guard case .refused(let words) = result else {
+            Issue.record("\(result)")
+            return
+        }
+        #expect(words.hasPrefix("The resized items fail: "))
+        #expect(words.contains(RuleCatalog.displayName(of: "noOverlap")))
+    }
+
     @Test func theBuilderSetsResizeOnlyOnTheNearestGap() throws {
         let setting = try Plan.setting()
         let sofa = try #require(setting.layout.item("sofa-1"))
         let armchair = try #require(setting.layout.item("armchair-1"))
-        let products = [
-            Plan.product("w1", like: sofa, width: 2.9), Plan.product("chair", like: armchair, width: 0.83),
-        ]
+        var tall = Plan.product("tall", like: sofa)
+        tall.size = ProductSize(width: 2.2, depth: 0.95, height: 1.05, readFrom: .fields, heldOut: false)
+        let products = [tall, Plan.product("chair", like: armchair, width: 0.83)]
         let plan = ProductPlanBuilder.build(setting.input(products), fitCheck: setting.stub().check)
         guard case .noneWithinTolerance = Plan.gap(plan, "sofa-1") else {
             Issue.record("\(Plan.summary(plan))")
@@ -182,11 +216,21 @@ struct ProductResizeTests {
             Issue.record("\(String(describing: Plan.row(plan, "sofa-1")?.resize))")
             return
         }
-        #expect(operations == [.resize(itemID: "sofa-1", size: ItemSize(width: 2.9, depth: 0.95, height: 0.85))])
+        #expect(operations == [.resize(itemID: "sofa-1", size: ItemSize(width: 2.2, depth: 0.95, height: 1.05))])
         #expect(Plan.proposal(plan, "armchair-1") != nil)
         for row in plan.rows where row.id != "sofa-1" {
             #expect(row.resize == nil, "\(row.id)")
         }
+
+        // A `noneFits` gap row carries no offer.
+        let failing = ProductPlanBuilder.build(
+            setting.input([Plan.product("c1", like: armchair, width: 0.83)]),
+            fitCheck: setting.stub(failing: ["c1"]).check)
+        guard case .noneFits = Plan.gap(failing, "armchair-1") else {
+            Issue.record("\(Plan.summary(failing))")
+            return
+        }
+        #expect(Plan.row(failing, "armchair-1")?.resize == nil)
     }
 
     @Test func nothingIsAppliedByTheCheck() throws {

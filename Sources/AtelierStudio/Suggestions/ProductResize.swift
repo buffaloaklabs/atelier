@@ -6,7 +6,8 @@ public enum ProductResizeCheck: Sendable {
     /// The edits (one `.resize` per item, to the product's size oriented per item through
     /// `SuggestionMatcher.transientPiece`) and Core's delta from the layout as it is.
     case offered(operations: [EditOperation], size: ItemSize, delta: ReportDelta)
-    /// Not offered: the first member's verdict that was not `.fits`, or EditApplier's refusal in words.
+    /// Not offered: the first member's verdict that was not `.fits`, EditApplier's refusal, or the first hard failure the
+    /// resizes together add, in words.
     case refused(String)
 }
 
@@ -16,7 +17,8 @@ public enum ProductResizeCheck: Sendable {
 public enum ProductResize {
     /// Each member is checked with `fitCheck` and must be `.fits` (placed as it is: a resize moves no other item, so
     /// `.fitsAfterMoving` refuses); then the resizes go through `EditApplier` together, and the delta is
-    /// `ReportDelta(before: full report of the layout, after: full report of the resized layout)` under `profile`.
+    /// `ReportDelta(before: full report of the layout, after: full report of the resized layout)` under `profile`. A
+    /// hard finding failing in the resized layout and not before refuses the offer, in `PieceFitText`'s words.
     public static func check(
         nearest: SuggestionCandidate, items: [PlacedItem], layout: Layout, variant: String, room: PreparedRoom,
         profile: DesignProfile?, fitCheck: ProductFitChecking
@@ -38,6 +40,11 @@ public enum ProductResize {
         let delta = ReportDelta(
             before: RuleCatalog.standard.evaluate(prepared: room, layout: layout, profile: profile),
             after: RuleCatalog.standard.evaluate(prepared: room, layout: resized, profile: profile))
+        // Each member was checked with only itself resized; neighbors resized together may still collide or close a
+        // walkway, so a hard failure the resized layout adds refuses the offer.
+        if let added = delta.findings.first(where: { $0.change == .newHardFailure })?.after {
+            return .refused("The resized items fail: \(PieceFitText.failure(added))")
+        }
         let size = SuggestionMatcher.transientPiece(for: nearest, item: first).size
         return .offered(operations: operations, size: size, delta: delta)
     }
