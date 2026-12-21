@@ -121,6 +121,37 @@
             #expect(transport.requests.count == 3)
         }
 
+        /// A judgments file torn by two writers (decision 1350): the pass and `status` read past it, say on standard
+        /// error how many lines they skipped, and the pass judges the skipped product again.
+        @Test func aTornJudgmentLineIsSkippedAndTold() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let model = Self.model(profiles: try BakeoffCommandSupport.profileIDs(data: data))
+            _ = try await Self.run(
+                ["index", "made-up", "--limit", "3", "--no-kind-model", "--model", "stand-in"], data: data,
+                model: model)
+            let store = SuggestionStore(dataDirectory: data)
+            let judged = Set(try store.judgments().keys)
+            #expect(judged.count == 3)
+            var text = try String(contentsOf: store.judgmentsFile, encoding: .utf8)
+            let first = try #require(text.firstIndex(of: "\n"))
+            text.replaceSubrange(text.startIndex..<text.index(first, offsetBy: -40), with: "")
+            try Data(text.utf8).write(to: store.judgmentsFile)
+            #expect(try store.readJudgments().skippedLines == 1)
+
+            let status = try await Self.run(["status"], data: data, model: model)
+            #expect(
+                status.errorText.contains("Skipped 1 unreadable line in judgments.jsonl."),
+                "\(status.outputText) \(status.errorText)")
+            let again = try await Self.run(
+                ["index", "made-up", "--limit", "3", "--no-kind-model", "--model", "stand-in"], data: data,
+                model: model)
+            #expect(
+                again.errorText.contains("Skipped 1 unreadable line in judgments.jsonl."),
+                "\(again.outputText) \(again.errorText)")
+            #expect(judged.isSubset(of: try store.judgments().keys), "\(again.outputText)")
+        }
+
         /// The stand-in judges from names alone, so its pass fetches no photo (decision 1007).
         @Test func aStandInPassFetchesNoPhoto() async throws {
             let data = try Self.dataDirectory()
