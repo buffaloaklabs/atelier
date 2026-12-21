@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// One separate object Vision finds in a product photo: its instance number, its box and its mask's share of the frame.
 public struct PhotoSubject: Sendable, Equatable, Codable {
@@ -106,11 +107,17 @@ public protocol PhotoSubjectFinding: Sendable {
 }
 
 /// Answers from a table keyed by file-name suffix, as `StandInPhotoContent` does, and copies one fixed image as every
-/// cut-out; a photo not in the table reads as unreadable. Writes no pixel of its own.
+/// cut-out; a photo not in the table reads as unreadable. Counts the photos it was asked to find objects in. Writes no
+/// pixel of its own.
 public struct StandInSubjectFinder: PhotoSubjectFinding {
+    private final class Calls: Sendable {
+        let finds = Mutex(0)
+    }
+
     public var table: [String: PhotoSubjects]
     public var cutOutImage: URL
     public var shortSide: Int
+    private let log = Calls()
 
     public init(_ subjects: [String: PhotoSubjects], cutOut: URL, shortSide: Int = 1024) {
         self.table = subjects
@@ -118,13 +125,19 @@ public struct StandInSubjectFinder: PhotoSubjectFinding {
         self.shortSide = shortSide
     }
 
+    /// How often the objects of a photo were asked for, every photo counted together.
+    public var findCalls: Int { log.finds.withLock { $0 } }
+
     private func lookUp(_ photo: URL) -> PhotoSubjects? {
         let name = photo.lastPathComponent
         if let exact = table[name] { return exact }
         return table.keys.sorted().first { name.hasSuffix($0) }.flatMap { table[$0] }
     }
 
-    public func subjects(in photo: URL) async -> PhotoSubjects? { lookUp(photo) }
+    public func subjects(in photo: URL) async -> PhotoSubjects? {
+        log.finds.withLock { $0 += 1 }
+        return lookUp(photo)
+    }
 
     public func markedPhoto(of photo: URL, subjects: PhotoSubjects, into file: URL) async -> Bool {
         guard lookUp(photo) != nil, let data = try? Data(contentsOf: photo) else { return false }

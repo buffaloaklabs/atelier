@@ -52,23 +52,26 @@ extension ListingJob {
         let photo = offer.photos[index]
         let key = PhotoPreparationState.SuggestionKey(photo: photo, model: modelName)
         if let asked = photoPreparation.suggestions[key] { return await asked.value?.reading }
+        // The task itself keeps the reading, or forgets a call that was not made, before any caller resumes, so no
+        // caller can ask about the same words again in between.
         let asking = Task { () -> PhotoReadingOutcome? in
             guard await self.needsInstruction(index, in: offer),
-                let found = await self.subjects(of: photo), !found.subjects.isEmpty
-            else { return nil }
-            return await self.read(photo, subjects: found, instruction: nil, modelName: modelName, with: instructor)
+                let found = await self.subjects(of: photo), !found.subjects.isEmpty,
+                let outcome = await self.read(
+                    photo, subjects: found, instruction: nil, modelName: modelName, with: instructor),
+                outcome.refusal == nil
+            else {
+                self.photoPreparation.suggestions[key] = nil
+                return nil
+            }
+            if let reading = outcome.reading {
+                let words = PhotoInstructionText.cleaned(reading.instruction)
+                self.photoPreparation.readings[.init(photo: photo, instruction: words)] = reading
+            }
+            return outcome
         }
         photoPreparation.suggestions[key] = asking
-        let outcome = await asking.value
-        guard let outcome, outcome.refusal == nil else {
-            photoPreparation.suggestions[key] = nil
-            return nil
-        }
-        if let reading = outcome.reading {
-            let words = PhotoInstructionText.cleaned(reading.instruction)
-            photoPreparation.readings[.init(photo: photo, instruction: words)] = reading
-        }
-        return outcome.reading
+        return await asking.value?.reading
     }
 
     /// Prepares photo `index` of the last offer from `instruction`: the objects to keep are `keeping` when given (the

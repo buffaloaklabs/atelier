@@ -216,6 +216,45 @@ final class ListingJobPromptTests {
         #expect(failing.instructor.calls == 1)
     }
 
+    /// However many ask for one suggestion at once and then prepare with it, one call is made: the reading is kept before
+    /// any of them resumes.
+    @Test func callersSharingASuggestionMakeOneCall() async throws {
+        let setup = try setup(
+            page: try sofaPage(), subjects: ["a-1600.jpg": Self.busy], readings: ["a-1600.jpg": Self.suggestion])
+        let (job, offer) = try await offered(setup)
+        let photo = try index(of: "a-1600.jpg", in: offer)
+        try await withThrowingTaskGroup(of: Set<Int>.self) { group in
+            for _ in 0..<8 {
+                group.addTask {
+                    let suggested = try #require(await job.suggestedInstruction(forPhoto: photo, modelName: "stand-in"))
+                    return try await job.prepare(
+                        photo: photo, instruction: suggested.instruction, modelName: "stand-in"
+                    ).kept
+                }
+            }
+            for try await kept in group { #expect(kept == [2]) }
+        }
+        #expect(setup.instructor.calls == 1)
+    }
+
+    /// Vision runs once per photo, for the template, the suggestion and every preparation, however many ask at once.
+    @Test func aPhotosObjectsAreFoundOnce() async throws {
+        let setup = try setup(
+            page: try sofaPage(), subjects: ["a-1600.jpg": Self.busy, "b-1600.jpg": Self.single],
+            readings: ["a-1600.jpg": Self.suggestion])
+        let finder = try #require(setup.services.subjects as? StandInSubjectFinder)
+        let (job, offer) = try await offered(setup)
+        let photo = try index(of: "a-1600.jpg", in: offer)
+        async let template = job.templateInstruction(forPhoto: photo)
+        async let suggestion = job.suggestedInstruction(forPhoto: photo, modelName: "stand-in")
+        _ = await (template, suggestion)
+        _ = try await job.prepare(photo: photo, instruction: "Keep the sofa", modelName: "stand-in")
+        _ = try await job.prepare(photo: photo, instruction: "Keep the sofa", keeping: [1], modelName: nil)
+        #expect(finder.findCalls == 1)
+        _ = await job.templateInstruction(forPhoto: try index(of: "b-1600.jpg", in: offer))
+        #expect(finder.findCalls == 2)
+    }
+
     /// Every line of the request is one cleaned line, so a page's words cannot forge another line of the prompt
     /// (decision 1071).
     @Test func aPageLineHoldingANewlineReachesTheRequestAsOneLine() throws {
