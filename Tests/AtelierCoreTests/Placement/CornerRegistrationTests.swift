@@ -45,6 +45,15 @@ struct CornerRegistrationTests {
             CornerRegistration.pair(for: withLight[0], among: withLight, in: room) == CornerPair(first: 0, second: 1))
     }
 
+    @Test func aRugDoesNotSteerThePair() throws {
+        let room = try placementRoom()
+        // Backed 1 cm off wall-2 (z = 4.88): the back corners are 0.01 m from it, the front ones on the rug.
+        let sofa = placementItem("sofa", .sofa, width: 2.2, depth: 0.95, x: 1.8, z: 4.395, yaw: 180)
+        let rug = placementItem("rug", .rug, width: 2.4, depth: 1.8, height: 0.01, x: 1.8, z: 3.3)
+        let targets = PlacementTargets.make(layout: try placementLayout([sofa, rug]), room: room, snaps: [])
+        #expect(CornerRegistration.pair(for: targets[0], among: targets, in: room) == CornerPair(first: 0, second: 1))
+    }
+
     @Test func aPieceInTheOpenTakesItsFrontEdgeOnATie() throws {
         let room = try placementRoom()
         let table = placementItem("table", .coffeeTable, width: 1.2, depth: 0.6, x: 4.27 / 2, z: 4.88 / 2)
@@ -178,6 +187,19 @@ struct CornerRegistrationTests {
         #expect(targets.map(CornerRegistration.mayBeRound) == [true, false, false, false])
     }
 
+    @Test func aSquareLampOrPlantKeepsItsOnePinch() throws {
+        let room = try placementRoom()
+        let items = [
+            placementItem("lamp", .floorLamp, width: 0.4, depth: 0.4, height: 1.6, x: 0.5, z: 0.5),
+            placementItem("plant", .plant, width: 0.5, depth: 0.5, x: 0.5, z: 4.3),
+            placementItem("side-table", .sideTable, width: 0.5, depth: 0.5, x: 3.5, z: 3.5),
+            placementItem(
+                "table-lamp", .tableLamp, width: 0.3, depth: 0.3, x: 3.5, z: 3.5, elevation: 0.6, mount: .surface),
+        ]
+        let targets = PlacementTargets.make(layout: try placementLayout(items), room: room, snaps: [])
+        #expect(targets.map(CornerRegistration.mayBeRound) == [false, false, true, false])
+    }
+
     @Test func basePinchIsTheCenter() throws {
         let room = try placementRoom()
         let lamp = placementItem("lamp", .floorLamp, width: 0.4, depth: 0.4, height: 1.6, x: 0.5, z: 0.5)
@@ -239,6 +261,13 @@ struct CornerRegistrationTests {
         // A turned square inside a larger box covers its own area.
         let turned = OrientedBox(center: Vec2(x: 2, z: 2), width: 0.5, depth: 0.5, yawDegrees: 45)
         #expect(isClose(PlacementFill.fraction(target: turned, measured: target), 1))
+        // A box with a non-finite part covers nothing, and its fill is 0.
+        let lost = OrientedBox(center: Vec2(x: .nan, z: 2), width: 2, depth: 1, yawDegrees: 0)
+        #expect(PlacementFill.covered(target: target, measured: lost).vertices.isEmpty)
+        #expect(PlacementFill.covered(target: lost, measured: target).vertices.isEmpty)
+        #expect(PlacementFill.fraction(target: target, measured: lost) == 0)
+        let spun = OrientedBox(center: Vec2(x: 2, z: 2), width: 2, depth: 1, yawDegrees: .infinity)
+        #expect(PlacementFill.covered(target: target, measured: spun).vertices.isEmpty)
     }
 
     /// The sofa backed onto wall-2 in `placementRoom()`, with no snaps.

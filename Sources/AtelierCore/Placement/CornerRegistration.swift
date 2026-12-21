@@ -94,10 +94,11 @@ public enum CornerRegistration {
         }
     }
 
-    /// Whether the panel offers `.across`: a floor or surface piece whose width and depth differ by
+    /// Whether the panel offers `.across`: a piece `method(for:)` reads by `.twoCorners` (a floor or surface piece
+    /// other than a floor lamp, table lamp or plant, which keep their one pinch) whose width and depth differ by
     /// `roundSizeDifference` or less.
     public static func mayBeRound(_ target: PlacementTarget) -> Bool {
-        guard target.placementClass == .floor || target.placementClass == .surface else { return false }
+        guard method(for: target) == .twoCorners else { return false }
         return abs(target.size.width - target.size.depth) <= PlacementConstants.roundSizeDifference + 1e-12
     }
 
@@ -105,12 +106,13 @@ public enum CornerRegistration {
     /// on a tie the earliest of (0, 1), (1, 2), (2, 3), (3, 0).
     ///
     /// A corner's clearance is its distance to the nearest wall segment or other floor target's footprint at its
-    /// ghost's pose, 0 inside one. A pair's clearance is the lesser of its two corners', and pairs within 1e-9 m of
+    /// ghost's pose, 0 inside one. A rug is no obstacle: the owner stands and pinches on it. A pair's clearance is the lesser of its two corners', and pairs within 1e-9 m of
     /// each other tie, so a piece in the open takes its front edge.
     public static func pair(for target: PlacementTarget, among targets: [PlacementTarget], in room: Room) -> CornerPair
     {
         let corners = box(of: target).corners
-        let others = targets.filter { $0.itemID != target.itemID && $0.placementClass == .floor }.map {
+        let others = targets.filter { $0.itemID != target.itemID && $0.placementClass == .floor && $0.kind != .rug }.map
+        {
             box(of: $0).shape
         }
         let walls = room.walls.map(\.segment)
@@ -215,9 +217,12 @@ public enum CornerRegistration {
 
 /// The part of a target's footprint a measured footprint covers, drawn solid in the grade's color (decision 1296).
 public enum PlacementFill {
-    /// The part of `target` that `measured` covers.
+    /// The part of `target` that `measured` covers; empty when either box has a non-finite corner.
     public static func covered(target: OrientedBox, measured: OrientedBox) -> Polygon {
-        Polygon(vertices: target.corners).clipped(toConvex: measured.corners)
+        let targetCorners = target.corners
+        let measuredCorners = measured.corners
+        guard (targetCorners + measuredCorners).allSatisfy(\.isFinite) else { return Polygon(vertices: []) }
+        return Polygon(vertices: targetCorners).clipped(toConvex: measuredCorners)
     }
 
     /// Its area over the target's, in 0...1; 0 for a target with no area.

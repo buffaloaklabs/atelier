@@ -79,8 +79,8 @@ public enum PlacementConstants {
     /// interpretation.
     public static let wallBackedDegrees = 2.0
 
-    /// How far a pinched diagonal may differ from the piece's own before the pinches are refused as not its corners:
-    /// 2″ (5.08 cm). Source: interpretation.
+    /// How far the distance between two pinched corners may differ from the piece's own before the owner is asked to
+    /// check them (`TouchGeometry.needsCheck`); the pose is still read: 2″ (5.08 cm). Source: interpretation.
     public static let cornerMismatch = 2 * Length.metersPerInch
 
     /// The least distance between two pinches that are read as two points: 0.05 m (about 2″). Source: interpretation.
