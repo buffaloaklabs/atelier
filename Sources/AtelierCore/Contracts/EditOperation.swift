@@ -36,6 +36,9 @@ public enum EditOperation: Sendable, Equatable {
     /// Set the window coverings the layout proposes instead of the room's, the whole `proposedCoverings`, or clear them
     /// with `nil` (decision 883). Moves nothing; in a batch the last one wins.
     case setCoverings([OpeningCovering]?)
+    /// Give the zone `zoneID` a new purpose. Moves nothing, as `setProfile` moves nothing; a `changeZoneIntent` the
+    /// owner asks for is proposed as this followed by the alternative's moves (decision 1201).
+    case setZonePurpose(zoneID: String, purpose: ZonePurpose)
 }
 
 /// What `setPiece` puts on an item: the piece's ID, and its kind and size as the catalog held them when it was chosen,
@@ -99,6 +102,7 @@ extension EditOperation: Codable {
         case setPiece
         case setSurfaces
         case setCoverings
+        case setZonePurpose
     }
 
     public init(from decoder: any Decoder) throws {
@@ -133,6 +137,10 @@ extension EditOperation: Codable {
             self = .setSurfaces(try container.decodeIfPresent(RoomSurfaces.self, forKey: .surfaces))
         case .setCoverings:
             self = .setCoverings(try container.decodeIfPresent([OpeningCovering].self, forKey: .coverings))
+        case .setZonePurpose:
+            self = .setZonePurpose(
+                zoneID: try container.decode(String.self, forKey: .zoneID),
+                purpose: try container.decode(ZonePurpose.self, forKey: .purpose))
         }
     }
 
@@ -193,6 +201,10 @@ extension EditOperation: Codable {
         case .setCoverings(let coverings):
             try container.encode(Tag.setCoverings, forKey: .type)
             try container.encodeIfPresent(coverings, forKey: .coverings)
+        case .setZonePurpose(let zoneID, let purpose):
+            try container.encode(Tag.setZonePurpose, forKey: .type)
+            try container.encode(zoneID, forKey: .zoneID)
+            try container.encode(purpose, forKey: .purpose)
         }
     }
 }

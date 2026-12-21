@@ -283,6 +283,56 @@ struct EditApplierTests {
         #expect(result.layout == layout)
     }
 
+    /// `setZonePurpose` changes the zone's purpose and moves nothing (decision 1201).
+    @Test func setZonePurposeChangesOnlyThePurpose() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let zone = try #require(layout.zones.first)
+        #expect(zone.purpose != .reading)
+        let result = EditApplier.apply([.setZonePurpose(zoneID: zone.id, purpose: .reading)], to: layout, in: room)
+        #expect(result.refused.isEmpty)
+        #expect(result.applied == [0])
+        let edited = try #require(result.layout)
+        #expect(edited.zones.first { $0.id == zone.id }?.purpose == .reading)
+        #expect(edited.items == layout.items)
+        var expectedZones = layout.zones
+        expectedZones[0].purpose = .reading
+        #expect(edited.zones == expectedZones)
+    }
+
+    @Test func setZonePurposeOfAnUnknownZoneIsRefused() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply([.setZonePurpose(zoneID: "zone-9", purpose: .reading)], to: layout, in: room)
+        #expect(result.applied.isEmpty)
+        #expect(result.refused.map(\.reason) == [.unknownZone])
+        #expect(result.refused.first?.message.contains("zone-9") == true)
+        #expect(result.layout == layout)
+    }
+
+    /// The five operations the designer conversation resolves into others stay refused when handed over raw
+    /// (decision 1201).
+    @Test func theFiveStayUnsupported() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let operations: [EditOperation] = [
+            .swap(itemID: "sofa-1", constraint: "something narrower"),
+            .add(
+                item: ItemIntent(
+                    id: "plant-2", kind: .plant, zoneID: "media", widthRange: LengthRange(min: 0.3, max: 0.5),
+                    depthRange: LengthRange(min: 0.3, max: 0.5), heightRange: LengthRange(min: 0.5, max: 1.5),
+                    required: false, isAnchor: false, mount: .floor)),
+            .restyle(instruction: "brighter"),
+            .changeZoneIntent(zoneID: "media", purpose: .reading),
+            .tryAlternative(scope: .zone(id: "media")),
+        ]
+        for operation in operations {
+            let result = EditApplier.apply([operation], to: layout, in: room)
+            #expect(result.refused.map(\.reason) == [.unsupported], "\(operation)")
+            #expect(result.layout == layout)
+        }
+    }
+
     @Test func aNonFinitePositionIsRefused() throws {
         let room = try Self.room()
         let layout = try Self.layout()

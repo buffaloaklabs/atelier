@@ -217,6 +217,7 @@ enum Samples {
             OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .honeycomb, source: .lab))
         ]),
         .setCoverings(nil),
+        .setZonePurpose(zoneID: "reading", purpose: .work),
     ]
 
     static let house = HouseManifest(name: "Maple Street", rooms: ["living", "primary-bedroom", "office-2"])

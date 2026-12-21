@@ -12,9 +12,10 @@ import Foundation
 /// size differs too, else a `resize` when the size differs; then `move`, `rotate` and `lock` or `unlock`, each only
 /// when that field differs. A rider lifted by its support's new piece differs in `elevation`, so it is removed and
 /// placed again. Then a `setProfile` when `provenance.profileID` differs (decision 285), a `setSurfaces` when
-/// `proposedSurfaces` differs (decision 766), and last a `setCoverings` when `proposedCoverings` differs (decision
-/// 883). Zones,
-/// the style direction and the rest of the provenance are not compared, and equal layouts give `[]`.
+/// `proposedSurfaces` differs (decision 766), a `setCoverings` when `proposedCoverings` differs (decision 883), and
+/// last a `setZonePurpose` for each zone of `after`, in order, whose purpose differs from the zone of that ID in
+/// `before` (decision 1201). A zone added, removed or changed in anything but its purpose, the style direction and the
+/// rest of the provenance are not compared, and equal layouts give `[]`.
 ///
 /// The operations describe the change; they are not meant to be replayed through `EditApplier`, which would carry
 /// riders with a moved support that the diff already moves on its own.
@@ -64,6 +65,12 @@ public enum LayoutDiff {
         }
         if before.proposedCoverings != after.proposedCoverings {
             style.append(.setCoverings(after.proposedCoverings))
+        }
+        var earlierZones: [String: Zone] = [:]
+        for zone in before.zones where earlierZones[zone.id] == nil { earlierZones[zone.id] = zone }
+        for zone in after.zones {
+            guard let previous = earlierZones[zone.id], previous.purpose != zone.purpose else { continue }
+            style.append(.setZonePurpose(zoneID: zone.id, purpose: zone.purpose))
         }
         return removals + changes + style
     }

@@ -41,6 +41,39 @@ final class EditSessionTests {
 
     private enum Failure: Error { case notApplied }
 
+    /// A step from the designer conversation records the owner's request on each of its lines (decision 1202).
+    @Test func aStepsLinesAllCarryItsRequest() throws {
+        var session = try openGood()
+        let original = session.layout
+        let operations = GroupMove.operations(
+            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original)
+        #expect(operations.count == 2)
+        let request = EditRequestRecord(
+            words: "Pull the sofa and the armchair\naway from the wall",
+            requested: .tryAlternative(scope: .zone(id: "media")))
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = try requireApplied(try session.apply(operations, named: "Move 2 items", at: date, request: request))
+        let history = try store().history()
+        #expect(history.count == 2)
+        #expect(history.compactMap(\.operation) == operations)
+        #expect(history.allSatisfy { $0.request == request })
+        #expect(history.allSatisfy { $0.schemaVersion == HistoryEntry.conversationSchemaVersion })
+        #expect(Set(history.map(\.timestamp)).count == 1)
+        #expect(request.words == "Pull the sofa and the armchair away from the wall")
+
+        // One operation with a request goes through the single-operation path and carries it too.
+        let plant = try #require(session.layout.item("plant-1"))
+        _ = try requireApplied(
+            try session.apply(
+                .move(itemID: "plant-1", position: plant.position + Vec2(x: 0.05, z: 0)), at: date, request: request))
+        #expect(try store().history().last?.request == request)
+        // Without one, a line is written as before.
+        _ = try requireApplied(try session.apply(.lock(itemID: "plant-1"), at: date))
+        let last = try #require(try store().history().last)
+        #expect(last.request == nil && last.schemaVersion == HistoryEntry.editSchemaVersion)
+        #expect(EditSession.stepName(.setZonePurpose(zoneID: "zone-1", purpose: .reading)) == "Set zone-1 to Reading")
+    }
+
     @Test func severalMovesAreOneStep() throws {
         var session = try openGood()
         let original = session.layout
