@@ -126,6 +126,43 @@ public struct LearnedTargets: Codable, Sendable, Equatable {
     }
 }
 
+extension LearnedTargets {
+    /// These targets with `proposal` accepted on `date`: it replaces the measure's target and any declined proposal for
+    /// it. A measure `profile.md` targets is stored too, and the loader's merge lets the hand-written target win
+    /// (decision 1240), so the accepted one takes effect if the owner removes theirs.
+    public func accepting(_ proposal: TasteProposal, at date: Date) -> LearnedTargets {
+        var result = self
+        result.targets.removeAll { $0.tendency.measure == proposal.measure }
+        result.targets.append(
+            Target(
+                tendency: proposal.proposed, acceptedAt: date, liked: proposal.liked.count,
+                disliked: proposal.disliked.count, roomTypes: proposal.roomTypes))
+        result.declined.removeAll { $0.proposed.measure == proposal.measure }
+        result.history.append(Change(action: .accepted, tendency: proposal.proposed, date: date))
+        return result
+    }
+
+    /// These targets with `proposal` declined on `date`, in place of any earlier declined proposal for its measure. A
+    /// target accepted earlier for the measure stays.
+    public func declining(_ proposal: TasteProposal, at date: Date) -> LearnedTargets {
+        var result = self
+        result.declined.removeAll { $0.proposed.measure == proposal.measure }
+        result.declined.append(
+            Declined(proposed: proposal.proposed, sampleCount: proposal.sampleCount, declinedAt: date))
+        result.history.append(Change(action: .declined, tendency: proposal.proposed, date: date))
+        return result
+    }
+
+    /// These targets without the one for `measure`, removed on `date`; unchanged when there is none.
+    public func removing(_ measure: TendencyMeasure, at date: Date) -> LearnedTargets {
+        guard let target = target(measure) else { return self }
+        var result = self
+        result.targets.removeAll { $0.tendency.measure == measure }
+        result.history.append(Change(action: .removed, tendency: target.tendency, date: date))
+        return result
+    }
+}
+
 extension DesignProfile {
     /// The ID of the personal profile made from learned targets alone.
     public static let learnedOnlyID = "learned-taste"

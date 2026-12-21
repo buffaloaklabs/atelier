@@ -462,6 +462,34 @@ struct PlaybookLoaderTests {
         #expect(playbook.learned?.declined.count == 1)
     }
 
+    /// A learned target that asks for what a rule marks down is left out, and the others are merged (decision 1242).
+    @Test func aConflictingLearnedTargetIsSkipped() throws {
+        let learned = try writeLearned([
+            Tendency(measure: .ceilingLightShare, minimum: nil, maximum: 0), Self.lowness,
+        ])
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        let playbook = try Playbook.load(from: Support.shipped, learnedTargets: learned)
+        #expect(playbook.personal?.tendencies == [Self.lowness])
+        #expect(playbook.learned?.targets.count == 2)
+        let skipped = playbook.warnings.compactMap { warning -> (path: String, measure: TendencyMeasure)? in
+            guard case .learnedTargetSkipped(let path, let measure, _) = warning else { return nil }
+            return (path, measure)
+        }
+        #expect(skipped.count == 1)
+        #expect(skipped.first?.path == learned.path)
+        #expect(skipped.first?.measure == .ceilingLightShare)
+    }
+
+    /// With every target skipped there is no personal profile, as with no targets.
+    @Test func aConflictingTargetAloneMakesNoPersonalProfile() throws {
+        // The bound a fit over readings that are all 0 would give.
+        let learned = try writeLearned([Tendency(measure: .ceilingLightShare, minimum: nil, maximum: 1e-9)])
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        let playbook = try Playbook.load(from: Support.shipped, learnedTargets: learned)
+        #expect(playbook.personal == nil)
+        #expect(playbook.personalPath == nil)
+    }
+
     enum BadLearnedFile: CaseIterable {
         case notJSON, newerVersion, minimumAboveMaximum, repeatedMeasure
     }

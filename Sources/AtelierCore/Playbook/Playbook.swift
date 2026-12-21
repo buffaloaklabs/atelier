@@ -18,7 +18,8 @@ public enum PlaybookWarning: Sendable, Equatable, CustomStringConvertible {
     /// The learned targets' file cannot be read, is newer than this build reads or is not valid, so none of its
     /// targets reaches the personal profile (decision 1240). `path` is the file's full path.
     case learnedTargetsIgnored(path: String, reason: String)
-    /// One learned target is left out of the personal profile. `path` is the learned targets' file's full path.
+    /// One learned target is left out of the personal profile, since a rule marks down what it asks for (decision 1242);
+    /// the others are merged. `path` is the learned targets' file's full path.
     case learnedTargetSkipped(path: String, measure: TendencyMeasure, reason: String)
 
     public var description: String {
@@ -139,8 +140,12 @@ public struct Playbook: Sendable {
             switch readLearned(learnedTargets) {
             case .success(let read):
                 learned = read
-                if let merged = merge(read.targets.map(\.tendency), into: handWritten) {
+                let result = merge(read.targets.map(\.tendency), into: handWritten)
+                if let merged = result.profile {
                     personal = (merged, personal?.url ?? learnedTargets)
+                }
+                learnedWarnings += result.skipped.map {
+                    .learnedTargetSkipped(path: learnedTargets.path, measure: $0.measure, reason: $0.reason)
                 }
             case .failure(let ignored):
                 learnedWarnings.append(.learnedTargetsIgnored(path: learnedTargets.path, reason: ignored.reason))
@@ -184,16 +189,27 @@ public struct Playbook: Sendable {
     }
 
     /// `handWritten` with each of `learned` whose measure it does not target added after its own targets, in
-    /// `TendencyMeasure.allCases` order. With no hand-written profile, a profile of `learned` alone, or `nil` when
-    /// `learned` is empty.
-    private static func merge(_ learned: [Tendency], into handWritten: DesignProfile?) -> DesignProfile? {
-        // Task 2: skip each target that conflicts with a rule, with a `learnedTargetSkipped` warning.
-        let added = TendencyMeasure.allCases.compactMap { measure in
-            handWritten?.target(measure) == nil ? learned.first { $0.measure == measure } : nil
+    /// `TendencyMeasure.allCases` order. With no hand-written profile, a profile of the added targets alone, or `nil`
+    /// when there is none.
+    ///
+    /// A target that asks for what a rule marks down is not added, and its conflict is in `skipped` (decision 1242). The
+    /// fit proposes no such target, but one accepted before the table of conflicts gained its row may be in the file.
+    private static func merge(
+        _ learned: [Tendency], into handWritten: DesignProfile?
+    ) -> (profile: DesignProfile?, skipped: [TasteRuleConflict]) {
+        var added: [Tendency] = []
+        var skipped: [TasteRuleConflict] = []
+        for measure in TendencyMeasure.allCases where handWritten?.target(measure) == nil {
+            guard let target = learned.first(where: { $0.measure == measure }) else { continue }
+            if let conflict = TasteConstants.standard.conflict(for: target) {
+                skipped.append(conflict)
+            } else {
+                added.append(target)
+            }
         }
-        guard var merged = handWritten else { return added.isEmpty ? nil : .learnedOnly(added) }
+        guard var merged = handWritten else { return (added.isEmpty ? nil : .learnedOnly(added), skipped) }
         merged.tendencies += added
-        return merged
+        return (merged, skipped)
     }
 
     /// Why a learned targets' file is not used.
