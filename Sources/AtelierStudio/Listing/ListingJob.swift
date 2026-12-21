@@ -7,11 +7,14 @@ public struct ListingReview: Sendable, Equatable {
     public var listing: ProductListing
     public var proposal: PieceFormProposal
     public var notes: [String]
+    /// Whether the product is wall art, which is drawn as its picture and gets no model search (decision 1197).
+    public var isWallArt: Bool
 
-    public init(listing: ProductListing, proposal: PieceFormProposal, notes: [String]) {
+    public init(listing: ProductListing, proposal: PieceFormProposal, notes: [String], isWallArt: Bool = false) {
         self.listing = listing
         self.proposal = proposal
         self.notes = notes
+        self.isWallArt = isWallArt
     }
 }
 
@@ -91,6 +94,9 @@ public struct ModelSearch: Sendable, Equatable {
         case fromPage(CatalogEntry)
         case libraryMatch(LibraryOffer)
         case offerGeneration(GenerationOffer)
+        /// Wall art's photos, downloaded in the page's order, for the owner to choose and crop the picture: no model is
+        /// looked for (decision 1197).
+        case wallArt(photos: [URL])
         /// A generation paid for earlier that could not be finished: the search stops here, so the product is never
         /// offered a second paid generation while one may still be charged (decision 453). The owner retries the
         /// download, when `pending.canRetry`, or discards it.
@@ -211,10 +217,37 @@ public actor ListingJob {
                 notes.append(ListingNotes.readingSkipped(error))
             }
         }
-        let review = ListingReview(
-            listing: listing, proposal: ListingProposal.merged(listing: listing, extracted: extracted), notes: notes)
+        var proposal = ListingProposal.merged(listing: listing, extracted: extracted)
+        let kind = proposal.kind ?? SuggestionKindKeywords.kind(name: listing.name ?? "", category: nil)
+        let isWallArt = kind == .wallArt
+        if isWallArt {
+            proposal = Self.wallArtProposal(proposal, listing: listing)
+            notes.append(ArtText.reviewLine)
+        }
+        let review = ListingReview(listing: listing, proposal: proposal, notes: notes, isWallArt: isWallArt)
         self.review = review
         return review
+    }
+
+    /// The quote a typical wall art depth is proposed with.
+    public static let typicalDepthQuote = "Typical depth for wall art"
+
+    /// A wall art proposal (decision 1197): its kind, the page's art size in place of its width, height and, when read,
+    /// depth, and a missing depth proposed at `ArtSizeReader.typicalDepth`.
+    static func wallArtProposal(_ merged: PieceFormProposal, listing: ProductListing) -> PieceFormProposal {
+        var proposal = merged
+        proposal.kind = .wallArt
+        if let size = ArtSizeReader.read(listing) {
+            proposal.width = PieceFormProposal.Dimension(meters: size.width.value, quote: size.width.quote)
+            proposal.height = PieceFormProposal.Dimension(meters: size.height.value, quote: size.height.quote)
+            if let depth = size.depth {
+                proposal.depth = PieceFormProposal.Dimension(meters: depth.value, quote: depth.quote)
+            }
+        }
+        if proposal.depth == nil {
+            proposal.depth = PieceFormProposal.Dimension(meters: ArtSizeReader.typicalDepth, quote: typicalDepthQuote)
+        }
+        return proposal
     }
 
     /// The product's identifiers: the page's, else the pasted address's canonical form.
@@ -352,6 +385,22 @@ public actor ListingJob {
         }
         return ModelSearch(result: .offerGeneration(offer), notes: notes)
     }
+
+    /// Wall art's photos (decision 1197): the page's photos downloaded, at most `maximumPhotos`, each at most
+    /// `maximumPhotoBytes`, and nothing else asked: no catalog, pending generation, page model, library or offer.
+    public func findArtPhotos(progress: @escaping @Sendable (String) -> Void = { _ in }) async -> ModelSearch {
+        let photos = review?.listing.photos ?? []
+        if !photos.isEmpty {
+            progress("Downloading the photos…")
+            let downloaded = await download(photos: photos)
+            if !downloaded.isEmpty { return ModelSearch(result: .wallArt(photos: downloaded), notes: []) }
+        }
+        return ModelSearch(result: .none(reason: Self.noArtPhotoReason), notes: [])
+    }
+
+    /// Why a wall art search found no photo.
+    public static let noArtPhotoReason =
+        "None of the page's photos could be downloaded. Drop the artwork's photo on the piece sheet."
 
     /// The owner's own photos, dropped on the sheet when the page gave none or could not be read: copied into the work
     /// folder and offered for generation, the product keyed by the pasted address when the page gave no identifier.

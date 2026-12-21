@@ -36,6 +36,18 @@ struct ImportRowStatusTests {
         #expect(ImportRowText.failureHint(.generation(.timedOut)) == "Generation failed")
     }
 
+    /// A wall art search ends at its photos, for the owner to confirm the picture's crop and size (decision 1197).
+    @Test func aWallArtSearchNeedsThePictureConfirmed() {
+        let photo = URL(filePath: "/made-up/0-art.jpg")
+        let decision = ImportDecision(.wallArt(photos: [photo]))
+        #expect(decision == .confirmPicture)
+        #expect(ImportRowText.hint(.needsYou(decision)) == "Picture found: confirm its crop and size.")
+        #expect(ImportDecision(.none(reason: "made-up")) == .noModel)
+        #expect(
+            ImportRowText.accessibilityLabel(name: "Made-Up Print", status: .needsYou(.confirmPicture), detail: nil)
+                == "Made-Up Print, Needs you, Picture found: confirm its crop and size.")
+    }
+
     @Test func atMostTheLimitRunAndTheRestWaitInOrder() {
         var line = GenerationLine<Int>(limit: 2)
         #expect(line.request(1) && line.request(2))

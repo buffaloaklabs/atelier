@@ -37,6 +37,21 @@ public enum ImportDecision: Sendable, Equatable {
     case readyToPlace
     /// Tripo's retexture is back: compare it with Drawing Room's finish and keep one.
     case compareRetexture
+    /// Wall art's photos are downloaded: confirm the picture's crop and the piece's size (decision 1197).
+    case confirmPicture
+
+    /// The decision a finished model search waits on.
+    public init(_ result: ModelSearch.Result) {
+        switch result {
+        case .inCatalog, .generatedEarlier, .generated, .fromPage: self = .readyToPlace
+        case .samePageEntry: self = .samePageEntry
+        case .libraryMatch: self = .libraryMatch
+        case .pendingGeneration: self = .pendingGeneration
+        case .offerGeneration: self = .choosePhoto
+        case .wallArt: self = .confirmPicture
+        case .none: self = .noModel
+        }
+    }
 }
 
 /// The words a row shows under its name, and what VoiceOver reads.
@@ -64,6 +79,7 @@ public enum ImportRowText {
         case .noModel: "No model found"
         case .readyToPlace: "Ready to place"
         case .compareRetexture: "Compare Tripo's texture"
+        case .confirmPicture: "Picture found: confirm its crop and size."
         }
     }
 

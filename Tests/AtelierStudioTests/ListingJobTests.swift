@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierStudio
@@ -747,6 +748,213 @@ final class ListingJobTests {
         let consent = try #require(await job.confirm(photo: 0))
         let entry = try await job.generate(consent)
         #expect(entry.identifiers == ["url:https://shop.example.com/p/made-up-blocked-chair"])
+    }
+
+    // MARK: Wall art (decision 1197)
+
+    /// A scripted extraction that proposes `kind` and nothing else.
+    private struct KindExtractor: PieceExtracting {
+        var kind: FurnitureKind
+        var modelNames: [String] { ["made-up-model"] }
+        func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+            -> PieceFormProposal
+        {
+            PieceFormProposal(kind: kind)
+        }
+    }
+
+    /// Wall art downloads the page's photos and nothing else: no catalog, pending generation, page model, library,
+    /// generation or spend is asked.
+    @Test func wallArtSkipsTheModelSearchAndTheOffer() async throws {
+        let page = try Self.page("wall-art-framed")
+        var setup = try setup(page: .success(page))
+        let calls = CallRecorder()
+        setup.services.catalog = RecordingCatalog(base: catalog, calls: calls)
+        setup.services.preparer = RecordingPreparer(calls: calls)
+        setup.services.library = RecordingLibrary(calls: calls)
+        setup.services.extractor = KindExtractor(kind: .wallArt)
+        let job = job(setup, url: "https://shop.example.com/made-up-harbor-at-dusk/710001")
+        let review = try await job.read(extractionModel: "made-up-model")
+        #expect(review.isWallArt)
+        let search = await job.findArtPhotos()
+        guard case .wallArt(let photos) = search.result else {
+            Issue.record("expected the artwork's photos, got \(search.result)")
+            return
+        }
+        #expect(photos.count == 2)
+        #expect(photos.map { $0.lastPathComponent } == ["0-room.jpg", "1-art.jpg"])
+        #expect(search.entry == nil)
+        #expect(calls.names.isEmpty)
+        #expect(setup.generator.callCount == 0)
+        let requested = setup.transport.requests.map(\.url.absoluteString)
+        #expect(requested == ListingParser.parse(page).photos.map(\.absoluteString))
+    }
+
+    @Test func aWallArtPageIsMarkedAndSized() async throws {
+        var setup = try setup(page: .success(try Self.page("wall-art-framed")))
+        setup.services.extractor = KindExtractor(kind: .wallArt)
+        let review = try await job(setup).read(extractionModel: "made-up-model")
+        #expect(review.isWallArt)
+        #expect(review.proposal.kind == .wallArt)
+        let width = try #require(review.proposal.width)
+        #expect(abs(width.meters - 0.6604) < 1e-9)
+        #expect(width.quote == "Framed size 26 x 38 in")
+        #expect(abs((review.proposal.height?.meters ?? 0) - 38 * 0.0254) < 1e-9)
+        let depth = try #require(review.proposal.depth)
+        #expect(abs(depth.meters - 0.035) < 1e-12)
+        #expect(depth.quote == "Typical depth for wall art")
+        #expect(review.notes.contains(ArtText.reviewLine))
+    }
+
+    @Test func aKeywordMakesWallArtWithoutAnExtraction() async throws {
+        let page = try Self.page("wall-art-lettered")
+        #expect(ListingParser.parse(page).name == "Made-up Framed Print")
+        let setup = try setup(page: .success(page))
+        let review = try await job(setup).read(extractionModel: nil)
+        #expect(review.isWallArt)
+        #expect(review.proposal.kind == .wallArt)
+        // The page's own depth is kept, not the typical one.
+        #expect(abs((review.proposal.depth?.meters ?? 0) - 1.5 * 0.0254) < 1e-9)
+    }
+
+    @Test func aSofaPageIsNotWallArt() async throws {
+        let page = try pageWithoutModel()
+        let setup = try setup(page: .success(page))
+        let job = job(setup)
+        let review = try await job.read(extractionModel: nil)
+        let listing = ListingParser.parse(page)
+        #expect(!review.isWallArt)
+        #expect(
+            review
+                == ListingReview(
+                    listing: listing, proposal: ListingProposal.merged(listing: listing, extracted: nil),
+                    notes: listing.notes))
+        guard case .offerGeneration = await job.findModel().result else {
+            Issue.record("expected the model route's offer")
+            return
+        }
+    }
+
+    @Test func noPhotoDownloadedSaysDropOne() async throws {
+        let page = try Self.page("wall-art-framed")
+        let setup = try setup(page: .success(page))
+        for photo in ListingParser.parse(page).photos {
+            setup.transport.stub(photo.absoluteString, .failure(.unreachable("made-up failure")))
+        }
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        let search = await job.findArtPhotos()
+        #expect(
+            search.result
+                == .none(
+                    reason:
+                        "None of the page's photos could be downloaded. Drop the artwork's photo on the piece sheet."))
+    }
+}
+
+/// The names of the calls made to the recording stand-ins below.
+private final class CallRecorder: Sendable {
+    private let log = Mutex<[String]>([])
+    func record(_ name: String) { log.withLock { $0.append(name) } }
+    var names: [String] { log.withLock { $0 } }
+}
+
+/// A catalog that records each call before passing it to `base`.
+private struct RecordingCatalog: ProductCatalogStoring {
+    let base: LocalProductCatalog
+    let calls: CallRecorder
+
+    func entry(matching identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
+        calls.record("entry(matching:)")
+        return try base.entry(matching: identifiers)
+    }
+    func entry(fromSamePageAs identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
+        calls.record("entry(fromSamePageAs:)")
+        return try base.entry(fromSamePageAs: identifiers)
+    }
+    func entries() throws(CatalogError) -> [CatalogEntry] {
+        calls.record("entries()")
+        return try base.entries()
+    }
+    func add(_ draft: CatalogEntryDraft, workingModel: URL, fullModel: URL?, photos: [URL]) throws(CatalogError)
+        -> CatalogEntry
+    {
+        calls.record("add")
+        return try base.add(draft, workingModel: workingModel, fullModel: fullModel, photos: photos)
+    }
+    func record(identifiers: [ProductIdentifier], price: PriceSighting?, in id: String) throws(CatalogError)
+        -> CatalogEntry
+    {
+        calls.record("record")
+        return try base.record(identifiers: identifiers, price: price, in: id)
+    }
+    func setFront(turn: Double, outline: [Vec2]?, bounds: OutlineBounds?, of id: String) throws(CatalogError) {
+        calls.record("setFront")
+        try base.setFront(turn: turn, outline: outline, bounds: bounds, of: id)
+    }
+    func modelURL(for entry: CatalogEntry) -> URL? {
+        calls.record("modelURL")
+        return base.modelURL(for: entry)
+    }
+    func fullModelURL(for entry: CatalogEntry) -> URL? {
+        calls.record("fullModelURL")
+        return base.fullModelURL(for: entry)
+    }
+    func photoURLs(for entry: CatalogEntry) -> [URL] {
+        calls.record("photoURLs")
+        return base.photoURLs(for: entry)
+    }
+    func addPending(_ pending: PendingGeneration) throws(CatalogError) {
+        calls.record("addPending")
+        try base.addPending(pending)
+    }
+    func pending(matching identifiers: [ProductIdentifier], now: Date) throws(CatalogError) -> PendingGeneration? {
+        calls.record("pending(matching:)")
+        return try base.pending(matching: identifiers, now: now)
+    }
+    func removePending(taskID: String) throws(CatalogError) {
+        calls.record("removePending")
+        try base.removePending(taskID: taskID)
+    }
+    func pendingRetextures(of entryID: String, now: Date) throws(CatalogError) -> [PendingGeneration] {
+        calls.record("pendingRetextures")
+        return try base.pendingRetextures(of: entryID, now: now)
+    }
+    func pendingGenerations(now: Date) -> [PendingGeneration] {
+        calls.record("pendingGenerations")
+        return base.pendingGenerations(now: now)
+    }
+}
+
+/// A preparer that records each call and prepares nothing.
+private struct RecordingPreparer: ModelPreparing {
+    let calls: CallRecorder
+
+    func prepare(_ links: [PageModelLink], workFolder: URL, progress: @escaping @Sendable (String) -> Void)
+        async throws(ModelPreparationError) -> PreparedPageModel
+    {
+        calls.record("prepare(links)")
+        throw .noUsableModel([])
+    }
+
+    func prepare(file: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
+        calls.record("prepare(file)")
+        throw .noUsableModel([])
+    }
+}
+
+/// A library that records each search and finds nothing.
+private struct RecordingLibrary: LibrarySearching {
+    let calls: CallRecorder
+
+    func search(identifiers: [ProductIdentifier], name: String, maker: String?) async -> LibraryOffer? {
+        calls.record("search")
+        return nil
+    }
+
+    func download(_ offer: LibraryOffer, into folder: URL) async throws(TransportError) -> URL {
+        calls.record("download")
+        throw .unreachable("made-up library")
     }
 }
 

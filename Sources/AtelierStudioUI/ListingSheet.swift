@@ -260,6 +260,7 @@
             case .pendingGeneration(let pending, let reason):
                 "A generation paid for earlier (\(pending.name), \(pending.estimate.words)) is pending. \(reason)"
             case .offerGeneration(let offer): "Generate from this photo (\(offer.estimate.words))"
+            case .wallArt: ArtText.reviewLine
             case .none(let reason): "No model: \(reason)"
             }
         }

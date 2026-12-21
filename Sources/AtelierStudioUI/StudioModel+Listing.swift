@@ -142,15 +142,7 @@
             case .reading: return .working("Reading the page…")
             case .findingModel(let step): return .working(step)
             case .review(_, nil): return .working("Looking for a model…")
-            case .review(_, let search?):
-                switch search.result {
-                case .inCatalog, .generatedEarlier, .generated, .fromPage: return .needsYou(.readyToPlace)
-                case .samePageEntry: return .needsYou(.samePageEntry)
-                case .libraryMatch: return .needsYou(.libraryMatch)
-                case .pendingGeneration: return .needsYou(.pendingGeneration)
-                case .offerGeneration: return .needsYou(.choosePhoto)
-                case .none: return .needsYou(.noModel)
-                }
+            case .review(_, let search?): return .needsYou(ImportDecision(search.result))
             case .offer: return .needsYou(.choosePhoto)
             case .waitingToGenerate: return .waitingToGenerate
             case .waitingForOther: return .working("Waiting for another import of this product…")
