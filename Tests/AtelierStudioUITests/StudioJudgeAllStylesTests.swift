@@ -208,6 +208,133 @@
             #expect(model.judgeAllStyles == nil)
         }
 
+        @Test func aStopDuringTheLastCallSaysStopped() async throws {
+            try giveModels(["grand-sofa"])
+            let gate = Gate()
+            let judge = StandInPieceStyleJudge(modelNames: ["stand-in"]) { _, profiles in
+                await gate.wait()
+                return StandInPieceStyleJudge.judgment(typical: ["japandi"], profiles: profiles)
+            }
+            let model = try await open(judge: judge)
+            await model.requestJudgeAllStyles()
+            model.startJudgeAllStyles(modelName: "stand-in")
+            for _ in 0..<500 where judge.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            model.stopJudgeAllStyles()
+            await gate.open()
+            await model.waitForJudgeAllStyles()
+            let run = try #require(model.judgeAllStyles)
+            #expect(run.judged == ["grand-sofa"])
+            #expect(run.end == .stopped)
+            #expect(JudgeAllStylesText.summary(run, names: model.pieceNames).first?.hasPrefix("Stopped") == true)
+        }
+
+        @Test func aPieceJudgedElsewhereDuringTheRunIsPassedOverAndTold() async throws {
+            try giveModels(["grand-sofa", "long-haul-sofa"])
+            let gate = Gate()
+            let judge = StandInPieceStyleJudge(modelNames: ["stand-in"]) { _, profiles in
+                await gate.wait()
+                return StandInPieceStyleJudge.judgment(typical: ["japandi"], profiles: profiles)
+            }
+            let model = try await open(judge: judge)
+            await model.requestJudgeAllStyles()
+            #expect(model.judgeAllStylesQuestion?.pieceIDs == ["grand-sofa", "long-haul-sofa"])
+            model.startJudgeAllStyles(modelName: "stand-in")
+            for _ in 0..<500 where judge.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            // Judge Style from the second piece's sheet while the run judges the first.
+            model.judgePieceStyle("long-haul-sofa")
+            for _ in 0..<500 where judge.requests.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+            await gate.open()
+            await model.waitForJudgeAllStyles()
+            await model.waitForStyleJudging()
+            #expect(judge.requests.count == 2)
+            let run = try #require(model.judgeAllStyles)
+            #expect(run.judged == ["grand-sofa"])
+            #expect(run.passedOver == ["long-haul-sofa"])
+            #expect(
+                JudgeAllStylesText.summary(run, names: model.pieceNames).contains(
+                    "1 judged elsewhere during the run."))
+        }
+
+        @Test func twoQuickStartsMakeOneQuestionAndOneRun() async throws {
+            try giveModels(["grand-sofa", "long-haul-sofa"])
+            let judge = judge()
+            let model = try await open(judge: judge)
+            async let first: Void = model.requestJudgeAllStyles()
+            async let second: Void = model.requestJudgeAllStyles()
+            _ = await (first, second)
+            #expect(model.judgeAllStylesQuestion?.pieceIDs == ["grand-sofa", "long-haul-sofa"])
+            model.startJudgeAllStyles(modelName: "stand-in")
+            model.startJudgeAllStyles(modelName: "stand-in")
+            await model.requestJudgeAllStyles()
+            #expect(model.judgeAllStylesQuestion == nil)
+            await model.waitForJudgeAllStyles()
+            #expect(judge.requests.map(\.pieceID) == ["grand-sofa", "long-haul-sofa"])
+            #expect(model.judgeAllStyles?.judged == ["grand-sofa", "long-haul-sofa"])
+        }
+
+        @Test func quittingDuringTheRunAsksThenStopsIt() async throws {
+            try giveModels(["grand-sofa", "long-haul-sofa"])
+            let gate = Gate()
+            let judge = StandInPieceStyleJudge(modelNames: ["stand-in"]) { _, profiles in
+                await gate.wait()
+                return StandInPieceStyleJudge.judgment(typical: ["japandi"], profiles: profiles)
+            }
+            let model = try await open(judge: judge)
+            #expect(model.quitQuestion == nil)
+            await model.requestJudgeAllStyles()
+            model.startJudgeAllStyles(modelName: "stand-in")
+            for _ in 0..<500 where judge.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(model.quitQuestion == "Piece styles are being judged. Stop and quit?")
+            var asked: String?
+            let replied = Mutex<Bool?>(nil)
+            let answer = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(), bound: .milliseconds(200),
+                confirm: {
+                    asked = $0
+                    return true
+                },
+                reply: { quit in replied.withLock { $0 = quit } })
+            #expect(answer == .terminateLater)
+            #expect(asked == "Piece styles are being judged. Stop and quit?")
+            for _ in 0..<500 where replied.withLock({ $0 }) == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(replied.withLock { $0 } == true)
+            #expect(model.judgeAllStyles?.stopRequested == true)
+            await gate.open()
+            await model.waitForJudgeAllStyles()
+            // The call in flight ended the run; the second piece was never asked about.
+            #expect(judge.requests.count == 1)
+            #expect(model.judgeAllStyles?.end == .stopped)
+        }
+
+        @Test func closingTheWindowWhileAPieceIsJudgedAsksAndStopsIt() async throws {
+            try giveModels(["grand-sofa"])
+            let gate = Gate()
+            let judge = StandInPieceStyleJudge(modelNames: ["stand-in"]) { _, profiles in
+                await gate.wait()
+                return StandInPieceStyleJudge.judgment(typical: ["japandi"], profiles: profiles)
+            }
+            let model = try await open(judge: judge)
+            model.judgePieceStyle("grand-sofa")
+            for _ in 0..<500 where judge.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(model.quitQuestion == "Piece styles are being judged. Stop and quit?")
+            var asked: String?
+            let quit = Mutex(false)
+            let closes = StudioQuit.shouldClose(
+                model: model, services: StudioServices(), bound: .milliseconds(200),
+                confirm: {
+                    asked = $0
+                    return true
+                }, quit: { quit.withLock { $0 = true } })
+            #expect(!closes)
+            #expect(asked == "Piece styles are being judged. Stop and quit?")
+            for _ in 0..<500 where !quit.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(quit.withLock { $0 })
+            await gate.open()
+            await model.waitForStyleJudging()
+            #expect(model.judgingPieceIDs.isEmpty)
+            #expect(model.quitQuestion == nil)
+        }
+
         @Test func aUsageLimitEndsTheRunAndKeepsWhatWasJudged() async throws {
             try giveModels(["grand-sofa", "long-haul-sofa", "harbor-sofa"])
             let judge = LimitedJudge(answersBeforeLimit: 1)

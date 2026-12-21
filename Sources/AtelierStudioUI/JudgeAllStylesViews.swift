@@ -73,6 +73,9 @@
             if !run.skipped.isEmpty {
                 lines.append("\(run.skipped.count) skipped, with no photo or model.")
             }
+            if !run.passedOver.isEmpty {
+                lines.append("\(run.passedOver.count) judged elsewhere during the run.")
+            }
             return lines
         }
 
@@ -207,7 +210,9 @@
         /// The summary with its failures cut to `failuresShown`, then "and n more".
         static func shownLines(_ lines: [String]) -> [String] {
             guard let header = lines.firstIndex(where: { $0.hasSuffix(" failed:") }) else { return lines }
-            let failureCount = lines[(header + 1)...].prefix { !$0.hasSuffix("skipped, with no photo or model.") }.count
+            let failureCount = lines[(header + 1)...].prefix {
+                !$0.hasSuffix("skipped, with no photo or model.") && !$0.hasSuffix("judged elsewhere during the run.")
+            }.count
             guard failureCount > failuresShown else { return lines }
             var shown = Array(lines[...header]) + lines[(header + 1)...].prefix(failuresShown)
             shown.append("and \(failureCount - failuresShown) more.")

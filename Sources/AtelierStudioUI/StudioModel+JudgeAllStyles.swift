@@ -48,6 +48,8 @@
         var failures: [Failure] = []
         /// Pieces skipped for having no photo or model, the question's and any found while running.
         var skipped: [String] = []
+        /// Pieces judged elsewhere while the run went (from their sheet, or already current when reached): passed over.
+        var passedOver: [String] = []
         /// Whether Stop was pressed: the run ends after the call in flight.
         var stopRequested = false
         /// `nil` while running.
@@ -128,6 +130,20 @@
             judgeAllStyles = nil
         }
 
+        /// Whether piece styles are being judged: the run, or a piece from its sheet or on add; quitting asks first.
+        var isJudgingStyles: Bool {
+            judgeAllStyles?.isFinished == false || !judgingPieceIDs.isEmpty
+        }
+
+        /// Stops every judging for a quit or a closed window: the run after its call in flight, and the tasks canceled.
+        /// Returns the tasks to wait for.
+        func stopStyleJudging() -> [Task<Void, Never>] {
+            stopJudgeAllStyles()
+            let tasks = styleJudgingTasks + [judgeAllStylesTask].compactMap { $0 }
+            for task in tasks { task.cancel() }
+            return tasks
+        }
+
         /// Waits for the run, for tests and screenshots.
         func waitForJudgeAllStyles() async {
             await judgeAllStylesTask?.value
@@ -139,7 +155,10 @@
             for (offset, id) in ids.enumerated() {
                 if judgeAllStyles?.stopRequested == true { return endJudgeAll(.stopped) }
                 // Judge Style on the same piece, started from its sheet, is already judging it.
-                if judgingPieceIDs.contains(id) { continue }
+                if judgingPieceIDs.contains(id) {
+                    judgeAllStyles?.passedOver.append(id)
+                    continue
+                }
                 judgeAllStyles?.position = offset + 1
                 judgingPieceIDs.insert(id)
                 pieceStyleNotes[id] = nil
@@ -152,6 +171,9 @@
                     judgeAllStyles?.judged.append(id)
                 } else if summary.noSource.contains(id) {
                     judgeAllStyles?.skipped.append(id)
+                } else if summary.current.contains(id) || summary.ownersChoice.contains(id) {
+                    // Judged, or chosen, elsewhere since the question was asked.
+                    judgeAllStyles?.passedOver.append(id)
                 } else if let words = styleJudgingNote(for: id, summary: summary) {
                     judgeAllStyles?.failures.append(.init(pieceID: id, words: words))
                     pieceStyleNotes[id] = words
@@ -159,8 +181,8 @@
                 reloadPieces(readingPlacements: false)
                 if summary.failed[id]?.isUsageLimit == true { return endJudgeAll(.usageLimit) }
             }
-            // Every piece tried, a Stop pressed during the last call included.
-            endJudgeAll(.complete)
+            // Every piece tried; a Stop pressed during the last call still says Stopped.
+            endJudgeAll(judgeAllStyles?.stopRequested == true ? .stopped : .complete)
         }
 
         /// `--judge-all-styles` (decision 1396), after `--piece-model` has given a piece the made-up chair: a stand-in judge
