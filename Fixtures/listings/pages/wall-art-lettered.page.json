@@ -1,0 +1,23 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/made-up-framed-print/710002",
+  "detailsText": "24\"W x 36\"H x 1.5\"D",
+  "finalURL": "https://shop.example.com/made-up-framed-print/710002",
+  "images": [
+    {
+      "alt": "Made-up Framed Print",
+      "height": 1600,
+      "url": "https://images.example.com/framed-print/art.jpg",
+      "width": 1200
+    }
+  ],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org/\", \"@type\": \"Product\", \"name\": \"Made-up Framed Print\",\n \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Print House\"},\n \"image\": [\"https://images.example.com/framed-print/art.jpg\"],\n \"offers\": {\"@type\": \"Offer\", \"price\": \"149.00\", \"priceCurrency\": \"USD\"}}"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "selectedControls": [],
+  "title": "Made-up Framed Print | Made-Up Print House",
+  "visibleText": "Made-up Framed Print\nBy Made-Up Print House\n$149.00\nDimensions\n24\"W x 36\"H x 1.5\"D"
+}

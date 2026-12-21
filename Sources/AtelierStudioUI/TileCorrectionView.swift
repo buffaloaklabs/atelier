@@ -5,7 +5,7 @@
 
     /// The repeat marked by hand (decision 1190; the tiled-surfaces spec's "Finding the tiling", step 5), a sheet over
     /// the finish sheet: the stored original with the repeat's box, or a plank floor's seams, and a handle at each of
-    /// the box's corners to drag (`TileCropGeometry`); the repeat's width and height typed in feet and inches; the
+    /// the box's corners to drag (`CropBox`); the repeat's width and height typed in feet and inches; the
     /// match; Accept for a size counted from the swatch; Cancel and Done. Done hands the corrected form back, and the
     /// tile area stores its new unit through `storeTiledImage`. A plank floor's box snaps to its seams and stays planks
     /// (`TileForm.recrop(to:)`), its match straight and the picker off; Not Planks tiles the box as cut instead.
@@ -29,9 +29,8 @@
             self.onCancel = onCancel
         }
 
-        /// The swatch's area in the sheet, and a corner handle's side, in points.
+        /// The swatch's area in the sheet, in points.
         static let swatchSize = CGSize(width: 520, height: 340)
-        static let handleSide: CGFloat = 12
 
         /// The matches the picker offers, in its order, with their names.
         static let matches: [(match: SurfaceTile.Match, title: String)] = [
@@ -142,9 +141,7 @@
                             .frame(width: proxy.size.width, height: proxy.size.height)
                     }
                     TileMarks(form: form, geometry: geometry, pixelSize: pixelSize)
-                    ForEach(TileCropGeometry.Corner.allCases, id: \.self) { corner in
-                        handle(corner, geometry: geometry)
-                    }
+                    CropBox(crop: form.crop, geometry: geometry, space: Self.space) { form.recrop(to: $0) }
                 }
                 .coordinateSpace(name: Self.space)
             }
@@ -153,33 +150,5 @@
         }
 
         private static let space = "tile-swatch"
-
-        private func handle(_ corner: TileCropGeometry.Corner, geometry: TileCropGeometry) -> some View {
-            let point = geometry.point(of: corner, of: form.crop)
-            return RoundedRectangle(cornerRadius: 2)
-                .fill(colors.accent)
-                .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(colors.handleOutline, lineWidth: 1.5) }
-                .frame(width: Self.handleSide, height: Self.handleSide)
-                .contentShape(Rectangle().inset(by: -6))
-                .position(x: point.x, y: point.y)
-                .gesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
-                        .onChanged { value in
-                            let crop = geometry.dragging(
-                                corner, of: form.crop, to: (Double(value.location.x), Double(value.location.y)))
-                            if crop != form.crop { form.recrop(to: crop) }
-                        }
-                )
-                .accessibilityLabel(Self.name(of: corner))
-        }
-
-        private static func name(of corner: TileCropGeometry.Corner) -> String {
-            switch corner {
-            case .topLeft: "The box's top-left corner"
-            case .topRight: "The box's top-right corner"
-            case .bottomLeft: "The box's bottom-left corner"
-            case .bottomRight: "The box's bottom-right corner"
-            }
-        }
     }
 #endif

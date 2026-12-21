@@ -144,6 +144,7 @@ struct SurfaceTileReaderTests {
         let image: SwatchImage
         func decode(_ data: Data) -> SwatchImage? { data.isEmpty ? nil : image }
         func png(_ image: SwatchImage) -> Data? { nil }
+        func jpeg(_ image: SwatchImage) -> Data? { nil }
     }
 
     /// A downloaded candidate keeps only a preview, at most `maximumPreviewSide` on its long side, while its finding

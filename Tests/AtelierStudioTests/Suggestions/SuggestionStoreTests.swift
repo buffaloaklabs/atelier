@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierStudio
@@ -77,5 +78,119 @@ struct SuggestionStoreTests {
         #expect(throws: SuggestionStoreError.newerVersion(path: store.judgmentsFile.path, version: 99)) {
             try store.judgments()
         }
+    }
+
+    /// A line torn in the middle of the file (two writers once overwrote each other; decision 1350) is skipped and
+    /// counted, and every whole line around it is read.
+    @Test func aTornLineInTheMiddleIsSkippedAndCounted() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.appendJudgment(Self.judgment("p1"))
+        let handle = try FileHandle(forWritingTo: store.judgmentsFile)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("ments\":[\"oak\"],\"visualWeight\":\"light\"}}\n".utf8))
+        try handle.close()
+        try store.appendJudgment(Self.judgment("p2"))
+        let reading = try store.readJudgments()
+        #expect(reading.latest.keys.sorted() == ["p1", "p2"])
+        #expect(reading.skippedLines == 1)
+        #expect(try store.judgments().keys.sorted() == ["p1", "p2"])
+    }
+
+    /// A whole JSON line that is not a judgment is skipped and counted too.
+    @Test func aLineThatDoesNotDecodeIsSkippedAndCounted() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+        try Data("{\"schemaVersion\":1,\"productID\":\"p0\"}\n".utf8).write(to: store.judgmentsFile)
+        try store.appendJudgment(Self.judgment("p1"))
+        let reading = try store.readJudgments()
+        #expect(reading.latest.keys.sorted() == ["p1"])
+        #expect(reading.skippedLines == 1)
+    }
+
+    /// A newer version after a torn line is still refused: skipping never hides a newer build's file.
+    @Test func aNewerVersionIsRefusedAfterATornLine() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+        try Data("torn\n{\"schemaVersion\":99,\"productID\":\"p1\"}\n".utf8).write(to: store.judgmentsFile)
+        #expect(throws: SuggestionStoreError.newerVersion(path: store.judgmentsFile.path, version: 99)) {
+            try store.readJudgments()
+        }
+    }
+
+    /// Many writers appending at once, each through its own descriptor as two processes would, leave every line whole
+    /// (decision 1350). Threads stand in for processes: `flock` locks an open file description, so two descriptors
+    /// in one process exclude each other as two processes' do.
+    @Test func concurrentAppendsLeaveEveryLineWhole() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let writers = 8
+        let each = 40
+        let failures = Mutex<[String]>([])
+        DispatchQueue.concurrentPerform(iterations: writers) { writer in
+            for index in 0..<each {
+                do {
+                    try store.appendJudgment(Self.judgment("w\(writer)-\(index)"))
+                } catch {
+                    failures.withLock { $0.append("\(error)") }
+                }
+            }
+        }
+        #expect(failures.withLock { $0 }.isEmpty)
+        let reading = try store.readJudgments()
+        #expect(reading.skippedLines == 0)
+        #expect(reading.latest.count == writers * each)
+    }
+
+    /// An append waits for another writer's lock, and does not cut off that writer's line while it is unfinished
+    /// (decision 1350).
+    @Test func anAppendWaitsForAnotherWritersLine() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.appendJudgment(Self.judgment("p1"))
+        let other = open(store.judgmentsFile.path, O_WRONLY | O_APPEND | O_CLOEXEC)
+        #expect(other >= 0)
+        defer { close(other) }
+        #expect(flock(other, LOCK_EX) == 0)
+        var line = try JSONLines.compactEncoder.encode(Self.judgment("other"))
+        line.append(0x0A)
+        let half = line.count / 2
+        _ = line.prefix(half).withUnsafeBytes { write(other, $0.baseAddress, $0.count) }
+        let appending = Task.detached { try store.appendJudgment(Self.judgment("p2")) }
+        try await Task.sleep(for: .milliseconds(200))
+        _ = line.dropFirst(half).withUnsafeBytes { write(other, $0.baseAddress, $0.count) }
+        #expect(flock(other, LOCK_UN) == 0)
+        try await appending.value
+        let reading = try store.readJudgments()
+        #expect(reading.skippedLines == 0)
+        #expect(reading.latest.keys.sorted() == ["other", "p1", "p2"])
+    }
+
+    /// An append waiting while the file is rewritten through a rename (`removeJudgments(of:)`) writes to the new file,
+    /// not the one replaced (decision 1350).
+    @Test func anAppendWaitingThroughARewriteLandsInTheNewFile() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.appendJudgment(Self.judgment("p1"))
+        try store.appendJudgment(Self.judgment("gone"))
+        let old = open(store.judgmentsFile.path, O_RDWR | O_CLOEXEC)
+        #expect(old >= 0)
+        defer { close(old) }
+        #expect(flock(old, LOCK_EX) == 0)
+        let appending = Task.detached { try store.appendJudgment(Self.judgment("p2")) }
+        try await Task.sleep(for: .milliseconds(200))
+        var kept = try JSONLines.compactEncoder.encode(Self.judgment("p1"))
+        kept.append(0x0A)
+        try kept.write(to: store.judgmentsFile, options: .atomic)
+        #expect(flock(old, LOCK_UN) == 0)
+        try await appending.value
+        #expect(try store.judgments().keys.sorted() == ["p1", "p2"])
+    }
+
+    /// `removeJudgments(of:)` drops only the named products' lines, and an append after it goes on as before.
+    @Test func removeJudgmentsKeepsTheRestAndLaterAppends() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        #expect(try store.removeJudgments(of: ["p1"]) == 0)
+        try store.appendJudgment(Self.judgment("p1"))
+        try store.appendJudgment(Self.judgment("p2"))
+        #expect(try store.removeJudgments(of: ["p1"]) == 1)
+        try store.appendJudgment(Self.judgment("p3"))
+        #expect(try store.judgments().keys.sorted() == ["p2", "p3"])
     }
 }

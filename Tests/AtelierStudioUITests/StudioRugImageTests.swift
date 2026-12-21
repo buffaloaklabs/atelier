@@ -187,7 +187,7 @@
             model.openPiece(piece.id)
             model.updateForm { $0.kind = .sofa }
             #expect(throws: (any Error).self) { try model.savePiece() }
-            #expect(model.pieceSheet?.saveProblem?.contains("only a rug shows an image") == true)
+            #expect(model.pieceSheet?.saveProblem?.contains("only a rug or wall art shows an image") == true)
             #expect(try PieceCatalog(house: house).pieces() == before)
         }
 

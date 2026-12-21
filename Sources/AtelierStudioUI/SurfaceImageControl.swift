@@ -78,20 +78,8 @@
                 .focusable(isEnabled)
                 .onPasteCommand(of: [.fileURL, .png, .tiff, .image]) { _ in paste() }
                 .onDrop(of: [.fileURL, .image], isTargeted: $isTargeted) { providers in
-                    guard isEnabled, let provider = providers.first else { return false }
-                    if provider.canLoadObject(ofClass: URL.self) {
-                        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                            guard let url else { return }
-                            Task { @MainActor in onSource(.file(url)) }
-                        }
-                        return true
-                    }
-                    let name = provider.suggestedName
-                    provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                        guard let data else { return }
-                        Task { @MainActor in onSource(.data(data, name: name)) }
-                    }
-                    return true
+                    guard isEnabled else { return false }
+                    return Self.load(providers, onSource: onSource)
                 }
                 .accessibilityLabel(image == nil ? "No image" : "The surface's image")
         }
@@ -107,6 +95,27 @@
         private func paste() {
             guard isEnabled, let source = Self.source(from: .general) else { return }
             onSource(source)
+        }
+
+        /// The first of a drop's `providers` as an image source, handed to `onSource` on the main actor: a file, else
+        /// image bytes with the provider's name. False when there is nothing to take.
+        static func load(_ providers: [NSItemProvider], onSource: @escaping @MainActor (SurfaceImageSource) -> Void)
+            -> Bool
+        {
+            guard let provider = providers.first else { return false }
+            if provider.canLoadObject(ofClass: URL.self) {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in onSource(.file(url)) }
+                }
+                return true
+            }
+            let name = provider.suggestedName
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                guard let data else { return }
+                Task { @MainActor in onSource(.data(data, name: name)) }
+            }
+            return true
         }
 
         /// What the clipboard holds as an image: a copied file, else PNG or TIFF bytes with the file's name if any.

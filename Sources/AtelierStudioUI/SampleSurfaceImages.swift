@@ -6,8 +6,10 @@
     import ImageIO
     import UniformTypeIdentifiers
 
-    /// Made-up images for `--wall-image` and `--rug-image` (decision 829): a striped wallpaper and a bordered rug,
-    /// drawn with Core Graphics at launch, so no screenshot or test reads an image from disk or carries a photo.
+    /// Made-up images for `--wall-image` and `--rug-image` (decision 829), a striped wallpaper and a bordered rug drawn
+    /// with Core Graphics, and for `--art-photo`, `--art-image` and the wall art listing script, a framed print drawn
+    /// by `MadeUpArtwork` (decision 1200): all drawn at launch, so no screenshot or test reads an image from disk or
+    /// carries a photo.
     enum SampleSurfaceImages {
         static let wallpaperSize = (width: 480, height: 480)
         static let rugSize = (width: 620, height: 440)
@@ -63,6 +65,34 @@
                     context.fillPath()
                 }
             }
+        }
+
+        // MARK: Wall art (decision 1200)
+
+        /// The made-up framed photo's size, and where its framed print lies in it.
+        static let artPhotoSize = (width: 900, height: 1100)
+        /// A portrait print framed at 26 × 38, the made-up framed page's size.
+        static let artPhotoArt = SurfaceTile.PixelRect(x: 190, y: 140, width: 520, height: 760)
+        static let artFrame = 22
+        static let artMat = 56
+
+        /// A made-up photo of a portrait print in a dark frame with a white mat, on a pale wall, with a soft shadow down
+        /// and to its right and the light falling off a little toward the bottom right: what a product page shows of
+        /// framed art, drawn by `MadeUpArtwork`.
+        static func artPhoto() -> Data {
+            SwatchImageCoder().png(
+                MadeUpArtwork.photo(
+                    size: artPhotoSize, art: artPhotoArt, frame: artFrame, mat: artMat,
+                    margin: (0.93, 0.92, 0.90), shadow: 24, gradient: 0.05, noise: 0.012, seed: 1200)) ?? Data()
+        }
+
+        /// The same framed print alone, frame to frame, as Save stores a crop of `artPhoto()`.
+        static func artImage() -> Data {
+            SwatchImageCoder().png(
+                MadeUpArtwork.photo(
+                    size: (width: artPhotoArt.width, height: artPhotoArt.height),
+                    art: SurfaceTile.PixelRect(x: 0, y: 0, width: artPhotoArt.width, height: artPhotoArt.height),
+                    frame: artFrame, mat: artMat)) ?? Data()
         }
 
         // MARK: Tiled surfaces (decision 1192)

@@ -200,16 +200,26 @@
             }
             if let refusal = summary.refusal {
                 pieceStyleNotes[id] = refusal
-            } else if let kind = summary.failed[id] {
-                pieceStyleNotes[id] = PieceSheetText.judgeFailure(kind)
-            } else if summary.unreadablePhotos.contains(id), !summary.judged.contains(id) {
-                pieceStyleNotes[id] = "The photo could not be read, and the piece has no model to judge instead."
             } else if summary.noSource.contains(id) {
                 pieceStyleNotes[id] = "The piece has no photo on this Mac and no model to judge its style from."
-            } else if summary.changedMeanwhile.contains(id) {
-                pieceStyleNotes[id] = "The piece's photo or model changed while it was judged; judge it again."
+            } else if let note = styleJudgingNote(for: id, summary: summary) {
+                pieceStyleNotes[id] = note
             }
             reloadPieces(readingPlacements: false)
+        }
+
+        /// Why a pass gave piece `id` no reading, in the piece sheet's words, which Judge Styles of All Pieces… also
+        /// tells (decision 1396); `nil` when it was judged, or left alone as current or the owner's.
+        func styleJudgingNote(for id: String, summary: PieceStyleJudgingSummary) -> String? {
+            if let kind = summary.failed[id] {
+                PieceSheetText.judgeFailure(kind)
+            } else if summary.unreadablePhotos.contains(id), !summary.judged.contains(id) {
+                "The photo could not be read, and the piece has no model to judge instead."
+            } else if summary.changedMeanwhile.contains(id) {
+                "The piece's photo or model changed while it was judged; judge it again."
+            } else {
+                nil
+            }
         }
 
         /// Waits for every judging call started, for tests and screenshots.

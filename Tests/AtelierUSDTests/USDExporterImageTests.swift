@@ -50,7 +50,7 @@ final class USDExporterImageTests {
     @Test func withoutImagesTheExportIsUnchanged() throws {
         let (room, layout) = try livingRect()
         let (_, stage, _) = try export(
-            room, layout, options: USDExportOptions(imageFiles: ["unused.png": directory], rugImages: [:]))
+            room, layout, options: USDExportOptions(imageFiles: ["unused.png": directory], pieceImages: [:]))
         let flat = directory.appending(path: "flat.usda")
         try stage.exportFlattened(to: flat)
         let text = try String(contentsOf: flat, encoding: .utf8)
@@ -237,7 +237,7 @@ final class USDExporterImageTests {
         let layout = rugLayout(plain)
         let (_, stage, result) = try export(
             room, layout,
-            options: USDExportOptions(imageFiles: [image.fileName: url], rugImages: ["made-up-rug": image]))
+            options: USDExportOptions(imageFiles: [image.fileName: url], pieceImages: ["made-up-rug": image]))
         #expect(result.notes.isEmpty)
         let indices = try #require(subsetIndices(stage, "/Room/Items/rug_1/Body/ImageFaces"))
         #expect(binding(stage, "/Room/Items/rug_1/Body/ImageFaces") == "/Room/Looks/Image")
@@ -264,7 +264,7 @@ final class USDExporterImageTests {
             room, layout,
             options: USDExportOptions(
                 pieceModels: ["made-up-rug": model], imageFiles: [image.fileName: url],
-                rugImages: ["made-up-rug": image]))
+                pieceImages: ["made-up-rug": image]))
         #expect(stage.prim(at: USDLayer.Path("/Room/Items/rug_1/Model")).isValid)
         #expect(subsetIndices(stage, "/Room/Items/rug_1/Body/ImageFaces") == nil)
         #expect(!stage.prim(at: USDLayer.Path("/Room/Looks/Image")).isValid)
@@ -277,7 +277,7 @@ final class USDExporterImageTests {
         let layout = rugLayout(original)
         let (_, stage, _) = try export(
             room, layout,
-            options: USDExportOptions(imageFiles: [image.fileName: url], rugImages: ["made-up-rug": image]))
+            options: USDExportOptions(imageFiles: [image.fileName: url], pieceImages: ["made-up-rug": image]))
         #expect(binding(stage, "/Room/Walls/wall_2/ImageFaces") == "/Room/Looks/Image")
         #expect(binding(stage, "/Room/Items/rug_1/Body/ImageFaces") == "/Room/Looks/Image_2")
     }
@@ -290,7 +290,7 @@ final class USDExporterImageTests {
         let (usdz, _, _) = try export(
             room, layout,
             options: USDExportOptions(
-                wallOpacity: 0.5, imageFiles: [image.fileName: url], rugImages: ["made-up-rug": image]))
+                wallOpacity: 0.5, imageFiles: [image.fileName: url], pieceImages: ["made-up-rug": image]))
         let result = try ModelConverter.run(
             "usdchecker", ["--arkit", usdz.path], in: directory, names: [usdz], allowFailure: true)
         #expect(result.status == 0, "\(result.output)")

@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierStudio
@@ -707,6 +708,8 @@ final class ListingJobTests {
             guard case .noProduct = error else { throw error }
             #expect(error.description.contains("Paste the product's description"))
             #expect(error.description.contains("drop its photos"))
+            #expect(error.description.contains(ListingJob.refusedHint))
+            #expect(!error.description.contains(ListingJob.refusedCapturedHint))
         }
     }
 
@@ -714,7 +717,8 @@ final class ListingJobTests {
     @Test func aRefusalPageNamesTheSiteAndFallsBack() async throws {
         let setup = try setup(page: .success(try Self.page("refusal-page")))
         await #expect(
-            throws: ListingFailure.noProduct("shop.example.com refused to show the page to Drawing Room.")
+            throws: ListingFailure.noProduct(
+                "shop.example.com refused to show the page to Drawing Room. \(ListingJob.refusedHint)")
         ) {
             _ = try await self.job(setup).read(extractionModel: nil)
         }
@@ -908,6 +912,314 @@ final class ListingJobTests {
         #expect(await job.offer(adding: [big]) == nil)
         let consent = try #require(await job.confirm(photo: offer.photos.count - 1))
         #expect(consent.photo == offer.photos.last)
+    }
+
+    // MARK: Wall art (decision 1197)
+
+    /// A scripted extraction that proposes `kind` and nothing else.
+    private struct KindExtractor: PieceExtracting {
+        var kind: FurnitureKind
+        var modelNames: [String] { ["made-up-model"] }
+        func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+            -> PieceFormProposal
+        {
+            PieceFormProposal(kind: kind)
+        }
+    }
+
+    /// Wall art downloads the page's photos and nothing else: no catalog, pending generation, page model, library,
+    /// generation or spend is asked.
+    @Test func wallArtSkipsTheModelSearchAndTheOffer() async throws {
+        let page = try Self.page("wall-art-framed")
+        var setup = try setup(page: .success(page))
+        let calls = CallRecorder()
+        setup.services.catalog = RecordingCatalog(base: catalog, calls: calls)
+        setup.services.preparer = RecordingPreparer(calls: calls)
+        setup.services.library = RecordingLibrary(calls: calls)
+        setup.services.extractor = KindExtractor(kind: .wallArt)
+        let job = job(setup, url: "https://shop.example.com/made-up-harbor-at-dusk/710001")
+        let review = try await job.read(extractionModel: "made-up-model")
+        #expect(review.isWallArt)
+        let search = await job.findArtPhotos()
+        guard case .wallArt(let photos) = search.result else {
+            Issue.record("expected the artwork's photos, got \(search.result)")
+            return
+        }
+        #expect(photos.count == 2)
+        #expect(photos.map { $0.lastPathComponent } == ["0-room.jpg", "1-art.jpg"])
+        #expect(search.entry == nil)
+        #expect(calls.names.isEmpty)
+        #expect(setup.generator.callCount == 0)
+        let requested = setup.transport.requests.map(\.url.absoluteString)
+        #expect(requested == ListingParser.parse(page).photos.map(\.absoluteString))
+    }
+
+    @Test func aWallArtPageIsMarkedAndSized() async throws {
+        var setup = try setup(page: .success(try Self.page("wall-art-framed")))
+        setup.services.extractor = KindExtractor(kind: .wallArt)
+        let review = try await job(setup).read(extractionModel: "made-up-model")
+        #expect(review.isWallArt)
+        #expect(review.proposal.kind == .wallArt)
+        let width = try #require(review.proposal.width)
+        #expect(abs(width.meters - 0.6604) < 1e-9)
+        #expect(width.quote == "Framed size 26 x 38 in")
+        #expect(abs((review.proposal.height?.meters ?? 0) - 38 * 0.0254) < 1e-9)
+        let depth = try #require(review.proposal.depth)
+        #expect(abs(depth.meters - 0.035) < 1e-12)
+        #expect(depth.quote == "Typical depth for wall art")
+        #expect(review.notes.contains(ArtText.reviewLine))
+    }
+
+    @Test func aKeywordMakesWallArtWithoutAnExtraction() async throws {
+        let page = try Self.page("wall-art-lettered")
+        #expect(ListingParser.parse(page).name == "Made-up Framed Print")
+        let setup = try setup(page: .success(page))
+        let review = try await job(setup).read(extractionModel: nil)
+        #expect(review.isWallArt)
+        #expect(review.proposal.kind == .wallArt)
+        // The page's own depth is kept, not the typical one.
+        #expect(abs((review.proposal.depth?.meters ?? 0) - 1.5 * 0.0254) < 1e-9)
+    }
+
+    @Test func aSofaPageIsNotWallArt() async throws {
+        let page = try pageWithoutModel()
+        let setup = try setup(page: .success(page))
+        let job = job(setup)
+        let review = try await job.read(extractionModel: nil)
+        let listing = ListingParser.parse(page)
+        #expect(!review.isWallArt)
+        #expect(
+            review
+                == ListingReview(
+                    listing: listing, proposal: ListingProposal.merged(listing: listing, extracted: nil),
+                    notes: listing.notes))
+        guard case .offerGeneration = await job.findModel().result else {
+            Issue.record("expected the model route's offer")
+            return
+        }
+    }
+
+    /// A scripted extraction that proposes wall art with `width` and `height` in inches.
+    private struct SizedExtractor: PieceExtracting {
+        var width: Double
+        var height: Double
+        var depth: Double?
+        var modelNames: [String] { ["made-up-model"] }
+        func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+            -> PieceFormProposal
+        {
+            PieceFormProposal(
+                kind: .wallArt,
+                width: PieceFormProposal.Dimension(meters: width * 0.0254, quote: Self.quote(width)),
+                depth: depth.map { PieceFormProposal.Dimension(meters: $0 * 0.0254, quote: Self.quote($0)) },
+                height: PieceFormProposal.Dimension(meters: height * 0.0254, quote: Self.quote(height)))
+        }
+        static func quote(_ inches: Double) -> String {
+            inches == inches.rounded() ? "\(Int(inches)) in" : "\(inches) in"
+        }
+    }
+
+    /// The extraction's width and height are a guess when the page states no art size: they are cleared, each with a
+    /// sentence, never kept as read.
+    @Test func aGuessedArtSizeIsNotKeptAsRead() async throws {
+        var page = try Self.page("wall-art-framed")
+        page.detailsText = "Frame: black wood, 1 in wide\nReady to hang."
+        page.visibleText = "Made-Up Harbor at Dusk\nBy Made-Up Print House\n$189.00\nReady to hang."
+        var setup = try setup(page: .success(page))
+        setup.services.extractor = SizedExtractor(width: 20, height: 30)
+        let review = try await job(setup).read(extractionModel: "made-up-model")
+        #expect(review.isWallArt)
+        #expect(review.proposal.width == nil)
+        #expect(review.proposal.height == nil)
+        #expect(
+            review.proposal.dropped.contains(
+                "The width it gave, 20 in, is not a size the page states; type the artwork's size."))
+        #expect(
+            review.proposal.dropped.contains(
+                "The height it gave, 30 in, is not a size the page states; type the artwork's size."))
+    }
+
+    /// The page's framed size replaces the lettered one the merge kept: the merge's sentence about the lettered size is
+    /// gone, and the extraction's value is set against the framed size instead.
+    @Test func theArtSizeReplacesAStaleDroppedSentence() async throws {
+        var page = try Self.page("wall-art-lettered")
+        page.visibleText += "\nFramed size 26 x 38 in"
+        var setup = try setup(page: .success(page))
+        setup.services.extractor = SizedExtractor(width: 24.5, height: 38)
+        let review = try await job(setup).read(extractionModel: "made-up-model")
+        #expect(abs((review.proposal.width?.meters ?? 0) - 26 * 0.0254) < 1e-9)
+        #expect(!review.proposal.dropped.contains { $0.contains("24\"W") })
+        #expect(
+            review.proposal.dropped.contains(
+                "The width it gave, 24.5 in, differs from the page's Framed size 26 x 38 in; the page's is kept."))
+        // The height it gave is the framed height: nothing is said of it.
+        #expect(!review.proposal.dropped.contains { $0.hasPrefix("The height it gave") })
+    }
+
+    /// The page's framed depth replaces the lettered one: the merge's sentence about the lettered depth is gone, and
+    /// the extraction's depth is set against the framed one instead.
+    @Test func theArtDepthReplacesAStaleDroppedSentence() async throws {
+        var page = try Self.page("wall-art-lettered")
+        page.visibleText += "\nFramed size 26 x 38 x 2 in"
+        var setup = try setup(page: .success(page))
+        setup.services.extractor = SizedExtractor(width: 26, height: 38, depth: 1.75)
+        let review = try await job(setup).read(extractionModel: "made-up-model")
+        #expect(abs((review.proposal.depth?.meters ?? 0) - 2 * 0.0254) < 1e-9)
+        #expect(!review.proposal.dropped.contains { $0.contains("1.5\"D") })
+        #expect(
+            review.proposal.dropped.contains(
+                "The depth it gave, 1.75 in, differs from the page's Framed size 26 x 38 x 2 in; the page's is kept."))
+    }
+
+    /// A page that lists no photos asks for none and says to drop one.
+    @Test func aPageWithNoPhotosSaysDropOne() async throws {
+        var page = try Self.page("wall-art-framed")
+        page.images = []
+        page.openGraphImages = []
+        page.jsonLD = [
+            #"{"@context": "https://schema.org/", "@type": "Product", "name": "Made-Up Harbor at Dusk", "#
+                + #""offers": {"@type": "Offer", "price": "189.00", "priceCurrency": "USD"}}"#
+        ]
+        #expect(ListingParser.parse(page).photos.isEmpty)
+        var setup = try setup(page: .success(page))
+        setup.services.extractor = KindExtractor(kind: .wallArt)
+        let job = job(setup)
+        #expect(try await job.read(extractionModel: "made-up-model").isWallArt)
+        let search = await job.findArtPhotos()
+        #expect(search.result == .none(reason: ListingJob.noArtPhotoListedReason))
+        #expect(ListingJob.noArtPhotoListedReason.hasSuffix(ArtText.dropThePhoto))
+        #expect(setup.transport.requests.isEmpty)
+        #expect(setup.generator.callCount == 0)
+    }
+
+    @Test func noPhotoDownloadedSaysDropOne() async throws {
+        let page = try Self.page("wall-art-framed")
+        let setup = try setup(page: .success(page))
+        for photo in ListingParser.parse(page).photos {
+            setup.transport.stub(photo.absoluteString, .failure(.unreachable("made-up failure")))
+        }
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        let search = await job.findArtPhotos()
+        #expect(
+            search.result
+                == .none(
+                    reason:
+                        "None of the page's photos could be downloaded. Drop the artwork's photo on the piece sheet."))
+    }
+}
+
+/// The names of the calls made to the recording stand-ins below.
+private final class CallRecorder: Sendable {
+    private let log = Mutex<[String]>([])
+    func record(_ name: String) { log.withLock { $0.append(name) } }
+    var names: [String] { log.withLock { $0 } }
+}
+
+/// A catalog that records each call before passing it to `base`.
+private struct RecordingCatalog: ProductCatalogStoring {
+    let base: LocalProductCatalog
+    let calls: CallRecorder
+
+    func entry(matching identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
+        calls.record("entry(matching:)")
+        return try base.entry(matching: identifiers)
+    }
+    func entry(fromSamePageAs identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
+        calls.record("entry(fromSamePageAs:)")
+        return try base.entry(fromSamePageAs: identifiers)
+    }
+    func entries() throws(CatalogError) -> [CatalogEntry] {
+        calls.record("entries()")
+        return try base.entries()
+    }
+    func add(_ draft: CatalogEntryDraft, workingModel: URL, fullModel: URL?, photos: [URL]) throws(CatalogError)
+        -> CatalogEntry
+    {
+        calls.record("add")
+        return try base.add(draft, workingModel: workingModel, fullModel: fullModel, photos: photos)
+    }
+    func record(identifiers: [ProductIdentifier], price: PriceSighting?, in id: String) throws(CatalogError)
+        -> CatalogEntry
+    {
+        calls.record("record")
+        return try base.record(identifiers: identifiers, price: price, in: id)
+    }
+    func setFront(turn: Double, outline: [Vec2]?, bounds: OutlineBounds?, of id: String) throws(CatalogError) {
+        calls.record("setFront")
+        try base.setFront(turn: turn, outline: outline, bounds: bounds, of: id)
+    }
+    func modelURL(for entry: CatalogEntry) -> URL? {
+        calls.record("modelURL")
+        return base.modelURL(for: entry)
+    }
+    func fullModelURL(for entry: CatalogEntry) -> URL? {
+        calls.record("fullModelURL")
+        return base.fullModelURL(for: entry)
+    }
+    func photoURLs(for entry: CatalogEntry) -> [URL] {
+        calls.record("photoURLs")
+        return base.photoURLs(for: entry)
+    }
+    func addPending(_ pending: PendingGeneration) throws(CatalogError) {
+        calls.record("addPending")
+        try base.addPending(pending)
+    }
+    func pending(matching identifiers: [ProductIdentifier], now: Date) throws(CatalogError) -> PendingGeneration? {
+        calls.record("pending(matching:)")
+        return try base.pending(matching: identifiers, now: now)
+    }
+    func removePending(taskID: String) throws(CatalogError) {
+        calls.record("removePending")
+        try base.removePending(taskID: taskID)
+    }
+    func keepInput(_ file: URL, sha256: String) throws(CatalogError) {
+        calls.record("keepInput")
+        try base.keepInput(file, sha256: sha256)
+    }
+    func input(sha256: String) -> URL? {
+        calls.record("input")
+        return base.input(sha256: sha256)
+    }
+    func pendingRetextures(of entryID: String, now: Date) throws(CatalogError) -> [PendingGeneration] {
+        calls.record("pendingRetextures")
+        return try base.pendingRetextures(of: entryID, now: now)
+    }
+    func pendingGenerations(now: Date) -> [PendingGeneration] {
+        calls.record("pendingGenerations")
+        return base.pendingGenerations(now: now)
+    }
+}
+
+/// A preparer that records each call and prepares nothing.
+private struct RecordingPreparer: ModelPreparing {
+    let calls: CallRecorder
+
+    func prepare(_ links: [PageModelLink], workFolder: URL, progress: @escaping @Sendable (String) -> Void)
+        async throws(ModelPreparationError) -> PreparedPageModel
+    {
+        calls.record("prepare(links)")
+        throw .noUsableModel([])
+    }
+
+    func prepare(file: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
+        calls.record("prepare(file)")
+        throw .noUsableModel([])
+    }
+}
+
+/// A library that records each search and finds nothing.
+private struct RecordingLibrary: LibrarySearching {
+    let calls: CallRecorder
+
+    func search(identifiers: [ProductIdentifier], name: String, maker: String?) async -> LibraryOffer? {
+        calls.record("search")
+        return nil
+    }
+
+    func download(_ offer: LibraryOffer, into folder: URL) async throws(TransportError) -> URL {
+        calls.record("download")
+        throw .unreachable("made-up library")
     }
 }
 

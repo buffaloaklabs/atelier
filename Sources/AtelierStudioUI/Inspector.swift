@@ -11,47 +11,58 @@
     struct Inspector: View {
         @Bindable var model: StudioModel
         @State private var showsPassing = false
+        private static let selectedSectionID = "selected-item"
         @Environment(\.studioColors) private var colors
 
         var body: some View {
             if let session = model.session, let report = model.displayedReport {
                 VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            ScoreCard(model: model, report: report, session: session)
-                            Card(padding: 0) {
-                                VStack(spacing: 0) {
-                                    InspectorRow(title: "Style") { StylePicker(model: model) }
-                                    // The style the placed pieces are closest to, with what it rests on (decision 1066).
-                                    if let line = model.piecesStyleLine {
-                                        Text(line)
-                                            .font(.caption)
-                                            .foregroundStyle(colors.secondaryText)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.horizontal, 10)
-                                            .padding(.bottom, 8)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                ScoreCard(model: model, report: report, session: session)
+                                Card(padding: 0) {
+                                    VStack(spacing: 0) {
+                                        InspectorRow(title: "Style") { StylePicker(model: model) }
+                                        // The style the placed pieces are closest to, with what it rests on (decision 1066).
+                                        if let line = model.piecesStyleLine {
+                                            Text(line)
+                                                .font(.caption)
+                                                .foregroundStyle(colors.secondaryText)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.horizontal, 10)
+                                                .padding(.bottom, 8)
+                                        }
+                                        ProposedFinishRows(model: model)
+                                        ProposedCoveringRows(model: model)
+                                        RoomSection(model: model)
                                     }
-                                    ProposedFinishRows(model: model)
-                                    ProposedCoveringRows(model: model)
-                                    RoomSection(model: model)
+                                }
+                                if let notice = model.notice {
+                                    NoticeView(notice: notice, model: model)
+                                }
+                                findings(report)
+                                StyleFitSection(model: model)
+                                if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
+                                    SelectedItemView(model: model, item: item)
+                                        .id(Self.selectedSectionID)
+                                        .onAppear {
+                                            // `--show-selected`: the section in view for a screenshot (decision 1398).
+                                            if model.inspectorShowsSelection {
+                                                proxy.scrollTo(Self.selectedSectionID, anchor: .bottom)
+                                            }
+                                        }
+                                } else if let layout = model.displayedLayout,
+                                    case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }),
+                                    ids.count > 1
+                                {
+                                    // The count shown is the count checked: the selected items the layout holds.
+                                    SelectionSummaryView(model: model, layout: layout, ids: ids)
                                 }
                             }
-                            if let notice = model.notice {
-                                NoticeView(notice: notice, model: model)
-                            }
-                            findings(report)
-                            StyleFitSection(model: model)
-                            if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
-                                SelectedItemView(model: model, item: item)
-                            } else if let layout = model.displayedLayout,
-                                case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }), ids.count > 1
-                            {
-                                // The count shown is the count checked: the selected items the layout holds.
-                                SelectionSummaryView(model: model, layout: layout, ids: ids)
-                            }
+                            .padding(14)
                         }
-                        .padding(14)
                     }
                     AddItemBar(model: model)
                         .padding(14)
@@ -456,8 +467,9 @@
         }
     }
 
-    /// The selected item: its ID, kind, size and position in feet and inches, yaw and lock, with its size editable, a
-    /// Lock toggle, turns and Remove.
+    /// The selected item: its ID, kind, size and position in feet and inches, yaw and lock, with its size and yaw
+    /// editable, a Lock toggle, turns and Remove. The yaw is typed in degrees and committed on Return or on leaving the
+    /// field; Option-click on a turn turns by 15° (decision 1398).
     struct SelectedItemView: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -465,6 +477,10 @@
         @State private var width = ""
         @State private var depth = ""
         @State private var height = ""
+        @State private var yaw = ""
+        /// Which item the typed yaw is for (`YawFieldEntry`), so leaving a field showing a rounded yaw ("22.5" for
+        /// 22.53°) commits nothing, typing "22.5" over it does, and the yaw never lands on an item clicked meanwhile.
+        @State private var yawEntry = YawFieldEntry()
         @FocusState private var focusedField: String?
 
         var body: some View {
@@ -476,10 +492,23 @@
             }
             .onAppear(perform: fill)
             .onChange(of: item.size) { fill() }
-            .onChange(of: item.id) { fill() }
-            // While a size field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
-            .onChange(of: focusedField) { model.isEditingText = focusedField != nil }
-            .onDisappear { model.isEditingText = false }
+            .onChange(of: item.id) {
+                // A yaw typed for the item selected before lands on it, before the field shows the new item's.
+                submitYaw()
+                fill()
+            }
+            .onChange(of: yaw) { yawEntry.edited(yaw, item: item.id) }
+            .onChange(of: item.yawDegrees) { fillYaw() }
+            // While a size or yaw field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
+            .onChange(of: focusedField) { old, new in
+                model.isEditingText = new != nil
+                if old == Self.yawFieldID, new != Self.yawFieldID { submitYaw() }
+            }
+            .onDisappear {
+                model.isEditingText = false
+                // Clicking empty floor clears the selection: a yaw typed still lands.
+                submitYaw()
+            }
         }
 
         private var selected: some View {
@@ -513,16 +542,29 @@
                     GridRow {
                         Text("Yaw").foregroundStyle(.secondary)
                         HStack(spacing: 4) {
-                            Text(InspectorText.yaw(item.yawDegrees)).monospacedDigit()
+                            TextField("Yaw", text: $yaw)
+                                .textFieldStyle(.roundedBorder)
+                                .controlSize(.small)
+                                .monospacedDigit()
+                                .frame(width: 52)
+                                .focused($focusedField, equals: Self.yawFieldID)
+                                .onSubmit { submitYaw() }
+                                .disabled(item.locked)
+                                .help("Yaw in degrees, counterclockwise from above, such as 45 or -15")
+                            Text("°").foregroundStyle(.secondary)
                             Spacer()
                             Button("Turn Left", systemImage: "rotate.left") {
-                                Task { await model.rotateSelected(counterclockwise: true) }
+                                let fine = NSEvent.modifierFlags.contains(.option)
+                                Task { await model.rotateSelected(counterclockwise: true, byFineStep: fine) }
                             }
-                            .help("Turn counterclockwise (R)")
+                            .disabled(item.locked)
+                            .help("Turn counterclockwise (R); Option-click turns 15° (Option-R)")
                             Button("Turn Right", systemImage: "rotate.right") {
-                                Task { await model.rotateSelected(counterclockwise: false) }
+                                let fine = NSEvent.modifierFlags.contains(.option)
+                                Task { await model.rotateSelected(counterclockwise: false, byFineStep: fine) }
                             }
-                            .help("Turn clockwise (Shift-R)")
+                            .disabled(item.locked)
+                            .help("Turn clockwise (Shift-R); Option-click turns 15° (Option-Shift-R)")
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
@@ -555,6 +597,34 @@
             width = Length.feetAndInches(item.size.width)
             depth = Length.feetAndInches(item.size.depth)
             height = Length.feetAndInches(item.size.height)
+            fillYaw()
+        }
+
+        private static let yawFieldID = "Yaw"
+
+        private func fillYaw() {
+            show(item.yawDegrees)
+        }
+
+        private func show(_ degrees: Double) {
+            let text = InspectorText.yawField(degrees)
+            yawEntry.fill(text)
+            yaw = text
+        }
+
+        /// Sends the yaw typed since the field was filled to the item it was typed for (`YawFieldEntry`), never the one
+        /// selected by then, once; the model compares it with the item's yaw as a number and commits nothing when they
+        /// match. The field then shows that item's yaw as it stands, if it is still selected, so text that is not a
+        /// number, or a refused edit, puts it back.
+        private func submitYaw() {
+            guard let submission = yawEntry.take(yaw) else { return }
+            let (id, text) = (submission.itemID, submission.text)
+            Task {
+                await model.setYaw(text, forItem: id)
+                if model.selectedItemID == id, let current = model.session?.layout.item(id)?.yawDegrees {
+                    show(current)
+                }
+            }
         }
 
         /// Sends the fields that changed; a field left as shown keeps that dimension exactly.

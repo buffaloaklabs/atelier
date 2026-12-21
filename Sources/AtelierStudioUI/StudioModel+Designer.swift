@@ -604,6 +604,8 @@
                     + "next time you add this product, within 7 days. Quit anyway?"
             }
             if !listingTasks.isEmpty { return "A product page is being read. Stop it and quit?" }
+            // Judge Styles of All Pieces…, or a piece from its sheet or on add (decision 1396).
+            if isJudgingStyles { return "Piece styles are being judged. Stop and quit?" }
             return nil
         }
 
@@ -618,6 +620,7 @@
             capture?.cancel()
             let listings = Array(listingTasks.values)
             for task in listings { task.cancel() }
+            let judging = stopStyleJudging()
             // Whichever comes first: the tasks end, or the bound passes. Not a task group, which would wait for the
             // tasks however long they take (decision 381).
             let (ended, signal) = AsyncStream.makeStream(of: Void.self)
@@ -626,6 +629,7 @@
                 _ = await extraction?.value
                 _ = await capture?.value
                 for task in listings { await task.value }
+                for task in judging { await task.value }
                 signal.yield()
             }
             let deadline = Task {

@@ -114,13 +114,22 @@ public struct SuggestionStore: Sendable {
         try JSONLines.append(line, to: judgmentsFile)
     }
 
-    /// The latest judgment of each product, by product ID.
+    /// The latest judgment of each product, by product ID. A line that cannot be read is skipped;
+    /// `readJudgments()` counts them.
     public func judgments() throws(SuggestionStoreError) -> [String: SuggestionJudgmentLine] {
+        try readJudgments().latest
+    }
+
+    /// The latest judgment of each product, and how many complete lines were skipped because they were not a
+    /// judgment: a line torn by two writers before appends were locked (decision 1350). A skipped product has no
+    /// judgment, so the next pass judges it again. A line of a newer version is refused.
+    public func readJudgments() throws(SuggestionStoreError)
+        -> (latest: [String: SuggestionJudgmentLine], skippedLines: Int)
+    {
+        let reading = try JSONLines.reading(SuggestionJudgmentLine.self, from: judgmentsFile)
         var latest: [String: SuggestionJudgmentLine] = [:]
-        for line in try JSONLines.read(SuggestionJudgmentLine.self, from: judgmentsFile) {
-            latest[line.productID] = line
-        }
-        return latest
+        for line in reading.lines { latest[line.productID] = line }
+        return (latest, reading.skippedLines)
     }
 
     private struct VersionOnly: Decodable {
@@ -128,49 +137,117 @@ public struct SuggestionStore: Sendable {
     }
 }
 
-/// A file of JSON lines, each with a `schemaVersion`: appended a line at a time, a line cut short by a crash dropped
-/// before the next append and skipped when read.
+/// A file of JSON lines, each with a `schemaVersion`: appended a line at a time under the file's own lock, a line cut
+/// short by a crash dropped before the next append and skipped when read, as is any other line that cannot be read
+/// (decision 1350).
 enum JSONLines {
     private struct VersionOnly: Decodable {
         var schemaVersion: Int
     }
 
+    /// Appends `line` holding an exclusive `flock` on the file itself, so two processes appending at once (two
+    /// sources' passes, the studio and the CLI) never overwrite each other or cut off each other's line (decision
+    /// 1350). The file is opened with `O_APPEND`, and a last line without its newline, which under the lock can only
+    /// be one a crash cut short, is dropped before the write. The lock is the file's own, not `suggestions/.lock`, so
+    /// a caller may hold that one.
     static func append<Line: Encodable>(_ line: Line, to url: URL) throws(SuggestionStoreError) {
+        var data: Data
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !FileManager.default.fileExists(atPath: url.path) {
-                FileManager.default.createFile(atPath: url.path, contents: nil)
-            }
-            var data = try compactEncoder.encode(line)
-            data.append(0x0A)
-            let handle = try FileHandle(forUpdating: url)
-            defer { try? handle.close() }
-            let end = try handle.seekToEnd()
-            if end > 0 {
-                // A last line without its newline was cut short: drop it before appending.
-                let existing = try Data(contentsOf: url)
-                if existing.last != 0x0A {
-                    let keep = existing.lastIndex(of: 0x0A).map { UInt64($0 + 1) } ?? 0
-                    try handle.truncate(atOffset: keep)
-                    try handle.seek(toOffset: keep)
-                }
-            }
-            try handle.write(contentsOf: data)
-            try handle.synchronize()
-        } catch let error as SuggestionStoreError {
-            throw error
+            data = try compactEncoder.encode(line)
         } catch {
             throw .unwritable(path: url.path, reason: error.localizedDescription)
         }
+        data.append(0x0A)
+        try withFileLock(url, create: true) { descriptor throws(SuggestionStoreError) in
+            try appendLocked(data, descriptor: descriptor, url: url)
+        }
+    }
+
+    /// Runs `body` holding an exclusive `flock` on `url` itself, opened for reading and appending, after making sure
+    /// the descriptor locked is still the file at `url`: a rewrite through a rename (`removeJudgments(of:)`) may
+    /// replace it while this waits, and a line appended to the replaced file would be lost. Returns `nil` without
+    /// running `body` when `create` is false and there is no file.
+    @discardableResult
+    static func withFileLock<Value>(
+        _ url: URL, create: Bool, _ body: (Int32) throws(SuggestionStoreError) -> Value
+    ) throws(SuggestionStoreError) -> Value? {
+        func failure(_ what: String, _ code: Int32) -> SuggestionStoreError {
+            .unwritable(path: url.path, reason: "\(what): \(String(cString: strerror(code)))")
+        }
+        while true {
+            let flags = O_RDWR | O_APPEND | O_NOFOLLOW | O_CLOEXEC | (create ? O_CREAT : 0)
+            let descriptor = open(url.path, flags, 0o644)
+            guard descriptor >= 0 else {
+                let code = errno
+                if code == ENOENT, !create { return nil }
+                throw failure("could not open it", code)
+            }
+            defer { close(descriptor) }
+            while flock(descriptor, LOCK_EX) != 0 {
+                let code = errno
+                guard code == EINTR else { throw failure("could not lock it", code) }
+            }
+            defer { flock(descriptor, LOCK_UN) }
+            var locked = stat()
+            var named = stat()
+            guard fstat(descriptor, &locked) == 0 else { throw failure("could not read it", errno) }
+            if lstat(url.path, &named) != 0 {
+                let code = errno
+                guard code == ENOENT else { throw failure("could not read it", code) }
+                continue
+            }
+            guard locked.st_dev == named.st_dev, locked.st_ino == named.st_ino else { continue }
+            return try body(descriptor)
+        }
+    }
+
+    private static func appendLocked(_ data: Data, descriptor: Int32, url: URL) throws(SuggestionStoreError) {
+        func failure(_ what: String, _ code: Int32) -> SuggestionStoreError {
+            .unwritable(path: url.path, reason: "\(what): \(String(cString: strerror(code)))")
+        }
+        var status = stat()
+        guard fstat(descriptor, &status) == 0 else { throw failure("could not read its size", errno) }
+        if status.st_size > 0 {
+            let existing: Data
+            do { existing = try Data(contentsOf: url) } catch {
+                throw .unwritable(path: url.path, reason: error.localizedDescription)
+            }
+            if existing.last != 0x0A {
+                // A last line without its newline was cut short: drop it before appending.
+                let keep = existing.lastIndex(of: 0x0A).map { off_t($0 + 1) } ?? 0
+                guard ftruncate(descriptor, keep) == 0 else { throw failure("could not drop a cut-short line", errno) }
+            }
+        }
+        var written = 0
+        while written < data.count {
+            let count = data.withUnsafeBytes { write(descriptor, $0.baseAddress! + written, $0.count - written) }
+            if count < 0 {
+                let code = errno
+                if code == EINTR { continue }
+                throw failure("could not write", code)
+            }
+            written += count
+        }
+        guard fsync(descriptor) == 0 else { throw failure("could not flush", errno) }
     }
 
     /// Every complete line of `url` decoded, oldest first; none when the file does not exist. A last line without
-    /// its newline is skipped; a line of a newer version is refused.
+    /// its newline is skipped; so is a complete line that is not valid JSON or does not decode (decision 1350); a line
+    /// of a newer version is refused.
     static func read<Line: Decodable>(_ type: Line.Type, from url: URL, currentVersion: Int = 1)
         throws(SuggestionStoreError) -> [Line]
     {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        try reading(type, from: url, currentVersion: currentVersion).lines
+    }
+
+    /// `read`'s lines, and how many complete lines it skipped because they could not be read. A last line without
+    /// its newline, an append still being written or one a crash cut short, is not counted.
+    static func reading<Line: Decodable>(_ type: Line.Type, from url: URL, currentVersion: Int = 1)
+        throws(SuggestionStoreError) -> (lines: [Line], skippedLines: Int)
+    {
+        guard FileManager.default.fileExists(atPath: url.path) else { return ([], 0) }
         let data: Data
         do {
             data = try Data(contentsOf: url)
@@ -180,20 +257,21 @@ enum JSONLines {
         var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
         if data.last != 0x0A, !lines.isEmpty { lines.removeLast() }
         var result: [Line] = []
-        for (index, line) in lines.enumerated() {
+        var skipped = 0
+        for line in lines {
             let bytes = Data(line)
             if let version = try? JSONDecoder().decode(VersionOnly.self, from: bytes).schemaVersion,
                 version > currentVersion
             {
                 throw .newerVersion(path: url.path, version: version)
             }
-            do {
-                result.append(try ContractCoding.decoder.decode(Line.self, from: bytes))
-            } catch {
-                throw .unreadable(path: url.path, reason: "line \(index + 1): \(error.localizedDescription)")
+            if let decoded = try? ContractCoding.decoder.decode(Line.self, from: bytes) {
+                result.append(decoded)
+            } else {
+                skipped += 1
             }
         }
-        return result
+        return (result, skipped)
     }
 
     static let compactEncoder: JSONEncoder = {

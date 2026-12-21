@@ -67,6 +67,7 @@ struct SnapshotPageLoaderTests {
         } throws: { error in
             guard case .noProduct(let reason) = error as? ListingFailure else { return false }
             return reason.contains("shop.example.com refused to show the page")
+                && reason.hasSuffix(ListingJob.refusedCapturedHint) && !reason.contains(ListingJob.refusedHint)
         }
     }
 }

@@ -123,6 +123,50 @@ struct EditApplierTests {
         #expect(isClose(try #require(edited.item("plant-1")).position, Vec2(x: 3.9, z: 4.5)))
     }
 
+    /// A person's turn (`turnsFreely`) keeps the yaw asked, normalized, under any profile; a critic's is still held to
+    /// the item's yaws, and a locked item is still refused (decision 1398).
+    @Test func aPersonsTurnKeepsAnyYaw() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let free = EditApplier.apply(
+            [.rotate(itemID: "sofa-1", yawDegrees: -15)], to: layout, in: room, turnsFreely: true)
+        #expect(free.applied == [0] && free.refused.isEmpty)
+        #expect(try #require(free.layout?.item("sofa-1")).yawDegrees == 345)
+        let typed = EditApplier.apply(
+            [.rotate(itemID: "sofa-1", yawDegrees: 183.5)], to: layout, in: room,
+            profile: ProfileTestSupport.profile(allowsAngledFurniture: true), turnsFreely: true)
+        #expect(try #require(typed.layout?.item("sofa-1")).yawDegrees == 183.5)
+        let critic = EditApplier.apply([.rotate(itemID: "sofa-1", yawDegrees: 345)], to: layout, in: room)
+        #expect(critic.refused.map(\.reason) == [.yawNotAllowed])
+        let locked = EditApplier.apply(
+            [.rotate(itemID: "armchair-1", yawDegrees: 285)], to: try Self.layout(locking: "armchair-1"), in: room,
+            turnsFreely: true)
+        #expect(locked.refused.map(\.reason) == [.lockedItem])
+    }
+
+    /// A person's turn carries what rests on the item through the same turn, unsnapped: a television on its console,
+    /// the console turned 15° six times, ends a quarter turn round with the console, still over it (decision 1398).
+    @Test func aPersonsTurnTurnsItsRidersByTheSameTurn() throws {
+        let room = try Self.room()
+        var layout = try Self.layout()
+        let stand = try #require(layout.item("tv-stand-1"))
+        let tv = try #require(layout.item("tv-1"))
+        let offset = tv.position - stand.position
+        for step in 1...6 {
+            let yaw = Angle.normalized(stand.yawDegrees + Double(step) * 15)
+            let result = EditApplier.apply(
+                [.rotate(itemID: "tv-stand-1", yawDegrees: yaw)], to: layout, in: room, turnsFreely: true)
+            #expect(result.refused.isEmpty)
+            layout = try #require(result.layout)
+            let turnedTV = try #require(layout.item("tv-1"))
+            #expect(abs(Angle.normalized(turnedTV.yawDegrees - tv.yawDegrees) - Double(step) * 15) < 1e-6)
+        }
+        #expect(abs(try #require(layout.item("tv-stand-1")).yawDegrees - 90) < 1e-6)
+        let turnedTV = try #require(layout.item("tv-1"))
+        #expect(abs(turnedTV.yawDegrees - Angle.normalized(tv.yawDegrees + 90)) < 1e-6)
+        #expect(isClose(turnedTV.position, stand.position + offset.rotated(byDegrees: 90), within: 1e-6))
+    }
+
     @Test func aRugKeepsItsTurnOnlyWhenAllowed() throws {
         let room = try Self.room()
         let layout = try Self.layout()

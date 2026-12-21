@@ -62,7 +62,7 @@ struct SuggestionOriginTests {
         let old = try ContractCoding.decoder.decode(PieceList.self, from: data)
         #expect(old.schemaVersion == 1)
         _ = try old.validated()
-        #expect(throws: ValidationError.self) { try PieceList(schemaVersion: 7, pieces: []).validated() }
+        #expect(throws: ValidationError.self) { try PieceList(schemaVersion: 8, pieces: []).validated() }
         // An older build, whose newest version is 3, refuses what holds an origin.
         let withOrigin = PieceList(pieces: [piece(Self.origin)])
         #expect(withOrigin.schemaVersion > 3)
