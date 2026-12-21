@@ -92,6 +92,38 @@ public enum MadeUpArtwork {
         return SwatchImage(width: width, height: height, rgba: rgba)
     }
 
+    /// A print drawn as `photo` draws it, hung on a plain wall above a piece of furniture: a dark wood box over
+    /// `furniture` standing on four legs `legHeight` pixels long, which reach the photo's bottom when the box's bottom
+    /// plus `legHeight` does.
+    public static func hungAboveFurniture(
+        size: (width: Int, height: Int), art: SurfaceTile.PixelRect, frame: Int = 0,
+        furniture: SurfaceTile.PixelRect, legHeight: Int, seed: UInt64 = 1
+    ) -> SwatchImage {
+        var image = photo(size: size, art: art, frame: frame, seed: seed)
+        let wood: Color = (0.36, 0.24, 0.16)
+        let legWidth = max(furniture.width / 30, 2)
+        let legLefts = [
+            furniture.x + legWidth, furniture.x + furniture.width / 3, furniture.x + 2 * furniture.width / 3,
+            furniture.x + furniture.width - 2 * legWidth,
+        ]
+        func paint(_ x: Int, _ y: Int) {
+            guard x >= 0 && x < image.width && y >= 0 && y < image.height else { return }
+            let offset = (y * image.width + x) * 4
+            image.rgba[offset] = byte(wood.0)
+            image.rgba[offset + 1] = byte(wood.1)
+            image.rgba[offset + 2] = byte(wood.2)
+        }
+        for y in furniture.y..<(furniture.y + furniture.height) {
+            for x in furniture.x..<(furniture.x + furniture.width) { paint(x, y) }
+        }
+        for y in (furniture.y + furniture.height)..<(furniture.y + furniture.height + legHeight) {
+            for left in legLefts {
+                for x in left..<(left + legWidth) { paint(x, y) }
+            }
+        }
+        return image
+    }
+
     /// A made-up room: a beige wall over a wood floor, a window at the left, a sofa running off the left edge, a lamp,
     /// and a framed picture on the wall, so no border of the photo is plain.
     public static func roomShot(size: (width: Int, height: Int), seed: UInt64 = 1) -> SwatchImage {

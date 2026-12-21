@@ -112,23 +112,59 @@ struct ArtworkFinderTests {
         expectWhole(finding, image)
     }
 
+    /// Review I1: a print hung above a wider sideboard whose legs reach the photo's bottom. The sideboard touches a
+    /// border, so it is never the art.
+    @Test func furnitureReachingABorderIsNotTakenForTheArt() {
+        let print = SurfaceTile.PixelRect(x: 200, y: 60, width: 200, height: 240)
+        let sideboard = SurfaceTile.PixelRect(x: 80, y: 360, width: 440, height: 250)
+        let image = MadeUpArtwork.hungAboveFurniture(
+            size: size, art: print, frame: 8, furniture: sideboard, legHeight: 40)
+        let finding = ArtworkFinder.find(in: image)
+        if finding.whole == nil {
+            expectNear(finding.crop, print)
+        } else {
+            expectWhole(finding, image)
+        }
+        #expect(finding.crop.y + finding.crop.height < sideboard.y || finding.whole != nil)
+    }
+
+    /// Review I3: a frame 2 px wide around a white mat on a white wall, in a photo large enough to be thinned, is kept
+    /// in the crop. The frame's columns and rows fall between the pixels a point sample would keep.
+    @Test func aThinFrameInALargePhotoIsKept() {
+        let art = SurfaceTile.PixelRect(x: 1500, y: 300, width: 1002, height: 1002)
+        let image = MadeUpArtwork.photo(
+            size: (width: 4100, height: 1600), art: art, frame: 2, mat: 120, margin: (0.96, 0.96, 0.95))
+        let finding = ArtworkFinder.find(in: image)
+        #expect(finding.whole == nil)
+        expectNear(finding.crop, art)
+    }
+
     struct Extreme: Sendable, CustomStringConvertible {
         let width: Int
         let height: Int
         let art: SurfaceTile.PixelRect
+        /// Whether the art must be found, within 2 px.
+        var mustFind = false
         var description: String { "\(width) × \(height), art at \(art.x), \(art.y)" }
     }
 
     @Test(arguments: [
         Extreme(width: 40, height: 40, art: SurfaceTile.PixelRect(x: 10, y: 10, width: 20, height: 20)),
         Extreme(width: 4000, height: 300, art: SurfaceTile.PixelRect(x: 1500, y: 50, width: 600, height: 200)),
-        Extreme(width: 4096, height: 4096, art: SurfaceTile.PixelRect(x: 1024, y: 1024, width: 2048, height: 2048)),
+        Extreme(
+            width: 4096, height: 4096, art: SurfaceTile.PixelRect(x: 1024, y: 1024, width: 2048, height: 2048),
+            mustFind: true),
         Extreme(width: 600, height: 650, art: SurfaceTile.PixelRect(x: 2, y: 2, width: 596, height: 646)),
         Extreme(width: 600, height: 650, art: SurfaceTile.PixelRect(x: 2, y: 200, width: 300, height: 300)),
     ])
     func extremeImagesNeverCrashOrCropOutside(_ extreme: Extreme) {
         let image = MadeUpArtwork.photo(size: (extreme.width, extreme.height), art: extreme.art, frame: 4)
-        let crop = ArtworkFinder.find(in: image).crop
+        let finding = ArtworkFinder.find(in: image)
+        let crop = finding.crop
+        if extreme.mustFind {
+            #expect(finding.whole == nil)
+            expectNear(crop, extreme.art)
+        }
         #expect(crop.x >= 0 && crop.y >= 0)
         #expect(crop.x + crop.width <= image.width)
         #expect(crop.y + crop.height <= image.height)

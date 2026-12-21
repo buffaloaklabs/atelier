@@ -33,12 +33,13 @@ public struct ArtworkFinding: Sendable, Equatable {
 /// Finds an artwork's rectangle, frame included, in a photo of it on a plain wall (decision 1195). The photo is taken
 /// straight on, so the art is an upright rectangle and no perspective is corrected.
 ///
-/// The image is scaled down to `analysisSide`. Its outer band is the margin; the wall's color is a plane fitted per
-/// channel to the band's pixels near its median, so a wall lit unevenly still reads as one wall. The margin is plain
-/// when every edge of the band sits on that plane and nearly all its pixels do. The largest connected region off the
-/// plane is the art; each side of its box then moves inward past a soft drop shadow to the outermost line with a strong
-/// luminance step, which is a frame's outer edge when there is one, and must hold that step along most of its length.
-/// Last, each side is set on the input's own pixels. Every step that cannot tell keeps the whole image.
+/// The image is scaled down to `analysisSide` by block means. Its outer band is the margin; the wall's color is a plane
+/// fitted per channel to the band's pixels near its median, so a wall lit unevenly still reads as one wall. The margin
+/// is plain when every edge of the band sits on that plane and nearly all its pixels do. The art is the largest
+/// connected region off the plane that touches no border, so furniture standing on the floor is never taken; each
+/// side of its box then moves inward past a soft drop shadow to the outermost line with a strong luminance step, which
+/// is a frame's outer edge when there is one, and must hold that step along most of its length. Last, each side is set
+/// on the input's own pixels. Every step that cannot tell keeps the whole image.
 public enum ArtworkFinder {
     /// The long side, in pixels, the photo is scaled down to before reading. Changeable.
     public static let analysisSide = 512
@@ -66,41 +67,79 @@ public enum ArtworkFinder {
         guard min(image.width, image.height) >= 16 else { return keepWhole(.tooSmall) }
         let small = Analysis(decimated(image).scaled(toFit: analysisSide))
         guard let wall = small.wallPlane() else { return keepWhole(.noPlainMargin) }
-        guard let region = small.largestRegion(off: wall) else { return keepWhole(.tooSmall) }
-        let box = region
+        let regions = small.regions(off: wall)
+        guard let largest = regions.max(by: { $0.size < $1.size }) else { return keepWhole(.tooSmall) }
         let w = small.width
         let h = small.height
-        if box.left <= 1 && box.top <= 1 && box.right >= w - 1 && box.bottom >= h - 1 {
-            return keepWhole(.alreadyTheArt)
+        func bordersTouched(_ box: Box) -> Int {
+            [box.left <= 1, box.top <= 1, box.right >= w - 1, box.bottom >= h - 1].count { $0 }
         }
-        guard let edges = small.edges(of: box) else { return keepWhole(.faintEdge) }
-        let boxFill = Double((edges.right - edges.left) * (edges.bottom - edges.top)) / Double(w * h)
-        guard boxFill >= minimumFill else { return keepWhole(.tooSmall) }
+        func fill(_ box: Box) -> Double {
+            Double((box.right - box.left) * (box.bottom - box.top)) / Double(w * h)
+        }
+        if bordersTouched(largest.box) == 4 { return keepWhole(.alreadyTheArt) }
+        // A region reaching one to three borders, such as furniture standing on the floor below the art, is never the
+        // art (review I1): the art is the largest region large enough that touches no border.
+        let candidates = regions.filter { bordersTouched($0.box) == 0 && fill($0.box) >= minimumFill }
+        guard let chosen = candidates.max(by: { $0.size < $1.size }) else {
+            let reachesABorder = regions.contains { bordersTouched($0.box) > 0 && fill($0.box) >= minimumFill }
+            return keepWhole(reachesABorder ? .faintEdge : .tooSmall)
+        }
+        guard let edges = small.edges(of: chosen.box) else { return keepWhole(.faintEdge) }
+        guard fill(edges) >= minimumFill else { return keepWhole(.tooSmall) }
         let crop = refined(edges, analysis: small, in: image)
         let fill = Double(crop.width * crop.height) / Double(image.width * image.height)
         return ArtworkFinding(crop: crop, whole: nil, fill: fill)
     }
 
-    /// The image with every `stride`-th pixel kept, the stride the largest whole number that leaves the long side at
-    /// least twice `analysisSide`, so `scaled(toFit:)` averages a few pixels for each it keeps rather than every one of
-    /// a large photo's; an image within that as it is. The edges are set on the input's own pixels afterward.
+    /// The image reduced by a whole `stride`, each pixel the mean of its `stride × stride` block, the stride the
+    /// largest that leaves the long side at least `analysisSide`, so `scaled(toFit:)` has little left to do; an image
+    /// within that as it is. Averaging keeps a
+    /// thin frame that a point sample could step over (review I3). The edges are set on the input's own pixels
+    /// afterward. The last `width % stride` columns and `height % stride` rows are left out.
     static func decimated(_ image: SwatchImage) -> SwatchImage {
-        let stride = max(image.width, image.height) / (2 * analysisSide)
+        // At most 256, so a row of a block fits a 16-bit lane.
+        let stride = min(max(image.width, image.height) / analysisSide, 256)
         guard stride >= 2 else { return image }
         let width = image.width / stride
         let height = image.height / stride
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        image.rgba.withUnsafeBufferPointer { source in
+        let area = stride * stride
+        var bytes = [UInt8](repeating: 255, count: width * height * 4)
+        var sums = [Int](repeating: 0, count: width * 3)
+        image.rgba.withUnsafeBytes { raw in
+            // Whole pixels as 32-bit words, red in the low byte: two channels summed in each word's 16-bit lanes, so a
+            // debug build makes fewer steps for each pixel. A lane holds one row of a block, at most `stride × 255`.
+            let pixels = raw.bindMemory(to: UInt32.self)
             bytes.withUnsafeMutableBufferPointer { target in
-                for y in 0..<height {
-                    let row = (y * stride + stride / 2) * image.width
-                    for x in 0..<width {
-                        let from = (row + x * stride + stride / 2) * 4
-                        let to = (y * width + x) * 4
-                        target[to] = source[from]
-                        target[to + 1] = source[from + 1]
-                        target[to + 2] = source[from + 2]
-                        target[to + 3] = source[from + 3]
+                sums.withUnsafeMutableBufferPointer { sum in
+                    for y in 0..<height {
+                        for index in 0..<(width * 3) { sum[index] = 0 }
+                        for row in (y * stride)..<(y * stride + stride) {
+                            var from = row * image.width
+                            var to = 0
+                            // `while`, not `for … in`: a range's iterator costs a debug build more than the sums do.
+                            while to < width * 3 {
+                                var redBlue: UInt32 = 0
+                                var green: UInt32 = 0
+                                let end = from + stride
+                                while from < end {
+                                    let pixel = pixels[from]
+                                    redBlue &+= pixel & 0x00FF_00FF
+                                    green &+= pixel & 0x0000_FF00
+                                    from += 1
+                                }
+                                sum[to] += Int(redBlue & 0xFFFF)
+                                sum[to + 1] += Int(green >> 8)
+                                sum[to + 2] += Int(redBlue >> 16)
+                                to += 3
+                            }
+                        }
+                        for x in 0..<width {
+                            let out = (y * width + x) * 4
+                            target[out] = UInt8((sum[x * 3] + area / 2) / area)
+                            target[out + 1] = UInt8((sum[x * 3 + 1] + area / 2) / area)
+                            target[out + 2] = UInt8((sum[x * 3 + 2] + area / 2) / area)
+                        }
                     }
                 }
             }
@@ -272,9 +311,8 @@ public enum ArtworkFinder {
             return Plane(red: solve(r), green: solve(g), blue: solve(b))
         }
 
-        /// The bounding box of the largest 4-connected region of pixels off the wall's plane or enclosed by them, or nil
-        /// when there is none.
-        func largestRegion(off plane: Plane) -> Box? {
+        /// Each 4-connected region of pixels off the wall's plane or enclosed by them: its size and bounding box.
+        func regions(off plane: Plane) -> [(size: Int, box: Box)] {
             let count = width * height
             let limit = ArtworkFinder.backgroundDistance
             var foreground = [Bool](repeating: false, count: count)
@@ -317,7 +355,7 @@ public enum ArtworkFinder {
             }
             for index in 0..<count where !outside[index] { foreground[index] = true }
             var seen = [Bool](repeating: false, count: count)
-            var best: (size: Int, box: Box)?
+            var found = [(size: Int, box: Box)]()
             for start in 0..<count where foreground[start] && !seen[start] {
                 seen[start] = true
                 stack.append(start)
@@ -348,9 +386,9 @@ public enum ArtworkFinder {
                         stack.append(index + width)
                     }
                 }
-                if size > (best?.size ?? 0) { best = (size, box) }
+                found.append((size, box))
             }
-            return best?.box
+            return found
         }
 
         /// The luminance step across the vertical line before column `line`, at row `y`.
@@ -366,7 +404,7 @@ public enum ArtworkFinder {
         }
 
         /// The box with each side moved inward past any shadow to the outermost strong edge, or nil when a side's edge
-        /// is faint. A side within 1 pixel of the image's border stays at the border, since the art may run past it.
+        /// is faint.
         func edges(of box: Box) -> Box? {
             var current = box
             var supported = true
@@ -394,8 +432,6 @@ public enum ArtworkFinder {
         func edge(_ side: Side, of box: Box, extent: Box) -> (line: Int, support: Double)? {
             let vertical = side == .left || side == .right
             let start = box.get(side)
-            let borderLine = side == .left || side == .top ? 0 : (vertical ? width : height)
-            if abs(start - borderLine) <= 1 { return (borderLine, 1) }
             let length = vertical ? box.right - box.left : box.bottom - box.top
             let reach = max(1, Int((ArtworkFinder.shadowSearch * Double(length)).rounded(.up)))
             let inward = side == .left || side == .top ? 1 : -1
