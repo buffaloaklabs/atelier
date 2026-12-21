@@ -47,7 +47,7 @@ Drawing Room writes these into each catalog file's header and enforces them. The
 | `requestsPerSecond` | At most 10. Default 1. |
 | `maxBytes` | At most 1,000,000,000. Default 200,000,000. The largest response. |
 | `maxRecords` | At most 1,000,000. Default 50,000. A feed with more is read to this many and the snapshot is written incomplete. |
-| `timeoutSeconds` | At most 30. Default 30. |
+| `timeoutSeconds` | At most 30. Default 30. Waiting for the pace's turn does not count. |
 | `maxDocumentBytes` | At most 67,108,864 (64 MiB), and never above `maxBytes`. The largest JSON or XML response parsed; default the ceiling. |
 
 No manifest can raise these ceilings. A fetch follows at most 5 redirects, each to a declared host over `https`.
