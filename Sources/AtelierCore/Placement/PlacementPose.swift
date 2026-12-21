@@ -31,7 +31,8 @@ public struct PlacementPose: Codable, Sendable, Equatable {
     public var yawDegrees: Double?
     /// The piece's bottom above the floor, as `PlacedItem.elevation`; measured for wall pieces only.
     public var elevation: Double?
-    /// The turn in the wall's plane, clockwise as seen facing the piece; wall pieces only.
+    /// The turn in the wall's plane, positive counterclockwise as seen facing the piece (not from above, as
+    /// `yawDegrees` is); wall pieces only. The readout words a negative tilt as clockwise.
     public var tiltDegrees: Double?
 
     public init(center: Vec2, yawDegrees: Double? = nil, elevation: Double? = nil, tiltDegrees: Double? = nil) {

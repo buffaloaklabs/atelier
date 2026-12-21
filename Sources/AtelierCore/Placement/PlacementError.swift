@@ -49,9 +49,11 @@ public struct PlacementError: Sendable, Equatable {
     }
 
     /// The slide along `facing`'s right and along `facing`. Right is `facing` turned 90° clockwise from above, as
-    /// `AlignmentSession.nudge` reads it.
+    /// `AlignmentSession.nudge` reads it. `facing` is normalized first, so any length gives meters; a zero `facing`
+    /// gives zero parts.
     public func components(facing: Vec2) -> (right: Double, away: Double) {
-        (right: slide.dot(facing.rotated(byDegrees: -90)), away: slide.dot(facing))
+        let unit = facing.normalized
+        return (right: slide.dot(unit.rotated(byDegrees: -90)), away: slide.dot(unit))
     }
 
     /// `degrees` moved into [-period / 2, period / 2]; a non-finite input stays non-finite.

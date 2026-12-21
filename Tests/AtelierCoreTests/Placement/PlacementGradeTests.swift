@@ -56,6 +56,8 @@ struct PlacementGradeTests {
         #expect(grade(.ceiling, slide: 0.03, turn: 90, rise: 1, tilt: 20) == .placed)
         #expect(grade(.ceiling, slide: 0.10, turn: 90, rise: 1, tilt: 20) == .near)
         #expect(grade(.ceiling, slide: 0.20) == .far)
+        #expect(grade(.ceiling, slide: 0.07, previous: .placed) == .placed)
+        #expect(grade(.ceiling, slide: 0.07, previous: .near) == .near)
     }
 
     @Test func aSurfacePieceGradesAsAFloorPiece() {

@@ -15,6 +15,14 @@ struct PlacementErrorTests {
         #expect(isClose(parts.right, -0.2) && isClose(parts.away, 0.1))
     }
 
+    @Test func componentsNormalizeTheFacing() {
+        let error = PlacementError(slide: Vec2(x: -0.2, z: -0.1))
+        let parts = error.components(facing: Vec2(x: 0, z: -5))
+        #expect(isClose(parts.right, -0.2) && isClose(parts.away, 0.1))
+        let none = error.components(facing: Vec2(x: 0, z: 0))
+        #expect(none.right == 0 && none.away == 0)
+    }
+
     @Test func theTurnGoesTheShorterWay() {
         #expect(isClose(turn(target: 10, measured: 350) ?? .nan, 20))
         #expect(isClose(turn(target: 350, measured: 10) ?? .nan, -20))
