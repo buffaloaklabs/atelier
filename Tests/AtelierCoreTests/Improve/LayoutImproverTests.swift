@@ -57,6 +57,18 @@ struct LayoutImproverTests {
         #expect(again == improvement)
     }
 
+    /// A layout with an item a person turned 15° off the room's directions is improved like any other (decision 1398).
+    @Test func aFreeYawIsImprovedNotRefused() throws {
+        let (room, input) = try Self.input("no-lamps")
+        var layout = input
+        let index = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
+        layout.items[index].yawDegrees = Angle.normalized(layout.items[index].yawDegrees + 15)
+        let improvement = try #require(
+            LayoutImprover.improve(prepared: room, layout: layout, profile: nil, options: Self.small))
+        #expect(improvement.report.isValid)
+        _ = try improvement.layout.validated(in: room.room)
+    }
+
     @Test func aLayoutWithEveryItemLockedIsNotImproved() throws {
         let (room, layout) = try Self.input("no-lamps")
         let locked = Self.locking(Set(layout.items.map(\.id)), in: layout)

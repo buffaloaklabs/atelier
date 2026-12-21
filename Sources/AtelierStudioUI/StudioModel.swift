@@ -129,6 +129,9 @@
         var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         var isEditingText = false
+        /// Whether the inspector scrolls to the selected item's section when it appears: `--show-selected`, for a
+        /// screenshot of its fields (decision 1398).
+        var inspectorShowsSelection = false
         /// Whether the studio's window is the key window, which `KeyWindowObserver` keeps; a sheet or Settings being
         /// key makes it false, so the Edit menu leaves the layout alone (decision 670).
         var studioWindowIsKey = true

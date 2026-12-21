@@ -9,6 +9,18 @@ struct LayoutRepairerTests {
         "passageConnectivity",
     ]
 
+    /// A layout with an item a person turned 15° off the room's directions is repaired, not refused (decision 1398).
+    @Test func aFreeYawIsRepairedNotRefused() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        var layout = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing").validated(in: room)
+        let index = try #require(layout.items.firstIndex { $0.id == "reading-chair-1" })
+        layout.items[index].yawDegrees = Angle.normalized(layout.items[index].yawDegrees + 15)
+        let prepared = try PreparedRoom(room)
+        let result = LayoutRepairer.repair(layout, in: prepared)
+        let repaired = try #require(result.layout, "rejected: \(result.rejection?.message ?? "")")
+        #expect(RuleCatalog.standard.evaluate(prepared: prepared, layout: repaired).isValid)
+    }
+
     static func entry(_ result: RepairResult, _ id: String) throws -> RepairEntry {
         try #require(result.log.first { $0.itemID == id })
     }
