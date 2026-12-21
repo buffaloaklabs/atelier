@@ -1,0 +1,187 @@
+import Foundation
+
+/// Which finding of a report a person means, stable while the layout around it changes (decisions 1400 and 1401).
+///
+/// It is the finding's rule, its telling measurement's key and the IDs of its subject: what the finding is about, as
+/// `FindingIdentityPolicy` reads each rule's IDs, never what happens to be in the way right now. A door swing's subject
+/// is its door, not the chair in the swing, so moving the chair leaves the identity as it was. `occurrence` tells apart
+/// findings of one rule about the same subject, such as a wide bed's two sides.
+public struct FindingIdentity: Codable, Sendable, Hashable {
+    public var ruleID: RuleID
+    /// The telling measurement's key (`RuleFinding.tellingMeasurement`); `""` for a finding with no measurement.
+    public var key: String
+    /// The subject's item IDs, sorted.
+    public var itemIDs: [String]
+    /// The subject's opening IDs, sorted.
+    public var openingIDs: [String]
+    /// The subject's feature IDs, sorted.
+    public var featureIDs: [String]
+    /// The finding's place, from 0, among the earlier findings of its report whose rule and subject IDs are the same,
+    /// whatever their key. JSON carries it only when above 0.
+    public var occurrence: Int
+
+    public init(
+        ruleID: RuleID, key: String, itemIDs: [String], openingIDs: [String], featureIDs: [String], occurrence: Int = 0
+    ) {
+        self.ruleID = ruleID
+        self.key = key
+        self.itemIDs = itemIDs
+        self.openingIDs = openingIDs
+        self.featureIDs = featureIDs
+        self.occurrence = occurrence
+    }
+
+    /// The identity of `finding` at occurrence 0: `nil` when it is not applicable or its rule has no policy.
+    init?(subjectOf finding: RuleFinding) {
+        guard finding.status != .notApplicable else { return nil }
+        let key = finding.tellingMeasurement?.key ?? ""
+        guard let policy = FindingIdentityPolicy.policy(for: finding.ruleID, key: key) else { return nil }
+        let items: [String]
+        switch policy.items {
+        case .all(let reading): items = reading == .subject ? finding.itemIDs : []
+        case .firstIsSubject: items = Array(finding.itemIDs.prefix(1))
+        }
+        self.init(
+            ruleID: finding.ruleID, key: key, itemIDs: items.sorted(),
+            openingIDs: policy.openings == .subject ? finding.openingIDs.sorted() : [],
+            featureIDs: policy.features == .subject ? finding.featureIDs.sorted() : [])
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ruleID
+        case key
+        case itemIDs
+        case openingIDs
+        case featureIDs
+        case occurrence
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.ruleID = try container.decode(RuleID.self, forKey: .ruleID)
+        self.key = try container.decode(String.self, forKey: .key)
+        self.itemIDs = try container.decode([String].self, forKey: .itemIDs)
+        self.openingIDs = try container.decode([String].self, forKey: .openingIDs)
+        self.featureIDs = try container.decode([String].self, forKey: .featureIDs)
+        self.occurrence = try container.decodeIfPresent(Int.self, forKey: .occurrence) ?? 0
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(ruleID, forKey: .ruleID)
+        try container.encode(key, forKey: .key)
+        try container.encode(itemIDs, forKey: .itemIDs)
+        try container.encode(openingIDs, forKey: .openingIDs)
+        try container.encode(featureIDs, forKey: .featureIDs)
+        if occurrence > 0 { try container.encode(occurrence, forKey: .occurrence) }
+    }
+}
+
+/// How one rule's findings are identified: which of their IDs are the subject, matched exactly; which are a hit set,
+/// what is in the way now, which a later check holds to what was accepted; and which are not read (decision 1400).
+public struct FindingIdentityPolicy: Sendable, Equatable {
+    public enum Reading: Sendable, Equatable {
+        /// Part of the identity, matched exactly.
+        case subject
+        /// Left out of the identity; the IDs a finding names must stay within those accepted with it.
+        case accepted
+        /// Left out of the identity and never compared.
+        case unread
+    }
+
+    public enum Items: Sendable, Equatable {
+        /// Every item ID is read the same way.
+        case all(Reading)
+        /// The first item ID is the subject, such as a desk with its chair after it, and the rest are not read.
+        case firstIsSubject
+    }
+
+    public var items: Items
+    public var openings: Reading
+    public var features: Reading
+
+    /// A list a rule's findings never fill is read as `.subject`, so an ID a rule starts naming later changes the
+    /// identity rather than going unseen.
+    public init(items: Items = .all(.subject), openings: Reading = .subject, features: Reading = .subject) {
+        self.items = items
+        self.openings = openings
+        self.features = features
+    }
+
+    /// The policy for `ruleID`'s findings whose telling key is `key`, which matters only for `furnitureScale`'s
+    /// `floorCoverage`, a finding that names every floor item; `nil` for a rule the standard catalog does not hold.
+    public static func policy(for ruleID: RuleID, key: String) -> FindingIdentityPolicy? {
+        switch ruleID.rawValue {
+        case "containment":
+            // A wall item that fails across an opening names it too.
+            FindingIdentityPolicy(openings: .unread)
+        case "fixedFeatureClear", "fireplaceClear":
+            FindingIdentityPolicy(items: .all(.accepted))
+        case "doorSwingClear", "doorApproachClear", "doorwayUncrowded", "doorClearDepth", "windowBlocking":
+            FindingIdentityPolicy(items: .all(.accepted))
+        case "passageConnectivity":
+            // The access point's item, with `occurrence` for a wide bed's two sides; the entries it cannot be reached
+            // from are the hit set.
+            FindingIdentityPolicy(openings: .accepted)
+        case "routeAvoidsSeating", "groupOpensToEntry", "sofaBackToEntry":
+            // The route's openings, and the nearest entry when no main entry is set, come and go.
+            FindingIdentityPolicy(openings: .unread)
+        case "furnitureScale":
+            key == "floorCoverage" ? FindingIdentityPolicy(items: .all(.unread)) : FindingIdentityPolicy()
+        case "lightingLayers":
+            FindingIdentityPolicy(items: .all(.accepted))
+        case "deskChairClearance", "diningClearance", "pendantHeadClearance":
+            // The desk, table or light first; the chairs in reach or what the light hangs over after it.
+            FindingIdentityPolicy(items: .firstIsSubject)
+        case "noOverlap", "surfaceSupported", "primaryWalkway", "coffeeTableGap", "seatSidesClear",
+            "conversationDistance", "tvViewingDistance", "seatingFacesFocal", "seatFacesRoom", "focalPointDefined",
+            "bedSideAccess", "nightstandPairing", "rugSizing", "wallAnchoring", "frontIsOpen", "alignment", "balance",
+            "deadZone", "deskGlare", "deskChairAtDesk", "ceilingLightCentered":
+            FindingIdentityPolicy()
+        default:
+            nil
+        }
+    }
+}
+
+extension RuleFinding {
+    /// The measurement that tells most about the finding: the first outside its acceptable range, else the
+    /// lowest-scoring of those with both an ideal and an acceptable range, else the first; `nil` with none. Its key is
+    /// the finding's identity's key (decision 1400).
+    public var tellingMeasurement: RuleMeasurement? {
+        let outside = measurements.first { measurement in
+            measurement.acceptable.map { !$0.contains(measurement.value) } ?? false
+        }
+        if let outside { return outside }
+        var lowest: (measurement: RuleMeasurement, score: Double)?
+        for measurement in measurements {
+            guard let ideal = measurement.ideal, let acceptable = measurement.acceptable else { continue }
+            let score = SoftScore.score(measurement.value, ideal: ideal, acceptable: acceptable, knee: measurement.knee)
+            if lowest.map({ score < $0.score }) ?? true { lowest = (measurement, score) }
+        }
+        return lowest?.measurement ?? measurements.first
+    }
+}
+
+extension RuleReport {
+    /// One identity per finding, in the order of `findings`; `nil` for a finding that is not applicable or whose rule
+    /// has no policy. Within the report every identity is distinct (decision 1401).
+    public var findingIdentities: [FindingIdentity?] {
+        var seen: [FindingIdentity: Int] = [:]
+        return findings.map { finding in
+            guard var identity = FindingIdentity(subjectOf: finding) else { return nil }
+            // Occurrences count by rule and subject alone, so a later finding's number does not move when an earlier
+            // one's key changes.
+            var subject = identity
+            subject.key = ""
+            identity.occurrence = seen[subject, default: 0]
+            seen[subject] = identity.occurrence + 1
+            return identity
+        }
+    }
+
+    /// The finding `identity` names in this report, or `nil` when none has it.
+    public func finding(_ identity: FindingIdentity) -> RuleFinding? {
+        zip(findings, findingIdentities).first { $0.1 == identity }?.0
+    }
+}
