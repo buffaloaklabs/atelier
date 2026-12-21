@@ -184,4 +184,58 @@ struct LayoutDiffTests {
         #expect(
             LayoutDiff.operations(from: before, to: after) == [.setSurfaces(surfaces), .setCoverings(coverings)])
     }
+
+    // MARK: Ignored findings (decision 1404)
+
+    private static func ignore(_ opening: String, note: String? = nil) -> IgnoredFinding {
+        IgnoredFinding(
+            identity: FindingIdentity(
+                ruleID: "doorSwingClear", key: "swingReach", itemIDs: [], openingIDs: [opening], featureIDs: []),
+            acceptedItemIDs: ["armchair-1"], value: 0.14, unit: .meters,
+            ignoredAt: Date(timeIntervalSince1970: 1_800_000_000), note: note)
+    }
+
+    @Test func theDiffOfAnIgnoreIsOneOperation() throws {
+        let before = try good()
+        var after = before
+        after.ignoredFindings = [Self.ignore("door-1")]
+        #expect(LayoutDiff.operations(from: before, to: after) == [.ignoreFinding(Self.ignore("door-1"))])
+        #expect(LayoutDiff.operations(from: after, to: after).isEmpty)
+    }
+
+    @Test func theDiffOfARestoreIsOneOperation() throws {
+        let after = try good()
+        var before = after
+        before.ignoredFindings = [Self.ignore("door-1")]
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [.restoreFinding(Self.ignore("door-1").identity)])
+    }
+
+    @Test func aChangedNoteIsOneIgnoreOperation() throws {
+        var before = try good()
+        var after = before
+        before.ignoredFindings = [Self.ignore("door-1"), Self.ignore("door-2")]
+        after.ignoredFindings = [Self.ignore("door-1", note: "It opens halfway."), Self.ignore("door-2")]
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [
+                .ignoreFinding(Self.ignore("door-1", note: "It opens halfway."))
+            ])
+    }
+
+    /// Restores come before ignores, both after a `setCoverings`; ignores follow the later layout's order.
+    @Test func ignoresComeLastRestoresFirst() throws {
+        var before = try good()
+        var after = before
+        before.ignoredFindings = [Self.ignore("door-1")]
+        after.ignoredFindings = [Self.ignore("door-3"), Self.ignore("door-2")]
+        let coverings = [
+            OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .honeycomb, source: .lab))
+        ]
+        after.proposedCoverings = coverings
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [
+                .setCoverings(coverings), .restoreFinding(Self.ignore("door-1").identity),
+                .ignoreFinding(Self.ignore("door-3")), .ignoreFinding(Self.ignore("door-2")),
+            ])
+    }
 }

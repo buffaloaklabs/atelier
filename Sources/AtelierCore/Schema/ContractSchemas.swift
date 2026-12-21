@@ -592,6 +592,8 @@ extension EditOperation: SchemaDescribed {
             .tagged(
                 Tag.setCoverings.rawValue,
                 ["coverings": .array(items: OpeningCovering.reference, minItems: nil)], optional: ["coverings"]),
+            .tagged(Tag.ignoreFinding.rawValue, ["ignore": IgnoredFinding.reference]),
+            .tagged(Tag.restoreFinding.rawValue, ["finding": FindingIdentity.reference]),
         ])
     }
 }

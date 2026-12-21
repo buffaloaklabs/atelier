@@ -235,7 +235,16 @@ enum Samples {
             OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .honeycomb, source: .lab))
         ]),
         .setCoverings(nil),
+        .ignoreFinding(ignoredSwing),
+        .restoreFinding(ignoredSwing.identity),
     ]
+
+    /// A chair's reach into a door's swing, ignored with a note.
+    static let ignoredSwing = IgnoredFinding(
+        identity: FindingIdentity(
+            ruleID: "doorSwingClear", key: "swingReach", itemIDs: [], openingIDs: ["door-1"], featureIDs: []),
+        acceptedItemIDs: ["armchair-1"], value: 0.14, unit: .meters, ignoredAt: date,
+        note: "The door only opens halfway.")
 
     static let house = HouseManifest(name: "Maple Street", rooms: ["living", "primary-bedroom", "office-2"])
 

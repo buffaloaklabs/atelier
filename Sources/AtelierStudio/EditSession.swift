@@ -133,6 +133,16 @@ public struct EditSession: Sendable {
         EditApplier.apply([operation], to: layout, in: room, profile: profile, turnsFreely: true)
     }
 
+    /// The `ignoreFinding` for `identity` as the session's report reads it now, with `note`, made at `date`: a finding
+    /// already ignored, or one that came back worse, takes its new note and the value it has now (decision 1404). `nil`
+    /// when the finding is gone or cannot be ignored.
+    public func ignoreOperation(for identity: FindingIdentity, note: String?, at date: Date) -> EditOperation? {
+        guard let finding = report.finding(identity),
+            let ignore = IgnoredFinding(finding, identity: identity, note: note, at: date)
+        else { return nil }
+        return .ignoreFinding(ignore)
+    }
+
     /// Applies one operation; on success saves the layout, appends one `HistoryEntry` holding `operation`, pushes an
     /// undo step and clears redo.
     public mutating func apply(
@@ -481,6 +491,8 @@ public struct EditSession: Sendable {
             piece == nil ? "Clear Piece from \(itemID)" : "Choose Piece for \(itemID)"
         case .setSurfaces: "Proposed Finishes"
         case .setCoverings: "Proposed Coverings"
+        case .ignoreFinding(let ignore): "Ignore \(RuleCatalog.displayName(of: ignore.identity.ruleID))"
+        case .restoreFinding(let identity): "Restore \(RuleCatalog.displayName(of: identity.ruleID))"
         }
     }
 }

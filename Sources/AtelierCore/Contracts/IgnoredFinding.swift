@@ -165,14 +165,15 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
 
 extension RuleFinding {
     /// Whether the owner may ignore this finding (decision 1402): it is applicable, every measurement came out finite,
-    /// and it loses something, a hard failure or a soft finding scoring under 1 (failing, marked down or deferred).
+    /// and it loses something, a hard failure or a soft finding scoring under 1 (failing, marked down or deferred). A
+    /// finding already `ignored` can be ignored again, with another note (decision 1404).
     /// `passageConnectivity`'s "the room has no door or passage", which names no opening and measures nothing, never
     /// can: no layout can accept it.
     public var canBeIgnored: Bool {
         guard status != .notApplicable, measurements.allSatisfy(\.isMeasured) else { return false }
         if ruleID == "passageConnectivity" && openingIDs.isEmpty && measurements.isEmpty { return false }
         switch severity {
-        case .hard: return status == .fail
+        case .hard: return status == .fail || status == .ignored
         case .soft: return (score ?? 1) < 1
         }
     }
