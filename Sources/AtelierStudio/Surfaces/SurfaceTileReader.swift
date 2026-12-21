@@ -19,15 +19,25 @@ public enum SwatchFinding: Sendable, Equatable {
 }
 
 /// One downloaded swatch: its address (none for a dropped file), the file its bytes were kept in, its pixels and what
-/// was found in them. The bytes stay on disk, not in memory, so a page's candidates hold their decoded images alone;
-/// the chosen one's file is what the house stores.
+/// was found in them. The bytes stay on disk, not in memory, so a page's candidates hold only a preview each; the
+/// chosen one's file is what the house stores, and its pixels are decoded again from the stored file (decision 1189).
 public struct SwatchCandidate: Sendable, Equatable {
     public var url: URL?
     /// The downloaded bytes, in the reader's work folder; `nil` for bytes handed to `analyze`, which the caller
     /// keeps.
     public var file: URL?
+    /// With a `file`, a preview for the sheet's thumbnails: the decoded swatch scaled to fit
+    /// `SurfaceTileReader.maximumPreviewSide`, so a page's dozen candidates do not hold up to 256 MB each. Nothing
+    /// measures it, and its pixels are not the original's: the tile is proposed from the file, decoded again.
+    /// Without a `file` (bytes handed to `analyze`), the full decoded image, since it is the only copy and is what is
+    /// stored. `finding` is always in the full image's pixels.
     public var image: SwatchImage
+    /// What the finder found in the full decoded image, its crop and periods in that image's pixels, never the
+    /// preview's.
     public var finding: SwatchFinding
+
+    /// Whether `image` is a scaled preview rather than the decoded original: true when the bytes are in `file`.
+    public var holdsPreview: Bool { file != nil }
 
     public init(url: URL?, file: URL?, image: SwatchImage, finding: SwatchFinding) {
         self.url = url
@@ -49,6 +59,9 @@ public struct SurfaceTileReader: Sendable {
     /// The smallest short side, in pixels, of a decoded swatch worth reading: a 1 × 1 pixel or a tracking image is
     /// skipped, as an undecodable file is. Changeable.
     public static let minimumDecodedSide = 32
+    /// The long side, in pixels, of the preview a downloaded candidate keeps once the finder has read its full image
+    /// (`SwatchCandidate.image`). Changeable.
+    public static let maximumPreviewSide = 1024
 
     private let transport: any HTTPTransport
     private let coder: any SwatchImageCoding
@@ -89,7 +102,9 @@ public struct SurfaceTileReader: Sendable {
                 try? FileManager.default.removeItem(at: file)
                 continue
             }
+            // The finder has read the full image; the candidate keeps a preview, and its file the original.
             candidate.file = file
+            candidate.image = candidate.image.scaled(toFit: Self.maximumPreviewSide)
             found.append((index, candidate))
         }
         return found.sorted {
@@ -99,7 +114,8 @@ public struct SurfaceTileReader: Sendable {
     }
 
     /// One swatch's bytes, downloaded or dropped, decoded and read as `reading.product` asks; `nil` when the bytes do
-    /// not decode or the image is smaller than `minimumDecodedSide`.
+    /// not decode or the image is smaller than `minimumDecodedSide`. The candidate holds the full decoded image and no
+    /// file: `candidates(for:reading:)` swaps it for a preview once it has kept the bytes in a file.
     public func analyze(_ bytes: Data, url: URL?, reading: SurfacePageReading) -> SwatchCandidate? {
         guard !bytes.isEmpty, let image = coder.decode(bytes), min(image.width, image.height) >= Self.minimumDecodedSide
         else { return nil }

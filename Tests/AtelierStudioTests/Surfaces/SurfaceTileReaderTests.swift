@@ -138,4 +138,42 @@ struct SurfaceTileReaderTests {
         }
         #expect(finding.count == 6)
     }
+    /// A coder that decodes any bytes to one large made-up swatch, so a test can hand the reader a 4000 × 4000 image
+    /// without sending 64 MB through the transport.
+    private struct LargeSwatchCoder: SwatchImageCoding {
+        let image: SwatchImage
+        func decode(_ data: Data) -> SwatchImage? { data.isEmpty ? nil : image }
+        func png(_ image: SwatchImage) -> Data? { nil }
+    }
+
+    /// A downloaded candidate keeps only a preview, at most `maximumPreviewSide` on its long side, while its finding
+    /// stays in the full image's pixels: a 4000 × 4000 lattice of 400 × 500 cells is found at its own periods, its
+    /// crop inside the 4000 × 4000 frame and outside the preview's (decision 1189). Bytes handed to `analyze` keep the
+    /// full image, as they have no file.
+    @Test func aDownloadedCandidateKeepsOnlyAPreviewWithItsFindingInTheOriginalsFrame() async throws {
+        let large = MadeUpSwatches.lattice(cell: (width: 400, height: 500), shear: 1, across: 10, down: 8)
+        #expect(large.width == 4000 && large.height == 4000)
+        let transport = StandInTransport([url("large"): .body(Data("made-up".utf8))])
+        let reader = SurfaceTileReader(
+            transport: transport, coder: LargeSwatchCoder(image: large), workFolder: folder)
+        let found = await reader.candidates(for: page(["large"]), reading: SurfacePageReading(product: .wallpaper))
+        let candidate = try #require(found.first)
+        #expect(candidate.holdsPreview)
+        #expect(max(candidate.image.width, candidate.image.height) <= SurfaceTileReader.maximumPreviewSide)
+        #expect(candidate.image.width == candidate.image.height)
+        guard case .lattice(let lattice) = candidate.finding else {
+            Issue.record("expected a lattice, found \(candidate.finding)")
+            return
+        }
+        #expect(abs(lattice.periodX - 400) < 8)
+        #expect(abs(lattice.periodY - 500) < 8)
+        let crop = lattice.crop
+        #expect(crop.x >= 0 && crop.y >= 0 && crop.x + crop.width <= 4000 && crop.y + crop.height <= 4000)
+        #expect(crop.x + crop.width > SurfaceTileReader.maximumPreviewSide)
+
+        let dropped = try #require(
+            reader.analyze(Data("made-up".utf8), url: nil, reading: SurfacePageReading(product: .wallpaper)))
+        #expect(!dropped.holdsPreview)
+        #expect(dropped.image.width == 4000 && dropped.image.height == 4000)
+    }
 }

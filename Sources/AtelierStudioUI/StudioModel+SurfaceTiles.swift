@@ -117,8 +117,9 @@
         }
 
         /// Stores the candidate's downloaded file as the tile's original (through the preparer and the library),
-        /// decodes the stored file, and proposes a form on those pixels. A candidate with no file, bytes that were
-        /// handed to `analyze`, stores its pixels encoded as PNG off the main actor. A candidate whose file is not in
+        /// decodes the stored file, and proposes a form on those pixels; the candidate's image, only a preview then,
+        /// is not read. A candidate with no file, bytes that were handed to `analyze`, holds its full decoded image
+        /// (`SwatchCandidate.holdsPreview` is false) and stores it encoded as PNG off the main actor. A candidate whose file is not in
         /// the window's current read is refused with `staleRead` and nothing is stored: an earlier read's files went
         /// with it (decision 1190).
         func proposeTile(
@@ -132,6 +133,7 @@
                 else { return .failure(.unreadable(name: name, reason: Self.staleRead)) }
                 source = .file(file)
             } else {
+                // No file means no preview: the image is the full decoded swatch (decision 1189).
                 let coder = swatchCoder
                 let image = candidate.image
                 let bytes = await Task.detached(priority: .userInitiated) { coder.png(image) }.value
