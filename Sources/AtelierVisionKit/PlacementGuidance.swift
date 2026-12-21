@@ -18,7 +18,7 @@ public struct PlacementColor: Sendable, Equatable {
     public static let near = PlacementColor(red: 1.0, green: 0.72, blue: 0.2)
     public static let placed = PlacementColor(red: 0.25, green: 0.85, blue: 0.45)
 
-    /// `far` blended toward `near` by `warmth` (`PlacementGrade.warmth(of:)`) while far; else the grade's own, and
+    /// `far` blended toward `near` by `warmth` (`PlacementGrade.warmth(of:class:gradesTilt:)`) while far; else the grade's own, and
     /// `far` with no grade.
     public static func of(_ grade: PlacementGrade?, warmth: Double) -> PlacementColor {
         switch grade {
@@ -115,7 +115,11 @@ public struct PlacementGuidance: Sendable, Equatable {
             guidance.lines = [measured.words(facing: facing, grade: grade)]
             guidance.notes = measured.notes(grade: grade)
         }
-        if session.isMeasuring { guidance.lines = prompts(session) }
+        if session.isMeasuring {
+            guidance.lines = prompts(session)
+            // The last reading's checks would read as if they were about the new pinches.
+            guidance.notes = []
+        }
         switch target.placementClass {
         case .ceiling: guidance.notes.append(PlacementText.ceilingCaveat)
         case .wall: guidance.notes.append(PlacementText.hangingHeight(target: target))
@@ -155,8 +159,7 @@ private struct Measured {
         self.target = target
         self.reading = reading
         self.error = error
-        resolvesTilt =
-            WallRegistration.tiltPrecisionDegrees(size: target.size) <= PlacementConstants.placedTiltDegrees
+        resolvesTilt = WallRegistration.resolvesTilt(size: target.size)
         var isOnAnotherWall = false
         if target.placementClass == .wall, session.grades[target.itemID] != .placed {
             // The session leaves the slide out from the wall in only past `maximumOffWall`. A reading takes its
@@ -215,7 +218,9 @@ private struct Measured {
         if PlacementText.isSaid(toGo.x) || PlacementText.isSaid(toGo.z) {
             guidance.arrow = PlacementArrow(from: point(box.center), to: point(box.center + Self.capped(toGo)))
         }
-        if let tilt = error.tiltDegrees, resolvesTilt, PlacementText.isSaid(degrees: tilt) {
+        if let tilt = error.tiltDegrees, resolvesTilt, !reading.geometry.orderInDoubt,
+            PlacementText.isSaid(degrees: tilt)
+        {
             guidance.arc = PlacementArc(corner: guidance.measuredOutline[0], degrees: tilt, onWall: true)
         }
     }
@@ -346,7 +351,10 @@ extension PlacementSession {
 
     /// The color of an item's reading; far's with none.
     fileprivate func color(of itemID: String) -> PlacementColor {
-        PlacementColor.of(grades[itemID], warmth: error(for: itemID).map(PlacementGrade.warmth) ?? 0)
+        guard let target = target(itemID), let error = error(for: itemID) else { return .far }
+        let warmth = PlacementGrade.warmth(
+            of: error, class: target.placementClass, gradesTilt: WallRegistration.resolvesTilt(size: target.size))
+        return PlacementColor.of(grades[itemID], warmth: warmth)
     }
 
     /// Where the active piece's pinches go once it is in its place, in the order asked.

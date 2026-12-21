@@ -287,6 +287,43 @@ struct PlacementGuidanceTests {
         #expect(high.lines == ["Lower 3″. Tilt 8° clockwise."] && !high.notes.contains("Tilt 8° clockwise."))
     }
 
+    @Test func aLargeFramePinchedInTheWrongOrderHasNoArc() throws {
+        var session = try session([art(width: 1.5, height: 1.2)])
+        let target = try #require(session.target("art-1"))
+        session.measure()
+        for corner in WallRegistration.corners(of: target.pose, target: target).reversed() {
+            session.pinched(corner, at: now)
+        }
+        let made = try guidance(session)
+        #expect(made.grade == .far && made.lines == ["Measure it again."])
+        #expect(made.notes == [PlacementText.orderInDoubt, PlacementText.hangingHeight(target: target)])
+        #expect(made.arc == nil && made.arrow == nil)
+    }
+
+    @Test func measuringAgainLeavesOutTheOldReadingsNotes() throws {
+        // A small frame, pinched too wide, then sent back by an edit.
+        var session = try session([art()])
+        let target = try #require(session.target("art-1"))
+        let corners = WallRegistration.corners(of: target.pose, target: target)
+        session.measure()
+        session.pinched(corners[0], at: now)
+        session.pinched(corners[1] - SIMD3(0, 0, inches(4)), at: now)
+        session.confirm(at: now)
+        var moved = art()
+        moved.position.z += 0.5
+        session.update(layout: try placementLayout([moved]), room: try placementRoom(), snaps: [])
+        let height = PlacementText.hangingHeight(target: target)
+        let before = try guidance(session).notes
+        #expect(before.count == 4 && before.suffix(2) == [height, PlacementText.sentBack])
+        session.measure()
+        #expect(try guidance(session).notes == [height, PlacementText.sentBack])
+
+        var light = try goodSession()
+        try measure(&light)
+        light.measure()
+        #expect(try guidance(light).notes == [PlacementText.ceilingCaveat])
+    }
+
     @Test func aReadingFromAnotherWallAsksToMeasureAgain() throws {
         // Straight across the room: the slide along the new wall is zero.
         var session = try session([art()])
@@ -383,6 +420,30 @@ struct PlacementGuidanceTests {
         #expect(try guidance(session).color == .near)
         try measure(&session)
         #expect(try guidance(session).color == .placed)
+    }
+
+    @Test func aFarPieceIsNeverDrawnInTheNearColor() throws {
+        func isHalfWay(_ color: PlacementColor) -> Bool {
+            abs(color.red - 0.625) < 1e-9 && abs(color.green - 0.635) < 1e-9 && abs(color.blue - 0.6) < 1e-9
+        }
+        // On its spot, turned.
+        var floor = try session([sofa])
+        for turn in [90.0, 180] {
+            try measure(&floor, turn: turn)
+            let made = try guidance(floor)
+            #expect(made.grade == .far && made.color == .far)
+        }
+        try measure(&floor, turn: 50)
+        #expect(try guidance(floor).grade == .far && isHalfWay(try guidance(floor).color))
+
+        // In its place along the wall, a foot low; then level with its place, tilted.
+        var frame = try session([art()])
+        try measure(&frame, rise: -inches(12))
+        let low = try guidance(frame)
+        #expect(low.grade == .far && low.color.blue > 0.3 && low.color.red < 0.9)
+        var large = try session([art(width: 1.5, height: 1.2)])
+        try measure(&large, tilt: 25)
+        #expect(try guidance(large).grade == .far && isHalfWay(try guidance(large).color))
     }
 
     // MARK: Ghosts

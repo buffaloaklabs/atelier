@@ -123,15 +123,38 @@ extension PlacementGrade {
         return grades.min() ?? .far
     }
 
-    /// 0 at `coldDistance` or beyond, 1 at `nearSlide` or nearer, linear between; 0 for a non-finite slide.
-    public static func warmth(of error: PlacementError) -> Double {
-        let distance = error.distance
-        guard distance.isFinite else { return 0 }
-        let near = PlacementConstants.nearSlide
-        let cold = PlacementConstants.coldDistance
-        if distance <= near { return 1 }
-        if distance >= cold { return 0 }
-        return (cold - distance) / (cold - near)
+    /// How far along the way from cold to near a far piece is: the least over the parts `of` grades for the class, so a
+    /// piece on its spot but turned away stays cold.
+    ///
+    /// Each part is 0 at its cold limit (`coldDistance`, `coldTurnDegrees`, `coldRise`, `coldTiltDegrees`) or beyond, 1
+    /// at its near limit or nearer, linear between, and 0 when it is not finite; a nil part does not count.
+    public static func warmth(
+        of error: PlacementError, class placementClass: PlacementClass, gradesTilt: Bool = true
+    ) -> Double {
+        var least = warmth(
+            error.distance, near: PlacementConstants.nearSlide, cold: PlacementConstants.coldDistance)
+        if placementClass != .ceiling, let turn = error.turnDegrees {
+            least = min(
+                least,
+                warmth(turn, near: PlacementConstants.nearTurnDegrees, cold: PlacementConstants.coldTurnDegrees))
+        }
+        if placementClass == .wall {
+            if let rise = error.rise {
+                least = min(least, warmth(rise, near: PlacementConstants.nearRise, cold: PlacementConstants.coldRise))
+            }
+            if gradesTilt, let tilt = error.tiltDegrees {
+                least = min(
+                    least,
+                    warmth(tilt, near: PlacementConstants.nearTiltDegrees, cold: PlacementConstants.coldTiltDegrees))
+            }
+        }
+        return least
+    }
+
+    /// One part's warmth, whatever its sign.
+    private static func warmth(_ part: Double, near: Double, cold: Double) -> Double {
+        guard part.isFinite else { return 0 }
+        return min(max((cold - abs(part)) / (cold - near), 0), 1)
     }
 
     /// One part's grade: placed within `placed`, near within `near`, else far; a non-finite magnitude is far.

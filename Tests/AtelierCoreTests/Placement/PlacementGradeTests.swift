@@ -66,18 +66,38 @@ struct PlacementGradeTests {
     }
 
     @Test func warmthRisesFromColdToNear() {
-        #expect(isClose(PlacementGrade.warmth(of: error(slide: 3.0)), 0))
-        #expect(isClose(PlacementGrade.warmth(of: error(slide: 0.1524)), 1))
-        #expect(isClose(PlacementGrade.warmth(of: error(slide: 1.5762)), 0.5))
-        #expect(isClose(PlacementGrade.warmth(of: error(slide: 5)), 0))
-        #expect(isClose(PlacementGrade.warmth(of: error(slide: 0.01)), 1))
+        #expect(isClose(PlacementGrade.warmth(of: error(slide: 3.0), class: .floor), 0))
+        #expect(isClose(PlacementGrade.warmth(of: error(slide: 0.1524), class: .floor), 1))
+        #expect(isClose(PlacementGrade.warmth(of: error(slide: 1.5762), class: .floor), 0.5))
+        #expect(isClose(PlacementGrade.warmth(of: error(slide: 5), class: .floor), 0))
+        #expect(isClose(PlacementGrade.warmth(of: error(slide: 0.01), class: .floor), 1))
+    }
+
+    @Test func warmthIsTheLeastOfThePartsThatGrade() {
+        func warmth(
+            _ placementClass: PlacementClass, slide: Double = 0, turn: Double? = nil, rise: Double? = nil,
+            tilt: Double? = nil, gradesTilt: Bool = true
+        ) -> Double {
+            PlacementGrade.warmth(
+                of: error(slide: slide, turn: turn, rise: rise, tilt: tilt), class: placementClass,
+                gradesTilt: gradesTilt)
+        }
+        #expect(warmth(.floor, turn: 90) == 0 && warmth(.floor, turn: -180) == 0 && warmth(.floor, turn: 10) == 1)
+        #expect(isClose(warmth(.floor, turn: -50), 0.5) && isClose(warmth(.surface, turn: 50), 0.5))
+        #expect(isClose(warmth(.floor, slide: 1.5762, turn: 30), 0.5))
+        #expect(warmth(.wall, rise: -1) == 0 && isClose(warmth(.wall, rise: 0.5508), 0.5))
+        #expect(warmth(.wall, tilt: 45) == 0 && isClose(warmth(.wall, tilt: -25), 0.5))
+        // Parts that do not grade do not count.
+        #expect(warmth(.wall, tilt: 45, gradesTilt: false) == 1)
+        #expect(warmth(.floor, rise: 1, tilt: 45) == 1 && warmth(.ceiling, turn: 90, rise: 1, tilt: 45) == 1)
+        #expect(warmth(.floor, turn: .nan) == 0 && warmth(.wall, rise: .infinity) == 0)
     }
 
     @Test func nonFiniteReadingsGradeFar() {
         let nanSlide = PlacementError(slide: Vec2(x: .nan, z: 0), turnDegrees: 0)
         #expect(PlacementGrade.of(nanSlide, class: .floor) == .far)
         #expect(PlacementGrade.of(nanSlide, class: .ceiling) == .far)
-        #expect(PlacementGrade.warmth(of: nanSlide) == 0)
+        #expect(PlacementGrade.warmth(of: nanSlide, class: .floor) == 0)
         #expect(grade(.floor, slide: 0.01, turn: .nan) == .far)
         #expect(grade(.wall, slide: 0.01, rise: .infinity) == .far)
     }

@@ -47,7 +47,7 @@ public enum PlacementText {
         rotation("Tilt", degrees)
     }
 
-    /// For a reading that no sentence above fits.
+    /// For a reading that no sentence above fits, such as a frame pinched bottom-right first, whose tilt is not said.
     public static let measureAgain = "Measure it again."
 
     /// For a wall piece whose reading was taken on another wall than the one it now hangs on.

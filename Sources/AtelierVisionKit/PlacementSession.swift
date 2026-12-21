@@ -407,8 +407,7 @@ public struct PlacementSession: Sendable, Equatable {
     ) -> PlacementGrade {
         PlacementGrade.of(
             error(of: measured, against: target), class: target.placementClass, previous: previous,
-            gradesTilt: WallRegistration.tiltPrecisionDegrees(size: target.size)
-                <= PlacementConstants.placedTiltDegrees)
+            gradesTilt: WallRegistration.resolvesTilt(size: target.size))
     }
 
     private static func sameSize(_ a: ItemSize, _ b: ItemSize) -> Bool {

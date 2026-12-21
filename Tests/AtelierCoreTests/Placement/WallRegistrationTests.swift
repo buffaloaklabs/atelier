@@ -134,6 +134,8 @@ struct WallRegistrationTests {
         #expect(small > PlacementConstants.placedTiltDegrees)
         let large = WallRegistration.tiltPrecisionDegrees(size: ItemSize(width: 2.0, depth: 0.05, height: 1.2))
         #expect(large < 1)
+        #expect(!WallRegistration.resolvesTilt(size: ItemSize(width: 1.2, depth: 0.04, height: 0.6)))
+        #expect(WallRegistration.resolvesTilt(size: ItemSize(width: 2.0, depth: 0.05, height: 1.2)))
         let target = try artTarget()
         let found = try WallRegistration.pose(
             from: [SIMD3(0, 1.9, 2.73), SIMD3(0, 1.3, 1.53)], target: target)

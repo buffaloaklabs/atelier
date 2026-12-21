@@ -120,4 +120,10 @@ public enum WallRegistration {
         let diagonal = (size.width * size.width + size.height * size.height).squareRoot()
         return atan(2.0.squareRoot() * PlacementConstants.touchPrecision / diagonal) * 180 / .pi
     }
+
+    /// Whether two pinches on a piece this size resolve its tilt to `placedTiltDegrees`; when they do not, the tilt
+    /// does not grade.
+    public static func resolvesTilt(size: ItemSize) -> Bool {
+        tiltPrecisionDegrees(size: size) <= PlacementConstants.placedTiltDegrees
+    }
 }

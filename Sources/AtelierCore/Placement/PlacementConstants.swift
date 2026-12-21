@@ -65,6 +65,18 @@ public enum PlacementConstants {
     /// interpretation.
     public static let coldDistance = 3.0
 
+    /// The turn at which, and beyond which, the far color is at its coldest blue: 90°, a piece facing sideways. Source:
+    /// interpretation.
+    public static let coldTurnDegrees = 90.0
+
+    /// How far a wall piece's height may be off before the far color is at its coldest blue: 1 m (about 3′ 3″). Source:
+    /// interpretation.
+    public static let coldRise = 1.0
+
+    /// How far from level a wall piece may hang before the far color is at its coldest blue: 45°. Source:
+    /// interpretation.
+    public static let coldTiltDegrees = 45.0
+
     /// The smallest part of a slide that is said or drawn: 1″ (2.54 cm). Source: interpretation.
     public static let wordSlide = 1 * Length.metersPerInch
 
