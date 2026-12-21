@@ -3,12 +3,19 @@
     import AtelierStudio
     import Foundation
 
+    /// What a run of reads on its own serves: the open Suggest… sheet over its item (decision 1130), or Products over a
+    /// room's layout (decision 1232). Suggest… is off while Products is open, so the two never share a run.
+    enum SizeReadScope: Hashable {
+        case sheet(SuggestionTarget)
+        case products(roomSlug: String, variant: String)
+    }
+
     extension StudioModel {
-        /// The open sheet's reads on their own (decisions 1130 and 1131).
+        /// The open sheet's or Products' reads on their own (decisions 1130, 1131 and 1232).
         struct AutoSizeReadState {
-            /// The sheet's item this opening reads for; `nil` with no sheet up.
-            var target: SuggestionTarget?
-            /// The run under way, one per sheet at most.
+            /// What this opening reads for; `nil` with no sheet up and Products closed.
+            var scope: SizeReadScope?
+            /// The run under way, one per opening at most.
             var task: Task<Void, Never>?
             /// Counts runs, so a stopped run's last steps change nothing.
             var run = 0
@@ -26,13 +33,19 @@
             /// The product whose read stopped for a click, to be read again after it.
             var yielded: String?
 
-            /// A fresh opening over `target`, the run count kept.
+            /// A fresh opening over `scope`, the run count kept.
+            mutating func reset(scope: SizeReadScope?) {
+                self = AutoSizeReadState(scope: scope, run: run)
+            }
+
+            /// A fresh opening of the sheet over `target`, or none.
             mutating func reset(for target: SuggestionTarget?) {
-                self = AutoSizeReadState(target: target, run: run)
+                reset(scope: target.map(SizeReadScope.sheet))
             }
         }
 
-        /// Turns reading sizes on its own on or off, keeps the choice, and starts or stops the open sheet's run.
+        /// Turns reading sizes on its own on or off, keeps the choice, and starts or stops the open sheet's or Products'
+        /// run.
         func setAutoReadsSizes(_ on: Bool) {
             autoReadsSizes = on
             autoSizeReadSetting?.set(on)
@@ -40,30 +53,42 @@
         }
 
         /// Starts reading, one page at a time, the sizes of the open sheet's Size unknown products, in the order shown,
-        /// every one an opening (decisions 1130 and 1170): only with the setting on, the sheet's list read, the listing services
-        /// set and no run under way. Skips a product with a size kept from its page, one under way or failed this
-        /// launch, one not https, and one expired or whose terms keep it out of the app.
+        /// every one an opening (decisions 1130 and 1170), or, while Products is open, of the plan's, gap rows first
+        /// (decision 1232): only with the setting on, the list read, the listing services set and no run under way.
+        /// Skips a product with a size kept from its page, one under way or failed this launch, one not https, and one
+        /// expired or whose terms keep it out of the app.
         func startAutoSizeReads() {
-            guard autoReadsSizes, autoSizeRead.task == nil, let state = suggestionSheet,
-                autoSizeRead.target == state.target, !state.isLoading, state.problem == nil,
-                state.pageSizesProblem == nil, let services = listingServices, suggestionStore != nil
+            guard autoReadsSizes, autoSizeRead.task == nil, let scope = autoSizeRead.scope,
+                let services = listingServices, suggestionStore != nil
             else { return }
             let considered = autoSizeRead.considered
             let reads = sizeReads
             let failures = sizeReadFailures
-            let queue = SuggestionAutoSizeRead.plan(
-                sizeUnknown: state.sizeUnknown, readable: state.autoReadable,
-                skipping: { considered.contains($0) || reads[$0] != nil || failures.contains($0) })
+            let skipping: (String) -> Bool = { considered.contains($0) || reads[$0] != nil || failures.contains($0) }
+            let queue: [SuggestionProduct]
+            switch scope {
+            case .sheet(let target):
+                guard let state = suggestionSheet, state.target == target, !state.isLoading, state.problem == nil,
+                    state.pageSizesProblem == nil
+                else { return }
+                queue = SuggestionAutoSizeRead.plan(
+                    sizeUnknown: state.sizeUnknown, readable: state.autoReadable, skipping: skipping)
+            case .products(let roomSlug, let variant):
+                guard let state = products, state.roomSlug == roomSlug, state.variant == variant, !state.isBuilding,
+                    state.problem == nil, state.pageSizesProblem == nil, let plan = state.plan
+                else { return }
+                queue = SuggestionAutoSizeRead.plan(across: plan, readable: state.autoReadable, skipping: skipping)
+                    .map(\.product)
+            }
             guard !queue.isEmpty else { return }
             autoSizeRead.considered.formUnion(queue.map(\.id))
             autoSizeRead.pending = queue.map(\.id)
             autoSizeRead.run += 1
             let run = autoSizeRead.run
-            let target = state.target
             let transport = services.transport
             isAutoReadingSizes = true
             autoSizeRead.task = Task { [weak self] in
-                await self?.runAutoSizeReads(queue, target: target, transport: transport, run: run)
+                await self?.runAutoSizeReads(queue, scope: scope, transport: transport, run: run)
             }
         }
 
@@ -97,14 +122,29 @@
         var sizesBeingFound: Int {
             guard let state = suggestionSheet else { return 0 }
             let clicked = sizeReads.values.filter { $0.isReading && $0.target == state.target }.map(\.productID)
-            var queued: [String] = []
-            if autoSizeRead.target == state.target {
-                queued = autoSizeRead.pending + [autoSizeRead.next, autoSizeRead.current].compactMap { $0 }
-            }
+            let queued = autoSizeRead.scope == .sheet(state.target) ? queuedAutoSizeReads : []
             return SuggestionAutoSizeRead.remaining(queued: queued, reading: clicked)
         }
 
-        /// Waits for the open sheet's run to end, for tests and screenshots.
+        /// How many of a Products row's size-unknown products are still being found, on their own or by a click, for
+        /// the row's last line (decisions 1144 and 1232).
+        func sizesBeingFound(inRow rowID: String) -> Int {
+            guard let state = products, let row = productRow(rowID) else { return 0 }
+            let clicked = sizeReads.values.filter {
+                $0.isReading && $0.target.roomSlug == state.roomSlug && $0.target.variant == state.variant
+            }.map(\.productID)
+            let scope = SizeReadScope.products(roomSlug: state.roomSlug, variant: state.variant)
+            // The run's queue is not observed; `isAutoReadingSizes` is, so a run that ends by skipping redraws the row.
+            let queued = isAutoReadingSizes && autoSizeRead.scope == scope ? queuedAutoSizeReads : []
+            return SuggestionAutoSizeRead.remaining(in: row, queued: queued, reading: clicked)
+        }
+
+        /// The products the run has queued, is checking or pausing before, or is reading.
+        private var queuedAutoSizeReads: [String] {
+            autoSizeRead.pending + [autoSizeRead.next, autoSizeRead.current].compactMap { $0 }
+        }
+
+        /// Waits for the open sheet's or Products' run to end, for tests and screenshots.
         func waitForAutoSizeReads() async {
             await autoSizeRead.task?.value
         }
@@ -117,7 +157,7 @@
         }
 
         private func runAutoSizeReads(
-            _ queue: [SuggestionProduct], target: SuggestionTarget, transport: any HTTPTransport, run: Int
+            _ queue: [SuggestionProduct], scope: SizeReadScope, transport: any HTTPTransport, run: Int
         ) async {
             var pending = queue
             var loaded = false
@@ -127,7 +167,7 @@
                 autoSizeRead.pending = pending.map(\.id)
                 autoSizeRead.next = product.id
                 defer { if autoSizeRead.run == run { autoSizeRead.next = nil } }
-                guard isAutoReadable(product.id, target: target), let url = URL(string: product.pageURL),
+                guard isAutoReadable(product.id, scope: scope), let url = URL(string: product.pageURL),
                     let host = url.host()?.lowercased(), !autoSizeRead.failedHosts.contains(host)
                 else { continue }
                 let verdict = await sizeReadRobots.verdict(for: url, transport: transport)
@@ -150,7 +190,7 @@
                     await waitForOtherSizeReads()
                 }
                 guard autoSizeRead.run == run, !Task.isCancelled else { break }
-                guard isAutoReadable(product.id, target: target),
+                guard isAutoReadable(product.id, scope: scope),
                     readSuggestionSize(product.id, automatic: true)
                 else { continue }
                 loaded = true
@@ -173,15 +213,29 @@
             isAutoReadingSizes = false
         }
 
-        /// Whether the open sheet over `target` still lists `productID` as one a read on its own may load.
-        private func isAutoReadable(_ productID: String, target: SuggestionTarget) -> Bool {
-            guard let state = suggestionSheet, state.target == target, state.pageSizesProblem == nil,
-                let candidate = state.sizeUnknown.first(where: { $0.product.id == productID })
-            else { return false }
+        /// Whether the open sheet or Products, over `scope`, still lists `productID` as one a read on its own may load.
+        private func isAutoReadable(_ productID: String, scope: SizeReadScope) -> Bool {
+            let candidate: SuggestionCandidate?
+            let readable: Set<String>
+            switch scope {
+            case .sheet(let target):
+                guard let state = suggestionSheet, state.target == target, state.pageSizesProblem == nil else {
+                    return false
+                }
+                candidate = state.sizeUnknown.first { $0.product.id == productID }
+                readable = state.autoReadable
+            case .products(let roomSlug, let variant):
+                guard let state = products, state.roomSlug == roomSlug, state.variant == variant,
+                    state.pageSizesProblem == nil, let plan = state.plan
+                else { return false }
+                candidate = plan.rows.lazy.compactMap { $0.sizeUnknown.first { $0.product.id == productID } }.first
+                readable = state.autoReadable
+            }
+            guard let candidate else { return false }
             let reads = sizeReads
             let failures = sizeReadFailures
             return SuggestionAutoSizeRead.isEligible(
-                candidate, readable: state.autoReadable, skipping: { reads[$0] != nil || failures.contains($0) })
+                candidate, readable: readable, skipping: { reads[$0] != nil || failures.contains($0) })
         }
 
         /// Waits while a read the owner clicked is under way, so a read on its own never loads beside it.

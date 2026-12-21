@@ -709,14 +709,16 @@
         @ObservationIgnored var sizeReadTasks: [String: Task<Void, Never>] = [:]
         /// The products whose size read failed this launch, by ID, which a read on its own skips (decision 1130).
         @ObservationIgnored var sizeReadFailures: Set<String> = []
-        /// Whether Suggest… reads sizes from pages on its own (decision 1130): off until a plain launch reads the
-        /// owner's setting, so no test or command-line launch reads a page it was not told to.
+        /// Whether Suggest… and Products read sizes from pages on their own (decisions 1130 and 1232): off until a plain
+        /// launch reads the owner's setting, so no test or command-line launch reads a page it was not told to.
         var autoReadsSizes = false
         /// Where the setting is kept: the app's defaults on a plain launch, `nil` otherwise.
         @ObservationIgnored var autoSizeReadSetting: SuggestionAutoSizeReadSetting?
-        /// Whether a run of reads on its own is under way over the open sheet, for the sheet's line.
+        /// Whether a run of reads on its own is under way over the open sheet or Products, for the sheet's line and
+        /// Products' rows (decision 1232).
         var isAutoReadingSizes = false
-        /// The open sheet's run, its read under way and what this opening has considered (`StudioModel+AutoSizeRead`).
+        /// The open sheet's or Products' run, its read under way and what this opening has considered
+        /// (`StudioModel+AutoSizeRead`).
         @ObservationIgnored var autoSizeRead = AutoSizeReadState()
         /// Each host's `robots.txt`, kept for the launch (decision 1131).
         @ObservationIgnored let sizeReadRobots = SuggestionRobotsCache()

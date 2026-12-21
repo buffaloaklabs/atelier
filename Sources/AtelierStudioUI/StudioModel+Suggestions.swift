@@ -244,9 +244,12 @@
             suggestionGeneration += 1
             suggestionSheet = nil
             suggestionThumbnails.cancelAll()
-            // Closing the sheet stops its reads on their own, the page under way included (decision 1130).
-            stopAutoSizeReads()
-            autoSizeRead.reset(for: nil)
+            // Closing the sheet stops its reads on their own, the page under way included (decision 1130); never
+            // Products' (decision 1232).
+            if case .sheet? = autoSizeRead.scope {
+                stopAutoSizeReads()
+                autoSizeRead.reset(for: nil)
+            }
         }
 
         /// Asks for the thumbnails of the rows a screenshot shows, the list's first and, when the size-unknown section is

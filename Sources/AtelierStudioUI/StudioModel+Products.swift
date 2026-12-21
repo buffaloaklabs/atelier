@@ -17,8 +17,10 @@
             var expanded: Set<String> = []
             /// The thumbnail each product shown may load, by product ID, under `SuggestionThumbnailPolicy`.
             var thumbnails: [String: SuggestionThumbnailRequest] = [:]
-            /// The size-unknown products a read on its own may load (Task 8).
+            /// The size-unknown products a read on its own may load (decision 1232).
             var autoReadable: Set<String> = []
+            /// Why `page-sizes.json` could not be read; no page is read on its own meanwhile (decision 1130).
+            var pageSizesProblem: String?
             /// The room budget as typed, kept until it reads.
             var roomBudgetText = ""
             var budgetProblem: String?
@@ -34,6 +36,9 @@
             var plan: ProductPlan
             var thumbnails: [String: SuggestionThumbnailRequest] = [:]
             var credits: [String: [String]] = [:]
+            /// The size-unknown products a read on its own may load.
+            var autoReadable: Set<String> = []
+            var pageSizesProblem: String?
             var now: Date
         }
 
@@ -61,6 +66,9 @@
             }
             mode = .products
             products = state
+            // Products' own opening of reads on their own (decision 1232); Suggest… is off meanwhile.
+            stopAutoSizeReads()
+            autoSizeRead.reset(scope: .products(roomSlug: openRoom.slug, variant: activeVariant))
             // Suggest… is off while Products is open, so the two never share the thumbnail cache (decision 1231).
             suggestionThumbnails.forgetFailures()
             suggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
@@ -81,6 +89,11 @@
             productsGeneration += 1
             products = nil
             suggestionThumbnails.cancelAll()
+            // Leaving stops the reads on their own, the page under way included (decision 1232).
+            if case .products? = autoSizeRead.scope {
+                stopAutoSizeReads()
+                autoSizeRead.reset(scope: nil)
+            }
         }
 
         /// The active layout changed (a committed edit, an undo or a redo, or another variant chosen): the plan is built
@@ -90,6 +103,12 @@
             guard let openRoom, let activeVariant else { return leaveProducts() }
             products?.roomSlug = openRoom.slug
             products?.variant = activeVariant
+            // Another layout is another opening: its reads start when its plan lands (decision 1232).
+            let scope = SizeReadScope.products(roomSlug: openRoom.slug, variant: activeVariant)
+            if autoSizeRead.scope != scope {
+                stopAutoSizeReads()
+                autoSizeRead.reset(scope: scope)
+            }
             rebuildProductPlan()
         }
 
@@ -134,6 +153,8 @@
                 state.plan = build.plan
                 state.thumbnails = build.thumbnails
                 state.credits = build.credits
+                state.autoReadable = build.autoReadable
+                state.pageSizesProblem = build.pageSizesProblem
                 state.now = build.now
                 state.problem = nil
                 if let selected = state.selectedRowID, !build.plan.rows.contains(where: { $0.id == selected }) {
@@ -156,9 +177,13 @@
                 state.plan = nil
                 state.thumbnails = [:]
                 state.credits = [:]
+                state.autoReadable = []
                 state.problem = error.description
             }
             products = state
+            // The plan's size-unknown products are read on their own, one page at a time; a run under way goes on,
+            // and products it already considered are not planned again (decision 1232).
+            startAutoSizeReads()
         }
 
         /// Waits until the plan's build ends, a build started meanwhile included; for tests and screenshots.
@@ -218,7 +243,7 @@
                 try store.products(), registry: registry, now: now, includeExpired: true)
             let judgments = try store.judgments()
             let dismissed = try store.dismissed(profileID: context.profile?.id)
-            let (pageSizes, _) = store.pageSizesForMatching()
+            let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
             var itemBudgets: [String: Money] = [:]
             for item in context.layout.items {
                 let key = SuggestionItemKey(
@@ -234,7 +259,7 @@
                     roomBudget: try store.roomBudget(for: layoutKey), pins: try store.pins(for: layoutKey),
                     registry: registry, now: now),
                 fitCheck: context.fitCheck)
-            var build = ProductPlanBuild(plan: plan, now: now)
+            var build = ProductPlanBuild(plan: plan, pageSizesProblem: pageSizesProblem, now: now)
             var shown: [SuggestionProduct] = []
             var seen: Set<String> = []
             for row in plan.rows {
@@ -256,6 +281,8 @@
                 build.credits[product.id] = SuggestionAttribution.credits(
                     for: product, registry: registry, now: now, includeExpired: true)
             }
+            build.autoReadable = SuggestionAutoSizeRead.readable(
+                plan.rows.flatMap { $0.sizeUnknown.map(\.product) }, registry: registry, now: now)
             if let hosts = context.hosts {
                 build.thumbnails = SuggestionThumbnailPolicy.requests(
                     for: shown, registry: registry, now: now, hosts: hosts, scripted: context.scripted)

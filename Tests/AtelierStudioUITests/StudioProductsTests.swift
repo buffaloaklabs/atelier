@@ -1,6 +1,8 @@
 #if os(macOS)
     import AtelierCore
+    import AtelierPluginTestSupport
     import Foundation
+    import Observation
     import Synchronization
     import Testing
 
@@ -340,6 +342,278 @@
             #expect(model.listingRows.isEmpty)
             #expect(await model.productPlanSummary(room: "living-rect", variant: "no-lamps") != nil)
             #expect(loader.loads == 0 && extractor.calls == 0)
+        }
+
+        // MARK: Reading sizes on their own across the plan (decision 1232)
+
+        /// A loader over `StudioAutoSizeReadTests.PermitPageLoader` that records, at each load, whether the page's host's
+        /// `robots.txt` had been asked for already.
+        final class RobotsFirstLoader: ProductPageLoading {
+            let inner: StudioAutoSizeReadTests.PermitPageLoader
+            let transport: StandInTransport
+            private let unasked = Mutex<[URL]>([])
+            var loadedBeforeRobots: [URL] { unasked.withLock { $0 } }
+
+            init(_ inner: StudioAutoSizeReadTests.PermitPageLoader, transport: StandInTransport) {
+                self.inner = inner
+                self.transport = transport
+            }
+
+            func load(_ url: URL, progress: @escaping @Sendable (PageLoadProgress) -> Void) async throws(PageLoadError)
+                -> ProductPage
+            {
+                let asked = transport.requests.contains {
+                    $0.url.path() == "/robots.txt" && $0.url.host() == url.host()
+                }
+                if !asked { unasked.withLock { $0.append(url) } }
+                return try await inner.load(url, progress: progress)
+            }
+        }
+
+        /// A stand-in network whose `shop.example.com` answers `shop` and `other.example.com` answers `other`.
+        static func readNetwork(
+            shop: String = "User-agent: *\nDisallow: /cart\n", other: String = "User-agent: *\nDisallow: /cart\n"
+        ) -> StandInTransport {
+            let transport = StandInTransport()
+            transport.stub("https://shop.example.com/robots.txt", .body(Data(shop.utf8)))
+            transport.stub("https://other.example.com/robots.txt", .body(Data(other.utf8)))
+            return transport
+        }
+
+        /// The small fixture house on `living-rect/good` with the made-up index, plus `armchairs` made-up armchairs whose
+        /// feed gives no size on `other.example.com`, listing services over `loader` and `transport`, reading on its
+        /// own set to `automatic` and the pause on an open `GatedClock`. Products is not yet open.
+        private func openForReads(
+            _ loader: any ProductPageLoading, transport: StandInTransport, automatic: Bool = true, armchairs: Int = 2
+        ) async throws -> (StudioModel, SuggestionStore) {
+            let model = StudioModel(house: house, playbook: nil)
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            if armchairs > 0 {
+                try store.updateProducts { products in
+                    guard let model = products.first(where: { $0.sources.first?.itemID == "MU-0102" }) else {
+                        return products
+                    }
+                    return products
+                        + (1...armchairs).map { index in
+                            var copy = model
+                            copy.id = "made-up-unsized-armchair-\(index)"
+                            copy.aliases = []
+                            copy.identifiers = []
+                            copy.name = "Made-Up Unsized Armchair \(index)"
+                            copy.kindReading = .kind(.armchair)
+                            copy.sources = [ProductSourceRef(source: "made-up", itemID: "UNSIZED-CHAIR-\(index)")]
+                            copy.pageURL = "https://other.example.com/products/made-up-unsized-armchair-\(index)"
+                            return copy
+                        }
+                }
+            }
+            model.suggestionStore = store
+            model.pieceFitChecker = { piece, layout, variant, room, _, preferred in
+                PieceFitCell(
+                    variant: variant, pieceID: piece.id, itemID: preferred, verdict: .fits(plainScore: 0.9),
+                    layout: layout,
+                    report: RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .hardOnly))
+            }
+            let assets = try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets"))
+            var services = try ScriptedListingServices(
+                script: ListingScript(page: "listings/pages/product-group.page.json"),
+                fixtures: try FixtureCatalog(), assets: assets,
+                catalogURL: try temporaryDirectory().appending(path: "catalog")
+            ).services
+            services.pageLoader = loader
+            services.transport = transport
+            model.listingServices = services
+            model.autoReadsSizes = automatic
+            let clock = GatedClock()
+            model.autoSizeReadSleep = { try await clock.sleep($0) }
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("good")
+            return (model, store)
+        }
+
+        /// Waits for the plan, the run and every read and rebuild it set off.
+        private func settleReads(_ model: StudioModel) async {
+            await model.waitForProductPlan()
+            await model.waitForAutoSizeReads()
+            await model.waitForSizeReads()
+            await model.waitForProductPlan()
+        }
+
+        /// Waits, without pacing anything, until `condition` holds.
+        private func until(_ condition: @MainActor () -> Bool) async throws {
+            for _ in 0..<2_000 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            Issue.record("The condition never held.")
+            throw CancellationError()
+        }
+
+        private func sizeUnknownIDs(_ plan: ProductPlan) -> [String] {
+            SuggestionAutoSizeRead.readOrder(of: plan).flatMap { $0.sizeUnknown.map(\.product.id) }
+        }
+
+        @Test func productsReadsOnePageAtATimeAcrossRows() async throws {
+            let transport = Self.readNetwork()
+            let permits = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("product-group"), permits: 0)
+            let loader = RobotsFirstLoader(permits, transport: transport)
+            let (model, _) = try await openForReads(loader, transport: transport)
+            let plan = try await enter(model)
+            let rows = plan.rows.filter { !$0.sizeUnknown.isEmpty }
+            #expect(rows.count >= 2)
+            let order = SuggestionAutoSizeRead.plan(
+                across: plan, readable: try #require(model.products?.autoReadable), skipping: { _ in false })
+            #expect(Set(order.map(\.rowID)).count >= 2)
+            // The first page waits; while it does, every row counts its products still to find.
+            try await until { permits.asked.count == 1 && permits.waitingCount == 1 }
+            #expect(model.isAutoReadingSizes)
+            for row in rows {
+                #expect(model.sizesBeingFound(inRow: row.id) == Set(row.sizeUnknown.map(\.product.id)).count)
+            }
+            permits.release(100)
+            await settleReads(model)
+            // In the plan's order, each page once, one at a time, each host's robots.txt before its first page.
+            #expect(permits.asked == order.compactMap { URL(string: $0.product.pageURL) })
+            #expect(permits.mostActive == 1)
+            #expect(loader.loadedBeforeRobots.isEmpty)
+            #expect(transport.requests.filter { $0.url.path() == "/robots.txt" }.count == 2)
+            #expect(!model.isAutoReadingSizes)
+            for row in rows { #expect(model.sizesBeingFound(inRow: row.id) == 0) }
+            #expect(model.notice == nil)
+        }
+
+        @Test func leavingProductsStopsTheRead() async throws {
+            let transport = Self.readNetwork()
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("product-group"), permits: 0)
+            let (model, store) = try await openForReads(loader, transport: transport)
+            // The script keeps one size read earlier (decision 986); nothing is added to it.
+            let kept = try store.pageSizes()
+            _ = try await enter(model)
+            try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
+            model.leaveProducts()
+            #expect(!model.isAutoReadingSizes)
+            #expect(model.sizeReads.isEmpty)
+            let requests = transport.requests.count
+            loader.release(100)
+            await settleReads(model)
+            #expect(loader.asked.count == 1)
+            #expect(transport.requests.count == requests)
+            #expect(try store.pageSizes() == kept)
+        }
+
+        @Test func aSizeReadInProductsRebuildsThePlan() async throws {
+            let transport = Self.readNetwork()
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, store) = try await openForReads(loader, transport: transport, automatic: false, armchairs: 0)
+            let before = try await enter(model)
+            let sofa = try #require(before.rows.first { $0.id == "sofa-1" })
+            let unknown = sofa.sizeUnknown.map(\.product.id)
+            #expect(!unknown.isEmpty)
+            model.setAutoReadsSizes(true)
+            await settleReads(model)
+            let plan = try #require(model.products?.plan)
+            #expect(model.products?.isBuilding == false)
+            for id in unknown {
+                #expect(try store.pageSizes().contains { $0.productID == id })
+                #expect(!sizeUnknownIDs(plan).contains(id))
+            }
+            #expect(row(model, "sofa-1")?.sizeUnknown.isEmpty == true)
+            // A product sized from its page is now one the plan may propose: pinned, it is the row's proposal.
+            model.pinProduct(unknown[0], row: "sofa-1")
+            await model.waitForProductPlan()
+            #expect(proposal(model, "sofa-1")?.chosen.product.id == unknown[0])
+            #expect(proposal(model, "sofa-1")?.isPinned == true)
+        }
+
+        @Test func aDisallowedHostIsSkipped() async throws {
+            let transport = Self.readNetwork(shop: "User-agent: *\nDisallow: /products/\n")
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, _) = try await openForReads(loader, transport: transport)
+            _ = try await enter(model)
+            await settleReads(model)
+            // shop.example.com's pages are never loaded; other.example.com's are.
+            #expect(!loader.asked.isEmpty)
+            #expect(loader.asked.allSatisfy { $0.host() == "other.example.com" })
+            #expect(transport.requests.filter { $0.url.path() == "/robots.txt" }.count == 2)
+            #expect(!model.isAutoReadingSizes)
+        }
+
+        @Test func noReadStartsWithTheSettingOff() async throws {
+            let transport = Self.readNetwork()
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, _) = try await openForReads(loader, transport: transport, automatic: false)
+            let plan = try await enter(model)
+            #expect(plan.rows.contains { !$0.sizeUnknown.isEmpty })
+            await settleReads(model)
+            #expect(loader.asked.isEmpty)
+            #expect(transport.requests.isEmpty)
+            #expect(!model.isAutoReadingSizes)
+            for row in plan.rows { #expect(model.sizesBeingFound(inRow: row.id) == 0) }
+        }
+
+        /// Another variant is another opening: the page under way stops, and the reads start again for its own plan.
+        @Test func choosingAnotherVariantStopsTheReadAndStartsItsOwn() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("product-group"), permits: 0)
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork())
+            _ = try await enter(model)
+            try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
+            model.selectVariant("no-lamps")
+            #expect(!model.isAutoReadingSizes)
+            #expect(model.sizeReads.isEmpty)
+            try await until { loader.asked.count == 2 && loader.waitingCount == 1 }
+            #expect(model.sizeReads.values.map(\.target.variant) == ["no-lamps"])
+            loader.release(100)
+            await settleReads(model)
+            #expect(loader.mostActive == 1)
+            #expect(model.products?.plan?.variant == "no-lamps")
+        }
+
+        /// Read Size from Page in Products reads for the items of the row that lists the product, and says what it read.
+        @Test func aClickInProductsReadsForTheRowsItems() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("product-group"), permits: 0)
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork(), automatic: false)
+            _ = try await enter(model)
+            let id = "made-up-unsized-armchair-1"
+            #expect(model.readSuggestionSize(id))
+            #expect(model.sizeReads[id]?.target.itemIDs == ["armchair-1", "reading-chair-1"])
+            #expect(model.sizesBeingFound(inRow: "armchair-1") == 1)
+            #expect(model.sizesBeingFound(inRow: "sofa-1") == 0)
+            loader.release()
+            await settleReads(model)
+            #expect(loader.asked.count == 1)
+            #expect(model.sizesBeingFound(inRow: "armchair-1") == 0)
+            // The made-up page gives a sofa's width, so the size stays held out; the rebuilt plan lists it as read.
+            let read = try #require(row(model, "armchair-1")?.sizeUnknown.first { $0.product.id == id })
+            #expect(read.pageSize != nil)
+            #expect(model.notice?.message.contains("far outside the kind's usual size") == true)
+        }
+
+        /// A row's count is redrawn when a run ends having read nothing, so its last line goes.
+        @Test func aRowsCountIsObservedToEndWhenEveryPageIsSkipped() async throws {
+            let disallowed = "User-agent: *\nDisallow: /\n"
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, _) = try await openForReads(
+                loader, transport: Self.readNetwork(shop: disallowed, other: disallowed), automatic: false)
+            _ = try await enter(model)
+            model.setAutoReadsSizes(true)
+            let changed = Mutex(false)
+            let counted = withObservationTracking {
+                model.sizesBeingFound(inRow: "armchair-1")
+            } onChange: {
+                changed.withLock { $0 = true }
+            }
+            #expect(counted > 0)
+            await settleReads(model)
+            #expect(loader.asked.isEmpty)
+            #expect(model.sizesBeingFound(inRow: "armchair-1") == 0)
+            #expect(changed.withLock { $0 })
         }
     }
 #endif

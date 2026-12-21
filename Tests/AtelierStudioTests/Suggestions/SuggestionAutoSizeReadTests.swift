@@ -113,4 +113,56 @@ struct SuggestionAutoSizeReadTests {
         #expect(SuggestionSheetText.findingSizes(1) == "Finding sizes for 1 more product…")
         #expect(SuggestionSheetText.findingSizes(7) == "Finding sizes for 7 more products…")
     }
+
+    // MARK: Across the product plan (decision 1232)
+
+    static func planRow(
+        _ id: String, content: ProductPlanRow.Content, sizeUnknown: [SuggestionCandidate]
+    ) -> ProductPlanRow {
+        ProductPlanRow(
+            itemIDs: [id], kind: .sofa, itemSize: ItemSize(width: 2.1336, depth: 0.9652, height: 0.8382),
+            content: content, sizeUnknown: sizeUnknown)
+    }
+
+    static func productPlan(_ rows: [ProductPlanRow]) -> ProductPlan {
+        ProductPlan(
+            variant: "good", rows: rows, notCovered: [], stalePins: [:], total: ProductPlanTextTests.total())
+    }
+
+    /// Gap rows first, then the rest, each in plan order; within a row the matcher's order; each product once, under
+    /// the first row that lists it; each eligible as `isEligible` says.
+    @Test func aPlansReadOrderPutsGapRowsFirstAndReadsEachProductOnce() {
+        let proposal = ProductProposal(
+            chosen: SuggestionTextTests.candidate(SuggestionMatcherTests.product("sized")), alternates: [],
+            isPinned: false, isExpired: false, credits: [:])
+        let insecure = Self.unsized("insecure", page: "http://shop.example.com/insecure")
+        let plan = Self.productPlan([
+            Self.planRow("sofa-1", content: .proposal(proposal), sizeUnknown: [Self.unsized("a"), Self.unsized("b")]),
+            Self.planRow(
+                "sofa-2", content: .gap(.sizesUnknown(count: 3)),
+                sizeUnknown: [Self.unsized("c"), Self.unsized("b"), insecure]),
+            Self.planRow("sofa-3", content: .piece(pieceID: "made-up", piece: nil), sizeUnknown: []),
+            Self.planRow(
+                "sofa-4", content: .gap(.noneOfKind), sizeUnknown: [Self.unsized("d"), Self.unsized("skipped")]),
+            Self.planRow("sofa-5", content: .proposal(proposal), sizeUnknown: [Self.unsized("e"), Self.unsized("a")]),
+        ])
+        let readable: Set<String> = ["a", "b", "c", "d", "e", "insecure", "skipped"]
+        let order = SuggestionAutoSizeRead.plan(across: plan, readable: readable, skipping: { $0 == "skipped" })
+        #expect(order.map(\.product.id) == ["c", "b", "d", "a", "e"])
+        #expect(order.map(\.rowID) == ["sofa-2", "sofa-2", "sofa-4", "sofa-1", "sofa-5"])
+        // A product not readable is left out wherever it is listed.
+        let fewer = SuggestionAutoSizeRead.plan(across: plan, readable: ["a", "e"], skipping: { _ in false })
+        #expect(fewer.map(\.product.id) == ["a", "e"])
+    }
+
+    /// A row's last line counts its products still being found: queued by the run or clicked, each once, and only
+    /// those the row lists (decision 1144's words).
+    @Test func remainingCountsARowsQueuedAndClickedProducts() {
+        let row = Self.planRow(
+            "sofa-1", content: .gap(.sizesUnknown(count: 3)),
+            sizeUnknown: [Self.unsized("a"), Self.unsized("b"), Self.unsized("c")])
+        #expect(SuggestionAutoSizeRead.remaining(in: row, queued: [], reading: []) == 0)
+        #expect(SuggestionAutoSizeRead.remaining(in: row, queued: ["a", "x"], reading: ["a", "c", "y"]) == 2)
+        #expect(SuggestionAutoSizeRead.remaining(in: row, queued: ["a", "b", "c"], reading: []) == 3)
+    }
 }

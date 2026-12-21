@@ -10,29 +10,51 @@
             listingServices != nil && suggestionStore != nil && sizeReads[productID]?.isReading != true
         }
 
+        /// The product a read loads and the item it is read for: from the open sheet, else from Products' plan, under
+        /// the first row that lists it in the plan's read order, its first item the target (decision 1232).
+        private func sizeReadSubject(
+            _ productID: String
+        ) -> (candidate: SuggestionCandidate, target: SuggestionTarget, item: PlacedItem)? {
+            if let state = suggestionSheet {
+                guard let candidate = state.sizeUnknown.first(where: { $0.product.id == productID }) else { return nil }
+                return (candidate, state.target, state.item)
+            }
+            guard let state = products, let plan = state.plan, let layout = session?.layout,
+                openRoom?.slug == state.roomSlug, activeVariant == state.variant
+            else { return nil }
+            for row in SuggestionAutoSizeRead.readOrder(of: plan) {
+                guard let candidate = row.sizeUnknown.first(where: { $0.product.id == productID }) else { continue }
+                guard let item = layout.item(row.itemIDs[0]) else { return nil }
+                let target = SuggestionTarget(
+                    roomSlug: state.roomSlug, variant: state.variant, itemID: row.itemIDs[0],
+                    otherItemIDs: Array(row.itemIDs.dropFirst()))
+                return (candidate, target, item)
+            }
+            return nil
+        }
+
         /// Read Size from Page (decisions 981 and 982): the product's `https` page, never its affiliate link, read by Add
         /// from Product Page…'s first step with no extraction model and no dataset lookup, so Core alone reads the size
         /// and the read is not counted as an import (decision 989). The read goes on when the sheet goes down; a size
         /// found is kept in the index while a product still lists it (decisions 983 and 987), any open sheet is read
-        /// again, and the line or a notice says what was read. Not Interested on the product cancels the read.
-        /// `services` stands in for the model's own, for a scripted launch. An `automatic` read is one Suggest… started on
-        /// its own (decision 1130): it ends quietly, never in a notice. A click takes priority over it: the read on its
-        /// own under way stops, to be tried again after the click's (`StudioModel+AutoSizeRead`).
+        /// again (or Products' plan built again, decision 1232), and the line or a notice says what was read. Not
+        /// Interested on the product cancels the read. `services` stands in for the model's own, for a scripted launch.
+        /// An `automatic` read is one Suggest… or Products started on its own (decisions 1130 and 1232): it ends
+        /// quietly, never in a notice. A click takes priority over it: the read on its own under way stops, to be tried
+        /// again after the click's (`StudioModel+AutoSizeRead`).
         @discardableResult
         func readSuggestionSize(
             _ productID: String, services given: ListingServices? = nil, automatic: Bool = false
         ) -> Bool {
-            guard let state = suggestionSheet, let store = suggestionStore,
-                let candidate = state.sizeUnknown.first(where: { $0.product.id == productID })
-            else { return false }
+            guard let store = suggestionStore, let (candidate, target, item) = sizeReadSubject(productID) else {
+                return false
+            }
             guard var services = given ?? listingServices else {
                 notice = Notice(message: "Reading a page needs Drawing Room's listing services.")
                 return false
             }
             guard sizeReads[productID]?.isReading != true else { return false }
             let product = candidate.product
-            let target = state.target
-            let item = state.item
             guard let url = URL(string: product.pageURL), url.host() != nil, url.scheme == "https" else {
                 sizeReads[productID] = SuggestionSizeRead(
                     productID: productID, name: product.name, target: target,
@@ -121,8 +143,10 @@
                 } else if !automatic {
                     notice = Notice(message: message)
                 }
-                // Any sheet up, over this item or another, is read again, so none offers the read twice (decision 989).
+                // Any sheet up, over this item or another, is read again, so none offers the read twice (decision 989);
+                // Products' plan is built again, so the product moves out of its size-unknown list (decision 1232).
                 if suggestionSheet != nil { refreshSuggestions() }
+                if products != nil { rebuildProductPlan() }
             case .failure(.status(let status)):
                 sizeReads[product.id]?.status = status
                 sizeReadFailures.insert(product.id)
