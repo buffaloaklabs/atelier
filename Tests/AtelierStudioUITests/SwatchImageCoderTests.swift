@@ -39,5 +39,24 @@
             #expect(SwatchImageCoder(maximumPixels: 32).decode(data) == Self.swatch)
             #expect(SwatchImageCoder(maximumPixels: 31).decode(data) == nil)
         }
+
+        /// A crop of a JPEG photo is stored as JPEG at quality 0.9 (decision 1196): a drawn 64 × 48 image of smooth
+        /// gradients decodes to the same size, each channel within 8 levels of the original.
+        @Test func jpegDecodesToTheSameSizeAndNearlyTheSamePixels() throws {
+            var rgba: [UInt8] = []
+            for y in 0..<48 {
+                for x in 0..<64 {
+                    rgba += [UInt8(40 + x * 3), UInt8(60 + y * 3), UInt8(200 - (x + y)), 255]
+                }
+            }
+            let image = SwatchImage(width: 64, height: 48, rgba: rgba)
+            let coder = SwatchImageCoder()
+            let data = try #require(coder.jpeg(image))
+            #expect(data.starts(with: [0xFF, 0xD8, 0xFF]))
+            let decoded = try #require(coder.decode(data))
+            #expect(decoded.width == 64 && decoded.height == 48)
+            let largest = zip(decoded.rgba, image.rgba).map { abs(Int($0) - Int($1)) }.max() ?? 0
+            #expect(largest <= 8, "largest difference \(largest)")
+        }
     }
 #endif

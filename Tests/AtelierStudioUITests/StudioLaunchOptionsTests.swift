@@ -389,26 +389,107 @@
         /// `--wall-image` and `--rug-image` (decision 829).
         @Test func imageFlagsParse() throws {
             let options = try StudioLaunchOptions.parse([
-                "app", "--room", "living-rect", "--wall-image", "wall-2", "--rug-image", "rug-1",
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--wall-image", "wall-2", "--rug-image",
+                "rug-1",
             ])
             #expect(options.wallImage == "wall-2" && options.rugImage == "rug-1")
             #expect(
-                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--wall-image", "walls"]).wallImage
-                    == "walls")
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--wall-image", "walls",
+                ]).wallImage == "walls")
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--wall-image", "without --room")) {
-                try StudioLaunchOptions.parse(["app", "--wall-image", "walls"])
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--wall-image", "walls"])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--rug-image", "without --room")) {
-                try StudioLaunchOptions.parse(["app", "--rug-image", "rug-1"])
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--rug-image", "rug-1"])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--rug-image", "--compare-all")) {
-                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--rug-image", "rug-1", "--compare-all"])
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--rug-image", "rug-1",
+                    "--compare-all",
+                ])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--wall-image")) {
                 try StudioLaunchOptions.parse([
                     "app", "--fixture-house", "/tmp/h", "--import", "/tmp/plan.xml", "--room", "living-rect",
                     "--wall-image", "walls",
                 ])
+            }
+        }
+
+        /// `--wall-image` and `--rug-image` store made-up images in the house and save a room answer or a piece, so
+        /// each needs `--fixture-house`, never `--house`, as `--tiled-finish` does (decision 1200).
+        @Test func imageFlagsNeedTheFixtureHouse() {
+            for flag in [["--wall-image", "walls"], ["--rug-image", "rug-1"]] {
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "--house")) {
+                    try StudioLaunchOptions.parse(["app", "--house", "/made-up/house", "--room", "living-rect"] + flag)
+                }
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "without --fixture-house")) {
+                    try StudioLaunchOptions.parse(["app", "--room", "living-rect"] + flag)
+                }
+            }
+        }
+
+        /// `--art-photo` and `--art-image` (decision 1200): each writes the made-up piece `made-up-art` into the house,
+        /// so each needs `--fixture-house`, never `--house`.
+        @Test func artPhotoNeedsTheFixtureHouse() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--art-photo", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--art-photo", "wall-art-1"])
+            }
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--art-photo", "wall-art-1",
+            ])
+            #expect(options.artPhoto == "wall-art-1" && options.artImage == nil)
+        }
+
+        @Test func artImageIsRefusedWithHouse() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--art-image", "--house")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--house", "/made-up/house", "--room", "living-rect", "--art-image", "wall-art-1",
+                ])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--art-photo", "--house")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--house", "/made-up/house", "--room", "living-rect", "--art-photo", "wall-art-1",
+                ])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--art-image", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--art-image", "wall-art-1"])
+            }
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--art-image", "wall-art-1",
+            ])
+            #expect(options.artImage == "wall-art-1" && options.artPhoto == nil)
+        }
+
+        @Test func artFlagsNeedARoom() {
+            for flag in ["--art-photo", "--art-image"] {
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag, "without --room")) {
+                    try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", flag, "wall-art-1"])
+                }
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--art-photo", "--art-image")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--art-photo", "wall-art-1",
+                    "--art-image", "wall-art-1",
+                ])
+            }
+        }
+
+        @Test func artFlagsAreRefusedWithCompareAll() {
+            for flag in ["--art-photo", "--art-image"] {
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag, "--compare-all")) {
+                    try StudioLaunchOptions.parse([
+                        "app", "--fixture-house", "/tmp/h", "--room", "living-rect", flag, "wall-art-1",
+                        "--compare-all",
+                    ])
+                }
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", flag)) {
+                    try StudioLaunchOptions.parse([
+                        "app", "--fixture-house", "/tmp/h", "--import", "/tmp/plan.xml", "--room", "living-rect", flag,
+                        "wall-art-1",
+                    ])
+                }
             }
         }
 

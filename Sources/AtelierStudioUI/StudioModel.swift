@@ -602,6 +602,11 @@
         /// The piece sheet's drawing of its model, the pending one or the piece's (decision 682).
         var pieceSheetPreview: PieceSheetPreview?
         @ObservationIgnored var pieceSheetPreviewTask: Task<Void, Never>?
+        /// The wall art crop's photos drawn for the piece sheet, off the main actor (decision 1198).
+        var pieceSheetArtImages: ArtImages?
+        @ObservationIgnored var pieceSheetArtImagesTask: Task<Void, Never>?
+        /// A photo read again for the piece sheet after a capture set it aside (decision 1199).
+        @ObservationIgnored var artResumeTask: Task<Void, Never>?
         /// Retexture with Tripo…, shown in place of the placing step or a piece's sheet (decision 568).
         var retexture: RetextureState?
         @ObservationIgnored var retextureTask: Task<Void, Never>?

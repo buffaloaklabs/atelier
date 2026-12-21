@@ -181,8 +181,9 @@ public struct PieceCatalog: Sendable {
         }
     }
 
-    /// Sets a rug piece's image, or clears it with `nil` (decision 821): a catalog edit, with no undo. Refused for an
-    /// unknown piece, and through validation for a piece that is not a rug, leaving the catalog as it was.
+    /// Sets a rug or wall art piece's image, or clears it with `nil` (decisions 821 and 1193): a catalog edit, with no
+    /// undo. Refused for an unknown piece, and through validation for a piece of another kind (`Piece.imageKinds`),
+    /// leaving the catalog as it was.
     public func setSurfaceImage(_ image: SurfaceImage?, of id: String) throws(PieceCatalogError) {
         try withLock { () throws(PieceCatalogError) in
             var list = try list()
