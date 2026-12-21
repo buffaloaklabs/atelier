@@ -1,7 +1,6 @@
 #if os(macOS)
     import AtelierStudio
     import CoreGraphics
-    import CoreImage
     import CoreText
     import CoreVideo
     import Foundation
@@ -19,12 +18,13 @@
         public static let margin = 0.08
         /// The longest side a cut-out may have, in pixels: 3072, so its PNG stays under Tripo's 20 MB.
         public static let maximumSide = 3072
-        /// The longest side of the image Vision is given, in pixels: 4096; the cut-out is made from it.
+        /// The longest side of the image Vision is given, in pixels: 4096; the cut-out is made from the full photo.
         public static let requestSide = 4096
         /// The longest side of the marked photo, in pixels: 1536, as `PhotoSubjectFinding` promises.
         public static let markedSide = 1536
-        /// The most photos whose answers are kept: 12, more than an import's photos.
-        public static let cachedPhotos = 12
+        /// The most photos whose answers are kept: 4, the selected photo and the few chosen before it. Each holds its
+        /// image at up to `requestSide`, as much as 64 MB.
+        public static let cachedPhotos = 4
         /// The marked photo's JPEG quality: 0.9.
         static let markedQuality = 0.9
 
@@ -171,14 +171,18 @@
 
         // MARK: - The cut-out
 
+        /// The kept objects at the photo's full resolution: the photo decoded upright at its own size here alone, never
+        /// kept, Vision's mask for the kept objects scaled over it, drawn on white, cropped with the margin and reduced
+        /// to at most `maximumSide`. The short side `tooSmall` checks is the full-resolution cut-out's.
         private func cut(_ photo: URL, keeping: Set<Int>, into file: URL) throws(PhotoPreparationError) -> Int {
             let analysis = try analysis(of: photo)
             let listed = PhotoSubjects(analysis.found)
             let kept = listed.kept(from: Array(keeping))
             guard let observation = analysis.observation, !kept.isEmpty else { throw .noSubjects }
-            let width = Double(analysis.image.width)
-            let height = Double(analysis.image.height)
-            // The kept objects' box in the image's pixels, from its top left, then the margin around it.
+            guard let size = Self.uprightSize(photo) else { throw .unreadable }
+            let width = Double(size.width)
+            let height = Double(size.height)
+            // The kept objects' box in the full photo's pixels, from its top left, then the margin around it.
             let boxes = listed.subjects.filter { kept.contains($0.number) }
                 .map { CGRect(x: $0.x * width, y: $0.y * height, width: $0.width * width, height: $0.height * height) }
             guard let first = boxes.first else { throw .noSubjects }
@@ -190,35 +194,75 @@
             let outputHeight = max(1, Int((crop.height * scale).rounded()))
             let shortSide = min(outputWidth, outputHeight)
             guard shortSide >= PhotoInstructionText.minimumShortSide else { throw .tooSmall(pixels: shortSide) }
-            let masked: CVPixelBuffer
+            let maskBuffer: CVPixelBuffer
             do {
-                masked = try analysis.lock.withLock {
-                    try observation.generateMaskedImage(
-                        ofInstances: IndexSet(kept), from: analysis.handler, croppedToInstancesExtent: false)
+                maskBuffer = try analysis.lock.withLock {
+                    try observation.generateScaledMaskForImage(forInstances: IndexSet(kept), from: analysis.handler)
                 }
             } catch {
                 throw .unavailable
             }
-            guard let objects = Self.cgImage(masked),
+            guard let mask = Self.grayMask(maskBuffer) else { throw .unavailable }
+            guard let full = Self.fullImage(photo, longerSide: max(size.width, size.height)) else { throw .unreadable }
+            guard
                 let image = Self.onWhite(
-                    objects, crop: crop, imageHeight: height, width: outputWidth, height: outputHeight)
+                    full, mask: mask, crop: crop, width: outputWidth, height: outputHeight)
             else { throw .unavailable }
             guard Self.write(image, to: file, type: .png) else { throw .unreadable }
             return shortSide
         }
 
-        /// The masked image as a `CGImage` in sRGB, its transparent pixels kept transparent.
-        private static func cgImage(_ buffer: CVPixelBuffer) -> CGImage? {
-            guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-            let image = CIImage(cvPixelBuffer: buffer)
-            let context = CIContext(options: [.workingColorSpace: space, .cacheIntermediates: false])
-            return context.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: space)
+        /// The photo's size once turned upright by its EXIF orientation, read without decoding it.
+        static func uprightSize(_ photo: URL) -> (width: Int, height: Int)? {
+            guard let source = CGImageSourceCreateWithURL(photo as CFURL, nil),
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+                let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
+            else { return nil }
+            // Orientations 5 to 8 turn the photo a quarter, swapping its sides.
+            let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+            return (5...8).contains(orientation) ? (height, width) : (width, height)
         }
 
-        /// The objects over white, cropped to `crop` (in the image's pixels, from its top left; it may reach past the
-        /// image, which is white there) and drawn at the output's size.
+        /// The photo upright at its own size.
+        private static func fullImage(_ photo: URL, longerSide: Int) -> CGImage? {
+            guard let source = CGImageSourceCreateWithURL(photo as CFURL, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: longerSide,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }
+
+        /// Vision's scaled mask, a float per pixel from 0 to 1 at the request image's size, as an 8-bit gray image
+        /// CoreGraphics clips with: white where the kept objects are.
+        private static func grayMask(_ buffer: CVPixelBuffer) -> CGImage? {
+            guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent32Float else { return nil }
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+            let width = CVPixelBufferGetWidth(buffer)
+            let height = CVPixelBufferGetHeight(buffer)
+            let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
+            var pixels = [UInt8](repeating: 0, count: width * height)
+            for y in 0..<height {
+                let row = base.advanced(by: y * rowBytes).assumingMemoryBound(to: Float.self)
+                for x in 0..<width {
+                    pixels[y * width + x] = UInt8((min(max(row[x], 0), 1) * 255).rounded())
+                }
+            }
+            guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+            return CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        }
+
+        /// The photo through its mask over white, cropped to `crop` (in the full photo's pixels, from its top left; it
+        /// may reach past the photo, which is white there) and drawn at the output's size.
         private static func onWhite(
-            _ objects: CGImage, crop: CGRect, imageHeight: Double, width: Int, height: Int
+            _ photo: CGImage, mask: CGImage, crop: CGRect, width: Int, height: Int
         ) -> CGImage? {
             guard let space = CGColorSpace(name: CGColorSpace.sRGB),
                 let context = CGContext(
@@ -228,11 +272,12 @@
             context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             context.interpolationQuality = .high
-            let scale = Double(width) / crop.width
-            // CoreGraphics counts from the bottom left: the crop's bottom edge is `imageHeight - crop.maxY` up.
-            context.scaleBy(x: scale, y: Double(height) / crop.height)
-            context.translateBy(x: -crop.minX, y: -(imageHeight - crop.maxY))
-            context.draw(objects, in: CGRect(x: 0, y: 0, width: objects.width, height: objects.height))
+            // CoreGraphics counts from the bottom left: the crop's bottom edge is `photo.height - crop.maxY` up.
+            context.scaleBy(x: Double(width) / crop.width, y: Double(height) / crop.height)
+            context.translateBy(x: -crop.minX, y: -(Double(photo.height) - crop.maxY))
+            let frame = CGRect(x: 0, y: 0, width: photo.width, height: photo.height)
+            context.clip(to: frame, mask: mask)
+            context.draw(photo, in: frame)
             return context.makeImage()
         }
 
@@ -256,6 +301,9 @@
                     data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                     space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return nil }
+            // A photo with transparency is shown on white, as decision 445's measure reads it.
+            context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             context.interpolationQuality = .high
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let listed = subjects.subjects.filter { subject in analysis.found.contains { $0.number == subject.number } }

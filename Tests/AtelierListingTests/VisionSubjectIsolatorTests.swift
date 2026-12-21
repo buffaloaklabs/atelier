@@ -192,6 +192,26 @@
             #expect(bytes < 20_000_000)
         }
 
+        /// The plant in a 6000 by 4000 photo is cut out from the photo itself, not the 4096-pixel image Vision reads:
+        /// about 1000 pixels wide with its margin, where the reduction would give about 690.
+        @Test(.enabled(if: runsVision)) func aSmallPartOfALargePhotoKeepsItsFullResolution() async throws {
+            let photo = try write(try Self.drawScene(width: 6000, height: 4000), "large.jpg", type: .jpeg)
+            let isolator = VisionSubjectIsolator()
+            let found = try #require(await isolator.subjects(in: photo))
+            let plant = try #require(found.subjects.first { $0.x > 0.5 })
+            let output = folder.appending(path: "plant.png")
+            let shortSide = try await isolator.cutOut(photo, keeping: [plant.number], into: output)
+            let (width, height) = try size(of: output)
+            #expect(min(width, height) == shortSide)
+            #expect(max(width, height) <= VisionSubjectIsolator.maximumSide)
+            // The plant's box at full size, with 8% of its longer side around it.
+            let boxWidth = plant.width * 6000
+            let boxHeight = plant.height * 4000
+            let expected = boxWidth + 2 * VisionSubjectIsolator.margin * max(boxWidth, boxHeight)
+            #expect(abs(Double(width) - expected) <= 0.03 * expected)
+            #expect(Double(width) > expected * Double(VisionSubjectIsolator.requestSide) / 6000 * 1.2)
+        }
+
         @Test(.enabled(if: runsVision)) func aBlankPhotoHasNoSubjects() async throws {
             let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
             let context = try #require(
