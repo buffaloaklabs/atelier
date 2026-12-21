@@ -234,9 +234,9 @@
         /// `--piece-styles <file.json>`: made-up style readings written into the fixture house's pieces and those pieces
         /// put on items at launch, with no model call (decision 1068); needs `--fixture-house`.
         var pieceStyles: URL?
-        /// `--judge-all-styles <ask|judging>`: with `--piece-styles`, made-up models on `grand-sofa` and
-        /// `long-haul-sofa` and a stand-in judge whose model is `stand-in`, then Judge Styles of All Pieces…'s question
-        /// (`ask`) or its run held on its first call (`judging`), so no model is called (decision 1396).
+        /// `--judge-all-styles <ask|judging>`: with `--piece-styles` (and `--piece-model` for a piece to judge), a
+        /// stand-in judge whose model is `stand-in`, then Judge Styles of All Pieces…'s question (`ask`) or its run held
+        /// on its first call (`judging`), so no model is called (decision 1396).
         var judgeAllStyles: JudgeAllStylesShot?
 
         /// What `--judge-all-styles` shows.

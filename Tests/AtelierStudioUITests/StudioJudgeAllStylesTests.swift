@@ -73,7 +73,10 @@
             #expect(question.modelName == "stand-in")
             #expect(JudgeAllStylesText.title(question) == "Judge the styles of 2 pieces?")
             let message = JudgeAllStylesText.message(question, modelName: "stand-in")
-            #expect(message.contains("stand-in"))
+            #expect(
+                message.hasPrefix(
+                    "Drawing Room asks stand-in to judge each from its photo, or from a picture of its model: one call "
+                        + "each, counted in the ledger."))
             #expect(message.contains("one call each, counted in the ledger"))
             #expect(message.contains("3 pieces have no photo or model"))
             // Asking makes no call.
@@ -120,6 +123,14 @@
             #expect(question.pieceIDs == ["harbor-sofa"])
             #expect(question.ownersChoice == 1)
             #expect(question.alreadyJudged == 1)
+            #expect(
+                JudgeAllStylesText.message(question, modelName: "stand-in").hasSuffix(
+                    "1 piece whose style you chose and 1 piece already judged are left alone."))
+            var single = question
+            single.ownersChoice = 0
+            #expect(
+                JudgeAllStylesText.message(single, modelName: "stand-in").hasSuffix(
+                    "1 piece already judged is left alone."))
             model.startJudgeAllStyles(modelName: "stand-in")
             await model.waitForJudgeAllStyles()
             #expect(judge.requests.map(\.pieceID) == ["long-haul-sofa", "harbor-sofa"])

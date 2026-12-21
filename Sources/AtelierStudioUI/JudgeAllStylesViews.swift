@@ -19,10 +19,11 @@
         static func message(_ question: JudgeAllStylesQuestion, modelName: String?) -> String {
             var sentences: [String] = []
             if !question.pieceIDs.isEmpty {
-                let judge = modelName.map { "\($0) judges" } ?? "The model you choose judges"
+                // Never a sentence that starts with a model's name, which is lowercase.
+                let model = modelName ?? "the model you choose"
                 sentences.append(
-                    "\(judge) each from its photo, or from a picture of its model: one call each, counted in the "
-                        + "ledger.")
+                    "Drawing Room asks \(model) to judge each from its photo, or from a picture of its model: one call "
+                        + "each, counted in the ledger.")
             }
             switch question.noSource.count {
             case 0: break
@@ -37,7 +38,8 @@
                 leftAlone.append(pieces(question.alreadyJudged) + " already judged")
             }
             if !leftAlone.isEmpty {
-                sentences.append(leftAlone.joined(separator: " and ") + " are left alone.")
+                let one = question.ownersChoice + question.alreadyJudged == 1
+                sentences.append(leftAlone.joined(separator: " and ") + (one ? " is" : " are") + " left alone.")
             }
             return sentences.joined(separator: " ")
         }

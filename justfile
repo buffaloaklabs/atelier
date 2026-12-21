@@ -361,8 +361,8 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-piece-styles-gallery --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --style-gallery
         shot living-rect-piece-style-sheet --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --edit-piece harbor-sofa
         # Judge Styles of All Pieces… over a stand-in judge whose calls never answer, no model call (decision 1396).
-        ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judge-all-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --judge-all-styles ask
-        ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judging-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --judge-all-styles judging
+        ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judge-all-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --piece-model reading-lounge-chair --judge-all-styles ask
+        ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judging-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --piece-model reading-lounge-chair --judge-all-styles judging
         # Designer runs and critiques replay a made-up script: no model call, no ledger entry (decision 377). The data
         # directory is under `build/`, so no personal profile of the owner's reaches the style list, and the time zone
         # is fixed, so the names read `…-1432`.

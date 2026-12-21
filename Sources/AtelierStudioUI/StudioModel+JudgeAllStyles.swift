@@ -163,10 +163,9 @@
             endJudgeAll(.complete)
         }
 
-        /// `--judge-all-styles` (decision 1396): made-up model files on `grand-sofa` and `long-haul-sofa` with a made-up
-        /// picture for each, a stand-in judge whose every call waits until the launch quits, its model `stand-in` chosen
-        /// in memory alone, then the question (`ask`) or the run with its first call in flight (`judging`). No model is
-        /// called and no defaults are written.
+        /// `--judge-all-styles` (decision 1396), after `--piece-model` has given a piece the made-up chair: a stand-in judge
+        /// whose every call waits until the launch quits, its model `stand-in` chosen in memory alone, then the question
+        /// (`ask`) or the run with its first call in flight (`judging`). No model is called and no defaults are written.
         func stageJudgeAllStyles(_ shot: StudioLaunchOptions.JudgeAllStylesShot) async {
             let defaults = UserDefaults(suiteName: "atelier-screenshot-judge-all-styles")
             // The registration domain is never written to disk.
@@ -175,22 +174,6 @@
             pieceStyleJudge = StandInPieceStyleJudge(modelNames: ["stand-in"]) { _, _ in
                 while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
                 return nil
-            }
-            // Made-up model files and a made-up picture of each, so nothing is drawn or read as a real model; the
-            // pieces' model checks flag the files, which the shots do not show up close.
-            let folder = FileManager.default.temporaryDirectory
-                .appending(path: "atelier-judge-all-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: folder) }
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            for id in ["grand-sofa", "long-haul-sofa"] {
-                let file = folder.appending(path: "\(id).usdz")
-                try? (Data([0x50, 0x4B, 0x03, 0x04]) + Data(id.utf8)).write(to: file)
-                _ = try? pieceCatalog.attachModel(from: file, to: id)
-            }
-            styleRenderer = { _, _ in
-                let url = FileManager.default.temporaryDirectory
-                    .appending(path: "atelier-style-\(UUID().uuidString).png")
-                return (try? Data("made-up picture".utf8).write(to: url)).map { url }
             }
             reloadPieces(readingPlacements: false)
             await requestJudgeAllStyles()
