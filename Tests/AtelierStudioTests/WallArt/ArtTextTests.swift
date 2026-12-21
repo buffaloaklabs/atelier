@@ -7,10 +7,10 @@ struct ArtTextTests {
     @Test func aspectWordsSayWiderOrTaller() {
         #expect(
             ArtText.aspectDisagrees(0.12)
-                == "The picture is 12% wider than the piece's width and height. Check the size or the crop.")
+                == "The picture is 12% wider for its height than the piece's size. Check the size or the crop.")
         #expect(
             ArtText.aspectDisagrees(-0.08)
-                == "The picture is 8% taller than the piece's width and height. Check the size or the crop.")
+                == "The picture is 8% taller for its width than the piece's size. Check the size or the crop.")
     }
 
     @Test func everyWholeReasonHasWords() {

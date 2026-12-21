@@ -77,6 +77,8 @@
                     }
                     Button("Cancel", role: .cancel) { model.dismissPieceSheet() }
                         .keyboardShortcut(.cancelAction)
+                        // Not while Save stores the crop, which would leave its file unnamed (decision 1198).
+                        .disabled(state.isStoringArt)
                     Button("Save") { Task { await model.savePieceSheet() } }
                         .keyboardShortcut(.defaultAction)
                         .disabled(!problems.isEmpty || state.isExtracting || state.isAttaching || state.isStoringArt)

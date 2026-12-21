@@ -38,12 +38,19 @@
         /// A photo for a wall art piece: read off the main actor by `ArtImageReader`, its crop proposed; a failure sets
         /// `imageProblem` in the file's words.
         func setPieceSheetArt(from source: SurfaceImageSource) async {
-            guard let sheet = pieceSheet?.id else { return }
+            guard var asked = pieceSheet, !asked.isStoringArt else { return }
+            let sheet = asked.id
+            // Only the latest photo entered is kept: an older one read more slowly is dropped when it lands.
+            let request = UUID()
+            asked.artRequest = request
+            pieceSheet = asked
             let reader = ArtImageReader(preparer: surfaceImagePreparer, coder: swatchCoder)
             let result = await Task.detached(priority: .userInitiated) {
                 reader.candidate(from: source)
             }.value
-            guard var state = pieceSheet, state.id == sheet else { return }
+            guard var state = pieceSheet, state.id == sheet, state.artRequest == request else { return }
+            state.artRequest = nil
+            pieceSheet = state
             switch result {
             case .success(let candidate):
                 proposePieceSheetArt([candidate])
@@ -57,7 +64,7 @@
         /// Opens the crop on `candidates`, best first, the first chosen with its finding's crop. The piece takes the
         /// first photo's name when it has none; its size is never changed.
         func proposePieceSheetArt(_ candidates: [ArtCandidate]) {
-            guard var state = pieceSheet, let first = candidates.first else { return }
+            guard var state = pieceSheet, let first = candidates.first, !state.isStoringArt else { return }
             state.art = ArtCropState(candidates: candidates, chosen: 0, crop: first.finding.crop)
             state.imageProblem = nil
             state.saveProblem = nil

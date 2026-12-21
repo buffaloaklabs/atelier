@@ -50,6 +50,8 @@
             var art: ArtCropState?
             /// Save is cropping and storing `art`.
             var isStoringArt = false
+            /// The latest photo being read for `art`: a slower, older read that finishes after it is dropped.
+            var artRequest: UUID?
             /// The catalog entry the piece is linked to, when it has a model the piece lacks: Use the Saved Model…
             /// places it (decision 835).
             var savedModel: CatalogEntry?

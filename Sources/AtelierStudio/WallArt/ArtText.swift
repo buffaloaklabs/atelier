@@ -15,11 +15,11 @@ public enum ArtText {
     }
 
     /// Shown when the cropped picture's shape and the piece's width and height differ by `disagreement`
-    /// (`ArtAspect.disagreement`): wider when it is positive, taller when it is negative.
+    /// (`ArtAspect.disagreement`): wider for its height when it is positive, taller for its width when it is negative.
     public static func aspectDisagrees(_ disagreement: Double) -> String {
         let percent = Int((abs(disagreement) * 100).rounded())
-        let direction = disagreement < 0 ? "taller" : "wider"
-        return "The picture is \(percent)% \(direction) than the piece's width and height. Check the size or the crop."
+        let direction = disagreement < 0 ? "taller for its width" : "wider for its height"
+        return "The picture is \(percent)% \(direction) than the piece's size. Check the size or the crop."
     }
 
     /// Shown for wall art with both a picture and a model.
