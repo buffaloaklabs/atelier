@@ -32,6 +32,8 @@ public struct SuggestionStore: Sendable {
     public var judgmentsFile: URL { root.appending(path: "judgments.jsonl") }
     public var feedbackFile: URL { root.appending(path: "feedback.jsonl") }
     public var budgetsFile: URL { root.appending(path: "budgets.json") }
+    /// The products pinned to layouts' items (decision 1221).
+    public var pinsFile: URL { root.appending(path: "plans.json") }
     public var photos: URL { root.appending(path: "photos", directoryHint: .isDirectory) }
     public var passes: URL { root.appending(path: "passes", directoryHint: .isDirectory) }
 

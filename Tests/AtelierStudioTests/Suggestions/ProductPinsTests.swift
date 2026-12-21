@@ -1,0 +1,58 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// Products pinned to a layout's items in `plans.json` (decision 1221).
+struct ProductPinsTests {
+    static let good = SuggestionLayoutKey(house: "h", room: "living-rect", variant: "good")
+
+    @Test func aPinIsKeptByLayoutAndItem() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.setPin("MU-0003", for: Self.good.item("armchair-1"), keepingItems: ["armchair-1", "sofa-1"])
+        #expect(try store.pins(for: Self.good) == ["armchair-1": "MU-0003"])
+        let other = SuggestionLayoutKey(house: "h", room: "living-rect", variant: "no-lamps")
+        #expect(try store.pins(for: other).isEmpty)
+        #expect(Self.good.key == "h/living-rect/good")
+        #expect(Self.good.item("armchair-1").key == "h/living-rect/good/armchair-1")
+    }
+
+    @Test func settingAPinDropsPinsOfItemsNoLongerInTheLayout() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let other = SuggestionLayoutKey(house: "h", room: "living-rect", variant: "no-lamps")
+        try store.setPin("MU-0010", for: other.item("rug-1"), keepingItems: ["rug-1"])
+        try store.setPin("MU-0001", for: Self.good.item("sofa-1"), keepingItems: ["sofa-1", "rug-1"])
+        try store.setPin("MU-0002", for: Self.good.item("rug-1"), keepingItems: ["sofa-1", "rug-1"])
+        try store.setPin("MU-0005", for: Self.good.item("sofa-1"), keepingItems: ["sofa-1"])
+        #expect(try store.pins(for: Self.good) == ["sofa-1": "MU-0005"])
+        #expect(try store.pins(for: other) == ["rug-1": "MU-0010"])
+    }
+
+    @Test func aNilPinRemovesIt() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.setPin("MU-0001", for: Self.good.item("sofa-1"), keepingItems: ["sofa-1", "rug-1"])
+        try store.setPin("MU-0002", for: Self.good.item("rug-1"), keepingItems: ["sofa-1", "rug-1"])
+        try store.setPin(nil, for: Self.good.item("sofa-1"), keepingItems: ["sofa-1", "rug-1"])
+        #expect(try store.pins(for: Self.good) == ["rug-1": "MU-0002"])
+        let text = try String(contentsOf: store.pinsFile, encoding: .utf8)
+        #expect(!text.contains("sofa-1"))
+    }
+
+    @Test func aNewerPinsFileIsRefused() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+        try Data(#"{"pins": {}, "schemaVersion": 2}"#.utf8).write(to: store.pinsFile)
+        #expect(throws: SuggestionStoreError.newerVersion(path: store.pinsFile.path, version: 2)) {
+            try store.pins(for: Self.good)
+        }
+        #expect(throws: SuggestionStoreError.newerVersion(path: store.pinsFile.path, version: 2)) {
+            try store.setPin("MU-0001", for: Self.good.item("sofa-1"), keepingItems: ["sofa-1"])
+        }
+    }
+
+    @Test func thePinsFileIsPlansJSON() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        #expect(store.pinsFile == store.root.appending(path: "plans.json"))
+    }
+}
