@@ -1,3 +1,4 @@
+import AtelierCore
 import Foundation
 
 /// The designer conversation's fixed amounts (decision 1206; the alternatives' are decision 1210's to use). Each is the
@@ -16,4 +17,7 @@ public enum ConversationConstants {
     public static let maximumAlternatives = 3
     /// A resize within this of a typical size's bound counts as at the bound, in meters: 1 mm.
     public static let boundTolerance = 0.001
+    /// The widest gap between footprints at which an added item is called "beside" another, in meters: the larger of
+    /// the two gaps the pose proposer's `beside` leaves by default, `RuleConstants.besideDefaultGap` (0.30 m).
+    public static let besideReach = RuleConstants.standard.besideDefaultGap
 }

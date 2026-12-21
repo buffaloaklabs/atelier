@@ -187,4 +187,118 @@ struct AddResolutionTests {
         #expect(proposal.action == .apply([.lock(itemID: "sofa-1"), .place(item: item)]))
         #expect(proposal.layout.item("sofa-1")?.locked == true)
     }
+
+    /// The gap from `item` to the nearest floor item of `zoneID` (rugs excluded) in `layout`.
+    private func gap(_ item: PlacedItem, toZone zoneID: String, in layout: Layout) -> Double {
+        layout.items.filter { $0.zoneID == zoneID && $0.mount == .floor && $0.kind != .rug }
+            .map { item.footprint.shape.distance(to: $0.footprint.shape) }.min() ?? .infinity
+    }
+
+    @Test(arguments: [FurnitureKind.armchair, .sideTable, .floorLamp, .plant])
+    func aRequestedZoneDrawsTheItemToItsItems(_ kind: FurnitureKind) async throws {
+        let context = try context()
+        let (proposal, item) = try await proposal([add(kind, zone: "reading")], in: context)
+        let reading = gap(item, toZone: "reading", in: context.layout)
+        #expect(item.zoneID == "reading")
+        #expect(reading < gap(item, toZone: "media", in: context.layout), "\(kind) at \(item.position)")
+        #expect(reading <= RuleConstants.standard.besideDefaultGap + 1e-6, "\(kind) \(reading) m away")
+        #expect(proposal.title == "Add \(item.id)" && proposal.notes.isEmpty)
+        let before = Set(PiecePlacing.hardFailures(in: context.layout, room: context.room, profile: nil))
+        #expect(
+            Set(PiecePlacing.hardFailures(in: proposal.layout, room: context.room, profile: nil))
+                .isSubset(of: before))
+    }
+
+    @Test func aDefaultedOrEmptyZoneRanksNothing() async throws {
+        let context = try context()
+        let size = ItemFactory.item(kind: .plant, at: .zero, in: context.layout).size
+        let search = { (zoneID: String, layout: Layout) in
+            PiecePlacing.findRoom(
+                kind: .plant, size: size, pieceID: nil, zoneID: zoneID, near: nil, in: layout, room: context.room,
+                profile: nil)
+        }
+        // No zone asked for: the first zone's label, and the plain search's place.
+        let (_, defaulted) = try await proposal([add(.plant)], in: context)
+        guard case .placed(let plain, _) = search("media", context.layout) else {
+            Issue.record("the plain search found no room")
+            return
+        }
+        #expect(defaulted == plain)
+        // A zone asked for that holds no item.
+        var emptied = context
+        emptied.layout.zones.append(Zone(id: "games", purpose: .reading, focalPoint: nil))
+        let (_, inGames) = try await proposal([add(.plant, zone: "games")], in: emptied)
+        guard case .placed(let unranked, _) = search("games", emptied.layout) else {
+            Issue.record("the plain search found no room")
+            return
+        }
+        #expect(inGames == unranked)
+    }
+
+    @Test(arguments: [(FurnitureKind.armchair, "sofa-1"), (.tableLamp, "bookshelf-1")])
+    func aPlaceOutOfReachIsNotCalledBeside(_ kind: FurnitureKind, _ besideID: String) async throws {
+        let context = try context()
+        let target = try #require(context.layout.item(besideID))
+        let (proposal, item) = try await proposal([add(kind, beside: besideID)], in: context)
+        let gap = item.footprint.shape.distance(to: target.footprint.shape)
+        #expect(gap > RuleConstants.standard.besideDefaultGap)
+        #expect(proposal.title == "Add \(item.id)")
+        #expect(
+            proposal.notes == ["Nothing fit beside \(besideID); this is \(ConversationText.length(gap)) away."])
+    }
+
+    @Test func aPlaceWithinReachIsCalledBeside() async throws {
+        let (proposal, item) = try await proposal([add(.sideTable, beside: "sofa-1")], in: try context())
+        #expect(proposal.title == "Add \(item.id) beside sofa-1")
+        #expect(proposal.notes.isEmpty)
+    }
+
+    @Test func aLampOnAPieceBesideTheItemIsBesideIt() throws {
+        var layout = try context().layout
+        let sofa = try #require(layout.item("sofa-1"))
+        var lamp = try #require(layout.item("table-lamp-1"))
+        layout.items.removeAll { $0.id == lamp.id }
+        let index = try #require(layout.items.firstIndex { $0.id == "side-table-1" })
+        // A long table whose near end is 5 cm from the sofa, the lamp at its far end.
+        layout.items[index].size.width = 1.2
+        layout.items[index].position.x = 3.55
+        lamp.position.x = 3.9
+        #expect(lamp.footprint.shape.distance(to: sofa.footprint.shape) > ConversationConstants.besideReach)
+        #expect(AddResolution.isBeside(lamp, sofa, in: layout, tolerance: RuleConstants.standard.restingTolerance))
+        // The same table out of the sofa's reach.
+        layout.items[index].position.x = 4.05
+        #expect(!AddResolution.isBeside(lamp, sofa, in: layout, tolerance: RuleConstants.standard.restingTolerance))
+    }
+
+    @Test func aLayoutWithNoZonesTakesAnItemInNone() async throws {
+        var context = try context()
+        context.layout.zones = []
+        for index in context.layout.items.indices { context.layout.items[index].zoneID = nil }
+        context.report = RuleCatalog.standard.evaluate(prepared: context.room, layout: context.layout)
+        let (proposal, item) = try await proposal([add(.plant)], in: context)
+        #expect(item.zoneID == nil)
+        guard case .add(let intent) = proposal.requested else {
+            Issue.record("\(proposal.requested)")
+            return
+        }
+        #expect(intent.zoneID == "")
+        #expect((try? proposal.layout.validated(in: context.room.room)) != nil)
+    }
+
+    @Test func noRoomForAKindWithNoPieceIsARefusal() async throws {
+        #expect(
+            await resolve([add(.bed)], in: try context())
+                == .refusal("Nowhere in this layout takes a new bed without failing a rule. Make room first."))
+    }
+
+    @Test func aPieceWithNoUsableSizeIsRefusedForItsSize() async throws {
+        var context = try context()
+        context.pieces.append(
+            Piece(
+                id: "made-up-flat-chair", name: "Made-Up Flat Chair", kind: .armchair,
+                size: ItemSize(width: 0, depth: 0.8, height: 0.8), status: .considering))
+        #expect(
+            await resolve([add(.armchair, piece: "made-up-flat-chair")], in: context)
+                == .refusal("made-up-flat-chair has no usable size. Open the piece and give it one."))
+    }
 }

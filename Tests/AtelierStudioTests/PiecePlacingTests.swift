@@ -326,6 +326,16 @@ struct PiecePlacingTests {
                 profile: nil) == plain)
     }
 
+    @Test func aPieceWithNoUsableSizeGetsTheSameWordsFromBothOverloads() throws {
+        let flat = madeUp(.armchair, ItemSize(width: 0, depth: 0.8, height: 0.8))
+        let words = PiecePlacing.Found.noRoom(PiecePlacing.Refusal.badSize(pieceID: flat.id).description)
+        #expect(PiecePlacing.findRoom(for: flat, in: try good(), room: try room(), profile: nil) == words)
+        #expect(
+            PiecePlacing.findRoom(
+                kind: flat.kind, size: flat.size, pieceID: flat.id, zoneID: "", near: nil, in: try good(),
+                room: try room(), profile: nil) == words)
+    }
+
     @Test func mountsFollowTheKind() {
         #expect(PiecePlacing.mounts(for: .tv) == [.surface, .wall])
         #expect(PiecePlacing.mounts(for: .mirror) == [.wall])

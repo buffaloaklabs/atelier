@@ -4,7 +4,8 @@ import Foundation
 /// An `add` resolved into a proposal through Add to Room's placer (decision 1209), the planner's calls, changeable. The
 /// item takes the named house piece's size, else the middle of its kind's `typicalSize`; it goes in the request's
 /// zone, else the `beside` item's, else the layout's first; `PiecePlacing.findRoom` finds its place, preferring one
-/// beside the named item, and the proposal is a `place` of it, requested as an `add` of fixed ranges at that size.
+/// near the `beside` item, or near the items of a zone the request itself names, and the proposal is a `place` of it,
+/// requested as an `add` of fixed ranges at that size.
 enum AddResolution {
     static func proposals(
         _ request: AddRequest, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool
@@ -16,6 +17,9 @@ enum AddResolution {
             }
             if let holder = base.items.first(where: { $0.pieceID == pieceID }) {
                 return .refusal(ConversationText.pieceAlreadyOn(named.name, itemID: holder.id))
+            }
+            guard PiecePlacing.hasUsableSize(named) else {
+                return .refusal(PiecePlacing.Refusal.badSize(pieceID: pieceID).description)
             }
             piece = named
         }
@@ -31,9 +35,11 @@ enum AddResolution {
         let zoneID = request.zoneID ?? beside?.zoneID ?? base.zones.first?.id ?? ""
         let size = piece?.size ?? ItemFactory.item(kind: kind, at: .zero, in: base).size
 
+        let near = beside.map { [$0.id] } ?? request.zoneID.map { floorItems(ofZone: $0, in: base) } ?? []
+
         let over = EditResolver.context(context, over: base)
         let found = PiecePlacing.findRoom(
-            kind: kind, size: size, pieceID: piece?.id, zoneID: zoneID, near: beside?.id, in: base,
+            kind: kind, size: size, pieceID: piece?.id, zoneID: zoneID, nearAny: near, in: base,
             room: context.room, profile: over.profile, shouldStop: { shouldStop() })
         switch found {
         case .stopped:
@@ -48,13 +54,44 @@ enum AddResolution {
                     depthRange: fixed(item.size.depth), heightRange: fixed(item.size.height), required: true,
                     isAnchor: false, mount: item.mount))
             let operations = [EditOperation.place(item: item)]
+            let tolerance = context.room.constants.restingTolerance
+            let isBeside = beside.map { self.isBeside(item, $0, in: base, tolerance: tolerance) } ?? false
+            var notes: [String] = []
+            if let beside, !isBeside {
+                notes.append(ConversationText.nothingFitBeside(beside.id, gap: gap(item, beside)))
+            }
             switch EditResolver.proposal(
-                operations, title: ConversationText.addTitle(item.id, piece: piece?.name, beside: beside?.id),
-                stepName: EditResolver.stepName(operations), notes: [], requested: requested, in: over)
+                operations,
+                title: ConversationText.addTitle(item.id, piece: piece?.name, beside: isBeside ? beside?.id : nil),
+                stepName: EditResolver.stepName(operations), notes: notes, requested: requested, in: over)
             {
             case .success(let proposal): return .proposals([proposal])
             case .failure(let refusal): return .refusal(refusal.text)
             }
         }
+    }
+
+    /// The zone's items a new item is placed near: those on the floor, rugs excluded, in layout order.
+    private static func floorItems(ofZone zoneID: String, in layout: Layout) -> [String] {
+        layout.items.filter { $0.zoneID == zoneID && $0.mount == .floor && $0.kind != .rug }.map(\.id)
+    }
+
+    /// Whether `item`, new to `layout`, stands within `ConversationConstants.besideReach` of `target`, or rests on a
+    /// piece that does, directly or through others: a lamp on the side table beside a sofa is beside the sofa.
+    static func isBeside(_ item: PlacedItem, _ target: PlacedItem, in layout: Layout, tolerance: Double) -> Bool {
+        let items = layout.items + [item]
+        let supports = Resting.supports(of: items, tolerance: tolerance)
+        var next: PlacedItem? = item
+        var seen: Set<String> = [target.id]
+        while let current = next, seen.insert(current.id).inserted {
+            if gap(current, target) <= ConversationConstants.besideReach + 1e-6 { return true }
+            next = supports[current.id].flatMap { id in items.first { $0.id == id } }
+        }
+        return false
+    }
+
+    /// The gap between two items' footprints, in meters.
+    private static func gap(_ item: PlacedItem, _ other: PlacedItem) -> Double {
+        item.footprint.shape.distance(to: other.footprint.shape)
     }
 }

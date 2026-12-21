@@ -110,6 +110,12 @@ public enum ConversationText {
         return "Add \(what)" + (beside.map { " beside \($0)" } ?? "")
     }
 
+    /// The note on an add asked for beside an item and placed out of its reach: "Nothing fit beside sofa-1; this is
+    /// 3′ 5″ away."
+    public static func nothingFitBeside(_ itemID: String, gap: Double) -> String {
+        "Nothing fit beside \(itemID); this is \(length(gap)) away."
+    }
+
     /// "door-3 is not in this room."
     public static func notInRoom(_ id: String) -> String {
         "\(id) is not in this room."
