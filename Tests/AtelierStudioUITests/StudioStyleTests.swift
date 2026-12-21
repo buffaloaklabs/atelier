@@ -52,6 +52,9 @@
             #expect(model.session?.profile?.id == "owner")
             #expect(model.activeStyleName == "The owner's taste")
             #expect(model.fitProfile?.id == "owner")
+            // Of the pieces' styles it is "your taste" (decision 1399), while prompts read the profile's own title.
+            #expect(model.styleTitles["owner"] == "your taste")
+            #expect(model.pieceStyleProfiles.last?.title == "The owner's taste")
         }
 
         /// A personal profile whose ID a design profile has is left out everywhere: the choices, the session's

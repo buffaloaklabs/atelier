@@ -3,9 +3,12 @@ import Foundation
 
 /// The Suggest… sheet's own words (decision 872).
 public enum SuggestionSheetText {
-    /// The line saying the list leans on the pieces' style when the layout names none (decision 1067); `nil` without one.
-    public static func piecesStyleLine(_ title: String?) -> String? {
-        title.map { "Ranked partly by \($0), the style closest to your pieces." }
+    /// The line saying the list leans on the pieces' style when the layout names none (decision 1067), the personal
+    /// profile as "your taste" (decision 1399); `nil` without one.
+    public static func piecesStyleLine(_ profile: DesignProfile?) -> String? {
+        profile.map {
+            "Ranked partly by \(PieceStyleText.title(of: $0, starts: false)), the style closest to your pieces."
+        }
     }
 
     /// A budget as typed back into its field: "2,000", "1,250.50".
