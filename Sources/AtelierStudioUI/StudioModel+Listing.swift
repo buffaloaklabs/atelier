@@ -144,7 +144,8 @@
             switch row.phase {
             case .reading: return .working("Reading the page…")
             case .findingModel(let step): return .working(step)
-            case .review(_, nil): return .working("Looking for a model…")
+            case .review(let review, nil):
+                return .working(review.isWallArt ? "Finding the artwork…" : "Looking for a model…")
             case .review(let review, let search?):
                 return .needsYou(ImportDecision(search.result, isWallArt: review.isWallArt))
             case .offer: return .needsYou(.choosePhoto)
@@ -339,12 +340,7 @@
             if case .wallArt(let photos) = search.result {
                 guard listingRow(id) != nil else { return }
                 updateListingRow(id) { $0.phase = .findingModel("Finding the artwork…") }
-                let reader = ArtImageReader(preparer: surfaceImagePreparer, coder: swatchCoder)
-                let width = review.proposal.width?.meters
-                let height = review.proposal.height?.meters
-                candidates = await Task.detached(priority: .userInitiated) {
-                    reader.candidates(files: photos, width: width, height: height)
-                }.value
+                candidates = await rankedArtCandidates(photos, review: review)
                 if candidates.isEmpty {
                     search = ModelSearch(result: .none(reason: ListingJob.noArtPhotoReadReason), notes: search.notes)
                 }
@@ -353,6 +349,54 @@
             updateListingRow(id) { $0.artCandidates = candidates }
             show(search, review: review, in: id)
             rowLeftWork(id)
+        }
+
+        /// The most wall art candidates a row keeps in memory, best first (decision 1199).
+        nonisolated static let maximumArtCandidates = 4
+
+        /// `files` read and ranked off the main actor by `ArtImageReader`, the best `maximumArtCandidates` kept.
+        private func rankedArtCandidates(_ files: [URL], review: ListingReview) async -> [ArtCandidate] {
+            let reader = ArtImageReader(preparer: surfaceImagePreparer, coder: swatchCoder)
+            let width = review.proposal.width?.meters
+            let height = review.proposal.height?.meters
+            let ranked = await Task.detached(priority: .userInitiated) {
+                reader.candidates(files: files, width: width, height: height)
+            }.value
+            return Array(ranked.prefix(Self.maximumArtCandidates))
+        }
+
+        /// Photos dropped on a wall art row's sheet (decision 1199): read and ranked as the page's are, never offered
+        /// for generation, so no price or spend is read.
+        private func dropWallArtPhotos(_ urls: [URL], in id: UUID) {
+            guard let review = listingRow(id)?.review else { return }
+            runListing(id) { studio in
+                let candidates = await studio.rankedArtCandidates(urls, review: review)
+                guard studio.listingRow(id) != nil else { return }
+                guard !candidates.isEmpty else {
+                    studio.updateListingRow(id) { $0.problem = "None of the dropped files could be read as a photo." }
+                    return
+                }
+                studio.updateListingRow(id) {
+                    $0.problem = nil
+                    $0.artCandidates = candidates
+                }
+                studio.show(ModelSearch(result: .wallArt(photos: urls), notes: []), review: review, in: id)
+            }
+        }
+
+        /// Look for a Model Instead, on a wall art review (decision 1199): the page is taken as not wall art, its photos
+        /// let go, and the model search runs for the row, so a page misread as art can still get a model.
+        func lookForModelInstead() {
+            guard let sheet = listingSheet, sheet.review?.isWallArt == true, case .review = sheet.phase else { return }
+            let id = sheet.id
+            importSheetWentDown(.continued, row: id)
+            openListingRowID = nil
+            updateListingRow(id) {
+                $0.review?.isWallArt = false
+                $0.artCandidates = nil
+                $0.phase = .findingModel("Looking for a model…")
+            }
+            runListing(id) { studio in await studio.searchListing(id) }
         }
 
         private func show(_ search: ModelSearch, review: ListingReview, in id: UUID) {
@@ -615,6 +659,7 @@
         /// generation.
         func dropListingPhotos(_ urls: [URL]) {
             guard let id = openListingRowID, let job = listingJobs[id] else { return }
+            if listingRow(id)?.review?.isWallArt == true { return dropWallArtPhotos(urls, in: id) }
             runListing(id) { studio in
                 let offer = await job.offer(droppedPhotos: urls)
                 guard studio.listingRow(id) != nil else { return }

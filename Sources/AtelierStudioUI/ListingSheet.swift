@@ -196,6 +196,10 @@
                         Button("Retry Download") { model.retryPendingGeneration() }
                             .disabled(!pending.canRetry)
                     }
+                    if state.review?.isWallArt == true, search != nil {
+                        Button("Look for a Model Instead") { model.lookForModelInstead() }
+                            .help("For a page that is not wall art: look for its model, as for any other piece")
+                    }
                     if state.entry != nil, model.listingHousePiece != nil {
                         Button("Add as New Piece…") { model.continueToPlacing(asNewPiece: true) }
                             .help("Your house has this piece already; add another, or a variant, as a piece of its own")

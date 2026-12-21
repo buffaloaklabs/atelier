@@ -258,7 +258,13 @@ public actor ListingJob {
                 }
             }
             if let depth = size.depth {
+                proposal.dropped.removeAll { $0.hasPrefix("The depth it gave,") }
                 proposal.depth = PieceFormProposal.Dimension(meters: depth.value, quote: depth.quote)
+                if let other = extracted?.depth, abs(other.meters - depth.value) > depth.value * 0.005 {
+                    proposal.dropped.append(
+                        "The depth it gave, \(other.quote), differs from the page's \(depth.quote); the page's is "
+                            + "kept.")
+                }
             }
         } else {
             for (word, path, structured) in axes where structured == nil {

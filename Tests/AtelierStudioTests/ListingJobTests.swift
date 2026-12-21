@@ -839,6 +839,7 @@ final class ListingJobTests {
     private struct SizedExtractor: PieceExtracting {
         var width: Double
         var height: Double
+        var depth: Double?
         var modelNames: [String] { ["made-up-model"] }
         func propose(from description: String, modelName: String) async throws(PieceExtractionError)
             -> PieceFormProposal
@@ -846,6 +847,7 @@ final class ListingJobTests {
             PieceFormProposal(
                 kind: .wallArt,
                 width: PieceFormProposal.Dimension(meters: width * 0.0254, quote: Self.quote(width)),
+                depth: depth.map { PieceFormProposal.Dimension(meters: $0 * 0.0254, quote: Self.quote($0)) },
                 height: PieceFormProposal.Dimension(meters: height * 0.0254, quote: Self.quote(height)))
         }
         static func quote(_ inches: Double) -> String {
@@ -888,6 +890,21 @@ final class ListingJobTests {
                 "The width it gave, 24.5 in, differs from the page's Framed size 26 x 38 in; the page's is kept."))
         // The height it gave is the framed height: nothing is said of it.
         #expect(!review.proposal.dropped.contains { $0.hasPrefix("The height it gave") })
+    }
+
+    /// The page's framed depth replaces the lettered one: the merge's sentence about the lettered depth is gone, and
+    /// the extraction's depth is set against the framed one instead.
+    @Test func theArtDepthReplacesAStaleDroppedSentence() async throws {
+        var page = try Self.page("wall-art-lettered")
+        page.visibleText += "\nFramed size 26 x 38 x 2 in"
+        var setup = try setup(page: .success(page))
+        setup.services.extractor = SizedExtractor(width: 26, height: 38, depth: 1.75)
+        let review = try await job(setup).read(extractionModel: "made-up-model")
+        #expect(abs((review.proposal.depth?.meters ?? 0) - 2 * 0.0254) < 1e-9)
+        #expect(!review.proposal.dropped.contains { $0.contains("1.5\"D") })
+        #expect(
+            review.proposal.dropped.contains(
+                "The depth it gave, 1.75 in, differs from the page's Framed size 26 x 38 x 2 in; the page's is kept."))
     }
 
     /// A page that lists no photos asks for none and says to drop one.
