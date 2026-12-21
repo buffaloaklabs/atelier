@@ -1,0 +1,345 @@
+#if os(macOS)
+    import AtelierCore
+    import Foundation
+    import Synchronization
+    import Testing
+
+    @testable import AtelierStudio
+    @testable import AtelierStudioUI
+
+    /// The Products mode (decision 1231) over the made-up suggestion script in a temporary folder, with a stand-in fit
+    /// checker and scripted listing services: no model, no page, never the owner's index.
+    @MainActor
+    struct StudioProductsTests {
+        private let house: House
+
+        init() throws {
+            house = try smallFixtureHouse()
+        }
+
+        /// A stand-in piece extraction that counts its calls; no model is called.
+        final class CountingExtractor: PieceExtracting {
+            let proposal: PieceFormProposal
+            private let count = Mutex(0)
+            var calls: Int { count.withLock { $0 } }
+            var modelNames: [String] { ["stand-in"] }
+
+            init(proposal: PieceFormProposal) {
+                self.proposal = proposal
+            }
+
+            func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+                -> PieceFormProposal
+            {
+                count.withLock { $0 += 1 }
+                return proposal
+            }
+        }
+
+        /// A page loader that counts its loads and loads nothing.
+        final class CountingPageLoader: ProductPageLoading {
+            private let count = Mutex(0)
+            var loads: Int { count.withLock { $0 } }
+
+            func load(_ url: URL, progress: @escaping @Sendable (PageLoadProgress) -> Void) async throws(PageLoadError)
+                -> ProductPage
+            {
+                count.withLock { $0 += 1 }
+                throw .unreachable("a made-up page that never loads")
+            }
+        }
+
+        /// The small fixture house on `living-rect/good`, a made-up index installed, a checker that says every
+        /// candidate fits, and scripted listing services whose page loader counts its loads.
+        private func openGood(
+            extractor: CountingExtractor? = nil
+        ) async throws -> (StudioModel, SuggestionStore, CountingPageLoader) {
+            let model = StudioModel(house: house, playbook: nil, pieceExtractor: extractor)
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = store
+            model.pieceFitChecker = { piece, layout, variant, room, _, preferred in
+                PieceFitCell(
+                    variant: variant, pieceID: piece.id, itemID: preferred, verdict: .fits(plainScore: 0.9),
+                    layout: layout,
+                    report: RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .hardOnly))
+            }
+            let assets = try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets"))
+            let scripted = try ScriptedListingServices(
+                script: ListingScript(page: "listings/pages/jsonld-product-3dmodel.page.json"),
+                fixtures: try FixtureCatalog(), assets: assets,
+                catalogURL: try temporaryDirectory().appending(path: "catalog"))
+            var services = scripted.services
+            let loader = CountingPageLoader()
+            services.pageLoader = loader
+            services.extractor = extractor
+            model.listingServices = services
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("good")
+            return (model, store, loader)
+        }
+
+        private func enter(_ model: StudioModel) async throws -> ProductPlan {
+            #expect(model.canShowProducts)
+            model.enterProducts()
+            await model.waitForProductPlan()
+            return try #require(model.products?.plan)
+        }
+
+        private func row(_ model: StudioModel, _ id: String) -> ProductPlanRow? {
+            model.products?.plan?.rows.first { $0.id == id }
+        }
+
+        private func proposal(_ model: StudioModel, _ id: String) -> ProductProposal? {
+            guard case .proposal(let proposal) = row(model, id)?.content else { return nil }
+            return proposal
+        }
+
+        private func key(_ itemID: String) -> SuggestionItemKey {
+            SuggestionItemKey(
+                house: house.url.lastPathComponent, room: "living-rect", variant: "good", itemID: itemID)
+        }
+
+        private var layoutKey: SuggestionLayoutKey {
+            SuggestionLayoutKey(house: house.url.lastPathComponent, room: "living-rect", variant: "good")
+        }
+
+        @Test func productsBuildsThePlanForTheActiveLayout() async throws {
+            let (model, _, _) = try await openGood()
+            let plan = try await enter(model)
+            #expect(model.mode == .products)
+            #expect(plan.variant == "good")
+            #expect(plan.rows.count == 11)
+            #expect(model.products?.isBuilding == false && model.products?.problem == nil)
+            model.leaveProducts()
+            #expect(model.mode == .edit && model.products == nil)
+        }
+
+        @Test func aPlanBuiltForAnEarlierLayoutIsDropped() async throws {
+            let (model, _, _) = try await openGood()
+            model.enterProducts()
+            model.selectVariant("no-lamps")
+            await model.waitForProductPlan()
+            #expect(model.products?.variant == "no-lamps")
+            #expect(model.products?.plan?.variant == "no-lamps")
+        }
+
+        @Test func anEditRebuildsThePlan() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            #expect(row(model, "rug-1") != nil)
+            await model.apply(.remove(itemID: "rug-1"))
+            await model.waitForQueuedCommits()
+            await model.waitForProductPlan()
+            #expect(row(model, "rug-1") == nil)
+        }
+
+        @Test func selectingARowSelectsItsItems() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            model.selectProductRow("armchair-1")
+            #expect(model.selection.itemIDs == ["armchair-1", "reading-chair-1"])
+            #expect(model.products?.selectedRowID == "armchair-1")
+        }
+
+        @Test func pinningKeepsThePinAndRebuilds() async throws {
+            let (model, store, _) = try await openGood()
+            _ = try await enter(model)
+            let alternate = try #require(proposal(model, "sofa-1")?.alternates.first)
+            model.pinProduct(alternate.product.id, row: "sofa-1")
+            await model.waitForProductPlan()
+            #expect(try store.pins(for: layoutKey) == ["sofa-1": alternate.product.id])
+            let pinned = try #require(proposal(model, "sofa-1"))
+            #expect(pinned.isPinned && pinned.chosen.product.id == alternate.product.id)
+            model.unpinProduct(row: "sofa-1")
+            await model.waitForProductPlan()
+            #expect(try store.pins(for: layoutKey).isEmpty)
+            #expect(proposal(model, "sofa-1")?.isPinned == false)
+        }
+
+        @Test func aStalePinIsDeleted() async throws {
+            let (model, store, _) = try await openGood()
+            try store.setPin("no-such-product", for: key("sofa-1"), keepingItems: ["sofa-1"])
+            _ = try await enter(model)
+            #expect(try store.pins(for: layoutKey).isEmpty)
+            #expect(proposal(model, "sofa-1")?.isPinned == false)
+        }
+
+        @Test func dismissingHidesTheProductUnderTheLayoutsProfile() async throws {
+            let (model, store, _) = try await openGood()
+            _ = try await enter(model)
+            let chosen = try #require(proposal(model, "sofa-1")?.chosen.product.id)
+            model.dismissProduct(chosen)
+            await model.waitForProductPlan()
+            // `good` names no profile, so the dismissal is kept with none, as Suggest… keeps it.
+            #expect(try store.dismissed(profileID: nil).contains(chosen))
+            #expect(proposal(model, "sofa-1")?.chosen.product.id != chosen)
+        }
+
+        @Test func importStartsARowRememberingTheGroup() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            let chosen = try #require(proposal(model, "armchair-1")?.chosen)
+            model.importProduct(chosen.product.id, row: "armchair-1")
+            let listing = try #require(model.listingRows.first)
+            #expect(listing.target?.itemIDs == ["armchair-1", "reading-chair-1"])
+            #expect(listing.url.absoluteString == chosen.product.pageURL)
+            #expect(listing.origin?.source == "made-up")
+            #expect(model.mode == .products)
+            await model.waitForListing()
+        }
+
+        @Test func importAllAsksFirstAndSkipsStartedAndPlacedRows() async throws {
+            let (model, _, _) = try await openGood()
+            await model.apply(
+                [
+                    .setPiece(
+                        itemID: "sofa-1",
+                        piece: PieceAssignment(try #require(model.pieces.first { $0.id == "harbor-sofa" })))
+                ],
+                named: "Choose Piece for sofa-1")
+            await model.waitForQueuedCommits()
+            let plan = try await enter(model)
+            let proposals = plan.rows.filter {
+                if case .proposal = $0.content { return true }
+                return false
+            }
+            #expect(row(model, "sofa-1").map { if case .piece = $0.content { true } else { false } } == true)
+            #expect(model.importAllCount == proposals.count)
+            let first = try #require(proposals.first)
+            guard case .proposal(let started) = first.content else { return }
+            model.importProduct(started.chosen.product.id, row: first.id)
+            #expect(model.importAllCount == proposals.count - 1)
+            let before = model.listingRows.count
+            let expected = model.importAllCount
+            model.importAllProducts()
+            #expect(model.listingRows.count == before + expected)
+            #expect(model.importAllCount == 0)
+            await model.waitForListing()
+        }
+
+        @Test func useForPutsThePieceOnEveryItemOfTheGroupInOneStep() async throws {
+            let (model, _, _) = try await openGood()
+            let original = try #require(model.session?.layout)
+            let piece = try #require(model.pieces.first { $0.id == "reading-lounge-chair" })
+            model.suggestionPieceSaved(
+                piece,
+                target: SuggestionTarget(
+                    roomSlug: "living-rect", variant: "good", itemID: "armchair-1",
+                    otherItemIDs: ["reading-chair-1"]))
+            let saved = try #require(model.savedSuggestions.first)
+            #expect(model.canUseSaved(saved))
+            await model.useSaved(saved.id)
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout.item("armchair-1")?.pieceID == "reading-lounge-chair")
+            #expect(model.session?.layout.item("reading-chair-1")?.pieceID == "reading-lounge-chair")
+            #expect(model.session?.undoName == "Choose Piece for armchair-1 and reading-chair-1")
+            await model.undo()
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout == original)
+        }
+
+        /// A made-up bookshelf 2.2 m tall over `bookshelf-1`'s footprint: outside the height tolerance, so the row
+        /// offers Resize to Fit It.
+        private func addTallBookshelf(to store: SuggestionStore) throws -> SuggestionProduct {
+            var product = SuggestionProduct(
+                id: "made-up-tall-bookshelf", sources: [], identifiers: [], name: "Made-Up Tall Bookshelf",
+                maker: "Made-Up Maker", category: nil, kindReading: .kind(.bookshelf),
+                size: ProductSize(width: 0.9, depth: 0.35, height: 2.2, readFrom: .fields, heldOut: false),
+                prices: [], pageURL: "https://example.com/p/tall-bookshelf", photoURL: nil)
+            product.sources = [ProductSourceRef(source: "made-up", itemID: "tall-bookshelf")]
+            try store.write(products: try store.products().filter { $0.kind != .bookshelf } + [product])
+            return product
+        }
+
+        @Test func resizeAppliesOnlyOnTheOwnersClickAsOneStep() async throws {
+            let (model, store, _) = try await openGood()
+            _ = try addTallBookshelf(to: store)
+            let original = try #require(model.session?.layout)
+            _ = try await enter(model)
+            #expect(model.session?.layout == original)
+            let shelf = try #require(row(model, "bookshelf-1"))
+            guard case .offered(let operations, let size, _)? = shelf.resize else {
+                Issue.record("\(String(describing: shelf.resize)) \(shelf.content)")
+                return
+            }
+            #expect(operations == [.resize(itemID: "bookshelf-1", size: size)])
+            await model.resizeToProduct(row: "bookshelf-1")
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout.item("bookshelf-1")?.size == size)
+            // One operation keeps `EditSession`'s own step name (decision 622); a group's step is named for the product.
+            #expect(model.session?.undoName == "Resize bookshelf-1")
+            #expect(
+                StudioModel.resizeStepName(itemIDs: ["armchair-1", "reading-chair-1"], product: "Made-Up Chair")
+                    == "Resize armchair-1 and reading-chair-1 to Made-Up Chair")
+            await model.waitForProductPlan()
+            await model.undo()
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout == original)
+        }
+
+        @Test func theRoomBudgetIsKeptAndTheTotalMarksTheExcess() async throws {
+            let (model, store, _) = try await openGood()
+            let plan = try await enter(model)
+            #expect(plan.total.amount.amount > 100)
+            model.setProductsRoomBudget("$100")
+            await model.waitForProductPlan()
+            #expect(model.products?.budgetProblem == nil)
+            #expect(try store.roomBudget(for: layoutKey) == Money(amount: 100, currency: "USD"))
+            let total = try #require(model.products?.plan?.total)
+            #expect(total.budget == Money(amount: 100, currency: "USD"))
+            #expect(total.excess == Money(amount: total.amount.amount - 100, currency: "USD"))
+            model.setProductsRoomBudget("plenty")
+            #expect(model.products?.budgetProblem != nil)
+            #expect(try store.roomBudget(for: layoutKey) == Money(amount: 100, currency: "USD"))
+            model.leaveProducts()
+            model.enterProducts()
+            #expect(model.products?.roomBudgetText == "100")
+            await model.waitForProductPlan()
+        }
+
+        @Test func exportWritesMarkdownAndCSVToTheDataDirectory() async throws {
+            let (model, store, _) = try await openGood()
+            _ = try await enter(model)
+            let chosen = try temporaryDirectory().appending(path: "list.md")
+            await model.exportShoppingList(to: chosen)
+            let data = ShoppingList.fileURLs(
+                dataDirectory: store.root.deletingLastPathComponent(), roomSlug: "living-rect", variant: "good")
+            let markdown = try String(contentsOf: data.markdown, encoding: .utf8)
+            #expect(!markdown.isEmpty)
+            #expect(try String(contentsOf: data.csv, encoding: .utf8).hasPrefix("section,"))
+            #expect(try String(contentsOf: chosen, encoding: .utf8) == markdown)
+            #expect(
+                FileManager.default.fileExists(
+                    atPath: chosen.deletingPathExtension().appendingPathExtension("csv").path))
+            #expect(model.notice?.revealedFile == chosen)
+        }
+
+        @Test func suggestIsOffInProducts() async throws {
+            let (model, _, _) = try await openGood()
+            model.selectedItemID = "sofa-1"
+            #expect(model.canSuggest)
+            _ = try await enter(model)
+            model.selectedItemID = "sofa-1"
+            #expect(!model.canSuggest)
+            model.openSuggestions()
+            #expect(model.suggestionSheet == nil)
+        }
+
+        @Test func buildingReadsNoPageAndCallsNoModel() async throws {
+            let extractor = CountingExtractor(proposal: PieceFormProposal())
+            let (model, _, loader) = try await openGood(extractor: extractor)
+            _ = try await enter(model)
+            await model.apply(.remove(itemID: "rug-1"))
+            await model.waitForQueuedCommits()
+            await model.waitForProductPlan()
+            #expect(loader.loads == 0)
+            #expect(extractor.calls == 0)
+            #expect(model.listingRows.isEmpty)
+            #expect(await model.productPlanSummary(room: "living-rect", variant: "no-lamps") != nil)
+            #expect(loader.loads == 0 && extractor.calls == 0)
+        }
+    }
+#endif

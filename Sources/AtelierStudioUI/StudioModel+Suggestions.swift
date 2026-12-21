@@ -80,9 +80,11 @@
             var autoReadable: Set<String> = []
         }
 
-        /// Whether Suggest… may open on the selected item: the index is set and a piece may be chosen.
+        /// Whether Suggest… may open on the selected item: the index is set and a piece may be chosen; never while
+        /// Products is open (decision 1231).
         var canSuggest: Bool {
             suggestionStore != nil && suggestionSheet == nil && canChoosePiece && !isAnySheetOpen
+                && mode != .products
         }
 
         /// The key a budget is kept under: the house's folder, the room, the layout and the item.
@@ -412,14 +414,20 @@
             return sourceRegistry().source(id: source)?.terms.attribution
         }
 
-        /// Whether Use for… may act now: its room and layout are the ones open, the item is there and unlocked, the
-        /// piece is in the catalog, and nothing holds the window.
+        /// Whether Use for… may act now: its room and layout are the ones open, every item of its target is there and
+        /// unlocked (decision 1224), the piece is in the catalog, and nothing holds the window.
         func canUseSaved(_ saved: SavedSuggestion) -> Bool {
             guard openRoom?.slug == saved.target.roomSlug, activeVariant == saved.target.variant,
-                let item = session?.layout.item(saved.target.itemID), !item.locked,
+                let layout = session?.layout,
+                saved.target.itemIDs.allSatisfy({ layout.item($0).map { !$0.locked } ?? false }),
                 pieces.contains(where: { $0.id == saved.pieceID })
             else { return false }
-            return canChangeStyle && !isAnySheetOpen && suggestionSheet == nil && piecePicker == nil
+            // Products' rows import for Use for… too, so it acts in that mode as in editing (decision 1231).
+            let editing =
+                canChangeStyle
+                || (mode == .products && !isDragging && repairProposal == nil && improvementProposal == nil
+                    && sendState == nil)
+            return editing && !isAnySheetOpen && suggestionSheet == nil && piecePicker == nil
         }
 
         /// Why Use for… is off, for its help.
@@ -427,22 +435,24 @@
             if openRoom?.slug != saved.target.roomSlug || activeVariant != saved.target.variant {
                 return "Open \(saved.target.roomSlug) / \(saved.target.variant) to use it"
             }
-            guard let item = session?.layout.item(saved.target.itemID) else {
-                return "The layout no longer has \(saved.target.itemID)"
+            for itemID in saved.target.itemIDs {
+                guard let item = session?.layout.item(itemID) else { return "The layout no longer has \(itemID)" }
+                if item.locked { return "Unlock \(itemID) to use it" }
             }
-            if item.locked { return "Unlock \(saved.target.itemID) to use it" }
             if !pieces.contains(where: { $0.id == saved.pieceID }) { return "The piece is no longer in the catalog" }
-            return "Put \(saved.name) on \(saved.target.itemID)"
+            return "Put \(saved.name) on \(saved.target.itemIDs.joined(separator: ", "))"
         }
 
-        /// Use for…: the piece on its item as one step, a rug given its width across turned a quarter.
+        /// Use for…: the piece on every item of its target as one step (decision 1224), a rug given its width across
+        /// turned a quarter.
         func useSaved(_ id: UUID) async {
             guard let saved = savedSuggestions.first(where: { $0.id == id }), canUseSaved(saved),
-                let item = session?.layout.item(saved.target.itemID),
+                let layout = session?.layout,
                 let piece = pieces.first(where: { $0.id == saved.pieceID })
             else { return }
-            let operations = SuggestionUse.operations(item: item, piece: piece)
-            let outcome = await apply(operations, named: SuggestionUse.stepName(itemID: item.id))
+            let items = saved.target.itemIDs.compactMap { layout.item($0) }
+            let operations = SuggestionUse.operations(items: items, piece: piece)
+            let outcome = await apply(operations, named: SuggestionUse.stepName(itemIDs: items.map(\.id)))
             if outcome != nil {
                 savedSuggestions.removeAll { $0.id == id }
                 releaseSavedThumbnailsIfDone()

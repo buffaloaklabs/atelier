@@ -50,6 +50,8 @@
             case compareAll
             /// Rooms found in an import, or a house room's checklist, beside its plan (decision 363).
             case importing
+            /// The active layout's product plan beside its plan (`StudioModel+Products`, decision 1231).
+            case products
         }
 
         /// A message for the person; `offersReload` when the variant changed on disk (`EditSessionError.changedOnDisk`)
@@ -92,7 +94,11 @@
         private(set) var thumbnails: [String: PlanScene] = [:]
         var mode: Mode = .edit {
             // The 3D view belongs to the edit mode: Compare All and the import mode put the plan back (decision 834).
-            didSet { if mode != .edit, showsRoom3D { hideRoom3D() } }
+            didSet {
+                if mode != .edit, showsRoom3D { hideRoom3D() }
+                // Products' state lives exactly as long as its mode (decision 1231).
+                if mode != .products { dropProducts() }
+            }
         }
         /// The items selected on the edited plan, in the order selected (decision 620).
         var selection = ItemSelection()
@@ -689,6 +695,13 @@
         var suggestionSheet: SuggestionSheetState?
         @ObservationIgnored var suggestionTask: Task<Void, Never>?
         @ObservationIgnored var suggestionGeneration = 0
+        // MARK: Products (`StudioModel+Products`, decision 1231)
+
+        /// Products' state; non-nil exactly while `mode == .products`.
+        var products: ProductsState?
+        @ObservationIgnored var productsTask: Task<Void, Never>?
+        @ObservationIgnored var productsGeneration = 0
+
         /// Pieces saved from a suggestion's import, waiting for Use for….
         var savedSuggestions: [SavedSuggestion] = []
         /// Read Size from Page's reads under way or failed, by product ID (decision 982).
@@ -967,6 +980,7 @@
             // Compare All follows the room: its table is built again for the room selected.
             let comparing = mode == .compareAll
             if comparing { leaveCompareAll() }
+            if mode == .products { leaveProducts() }
             openRoom = OpenRoom(slug: slug, store: store, room: prepared)
             selectedRoom = slug
             variants = []
@@ -997,6 +1011,7 @@
             closeFinishSheet()
             closeCoveringSheet()
             if mode == .compareAll { leaveCompareAll() }
+            if mode == .products { leaveProducts() }
             openRoom = nil
             selectedRoom = nil
             variants = []
@@ -1065,6 +1080,8 @@
             lastDelta = nil
             showLatestRelease()
             anchoredSelectionChanged()
+            // Products follows the layout shown (decision 1231).
+            productsLayoutChanged()
         }
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
@@ -2057,6 +2074,8 @@
         private func finish(
             _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession
         ) {
+            // Products' plan is built again after every committed edit, undo and redo (decision 1231).
+            if case .success = result { productsLayoutChanged() }
             switch result {
             case .success(.refused(let refusal)):
                 notice = Notice(message: refusal.message)

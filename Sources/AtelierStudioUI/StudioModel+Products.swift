@@ -1,0 +1,495 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+
+    extension StudioModel {
+        /// The Products mode's state (decision 1231): the active layout's product plan, built off the main actor from
+        /// the suggestion index, and what the owner chose in it. Non-nil exactly while `mode == .products`.
+        struct ProductsState {
+            var roomSlug: String
+            var variant: String
+            var plan: ProductPlan?
+            var isBuilding = true
+            var problem: String?
+            var selectedRowID: String?
+            /// The rows whose alternates are shown.
+            var expanded: Set<String> = []
+            /// The thumbnail each product shown may load, by product ID, under `SuggestionThumbnailPolicy`.
+            var thumbnails: [String: SuggestionThumbnailRequest] = [:]
+            /// The size-unknown products a read on its own may load (Task 8).
+            var autoReadable: Set<String> = []
+            /// The room budget as typed, kept until it reads.
+            var roomBudgetText = ""
+            var budgetProblem: String?
+            /// The time the plan was read at, which decides what is expired.
+            var now = Date()
+            /// The credit each product shown requires, by product ID (decision 951): the plan's proposals' credits, and
+            /// those of the nearest products and the size-unknown ones, which the plan does not credit.
+            var credits: [String: [String]] = [:]
+        }
+
+        /// What one build reads and makes, off the main actor.
+        struct ProductPlanBuild: Sendable {
+            var plan: ProductPlan
+            var thumbnails: [String: SuggestionThumbnailRequest] = [:]
+            var credits: [String: [String]] = [:]
+            var now: Date
+        }
+
+        /// Whether Products may open, or stays open: a room and variant open, the index set, no sheet up, and neither
+        /// the import mode nor the style gallery holding the window.
+        var canShowProducts: Bool {
+            suggestionStore != nil && openRoom != nil && session != nil && mode != .importing && !isAnySheetOpen
+                && suggestionSheet == nil && piecePicker == nil && !showsStyleGallery && !isDragging
+        }
+
+        /// The key the layout's pins and room budget are kept under.
+        func productsLayoutKey(room: String, variant: String) -> SuggestionLayoutKey {
+            SuggestionLayoutKey(house: house.url.lastPathComponent, room: room, variant: variant)
+        }
+
+        /// Opens Products over the active layout and builds its plan. Compare All is left first.
+        func enterProducts() {
+            guard canShowProducts, let openRoom, let activeVariant, let store = suggestionStore else { return }
+            if mode == .compareAll { leaveCompareAll() }
+            cancelDrag()
+            cancelAdding()
+            var state = ProductsState(roomSlug: openRoom.slug, variant: activeVariant)
+            if let budget = try? store.roomBudget(for: productsLayoutKey(room: openRoom.slug, variant: activeVariant)) {
+                state.roomBudgetText = SuggestionSheetText.budget(budget)
+            }
+            mode = .products
+            products = state
+            // Suggest… is off while Products is open, so the two never share the thumbnail cache (decision 1231).
+            suggestionThumbnails.forgetFailures()
+            suggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
+            rebuildProductPlan()
+        }
+
+        /// Returns to editing; a build under way is dropped.
+        func leaveProducts() {
+            dropProducts()
+            if mode == .products { mode = .edit }
+        }
+
+        /// Forgets the mode's state and its build; `mode`'s observer calls it when another mode takes the window.
+        func dropProducts() {
+            guard products != nil || productsTask != nil else { return }
+            productsTask?.cancel()
+            productsTask = nil
+            productsGeneration += 1
+            products = nil
+            suggestionThumbnails.cancelAll()
+        }
+
+        /// The active layout changed (a committed edit, an undo or a redo, or another variant chosen): the plan is built
+        /// again for it.
+        func productsLayoutChanged() {
+            guard mode == .products, products != nil else { return }
+            guard let openRoom, let activeVariant else { return leaveProducts() }
+            products?.roomSlug = openRoom.slug
+            products?.variant = activeVariant
+            rebuildProductPlan()
+        }
+
+        /// Builds the plan off the main actor; it lands only for the same generation, room and variant. On landing, the
+        /// pins the plan could not honor are deleted.
+        func rebuildProductPlan() {
+            guard var state = products, let store = suggestionStore, let openRoom, let layout = session?.layout,
+                openRoom.slug == state.roomSlug, activeVariant == state.variant
+            else { return }
+            productsTask?.cancel()
+            productsGeneration += 1
+            let generation = productsGeneration
+            state.isBuilding = true
+            products = state
+            let context = productPlanContext(
+                room: openRoom.room, slug: openRoom.slug, variant: state.variant, layout: layout, store: store,
+                thumbnails: true)
+            productsTask = Task.detached(priority: .userInitiated) { [weak self] in
+                let built: Result<ProductPlanBuild, SuggestionStoreError>
+                do throws(SuggestionStoreError) {
+                    built = .success(try StudioModel.buildProductPlan(context))
+                } catch {
+                    built = .failure(error)
+                }
+                guard !Task.isCancelled else { return }
+                await self?.receiveProductPlan(
+                    built, generation: generation, slug: context.slug, variant: context.variant,
+                    itemIDs: Set(context.layout.items.map(\.id)))
+            }
+        }
+
+        private func receiveProductPlan(
+            _ built: Result<ProductPlanBuild, SuggestionStoreError>, generation: Int, slug: String, variant: String,
+            itemIDs: Set<String>
+        ) {
+            guard productsGeneration == generation, var state = products, state.roomSlug == slug,
+                state.variant == variant
+            else { return }
+            state.isBuilding = false
+            switch built {
+            case .success(let build):
+                state.plan = build.plan
+                state.thumbnails = build.thumbnails
+                state.credits = build.credits
+                state.now = build.now
+                state.problem = nil
+                if let selected = state.selectedRowID, !build.plan.rows.contains(where: { $0.id == selected }) {
+                    state.selectedRowID = nil
+                }
+                // A pin the plan could not honor is deleted: its product is no longer listed, no longer fits, or
+                // another group's pin claimed it first (decision 1231).
+                if let store = suggestionStore {
+                    for itemID in build.plan.stalePins.keys.sorted() {
+                        do throws(SuggestionStoreError) {
+                            try store.setPin(
+                                nil, for: productsItemKey(room: slug, variant: variant, itemID: itemID),
+                                keepingItems: itemIDs)
+                        } catch {
+                            state.problem = error.description
+                        }
+                    }
+                }
+            case .failure(let error):
+                state.plan = nil
+                state.thumbnails = [:]
+                state.credits = [:]
+                state.problem = error.description
+            }
+            products = state
+        }
+
+        /// Waits until the plan's build ends, a build started meanwhile included; for tests and screenshots.
+        func waitForProductPlan() async {
+            while true {
+                let generation = productsGeneration
+                await productsTask?.value
+                if generation == productsGeneration { return }
+            }
+        }
+
+        // MARK: Building
+
+        /// Everything a build reads from the model, taken on the main actor.
+        struct ProductPlanContext: Sendable {
+            var room: PreparedRoom
+            var slug: String
+            var variant: String
+            var layout: Layout
+            var store: SuggestionStore
+            var house: String
+            var pieces: [Piece]
+            var profile: DesignProfile?
+            var piecesProfile: DesignProfile?
+            var fitCheck: ProductFitChecking
+            var hosts: SuggestionThumbnailHostLookup?
+            var scripted: Bool
+        }
+
+        func productPlanContext(
+            room: PreparedRoom, slug: String, variant: String, layout: Layout, store: SuggestionStore, thumbnails: Bool
+        ) -> ProductPlanContext {
+            let profile = StudioModel.profile(for: layout, in: playbook)
+            var piecesProfile: DesignProfile?
+            if profile == nil, let closest = closestStyleID {
+                piecesProfile = pieceStyleProfiles.first { $0.id == closest }
+            }
+            return ProductPlanContext(
+                room: room, slug: slug, variant: variant, layout: layout, store: store,
+                house: house.url.lastPathComponent, pieces: pieces, profile: profile, piecesProfile: piecesProfile,
+                fitCheck: pieceFitChecker,
+                hosts: thumbnails
+                    ? SuggestionThumbnailHostLookup(
+                        plugins: PluginStore(dataDirectory: store.root.deletingLastPathComponent())) : nil,
+                scripted: thumbnailBinding?.scripted ?? false)
+        }
+
+        /// Reads what `refreshSuggestions` reads, for every item at once, and builds the plan (decision 1225). Reads
+        /// the index only: no page, no model.
+        nonisolated static func buildProductPlan(_ context: ProductPlanContext) throws(SuggestionStoreError)
+            -> ProductPlanBuild
+        {
+            let store = context.store
+            let registry = SourceRegistry.loadInstalled(store: store)
+            let now = Date()
+            let products = SuggestionSources.showable(
+                try store.products(), registry: registry, now: now, includeExpired: true)
+            let judgments = try store.judgments()
+            let dismissed = try store.dismissed(profileID: context.profile?.id)
+            let (pageSizes, _) = store.pageSizesForMatching()
+            var itemBudgets: [String: Money] = [:]
+            for item in context.layout.items {
+                let key = SuggestionItemKey(
+                    house: context.house, room: context.slug, variant: context.variant, itemID: item.id)
+                if let budget = try store.budget(for: key) { itemBudgets[item.id] = budget }
+            }
+            let layoutKey = SuggestionLayoutKey(house: context.house, room: context.slug, variant: context.variant)
+            let plan = ProductPlanBuilder.build(
+                ProductPlanInput(
+                    room: context.room, layout: context.layout, variant: context.variant, pieces: context.pieces,
+                    profile: context.profile, piecesProfile: context.piecesProfile, products: products,
+                    judgments: judgments, pageSizes: pageSizes, dismissed: dismissed, itemBudgets: itemBudgets,
+                    roomBudget: try store.roomBudget(for: layoutKey), pins: try store.pins(for: layoutKey),
+                    registry: registry, now: now),
+                fitCheck: context.fitCheck)
+            var build = ProductPlanBuild(plan: plan, now: now)
+            var shown: [SuggestionProduct] = []
+            var seen: Set<String> = []
+            for row in plan.rows {
+                var candidates = row.sizeUnknown
+                switch row.content {
+                case .proposal(let proposal):
+                    candidates = [proposal.chosen] + proposal.alternates + candidates
+                    build.credits.merge(proposal.credits) { first, _ in first }
+                case .gap(.noneWithinTolerance(let nearest)):
+                    candidates.insert(nearest, at: 0)
+                case .gap, .piece:
+                    break
+                }
+                for candidate in candidates where seen.insert(candidate.product.id).inserted {
+                    shown.append(candidate.product)
+                }
+            }
+            for product in shown where build.credits[product.id] == nil {
+                build.credits[product.id] = SuggestionAttribution.credits(
+                    for: product, registry: registry, now: now, includeExpired: true)
+            }
+            if let hosts = context.hosts {
+                build.thumbnails = SuggestionThumbnailPolicy.requests(
+                    for: shown, registry: registry, now: now, hosts: hosts, scripted: context.scripted)
+            }
+            return build
+        }
+
+        /// The plan of any room's layout, built off the main actor from the index alone, for a design run's card; the
+        /// open session's layout when the variant is open, else the stored one. Deletes no pin. `nil` with no index or
+        /// when the room or layout cannot be read.
+        func productPlanSummary(room slug: String, variant: String) async -> ProductPlan? {
+            guard let store = suggestionStore else { return nil }
+            let room: PreparedRoom
+            let layout: Layout
+            if let openRoom, openRoom.slug == slug {
+                room = openRoom.room
+                if let session = sessions[StudioModel.key(slug, variant)] {
+                    layout = session.layout
+                } else {
+                    guard let stored = try? openRoom.store.layout(variant: variant) else { return nil }
+                    layout = stored
+                }
+            } else {
+                guard let project = try? house.store(forRoom: slug), let read = try? project.room(),
+                    let prepared = try? PreparedRoom(read), let stored = try? project.layout(variant: variant)
+                else { return nil }
+                room = prepared
+                layout = stored
+            }
+            let context = productPlanContext(
+                room: room, slug: slug, variant: variant, layout: layout, store: store, thumbnails: false)
+            return await Task.detached(priority: .utility) {
+                try? StudioModel.buildProductPlan(context).plan
+            }.value
+        }
+
+        // MARK: Acting on rows
+
+        func productsItemKey(room: String, variant: String, itemID: String) -> SuggestionItemKey {
+            SuggestionItemKey(house: house.url.lastPathComponent, room: room, variant: variant, itemID: itemID)
+        }
+
+        func productRow(_ rowID: String) -> ProductPlanRow? {
+            products?.plan?.rows.first { $0.id == rowID }
+        }
+
+        /// Selects the row and its items on the plan (the design's call, decision 1231).
+        func selectProductRow(_ rowID: String) {
+            guard let row = productRow(rowID) else { return }
+            products?.selectedRowID = rowID
+            selection = ItemSelection(row.itemIDs)
+        }
+
+        /// Pins `productID` to the row's items, on its first item, the others' pins cleared, and builds again.
+        func pinProduct(_ productID: String, row rowID: String) {
+            guard let row = productRow(rowID) else { return }
+            setPins(row.itemIDs.enumerated().map { ($1, $0 == 0 ? productID : nil) })
+        }
+
+        /// Clears the pins of the row's items and builds again.
+        func unpinProduct(row rowID: String) {
+            guard let row = productRow(rowID) else { return }
+            setPins(row.itemIDs.map { ($0, nil) })
+        }
+
+        private func setPins(_ pins: [(itemID: String, productID: String?)]) {
+            guard let state = products, let store = suggestionStore, let layout = session?.layout else { return }
+            let kept = Set(layout.items.map(\.id))
+            do throws(SuggestionStoreError) {
+                for pin in pins {
+                    try store.setPin(
+                        pin.productID,
+                        for: productsItemKey(room: state.roomSlug, variant: state.variant, itemID: pin.itemID),
+                        keepingItems: kept)
+                }
+            } catch {
+                products?.problem = error.description
+                return
+            }
+            rebuildProductPlan()
+        }
+
+        /// Not Interested: the product hidden under the layout's profile, as Suggest… dismisses, and the plan built
+        /// again without it.
+        func dismissProduct(_ productID: String) {
+            guard products != nil, let store = suggestionStore, let layout = session?.layout else { return }
+            cancelSizeRead(productID)
+            do throws(SuggestionStoreError) {
+                try store.dismiss(productID: productID, profileID: StudioModel.profile(for: layout, in: playbook)?.id)
+            } catch {
+                products?.problem = error.description
+                return
+            }
+            rebuildProductPlan()
+        }
+
+        /// Every product a row shows: its proposal and alternates, its nearest, and those whose size is unknown.
+        nonisolated static func candidates(of row: ProductPlanRow) -> [SuggestionCandidate] {
+            switch row.content {
+            case .proposal(let proposal): [proposal.chosen] + proposal.alternates + row.sizeUnknown
+            case .gap(.noneWithinTolerance(let nearest)): [nearest] + row.sizeUnknown
+            case .gap, .piece: row.sizeUnknown
+            }
+        }
+
+        /// Import: the product's page started as an import row that remembers the row's items, as Suggest…'s Import
+        /// does; Use for… then puts the saved piece on every one of them. The mode stays open.
+        func importProduct(_ productID: String, row rowID: String) {
+            guard let state = products, let row = productRow(rowID),
+                let candidate = StudioModel.candidates(of: row).first(where: { $0.product.id == productID }),
+                let url = URL(string: candidate.product.pageURL)
+            else { return }
+            guard listingServices != nil else {
+                notice = Notice(message: "Importing a product needs Drawing Room's listing services.")
+                return
+            }
+            let target = SuggestionTarget(
+                roomSlug: state.roomSlug, variant: state.variant, itemID: row.itemIDs[0],
+                otherItemIDs: Array(row.itemIDs.dropFirst()))
+            let origin = SuggestionOrigin.make(from: candidate, registry: sourceRegistry(), now: state.now)
+            let thumbnail = state.thumbnails[productID]
+            guard let id = startListing(url: url, name: candidate.product.name) else { return }
+            updateListingRow(id) {
+                $0.target = target
+                $0.origin = origin
+                $0.thumbnail = thumbnail
+            }
+        }
+
+        /// The proposal rows Import All would start: each row whose product is not already importing for its items. A
+        /// row with a piece has no proposal.
+        var importAllRows: [(row: ProductPlanRow, productID: String)] {
+            guard let state = products, let plan = state.plan, !state.isBuilding else { return [] }
+            return plan.rows.compactMap { row in
+                guard case .proposal(let proposal) = row.content else { return nil }
+                let product = proposal.chosen.product
+                let importing = listingRows.contains { listing in
+                    if case .failed = listing.phase { return false }
+                    guard let target = listing.target, target.roomSlug == state.roomSlug,
+                        target.variant == state.variant, target.itemIDs.contains(row.itemIDs[0])
+                    else { return false }
+                    return listing.url.absoluteString == product.pageURL
+                }
+                return importing ? nil : (row, product.id)
+            }
+        }
+
+        var importAllCount: Int { importAllRows.count }
+
+        /// Import All, called only after the view's one question: one import per proposed product. Each paid generation
+        /// inside it is still confirmed with its price, at most three at once (`GenerationLine`).
+        func importAllProducts() {
+            for (row, productID) in importAllRows { importProduct(productID, row: row.id) }
+        }
+
+        /// The step's name: "Resize armchair-1 and reading-chair-1 to Made-Up Chair".
+        nonisolated static func resizeStepName(itemIDs: [String], product: String) -> String {
+            let items =
+                switch itemIDs.count {
+                case 0: "items"
+                case 1: itemIDs[0]
+                case 2: "\(itemIDs[0]) and \(itemIDs[1])"
+                default: "\(itemIDs[0]) and \(itemIDs.count - 1) more"
+                }
+            return "Resize \(items) to \(product)"
+        }
+
+        /// Resize to Fit It, only on the owner's click: the row's offered resizes as one undoable step (decision 1228),
+        /// named for the product; a single item's keeps `EditSession`'s own name for one operation (decision 622).
+        func resizeToProduct(row rowID: String) async {
+            guard let state = products, !state.isBuilding, let row = productRow(rowID),
+                case .offered(let operations, _, _)? = row.resize,
+                case .gap(.noneWithinTolerance(let nearest)) = row.content
+            else { return }
+            await apply(
+                operations, named: StudioModel.resizeStepName(itemIDs: row.itemIDs, product: nearest.product.name))
+        }
+
+        /// The room budget typed into Products: dollars, kept for the layout, or cleared when empty; anything else is
+        /// refused with words and nothing changes. It marks the total's excess and filters nothing (decision 1220).
+        func setProductsRoomBudget(_ text: String) {
+            guard var state = products, let store = suggestionStore else { return }
+            state.roomBudgetText = text
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            let budget: Money?
+            if trimmed.isEmpty {
+                budget = nil
+            } else if let amount = SuggestionSheetText.dollars(trimmed), amount > 0 {
+                budget = Money(amount: amount, currency: "USD")
+            } else {
+                state.budgetProblem = "Type a budget in dollars, such as 6,000."
+                products = state
+                return
+            }
+            do throws(SuggestionStoreError) {
+                try store.setRoomBudget(budget, for: productsLayoutKey(room: state.roomSlug, variant: state.variant))
+            } catch {
+                state.budgetProblem = error.description
+                products = state
+                return
+            }
+            state.budgetProblem = nil
+            products = state
+            rebuildProductPlan()
+        }
+
+        /// Writes the plan's shopping list to `ATELIER_DATA_DIR/exports/shopping/<room>-<variant>.md` and `.csv`, and,
+        /// given a file the save panel chose, there too with its `.csv` beside it (decision 1229). Off the main actor.
+        func exportShoppingList(to markdown: URL?) async {
+            guard let state = products, let plan = state.plan, let store = suggestionStore else { return }
+            let registry = sourceRegistry()
+            let list = ShoppingList.make(
+                plan: plan, roomSlug: state.roomSlug, variant: state.variant, registry: registry, now: state.now)
+            let data = ShoppingList.fileURLs(
+                dataDirectory: store.root.deletingLastPathComponent(), roomSlug: state.roomSlug,
+                variant: state.variant)
+            var targets = [data]
+            if let markdown {
+                targets.append((markdown, markdown.deletingPathExtension().appendingPathExtension("csv")))
+            }
+            let written = await Task.detached(priority: .userInitiated) { () -> String? in
+                do {
+                    for target in targets { try list.write(markdown: target.markdown, csv: target.csv) }
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            }.value
+            if let written {
+                notice = Notice(message: "The shopping list could not be written: \(written)")
+            } else {
+                let shown = targets.last?.markdown ?? data.markdown
+                notice = Notice(message: "Wrote the shopping list to \(shown.path).", revealedFile: shown)
+            }
+        }
+    }
+#endif
