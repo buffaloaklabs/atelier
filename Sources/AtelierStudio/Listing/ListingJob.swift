@@ -206,6 +206,15 @@ public actor ListingJob {
 
     // MARK: Reading
 
+    /// What to do about a refusal (decision 1397): a page the hidden view could not load is opened in Safari and sent;
+    /// a captured page that was itself a block page is opened in Safari, the site's check passed, and sent again.
+    static let refusedHint = "Open the page in Safari and use Send to Drawing Room instead."
+    static let refusedCapturedHint = "Open the page in Safari, pass the site's check, then send it again."
+
+    private func refusalText(_ refusal: PageLoadError) -> String {
+        "\(refusal.description) \(services.pageLoader.isCapturedPage ? Self.refusedCapturedHint : Self.refusedHint)"
+    }
+
     /// Loads and reads the page, and with a model and an extractor makes the one counted extraction call.
     public func read(extractionModel: String?) async throws(ListingFailure) -> ListingReview {
         let page: ProductPage
@@ -214,11 +223,11 @@ public actor ListingJob {
         } catch {
             switch error {
             case .canceled: throw .canceled
-            case .blocked: throw .noProduct(error.description)
+            case .blocked: throw .noProduct(refusalText(error))
             default: throw .pageUnreadable(error.description)
             }
         }
-        if let refusal = page.refusal { throw .noProduct(refusal.description) }
+        if let refusal = page.refusal { throw .noProduct(refusalText(refusal)) }
         let listing = ListingParser.parse(page)
         guard listing.name != nil || !listing.identifiers.isEmpty else {
             throw .noProduct("The page shows no product Drawing Room can read.")

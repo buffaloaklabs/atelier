@@ -113,6 +113,7 @@
                 return
             }
             #expect(text.contains("refused to show the page"))
+            #expect(text.contains(ListingJob.refusedCapturedHint))
             #expect(text.contains(ListingFailure.fallback))
             model.closeListingSheet()
             #expect(model.waitingListings.count == 3)

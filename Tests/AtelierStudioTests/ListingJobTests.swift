@@ -707,6 +707,8 @@ final class ListingJobTests {
             guard case .noProduct = error else { throw error }
             #expect(error.description.contains("Paste the product's description"))
             #expect(error.description.contains("drop its photos"))
+            #expect(error.description.contains(ListingJob.refusedHint))
+            #expect(!error.description.contains(ListingJob.refusedCapturedHint))
         }
     }
 
@@ -714,7 +716,8 @@ final class ListingJobTests {
     @Test func aRefusalPageNamesTheSiteAndFallsBack() async throws {
         let setup = try setup(page: .success(try Self.page("refusal-page")))
         await #expect(
-            throws: ListingFailure.noProduct("shop.example.com refused to show the page to Drawing Room.")
+            throws: ListingFailure.noProduct(
+                "shop.example.com refused to show the page to Drawing Room. \(ListingJob.refusedHint)")
         ) {
             _ = try await self.job(setup).read(extractionModel: nil)
         }
