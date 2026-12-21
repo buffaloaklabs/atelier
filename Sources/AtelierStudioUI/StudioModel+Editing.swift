@@ -621,9 +621,21 @@
         // MARK: The selected item
 
         /// Turns the selection to the next allowed yaw (`RotationStep`), counterclockwise or clockwise, from its yaw as it
-        /// stands when the commit runs, so quick presses each turn one more step.
-        func rotateSelected(counterclockwise: Bool) async {
+        /// stands when the commit runs, so quick presses each turn one more step. With `byFineStep` (Option-R, or
+        /// Option-click on a turn button) it turns by `RotationStep.fineStepDegrees` instead, whatever the room and
+        /// profile allow (decision 1398). One item only: a group does not turn (decision 620).
+        func rotateSelected(counterclockwise: Bool, byFineStep: Bool = false) async {
             guard let session, let id = selectedItemID, let item = session.layout.item(id) else { return }
+            if byFineStep {
+                await apply(computing: { session in
+                    session.layout.item(id).map {
+                        .rotate(
+                            itemID: id,
+                            yawDegrees: RotationStep.fineStep(from: $0.yawDegrees, counterclockwise: counterclockwise))
+                    }
+                })
+                return
+            }
             guard
                 RotationStep.next(
                     for: item, in: session.layout, room: session.room, profile: session.profile,
@@ -640,6 +652,21 @@
                 else { return nil }
                 return .rotate(itemID: id, yawDegrees: yaw)
             })
+        }
+
+        /// Turns the selection to a yaw typed in the inspector, in degrees (`RotationStep.typedYaw`), through the same
+        /// edit as a turn (decision 1398). Returns `false`, posting a notice, when the text is not a number or several
+        /// items are selected, so the field shows the item's yaw again; a yaw the item already has commits nothing.
+        @discardableResult
+        func setSelectedYaw(_ text: String) async -> Bool {
+            guard let session, let id = selectedItemID, let item = session.layout.item(id) else { return false }
+            guard let yaw = RotationStep.typedYaw(text) else {
+                notice = Notice(message: "“\(text)” is not a yaw. Type degrees counterclockwise, such as 45 or -15.")
+                return false
+            }
+            guard abs(Angle.normalized(yaw - item.yawDegrees + 180) - 180) > 1e-9 else { return true }
+            await apply(.rotate(itemID: id, yawDegrees: yaw))
+            return true
         }
 
         /// Moves the selection by `offset` meters from where it stands when the commit runs, one step each (the arrow

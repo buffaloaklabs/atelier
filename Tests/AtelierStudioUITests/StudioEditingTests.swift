@@ -228,6 +228,98 @@
             #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 90)
         }
 
+        /// Option-R and Option-Shift-R turn by 15° from the item's yaw, one undoable step each, wrapping past 0 and
+        /// 360 (decision 1398).
+        @Test func aFineTurnStepsFifteenDegreesEitherWay() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 270)
+            await model.rotateSelected(counterclockwise: true, byFineStep: true)
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 285)
+            #expect(model.session?.undoName == "Rotate armchair-1")
+            await model.rotateSelected(counterclockwise: false, byFineStep: true)
+            await model.rotateSelected(counterclockwise: false, byFineStep: true)
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 255)
+            #expect(try historyCount() == 3)
+            await model.undo()
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 270)
+        }
+
+        @Test func aFineTurnWrapsPastZero() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            #expect(await model.setSelectedYaw("5"))
+            await model.rotateSelected(counterclockwise: false, byFineStep: true)
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 350)
+            await model.rotateSelected(counterclockwise: true, byFineStep: true)
+            await model.rotateSelected(counterclockwise: true, byFineStep: true)
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 20)
+        }
+
+        /// Quick fine turns each land, from the yaw as it stands when each commit runs.
+        @Test func twoQuickFineTurnsTurnThirtyDegrees() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            let turns = (0..<2).map { _ in
+                Task { await model.rotateSelected(counterclockwise: true, byFineStep: true) }
+            }
+            for turn in turns { await turn.value }
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 300)
+        }
+
+        /// The inspector's typed yaw is normalized and committed as one undoable rotate (decision 1398).
+        @Test func aTypedYawIsNormalizedAndUndoable() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            #expect(await model.setSelectedYaw("-15"))
+            #expect(model.notice == nil)
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 345)
+            #expect(model.session?.undoName == "Rotate armchair-1")
+            #expect(await model.setSelectedYaw("370°"))
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 10)
+            #expect(try historyCount() == 2)
+            await model.undo()
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 345)
+            await model.undo()
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 270)
+        }
+
+        /// Typing the yaw the item already has commits nothing.
+        @Test func typingTheSameYawCommitsNothing() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            #expect(await model.setSelectedYaw("270"))
+            #expect(await model.setSelectedYaw("-90"))
+            #expect(try historyCount() == 0)
+        }
+
+        /// Text that is not a number is refused with a notice, and the field is restored from the item.
+        @Test func aTypedYawThatIsNotANumberIsRefused() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            let before = try #require(model.session?.layout)
+            #expect(!(await model.setSelectedYaw("left")))
+            #expect(model.session?.layout == before)
+            #expect(model.notice?.message.contains("not a yaw") == true)
+            #expect(try historyCount() == 0)
+        }
+
+        /// A locked item takes neither a fine turn nor a typed yaw.
+        @Test func aLockedItemTakesNoFineTurnOrTypedYaw() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            await model.setSelectedLocked(true)
+            let locked = try #require(model.session?.layout)
+            await model.rotateSelected(counterclockwise: true, byFineStep: true)
+            #expect(model.session?.layout == locked)
+            #expect(model.notice?.message.contains("locked") == true)
+            model.notice = nil
+            _ = await model.setSelectedYaw("90")
+            #expect(model.session?.layout == locked)
+            #expect(model.notice?.message.contains("locked") == true)
+            #expect(try historyCount() == 1)
+        }
+
         /// Grabbing the item again before the first drag's commit lands starts from where the first drag left it.
         @Test func aDragBegunBeforeTheLastCommitLandsKeepsBoth() async throws {
             let model = try await openLivingRect()

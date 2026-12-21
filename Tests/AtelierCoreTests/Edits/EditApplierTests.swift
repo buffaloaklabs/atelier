@@ -123,6 +123,27 @@ struct EditApplierTests {
         #expect(isClose(try #require(edited.item("plant-1")).position, Vec2(x: 3.9, z: 4.5)))
     }
 
+    /// A person's turn (`turnsFreely`) keeps the yaw asked, normalized, under any profile; a critic's is still held to
+    /// the item's yaws, and a locked item is still refused (decision 1398).
+    @Test func aPersonsTurnKeepsAnyYaw() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let free = EditApplier.apply(
+            [.rotate(itemID: "sofa-1", yawDegrees: -15)], to: layout, in: room, turnsFreely: true)
+        #expect(free.applied == [0] && free.refused.isEmpty)
+        #expect(try #require(free.layout?.item("sofa-1")).yawDegrees == 345)
+        let typed = EditApplier.apply(
+            [.rotate(itemID: "sofa-1", yawDegrees: 183.5)], to: layout, in: room,
+            profile: ProfileTestSupport.profile(allowsAngledFurniture: true), turnsFreely: true)
+        #expect(try #require(typed.layout?.item("sofa-1")).yawDegrees == 183.5)
+        let critic = EditApplier.apply([.rotate(itemID: "sofa-1", yawDegrees: 345)], to: layout, in: room)
+        #expect(critic.refused.map(\.reason) == [.yawNotAllowed])
+        let locked = EditApplier.apply(
+            [.rotate(itemID: "armchair-1", yawDegrees: 285)], to: try Self.layout(locking: "armchair-1"), in: room,
+            turnsFreely: true)
+        #expect(locked.refused.map(\.reason) == [.lockedItem])
+    }
+
     @Test func aRugKeepsItsTurnOnlyWhenAllowed() throws {
         let room = try Self.room()
         let layout = try Self.layout()

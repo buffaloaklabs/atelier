@@ -456,8 +456,9 @@
         }
     }
 
-    /// The selected item: its ID, kind, size and position in feet and inches, yaw and lock, with its size editable, a
-    /// Lock toggle, turns and Remove.
+    /// The selected item: its ID, kind, size and position in feet and inches, yaw and lock, with its size and yaw
+    /// editable, a Lock toggle, turns and Remove. The yaw is typed in degrees and committed on Return or on leaving the
+    /// field; Option-click on a turn turns by 15° (decision 1398).
     struct SelectedItemView: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -465,6 +466,9 @@
         @State private var width = ""
         @State private var depth = ""
         @State private var height = ""
+        @State private var yaw = ""
+        /// The yaw text last sent, so Return and then leaving the field commit it once.
+        @State private var submittedYaw: String?
         @FocusState private var focusedField: String?
 
         var body: some View {
@@ -477,8 +481,12 @@
             .onAppear(perform: fill)
             .onChange(of: item.size) { fill() }
             .onChange(of: item.id) { fill() }
-            // While a size field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
-            .onChange(of: focusedField) { model.isEditingText = focusedField != nil }
+            .onChange(of: item.yawDegrees) { fillYaw() }
+            // While a size or yaw field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
+            .onChange(of: focusedField) { old, new in
+                model.isEditingText = new != nil
+                if old == Self.yawFieldID, new != Self.yawFieldID { submitYaw() }
+            }
             .onDisappear { model.isEditingText = false }
         }
 
@@ -513,16 +521,29 @@
                     GridRow {
                         Text("Yaw").foregroundStyle(.secondary)
                         HStack(spacing: 4) {
-                            Text(InspectorText.yaw(item.yawDegrees)).monospacedDigit()
+                            TextField("Yaw", text: $yaw)
+                                .textFieldStyle(.roundedBorder)
+                                .controlSize(.small)
+                                .monospacedDigit()
+                                .frame(width: 52)
+                                .focused($focusedField, equals: Self.yawFieldID)
+                                .onSubmit(submitYaw)
+                                .disabled(item.locked)
+                                .help("Yaw in degrees, counterclockwise from above, such as 45 or -15")
+                            Text("°").foregroundStyle(.secondary)
                             Spacer()
                             Button("Turn Left", systemImage: "rotate.left") {
-                                Task { await model.rotateSelected(counterclockwise: true) }
+                                let fine = NSEvent.modifierFlags.contains(.option)
+                                Task { await model.rotateSelected(counterclockwise: true, byFineStep: fine) }
                             }
-                            .help("Turn counterclockwise (R)")
+                            .disabled(item.locked)
+                            .help("Turn counterclockwise (R); Option-click turns 15° (Option-R)")
                             Button("Turn Right", systemImage: "rotate.right") {
-                                Task { await model.rotateSelected(counterclockwise: false) }
+                                let fine = NSEvent.modifierFlags.contains(.option)
+                                Task { await model.rotateSelected(counterclockwise: false, byFineStep: fine) }
                             }
-                            .help("Turn clockwise (Shift-R)")
+                            .disabled(item.locked)
+                            .help("Turn clockwise (Shift-R); Option-click turns 15° (Option-Shift-R)")
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
@@ -555,6 +576,33 @@
             width = Length.feetAndInches(item.size.width)
             depth = Length.feetAndInches(item.size.depth)
             height = Length.feetAndInches(item.size.height)
+            fillYaw()
+        }
+
+        private static let yawFieldID = "Yaw"
+
+        private func fillYaw() {
+            yaw = InspectorText.yawField(item.yawDegrees)
+            submittedYaw = nil
+        }
+
+        /// Sends the typed yaw when it differs from the one shown and was not just sent, then shows the item's yaw as it
+        /// stands, so text that is not a number, or a refused edit, puts the field back.
+        private func submitYaw() {
+            let text = yaw
+            guard model.selectedItemID == item.id, text != InspectorText.yawField(item.yawDegrees),
+                text != submittedYaw
+            else { return }
+            submittedYaw = text
+            let id = item.id
+            Task {
+                await model.setSelectedYaw(text)
+                // The yaw as it now stands: the one typed, or the item's again when the text or the edit was refused.
+                if let current = model.session?.layout.item(id)?.yawDegrees {
+                    yaw = InspectorText.yawField(current)
+                }
+                submittedYaw = nil
+            }
         }
 
         /// Sends the fields that changed; a field left as shown keeps that dimension exactly.
