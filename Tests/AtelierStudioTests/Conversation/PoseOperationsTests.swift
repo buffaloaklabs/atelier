@@ -104,4 +104,25 @@ struct PoseOperationsTests {
         let result = try applied(operations, to: before, in: room)
         #expect(PoseOperations.matches(result, after, itemIDs: ["tv-stand-1", "tv-1"]))
     }
+
+    @Test func aStacksRidersArePlacedAgainSupportsFirst() throws {
+        let room = try room()
+        var before = try good()
+        // A three-high stack, listed out of order: a made-up box on table-lamp-1 on side-table-1.
+        let box = PlacedItem(
+            id: "other-1", kind: .other, name: "Made-up box", size: ItemSize(width: 0.1, depth: 0.1, height: 0.1),
+            position: Vec2(x: 3.2, z: 4.58), yawDegrees: 180, elevation: 1.15, mount: .surface, placedBy: .user)
+        let lampIndex = try #require(before.items.firstIndex { $0.id == "table-lamp-1" })
+        before.items.insert(box, at: lampIndex)
+        let after = try changing(before, "side-table-1") { $0.elevation = 0.02 }
+        let table = try #require(after.item("side-table-1"))
+        let lamp = try #require(after.item("table-lamp-1"))
+        // The lamp, a carried support, is asked about too; the box is not.
+        let operations = PoseOperations.operations(
+            from: before, to: after, itemIDs: ["side-table-1", "table-lamp-1"], room: room)
+        #expect(
+            operations == [.remove(itemID: "side-table-1"), .place(item: table), .place(item: lamp), .place(item: box)])
+        let result = try applied(operations, to: before, in: room)
+        #expect(PoseOperations.matches(result, after, itemIDs: ["side-table-1", "table-lamp-1", "other-1"]))
+    }
 }

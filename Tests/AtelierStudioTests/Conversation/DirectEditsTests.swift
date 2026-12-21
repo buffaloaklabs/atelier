@@ -356,4 +356,48 @@ struct DirectEditsTests {
         let none = EditResolver.directPart([], in: context)
         #expect(EditResolver.finish(.proposals([]), of: swap, direct: none, dropped: [], in: context) == .proposals([]))
     }
+
+    @Test func aFootprintAFewMillimetersIntoAWallStandsAgainstIt() async throws {
+        // sofa-1 spans x −0.005 to 2.195: 5 mm into wall-1, as `containment` allows.
+        let into = try good(changing: "sofa-1") { $0.position = Vec2(x: 1.095, z: 4.405) }
+        let right = await EditResolver.resolve(
+            [.move(itemID: "sofa-1", direction: .right, distance: nil)], in: try context(into))
+        #expect(right == .refusal("sofa-1 already stands against wall-1."))
+        let toward = await EditResolver.resolve(
+            [.move(itemID: "sofa-1", direction: .towardWall(wallID: "wall-1"), distance: nil)], in: try context(into))
+        #expect(toward == .refusal("sofa-1 already stands against wall-1."))
+    }
+
+    @Test func aWallsEndMeetsATurnedFootprintsEdgeFirst() throws {
+        // A 0.6 m square turned 45° slides +x toward the reflex corner (3.5, 2) of `living-l-shaped`. Its lowest corner
+        // would reach wall-5 after 0.7 m, but the corner's end meets the footprint's lower right edge after 0.376 m.
+        let room = try PreparedRoom(fixtureCatalog.room("living-l-shaped"))
+        let box = OrientedBox(center: Vec2(x: 2.8, z: 2.1), width: 0.6, depth: 0.6, yawDegrees: 45)
+        let contact = try #require(
+            WallSweep.contact(
+                of: box, along: Vec2(x: 1, z: 0), walls: room.room.walls,
+                tolerance: room.constants.containmentTolerance))
+        let expected = 3.5 - (2.8 + 0.3 * 2.0.squareRoot() - 0.1)
+        #expect(contact.wallID == "wall-5")
+        #expect(abs(contact.distance - expected) < 1e-9)
+    }
+
+    @Test func refusedDirectEditsKeepTheirWordsWhenTheSearchFindsNothing() throws {
+        let locked = try good(changing: "sofa-1") { $0.locked = true }
+        let context = try context(locked)
+        let swap = RequestedEdit.swap(
+            itemID: "armchair-1",
+            constraint: SwapConstraint(
+                sizeWords: [], priceCeiling: nil, profileID: nil, otherWords: [], words: "a round one"))
+        let direct = EditResolver.directPart(
+            [.move(itemID: "sofa-1", direction: .left, distance: nil)], in: context)
+        let resolution = EditResolver.finish(
+            .proposals([]), of: swap, direct: direct,
+            dropped: ["One request at a time: ask for the new floor lamp after keeping this."], in: context)
+        #expect(
+            resolution
+                == .refusal(
+                    "sofa-1 is locked. Unlock it first, or ask to unlock it. Found nothing for the swap of armchair-1. "
+                        + "One request at a time: ask for the new floor lamp after keeping this."))
+    }
 }

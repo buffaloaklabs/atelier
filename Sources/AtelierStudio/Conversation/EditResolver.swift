@@ -45,7 +45,8 @@ public enum EditResolver {
             return directResolution(direct, extraNotes: [refusal] + dropped, in: context)
         case .proposals(let proposals):
             if proposals.isEmpty {
-                guard !direct.operations.isEmpty else { return .proposals([]) }
+                // Nothing asked directly: nothing to propose. Direct edits all refused: their words are the refusal.
+                guard !direct.operations.isEmpty || !direct.notes.isEmpty else { return .proposals([]) }
                 return directResolution(
                     direct, extraNotes: [ConversationText.foundNothing(search)] + dropped, in: context)
             }

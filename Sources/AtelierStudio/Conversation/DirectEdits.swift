@@ -70,7 +70,10 @@ enum DirectEdits {
             }
             unit = -wall.inwardNormal
             // The named wall must lie ahead: the footprint swept toward it meets its segment.
-            guard WallSweep.contact(of: box, along: unit, walls: [wall]) != nil else {
+            guard
+                WallSweep.contact(of: box, along: unit, walls: [wall], tolerance: room.constants.containmentTolerance)
+                    != nil
+            else {
                 return .refused(ConversationText.doesNotFace(item.id, wallID: wallID))
             }
         case .towardItem(let otherID), .awayFromItem(let otherID):
@@ -85,7 +88,10 @@ enum DirectEdits {
         }
         var moved = asked
         var notes: [String] = []
-        if let stop = WallSweep.contact(of: box, along: unit, walls: room.room.walls), stop.distance < asked - 1e-9 {
+        if let stop = WallSweep.contact(
+            of: box, along: unit, walls: room.room.walls, tolerance: room.constants.containmentTolerance),
+            stop.distance < asked - 1e-9
+        {
             guard stop.distance > ConversationConstants.boundTolerance else {
                 return .refused(ConversationText.alreadyAgainst(item.id, wallID: stop.wallID))
             }
