@@ -138,6 +138,22 @@
             #expect(try Data(contentsOf: cached) == (try Data(contentsOf: drawn)))
         }
 
+        /// A room or layout that no longer validates for the headset says so, not that a file could not be read; any
+        /// other error is still a file that could not be read.
+        @Test func aSceneThatDoesNotValidateSaysSo() {
+            let invalid = ValidationError(issues: [ValidationIssue(path: "/surfaces/walls", problem: "made-up problem")]
+            )
+            #expect(
+                AnchoredViewer.sceneError(invalid)
+                    == .failed(
+                        "The room or layout could not be prepared for the Vision Pro: /surfaces/walls: made-up problem")
+            )
+            let unreadable = CocoaError(.fileReadNoSuchFile)
+            #expect(
+                AnchoredViewer.sceneError(unreadable)
+                    == .failed("A piece's model or an image could not be read: \(unreadable.localizedDescription)"))
+        }
+
         @Test func noAdvertisedHeadsetIsNoHeadset() async throws {
             let lonely = AnchoredViewer(
                 browser: MemoryLinkNetwork(), transport: MemoryLinkNetwork(), keys: MemoryLinkKeyStore(),
