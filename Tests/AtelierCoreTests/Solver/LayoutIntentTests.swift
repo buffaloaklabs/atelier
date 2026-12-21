@@ -129,6 +129,40 @@ struct LayoutIntentTests {
         #expect(LayoutIntent.derive(from: layout, scope: .item(id: "side-table-1"), in: room, profile: nil) == nil)
     }
 
+    @Test func aHeldSupportBringsNoneOfItsRiders() throws {
+        var layout = good
+        let lamp = try #require(layout.items.firstIndex { $0.id == "table-lamp-1" })
+        layout.items[lamp].locked = true
+        layout.items.append(
+            PlacedItem(
+                id: "book-1", kind: .other, name: "Book", size: ItemSize(width: 0.2, depth: 0.15, height: 0.05),
+                position: Vec2(x: 3.1, z: 4.5), yawDegrees: 180, elevation: 0.6, mount: .surface,
+                placedBy: .designer, zoneID: "media"))
+        let stacks = RepairSession.stacks(in: layout, tolerance: room.constants.restingTolerance)
+        #expect(stacks.carried["side-table-1"]?.sorted() == ["book-1", "table-lamp-1"])
+        // The table holds a locked lamp, so it is kept, and its unlocked book stays with it.
+        #expect(LayoutIntent.derive(from: layout, scope: .item(id: "side-table-1"), in: room, profile: nil) == nil)
+        // The book named on its own is scoped alone.
+        let book = try #require(LayoutIntent.derive(from: layout, scope: .item(id: "book-1"), in: room, profile: nil))
+        #expect(book.scopedItemIDs == ["book-1"])
+    }
+
+    @Test func aZoneScopeNamingKeptItemsValidates() throws {
+        var layout = good
+        let rug = try #require(layout.items.firstIndex { $0.id == "rug-1" })
+        layout.items[rug].locked = true
+        let derived = try #require(
+            LayoutIntent.derive(from: layout, scope: .zone(id: "media"), in: room, profile: nil))
+        let keptIDs = Set(derived.keptItems.map(\.id))
+        #expect(derived.intent.relationships.contains { $0.itemIDs.contains(where: keptIDs.contains) })
+        #expect(
+            derived.intent.relationships.contains { relationship in
+                guard case .onRug(_, let rug, let legs) = relationship else { return false }
+                return rug == "rug-1" && legs == .front
+            })
+        _ = try derived.intent.validated(in: room.room, keptItems: derived.keptItems)
+    }
+
     @Test func anUnzonedItemTakesAZoneOfItsOwn() throws {
         let derived = try #require(
             LayoutIntent.derive(from: good, scope: .item(id: "plant-1"), in: room, profile: nil))

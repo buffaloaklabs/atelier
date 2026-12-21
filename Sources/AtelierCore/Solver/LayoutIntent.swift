@@ -21,10 +21,10 @@ public struct DerivedIntent: Sendable, Equatable {
 ///
 /// - **The scope.** `.item` takes that item, `.zone` the items whose `zoneID` names it, `.room` every item; each
 ///   without its locked items. An unlocked item resting on a scoped item, directly or through other riders, joins the
-///   scope, and an item carrying a locked rider leaves it, as `EditApplier` and repair carry and hold stacks
-///   (`RepairSession.stacks`).
+///   scope, and an item carrying a locked rider leaves it first, as `EditApplier` and repair carry and hold stacks
+///   (`RepairSession.stacks`), so a held support's unlocked riders stay kept unless the scope names them itself.
 /// - **Each scoped item** becomes an `ItemIntent` with its kind, its zone and its mount, each dimension a fixed range at
-///   its own size, `required`, and `isAnchor` on the first seat or bed of each zone in layout order. An item with no
+///   its own size, `required`, and `isAnchor` on the first scoped seat or bed of each zone in layout order. An item with no
 ///   zone takes a zone the intent adds, `unzoned` (a number added while that ID is taken), with purpose `storage`,
 ///   which no rule's set of purposes names, since the solver validates its intent and an item's zone must name one.
 /// - **Relations** come from a fixed list of candidates, and one is kept only when `RelationGeometry.check` finds it
@@ -60,7 +60,9 @@ public enum LayoutIntent {
             chosen = Set(layout.items.map(\.id))
         }
         let locked = Set(layout.items.filter(\.locked).map(\.id))
+        // A support holding a locked rider leaves the scope first, so its other riders never join it on its account.
         chosen.subtract(locked)
+        chosen.subtract(stacks.heldBy.keys)
         for id in Array(chosen) {
             for rider in stacks.carried[id] ?? [] where !locked.contains(rider) { chosen.insert(rider) }
         }
