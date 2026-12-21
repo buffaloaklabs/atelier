@@ -43,7 +43,10 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     /// Adds a closet behind one of the room's walls (decision 1312) under `Room.nextClosetID`, whatever `id` it carries.
     /// With `door`, a closet door is first added on a wall as `addWayIn` adds a door, named `closetDoor-<n>`, and the
     /// closet names it. Every named opening must exist and not be a window; a named `door` becomes a closet door, its ID
-    /// and swing kept. Not a gap. No ⌘Z: a closet is undone by answering again.
+    /// and swing kept. The closet keeps the `origin` it carries (the importer's `detected` with its `sourceUID`, a
+    /// closet drawn by hand `annotated`), where `setCloset` always makes it `annotated`. With `door`, `openingIDs` may
+    /// be empty: the answer is recorded as given, so replaying it adds the door once. Not a gap. No ⌘Z: a closet is
+    /// undone by answering again.
     case addCloset(Closet, door: NewClosetDoor?)
     /// Replaces the closet of this ID (decision 1312): its outline, ceiling, name or openings. The closet becomes
     /// `annotated` and keeps its stored `sourceUID`; a named `door` becomes a closet door. Not a gap.

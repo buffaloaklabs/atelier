@@ -186,6 +186,7 @@ struct ClosetAnswerTests {
         let door = NewClosetDoor(wallID: "wall-2", offset: 1.0, width: 0.8, height: RoomAnswer.standardDoorHeight)
         let answers: [(RoomAnswer, Set<String>)] = [
             (.addCloset(ClosetSamples.hallCloset(), door: door), ["type", "closet", "door"]),
+            (.addCloset(ClosetSamples.hallCloset(openingIDs: []), door: door), ["type", "closet", "door"]),
             (.addCloset(ClosetSamples.hallCloset(), door: nil), ["type", "closet"]),
             (.setCloset(ClosetSamples.hallCloset()), ["type", "closet"]),
             (.removeCloset(closetID: "closet-1"), ["type", "closetID"]),

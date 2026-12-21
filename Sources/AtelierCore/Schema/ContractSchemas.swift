@@ -256,7 +256,9 @@ extension Closet: SchemaDescribed {
                 "name": .text,
                 "outline": .array(items: Vec2.reference, minItems: 3),
                 "ceilingHeight": .positiveMeters,
-                "openingIDs": .array(items: .identifier, minItems: 1),
+                // No `minItems`: an `addCloset` answer adding the closet's only door names none (decision 1312); `Room`
+                // validation still reports an empty list.
+                "openingIDs": .array(items: .identifier, minItems: nil),
                 "origin": .origin,
                 "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the closet."),
             ],
