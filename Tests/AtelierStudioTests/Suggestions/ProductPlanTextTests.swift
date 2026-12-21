@@ -1,0 +1,110 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// The product plan in words (decision 1229).
+struct ProductPlanTextTests {
+    static func usd(_ amount: Decimal) -> Money { Money(amount: amount, currency: "USD") }
+
+    static func total(
+        amount: Decimal = 0, unpriced: Int = 0, withoutProposal: Int = 0, expired: Int = 0, budget: Money? = nil
+    ) -> ProductPlanTotal {
+        let excess = budget.flatMap { amount > $0.amount ? usd(amount - $0.amount) : nil }
+        return ProductPlanTotal(
+            amount: usd(amount), proposed: usd(amount), pieces: usd(0), unpricedItems: unpriced,
+            itemsWithoutProposal: withoutProposal, expiredProposals: expired, budget: budget, excess: excess)
+    }
+
+    static func row(
+        _ ids: [String] = ["sofa-1"], kind: FurnitureKind = .sofa, content: ProductPlanRow.Content
+    ) -> ProductPlanRow {
+        ProductPlanRow(
+            itemIDs: ids, kind: kind, itemSize: ItemSize(width: 2.1336, depth: 0.9652, height: 0.8382),
+            content: content)
+    }
+
+    static func gapRow(_ gap: ProductPlanGap, kind: FurnitureKind = .sofa) -> ProductPlanRow {
+        row(kind: kind, content: .gap(gap))
+    }
+
+    @Test func summaryReadsCoveredOfItemsAndTheTotal() {
+        let product = SuggestionMatcherTests.product("a")
+        let candidate = SuggestionTextTests.candidate(product)
+        let proposal = ProductProposal(
+            chosen: candidate, alternates: [], isPinned: false, isExpired: false, credits: [:])
+        let plan = ProductPlan(
+            variant: "good",
+            rows: [
+                Self.row(["sofa-1"], content: .proposal(proposal)),
+                Self.row(["armchair-1", "reading-chair-1"], kind: .armchair, content: .proposal(proposal)),
+                Self.row(["rug-1"], kind: .rug, content: .gap(.noneOfKind)),
+            ],
+            notCovered: ["tv-1"], stalePins: [:], total: Self.total(amount: 6240))
+        #expect(ProductPlanText.summary(plan) == "Products: 3 of 5 items, $6,240")
+        #expect(ProductPlanText.total(Self.total(amount: 6240)) == "$6,240")
+        #expect(ProductPlanText.total(Self.total(amount: Decimal(string: "1899.5")!)) == "$1,899.50")
+    }
+
+    @Test func totalNotesSayWhatWasLeftOut() {
+        #expect(ProductPlanText.totalNotes(Self.total()) == [])
+        #expect(
+            ProductPlanText.totalNotes(Self.total(unpriced: 1, withoutProposal: 1, expired: 1)) == [
+                "1 item has no price.", "1 item has no proposal.",
+                "1 proposal has expired and is left out of the total.",
+            ])
+        #expect(
+            ProductPlanText.totalNotes(Self.total(unpriced: 3, withoutProposal: 2, expired: 2)) == [
+                "3 items have no price.", "2 items have no proposal.",
+                "2 proposals have expired and are left out of the total.",
+            ])
+        #expect(ProductPlanText.budget(Self.total(amount: 6240)) == nil)
+        #expect(
+            ProductPlanText.budget(Self.total(amount: 6240, budget: Self.usd(5500)))
+                == "$740 over the room's budget of $5,500")
+        #expect(
+            ProductPlanText.budget(Self.total(amount: 5240, budget: Self.usd(5500)))
+                == "$260 under the room's budget of $5,500")
+        #expect(
+            ProductPlanText.budget(Self.total(amount: 5500, budget: Self.usd(5500)))
+                == "At the room's budget of $5,500")
+        #expect(ProductPlanText.count(Self.row(content: .gap(.noneOfKind))) == nil)
+        #expect(ProductPlanText.count(Self.row(["a", "b"], content: .gap(.noneOfKind))) == "× 2")
+        #expect(ProductPlanText.resizeButton == "Resize to Fit It")
+        #expect(ProductPlanText.catalogsHint == "Settings › Catalogs")
+    }
+
+    @Test func everyGapHasItsWords() {
+        func words(_ gap: ProductPlanGap, kind: FurnitureKind = .sofa) -> String {
+            ProductPlanText.gap(gap, row: Self.gapRow(gap, kind: kind))
+        }
+        #expect(
+            words(.noneOfKind, kind: .floorLamp)
+                == "The installed catalogs hold no floor lamps. Add one in Settings › Catalogs.")
+        #expect(words(.noneOfKind) == "The installed catalogs hold no sofas. Add one in Settings › Catalogs.")
+        #expect(words(.itemLocked) == "sofa-1 is locked. Unlock it to see products that fit.")
+        #expect(words(.noneFits(checked: 12)) == "None of the 12 closest products fits this layout.")
+        let nearest = SuggestionTextTests.candidate(
+            SuggestionMatcherTests.product("wide", width: 2.1336 + 0.0508, depth: 0.9652, height: 0.8382))
+        #expect(
+            words(.noneWithinTolerance(nearest: nearest))
+                == "No product is close to this size. The nearest is Made-Up wide, 2″ wider.")
+        #expect(
+            words(.sizesUnknown(count: 3))
+                == "3 products of this kind have no size yet. Their sizes are read while this view is open.")
+        #expect(
+            words(.sizesUnknown(count: 1))
+                == "1 product of this kind has no size yet. Its size is read while this view is open.")
+        var hidden = SuggestionHiddenCounts()
+        hidden.ofKind = 4
+        hidden.sizeMismatch = 2
+        hidden.offStyle = 1
+        #expect(
+            words(.filteredOut(hidden, expired: 1))
+                == "Every product of this kind is hidden: 2 another size, 1 off the style, 1 expired.")
+        #expect(
+            words(.filteredOut(SuggestionHiddenCounts(), expired: 2))
+                == "Every product of this kind is hidden: 2 expired.")
+    }
+}
