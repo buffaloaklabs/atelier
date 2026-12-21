@@ -169,6 +169,77 @@ struct TasteLogTests {
         #expect(try Data(contentsOf: elsewhere).isEmpty)
     }
 
+    /// What a store's error says of the file it names.
+    private enum Refusal { case newer, unreadable, unwritable }
+
+    /// Checks that `body` throws `refusal` for `file`.
+    private func expect(
+        _ refusal: Refusal, for file: URL, sourceLocation: SourceLocation = #_sourceLocation,
+        _ body: () throws(TasteStoreError) -> Void
+    ) {
+        do throws(TasteStoreError) {
+            try body()
+            Issue.record("nothing was refused", sourceLocation: sourceLocation)
+        } catch {
+            let (found, path): (Refusal, String) =
+                switch error {
+                case .newer(let path): (.newer, path)
+                case .unreadable(let path, _): (.unreadable, path)
+                case .unwritable(let path, _): (.unwritable, path)
+                }
+            #expect(found == refusal, "\(error)", sourceLocation: sourceLocation)
+            #expect(path == file.path, sourceLocation: sourceLocation)
+        }
+    }
+
+    /// Each link's target is a file the store would read were it in the folder.
+    @Test func aSymlinkedFileIsNeitherReadNorWritten() throws {
+        let source = try temporaryDirectory()
+        let whole = TasteLog(directory: source)
+        try whole.append(Self.event())
+        try whole.setRating(Self.entry(4), forKey: "key")
+        try whole.writeLearned(Self.learned)
+        for name in ["choices.jsonl", "ratings.json", "learned.json"] {
+            let folder = try temporaryDirectory()
+            let file = folder.appending(path: name)
+            let target = source.appending(path: name)
+            let bytes = try Data(contentsOf: target)
+            try FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
+            let log = TasteLog(directory: folder)
+            switch name {
+            case "choices.jsonl": expect(.unreadable, for: file) { () throws(TasteStoreError) in _ = try log.events() }
+            case "ratings.json":
+                expect(.unreadable, for: file) { () throws(TasteStoreError) in _ = try log.ratings() }
+                expect(.unreadable, for: file) { () throws(TasteStoreError) in
+                    try log.setRating(Self.entry(2), forKey: "key")
+                }
+            default:
+                expect(.unreadable, for: file) { () throws(TasteStoreError) in _ = try log.learned() }
+                expect(.unreadable, for: file) { () throws(TasteStoreError) in
+                    try log.writeLearned(LearnedTargets())
+                }
+            }
+            #expect(try Data(contentsOf: target) == bytes)
+            // The link is still there, not replaced by a file.
+            #expect(try FileManager.default.destinationOfSymbolicLink(atPath: file.path) == target.path)
+        }
+    }
+
+    @Test func aSymlinkedLockIsRefused() throws {
+        let folder = try temporaryDirectory()
+        let target = try temporaryDirectory().appending(path: "elsewhere")
+        let bytes = Data("made up".utf8)
+        try bytes.write(to: target)
+        let lock = folder.appending(path: ".lock")
+        try FileManager.default.createSymbolicLink(at: lock, withDestinationURL: target)
+        let log = TasteLog(directory: folder)
+        expect(.unreadable, for: lock) { () throws(TasteStoreError) in _ = try log.events() }
+        expect(.unwritable, for: lock) { () throws(TasteStoreError) in try log.append(Self.event()) }
+        expect(.unwritable, for: lock) { () throws(TasteStoreError) in try log.writeLearned(Self.learned) }
+        #expect(try Data(contentsOf: target) == bytes)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [".lock"])
+    }
+
     // MARK: - The ratings
 
     private static func entry(_ stars: Int, note: String = "") -> TasteRatings.Entry {
@@ -212,6 +283,18 @@ struct TasteLogTests {
         #expect(throws: TasteStoreError.newer(path: file.path)) { try log.ratings() }
         #expect(throws: TasteStoreError.newer(path: file.path)) { try log.setRating(Self.entry(4), forKey: "key") }
         #expect(try Data(contentsOf: file) == newer)
+    }
+
+    @Test func anUnreadableRatingsFileIsNotWrittenOver() throws {
+        let folder = try temporaryDirectory()
+        let file = folder.appending(path: "ratings.json")
+        let damaged = Data("{\"ratings\": ".utf8)
+        try damaged.write(to: file)
+        let log = TasteLog(directory: folder)
+        expect(.unreadable, for: file) { () throws(TasteStoreError) in
+            try log.setRating(Self.entry(4), forKey: "key")
+        }
+        #expect(try Data(contentsOf: file) == damaged)
     }
 
     // MARK: - The learned targets
@@ -259,6 +342,29 @@ struct TasteLogTests {
         #expect(throws: TasteStoreError.newer(path: file.path)) { try log.learned() }
         #expect(throws: TasteStoreError.newer(path: file.path)) { try log.writeLearned(Self.learned) }
         #expect(try Data(contentsOf: file) == newer)
+    }
+
+    /// Accepting one target never costs the owner the others in a file this build cannot read. Deleting everything
+    /// does not read the file, so it is a way out.
+    @Test func anUnreadableLearnedFileIsNotWrittenOver() throws {
+        var twice = Self.learned
+        twice.targets += twice.targets
+        let damaged = [
+            Data("{\"targets\": ".utf8), Data("{\"targets\": []}".utf8), try ContractCoding.encoder.encode(twice),
+        ]
+        for bytes in damaged {
+            let folder = try temporaryDirectory()
+            let file = folder.appending(path: "learned.json")
+            try bytes.write(to: file)
+            let log = TasteLog(directory: folder)
+            expect(.unreadable, for: file) { () throws(TasteStoreError) in try log.writeLearned(Self.learned) }
+            #expect(try Data(contentsOf: file) == bytes)
+
+            try log.deleteHistory(includingLearned: true)
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+            try log.writeLearned(Self.learned)
+            #expect(try log.learned() == Self.learned)
+        }
     }
 
     // MARK: - Deleting

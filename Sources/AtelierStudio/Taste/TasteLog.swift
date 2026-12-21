@@ -136,7 +136,9 @@ public struct TasteLog: TasteRecording {
         try reading { () throws(TasteStoreError) in try learnedLocked() ?? LearnedTargets() }
     }
 
-    /// Writes `targets` whole, validated first. A file a newer build wrote is left as it is.
+    /// Writes `targets` whole, validated first. A file that a newer build wrote or that cannot be read is left as it is
+    /// and the error thrown, since it may hold other targets the owner accepted. The way out is to fix the file by hand
+    /// or to delete it with `deleteHistory(includingLearned: true)`.
     public func writeLearned(_ targets: LearnedTargets) throws(TasteStoreError) {
         do throws(ValidationError) {
             _ = try targets.validated()
@@ -144,9 +146,7 @@ public struct TasteLog: TasteRecording {
             throw .unwritable(path: learnedFile.path, reason: error.description)
         }
         try writing { () throws(TasteStoreError) in
-            if let data = try contents(of: learnedFile) {
-                try refuseNewer(data, than: LearnedTargets.currentSchemaVersion, at: learnedFile)
-            }
+            _ = try learnedLocked()
             try replace(learnedFile, with: targets)
         }
     }
@@ -164,7 +164,8 @@ public struct TasteLog: TasteRecording {
 
     // MARK: - Deleting
 
-    /// The log and the ratings go first, so a `learned.json` that cannot be read or written keeps neither.
+    /// The log and the ratings are deleted even when `learned.json` cannot be read or written, and the error is thrown
+    /// afterward. With `includingLearned` that file is deleted without being read.
     public func deleteHistory(includingLearned: Bool) throws(TasteStoreError) {
         guard FileManager.default.fileExists(atPath: directory.path) else { return }
         try writing { () throws(TasteStoreError) in

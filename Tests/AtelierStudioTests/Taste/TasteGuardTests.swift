@@ -60,8 +60,8 @@ struct TasteGuardTests {
 
     // MARK: - What measures reads no taste
 
-    /// `FinishGuardTests.guardedFolders` (AtelierCoreTests), repeated since that target's tests are out of reach here.
-    /// A folder added there is added here too.
+    /// `FinishGuardTests.guardedFolders` (AtelierCoreTests), repeated since that target's tests are out of reach here;
+    /// `theGuardedFoldersAreTheFinishGuards` keeps the two the same.
     private static let guardedFolders = [
         "Sources/AtelierCore/Rules", "Sources/AtelierCore/Solver", "Sources/AtelierCore/Repair",
         "Sources/AtelierCore/Improve", "Sources/AtelierCore/Placement", "Sources/AtelierCore/Render",
@@ -73,9 +73,24 @@ struct TasteGuardTests {
     /// The taste names that `text`, a file in `folder`, may not hold. `Profiles` holds the learned targets and their
     /// fit, since an accepted target reaches the personal profile by design; no other folder names them.
     private static func tasteNames(in text: String, of folder: String) -> [String] {
-        let log = ["TasteEvent", "TasteLog", "TasteRatings", "TasteRecording", "TasteSnapshot", "taste/"]
+        let log = [
+            "TasteEvent", "TasteLog", "TasteRatings", "TasteRecording", "TasteSnapshot", "taste/",
+            "path: \"taste\"", "choices.jsonl",
+        ]
         let targets = folder == "Sources/AtelierCore/Profiles" ? [] : ["LearnedTargets", "TasteFit"]
         return (log + targets).filter(text.contains)
+    }
+
+    /// The folders are read from the other guard's source, as text.
+    @Test func theGuardedFoldersAreTheFinishGuards() throws {
+        let file = repoRoot.appending(path: "Tests/AtelierCoreTests/Rules/FinishGuardTests.swift")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        let start = try #require(text.range(of: "static let guardedFolders = ["))
+        let list = try #require(text[start.upperBound...].split(separator: "]").first)
+        // Between quotation marks: every second part.
+        let folders = list.split(separator: "\"", omittingEmptySubsequences: false).enumerated()
+            .filter { !$0.offset.isMultiple(of: 2) }.map { String($0.element) }
+        #expect(folders.sorted() == Self.guardedFolders.sorted())
     }
 
     @Test func nothingThatMeasuresNamesTheLog() throws {
@@ -93,6 +108,8 @@ struct TasteGuardTests {
         let rules = "Sources/AtelierCore/Rules"
         #expect(Self.tasteNames(in: "func score(_ ratings: TasteRatings)", of: rules) == ["TasteRatings"])
         #expect(Self.tasteNames(in: "folder.appending(path: \"taste/x\")", of: rules) == ["taste/"])
+        #expect(Self.tasteNames(in: "data.appending(path: \"taste\")", of: rules) == ["path: \"taste\""])
+        #expect(Self.tasteNames(in: "folder.appending(path: \"choices.jsonl\")", of: rules) == ["choices.jsonl"])
         #expect(Self.tasteNames(in: "let learned: LearnedTargets", of: rules) == ["LearnedTargets"])
         #expect(Self.tasteNames(in: "let learned: LearnedTargets", of: "Sources/AtelierCore/Profiles").isEmpty)
         #expect(Self.tasteNames(in: "let taste = tasteMatches(product)", of: rules).isEmpty)
