@@ -130,4 +130,47 @@ struct PlacementTargetsTests {
             layout: try placementLayout([flat, chair, nan, negative]), room: try placementRoom(), snaps: [])
         #expect(targets.map(\.itemID) == ["chair"])
     }
+
+    @Test func aSurfacePieceMovesWithItsSupport() throws {
+        let room = try placementRoom()
+        let dresser = placementItem("dresser", .dresser, width: 0.9, depth: 0.45, x: 0.225, z: 2, yaw: 90)
+        let lamp = placementItem(
+            "lamp", .tableLamp, width: 0.3, depth: 0.3, height: 0.5, x: 0.225, z: 2, yaw: 90, elevation: 0.8,
+            mount: .surface)
+        // wall-1 runs along x = 0, its inward normal (1, 0): the real wall is 4 cm inside the plan's.
+        let snaps = [SnappedWall(wallID: "wall-1", slide: 0.04, snapped: true)]
+        let targets = PlacementTargets.make(layout: try placementLayout([dresser, lamp]), room: room, snaps: snaps)
+        let movedDresser = try #require(targets.first { $0.itemID == "dresser" })
+        let movedLamp = try #require(targets.first { $0.itemID == "lamp" })
+        #expect(movedDresser.wallID == "wall-1")
+        #expect(isClose(movedDresser.pose.center, Vec2(x: 0.265, z: 2)))
+        #expect(movedLamp.supportID == "dresser")
+        #expect(movedLamp.wallID == nil)
+        #expect(isClose(movedLamp.pose.center, Vec2(x: 0.265, z: 2)))
+        #expect(movedLamp.pose.elevation == movedLamp.designed.elevation)
+
+        let unsnapped = PlacementTargets.make(layout: try placementLayout([dresser, lamp]), room: room, snaps: [])
+        #expect(unsnapped.allSatisfy { $0.pose == $0.designed })
+    }
+
+    @Test func aWallPieceReachesItsWallFartherThanAFloorPiece() throws {
+        let room = try placementRoom()
+        // Art 4 cm deep facing +x, its back 8 cm off wall-1: past a floor piece's 5 cm, inside a pinch's 1 foot.
+        let art = placementItem(
+            "art", .wallArt, width: 1.2, depth: 0.04, height: 0.6, x: 0.10, z: 2, yaw: 90, elevation: 1.2, mount: .wall)
+        #expect(WallBackedGhost.wall(behind: art, in: room)?.id == "wall-1")
+        let snaps = [SnappedWall(wallID: "wall-1", slide: -0.03, snapped: true)]
+        #expect(isClose(WallBackedGhost.offset(for: art, in: room, snaps: snaps), Vec2(x: -0.03, z: 0)))
+        let target = try #require(
+            PlacementTargets.make(layout: try placementLayout([art]), room: room, snaps: snaps).first)
+        #expect(target.wallID == "wall-1")
+        #expect(isClose(target.pose.center, Vec2(x: 0.07, z: 2)))
+
+        let far = placementItem(
+            "far", .wallArt, width: 1.2, depth: 0.04, height: 0.6, x: 0.42, z: 2, yaw: 90, elevation: 1.2, mount: .wall)
+        #expect(WallBackedGhost.wall(behind: far, in: room) == nil)
+
+        let cabinet = placementItem("cabinet", .dresser, width: 0.9, depth: 0.45, x: 0.305, z: 2, yaw: 90)
+        #expect(WallBackedGhost.wall(behind: cabinet, in: room) == nil)
+    }
 }

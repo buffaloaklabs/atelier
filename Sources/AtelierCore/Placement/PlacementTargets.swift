@@ -9,7 +9,7 @@ public struct PlacementTarget: Sendable, Equatable {
     public var placementClass: PlacementClass
     /// The design's pose, `PlacementPose(item:)`.
     public var designed: PlacementPose
-    /// The ghost's pose: `designed` moved by its wall's snap (decision 1294).
+    /// The ghost's pose: `designed` moved by its wall's snap, a surface piece's by its support's (decision 1294).
     public var pose: PlacementPose
     /// The wall a wall piece hangs on or a floor piece backs onto; nil for a ceiling or surface piece and a piece in
     /// the open.
@@ -40,16 +40,19 @@ public struct PlacementTarget: Sendable, Equatable {
 /// A ghost whose piece backs onto a plan wall rides that wall's snap, so it lies against the real wall the headset
 /// sees and not the plan's (decision 1294). Footprints are rectangles in phase 1.
 public enum WallBackedGhost {
-    /// The wall nearest the item whose line lies within `wallBackedDistance` of the item's back edge and within
-    /// `wallBackedDegrees` of parallel to it; nil for a ceiling or surface piece.
+    /// The wall nearest the item whose line lies within `wallBackedDistance` of the item's back edge (a wall piece's,
+    /// within `maximumOffWall`) and within `wallBackedDegrees` of parallel to it; nil for a ceiling or surface piece.
     ///
-    /// Both back corners must lie within `wallBackedDistance` of the wall's line, either side, and the back edge must
-    /// overlap the wall along its length, so a wall in line with another across a notch is not taken. Nearest is the
-    /// farther back corner's distance from the line; the earlier wall in `room.walls` on a tie.
+    /// Both back corners must lie within that distance of the wall's line, either side, and the back edge must overlap
+    /// the wall along its length, so a wall in line with another across a notch is not taken. Nearest is the farther
+    /// back corner's distance from the line; the earlier wall in `room.walls` on a tie. A wall piece always hangs on a
+    /// wall, so it is given the wider reach a pinch on it is allowed (decision 1294).
     public static func wall(behind item: PlacedItem, in room: Room) -> Wall? {
+        let reach: Double
         switch PlacementClass(item: item) {
         case .ceiling, .surface: return nil
-        case .floor, .wall: break
+        case .floor: reach = PlacementConstants.wallBackedDistance
+        case .wall: reach = PlacementConstants.maximumOffWall
         }
         let back = item.footprint.backEdge
         let backDirection = back.direction
@@ -63,7 +66,7 @@ public enum WallBackedGhost {
             guard abs(backDirection.cross(direction)) <= sineLimit + 1e-12 else { continue }
             let inward = wall.inwardNormal
             let distance = max(abs((back.a - wall.start).dot(inward)), abs((back.b - wall.start).dot(inward)))
-            guard distance <= PlacementConstants.wallBackedDistance + 1e-9 else { continue }
+            guard distance <= reach + 1e-9 else { continue }
             let a = (back.a - wall.start).dot(direction)
             let b = (back.b - wall.start).dot(direction)
             guard min(max(a, b), length) - max(min(a, b), 0) > 1e-9 else { continue }
@@ -120,7 +123,8 @@ public enum PlacementTargets {
     /// One target per placeable item, in the layout's order.
     ///
     /// A floor or wall piece backed onto a wall (`WallBackedGhost.wall(behind:in:)`) has its ghost moved by that
-    /// wall's snap; a surface piece's support is `MountedPlacement.support(at:among:)` among the layout's other items.
+    /// wall's snap; a surface piece's support is `MountedPlacement.support(at:among:)` among the layout's other items,
+    /// and its ghost moves with its support's ghost, so a lamp stays on a table that rides its wall (decision 1294).
     public static func make(layout: Layout, room: Room, snaps: [SnappedWall]) -> [PlacementTarget] {
         let placeable = layout.items.filter(isPlaceable)
         var groupOf: [String: String] = [:]
@@ -134,13 +138,16 @@ public enum PlacementTargets {
             var pose = designed
             let wall = WallBackedGhost.wall(behind: item, in: room)
             if let wall { pose.center = designed.center + WallBackedGhost.offset(of: wall, snaps: snaps) }
-            let supportID: String? =
+            let support =
                 placementClass == .surface
-                ? MountedPlacement.support(at: item.position, among: layout.items.filter { $0.id != item.id })?.id
+                ? MountedPlacement.support(at: item.position, among: layout.items.filter { $0.id != item.id })
                 : nil
+            if let support {
+                pose.center = designed.center + WallBackedGhost.offset(for: support, in: room, snaps: snaps)
+            }
             return PlacementTarget(
                 itemID: item.id, name: item.name, kind: item.kind, size: item.size, placementClass: placementClass,
-                designed: designed, pose: pose, wallID: wall?.id, supportID: supportID,
+                designed: designed, pose: pose, wallID: wall?.id, supportID: support?.id,
                 groupID: groupOf[item.id] ?? item.id)
         }
     }
