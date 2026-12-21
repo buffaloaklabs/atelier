@@ -193,6 +193,8 @@ public actor ListingJob {
     private var downloadedSources: [URL: URL] = [:]
     /// The owner's photos copied so far, which numbers each copy so none overwrites another (decision 1280).
     private var ownPhotoCopies = 0
+    /// The last addition of the owner's photos, which the next awaits (decision 1280).
+    private var ownPhotoAddition: Task<GenerationOffer?, Never>?
 
     public init(url: URL, services: ListingServices, workFolder: URL, now: @escaping @Sendable () -> Date = { Date() })
     {
@@ -377,30 +379,55 @@ public actor ListingJob {
     /// The owner's own photos, dropped on the sheet when the page gave none or could not be read: copied into the work
     /// folder and offered for generation, the product keyed by the pasted address when the page gave no identifier.
     public func offer(droppedPhotos: [URL]) async -> GenerationOffer? {
+        let copies = await copyOwnPhotos(droppedPhotos)
+        guard !copies.isEmpty else { return nil }
+        return await offerOwnPhotosAlone(copies)
+    }
+
+    private func offerOwnPhotosAlone(_ copies: [URL]) async -> GenerationOffer? {
         if review?.listing.identifiers.isEmpty ?? true {
             droppedIdentifiers = ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
         }
-        let copies = copyOwnPhotos(droppedPhotos)
-        guard !copies.isEmpty else { return nil }
         return await makeOffer(copies, own: Set(copies))
     }
 
     /// The owner's own photos added to the offer (decision 1280): copied as `offer(droppedPhotos:)` copies them, after
-    /// the offer's photos, which stay, within `maximumPhotos` (the offer's give way from their end), and the first
-    /// added preselected. With no offer yet it is `offer(droppedPhotos:)`. `nil` when no file could be used.
+    /// the offer's photos, which stay, within `maximumPhotos`, and the first added preselected. To keep within it the
+    /// page's photos give way from their end before the owner's earlier ones do. With no offer yet the owner's photos
+    /// are offered alone, as `offer(droppedPhotos:)` offers them. `nil` when no file could be used. Additions are taken
+    /// one after another, each starting from the offer the one before it made, so none is lost.
     public func offer(adding ownPhotos: [URL]) async -> GenerationOffer? {
-        guard let existing = lastOffer else { return await offer(droppedPhotos: ownPhotos) }
-        let copies = copyOwnPhotos(ownPhotos)
+        let previous = ownPhotoAddition
+        let addition = Task { () -> GenerationOffer? in
+            _ = await previous?.value
+            return await self.addOwnPhotos(ownPhotos)
+        }
+        ownPhotoAddition = addition
+        return await addition.value
+    }
+
+    private func addOwnPhotos(_ ownPhotos: [URL]) async -> GenerationOffer? {
+        let copies = await copyOwnPhotos(ownPhotos)
         guard !copies.isEmpty else { return nil }
-        let kept = Array(existing.photos.prefix(Self.maximumPhotos - copies.count))
+        // Read after the copies are sampled, so the offer is the latest.
+        guard let existing = lastOffer else { return await offerOwnPhotosAlone(copies) }
         let own = Set(
             existing.ownPhotos.compactMap { existing.photos.indices.contains($0) ? existing.photos[$0] : nil })
+        var kept = existing.photos
+        while kept.count > Self.maximumPhotos - copies.count {
+            if let page = kept.lastIndex(where: { !own.contains($0) }) {
+                kept.remove(at: page)
+            } else {
+                kept.removeLast()
+            }
+        }
         return await makeOffer(kept + copies, own: own.union(copies), selecting: copies[0])
     }
 
     /// The owner's files copied into the work folder's `dropped-photos/`, at most `maximumPhotos`, each a file of at
-    /// most `maximumPhotoBytes`; those that cannot be read or copied are left out.
-    private func copyOwnPhotos(_ photos: [URL]) -> [URL] {
+    /// most `maximumPhotoBytes` that samples as an image; a copy that does not is deleted, and a file that cannot be
+    /// read or copied is left out.
+    private func copyOwnPhotos(_ photos: [URL]) async -> [URL] {
         let folder = workFolder.appending(path: "dropped-photos")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var copies: [URL] = []
@@ -411,7 +438,12 @@ public actor ListingJob {
             let copy = folder.appending(path: "\(ownPhotoCopies)-\(photo.lastPathComponent)")
             ownPhotoCopies += 1
             try? FileManager.default.removeItem(at: copy)
-            if (try? FileManager.default.copyItem(at: photo, to: copy)) != nil { copies.append(copy) }
+            guard (try? FileManager.default.copyItem(at: photo, to: copy)) != nil else { continue }
+            guard await services.photos.stats(of: copy) != nil else {
+                try? FileManager.default.removeItem(at: copy)
+                continue
+            }
+            copies.append(copy)
         }
         return copies
     }

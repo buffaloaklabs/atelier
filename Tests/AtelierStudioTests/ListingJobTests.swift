@@ -62,6 +62,9 @@ final class ListingJobTests {
                 stats[photo.lastPathComponent] = index == 1 || allClean ? Self.clean : Self.room
             }
         }
+        // The owner's made-up photos sample as room scenes; a file that is not a PNG samples as nothing, as a file
+        // that is not an image does (decision 1280).
+        stats["png"] = Self.room
         let datasets = RecordingDatasetLookup()
         let generated = try fakeModel("generated.glb")
         let generator = StandInGenerator(mode ?? .done(model: generated))
@@ -792,6 +795,12 @@ final class ListingJobTests {
         #expect(added.photos.first == offer.photos.first)
         #expect(added.ownPhotos == Set(1..<ListingJob.maximumPhotos))
         #expect(added.preselected == 1)
+        // One more: the page's last photo gives way before the owner's earlier ones.
+        let more = try #require(await job.offer(adding: [try photoFile("own-last.png")]))
+        #expect(more.photos.count == ListingJob.maximumPhotos)
+        #expect(!more.photos.contains(offer.photos[0]))
+        #expect(Array(more.photos.prefix(ownCount)) == Array(added.photos.suffix(ownCount)))
+        #expect(more.ownPhotos == Set(0..<ListingJob.maximumPhotos))
         // More than the cap keeps the first of the owner's.
         let many = try (0..<(ListingJob.maximumPhotos + 2)).map { try photoFile("many-\($0).png") }
         let full = try #require(await job.offer(adding: many))
@@ -830,6 +839,56 @@ final class ListingJobTests {
         let consent = try #require(await job.confirm(photo: 0))
         let entry = try await job.generate(consent)
         #expect(entry.identifiers == ["url:https://shop.example.com/p/made-up-blocked-chair"])
+    }
+
+    /// Two additions at once are taken one after the other, and both photos stay (decision 1280).
+    @Test func twoAdditionsAtOnceKeepBoth() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .offerGeneration(let offer) = await job.findModel().result else {
+            Issue.record("expected an offer")
+            return
+        }
+        let first = try photoFile("own-first.png")
+        let second = try photoFile("own-second.png")
+        async let a = job.offer(adding: [first])
+        async let b = job.offer(adding: [second])
+        let results = await [a, b].compactMap { $0 }
+        let last = try #require(results.max { $0.photos.count < $1.photos.count })
+        #expect(last.photos.count == offer.photos.count + 2)
+        #expect(last.photos.contains { $0.lastPathComponent.hasSuffix("own-first.png") })
+        #expect(last.photos.contains { $0.lastPathComponent.hasSuffix("own-second.png") })
+        #expect(last.ownPhotos.count == 2)
+        let consent = try #require(await job.confirm(photo: offer.photos.count + 1))
+        #expect(last.photos.contains(consent.photo))
+    }
+
+    /// A file that is not an image is not offered, and its copy is deleted (decision 1280).
+    @Test func aFileThatIsNotAnImageIsDropped() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .offerGeneration(let offer) = await job.findModel().result else {
+            Issue.record("expected an offer")
+            return
+        }
+        let text = folder.appending(path: "notes.txt")
+        try Data("not a photo".utf8).write(to: text)
+        #expect(await job.offer(adding: [text]) == nil)
+        let added = try #require(await job.offer(adding: [text, try photoFile("own-photo.png")]))
+        #expect(added.photos.count == offer.photos.count + 1)
+        #expect(!added.photos.contains { $0.lastPathComponent.hasSuffix("notes.txt") })
+        let copies = Set(added.photos.map { $0.deletingLastPathComponent() })
+        for folder in copies {
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            #expect(!names.contains { $0.hasSuffix("notes.txt") })
+        }
+        // With no offer, a text file alone makes none.
+        let blocked = try self.setup(page: .failure(.blocked(site: "shop.example.com", status: 403)))
+        let other = self.job(blocked)
+        _ = try? await other.read(extractionModel: nil)
+        #expect(await other.offer(adding: [text]) == nil)
     }
 
     /// A file over the size cap is not added, and the offer stays as it was (decision 1280).

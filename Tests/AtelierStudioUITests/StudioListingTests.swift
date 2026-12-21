@@ -448,6 +448,62 @@
             #expect(selected == offer.photos.count)
             #expect(added.photos.last?.pathExtension == "png")
             #expect(model.listingSheet?.problem == nil)
+            // The pasted PNG's first copy is deleted once the import has its own.
+            let folder = try #require(model.listingSheet?.workFolder).appending(path: "dropped-photos")
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            #expect(!names.contains { $0.hasPrefix("pasted-") })
+        }
+
+        /// Waits until row `id` has no addition of the owner's photos under way.
+        private func waitForOwnPhotos(_ model: StudioModel, _ id: UUID) async throws {
+            for _ in 0..<500 {
+                if model.listingRow(id)?.addingOwnPhotos == 0 { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            Issue.record("the addition never ended")
+        }
+
+        /// An addition that lands after the row has moved on leaves its phase alone, and Generate waits for an
+        /// addition under way (decision 1280).
+        @Test func anAdditionThatLandsLateLeavesThePhaseAlone() async throws {
+            let (model, scripted) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            let id = try await open(model, url: StudioListingTests.url)
+            guard case .offer? = model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            #expect(model.addOwnListingPhotos([assets.productPhoto]))
+            #expect(model.listingRow(id)?.addingOwnPhotos == 1)
+            model.selectListingPhoto(0)
+            model.confirmGeneration()
+            #expect(model.listingSheet != nil)
+            if case .offer? = model.listingRow(id)?.phase {} else { Issue.record("Generate ran during an addition") }
+            model.continueToPlacing()
+            #expect(model.listingRow(id)?.phase == .placing)
+            try await waitForOwnPhotos(model, id)
+            #expect(model.listingRow(id)?.phase == .placing)
+            #expect(scripted.generator?.submitCount == 0)
+        }
+
+        /// No photo is added while a generation runs (decision 1280).
+        @Test func anAdditionDuringAGenerationIsRefused() async throws {
+            let clean = PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)
+            let (model, _) = try model(
+                ListingScript(
+                    page: StudioListingTests.page, withoutPageModels: true, generator: .running, photoStats: [clean]))
+            let id = try await open(model, url: StudioListingTests.url)
+            model.confirmGeneration()
+            try await waitUntilGenerating(model, id)
+            model.openListingRow(id)
+            #expect(!model.addOwnListingPhotos([assets.productPhoto]))
+            #expect(!model.pasteOwnListingPhoto(try Data(contentsOf: assets.productPhoto)))
+            model.dropListingPhotos([assets.productPhoto])
+            #expect(model.listingRow(id)?.addingOwnPhotos == 0)
+            if case .generating? = model.listingRow(id)?.phase {
+            } else {
+                Issue.record("the generation's phase changed")
+            }
+            model.cancelListing()
         }
 
         @Test func aNoteIsShownOnce() async throws {

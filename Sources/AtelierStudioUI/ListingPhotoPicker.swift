@@ -5,7 +5,7 @@
     import UniformTypeIdentifiers
 
     /// The offer's photos in a row, the chosen one ringed; a photo that is not clean is dimmed (P13, decision 445),
-    /// unless the owner added it. The last tile, "Your Photo…", adds the owner's own photos: chosen in an open panel,
+    /// unless the owner added it. A tile pinned at the trailing edge, "Your Photo…", adds the owner's own photos: chosen in an open panel,
     /// dropped on it, or pasted with ⌘V (decision 1280).
     struct ListingPhotoPicker: View {
         @Environment(\.studioColors) private var colors
@@ -19,14 +19,18 @@
         @State private var isTargeted = false
 
         var body: some View {
-            ScrollViewReader { reader in
-                ScrollView(.horizontal) { row }
-                    .frame(height: 134)
-                    // The chosen photo is kept in view: an added one lands at the row's end (decision 1280).
-                    .onAppear { reveal(selected, with: reader) }
-                    .onChange(of: selected) { _, chosen in reveal(chosen, with: reader) }
-                    .onChange(of: offer.photos.count) { reveal(selected, with: reader) }
+            // "Your Photo…" is pinned at the row's trailing edge, outside the scrolling photos, so it is always in view.
+            HStack(alignment: .top, spacing: 8) {
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal) { row }
+                        // The chosen photo is kept in view: an added one lands at the row's end (decision 1280).
+                        .onAppear { reveal(selected, with: reader) }
+                        .onChange(of: selected) { _, chosen in reveal(chosen, with: reader) }
+                        .onChange(of: offer.photos.count) { reveal(selected, with: reader) }
+                }
+                ownPhotoTile.padding(.vertical, 2)
             }
+            .frame(height: 134)
         }
 
         private func reveal(_ index: Int?, with reader: ScrollViewProxy) {
@@ -79,7 +83,6 @@
                     )
                     .id(index)
                 }
-                ownPhotoTile
             }
             .padding(2)
         }
@@ -89,7 +92,7 @@
             return offer.isDimmed(index) ? "Not the product alone on white" : "The product alone on white"
         }
 
-        /// The last tile: a dashed square that opens a panel for images, takes a drop, and with the sheet in the offer
+        /// The tile pinned after the photos: a dashed square that opens a panel for images, takes a drop, and with the sheet in the offer
         /// phase takes ⌘V.
         private var ownPhotoTile: some View {
             Button(action: chooseOwnPhotos) {

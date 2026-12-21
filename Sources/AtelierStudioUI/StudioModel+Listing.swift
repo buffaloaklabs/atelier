@@ -59,6 +59,8 @@
             var origin: SuggestionOrigin?
             /// That suggestion's thumbnail as Suggest… asked for it, shown on the saved piece's row (decision 1032).
             var thumbnail: SuggestionThumbnailRequest?
+            /// The additions of the owner's photos under way, during which Generate waits (decision 1280).
+            var addingOwnPhotos = 0
 
             /// Whether the row waits on the owner or has stopped: nothing runs for it.
             var isIdle: Bool {
@@ -589,7 +591,9 @@
         /// Generates from the chosen photo at the offer's price: the owner's consent. The sheet closes, and the
         /// generation starts when the line has a place for it (decision 611).
         func confirmGeneration() {
-            guard let sheet = listingSheet, let job = listingJobs[sheet.id], case .offer(_, let selected?) = sheet.phase
+            // Generate waits for an addition of the owner's photos under way (decision 1280).
+            guard let sheet = listingSheet, sheet.addingOwnPhotos == 0, let job = listingJobs[sheet.id],
+                case .offer(_, let selected?) = sheet.phase
             else { return }
             let id = sheet.id
             let offerPhase = sheet.phase

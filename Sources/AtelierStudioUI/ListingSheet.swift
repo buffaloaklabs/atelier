@@ -193,7 +193,7 @@
                     Button("Add Piece Without a Model") { model.continueToPlacing() }
                     Button("Generate for \(offer.estimate.words)") { model.confirmGeneration() }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(selected == nil)
+                        .disabled(selected == nil || state.addingOwnPhotos > 0)
                 case .generating, .retexturing:
                     Button("Stop Waiting", role: .destructive) { model.cancelListing() }
                         .help(ListingFailure.canceledAfterCharge.description)
