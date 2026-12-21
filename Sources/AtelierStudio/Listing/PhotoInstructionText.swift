@@ -51,4 +51,10 @@ public enum PhotoInstructionText {
     public static func tooSmallLine(_ pixels: Int) -> String {
         "The part kept is only \(pixels) pixels across, too small to generate from."
     }
+
+    /// "The part kept is only 400 pixels across, so the model may lose detail.": a cut-out at least
+    /// `minimumShortSide` but under `warningShortSide` on its short side (decision 1334).
+    public static func smallWarningLine(_ pixels: Int) -> String {
+        "The part kept is only \(pixels) pixels across, so the model may lose detail."
+    }
 }

@@ -23,13 +23,19 @@ public struct ListingServices: Sendable {
     /// What retextures a piece's original model when the owner retries its finish with a paid service (decision 568);
     /// `nil` offers no retry.
     public var retexturer: (any ModelRetexturing)?
+    /// What finds a photo's objects and cuts chosen ones out, for preparing a generation's photo (decision 1334);
+    /// `nil` hides the instruction box.
+    public var subjects: (any PhotoSubjectFinding)?
+    /// What reads or writes a photo's instruction with a model (decision 1333); `nil` leaves the template.
+    public var instructor: (any PhotoInstructing)?
 
     public init(
         pageLoader: any ProductPageLoading, transport: any HTTPTransport, catalog: any ProductCatalogStoring,
         preparer: any ModelPreparing, generator: (any ModelGenerating)?, spending: (any GenerationSpending)?,
         library: (any LibrarySearching)? = nil, photos: any PhotoSampling, extractor: (any PieceExtracting)?,
         datasets: (any DatasetLooking)? = nil, photoContent: (any PhotoContentChecking)? = nil,
-        finisher: (any ModelFinishing)? = nil, retexturer: (any ModelRetexturing)? = nil
+        finisher: (any ModelFinishing)? = nil, retexturer: (any ModelRetexturing)? = nil,
+        subjects: (any PhotoSubjectFinding)? = nil, instructor: (any PhotoInstructing)? = nil
     ) {
         self.pageLoader = pageLoader
         self.transport = transport
@@ -44,6 +50,8 @@ public struct ListingServices: Sendable {
         self.photoContent = photoContent
         self.finisher = finisher
         self.retexturer = retexturer
+        self.subjects = subjects
+        self.instructor = instructor
     }
 }
 
