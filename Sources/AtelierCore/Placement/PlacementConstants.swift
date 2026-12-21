@@ -86,6 +86,10 @@ public enum PlacementConstants {
     /// The least distance between two pinches that are read as two points: 0.05 m (about 2″). Source: interpretation.
     public static let minimumPinchSeparation = 0.05
 
+    /// How far a floor or surface piece's width and depth may differ for the panel to offer two pinches across it as a
+    /// round piece: 0.01 m (about ⅜″). Source: interpretation (decision 1296).
+    public static let roundSizeDifference = 0.01
+
     /// How precisely a pinch finds a point: 0.02 m (about ¾″). Source: the spec, a first guess until the device check.
     public static let touchPrecision = 0.02
 
