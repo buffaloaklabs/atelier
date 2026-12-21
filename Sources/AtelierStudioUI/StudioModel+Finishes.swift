@@ -21,9 +21,9 @@
         var sentPageID: UUID?
         /// What that page reads as, which gives the surface's form its kind as the sheet opens (`formKind`).
         var sentPageProduct: SurfacePageReading.Product?
-        /// The pages sent from Safari a tiled image was stored from in this sheet, each with the page address its tile
-        /// records: a Save whose finishes hold such a tile removes the page from the waiting list (decision 1191).
-        var sentPageTiles: [UUID: String] = [:]
+        /// The pages sent from Safari a tiled image was stored from in this sheet, each with the tiled images stored
+        /// from it here: a Save whose finishes hold one of them removes the page from the waiting list (decision 1191).
+        var sentPageTiles: [UUID: Set<SurfaceImage>] = [:]
         /// A Nix reading's image the sheet's form reads as it shows, as `--nix-reading` asks (decision 859); taken once.
         var nixImage: SurfaceImageSource?
         /// The finishes the sheet opened over, the room's or the layout's: Save refuses when they changed meanwhile.

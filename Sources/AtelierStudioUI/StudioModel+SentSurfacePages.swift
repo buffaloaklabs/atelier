@@ -68,24 +68,28 @@
             return finishSheet?.sentPageID
         }
 
-        /// Notes that a tiled image recording `page` was stored from sent page `id` in the open sheet.
-        func noteSentPageTile(_ id: UUID, page: String) {
-            finishSheet?.sentPageTiles[id] = page
+        /// Notes that the tiled image `image` was stored from sent page `id` in the open sheet.
+        func noteSentPageTile(_ id: UUID, image: SurfaceImage) {
+            finishSheet?.sentPageTiles[id, default: []].insert(image)
         }
 
         /// The sheet's Save: closes the sheet at once, then writes `surfaces` as the room's finishes or the layout's
-        /// proposal, and removes every sent page a tile was stored from in the sheet whose tile the finishes now hold.
-        /// A write refused or overtaken leaves the finishes without the tile, so its page stays waiting. The task is
-        /// returned so a caller or a test can wait for it.
+        /// proposal, and removes every sent page a tiled image was stored from in the sheet when the finishes now hold
+        /// one of those images. A write refused or overtaken leaves the finishes without the image, so its page stays
+        /// waiting; so does a room, or for a proposal a layout, changed while the write ran, whose finishes are not the
+        /// ones written. The task is returned so a caller or a test can wait for it.
         @discardableResult
         func saveFinishSheet(_ surfaces: RoomSurfaces?) -> Task<Void, Never>? {
             guard let state = finishSheet else { return nil }
             closeFinishSheet()
+            let room = selectedRoom
+            let variant = activeVariant
             return Task {
                 switch state.target {
                 case .room: await setRoomSurfaces(surfaces, replacing: state.start)
                 case .layout: await setProposedSurfaces(surfaces, replacing: state.start)
                 }
+                guard selectedRoom == room, state.target == .room || activeVariant == variant else { return }
                 let saved = state.target == .room ? roomSurfaces : proposedSurfaces
                 finishSentPages(Self.sentPages(state.sentPageTiles, heldBy: saved))
             }
@@ -97,12 +101,15 @@
             for id in ids.sorted(by: { $0.uuidString < $1.uuidString }) { removeWaitingListing(id) }
         }
 
-        /// The sent pages whose tile, by the page address it records, `surfaces` hold on the floor or any wall.
-        nonisolated static func sentPages(_ tiles: [UUID: String], heldBy surfaces: RoomSurfaces?) -> Set<UUID> {
+        /// The sent pages one of whose tiled images noted in the sheet `surfaces` hold on the floor or any wall. A tile
+        /// from the same page saved earlier is not one of them.
+        nonisolated static func sentPages(
+            _ tiles: [UUID: Set<SurfaceImage>], heldBy surfaces: RoomSurfaces?
+        ) -> Set<UUID> {
             guard let surfaces else { return [] }
             let finishes = [surfaces.floor, surfaces.walls] + surfaces.wallFinishes.map { Optional($0.finish) }
-            let pages = Set(finishes.compactMap { $0?.image?.tile?.page })
-            return Set(tiles.filter { pages.contains($0.value) }.keys)
+            let images = Set(finishes.compactMap { $0?.image })
+            return Set(tiles.filter { !$0.value.isDisjoint(with: images) }.keys)
         }
     }
 

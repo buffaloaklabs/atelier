@@ -73,27 +73,34 @@
             self.state = state
             self.room = room
             self.start = start
-            var floor = start?.floor.map { FinishForm($0) }
-            var walls = start?.walls.map { FinishForm($0) }
-            // Opened from a page sent from Safari (decision 1191): the surface has a form for the tile area to propose
-            // into, of the kind the page reads as.
-            if state.sentPageID != nil, let product = state.sentPageProduct {
-                switch state.surface {
-                case .floor:
-                    var form = floor ?? FinishForm(nil)
-                    form.kind = FinishSheetState.formKind(for: product, current: form.kind)
-                    floor = form
-                case .walls:
-                    var form = walls ?? FinishForm(nil)
-                    form.kind = FinishSheetState.formKind(for: product, current: form.kind)
-                    walls = form
-                }
-            }
-            _floor = State(initialValue: floor)
-            _walls = State(initialValue: walls)
+            let forms = FinishSheet.initialForms(start: start, state: state)
+            _floor = State(initialValue: forms.floor)
+            _walls = State(initialValue: forms.walls)
             var own: [String: FinishForm] = [:]
             for entry in start?.wallFinishes ?? [] { own[entry.wallID] = FinishForm(entry.finish) }
             _own = State(initialValue: own)
+        }
+
+        /// The floor's and the walls' forms as the sheet opens, over `start`. Opened from a page sent from Safari
+        /// (decision 1191), the sheet's surface has a form for the tile area to propose into, empty when it had no
+        /// finish, of the kind the page reads as (`FinishSheetState.formKind`); the other surface's is left as it was.
+        static func initialForms(
+            start: RoomSurfaces?, state: FinishSheetState
+        ) -> (floor: FinishForm?, walls: FinishForm?) {
+            var floor = start?.floor.map { FinishForm($0) }
+            var walls = start?.walls.map { FinishForm($0) }
+            guard state.sentPageID != nil, let product = state.sentPageProduct else { return (floor, walls) }
+            switch state.surface {
+            case .floor:
+                var form = floor ?? FinishForm(nil)
+                form.kind = FinishSheetState.formKind(for: product, current: form.kind)
+                floor = form
+            case .walls:
+                var form = walls ?? FinishForm(nil)
+                form.kind = FinishSheetState.formKind(for: product, current: form.kind)
+                walls = form
+            }
+            return (floor, walls)
         }
 
         /// The surfaces the forms make, the walls' entries in the room's wall order; `nil` when nothing is set. The

@@ -177,7 +177,7 @@
                 from: try #require(read.candidates.first), reading: read.reading, page: read.page, surface: surface
             ).get()
             let image = try await model.storeTiledImage(form, original: pixels).get()
-            model.noteSentPageTile(id, page: try #require(image.tile?.page))
+            model.noteSentPageTile(id, image: image)
             #expect(model.finishSheet?.consumedSentPages == [id])
             return image
         }
@@ -218,6 +218,85 @@
             await model.waitForWaitingListings()
             #expect(model.roomSurfaces?.walls?.name == "Plain")
             #expect(model.waitingListings.contains { $0.id == Self.wallpaper })
+        }
+
+        /// The finishes already held a tile from the same page, saved earlier; this sheet's new tile is cleared before
+        /// Save, so the page is not used by this Save and stays waiting.
+        @Test func anEarlierTileFromTheSamePageLeavesItWaiting() async throws {
+            let (model, _) = try await model(transport: try bothTransport())
+            await model.useSentPageAsSurface(Self.wallpaper)
+            let fresh = try await proposeFromSentPage(model, surface: .wall)
+            model.closeFinishSheet()
+            // An earlier tile of the same page, its size typed otherwise, already on the walls.
+            var earlier = fresh
+            earlier.tile?.repeatWidth = 0.5
+            earlier.tile?.width = 1.0
+            #expect(earlier != fresh && earlier.tile?.page == fresh.tile?.page)
+            var walls = FinishForm(nil)
+            walls.image = earlier
+            await model.setRoomSurfaces(RoomSurfaces(walls: try walls.finish().get()), replacing: model.roomSurfaces)
+            #expect(model.roomSurfaces?.walls?.image == earlier)
+            // This sheet proposes a tile from the page again, then it is cleared: Save keeps the earlier one.
+            await model.useSentPageAsSurface(Self.wallpaper)
+            let again = try await proposeFromSentPage(model, surface: .wall)
+            #expect(again == fresh)
+            let start = try #require(model.finishSheet?.start)
+            await model.saveFinishSheet(start)?.value
+            await model.waitForWaitingListings()
+            #expect(model.roomSurfaces?.walls?.image == earlier)
+            #expect(model.waitingListings.contains { $0.id == Self.wallpaper })
+        }
+
+        @Test func aSaveInAnotherRoomLeavesItWaiting() async throws {
+            let (model, _) = try await model(transport: try bothTransport())
+            await model.useSentPageAsSurface(Self.plank)
+            let image = try await proposeFromSentPage(model, surface: .floor)
+            var floor = FinishForm(nil)
+            floor.kind = .wood
+            floor.image = image
+            // The tiles noted in the sheet, held by finishes, still name only those pages.
+            let tiles = try #require(model.finishSheet?.sentPageTiles)
+            let held = RoomSurfaces(floor: try floor.finish().get())
+            #expect(StudioModel.sentPages(tiles, heldBy: held) == [Self.plank])
+            #expect(StudioModel.sentPages(tiles, heldBy: model.roomSurfaces).isEmpty)
+            // Another room selected while the write runs: its finishes are not the ones written.
+            let task = model.saveFinishSheet(held)
+            model.selectRoom("bedroom-rect")
+            await task?.value
+            await model.waitForWaitingListings()
+            #expect(model.waitingListings.contains { $0.id == Self.plank })
+        }
+
+        @Test func theSheetOpensWithAFormOfThePagesKind() throws {
+            let wood = SurfaceFinish(kind: .wood, color: nil, lrv: nil, name: "Old oak", source: .lab)
+            let start = RoomSurfaces(walls: wood)
+            var floorState = FinishSheetState(target: .room, surface: .floor, start: start)
+            // Not opened from a sent page: the forms are the finishes as they are.
+            var forms = FinishSheet.initialForms(start: start, state: floorState)
+            #expect(forms.floor == nil)
+            #expect(forms.walls?.kind == .wood)
+            // A plank page on a room with no floor: an empty floor form of wood, the walls left alone.
+            floorState.sentPageID = Self.plank
+            floorState.sentPageProduct = .plank
+            forms = FinishSheet.initialForms(start: start, state: floorState)
+            #expect(forms.floor?.kind == .wood)
+            #expect(forms.floor?.image == nil)
+            #expect(forms.walls?.kind == .wood)
+            // A wallpaper on wood walls: the walls' form, its name kept, becomes other; no floor form is made.
+            var wallsState = FinishSheetState(target: .room, surface: .walls, start: start)
+            wallsState.sentPageID = Self.wallpaper
+            wallsState.sentPageProduct = .wallpaper
+            forms = FinishSheet.initialForms(start: start, state: wallsState)
+            #expect(forms.walls?.kind == .other)
+            #expect(forms.walls?.name == "Old oak")
+            #expect(forms.floor == nil)
+            // A tile page on a room with no finishes at all.
+            var tileState = FinishSheetState(target: .layout, surface: .floor, start: nil)
+            tileState.sentPageID = Self.plank
+            tileState.sentPageProduct = .tile
+            forms = FinishSheet.initialForms(start: nil, state: tileState)
+            #expect(forms.floor?.kind == .tile)
+            #expect(forms.walls == nil)
         }
 
         @Test func cancelingLeavesItWaiting() async throws {
@@ -274,7 +353,7 @@
             #expect(abs((form.repeatHeight?.value ?? 0) - 0.6858) < 1e-6)
             #expect(form.page == Self.wallpaperPage)
             let image = try await model.storeTiledImage(form, original: pixels).get()
-            model.noteSentPageTile(id, page: try #require(image.tile?.page))
+            model.noteSentPageTile(id, image: image)
             var walls = FinishForm(nil)
             walls.image = image
             await model.saveFinishSheet(RoomSurfaces(walls: try walls.finish().get()))?.value

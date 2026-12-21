@@ -368,7 +368,7 @@
                 enterImage(image)
                 problem = nil
                 // A tile from a page sent from Safari: a Save holding it removes the page (decision 1191).
-                if let sentID, let page = image.tile?.page { model.noteSentPageTile(sentID, page: page) }
+                if let sentID { model.noteSentPageTile(sentID, image: image) }
             case .failure(let error):
                 problem = error.description
             }
