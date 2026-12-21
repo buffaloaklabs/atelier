@@ -40,6 +40,21 @@ struct ProjectStoreTests {
         }
     }
 
+    /// A yaw a person typed, off every direction of the room, is saved and read back as it was (decision 1398).
+    @Test func aFreeYawReloads() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        var layout = Samples.layout
+        layout.provenance.createdAt = date
+        let index = try #require(layout.items.firstIndex { $0.id == "lamp-1" })
+        layout.items[index].yawDegrees = 22.5
+        try store.save(layout: layout, variant: "main")
+        let reloaded = try ProjectStore(url: package).layout(variant: "main")
+        #expect(reloaded.item("lamp-1")?.yawDegrees == 22.5)
+        #expect(reloaded == layout)
+    }
+
     @Test func saveAndReloadRoundTrips() throws {
         let (directory, package) = try scratch()
         defer { try? FileManager.default.removeItem(at: directory) }

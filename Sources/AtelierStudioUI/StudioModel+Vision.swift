@@ -252,14 +252,14 @@
         static func exportOptions(_ plan: VisionExport) -> USDExportOptions {
             USDExportOptions(
                 includeCeiling: plan.includeCeiling, wallOpacity: plan.wallOpacity, pieceModels: plan.pieceModels,
-                imageFiles: plan.imageFiles, rugImages: plan.rugImages)
+                imageFiles: plan.imageFiles, pieceImages: plan.pieceImages)
         }
 
         /// How long a send or Export USDZ… waits for the images it names before it draws the rest in their colors.
         static let imageDownloadWait: Duration = .seconds(10)
 
-        /// Asks iCloud Drive for the images the room's walls and the layout's rugs show, by name, before an export reads
-        /// them, and waits at most `imageDownloadWait` (decision 825). A failure or a timeout is ignored: an image still
+        /// Asks iCloud Drive for the images the floor, the walls, the rugs and the wall art show, by name, before an
+        /// export reads them, and waits at most `imageDownloadWait` (decisions 825 and 1194). A failure or a timeout is ignored: an image still
         /// missing is drawn in its color, and the exporter says so.
         func downloadImages(room: Room, layout: Layout) async {
             let pieces =

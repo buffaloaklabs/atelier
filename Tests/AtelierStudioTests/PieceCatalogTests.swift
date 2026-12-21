@@ -95,8 +95,8 @@ final class PieceCatalogTests {
     }
 
     @Test func aNewerCatalogIsRefused() throws {
-        try writeCatalogText(#"{"schemaVersion": 7, "pieces": [], "somethingNew": true}"#)
-        #expect(throws: PieceCatalogError.newerSchemaVersion(found: 7, supported: 6)) { try self.catalog().pieces() }
+        try writeCatalogText(#"{"schemaVersion": 8, "pieces": [], "somethingNew": true}"#)
+        #expect(throws: PieceCatalogError.newerSchemaVersion(found: 8, supported: 7)) { try self.catalog().pieces() }
     }
 
     // MARK: A suggestion's origin (decision 953)

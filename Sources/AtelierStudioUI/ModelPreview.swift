@@ -67,9 +67,14 @@
 
         /// The model turned by `yawDegrees` about +Y, as `PieceModelNormalizer` will turn it, drawn `size` points at
         /// `scale` pixels a point; without the front arrow when `showsArrow` is false, as the style judge sees it
-        /// (decision 1062).
-        func image(turnedBy yawDegrees: Double, size: CGSize, scale: CGFloat, showsArrow: Bool = true) -> CGImage? {
-            arrow.isHidden = !showsArrow
+        /// (decision 1062). `sidebar` draws it as the sidebar's thumbnail does (decision 1395): no arrow and no floor,
+        /// on a clear background, from further to the side and back, so a three-quarter view fits the square.
+        func image(
+            turnedBy yawDegrees: Double, size: CGSize, scale: CGFloat, showsArrow: Bool = true, sidebar: Bool = false
+        ) -> CGImage? {
+            arrow.isHidden = !showsArrow || sidebar
+            floor.isHidden = sidebar
+            scene.background.contents = sidebar ? NSColor.clear : NSColor(calibratedWhite: 0.93, alpha: 1)
             turn.eulerAngles = SCNVector3(0, CGFloat(yawDegrees * .pi / 180), 0)
             center.position = SCNVector3Zero
             let (low, high) = center.boundingBox
@@ -104,10 +109,18 @@
             arrow.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
             arrow.position = SCNVector3(0, 0.002, CGFloat(depth / 2 + head * 1.1))
 
-            let distance = reach * 2.6
-            camera.position = SCNVector3(
-                CGFloat(distance * 0.45), CGFloat(height * 0.5 + distance * 0.5), CGFloat(distance * 0.85))
-            camera.look(at: SCNVector3(0, CGFloat(height * 0.35), 0))
+            if sidebar {
+                // A three-quarter view from the front and a little above, the model's middle in the middle.
+                let distance = reach * 3.1
+                camera.position = SCNVector3(
+                    CGFloat(distance * 0.62), CGFloat(height * 0.5 + distance * 0.42), CGFloat(distance * 0.66))
+                camera.look(at: SCNVector3(0, CGFloat(height * 0.45), 0))
+            } else {
+                let distance = reach * 2.6
+                camera.position = SCNVector3(
+                    CGFloat(distance * 0.45), CGFloat(height * 0.5 + distance * 0.5), CGFloat(distance * 0.85))
+                camera.look(at: SCNVector3(0, CGFloat(height * 0.35), 0))
+            }
             let pixels = CGSize(width: size.width * scale, height: size.height * scale)
             let image = renderer.snapshot(atTime: 0, with: pixels, antialiasingMode: .multisampling4X)
             return image.cgImage(forProposedRect: nil, context: nil, hints: nil)

@@ -34,9 +34,12 @@
         /// The runner-up, when close behind.
         var runnerUpStyleID: String? { piecesStyle?.runnerUp?.profileID }
 
-        /// Each style's title, by ID.
+        /// Each style's title inside a sentence about the pieces, by ID: the personal profile's is "your taste"
+        /// (decision 1399).
         var styleTitles: [String: String] {
-            Dictionary(pieceStyleProfiles.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+            Dictionary(
+                pieceStyleProfiles.map { ($0.id, PieceStyleText.title(of: $0, starts: false)) },
+                uniquingKeysWith: { first, _ in first })
         }
 
         /// "Closest to your pieces: Mid-Century Modern, then Retro · from 3 of 4 placed pieces"; `nil` when nothing is
@@ -58,8 +61,8 @@
         // MARK: The owner's choice
 
         /// Sets the owner's choice for piece `id`: `typical` and `compatible` profile IDs, either may be empty, so the
-        /// owner can say a piece is compatible only or typical of nothing (decision 1074). Clear My Choice is the only
-        /// way to remove a choice. A catalog edit with no undo.
+        /// owner can say a piece is compatible only or typical of nothing (decision 1074). Only
+        /// `clearPieceStyleChoice(of:)` removes a choice. A catalog edit with no undo.
         func setPieceStyleChoice(typical: [String], compatible: [String], of id: String) {
             let choice = PieceStyle.Choice(
                 typical: typical, compatible: compatible.filter { !typical.contains($0) }, date: Date())
@@ -200,16 +203,26 @@
             }
             if let refusal = summary.refusal {
                 pieceStyleNotes[id] = refusal
-            } else if let kind = summary.failed[id] {
-                pieceStyleNotes[id] = PieceSheetText.judgeFailure(kind)
-            } else if summary.unreadablePhotos.contains(id), !summary.judged.contains(id) {
-                pieceStyleNotes[id] = "The photo could not be read, and the piece has no model to judge instead."
             } else if summary.noSource.contains(id) {
                 pieceStyleNotes[id] = "The piece has no photo on this Mac and no model to judge its style from."
-            } else if summary.changedMeanwhile.contains(id) {
-                pieceStyleNotes[id] = "The piece's photo or model changed while it was judged; judge it again."
+            } else if let note = styleJudgingNote(for: id, summary: summary) {
+                pieceStyleNotes[id] = note
             }
             reloadPieces(readingPlacements: false)
+        }
+
+        /// Why a pass gave piece `id` no reading, in the piece sheet's words, which Judge Styles of All Pieces… also
+        /// tells (decision 1396); `nil` when it was judged, or left alone as current or the owner's.
+        func styleJudgingNote(for id: String, summary: PieceStyleJudgingSummary) -> String? {
+            if let kind = summary.failed[id] {
+                PieceSheetText.judgeFailure(kind)
+            } else if summary.unreadablePhotos.contains(id), !summary.judged.contains(id) {
+                "The photo could not be read, and the piece has no model to judge instead."
+            } else if summary.changedMeanwhile.contains(id) {
+                "The piece's photo or model changed while it was judged; judge it again."
+            } else {
+                nil
+            }
         }
 
         /// Waits for every judging call started, for tests and screenshots.

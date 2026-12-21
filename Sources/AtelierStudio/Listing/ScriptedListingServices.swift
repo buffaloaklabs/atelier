@@ -37,13 +37,21 @@ public struct ListingScript: Codable, Sendable, Equatable {
     /// Each made-up host's `robots.txt`, by host, which the stand-in network answers; a host not listed answers
     /// nothing, so a read on its own skips its pages (decision 1131).
     public var robots: [String: String]
+    /// The kind a made-up extraction proposes for the page, through `ScriptedKindExtractor`, so a page whose name
+    /// says nothing of its kind is read as that kind with no model call (decision 1200); none, no extraction.
+    public var kind: FurnitureKind?
+    /// The page photo, counted from 0, served as the assets' made-up framed print (`Assets.artPhoto`), for a wall art
+    /// page (decision 1200).
+    public var artPhoto: Int?
 
     public init(
         page: String?, pageFailure: PageFailure? = nil, withoutPageModels: Bool = false, generator: Generator = .done,
         photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10, cataloged: Bool = false,
-        texturedModels: Bool = false, robots: [String: String] = [:]
+        texturedModels: Bool = false, robots: [String: String] = [:], kind: FurnitureKind? = nil, artPhoto: Int? = nil
     ) {
         self.robots = robots
+        self.kind = kind
+        self.artPhoto = artPhoto
         self.page = page
         self.pageFailure = pageFailure
         self.withoutPageModels = withoutPageModels
@@ -57,7 +65,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD, cataloged, texturedModels
-        case robots
+        case robots, kind, artPhoto
     }
 
     /// Every key but `page` or `pageFailure` may be left out, for its default.
@@ -73,6 +81,8 @@ public struct ListingScript: Codable, Sendable, Equatable {
         cataloged = try container.decodeIfPresent(Bool.self, forKey: .cataloged) ?? false
         texturedModels = try container.decodeIfPresent(Bool.self, forKey: .texturedModels) ?? false
         robots = try container.decodeIfPresent([String: String].self, forKey: .robots) ?? [:]
+        kind = try container.decodeIfPresent(FurnitureKind.self, forKey: .kind)
+        artPhoto = try container.decodeIfPresent(Int.self, forKey: .artPhoto)
     }
 }
 
@@ -95,6 +105,8 @@ public struct ScriptedListingServices: Sendable {
         public var retexturedModel: URL?
         /// The same models textured, for a script with `texturedModels` (decision 680).
         public var textured: Textured?
+        /// A made-up photo of a framed print on a wall, served for a script's `artPhoto` (decision 1200).
+        public var artPhoto: URL?
 
         /// Textured models in place of `model`, `generatedModel` and `retexturedModel`, and the stand-in finisher's
         /// paint for them.
@@ -174,10 +186,17 @@ public struct ScriptedListingServices: Sendable {
                     ? script.photoStats[index]
                     : PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
                 let clean = ProductPhotoRanking.isClean(value)
-                transport.stub(photo.absoluteString, .file(clean ? assets.productPhoto : assets.roomPhoto))
+                if index == script.artPhoto, let art = assets.artPhoto {
+                    transport.stub(photo.absoluteString, .file(art))
+                } else {
+                    transport.stub(photo.absoluteString, .file(clean ? assets.productPhoto : assets.roomPhoto))
+                }
                 stats[photo.lastPathComponent] = value
             }
         }
+        // The owner's made-up photos, which are PNGs, sample as room scenes; the page's photos keep their own
+        // (decision 1280).
+        stats["png"] = PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
         let generator: StandInGenerator? =
             switch script.generator {
             case .done: StandInGenerator(.done(model: assets.generatedModel))
@@ -194,7 +213,8 @@ public struct ScriptedListingServices: Sendable {
             catalog: LocalProductCatalog(url: catalogURL),
             preparer: StandInPreparer(working: assets.model, workingTriangles: 12_000), generator: generator,
             spending: generator == nil && retexturer == nil ? nil : spending, photos: StandInPhotoSampler(stats),
-            extractor: nil, finisher: StandInFinisher(paint: assets.paint), retexturer: retexturer)
+            extractor: script.kind.map { ScriptedKindExtractor(kind: $0) },
+            finisher: StandInFinisher(paint: assets.paint), retexturer: retexturer)
     }
 
     /// With `cataloged`, reads the page at `url` and takes its own model into the catalog, as a listing would, so the
@@ -210,6 +230,24 @@ public struct ScriptedListingServices: Sendable {
     public init(scriptAt url: URL, assets: Assets, catalogURL: URL) throws {
         let script = try ContractCoding.decoder.decode(ListingScript.self, from: Data(contentsOf: url))
         try self.init(script: script, fixtures: try FixtureCatalog(), assets: assets, catalogURL: catalogURL)
+    }
+}
+
+/// A made-up extraction for `ListingScript.kind` (decision 1200): it proposes the kind and nothing else, with no model
+/// call, under the one model name `stand-in`.
+public struct ScriptedKindExtractor: PieceExtracting {
+    public let kind: FurnitureKind
+
+    public init(kind: FurnitureKind) {
+        self.kind = kind
+    }
+
+    public var modelNames: [String] { ["stand-in"] }
+
+    public func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+        -> PieceFormProposal
+    {
+        PieceFormProposal(kind: kind)
     }
 }
 
