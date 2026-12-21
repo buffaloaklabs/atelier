@@ -60,7 +60,7 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
                           in the text), `PlaybookSelection` (the entries for a prompt, placeholders filled in)
 Sources/AtelierDesigner/  Model-facing `@Generable` wire types, their validating conversion, prompt conventions, the critique
                           loop and `ReportFormatter`; `StyleJudge`, `StyleJudgePrompt` and `StyleJudgmentWire`, the
-                          suggestions bake-off's style judge (decision 784)
+                          suggestions bake-off's style judge (decision 784); `PhotoInstructionReader`, `PhotoInstructionPrompt` and `PhotoReadingWire`, the call that reads or writes a photo's instruction and names the objects to keep (decision 1333)
 Sources/AtelierDesignerTestSupport/  `ScriptedLanguageModel`, the model every unit test uses instead of a real one
 Sources/AtelierPluginTestSupport/  `MockCatalogPlugin`: a made-up catalog plugin (manifest, folder, feed, stand-in network, install and run) the plugin
                           tests share (decision 935), and `GatedClock`, a pacer clock that moves only when a sleep returns
@@ -152,7 +152,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `ListingServices`, the seams (`ProductPageLoading`, `HTTPTransport`, `ModelPreparing`,
                           `ModelGenerating`, `GenerationSpending`, `SecretStore`, `LibrarySearching`, `PhotoSampling`,
                           `DatasetLooking`) and their stand-ins, `ListingParser` (a page to a `ProductListing`),
-                          `ListingProposal`, `SelectionReader` (a page's selection, decision 542), `SelectionText` (it in words), `BuiltInFinish` (leg finishes, made-up colors), `SelectionPhotoMatch` (a photo's words against the selection, decision 543), `PhotoContentChecking` (a photo's words or several pieces, decision 544), `ModelFinishing` and `FinishPlan` (a model finished to the page's selection: mirrored to its hand, its fabric and legs baked; decisions 545 and 547), `ProductPhotoRanking`, `GenerationSettings`, `DatasetMatchIndex`, `ModelRetexturing` and `RetextureJob` (Retexture with Tripo…, a paid retexture of a piece's original model; decision 568) and
+                          `ListingProposal`, `SelectionReader` (a page's selection, decision 542), `SelectionText` (it in words), `BuiltInFinish` (leg finishes, made-up colors), `SelectionPhotoMatch` (a photo's words against the selection, decision 543), `PhotoContentChecking` (a photo's words or several pieces, decision 544), `PhotoInstructing` with `StandInPhotoInstructor` and `PhotoInstructionSetting` (a photo's instruction read or written by one counted call, and Settings' model or Off; decision 1333), `ModelFinishing` and `FinishPlan` (a model finished to the page's selection: mirrored to its hand, its fabric and legs baked; decisions 545 and 547), `ProductPhotoRanking`, `GenerationSettings`, `DatasetMatchIndex`, `ModelRetexturing` and `RetextureJob` (Retexture with Tripo…, a paid retexture of a piece's original model; decision 568) and
                           `ScriptedListingServices` (a made-up listing replayed for tests and screenshots); Send to
                           Drawing Room's queue (decisions 501 to 515): `QueuedProductPage` (a captured page's file),
                           `ListingQueue` (the extension's write to the inbox, the app's collection into
@@ -309,7 +309,7 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
 Sources/AtelierStudioModels/  macOS only: `StudioCallBudget` (one count of the studio's calls per launch, every call in
                           the ledger, and the tally; decision 371) and `StudioPieceExtractor`, the piece extraction
                           through `ModelRegistry`, handed to the app as a `PieceExtracting` (decision 310);
-                          `StudioPieceStyleJudge` (a piece's style judged through the launch's budget; decision 1063), `LiveClaudeAccountReader` (Settings' Claude account from `claude auth status`; decision 1181), `StudioDesigner` (one designer call over the generators and the solver; decision 374) and
+                          `StudioPieceStyleJudge` (a piece's style judged through the launch's budget; decision 1063), `StudioPhotoInstructor` (a photo's instruction read through the launch's budget, behind `PhotoInstructing`; decision 1333), `LiveClaudeAccountReader` (Settings' Claude account from `claude auth status`; decision 1181), `StudioDesigner` (one designer call over the generators and the solver; decision 374) and
                           `StudioCritic` (the critique loop; decision 375), and `StudioAppSupport` (the app's
                           `StudioServices` in one call, the live listing services and the Keychain, and the end of every
                           CLI on quit; decision 376), and `LiveListingInbox`, the only code that names the app group and

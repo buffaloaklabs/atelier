@@ -30,6 +30,13 @@ public struct GenerationInput: Codable, Sendable, Equatable {
 
     /// The longest instruction kept, in characters: 500.
     public static let maximumInstructionLength = 500
+    /// An instruction as one line, trimmed, at most `maximumInstructionLength` characters: the rule the owner's typed
+    /// text and a model's written instruction share (decision 1333).
+    public static func cleanedInstruction(_ text: String) -> String {
+        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return String(line.prefix(maximumInstructionLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The prepared image's place in a catalog entry's folder.
     public static let preparedFileName = "photos/generation-input.png"
 

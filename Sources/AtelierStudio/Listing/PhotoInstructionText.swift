@@ -39,9 +39,7 @@ public enum PhotoInstructionText {
 
     /// Typed text as one line, trimmed, at most `GenerationInput.maximumInstructionLength` characters.
     public static func cleaned(_ text: String) -> String {
-        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return String(line.prefix(GenerationInput.maximumInstructionLength))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        GenerationInput.cleanedInstruction(text)
     }
 
     /// "Kept 2 of 4 parts. Click a part to keep or drop it."
