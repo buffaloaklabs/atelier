@@ -38,14 +38,14 @@ enum ClosetEvaluation {
         profile: DesignProfile?
     ) -> RuleReport? {
         let split = ClosetRegions.split(layout, in: prepared.room)
-        let preparedClosets = Dictionary(
-            prepared.closets.map { ($0.closetID, $0) }, uniquingKeysWith: { first, _ in first })
+        // The solver, live checks and repair put nothing in a closet: return before any setup.
+        guard !split.closets.isEmpty else { return nil }
         // A closet that could not be built as a room (validation keeps one from reaching here) leaves its items with
         // the room's, which check them as they always did.
         var roomLayout = split.room
         var groups: [(closet: PreparedRoom.PreparedCloset, items: [PlacedItem])] = []
         for group in split.closets {
-            if let closet = preparedClosets[group.closetID] {
+            if let closet = prepared.closets.first(where: { $0.closetID == group.closetID }) {
                 groups.append((closet, group.items))
             } else {
                 roomLayout = ClosetRegions.rejoin(roomLayout, group.items)
@@ -76,6 +76,9 @@ enum ClosetEvaluation {
         _ groups: [(closet: PreparedRoom.PreparedCloset, items: [PlacedItem])], into run: inout RuleCatalog.RuleRun,
         from catalog: RuleCatalog, layout: Layout, mode: EvaluationMode
     ) {
+        // Each list is filtered once per evaluation, and only when a closet of its kind holds items.
+        let walkIn = groups.contains { $0.closet.isWalkIn } ? walkInRules(of: catalog) : []
+        let reachIn = groups.contains { !$0.closet.isWalkIn } ? reachInRules(of: catalog) : []
         var indexByRule: [RuleID: Int] = [:]
         for (index, rule) in run.rules.enumerated() { indexByRule[rule.id] = index }
         var onlyNotApplicable = Set(
@@ -88,7 +91,7 @@ enum ClosetEvaluation {
             let context = RuleContext(
                 prepared: closet.room, layout: closetLayout, buildsDetail: mode.buildsDetail,
                 runsSoftRules: mode.runsSoftRules)
-            let rules = closet.isWalkIn ? walkInRules(of: catalog) : reachInRules(of: catalog)
+            let rules = closet.isWalkIn ? walkIn : reachIn
             for rule in rules where mode.runsSoftRules || rule.severity == .hard {
                 guard let index = indexByRule[rule.id] else { continue }
                 var found = rule.evaluate(context).filter { $0.status != .notApplicable }

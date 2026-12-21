@@ -157,9 +157,9 @@ public struct RuleCatalog: Sendable {
     }
 
     /// The report on `run`, its soft findings deferred under `profile` (with `context`'s layout and room) first.
-    private func report(_ run: RuleRun, context: RuleContext, mode: EvaluationMode, profile: DesignProfile?)
-        -> RuleReport
-    {
+    private func report(
+        _ run: consuming RuleRun, context: RuleContext, mode: EvaluationMode, profile: DesignProfile?
+    ) -> RuleReport {
         var run = run
         let deferrals = Self.defer(&run, layout: context.layout, room: context.prepared, mode: mode, profile: profile)
         return report(run, mode: mode, profile: profile, deferrals: deferrals)

@@ -83,6 +83,18 @@ struct ClosetEvaluationTests {
         }
     }
 
+    @Test func theClosetPassStepsAsideWhenNoItemStandsInACloset() throws {
+        let prepared = try PreparedRoom(ClosetSamples.hallWithCloset())
+        let roomOnly = try layout([roomDresser]).validated(in: prepared.room)
+        #expect(
+            ClosetEvaluation.evaluate(.standard, prepared: prepared, layout: roomOnly, mode: .full, profile: nil) == nil
+        )
+        let withCloset = try layout([roomDresser, walkInDresser]).validated(in: prepared.room)
+        #expect(
+            ClosetEvaluation.evaluate(.standard, prepared: prepared, layout: withCloset, mode: .full, profile: nil)
+                != nil)
+    }
+
     @Test func aRoomWithoutClosetsPreparesNone() throws {
         #expect(try PreparedRoom(ClosetSamples.hall()).closets.isEmpty)
         let prepared = try PreparedRoom(ClosetSamples.hallWithCloset())
