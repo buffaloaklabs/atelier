@@ -835,6 +835,82 @@ final class ListingJobTests {
         }
     }
 
+    /// A scripted extraction that proposes wall art with `width` and `height` in inches.
+    private struct SizedExtractor: PieceExtracting {
+        var width: Double
+        var height: Double
+        var modelNames: [String] { ["made-up-model"] }
+        func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+            -> PieceFormProposal
+        {
+            PieceFormProposal(
+                kind: .wallArt,
+                width: PieceFormProposal.Dimension(meters: width * 0.0254, quote: Self.quote(width)),
+                height: PieceFormProposal.Dimension(meters: height * 0.0254, quote: Self.quote(height)))
+        }
+        static func quote(_ inches: Double) -> String {
+            inches == inches.rounded() ? "\(Int(inches)) in" : "\(inches) in"
+        }
+    }
+
+    /// The extraction's width and height are a guess when the page states no art size: they are cleared, each with a
+    /// sentence, never kept as read.
+    @Test func aGuessedArtSizeIsNotKeptAsRead() async throws {
+        var page = try Self.page("wall-art-framed")
+        page.detailsText = "Frame: black wood, 1 in wide\nReady to hang."
+        page.visibleText = "Made-Up Harbor at Dusk\nBy Made-Up Print House\n$189.00\nReady to hang."
+        var setup = try setup(page: .success(page))
+        setup.services.extractor = SizedExtractor(width: 20, height: 30)
+        let review = try await job(setup).read(extractionModel: "made-up-model")
+        #expect(review.isWallArt)
+        #expect(review.proposal.width == nil)
+        #expect(review.proposal.height == nil)
+        #expect(
+            review.proposal.dropped.contains(
+                "The width it gave, 20 in, is not a size the page states; type the artwork's size."))
+        #expect(
+            review.proposal.dropped.contains(
+                "The height it gave, 30 in, is not a size the page states; type the artwork's size."))
+    }
+
+    /// The page's framed size replaces the lettered one the merge kept: the merge's sentence about the lettered size is
+    /// gone, and the extraction's value is set against the framed size instead.
+    @Test func theArtSizeReplacesAStaleDroppedSentence() async throws {
+        var page = try Self.page("wall-art-lettered")
+        page.visibleText += "\nFramed size 26 x 38 in"
+        var setup = try setup(page: .success(page))
+        setup.services.extractor = SizedExtractor(width: 24.5, height: 38)
+        let review = try await job(setup).read(extractionModel: "made-up-model")
+        #expect(abs((review.proposal.width?.meters ?? 0) - 26 * 0.0254) < 1e-9)
+        #expect(!review.proposal.dropped.contains { $0.contains("24\"W") })
+        #expect(
+            review.proposal.dropped.contains(
+                "The width it gave, 24.5 in, differs from the page's Framed size 26 x 38 in; the page's is kept."))
+        // The height it gave is the framed height: nothing is said of it.
+        #expect(!review.proposal.dropped.contains { $0.hasPrefix("The height it gave") })
+    }
+
+    /// A page that lists no photos asks for none and says to drop one.
+    @Test func aPageWithNoPhotosSaysDropOne() async throws {
+        var page = try Self.page("wall-art-framed")
+        page.images = []
+        page.openGraphImages = []
+        page.jsonLD = [
+            #"{"@context": "https://schema.org/", "@type": "Product", "name": "Made-Up Harbor at Dusk", "#
+                + #""offers": {"@type": "Offer", "price": "189.00", "priceCurrency": "USD"}}"#
+        ]
+        #expect(ListingParser.parse(page).photos.isEmpty)
+        var setup = try setup(page: .success(page))
+        setup.services.extractor = KindExtractor(kind: .wallArt)
+        let job = job(setup)
+        #expect(try await job.read(extractionModel: "made-up-model").isWallArt)
+        let search = await job.findArtPhotos()
+        #expect(search.result == .none(reason: ListingJob.noArtPhotoListedReason))
+        #expect(ListingJob.noArtPhotoListedReason.hasSuffix(ArtText.dropThePhoto))
+        #expect(setup.transport.requests.isEmpty)
+        #expect(setup.generator.callCount == 0)
+    }
+
     @Test func noPhotoDownloadedSaysDropOne() async throws {
         let page = try Self.page("wall-art-framed")
         let setup = try setup(page: .success(page))

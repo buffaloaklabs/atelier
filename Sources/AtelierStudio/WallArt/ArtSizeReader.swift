@@ -87,20 +87,46 @@ public enum ArtSizeReader {
         return joined.filter { $0.count <= maximumLineLength }
     }
 
-    /// A known label with nothing after it but a colon.
+    /// A known label, perhaps with more words before its colon, with nothing after it: "Art Print Size:".
     static func isLabelAlone(_ line: String) -> Bool {
-        guard let match = line.prefixMatch(of: labelPattern) else { return false }
-        return line[match.range.upperBound...].allSatisfy { $0 == ":" || $0.isWhitespace }
+        guard let (_, value) = labeled(line) else { return false }
+        return value.allSatisfy { $0 == ":" || $0.isWhitespace }
     }
+
+    /// The most characters of words read between a label and its colon: "Print Size" in "Art Print Size:".
+    static let maximumLabelWordsLength = 40
+
+    /// A line that starts with a known label: the label, and what follows it. More words between the label and a
+    /// colon are part of the label ("Art Print Size: 24 x 36 in", "Outer Frame: …", "Overall Size (Framed): …"),
+    /// when they hold no digit; a frame or an overall size they name makes a print's label that one.
+    static func labeled(_ line: String) -> (label: ArtSizeReading.Label, value: Substring)? {
+        guard let match = line.prefixMatch(of: labelPattern) else { return nil }
+        var label = self.label(String(match.output.label))
+        let rest = line[match.range.upperBound...]
+        let start = rest.drop { $0.isWhitespace || $0 == ":" || $0 == "-" || $0 == "–" }
+        guard start.first?.isNumber != true, rest.first?.isWhitespace == true || rest.first == ":",
+            let colon = rest.firstIndex(of: ":")
+        else { return (label, rest) }
+        let words = rest[..<colon]
+        guard words.count <= maximumLabelWordsLength, !words.contains(where: \.isNumber) else { return (label, rest) }
+        if label == .print, let named = words.firstMatch(of: namedFrame) {
+            let word = named.output.word.lowercased()
+            label = word == "framed" || word == "with frame" ? .framed : .overall
+        }
+        return (label, rest[colon...])
+    }
+
+    /// A frame or an overall size named among a label's further words.
+    nonisolated(unsafe) static let namedFrame = /(?i)\b(?<word>framed|with frame|overall|outer|outside)\b/
 
     /// One line's size: its label, then a lettered run naming width and height, else an unlettered run of two or
     /// three. The line's own leading word before a colon is kept as its name, which a selection may name ("Medium").
     static func reading(ofLine line: String) -> (reading: ArtSizeReading, name: String?)? {
         var label: ArtSizeReading.Label?
         var rest = Substring(line)
-        if let match = line.prefixMatch(of: labelPattern) {
-            label = self.label(String(match.output.label))
-            rest = line[match.range.upperBound...]
+        if let found = labeled(line) {
+            label = found.label
+            rest = found.value
         }
         let value = rest.trimmingCharacters(in: CharacterSet(charactersIn: ":-–\t ").union(.whitespaces))
         guard value.first?.isNumber == true || label == nil else { return nil }
@@ -135,7 +161,7 @@ public enum ArtSizeReader {
     /// them from a line or from the product record's own width and height.
     static func structuredReading(_ dimensions: StructuredDimensions) -> (reading: ArtSizeReading, name: String?)? {
         guard let width = dimensions.width, let height = dimensions.height else { return nil }
-        let label = width.quote.prefixMatch(of: labelPattern).map { self.label(String($0.output.label)) } ?? .lettered
+        let label = labeled(width.quote)?.label ?? .lettered
         return (ArtSizeReading(width: width, height: height, depth: dimensions.depth, label: label), nil)
     }
 
@@ -198,12 +224,39 @@ public enum ArtSizeReader {
         if let address = selection.variantURL, let variant = variants.first(where: { $0.url == address }) {
             return variant
         }
-        let values = selection.options.map { $0.value.lowercased() }
+        let values = selection.options.map { words($0.value) }.filter { !$0.isEmpty }
         guard !values.isEmpty else { return nil }
-        return variants.first { variant in
-            guard let name = variant.name?.lowercased() else { return false }
-            return values.allSatisfy { name.contains($0) }
+        // A name, or a whole part of one between separators ("Large" in "Large / Black"), that is each value.
+        if let whole = variants.first(where: { variant in
+            let parts = nameParts(variant.name)
+            return values.allSatisfy { parts.contains($0) }
+        }) {
+            return whole
         }
+        // Else each value's words, whole and in order, in one variant's name alone: "Large" in two names is no choice.
+        let worded = variants.filter { variant in
+            let name = words(variant.name ?? "")
+            return values.allSatisfy { contains(name, $0) }
+        }
+        return worded.count == 1 ? worded[0] : nil
+    }
+
+    /// A name's lowercased words, split at anything but a letter or a digit.
+    static func words(_ text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    /// A variant's name and each part of it between separators (`/`, `,`, `|`, ` - `, parentheses), as words.
+    static func nameParts(_ name: String?) -> [[String]] {
+        guard let name else { return [] }
+        let parts = name.replacingOccurrences(of: " - ", with: "/").split { "/,|()–".contains($0) }.map(String.init)
+        return ([name] + parts).map(words).filter { !$0.isEmpty }
+    }
+
+    /// Whether `words` holds `run` whole and in order.
+    static func contains(_ words: [String], _ run: [String]) -> Bool {
+        guard run.count <= words.count else { return false }
+        return (0...(words.count - run.count)).contains { Array(words[$0..<($0 + run.count)]) == run }
     }
 
     /// A variant's size: its lettered width and height, its depth the thickness, else the plan size in its name as

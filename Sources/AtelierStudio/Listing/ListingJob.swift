@@ -221,7 +221,7 @@ public actor ListingJob {
         let kind = proposal.kind ?? SuggestionKindKeywords.kind(name: listing.name ?? "", category: nil)
         let isWallArt = kind == .wallArt
         if isWallArt {
-            proposal = Self.wallArtProposal(proposal, listing: listing)
+            proposal = Self.wallArtProposal(proposal, listing: listing, extracted: extracted)
             notes.append(ArtText.reviewLine)
         }
         let review = ListingReview(listing: listing, proposal: proposal, notes: notes, isWallArt: isWallArt)
@@ -232,16 +232,40 @@ public actor ListingJob {
     /// The quote a typical wall art depth is proposed with.
     public static let typicalDepthQuote = "Typical depth for wall art"
 
-    /// A wall art proposal (decision 1197): its kind, the page's art size in place of its width, height and, when read,
-    /// depth, and a missing depth proposed at `ArtSizeReader.typicalDepth`.
-    static func wallArtProposal(_ merged: PieceFormProposal, listing: ProductListing) -> PieceFormProposal {
+    /// A wall art proposal (decisions 1197 and 1199): its kind, the page's art size in place of its width, height
+    /// and, when read, depth, and a missing depth proposed at `ArtSizeReader.typicalDepth`. A width or height the
+    /// reader replaces loses the merge's sentence about it, and the extraction's value, when it differs, is set against
+    /// the art size instead. When the reader finds no size, a width or height the page's record did not give is the
+    /// extraction's guess: it is cleared, with a sentence, so it is never proposed as read.
+    static func wallArtProposal(_ merged: PieceFormProposal, listing: ProductListing, extracted: PieceFormProposal?)
+        -> PieceFormProposal
+    {
         var proposal = merged
         proposal.kind = .wallArt
+        let axes: [(String, WritableKeyPath<PieceFormProposal, PieceFormProposal.Dimension?>, ReadValue<Double>?)] = [
+            ("width", \.width, listing.dimensions.width),
+            ("height", \.height, listing.dimensions.height),
+        ]
         if let size = ArtSizeReader.read(listing) {
-            proposal.width = PieceFormProposal.Dimension(meters: size.width.value, quote: size.width.quote)
-            proposal.height = PieceFormProposal.Dimension(meters: size.height.value, quote: size.height.quote)
+            for (word, path, _) in axes {
+                let read = word == "width" ? size.width : size.height
+                proposal.dropped.removeAll { $0.hasPrefix("The \(word) it gave,") }
+                proposal[keyPath: path] = PieceFormProposal.Dimension(meters: read.value, quote: read.quote)
+                if let other = extracted?[keyPath: path], abs(other.meters - read.value) > read.value * 0.005 {
+                    proposal.dropped.append(
+                        "The \(word) it gave, \(other.quote), differs from the page's \(read.quote); the page's is "
+                            + "kept.")
+                }
+            }
             if let depth = size.depth {
                 proposal.depth = PieceFormProposal.Dimension(meters: depth.value, quote: depth.quote)
+            }
+        } else {
+            for (word, path, structured) in axes where structured == nil {
+                guard let guessed = proposal[keyPath: path] else { continue }
+                proposal[keyPath: path] = nil
+                proposal.dropped.append(
+                    "The \(word) it gave, \(guessed.quote), is not a size the page states; type the artwork's size.")
             }
         }
         if proposal.depth == nil {
@@ -390,17 +414,19 @@ public actor ListingJob {
     /// `maximumPhotoBytes`, and nothing else asked: no catalog, pending generation, page model, library or offer.
     public func findArtPhotos(progress: @escaping @Sendable (String) -> Void = { _ in }) async -> ModelSearch {
         let photos = review?.listing.photos ?? []
-        if !photos.isEmpty {
-            progress("Downloading the photos…")
-            let downloaded = await download(photos: photos)
-            if !downloaded.isEmpty { return ModelSearch(result: .wallArt(photos: downloaded), notes: []) }
-        }
+        guard !photos.isEmpty else { return ModelSearch(result: .none(reason: Self.noArtPhotoListedReason), notes: []) }
+        progress("Downloading the photos…")
+        let downloaded = await download(photos: photos)
+        if !downloaded.isEmpty { return ModelSearch(result: .wallArt(photos: downloaded), notes: []) }
         return ModelSearch(result: .none(reason: Self.noArtPhotoReason), notes: [])
     }
 
-    /// Why a wall art search found no photo.
-    public static let noArtPhotoReason =
-        "None of the page's photos could be downloaded. Drop the artwork's photo on the piece sheet."
+    /// Why a wall art search found no photo: none of the page's could be downloaded.
+    public static let noArtPhotoReason = "None of the page's photos could be downloaded. " + ArtText.dropThePhoto
+    /// Why a wall art search found no photo: the page lists none.
+    public static let noArtPhotoListedReason = "The page lists no photos. " + ArtText.dropThePhoto
+    /// Why a wall art import found no photo: those downloaded could not be read as images.
+    public static let noArtPhotoReadReason = "None of the page's photos could be read. " + ArtText.dropThePhoto
 
     /// The owner's own photos, dropped on the sheet when the page gave none or could not be read: copied into the work
     /// folder and offered for generation, the product keyed by the pasted address when the page gave no identifier.

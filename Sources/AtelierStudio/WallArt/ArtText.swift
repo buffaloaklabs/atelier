@@ -26,6 +26,8 @@ public enum ArtText {
     public static let imageIsDrawn = "The picture is drawn, so the model is kept but not shown."
     /// The listing review's line for wall art.
     public static let reviewLine = "Wall art is drawn as its picture, so no model is looked for."
+    /// Ends each reason a wall art import found no photo to crop (decision 1199).
+    public static let dropThePhoto = "Drop the artwork's photo on the piece sheet."
     /// Shown when the artwork's size is not known.
     public static let typeTheSize = "Type the artwork's width and height, frame included."
 }

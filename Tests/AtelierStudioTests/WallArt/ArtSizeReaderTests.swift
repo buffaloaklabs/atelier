@@ -115,6 +115,62 @@ struct ArtSizeReaderTests {
         #expect(ArtSizeReader.read(Self.listing("A made-up study.\nReady to hang.")) == nil)
     }
 
+    /// A label followed by more words before its number: the print's size, an outer frame's, an overall size with the
+    /// frame named after it, and a label alone on its line.
+    @Test func aLabelWithMoreWordsIsRead() throws {
+        let print = try #require(ArtSizeReader.read(Self.listing("Art Print Size: 24 x 36 in\nReady to hang.")))
+        #expect(print.label == .print && abs(print.width.value - 24 * Self.inch) < 1e-9)
+        #expect(print.width.quote == "Art Print Size: 24 x 36 in")
+        let outer = try #require(
+            ArtSizeReader.read(Self.listing("Art Print Size: 24 x 36 in\nOuter Frame: 26 x 38 in")))
+        #expect(outer.label == .overall)
+        #expect(abs(outer.width.value - 26 * Self.inch) < 1e-9 && abs(outer.height.value - 38 * Self.inch) < 1e-9)
+        let overall = try #require(
+            ArtSizeReader.read(Self.listing("Overall Size (Framed): 26 x 38 x 1.25 in\nArt Size: 24 x 36 in")))
+        #expect(overall.label == .overall && abs(overall.height.value - 38 * Self.inch) < 1e-9)
+        #expect(abs((overall.depth?.value ?? 0) - 1.25 * Self.inch) < 1e-9)
+        // A frame named after a print's label makes it the framed size.
+        let framed = try #require(
+            ArtSizeReader.read(Self.listing("Print: 24 x 36 in\nArt Size (Framed): 26 x 38 in")))
+        #expect(framed.label == .framed && abs(framed.width.value - 26 * Self.inch) < 1e-9)
+        let alone = try #require(ArtSizeReader.read(Self.listing("Art Print Size:\n24 x 36 in")))
+        #expect(alone.label == .print && abs(alone.height.value - 36 * Self.inch) < 1e-9)
+        // Words after a label that give no size are not a size.
+        #expect(ArtSizeReader.read(Self.listing("Print Finish: matte, 2 coats\nArt Paper: cotton rag")) == nil)
+    }
+
+    /// A chosen size's name matches a variant's whole name or a whole part of it, never a part of a longer name.
+    @Test func aVariantsNameMatchesWhole() throws {
+        func listing(_ names: [String], chosen: String) -> ProductListing {
+            var listing = Self.listing("")
+            listing.variantSizes = names.enumerated().map { index, name in
+                let inches = Double(12 * (index + 1))
+                return ListedVariantSize(
+                    width: inches * Self.inch, depth: 0.03, height: inches * 1.5 * Self.inch, name: name)
+            }
+            listing.selection = ProductSelection(
+                options: [SelectedOption(name: "Size", value: chosen, role: .size)], handedness: nil,
+                variantSKU: nil, variantURL: nil, sources: [.controls])
+            return listing
+        }
+        // "Extra Large" is listed first: "Large" still finds its own.
+        let large = try #require(ArtSizeReader.read(listing(["Extra Large", "Large"], chosen: "Large")))
+        #expect(abs(large.width.value - 24 * Self.inch) < 1e-9)
+        let extra = try #require(ArtSizeReader.read(listing(["Extra Large", "Large"], chosen: "Extra Large")))
+        #expect(abs(extra.width.value - 12 * Self.inch) < 1e-9)
+        // A whole part of a name: "Large / Black" over "Extra Large / Black".
+        let part = try #require(
+            ArtSizeReader.read(listing(["Extra Large / Black", "Large / Black"], chosen: "Large")))
+        #expect(abs(part.width.value - 24 * Self.inch) < 1e-9)
+        // Whole words in a longer name, when one variant alone has them.
+        let words = try #require(
+            ArtSizeReader.read(listing(["Made-Up Study Small", "Made-Up Study Extra Large"], chosen: "Small")))
+        #expect(abs(words.width.value - 12 * Self.inch) < 1e-9)
+        // "Large" in two longer names is not a choice.
+        #expect(
+            ArtSizeReader.read(listing(["Made-Up Study Large", "Made-Up Study Extra Large"], chosen: "Large")) == nil)
+    }
+
     @Test func theTypicalDepthIsTheMiddleOfWallArts() {
         let depth = FurnitureKind.wallArt.typicalSize.depth
         #expect(abs(ArtSizeReader.typicalDepth - (depth.lowerBound + depth.upperBound) / 2) < 1e-12)
