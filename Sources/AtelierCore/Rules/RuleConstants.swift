@@ -625,6 +625,33 @@ public struct RuleConstants: Sendable, Equatable {
     /// 2026-09-30 on the Task 9 review's findings 1 and 6).
     public var droppedItemPenalty = 0.05
 
+    // MARK: Ignored findings
+
+    /// How much further outside its range a length may lie than when its finding was ignored before the ignore stops
+    /// covering it: 0.025 m (about 1″), so nudging a piece does not bring a finding back. No rule reads it; the engine
+    /// does (`IgnoredFindings.verdict`). Source: interpretation (decision 1406).
+    public var ignoredFindingLengthTolerance = 0.025
+
+    /// The same for an angle: 2°. No rule reads it. Source: interpretation (decision 1406).
+    public var ignoredFindingAngleTolerance = 2.0
+
+    /// The same for a ratio: 0.02. No rule reads it. Source: interpretation (decision 1406).
+    public var ignoredFindingRatioTolerance = 0.02
+
+    /// How far a soft finding's score may fall below its score when ignored before the ignore stops covering it: 0.05.
+    /// No rule reads it. Source: interpretation (decision 1406).
+    public var ignoredFindingScoreTolerance = 0.05
+
+    /// Per `"<ruleID>/<key>"`, the tolerance where the default for its unit is too tight: one grid cell, 0.05 m (about
+    /// 2″), for the walkway widths measured on the clearance field, which move a whole cell at a time. No rule reads
+    /// it. Source: interpretation (decision 1406).
+    public var ignoredFindingToleranceOverrides: [String: Double] = [
+        "passageConnectivity/walkwayWidth": 0.05,
+        "passageConnectivity/stepWidth": 0.05,
+        "primaryWalkway/walkwayBetweenEntries": 0.05,
+        "primaryWalkway/walkwayToZone": 0.05,
+    ]
+
     public init() {}
 
     /// The values above.
