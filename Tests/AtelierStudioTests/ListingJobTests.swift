@@ -748,6 +748,108 @@ final class ListingJobTests {
         let entry = try await job.generate(consent)
         #expect(entry.identifiers == ["url:https://shop.example.com/p/made-up-blocked-chair"])
     }
+
+    /// The owner's photo is added after the page's, which stay, and is selected (decision 1280).
+    @Test func addingToAnOfferKeepsThePagesPhotosAndSelectsTheAddedOne() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .offerGeneration(let offer) = await job.findModel().result else {
+            Issue.record("expected an offer")
+            return
+        }
+        let added = try #require(await job.offer(adding: [try photoFile("own-a.png")]))
+        #expect(added.photos.count == offer.photos.count + 1)
+        #expect(Array(added.photos.prefix(offer.photos.count)) == offer.photos)
+        #expect(added.preselected == offer.photos.count)
+        #expect(added.ownPhotos == [offer.photos.count])
+        #expect(added.stats.count == added.photos.count)
+        // A second addition keeps the first, and its copy does not overwrite the first's.
+        let again = try #require(await job.offer(adding: [try photoFile("own-a.png")]))
+        #expect(again.photos.count == offer.photos.count + 2)
+        #expect(again.ownPhotos == [offer.photos.count, offer.photos.count + 1])
+        #expect(again.preselected == offer.photos.count + 1)
+        #expect(Set(again.photos).count == again.photos.count)
+        #expect(again.photos.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        // The chosen photo is the one generated from.
+        let consent = try #require(await job.confirm(photo: offer.photos.count + 1))
+        #expect(consent.photo == again.photos[offer.photos.count + 1])
+    }
+
+    /// Adding holds `maximumPhotos`, the page's photos giving way from their end (decision 1280).
+    @Test func addingHoldsTheCap() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .offerGeneration(let offer) = await job.findModel().result else {
+            Issue.record("expected an offer")
+            return
+        }
+        let ownCount = ListingJob.maximumPhotos - 1
+        let own = try (0..<ownCount).map { try photoFile("own-\($0).png") }
+        let added = try #require(await job.offer(adding: own))
+        #expect(added.photos.count == ListingJob.maximumPhotos)
+        #expect(added.photos.first == offer.photos.first)
+        #expect(added.ownPhotos == Set(1..<ListingJob.maximumPhotos))
+        #expect(added.preselected == 1)
+        // More than the cap keeps the first of the owner's.
+        let many = try (0..<(ListingJob.maximumPhotos + 2)).map { try photoFile("many-\($0).png") }
+        let full = try #require(await job.offer(adding: many))
+        #expect(full.photos.count == ListingJob.maximumPhotos)
+        #expect(full.ownPhotos.count == ListingJob.maximumPhotos)
+        #expect(full.photos.first?.lastPathComponent.hasSuffix("many-0.png") == true)
+    }
+
+    /// An owner's photo is never dimmed, and is captioned "Your photo" (decision 1280).
+    @Test func anOwnersPhotoIsNotDimmedAndSaysSo() async throws {
+        var setup = try setup(page: .success(try pageWithoutModel()))
+        // The owner's photo reads as busy, and is captioned as theirs all the same.
+        setup.services.photoContent = StandInPhotoContent(
+            ["own-room.png": PhotoContent(textCharacters: 40, salientObjects: 3)])
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let added = try #require(await job.offer(adding: [try photoFile("own-room.png")]))
+        let own = try #require(added.ownPhotos.first)
+        #expect(added.isDimmed(0))
+        #expect(!added.isDimmed(own))
+        #expect(added.line(at: own) == "Your photo")
+        #expect(added.line(at: 0) != "Your photo")
+        #expect(!added.isOwnPhoto(0) && added.isOwnPhoto(own))
+    }
+
+    /// With no offer yet, adding builds one from the owner's photos alone (decision 1280).
+    @Test func addingWithNoOfferBuildsOne() async throws {
+        let setup = try setup(page: .failure(.blocked(site: "shop.example.com", status: 403)))
+        let job = job(setup, url: "https://shop.example.com/p/made-up-blocked-chair?ref=made-up")
+        _ = try? await job.read(extractionModel: nil)
+        let offer = try #require(
+            await job.offer(adding: [try photoFile("dropped-a.png"), try photoFile("dropped-b.png")]))
+        #expect(offer.photos.count == 2)
+        #expect(offer.ownPhotos == [0, 1])
+        let consent = try #require(await job.confirm(photo: 0))
+        let entry = try await job.generate(consent)
+        #expect(entry.identifiers == ["url:https://shop.example.com/p/made-up-blocked-chair"])
+    }
+
+    /// A file over the size cap is not added, and the offer stays as it was (decision 1280).
+    @Test func aFileTooBigIsNotAdded() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .offerGeneration(let offer) = await job.findModel().result else {
+            Issue.record("expected an offer")
+            return
+        }
+        let big = folder.appending(path: "own-too-big.png")
+        #expect(FileManager.default.createFile(atPath: big.path, contents: Data([0x89, 0x50, 0x4E, 0x47])))
+        let handle = try FileHandle(forWritingTo: big)
+        try handle.truncate(atOffset: UInt64(ListingJob.maximumPhotoBytes) + 1)
+        try handle.close()
+        #expect(await job.offer(adding: [big]) == nil)
+        let consent = try #require(await job.confirm(photo: offer.photos.count - 1))
+        #expect(consent.photo == offer.photos.last)
+    }
 }
 
 /// Progress fractions gathered from several callbacks.

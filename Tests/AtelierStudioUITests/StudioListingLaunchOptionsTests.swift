@@ -210,6 +210,23 @@
             }
         }
 
+        /// `--listing-own-photo` adds a made-up photo of the owner's to the offer, only over a script (decision 1280).
+        @Test func listingOwnPhotoNeedsAScriptedListing() throws {
+            let options = try StudioLaunchOptions.parse(
+                ["app"] + house + script + url + ["--listing-stop", "offer", "--listing-own-photo"])
+            #expect(options.listingOwnPhoto)
+            #expect(try !StudioLaunchOptions.parse(["app"] + house + script + url).listingOwnPhoto)
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--listing-own-photo", "without --listing-script")
+            ) {
+                try StudioLaunchOptions.parse(["app"] + house + ["--listing-own-photo"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-own-photo", "without --listing-url"))
+            {
+                try StudioLaunchOptions.parse(["app"] + house + script + ["--listing-own-photo"])
+            }
+        }
+
         @Test func stopValuesParse() throws {
             for stop in StudioLaunchOptions.ListingStop.allCases {
                 let options = try StudioLaunchOptions.parse(

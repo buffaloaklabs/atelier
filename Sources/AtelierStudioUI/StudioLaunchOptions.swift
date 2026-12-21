@@ -213,6 +213,9 @@
         var listingStop: ListingStop?
         /// `--listing-photo <n>`: with an offer, choose photo `n`.
         var listingPhoto: Int?
+        /// `--listing-own-photo`: with an offer, add a made-up photo of the owner's, drawn at launch, as Your Photo…
+        /// would (decision 1280).
+        var listingOwnPhoto = false
         /// `--finish-off <upholstery|legs>`: in the placing step, turn that part's finish off (decision 547).
         var finishOff: AppliedFinish.Part?
         /// `--listing-inbox <folder>`: a folder of made-up queue files collected in place of Send to Drawing Room's
@@ -600,6 +603,10 @@
             if listingStop != nil && listingURL == nil && openWaiting == nil {
                 throw .conflicting("--listing-stop", "without --listing-url or --open-waiting")
             }
+            if listingOwnPhoto {
+                if listingScript == nil { throw .conflicting("--listing-own-photo", "without --listing-script") }
+                if listingURL == nil { throw .conflicting("--listing-own-photo", "without --listing-url") }
+            }
             if listingPhoto != nil && listingURL == nil {
                 throw .conflicting("--listing-photo", "without --listing-url")
             }
@@ -887,6 +894,7 @@
                     let text = try value(for: argument)
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
                     options.listingPhoto = index
+                case "--listing-own-photo": options.listingOwnPhoto = true
                 case "--finish-off":
                     let text = try value(for: argument)
                     guard let part = AppliedFinish.Part(rawValue: text) else { throw .invalidValue(argument, text) }

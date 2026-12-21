@@ -388,6 +388,68 @@
             #expect(other.pieceSheet?.form.text(.productURL) == StudioListingTests.url.absoluteString)
         }
 
+        /// A drop on the sheet over an offer adds the owner's photos to the page's and selects the first added
+        /// (decision 1280).
+        @Test func aDropKeepsThePagesPhotos() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            _ = try await open(model, url: StudioListingTests.url)
+            guard case .offer(let offer, _)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            model.dropListingPhotos([assets.productPhoto])
+            await model.waitForListing()
+            guard case .offer(let added, let selected)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer with the dropped photo")
+                return
+            }
+            #expect(added.photos.count == offer.photos.count + 1)
+            #expect(Array(added.photos.prefix(offer.photos.count)) == offer.photos)
+            #expect(selected == offer.photos.count)
+            #expect(added.line(at: offer.photos.count) == "Your photo")
+        }
+
+        /// A file that can't be used leaves the offer as it was and says so (decision 1280).
+        @Test func aFileThatCantBeUsedIsRefused() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            _ = try await open(model, url: StudioListingTests.url)
+            let before = model.listingSheet?.phase
+            let big = directory.appending(path: "too-big.png")
+            #expect(FileManager.default.createFile(atPath: big.path, contents: Data([0x89, 0x50, 0x4E, 0x47])))
+            let handle = try FileHandle(forWritingTo: big)
+            try handle.truncate(atOffset: UInt64(ListingJob.maximumPhotoBytes) + 1)
+            try handle.close()
+            model.addOwnListingPhotos([big])
+            await model.waitForListing()
+            #expect(model.listingSheet?.problem == "That file couldn't be used to generate a model.")
+            #expect(model.listingSheet?.phase == before)
+            // Pasted bytes that are not an image are refused the same way.
+            model.pasteOwnListingPhoto(Data("not an image".utf8))
+            await model.waitForListing()
+            #expect(model.listingSheet?.problem == "That file couldn't be used to generate a model.")
+            #expect(model.listingSheet?.phase == before)
+        }
+
+        /// A pasted image is written as a PNG in the import's folder and added as a file is (decision 1280).
+        @Test func aPastedImageIsAdded() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            _ = try await open(model, url: StudioListingTests.url)
+            guard case .offer(let offer, _)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            model.pasteOwnListingPhoto(try Data(contentsOf: assets.productPhoto))
+            await model.waitForListing()
+            guard case .offer(let added, let selected)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer with the pasted photo")
+                return
+            }
+            #expect(added.photos.count == offer.photos.count + 1)
+            #expect(selected == offer.photos.count)
+            #expect(added.photos.last?.pathExtension == "png")
+            #expect(model.listingSheet?.problem == nil)
+        }
+
         @Test func aNoteIsShownOnce() async throws {
             let (model, _) = try model(
                 ListingScript(page: StudioListingTests.page, withoutPageModels: true, generator: .running))

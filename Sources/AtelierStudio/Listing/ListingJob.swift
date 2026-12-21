@@ -29,10 +29,12 @@ public struct GenerationOffer: Sendable, Equatable {
     public var contents: [PhotoContent?]
     /// How each photo's words match the page's selection, parallel to `photos`; empty with no selection (decision 543).
     public var matches: [SelectionPhotoMatch?]
+    /// The indices of the photos the owner added, which are captioned as theirs and never dimmed (decision 1280).
+    public var ownPhotos: Set<Int>
 
     public init(
         photos: [URL], stats: [PhotoStats?], preselected: Int?, estimate: Money, monthToDate: Money, cap: Money,
-        contents: [PhotoContent?] = [], matches: [SelectionPhotoMatch?] = []
+        contents: [PhotoContent?] = [], matches: [SelectionPhotoMatch?] = [], ownPhotos: Set<Int> = []
     ) {
         self.photos = photos
         self.stats = stats
@@ -42,11 +44,28 @@ public struct GenerationOffer: Sendable, Equatable {
         self.cap = cap
         self.contents = contents
         self.matches = matches
+        self.ownPhotos = ownPhotos
     }
 
-    /// The words under photo `index` in the picker: a busy photo's reason, "ranked lower" (decision 544), else what
-    /// its words match of the selection (decision 543); `nil` for a photo with nothing to say.
+    /// The caption under a photo the owner added (decision 1280).
+    public static let ownPhotoLine = "Your photo"
+
+    /// Whether the owner added photo `index` (decision 1280).
+    public func isOwnPhoto(_ index: Int) -> Bool { ownPhotos.contains(index) }
+
+    /// Whether the picker dims photo `index`: one that is not the product alone on white (decision 445), unless the
+    /// owner added it, since the owner chose it (decision 1280).
+    public func isDimmed(_ index: Int) -> Bool {
+        if isOwnPhoto(index) { return false }
+        guard stats.indices.contains(index), let stats = stats[index] else { return true }
+        return !ProductPhotoRanking.isClean(stats)
+    }
+
+    /// The words under photo `index` in the picker: "Your photo" for the owner's (decision 1280), else a busy photo's
+    /// reason, "ranked lower" (decision 544), else what its words match of the selection (decision 543); `nil` for a
+    /// photo with nothing to say.
     public func line(at index: Int) -> String? {
+        if isOwnPhoto(index) { return Self.ownPhotoLine }
         if contents.indices.contains(index), let reason = contents[index]?.busyReason {
             return "\(reason), ranked lower"
         }
@@ -172,6 +191,8 @@ public actor ListingJob {
     private var lastOffer: GenerationOffer?
     /// Each downloaded photo's address on the page, so its words reach the match (decision 543).
     private var downloadedSources: [URL: URL] = [:]
+    /// The owner's photos copied so far, which numbers each copy so none overwrites another (decision 1280).
+    private var ownPhotoCopies = 0
 
     public init(url: URL, services: ListingServices, workFolder: URL, now: @escaping @Sendable () -> Date = { Date() })
     {
@@ -359,21 +380,44 @@ public actor ListingJob {
         if review?.listing.identifiers.isEmpty ?? true {
             droppedIdentifiers = ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
         }
+        let copies = copyOwnPhotos(droppedPhotos)
+        guard !copies.isEmpty else { return nil }
+        return await makeOffer(copies, own: Set(copies))
+    }
+
+    /// The owner's own photos added to the offer (decision 1280): copied as `offer(droppedPhotos:)` copies them, after
+    /// the offer's photos, which stay, within `maximumPhotos` (the offer's give way from their end), and the first
+    /// added preselected. With no offer yet it is `offer(droppedPhotos:)`. `nil` when no file could be used.
+    public func offer(adding ownPhotos: [URL]) async -> GenerationOffer? {
+        guard let existing = lastOffer else { return await offer(droppedPhotos: ownPhotos) }
+        let copies = copyOwnPhotos(ownPhotos)
+        guard !copies.isEmpty else { return nil }
+        let kept = Array(existing.photos.prefix(Self.maximumPhotos - copies.count))
+        let own = Set(
+            existing.ownPhotos.compactMap { existing.photos.indices.contains($0) ? existing.photos[$0] : nil })
+        return await makeOffer(kept + copies, own: own.union(copies), selecting: copies[0])
+    }
+
+    /// The owner's files copied into the work folder's `dropped-photos/`, at most `maximumPhotos`, each a file of at
+    /// most `maximumPhotoBytes`; those that cannot be read or copied are left out.
+    private func copyOwnPhotos(_ photos: [URL]) -> [URL] {
         let folder = workFolder.appending(path: "dropped-photos")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var copies: [URL] = []
-        for (index, photo) in droppedPhotos.prefix(Self.maximumPhotos).enumerated() {
+        for photo in photos {
+            guard copies.count < Self.maximumPhotos else { break }
             let size = (try? photo.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size > 0, Int64(size) <= Self.maximumPhotoBytes else { continue }
-            let copy = folder.appending(path: "\(index)-\(photo.lastPathComponent)")
+            let copy = folder.appending(path: "\(ownPhotoCopies)-\(photo.lastPathComponent)")
+            ownPhotoCopies += 1
             try? FileManager.default.removeItem(at: copy)
             if (try? FileManager.default.copyItem(at: photo, to: copy)) != nil { copies.append(copy) }
         }
-        guard !copies.isEmpty else { return nil }
-        return await makeOffer(copies)
+        return copies
     }
 
-    private func makeOffer(_ photos: [URL]) async -> GenerationOffer? {
+    /// An offer of `photos`, those in `own` the owner's; `selecting` is preselected in place of the ranking's choice.
+    private func makeOffer(_ photos: [URL], own: Set<URL> = [], selecting: URL? = nil) async -> GenerationOffer? {
         guard let generator = services.generator, let spending = services.spending else { return nil }
         var stats: [PhotoStats?] = []
         for photo in photos { stats.append(await services.photos.stats(of: photo)) }
@@ -403,14 +447,16 @@ public actor ListingJob {
             if found.contains(where: { $0 != nil }) { matches = found }
         }
         let known = stats.enumerated().compactMap { index, value in value.map { (index, $0) } }
-        let preselected = ProductPhotoRanking.preselected(
+        let ranked = ProductPhotoRanking.preselected(
             known.map(\.1), matches: matches.isEmpty ? [] : known.map { matches[$0.0] },
             contents: contents.isEmpty ? [] : known.map { contents[$0.0] }
         ).map { known[$0].0 }
+        let preselected = selecting.flatMap { photos.firstIndex(of: $0) } ?? ranked
         guard let spent = try? await spending.monthToDate(), let cap = try? await spending.cap() else { return nil }
         let offer = GenerationOffer(
             photos: photos, stats: stats, preselected: preselected, estimate: generator.estimate(GenerationOptions()),
-            monthToDate: spent, cap: cap, contents: contents, matches: matches)
+            monthToDate: spent, cap: cap, contents: contents, matches: matches,
+            ownPhotos: Set(photos.indices.filter { own.contains(photos[$0]) }))
         lastOffer = offer
         return offer
     }
