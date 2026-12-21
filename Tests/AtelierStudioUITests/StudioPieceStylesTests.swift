@@ -81,6 +81,27 @@
             )
         }
 
+        /// A profile of learned targets alone is a style a layout may have, and says nothing of a piece's (decision
+        /// 1240).
+        @Test func aProfileOfLearnedTargetsAloneIsNoPieceStyle() throws {
+            let folder = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            var learned = LearnedTargets()
+            learned.targets = [
+                LearnedTargets.Target(
+                    tendency: Tendency(measure: .lowness, minimum: 0.6, maximum: nil),
+                    acceptedAt: Date(timeIntervalSince1970: 1_790_000_000), liked: 8, disliked: 5,
+                    roomTypes: [.livingRoom])
+            ]
+            let file = folder.appending(path: "learned.json")
+            try ContractCoding.encoder.encode(learned).write(to: file)
+            let loaded = try Playbook.load(from: repoRoot.appending(path: "Playbook"), learnedTargets: file)
+            let model = StudioModel(house: house, playbook: loaded)
+            #expect(model.styleChoices.last?.id == DesignProfile.learnedOnlyID)
+            #expect(model.pieceStyleProfiles == model.styleChoices.dropLast())
+            #expect(model.styleTitles[DesignProfile.learnedOnlyID] == nil)
+        }
+
         @Test func piecesStyleIsNilWithNoPlacedReading() async throws {
             let model = try await openGood()
             await place(model, ["sofa-1": "harbor-sofa"])

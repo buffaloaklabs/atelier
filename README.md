@@ -81,7 +81,7 @@ Made-up rooms under `Fixtures/rooms/` and layouts under `Fixtures/layouts/<room>
 | `ATELIER_FIXTURES_DIR` | `Fixtures/`, found by walking up from the current directory | Where the fixture rooms and layouts live. |
 | `ATELIER_DATA_DIR` | `~/Library/Application Support/Atelier` | Where real scans, eval runs and ratings live. Nothing under it goes into git. |
 | `ATELIER_EVAL_CALL_CAP` | 100 | The most subscription-billed model calls the ledger allows. |
-| `ATELIER_PLAYBOOK_DIR` | `Playbook/`, found by walking up from the current directory | Where the shipped design playbook and profiles live. The owner's override is `ATELIER_DATA_DIR/playbook/` and the personal profile `ATELIER_DATA_DIR/profile.md`. `just eval` and `just eval-release` set it to the repo's `Playbook/`. |
+| `ATELIER_PLAYBOOK_DIR` | `Playbook/`, found by walking up from the current directory | Where the shipped design playbook and profiles live. The owner's override is `ATELIER_DATA_DIR/playbook/` and the personal profile `ATELIER_DATA_DIR/profile.md`, with the learned targets the owner accepted in `ATELIER_DATA_DIR/taste/learned.json`. `just eval` and `just eval-release` set it to the repo's `Playbook/`. |
 | `ATELIER_EVALS_DIR` | `Evals/` beside the fixtures | Where the eval cases and their reference layouts live. |
 | `ATELIER_CLAUDE_PATH`, `ATELIER_CODEX_PATH` | `~/.local/bin/claude`, `codex` on the login shell's PATH | The CLIs the subscription-billed models run. |
 

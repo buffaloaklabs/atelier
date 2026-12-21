@@ -132,6 +132,14 @@ extension DesignProfile {
     /// The title of the personal profile made from learned targets alone.
     public static let learnedOnlyTitle = "Your learned taste"
 
+    /// Whether this is the personal profile made from learned targets alone (`learnedOnly(_:)`). It says nothing about
+    /// what a piece looks like, so the style vocabularies a piece or a product is judged against leave it out. The ID
+    /// alone does not tell, since an override's design profile may take it. A `profile.md` written by hand under this
+    /// ID reads as learned-only too and is left out with it, which is accepted: the owner can give it any other ID.
+    public var isLearnedOnly: Bool {
+        kind == .personal && id == Self.learnedOnlyID
+    }
+
     /// A personal profile of `targets` alone, for an owner who has written none: it has no sources, guidance or
     /// palette, and allows no turn a room's directions do not.
     public static func learnedOnly(_ targets: [Tendency]) -> DesignProfile {

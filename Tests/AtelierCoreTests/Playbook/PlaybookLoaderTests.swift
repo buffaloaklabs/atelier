@@ -489,6 +489,7 @@ struct PlaybookLoaderTests {
         }
         #expect(ignored.map(\.path) == [learned.path])
         #expect(ignored.first?.reason.isEmpty == false)
+        if bad == .newerVersion { #expect(ignored.first?.reason.contains("newer") == true) }
         #expect(playbook.warnings.count == before.warnings.count + 1)
     }
 
