@@ -9,8 +9,8 @@ import simd
 /// its point once it has lasted `hold`: the mean of the tips' midpoints over the hold. It starts over when its midpoint
 /// moves more than `drift` from where the hold began, or when two of the hand's samples are more than `sampleGap`
 /// apart. A hand gives one point per pinch and must be seen released, its gap at or above `releaseGap`, before it
-/// gives another, and after `arm()` before it gives any. A sample with a non-finite joint or time is dropped: it
-/// neither releases the hand, nor restarts the hold, nor enters the mean.
+/// gives another, and after `arm()` before it gives any. A sample with a non-finite joint or time, or from before the
+/// hand's last one, is dropped: it neither releases the hand, nor restarts the hold, nor enters the mean.
 public struct TouchRegistration: Sendable, Equatable {
     /// Thumb tip to index tip under which a pinch begins: 1.5 cm (0.59″). The spec's.
     public static let pinchGap = 0.015
@@ -73,7 +73,10 @@ public struct TouchRegistration: Sendable, Equatable {
     private static func advance(
         _ state: inout HandState, thumbTip: SIMD3<Double>, indexTip: SIMD3<Double>, at time: TimeInterval
     ) -> SIMD3<Double>? {
-        if let last = state.lastSample, time - last > sampleGap { state.held = nil }
+        if let last = state.lastSample {
+            guard time >= last else { return nil }
+            if time - last > sampleGap { state.held = nil }
+        }
         state.lastSample = time
         let gap = simd_distance(thumbTip, indexTip)
         let midpoint = (thumbTip + indexTip) / 2

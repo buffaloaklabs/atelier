@@ -150,7 +150,9 @@ struct TouchRegistrationTests {
             if index % 3 == 1 {
                 #expect(registration.sample(hand: .right, thumbTip: lost, indexTip: point, at: time) == nil)
                 #expect(registration.sample(hand: .right, thumbTip: point, indexTip: lost, at: time) == nil)
-                #expect(registration.sample(hand: .right, thumbTip: point, indexTip: point, at: .nan) == nil)
+                // Within `drift` of the hold, so it would enter the mean if it were kept.
+                let near = point + SIMD3(0, 0.02, 0)
+                #expect(registration.sample(hand: .right, thumbTip: near, indexTip: near, at: .nan) == nil)
             } else if let given = registration.sample(
                 hand: .right, thumbTip: point - half, indexTip: point + half, at: time)
             {
@@ -168,5 +170,30 @@ struct TouchRegistrationTests {
         registration.arm()
         _ = registration.sample(hand: .right, thumbTip: lost, indexTip: point, at: 1.3)
         #expect(feed(&registration, gap: Self.pinched, at: point, from: 1.31, for: 0.5).isEmpty)
+    }
+
+    /// A sample from before the hand's last one is dropped: it neither restarts a hold, nor enters its mean, nor counts
+    /// as a release.
+    @Test func aSampleFromBeforeTheLastIsIgnored() {
+        var registration = TouchRegistration()
+        let near = point + SIMD3(0, 0.02, 0)
+        let far = point + SIMD3(1, 0, 0)
+        let half = SIMD3<Double>(Self.open / 2, 0, 0)
+        feed(&registration, gap: Self.open, at: point, from: 0, for: 0.2)
+        #expect(feed(&registration, gap: Self.pinched, at: point, from: 0.2, for: 0.2).isEmpty)
+        // Late, in turn: a pinch near the hold, one far from it and an open hand, the last from 0.3 s back.
+        #expect(registration.sample(hand: .right, thumbTip: near, indexTip: near, at: 0.35) == nil)
+        #expect(registration.sample(hand: .right, thumbTip: far, indexTip: far, at: 0.3) == nil)
+        #expect(registration.sample(hand: .right, thumbTip: point - half, indexTip: point + half, at: 0.1) == nil)
+        // The hold that began at 0.2 s completes by 0.55 s, which one restarted at 0.4 s could not.
+        let points = feed(&registration, gap: Self.pinched, at: point, from: 0.4, for: 0.15)
+        #expect(points.count == 1)
+        #expect(points.first.map { isNear($0, point) } == true)
+        // Nor does a late open hand let the same pinch give another point.
+        #expect(registration.sample(hand: .right, thumbTip: point - half, indexTip: point + half, at: 0.5) == nil)
+        #expect(feed(&registration, gap: Self.pinched, at: point, from: 0.55, for: 0.5).isEmpty)
+        // The other hand keeps its own time.
+        feed(&registration, hand: .left, gap: Self.open, at: far, from: 0, for: 0.2)
+        #expect(feed(&registration, hand: .left, gap: Self.pinched, at: far, from: 0.2, for: 0.5).count == 1)
     }
 }
