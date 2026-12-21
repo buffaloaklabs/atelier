@@ -2,7 +2,7 @@ import AtelierCore
 import Foundation
 
 /// A report's findings by kind, as the score ring draws them (decision 412): passing (`pass` or `deferred`), soft
-/// (`fail`, soft severity) and hard (`fail`, hard severity); `notApplicable` is left out. A soft finding fails only at
+/// (`fail`, soft severity) and hard (`fail`, hard severity); `notApplicable` and `ignored` are left out. A soft finding fails only at
 /// a score of 0, so the soft count is the findings that scored 0.
 public struct FindingCounts: Sendable, Equatable {
     public var passing: Int
@@ -24,7 +24,7 @@ public struct FindingCounts: Sendable, Equatable {
             case .pass, .deferred: counts.passing += 1
             case .fail:
                 if finding.severity == .hard { counts.hard += 1 } else { counts.soft += 1 }
-            case .notApplicable: break
+            case .notApplicable, .ignored: break
             }
         }
         self = counts

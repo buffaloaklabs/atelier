@@ -419,7 +419,7 @@
         private var primaryColor: Color {
             switch cell.status {
             case .fail: severity == .hard ? colors.hard : colors.soft
-            case .deferred, .notApplicable: .secondary
+            case .deferred, .ignored, .notApplicable: .secondary
             case .pass: .primary
             }
         }
@@ -439,6 +439,7 @@
             switch cell.status {
             case .fail: verdict = cell.failureCount > 1 ? "\(cell.failureCount) fail" : "Fail"
             case .deferred: verdict = "Deferred"
+            case .ignored: verdict = "Ignored"
             default: verdict = "Pass"
             }
             // A passing hard finding's value says nothing ("0′ 0″ outside"); a failure's does.
@@ -583,6 +584,7 @@
             case (.fail, .hard): Image(systemName: "xmark.octagon.fill").foregroundStyle(colors.hard)
             case (.fail, _): Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(colors.soft)
             case (.deferred, _): Image(systemName: "arrow.uturn.down.circle").foregroundStyle(.secondary)
+            case (.ignored, _): Image(systemName: "eye.slash").foregroundStyle(.secondary)
             case (.pass, _): Image(systemName: "checkmark.circle").foregroundStyle(colors.done)
             case (.notApplicable, _): Image(systemName: "minus.circle").foregroundStyle(.tertiary)
             }

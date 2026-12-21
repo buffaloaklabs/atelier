@@ -139,9 +139,11 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         let zonedKinds = Set(layout?.items.filter { $0.zoneID.map(zoneIDs.contains) == true }.map(\.kind) ?? [])
         let unzonedKinds = evalCase.brief.requiredKinds.filter { kinds.contains($0) && !zonedKinds.contains($0) }
             .map(\.rawValue)
-        // A deferred finding is the profile's to judge, so it does not show that its rule judged the layout.
+        // A deferred finding is the profile's to judge and an ignored one is accepted as it is, so neither shows that its
+        // rule judged the layout.
         let applied = Set(
-            report?.findings.filter { $0.status != .notApplicable && $0.status != .deferred }.map(\.ruleID) ?? [])
+            report?.findings.filter { $0.status != .notApplicable && $0.status != .deferred && $0.status != .ignored }
+                .map(\.ruleID) ?? [])
         let missingRules = evalCase.expectedRules.filter { !applied.contains($0) }.map(\.rawValue)
         let usedZones = layout?.zones.filter { usedZoneIDs.contains($0.id) } ?? []
         let missingFocalPoints = evalCase.requiredFocalPoints.filter { required in

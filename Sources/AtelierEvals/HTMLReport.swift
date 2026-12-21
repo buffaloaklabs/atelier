@@ -458,7 +458,7 @@ public enum HTMLReport {
     }
 
     /// Up to five soft rules, most costly first, where a rule's cost is its weight times (1 − its score), each with
-    /// its lowest-scoring finding that is neither not applicable nor deferred (a deferred finding is listed with the
+    /// its lowest-scoring finding that is applicable and neither deferred nor ignored (a deferred finding is listed with the
     /// deferrals, never as a rule's worst). Rules that cost nothing are left out; ties keep catalog order.
     static func costliestSoftRules(_ report: RuleReport) -> [(RuleSummary, RuleFinding?)] {
         let costs = report.summaries.enumerated().compactMap { index, summary -> (Int, Double, RuleSummary)? in
@@ -469,6 +469,7 @@ public enum HTMLReport {
         return costs.sorted { ($1.1, $0.0) < ($0.1, $1.0) }.prefix(5).map { _, _, summary in
             let worst = report.findings.filter {
                 $0.ruleID == summary.ruleID && $0.status != .notApplicable && $0.status != .deferred
+                    && $0.status != .ignored
             }
             .min { ($0.score ?? 1) < ($1.score ?? 1) }
             return (summary, worst)

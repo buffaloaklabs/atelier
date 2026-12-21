@@ -1840,12 +1840,12 @@ final class EvaluationCount: @unchecked Sendable {
 }
 
 extension RuleCatalog {
-    /// `evaluate(prepared:layout:mode:profile:)`, counted in `count`.
+    /// `evaluate(prepared:layout:mode:profile:ignores:)`, counted in `count`.
     func evaluate(
         prepared: PreparedRoom, layout: Layout, mode: EvaluationMode, profile: DesignProfile? = nil,
-        counting count: EvaluationCount
+        ignores: IgnorePolicy = .layout, counting count: EvaluationCount
     ) -> RuleReport {
         count.add()
-        return evaluate(prepared: prepared, layout: layout, mode: mode, profile: profile)
+        return evaluate(prepared: prepared, layout: layout, mode: mode, profile: profile, ignores: ignores)
     }
 }

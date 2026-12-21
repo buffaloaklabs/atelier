@@ -153,6 +153,8 @@
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(colors.soft)
             case (.deferred, _):
                 Image(systemName: "arrow.uturn.down.circle").foregroundStyle(colors.secondaryText)
+            case (.ignored, _):
+                Image(systemName: "eye.slash").foregroundStyle(colors.secondaryText)
             case (.pass, _):
                 Image(systemName: "checkmark").foregroundStyle(colors.ringPass)
             case (.notApplicable, _):
@@ -200,6 +202,7 @@
             case .pass: return "pass"
             case .fail: return "fail"
             case .deferred: return "deferred"
+            case .ignored: return "ignored"
             case .notApplicable: return "—"
             }
         }

@@ -81,6 +81,7 @@ public enum Deferral {
             for index in findings[ruleIndex].indices {
                 let finding = findings[ruleIndex][index]
                 guard finding.severity != .hard, finding.status != .notApplicable, finding.status != .deferred,
+                    finding.status != .ignored,
                     let dimension = dimension(deferring: finding, profile: profile, layout: layout, room: room)
                 else { continue }
                 var share: Double?

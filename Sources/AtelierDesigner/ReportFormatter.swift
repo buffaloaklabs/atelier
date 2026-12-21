@@ -181,6 +181,7 @@ public enum ReportFormatter {
         case .fail: "FAIL"
         case .notApplicable: "n/a"
         case .deferred: "deferred"
+        case .ignored: "ignored"
         }
     }
 

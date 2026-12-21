@@ -198,6 +198,9 @@ public struct RuleFinding: Codable, Sendable, Equatable {
         /// (`Deferral`). It keeps its measurements, score and message, is not a failure, and adds nothing to the soft
         /// score. Only an evaluation with a profile reports it.
         case deferred
+        /// A finding the owner ignored in this layout, no worse than when they did (`IgnoredFindings`, decision 1405). It
+        /// keeps its measurements, score and message, is not a failure, and adds nothing to the soft score.
+        case ignored
     }
 
     public var ruleID: RuleID

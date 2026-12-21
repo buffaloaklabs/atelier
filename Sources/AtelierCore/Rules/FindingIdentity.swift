@@ -166,7 +166,11 @@ extension RuleFinding {
 extension RuleReport {
     /// One identity per finding, in the order of `findings`; `nil` for a finding that is not applicable or whose rule
     /// has no policy. Within the report every identity is distinct (decision 1401).
-    public var findingIdentities: [FindingIdentity?] {
+    public var findingIdentities: [FindingIdentity?] { Self.identities(of: findings) }
+
+    /// `findingIdentities` of `findings`, in a report's order. Occurrences count within a rule, so one rule's findings,
+    /// or the first of them, get the identities they have in the whole report.
+    static func identities(of findings: [RuleFinding]) -> [FindingIdentity?] {
         var seen: [FindingIdentity: Int] = [:]
         return findings.map { finding in
             guard var identity = FindingIdentity(subjectOf: finding) else { return nil }

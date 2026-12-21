@@ -55,6 +55,50 @@ public enum IgnoredFindings {
         return .covered
     }
 
+    /// Marks the findings `ignores` cover as `ignored`, appends the worse sentence to the message of each that came
+    /// back, and returns one record per ignore that matched a finding, in the order of `findings` (one list per rule, as
+    /// the catalog runs them). An ignore whose verdict is `unrelated` everywhere has no record. A finding with an empty
+    /// message, as in `EvaluationMode.scores`, keeps it empty (decision 1405).
+    static func apply(
+        _ ignores: [IgnoredFinding], to findings: inout [[RuleFinding]], constants: RuleConstants
+    ) -> [RuleIgnore] {
+        let byIdentity = Dictionary(ignores.map { ($0.identity, $0) }, uniquingKeysWith: { first, _ in first })
+        var records: [RuleIgnore] = []
+        for ruleIndex in findings.indices {
+            // Read once per rule, before any status changes.
+            let identities = RuleReport.identities(of: findings[ruleIndex])
+            for (index, identity) in identities.enumerated() {
+                guard let identity, let ignore = byIdentity[identity] else { continue }
+                let finding = findings[ruleIndex][index]
+                switch verdict(ignore, on: finding, identity: identity, constants: constants) {
+                case .covered:
+                    findings[ruleIndex][index].status = .ignored
+                    records.append(RuleIgnore(identity: identity, outcome: .ignored, score: finding.score))
+                case .worse(let reason):
+                    if !finding.message.isEmpty {
+                        findings[ruleIndex][index].message += " Worse than when you ignored it: \(reason)."
+                    }
+                    records.append(
+                        RuleIgnore(identity: identity, outcome: .worse, score: finding.score, reason: reason))
+                case .unrelated: break
+                }
+            }
+        }
+        return records
+    }
+
+    /// The index of the first failing finding in `findings`, one rule's, that no ignore covers; `nil` with none.
+    static func firstUncoveredFailure(
+        in findings: [RuleFinding], ignores: [IgnoredFinding], constants: RuleConstants
+    ) -> Int? {
+        guard !ignores.isEmpty, findings.contains(where: { $0.status == .fail }) else {
+            return findings.firstIndex { $0.status == .fail }
+        }
+        var marked = [findings]
+        _ = apply(ignores, to: &marked, constants: constants)
+        return marked[0].firstIndex { $0.status == .fail }
+    }
+
     /// How far `value` lies outside `measurement`'s range: the acceptable range for a hard finding, the ideal for a soft
     /// one (the acceptable when it has no ideal); 0 with no range.
     static func excess(_ measurement: RuleMeasurement, value: Double, severity: Severity) -> Double {
