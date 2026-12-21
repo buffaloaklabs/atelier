@@ -64,12 +64,17 @@ public enum EditResolver {
     }
 
     /// One search edit's proposals over `base`, the layout the request's direct edits make. Each search kind resolves
-    /// here; one this build does not resolve yet is refused in words.
+    /// here: a swap over the house's pieces and the suggestion index (decision 1207), a restyle over the house's pieces
+    /// (decision 1208); one this build does not resolve yet is refused in words.
     static func searchResolution(
         _ edit: RequestedEdit, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool
     ) async -> EditResolution {
         switch edit {
-        case .swap, .add, .restyle, .changeZoneIntent, .tryAlternative:
+        case .swap(let itemID, let constraint):
+            SwapResolution.proposals(itemID: itemID, constraint: constraint, base: base, in: context)
+        case .restyle(let profileID, let instruction):
+            RestyleResolution.proposals(profileID: profileID, instruction: instruction, base: base, in: context)
+        case .add, .changeZoneIntent, .tryAlternative:
             .refusal(ConversationText.notSupported(edit))
         case .move, .rotate, .resize, .remove, .lock, .unlock:
             .refusal(ConversationText.notSupported(edit))
@@ -139,14 +144,21 @@ public enum EditResolver {
     }
 
     /// A search's proposal with the direct edits first: its operations after theirs, applied again from the session's
-    /// layout, its title after theirs. An import applies nothing, so it carries only their notes.
+    /// layout, its title after theirs. An import applies nothing, so it carries none of them (the lane coordinator's
+    /// ruling for decision 1207): its layouts are the session's, and a note asks for the direct edits again after the
+    /// import.
     private static func combine(
         _ direct: DirectPart, with proposal: EditProposal, extraNotes: [String], in context: EditResolverContext
     ) -> Result<EditProposal, Refusal> {
         let notes = direct.notes + proposal.notes + extraNotes
         guard case .apply(let operations) = proposal.action else {
             var imported = proposal
-            imported.notes = notes
+            imported.baseLayout = context.layout
+            imported.layout = context.layout
+            imported.report = context.report
+            imported.delta = ReportDelta(before: context.report, after: context.report)
+            let again = direct.titles.isEmpty ? [] : [ConversationText.askAgainAfterImport(direct.titles)]
+            imported.notes = direct.notes + proposal.notes + again + extraNotes
             return .success(imported)
         }
         return self.proposal(
@@ -183,6 +195,18 @@ public enum EditResolver {
                 title: title, stepName: stepName, notes: notes, baseLayout: context.layout, layout: layout,
                 report: report, delta: ReportDelta(before: context.report, after: report), action: .apply(operations),
                 requested: requested))
+    }
+
+    /// `context` with `base` as its layout, and `base`'s report under its profile: what a search builds its proposals
+    /// over before `finish` puts the direct edits first.
+    static func context(_ context: EditResolverContext, over base: Layout) -> EditResolverContext {
+        guard base != context.layout else { return context }
+        var over = context
+        over.layout = base
+        over.report = RuleCatalog.standard.evaluate(
+            prepared: context.room, layout: base, profile: profile(for: base, in: context))
+        over.profile = profile(for: base, in: context)
+        return over
     }
 
     /// The profile `layout` names: the session's when it names the session layout's, else the loaded one of its ID.

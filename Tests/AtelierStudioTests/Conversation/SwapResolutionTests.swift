@@ -1,0 +1,231 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// A swap resolved over the house's pieces and the suggestion index (decision 1207), in `living-rect/good`: `sofa-1`
+/// 2.2 m wide against z = 4.88 with `side-table-1` to its right, `armchair-1` a 0.85 m cube.
+struct SwapResolutionTests {
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func context(
+        _ layout: Layout? = nil, pieces: [Piece]? = nil, suggestions: SuggestionSnapshot? = nil
+    ) throws -> EditResolverContext {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let layout = try layout ?? fixtureCatalog.layout(room: "living-rect", variant: "good")
+        return EditResolverContext(
+            room: room, layout: layout, report: RuleCatalog.standard.evaluate(prepared: room, layout: layout),
+            roomSlug: "living-rect", variant: "good", profile: nil, profiles: [],
+            pieces: try pieces ?? fixtureCatalog.pieces().pieces, suggestions: suggestions, now: Self.now)
+    }
+
+    /// The made-up index `Fixtures/studio/suggestion-script.json` installs, read back as Suggest… reads it.
+    private func snapshot(budget: Money? = nil) throws -> SuggestionSnapshot {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let script = try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+        try script.install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+        return SuggestionSnapshot(
+            products: try store.products(), judgments: try store.judgments(),
+            pageSizes: store.pageSizesForMatching().sizes, dismissed: [], budget: budget)
+    }
+
+    /// The catalog's pieces other than its armchairs, so an armchair's swap reaches the index.
+    private func noArmchairs() throws -> [Piece] {
+        try fixtureCatalog.pieces().pieces.filter { $0.kind != .armchair }
+    }
+
+    private static func swap(
+        _ itemID: String, sizeWords: [SwapConstraint.SizeWord] = [], price: String? = nil, otherWords: [String] = [],
+        words: String
+    ) -> RequestedEdit {
+        .swap(
+            itemID: itemID,
+            constraint: SwapConstraint(
+                sizeWords: sizeWords, priceCeiling: price, profileID: nil, otherWords: otherWords, words: words))
+    }
+
+    private func proposals(_ edits: [RequestedEdit], in context: EditResolverContext) async throws -> [EditProposal] {
+        let resolution = await EditResolver.resolve(edits, in: context)
+        guard case .proposals(let proposals) = resolution, !proposals.isEmpty else {
+            Issue.record("Expected proposals, got \(resolution)")
+            throw ResolutionMismatch()
+        }
+        return proposals
+    }
+
+    private struct ResolutionMismatch: Error {}
+
+    private static let compactSofa = Piece(
+        id: "made-up-compact-sofa", name: "Made-Up Compact Sofa", kind: .sofa,
+        size: ItemSize(width: 1.95, depth: 0.9, height: 0.8), status: .considering)
+
+    @Test func aNarrowerHousePieceIsASetPiece() async throws {
+        // A narrower sofa must be at most 2.2 − ¼ × 0.6 = 2.05 m wide: Harbor Sofa's 2.134 m is not narrower enough.
+        let context = try context(pieces: try fixtureCatalog.pieces().pieces + [Self.compactSofa])
+        let sofa = try #require(context.layout.item("sofa-1"))
+        #expect(abs(SwapResolution.constrainedItem(sofa, [.narrower]).size.width - 2.05) < 1e-9)
+        let proposals = try await proposals(
+            [Self.swap("sofa-1", sizeWords: [.narrower], words: "a narrower one")], in: context)
+        #expect(proposals.count == 1)
+        let proposal = proposals[0]
+        #expect(proposal.action == .apply(SuggestionUse.operations(item: sofa, piece: Self.compactSofa)))
+        #expect(proposal.title == "Swap sofa-1 for Made-Up Compact Sofa")
+        #expect(proposal.stepName == "Swap sofa-1")
+        #expect(proposal.requested == .swap(itemID: "sofa-1", constraint: "a narrower one"))
+        #expect(proposal.layout.item("sofa-1")?.pieceID == Self.compactSofa.id)
+        #expect(proposal.isValid)
+    }
+
+    @Test func aHousePieceThatFitsAfterMovingCarriesTheMoves() async throws {
+        // Grand Sofa, 2.743 m wide, reaches into side-table-1 where sofa-1 stands; repair moves the table.
+        let context = try context()
+        let grand = try #require(context.pieces.first { $0.id == "grand-sofa" })
+        let cell = PieceFit.check(
+            grand, in: context.layout, variant: "good", room: context.room, profile: nil, preferring: "sofa-1")
+        guard case .fitsAfterMoving(let moved, _) = cell.verdict else {
+            Issue.record("Expected Grand Sofa to fit after moving, got \(cell.verdict)")
+            return
+        }
+        let proposals = try await proposals(
+            [Self.swap("sofa-1", otherWords: ["grand"], words: "the grand one")], in: context)
+        let proposal = proposals[0]
+        #expect(proposal.layout.item("sofa-1")?.pieceID == "grand-sofa")
+        guard case .apply(let operations) = proposal.action else {
+            Issue.record("Expected operations, got \(proposal.action)")
+            return
+        }
+        let sofa = try #require(context.layout.item("sofa-1"))
+        #expect(Array(operations.prefix(1)) == SuggestionUse.operations(item: sofa, piece: grand))
+        #expect(operations.count > 1)
+        #expect(PoseOperations.matches(proposal.layout, cell.layout, itemIDs: moved))
+        #expect(proposal.isValid)
+        #expect(proposal.notes.contains("Moves \(moved.joined(separator: ", ")) to make room."))
+    }
+
+    @Test func anIndexProductIsAnImportWithTheItemRemembered() async throws {
+        let snapshot = try snapshot()
+        let context = try context(pieces: try noArmchairs(), suggestions: snapshot)
+        let proposals = try await proposals([Self.swap("armchair-1", words: "another chair")], in: context)
+        #expect(!proposals.isEmpty && proposals.count <= SwapResolution.maximumProposals)
+        let target = SuggestionTarget(roomSlug: "living-rect", variant: "good", itemID: "armchair-1")
+        for proposal in proposals {
+            guard case .importSuggestion(let productID, let to) = proposal.action else {
+                Issue.record("Expected an import, got \(proposal.action)")
+                continue
+            }
+            #expect(to == target)
+            let product = try #require(snapshot.products.first { $0.id == productID })
+            #expect(product.kind == .armchair)
+            #expect(proposal.title == "Import \(product.name) for armchair-1")
+            #expect(proposal.layout == context.layout)
+            #expect(proposal.baseLayout == context.layout)
+        }
+    }
+
+    @Test func anImportCarriesNoDirectEditsAndAsksForThemAgain() async throws {
+        // An import applies nothing, so the request's direct edits are not shown as done (the lane coordinator's ruling).
+        let context = try context(pieces: try noArmchairs(), suggestions: try snapshot())
+        let proposals = try await proposals(
+            [.lock(itemID: "sofa-1"), Self.swap("armchair-1", words: "another chair")], in: context)
+        for proposal in proposals {
+            guard case .importSuggestion = proposal.action else {
+                Issue.record("Expected an import, got \(proposal.action)")
+                continue
+            }
+            #expect(proposal.layout == context.layout)
+            #expect(proposal.baseLayout == context.layout)
+            #expect(proposal.layout.item("sofa-1")?.locked == false)
+            #expect(!proposal.title.contains("Lock"))
+            #expect(proposal.notes.contains("Ask for Lock sofa-1 again after the import."))
+        }
+    }
+
+    @Test func aPriceCeilingFilters() async throws {
+        var dear = try #require(try fixtureCatalog.pieces().pieces.first { $0.id == "reading-lounge-chair" })
+        dear.price = Money(amount: 1200, currency: "USD")
+        let snapshot = try snapshot()
+        let context = try context(pieces: [dear], suggestions: snapshot)
+        let proposals = try await proposals(
+            [Self.swap("armchair-1", price: "$800", words: "under $800")], in: context)
+        for proposal in proposals {
+            guard case .importSuggestion(let productID, _) = proposal.action else {
+                Issue.record("The house piece over $800 was proposed: \(proposal.title)")
+                continue
+            }
+            let price = try #require(snapshot.products.first { $0.id == productID }?.usdPrice)
+            #expect(price.amount <= 800)
+        }
+        // Without the ceiling, the house piece comes first.
+        let unbounded = try await self.proposals([Self.swap("armchair-1", words: "another chair")], in: context)
+        #expect(unbounded[0].title == "Swap armchair-1 for Reading Lounge Chair")
+    }
+
+    @Test func anUnreadablePriceAsks() async throws {
+        let resolution = await EditResolver.resolve(
+            [Self.swap("armchair-1", price: "cheap", words: "a cheap one")], in: try context())
+        #expect(resolution == .question("How much is the most to spend? Write it in dollars, such as $800."))
+    }
+
+    @Test func otherWordsRankByName() async throws {
+        let context = try context(pieces: try noArmchairs(), suggestions: try snapshot())
+        let proposals = try await proposals(
+            [Self.swap("armchair-1", otherWords: ["shell"], words: "a shell chair")], in: context)
+        #expect(proposals[0].title.contains("Shell"))
+        #expect(!proposals[0].notes.contains("Nothing else told these apart."))
+    }
+
+    @Test func noDecidingWordsSaysSo() async throws {
+        let context = try context(pieces: try noArmchairs(), suggestions: try snapshot())
+        let proposals = try await proposals(
+            [Self.swap("armchair-1", otherWords: ["purple"], words: "a purple chair")], in: context)
+        #expect(proposals.count > 1)
+        #expect(proposals[0].notes.contains("Nothing else told these apart."))
+        #expect(proposals.dropFirst().allSatisfy { !$0.notes.contains("Nothing else told these apart.") })
+    }
+
+    @Test func noCandidateIsARefusalInWords() async throws {
+        // A narrower armchair must be at most 0.85 − ¼ × 0.25 = 0.7875 m wide; Reading Lounge Chair is 0.813 m.
+        let resolution = await EditResolver.resolve(
+            [Self.swap("armchair-1", sizeWords: [.narrower], words: "narrower")], in: try context())
+        #expect(resolution == .refusal("No armchair in the house or the suggestions is narrower and fits here."))
+    }
+
+    @Test func aLockedItemIsRefused() async throws {
+        var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        let index = try #require(layout.items.firstIndex { $0.id == "sofa-1" })
+        layout.items[index].locked = true
+        let resolution = await EditResolver.resolve(
+            [Self.swap("sofa-1", words: "another sofa")], in: try context(layout))
+        #expect(resolution == .refusal("sofa-1 is locked. Unlock it first, or ask to unlock it."))
+    }
+
+    @Test func constrainedSizesStepEachNamedAxis() throws {
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        let sofa = try #require(layout.item("sofa-1"))
+        let smaller = SwapResolution.constrainedItem(sofa, [.smaller]).size
+        #expect(abs(smaller.width - 2.05) < 1e-9)
+        #expect(abs(smaller.depth - 0.9125) < 1e-9)
+        #expect(smaller.height == sofa.size.height)
+        let lower = SwapResolution.constrainedItem(sofa, [.lower]).size
+        #expect(abs(lower.height - 0.8125) < 1e-9)
+        #expect(lower.width == sofa.size.width)
+        let larger = SwapResolution.constrainedItem(sofa, [.larger]).size
+        #expect(abs(larger.width - 2.35) < 1e-9)
+    }
+
+    @Test func swapIsDeterministic() async throws {
+        let context = try context(suggestions: try snapshot())
+        let edits = [Self.swap("armchair-1", words: "another chair")]
+        let first = try await proposals(edits, in: context)
+        let second = try await proposals(edits, in: context)
+        #expect(first.count == second.count)
+        for (a, b) in zip(first, second) {
+            #expect(a.title == b.title)
+            #expect(a.action == b.action)
+            #expect(a.notes == b.notes)
+            #expect(a.layout == b.layout)
+            #expect(a.report == b.report)
+        }
+    }
+}

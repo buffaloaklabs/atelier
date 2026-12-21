@@ -195,6 +195,83 @@ public enum ConversationText {
         }
     }
 
+    /// Why `id` cannot take another piece in `layout`, when it is locked or carries a locked rider: the words
+    /// `refusal(_:of:in:room:)` gives a `lockedItem`.
+    public static func locked(_ id: String, in layout: Layout, room: PreparedRoom) -> String? {
+        if layout.item(id)?.locked == true { return "\(id) is locked. Unlock it first, or ask to unlock it." }
+        if let rider = lockedRider(of: id, in: layout, tolerance: room.constants.restingTolerance) {
+            return "\(id) carries the locked \(rider). Unlock \(rider) first, or ask to unlock it."
+        }
+        return nil
+    }
+
+    /// "Swap sofa-1 for Harbor Sofa" (decision 1207).
+    public static func swapTitle(_ itemID: String, pieceName: String) -> String {
+        "Swap \(itemID) for \(pieceName)"
+    }
+
+    /// "Import Shell Lounge Chair for armchair-1" (decision 1207).
+    public static func importTitle(_ productName: String, itemID: String) -> String {
+        "Import \(productName) for \(itemID)"
+    }
+
+    /// "Moves side-table-1, table-lamp-1 to make room." (decision 1207).
+    public static func movesToMakeRoom(_ itemIDs: [String]) -> String {
+        "Moves \(itemIDs.joined(separator: ", ")) to make room."
+    }
+
+    /// A house piece whose repair's moves did not carry over to the operations, so its layout keeps the hard failure.
+    public static let movesDidNotCarryOver =
+        "The moves that made room here could not be repeated, so this fails a rule."
+
+    /// The first proposal's note when the request's other words ranked nothing (decision 1207).
+    public static let nothingElseToldApart = "Nothing else told these apart."
+
+    /// A swap with no candidate: "No armchair in the house or the suggestions is narrower and fits here."
+    public static func noSwap(_ kind: FurnitureKind, words: String) -> String {
+        let kind = kind.lowercaseWords.joined(separator: " ")
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty
+            ? "No \(kind) in the house or the suggestions fits here."
+            : "No \(kind) in the house or the suggestions is \(words) and fits here."
+    }
+
+    /// A price ceiling the resolver cannot read as dollars.
+    public static let unreadablePrice = "How much is the most to spend? Write it in dollars, such as $800."
+
+    /// The note on an import proposed with direct edits, which an import does not apply (the lane coordinator's ruling
+    /// for decision 1207): "Ask for Lock sofa-1 and Move sofa-1 6″ left again after the import."
+    public static func askAgainAfterImport(_ titles: [String]) -> String {
+        "Ask for \(list(titles)) again after the import."
+    }
+
+    /// "Use Japandi" (decision 1208).
+    public static func restyleTitle(_ profileTitle: String) -> String {
+        "Use \(profileTitle)"
+    }
+
+    /// "put Made-Up Low Sofa on sofa-1" (decision 1208).
+    public static func putPiece(_ pieceName: String, on itemID: String) -> String {
+        "put \(pieceName) on \(itemID)"
+    }
+
+    /// "No typical sofa in the house for sofa-1; Suggest… may find one." (decision 1208).
+    public static func noTypicalPiece(_ item: PlacedItem) -> String {
+        "No typical \(item.kind.lowercaseWords.joined(separator: " ")) in the house for \(item.id); Suggest… may find one."
+    }
+
+    /// "The layout already follows Japandi." (decision 1208).
+    public static func alreadyStyled(_ profileTitle: String) -> String {
+        "The layout already follows \(profileTitle)."
+    }
+
+    /// "a", "a and b", "a, b and c".
+    static func list(_ items: [String]) -> String {
+        guard let last = items.last else { return "" }
+        guard items.count > 1 else { return last }
+        return items.dropLast().joined(separator: ", ") + " and " + last
+    }
+
     /// The first locked item resting on `id`, directly or through others, in layout order.
     private static func lockedRider(of id: String, in layout: Layout, tolerance: Double) -> String? {
         let supports = Resting.supports(of: layout.items, tolerance: tolerance)
