@@ -1,0 +1,183 @@
+import AtelierCore
+import Foundation
+
+/// Turns a request's edits into proposals (decision 1206). It applies nothing: each proposal's operations go through
+/// `EditApplier` and the validator to make its layout, which is evaluated in full under its profile, and the owner keeps
+/// one or none.
+public enum EditResolver {
+    /// Off the main actor. The direct edits (move, rotate, resize, remove, lock, unlock) become one proposal, applied in
+    /// order. A request may hold at most one edit resolved by search, and each of its proposals carries the direct
+    /// edits first. A second search edit is dropped with the note "One request at a time: ask for <it> after keeping
+    /// this."
+    ///
+    /// A direct edit that makes no operation, or that `EditApplier` refuses, is left out with its refusal in words as a
+    /// note; when nothing is left, the request is refused with those words. A search's question is the result; its
+    /// refusal is a note on the direct edits' proposal, or the result when there is none. `shouldStop` is read before
+    /// a search, and a search stopped proposes nothing.
+    public static func resolve(
+        _ edits: [RequestedEdit], in context: EditResolverContext, shouldStop: @Sendable () -> Bool = { false }
+    ) async -> EditResolution {
+        guard !edits.isEmpty else { return .question("What should change in this layout?") }
+        let searches = edits.filter(\.isResolvedBySearch)
+        let dropped = searches.dropFirst().map(ConversationText.oneRequestAtATime)
+        let direct = directPart(edits.filter { !$0.isResolvedBySearch }, in: context)
+
+        guard let search = searches.first else {
+            return directResolution(direct, extraNotes: dropped, in: context)
+        }
+        if shouldStop() { return .proposals([]) }
+        switch await searchResolution(search, base: direct.layout, in: context, shouldStop: shouldStop) {
+        case .question(let question):
+            return .question(question)
+        case .refusal(let refusal):
+            return directResolution(direct, extraNotes: [refusal] + dropped, in: context)
+        case .proposals(let proposals):
+            var made: [EditProposal] = []
+            var failures: [String] = []
+            for proposal in proposals {
+                switch combine(direct, with: proposal, extraNotes: dropped, in: context) {
+                case .success(let combined): made.append(combined)
+                case .failure(let words): failures.append(words.text)
+                }
+            }
+            if made.isEmpty, let first = failures.first, !proposals.isEmpty { return .refusal(first) }
+            return .proposals(made)
+        }
+    }
+
+    /// One search edit's proposals over `base`, the layout the request's direct edits make. Each search kind resolves
+    /// here; one this build does not resolve yet is refused in words.
+    static func searchResolution(
+        _ edit: RequestedEdit, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool
+    ) async -> EditResolution {
+        switch edit {
+        case .swap, .add, .restyle, .changeZoneIntent, .tryAlternative:
+            .refusal(ConversationText.notSupported(edit))
+        case .move, .rotate, .resize, .remove, .lock, .unlock:
+            .refusal(ConversationText.notSupported(edit))
+        }
+    }
+
+    /// The direct edits' operations, titles and notes, each computed from the layout the earlier ones make, and that
+    /// layout.
+    struct DirectPart: Sendable {
+        var operations: [EditOperation] = []
+        var titles: [String] = []
+        var notes: [String] = []
+        var layout: Layout
+    }
+
+    /// Words a proposal could not be made with.
+    struct Refusal: Error, Sendable {
+        var text: String
+    }
+
+    /// Resolves each direct edit in order against the layout the edits kept so far make; an edit `EditApplier` would
+    /// refuse with the earlier ones, or whose layout does not validate, is left out with a note.
+    static func directPart(_ edits: [RequestedEdit], in context: EditResolverContext) -> DirectPart {
+        var part = DirectPart(layout: context.layout)
+        for edit in edits {
+            switch DirectEdits.resolve(edit, in: part.layout, room: context.room) {
+            case .refused(let words):
+                part.notes.append(words)
+            case .resolved(let resolved):
+                let operations = part.operations + [resolved.operation]
+                let result = EditApplier.apply(
+                    operations, to: context.layout, in: context.room, profile: context.profile)
+                if let refused = result.refused.first {
+                    part.notes.append(
+                        ConversationText.refusal(
+                            refused, of: operations[refused.index], in: part.layout, room: context.room))
+                    continue
+                }
+                guard let layout = result.layout else {
+                    part.notes.append(ConversationText.invalid(result.issues))
+                    continue
+                }
+                part.layout = layout
+                part.operations = operations
+                part.titles.append(resolved.title)
+                part.notes += resolved.notes
+            }
+        }
+        return part
+    }
+
+    /// The direct edits as one proposal, `extraNotes` after their own; a refusal in their words when none is left.
+    private static func directResolution(_ direct: DirectPart, extraNotes: [String], in context: EditResolverContext)
+        -> EditResolution
+    {
+        let notes = direct.notes + extraNotes
+        guard let requested = direct.operations.first else {
+            return .refusal(notes.isEmpty ? "What should change in this layout?" : notes.joined(separator: " "))
+        }
+        switch proposal(
+            direct.operations, title: direct.titles.joined(separator: "; "), stepName: stepName(direct.operations),
+            notes: notes, requested: requested, in: context)
+        {
+        case .success(let proposal): return .proposals([proposal])
+        case .failure(let refusal): return .refusal(refusal.text)
+        }
+    }
+
+    /// A search's proposal with the direct edits first: its operations after theirs, applied again from the session's
+    /// layout, its title after theirs. An import applies nothing, so it carries only their notes.
+    private static func combine(
+        _ direct: DirectPart, with proposal: EditProposal, extraNotes: [String], in context: EditResolverContext
+    ) -> Result<EditProposal, Refusal> {
+        let notes = direct.notes + proposal.notes + extraNotes
+        guard case .apply(let operations) = proposal.action else {
+            var imported = proposal
+            imported.notes = notes
+            return .success(imported)
+        }
+        return self.proposal(
+            direct.operations + operations, title: (direct.titles + [proposal.title]).joined(separator: "; "),
+            stepName: proposal.stepName, notes: notes, requested: proposal.requested, in: context)
+    }
+
+    /// The proposal `operations` make from the session's layout: through `EditApplier` and `Layout.validated(in:)`,
+    /// then evaluated in full under the profile the result names, against the session's report.
+    static func proposal(
+        _ operations: [EditOperation], title: String, stepName: String, notes: [String], requested: EditOperation,
+        in context: EditResolverContext
+    ) -> Result<EditProposal, Refusal> {
+        let result = EditApplier.apply(operations, to: context.layout, in: context.room, profile: context.profile)
+        if let refused = result.refused.first {
+            return .failure(
+                Refusal(
+                    text: ConversationText.refusal(
+                        refused, of: operations[refused.index], in: context.layout, room: context.room)))
+        }
+        guard let applied = result.layout else {
+            return .failure(Refusal(text: ConversationText.invalid(result.issues)))
+        }
+        let layout: Layout
+        do {
+            layout = try applied.validated(in: context.room.room)
+        } catch {
+            return .failure(Refusal(text: ConversationText.invalid(error.issues)))
+        }
+        let report = RuleCatalog.standard.evaluate(
+            prepared: context.room, layout: layout, profile: profile(for: layout, in: context))
+        return .success(
+            EditProposal(
+                title: title, stepName: stepName, notes: notes, baseLayout: context.layout, layout: layout,
+                report: report, delta: ReportDelta(before: context.report, after: report), action: .apply(operations),
+                requested: requested))
+    }
+
+    /// The profile `layout` names: the session's when it names the session layout's, else the loaded one of its ID.
+    static func profile(for layout: Layout, in context: EditResolverContext) -> DesignProfile? {
+        let id = layout.provenance.profileID
+        if id == context.layout.provenance.profileID { return context.profile }
+        return context.profiles.first { $0.id == id }
+    }
+
+    /// The Edit menu's name for a step of `operations`: one operation's name, else each distinct name in order.
+    static func stepName(_ operations: [EditOperation]) -> String {
+        var names: [String] = []
+        for name in operations.map(EditSession.stepName) where !names.contains(name) { names.append(name) }
+        return names.joined(separator: ", ")
+    }
+}

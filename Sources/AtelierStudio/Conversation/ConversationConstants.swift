@@ -1,0 +1,19 @@
+import Foundation
+
+/// The designer conversation's fixed amounts (decision 1206; the alternatives' are decision 1210's to use). Each is the
+/// planner's call, changeable.
+public enum ConversationConstants {
+    /// How far a move goes when the request gives no length, or only a vague one ("a bit"): 6″.
+    public static let defaultMoveStep = 0.1524
+    /// The share of a kind's typical width and depth span one "smaller" or "larger" changes each by.
+    public static let resizeStepFraction = 0.25
+    /// The least an alternative arrangement stands from the current layout and from each other, in meters, by
+    /// `Diversity.difference`.
+    public static let alternativeMinimumDifference = 0.5
+    /// The least share of the current plain score an alternative arrangement keeps.
+    public static let alternativeScoreShare = 0.95
+    /// The most alternative arrangements one request offers.
+    public static let maximumAlternatives = 3
+    /// A resize within this of a typical size's bound counts as at the bound, in meters: 1 mm.
+    public static let boundTolerance = 0.001
+}

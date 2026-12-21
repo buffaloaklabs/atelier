@@ -1,0 +1,199 @@
+import AtelierCore
+import Foundation
+
+/// The designer conversation's words: a proposal's title and notes, and each refusal, naming items by their IDs and
+/// lengths in feet and inches (decision 1206).
+public enum ConversationText {
+    /// A length as a proposal says it: `6″`, `1′ 3½″`; feet only when there are some.
+    public static func length(_ meters: Double) -> String {
+        let text = Length.feetAndInches(meters)
+        return text.hasPrefix("0′ ") ? String(text.dropFirst(3)) : text
+    }
+
+    /// "toward wall-2", "away from armchair-1", "left", …
+    public static func direction(_ direction: MoveDirection) -> String {
+        switch direction {
+        case .towardWall(let wallID): "toward \(wallID)"
+        case .towardItem(let itemID): "toward \(itemID)"
+        case .awayFromItem(let itemID): "away from \(itemID)"
+        case .left: "left"
+        case .right: "right"
+        case .forward: "forward"
+        case .back: "back"
+        }
+    }
+
+    /// "Move sofa-1 6″ toward wall-2".
+    public static func moveTitle(_ itemID: String, distance: Double, direction: MoveDirection) -> String {
+        "Move \(itemID) \(length(distance)) \(self.direction(direction))"
+    }
+
+    /// "Turn sofa-1 to face tv-1", "Turn armchair-1 a quarter left", "Turn armchair-1 around".
+    public static func turnTitle(_ itemID: String, target: TurnTarget) -> String {
+        switch target {
+        case .faceItem(let id), .faceOpening(let id), .faceWall(let id): "Turn \(itemID) to face \(id)"
+        case .quarterLeft: "Turn \(itemID) a quarter left"
+        case .quarterRight: "Turn \(itemID) a quarter right"
+        case .half: "Turn \(itemID) around"
+        }
+    }
+
+    /// "Make sofa-1 smaller", "Resize sofa-1 to 6′ 6″ × 3′ 1½″ × 2′ 9½″".
+    public static func resizeTitle(_ itemID: String, request: ResizeRequest, size: ItemSize) -> String {
+        switch request {
+        case .smaller: "Make \(itemID) smaller"
+        case .larger: "Make \(itemID) larger"
+        case .size:
+            "Resize \(itemID) to \(length(size.width)) × \(length(size.depth)) × \(length(size.height))"
+        }
+    }
+
+    /// "Stopped at wall-2, 1′ 0″ short of what was asked."
+    public static func stoppedAtWall(_ wallID: String, short: Double) -> String {
+        "Stopped at \(wallID), \(length(short)) short of what was asked."
+    }
+
+    /// "sofa-1 already stands against wall-2."
+    public static func alreadyAgainst(_ itemID: String, wallID: String) -> String {
+        "\(itemID) already stands against \(wallID)."
+    }
+
+    /// "reading-chair-1 already faces tv-1."
+    public static func alreadyFaces(_ itemID: String, targetID: String) -> String {
+        "\(itemID) already faces \(targetID)."
+    }
+
+    /// "sofa-1 is already as small as a typical sofa." or "… as large as …".
+    public static func atBound(_ item: PlacedItem, smaller: Bool) -> String {
+        "\(item.id) is already as \(smaller ? "small" : "large") as a typical \(item.kind.lowercaseWords.joined(separator: " "))."
+    }
+
+    /// "sofa-1 is already that size."
+    public static func alreadyThatSize(_ itemID: String) -> String {
+        "\(itemID) is already that size."
+    }
+
+    /// "sofa-1 is not in this layout."
+    public static func notInLayout(_ id: String) -> String {
+        "\(id) is not in this layout."
+    }
+
+    /// "door-3 is not in this room."
+    public static func notInRoom(_ id: String) -> String {
+        "\(id) is not in this room."
+    }
+
+    /// The note on every proposal of a request that asked for a second search: "One request at a time: ask for the swap
+    /// of armchair-1 after keeping this."
+    public static func oneRequestAtATime(_ edit: RequestedEdit) -> String {
+        "One request at a time: ask for \(searchName(edit)) after keeping this."
+    }
+
+    /// A search edit as a noun phrase: "the swap of sofa-1", "another arrangement of the room".
+    public static func searchName(_ edit: RequestedEdit) -> String {
+        switch edit {
+        case .swap(let itemID, _): "the swap of \(itemID)"
+        case .add(let request): "the new \(request.kind.lowercaseWords.joined(separator: " "))"
+        case .restyle(let profileID, _): "the change of style to \(profileID)"
+        case .changeZoneIntent(let zoneID, let purpose): "the \(zoneID) zone as \(purpose.rawValue)"
+        case .tryAlternative(let scope): "another arrangement of \(scopeName(scope))"
+        case .move(let itemID, _, _): "the move of \(itemID)"
+        case .rotate(let itemID, _): "the turn of \(itemID)"
+        case .resize(let itemID, _): "the resize of \(itemID)"
+        case .remove(let itemID): "the removal of \(itemID)"
+        case .lock(let itemID): "the lock of \(itemID)"
+        case .unlock(let itemID): "the unlock of \(itemID)"
+        }
+    }
+
+    /// "sofa-1", "the reading zone", "the room".
+    public static func scopeName(_ scope: AlternativeScope) -> String {
+        switch scope {
+        case .item(let id): id
+        case .zone(let id): "the \(id) zone"
+        case .room: "the room"
+        }
+    }
+
+    /// A search edit this build does not resolve yet: "Adding an item is not supported yet."
+    public static func notSupported(_ edit: RequestedEdit) -> String {
+        let what =
+            switch edit {
+            case .swap: "Swapping an item for another product"
+            case .add: "Adding an item"
+            case .restyle: "Changing the layout's style"
+            case .changeZoneIntent: "Changing a zone's purpose"
+            case .tryAlternative: "Trying another arrangement"
+            case .move, .rotate, .resize, .remove, .lock, .unlock: "That change"
+            }
+        return "\(what) is not supported yet."
+    }
+
+    /// An edited layout that does not validate: "That change leaves the layout invalid: <the first problem>."
+    public static func invalid(_ issues: [ValidationIssue]) -> String {
+        guard let first = issues.first else { return "That change leaves the layout invalid." }
+        return "That change leaves the layout invalid: \(first.problem)"
+            + (first.problem.hasSuffix(".") ? "" : ".")
+    }
+
+    /// `EditApplier`'s refusal of `operation` in words that name the item: "sofa-1 is locked. Unlock it first, or ask to
+    /// unlock it.", "side-table-1 carries the locked table-lamp-1. Unlock table-lamp-1 first, or ask to unlock it.",
+    /// and so on for each reason. `layout` is the one the operation was applied to; `room` gives the resting tolerance
+    /// a locked rider is found with.
+    public static func refusal(
+        _ refused: RefusedEdit, of operation: EditOperation, in layout: Layout, room: PreparedRoom
+    ) -> String {
+        let id = subject(of: operation)
+        switch refused.reason {
+        case .lockedItem:
+            if layout.item(id)?.locked == true { return "\(id) is locked. Unlock it first, or ask to unlock it." }
+            if let rider = lockedRider(of: id, in: layout, tolerance: room.constants.restingTolerance) {
+                return "\(id) carries the locked \(rider). Unlock \(rider) first, or ask to unlock it."
+            }
+            return "\(id) is locked. Unlock it first, or ask to unlock it."
+        case .unknownItem: return notInLayout(id)
+        case .sameItemTwice:
+            return "\(id) can move, turn and change size once each in one request. Ask for the rest after keeping this."
+        case .outsideRoom: return "That would put \(id) outside the room."
+        case .yawNotAllowed:
+            return "\(id) cannot turn that way: it faces only along the room's walls and their 45° steps."
+        case .notFinite: return "\(id) cannot take that position or size."
+        case .unsupported: return "That change is not supported yet."
+        case .duplicateItem: return "\(id) is already in this layout."
+        case .invalidProfileID: return "\(id) is not a style I know."
+        case .pieceMismatch: return "That piece is not the same kind of furniture as \(id)."
+        case .unknownZone: return "\(id) is not a zone of this layout."
+        }
+    }
+
+    /// The ID an operation names: its item's, its zone's or its profile's.
+    static func subject(of operation: EditOperation) -> String {
+        switch operation {
+        case .move(let itemID, _), .rotate(let itemID, _), .swap(let itemID, _), .remove(let itemID),
+            .lock(let itemID), .unlock(let itemID), .resize(let itemID, _), .setPiece(let itemID, _):
+            itemID
+        case .add(let item): item.id
+        case .place(let item): item.id
+        case .changeZoneIntent(let zoneID, _), .setZonePurpose(let zoneID, _): zoneID
+        case .setProfile(let profileID): profileID ?? "none"
+        case .restyle: "the style"
+        case .tryAlternative(let scope): scopeName(scope)
+        case .setSurfaces: "the finishes"
+        case .setCoverings: "the coverings"
+        }
+    }
+
+    /// The first locked item resting on `id`, directly or through others, in layout order.
+    private static func lockedRider(of id: String, in layout: Layout, tolerance: Double) -> String? {
+        let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+        for item in layout.items where item.locked {
+            var support = supports[item.id]
+            var seen: Set<String> = [item.id]
+            while let next = support, seen.insert(next).inserted {
+                if next == id { return item.id }
+                support = supports[next]
+            }
+        }
+        return nil
+    }
+}
