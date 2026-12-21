@@ -42,7 +42,7 @@ struct ProductPlanTextTests {
                 Self.row(["rug-1"], kind: .rug, content: .gap(.noneOfKind)),
             ],
             notCovered: ["tv-1"], stalePins: [:], total: Self.total(amount: 6240))
-        #expect(ProductPlanText.summary(plan) == "Products: 3 of 5 items, $6,240")
+        #expect(ProductPlanText.summary(plan) == "Products: 3 of 4 items, $6,240")
         #expect(ProductPlanText.total(Self.total(amount: 6240)) == "$6,240")
         #expect(ProductPlanText.total(Self.total(amount: Decimal(string: "1899.5")!)) == "$1,899.50")
     }

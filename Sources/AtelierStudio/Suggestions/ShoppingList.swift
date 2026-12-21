@@ -3,7 +3,7 @@ import Foundation
 
 /// A layout's shopping list (decision 1229): what is decided (placed pieces), what is only proposed (the plan's
 /// products) and what is still to find, written as Markdown and CSV for the owner. Links are the plain page, never an
-/// affiliate link; a product whose source may not be shown never appears; an expired product is listed "as last seen"
+/// affiliate link; a product whose source may not be shown never appears, its items listed still to find; an expired product is listed "as last seen"
 /// and left out of the total (decisions 913 and 952). The file is the owner's own, which counts as display to the owner
 /// under each source's terms.
 public struct ShoppingList: Sendable, Equatable {
@@ -62,7 +62,8 @@ public struct ShoppingList: Sendable, Equatable {
     public var madeAt: Date
     /// In the plan's row order.
     public var lines: [Line]
-    /// The plan's total over the rows listed: a row dropped for its source is not counted.
+    /// The plan's total over the rows listed: a product hidden for its source is not counted, its items counted as
+    /// without a proposal.
     public var total: ProductPlanTotal
 
     public init(roomSlug: String, variant: String, madeAt: Date, lines: [Line], total: ProductPlanTotal) {
@@ -73,13 +74,15 @@ public struct ShoppingList: Sendable, Equatable {
         self.total = total
     }
 
-    /// The list for `plan`: one line per row, a proposal whose product has no source entry `registry` shows (expired
-    /// within its grace included) dropped with its row, and the total taken again over the rows kept.
+    /// The list for `plan`: one line per row; a proposal whose product has no source entry `registry` shows (expired
+    /// within its grace included) is listed still to find with no word of the product, counted as an item without a
+    /// proposal, and the total is taken again over the other rows.
     public static func make(
         plan: ProductPlan, roomSlug: String, variant: String, registry: SourceRegistry, now: Date
     ) -> ShoppingList {
         var rows: [ProductPlanRow] = []
         var lines: [Line] = []
+        var hiddenItems = 0
         for row in plan.rows {
             switch row.content {
             case .piece(let pieceID, let piece):
@@ -88,7 +91,17 @@ public struct ShoppingList: Sendable, Equatable {
                 let product = proposal.chosen.product
                 guard
                     !SuggestionSources.showable([product], registry: registry, now: now, includeExpired: true).isEmpty
-                else { continue }
+                else {
+                    // Listed still to find, with no word of the product, and counted without a proposal.
+                    lines.append(
+                        Line(
+                            section: .toFind, itemIDs: row.itemIDs, kind: row.kind, count: row.count,
+                            note: row.count == 1
+                                ? "No product can be shown for this item." : "No product can be shown for these items.")
+                    )
+                    hiddenItems += row.count
+                    continue
+                }
                 let credit = SuggestionAttribution.credits(
                     for: product, registry: registry, now: now, includeExpired: true
                 ).first
@@ -108,9 +121,9 @@ public struct ShoppingList: Sendable, Equatable {
             }
             rows.append(row)
         }
-        return ShoppingList(
-            roomSlug: roomSlug, variant: variant, madeAt: now, lines: lines,
-            total: ProductPlanBuilder.total(of: rows, budget: plan.total.budget))
+        var total = ProductPlanBuilder.total(of: rows, budget: plan.total.budget)
+        total.itemsWithoutProposal += hiddenItems
+        return ShoppingList(roomSlug: roomSlug, variant: variant, madeAt: now, lines: lines, total: total)
     }
 
     private static func pieceLine(row: ProductPlanRow, pieceID: String, piece: Piece?) -> Line {

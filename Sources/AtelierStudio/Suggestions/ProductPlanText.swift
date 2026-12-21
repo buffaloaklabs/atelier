@@ -4,10 +4,10 @@ import Foundation
 /// A product plan in words (decision 1229): the summary a run's card shows, the total and what it leaves out, the room
 /// budget, and why a row has no proposal. Every number is the plan's; no sentence a model wrote.
 public enum ProductPlanText {
-    /// "Products: 9 of 14 items, $6,240": the items with a piece or a proposal, of every item the layout holds.
+    /// "Products: 9 of 14 items, $6,240": the items with a piece or a proposal, of the items the plan's rows hold; an
+    /// item of a kind no catalog sells (`ProductPlan.notCovered`) is in neither number.
     public static func summary(_ plan: ProductPlan) -> String {
-        let items = plan.itemCount + plan.notCovered.count
-        return "Products: \(plan.coveredItemCount) of \(items) items, \(total(plan.total))"
+        "Products: \(plan.coveredItemCount) of \(plan.itemCount) items, \(total(plan.total))"
     }
 
     /// The total, in whole dollars when it is whole: "$6,240", "$1,899.50".

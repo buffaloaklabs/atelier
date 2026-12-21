@@ -170,8 +170,15 @@ struct ShoppingListTests {
             "hidden-lamp", name: "Made-Up Hidden Lamp", maker: "Made-Up Secret Maker", kind: .tableLamp,
             inches: (12, 12, 20), price: "75", seen: "2026-12-10", source: "example-hidden")
         let list = try Self.list(Self.plan(extraRows: [Self.proposalRow(["table-lamp-1"], hidden)]))
-        #expect(!list.lines.contains { $0.itemIDs == ["table-lamp-1"] })
-        #expect(list.total == Self.plan().total)
+        let lamp = try #require(list.lines.first { $0.itemIDs == ["table-lamp-1"] })
+        #expect(lamp.section == .toFind)
+        #expect(lamp.note == "No product can be shown for this item.")
+        #expect(lamp.name == nil && lamp.maker == nil && lamp.page == nil && lamp.unitPrice == nil)
+        var expected = Self.plan().total
+        expected.itemsWithoutProposal += 1
+        #expect(list.total == expected)
+        #expect(list.markdown(timeZone: Self.utc).contains("- table-lamp-1"))
+        #expect(list.markdown(timeZone: Self.utc).contains("No product can be shown for this item."))
         for text in [list.markdown(timeZone: Self.utc), list.csv(timeZone: Self.utc)] {
             #expect(!text.contains("Hidden Lamp"))
             #expect(!text.contains("Secret Maker"))
