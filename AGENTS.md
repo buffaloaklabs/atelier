@@ -186,7 +186,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `PieceStyleOutcome` and `StandInPieceStyleJudge` (the seam), `PieceStyleSource` (the main
                           photo, else the model, and its digest) with `PieceCatalog.setStyleChoice` and `setJudgedStyle`,
                           `PieceStyleJudgingPass` (the CLI's and the app's loop), `PieceStyleJudgeSetting` (the app's
-                          chosen judge model), `PieceStyleText` (the words) and `PieceStyleScript` (`--piece-styles`)
+                          chosen judge model), `PieceStyleText` (the words), `ModelNameText` (a model's registry name in words; decision 1399) and `PieceStyleScript` (`--piece-styles`)
   Plugins/                Catalog plugins (decisions 910 to 917), over seams only: Phase 1 reads files: `CatalogReader` (a
                           catalog file a line at a time, one bad line costing one line), `CatalogRecord` (`FeedRecord.init(_:)`
                           and the newest US dollar offer through `Money`), `CatalogSnapshot` (a snapshot merged with its
