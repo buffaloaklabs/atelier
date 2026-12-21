@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import Foundation
+    import Synchronization
     import Testing
 
     @testable import AtelierStudio
@@ -81,9 +82,8 @@
             )
         }
 
-        /// A profile of learned targets alone is a style a layout may have, and says nothing of a piece's (decision
-        /// 1240).
-        @Test func aProfileOfLearnedTargetsAloneIsNoPieceStyle() throws {
+        /// The shipped playbook with one accepted learned target and no `profile.md`.
+        private func playbookOfLearnedTargetsAlone() throws -> Playbook {
             let folder = try temporaryDirectory()
             defer { try? FileManager.default.removeItem(at: folder) }
             var learned = LearnedTargets()
@@ -95,11 +95,50 @@
             ]
             let file = folder.appending(path: "learned.json")
             try ContractCoding.encoder.encode(learned).write(to: file)
-            let loaded = try Playbook.load(from: repoRoot.appending(path: "Playbook"), learnedTargets: file)
+            return try Playbook.load(from: repoRoot.appending(path: "Playbook"), learnedTargets: file)
+        }
+
+        /// A profile of learned targets alone is a style a layout may have, and says nothing of a piece's (decision
+        /// 1240).
+        @Test func aProfileOfLearnedTargetsAloneIsNoPieceStyle() throws {
+            let loaded = try playbookOfLearnedTargetsAlone()
             let model = StudioModel(house: house, playbook: loaded)
             #expect(model.styleChoices.last?.id == DesignProfile.learnedOnlyID)
             #expect(model.pieceStyleProfiles == model.styleChoices.dropLast())
             #expect(model.styleTitles[DesignProfile.learnedOnlyID] == nil)
+        }
+
+        /// Suggest… over a layout styled with the learned targets alone ranks by the pieces' closest style, as with no
+        /// style, and checks the fit under the profile the layout is scored with (decision 1242).
+        @Test func suggestRanksALearnedOnlyLayoutByItsPieces() async throws {
+            let model = StudioModel(house: house, playbook: try playbookOfLearnedTargetsAlone())
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = store
+            let checkedUnder = Mutex<Set<String?>>([])
+            model.pieceFitChecker = { piece, layout, variant, room, profile, preferred in
+                checkedUnder.withLock { _ = $0.insert(profile?.id) }
+                return PieceFitCell(
+                    variant: variant, pieceID: piece.id, itemID: preferred, verdict: .fits(plainScore: 0.9),
+                    layout: layout,
+                    report: RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .hardOnly))
+            }
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("good")
+            model.markPieceStyle("japandi", as: .typical, of: "harbor-sofa")
+            await place(model, ["sofa-1": "harbor-sofa"])
+            await model.apply(.setProfile(profileID: DesignProfile.learnedOnlyID))
+            #expect(model.session?.layout.provenance.profileID == DesignProfile.learnedOnlyID)
+            model.selectedItemID = "sofa-1"
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let state = try #require(model.suggestionSheet)
+            #expect(state.profile == nil)
+            #expect(state.piecesProfile?.id == "japandi")
+            #expect(!state.candidates.isEmpty)
+            #expect(checkedUnder.withLock { $0 } == [DesignProfile.learnedOnlyID])
         }
 
         @Test func piecesStyleIsNilWithNoPlacedReading() async throws {

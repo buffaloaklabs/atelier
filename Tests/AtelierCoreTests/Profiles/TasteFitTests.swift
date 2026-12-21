@@ -100,6 +100,28 @@ struct TasteFitTests {
         #expect(result.proposals.isEmpty)
     }
 
+    /// The range must be narrower than 0.6 of the span: 0 to 0.65 of a span of 1 is not, and 0 to 0.55 is. A range from
+    /// the unit's edge keeps its one other bound.
+    @Test func theRangeMustBeNarrowerThanTheIndifferenceShare() throws {
+        func liked(_ top: Double) -> [TasteSample] {
+            samples(liked: [0, 0, 0, 0.3, 0.3, 0.3, 0.3, 0.3, top, top, top]) + [sample(.neutral, 1)]
+        }
+        let wide = fit(liked(0.65))
+        #expect(wide.silent[.floated] == .indifferent)
+        #expect(wide.proposals.isEmpty)
+        let narrow = try #require(fit(liked(0.55)).proposals.first?.proposed)
+        #expect(narrow.minimum == nil)
+        #expect(isClose(narrow.maximum, 0.55 + 1e-9))
+    }
+
+    /// Five dislikes are enough to judge by, and two of five outside the range are too few.
+    @Test func fiveDislikesJudgeAPreference() {
+        let supported = fit(samples(liked: Self.likedFloated, disliked: [0, 0.05, 0.1, 0.1, 0.2]))
+        #expect(supported.proposals.map(\.strength) == [.supported])
+        let weak = fit(samples(liked: Self.likedFloated, disliked: [0.7, 0.72, 0.75, 0.1, 0.1]))
+        #expect(weak.proposals.map(\.strength) == [.weak])
+    }
+
     /// Every layout reading the same says nothing about what the owner prefers.
     @Test func aSpanOfZeroIsIndifferent() {
         let result = fit(samples(liked: Array(repeating: 0.5, count: 9), disliked: [0.5, 0.5]))
@@ -205,6 +227,62 @@ struct TasteFitTests {
         #expect(constants.conflict(for: share(nil, 0)) == nil)
     }
 
+    /// Each limit of the table's coverage, wall and rug rows, from both sides.
+    @Test func theRulesLimitsAreInTheTable() {
+        func ruleID(_ measure: TendencyMeasure, _ minimum: Double?, _ maximum: Double?) -> RuleID? {
+            TasteConstants.standard.conflict(for: Tendency(measure: measure, minimum: minimum, maximum: maximum))?
+                .ruleID
+        }
+        let coverage = RuleConstants.standard.floorCoverageAcceptable
+        #expect(ruleID(.openFloor, 1 - coverage.lowerBound, nil) == "furnitureScale")
+        #expect(ruleID(.openFloor, 0.85 - 1e-9, 0.95) == "furnitureScale")
+        #expect(ruleID(.openFloor, 0.84, nil) == nil)
+        #expect(ruleID(.openFloor, nil, 1 - coverage.upperBound) == "furnitureScale")
+        #expect(ruleID(.openFloor, 0.2, 0.4 + 1e-9) == "furnitureScale")
+        #expect(ruleID(.openFloor, nil, 0.41) == nil)
+        #expect(ruleID(.openFloor, 0.5, 0.8) == nil)
+
+        #expect(ruleID(.tallPiecesAgainstWalls, nil, 0) == "wallAnchoring")
+        #expect(ruleID(.tallPiecesAgainstWalls, nil, 1e-9) == "wallAnchoring")
+        #expect(ruleID(.tallPiecesAgainstWalls, nil, 0.05) == nil)
+        #expect(ruleID(.tallPiecesAgainstWalls, 1, nil) == nil)
+
+        #expect(ruleID(.rugsOffDirections, 1, nil) == "alignment")
+        #expect(ruleID(.rugsOffDirections, 1 - 1e-9, 2) == "alignment")
+        #expect(ruleID(.rugsOffDirections, 0.9, nil) == nil)
+        #expect(ruleID(.rugsOffDirections, nil, 0) == nil)
+
+        // `alignment` passes a piece on a 45° step.
+        #expect(ruleID(.angledPieces, 1, nil) == nil)
+    }
+
+    /// The coverage row says the rule's own numbers.
+    @Test func theCoverageReasonNamesTheRulesEnds() throws {
+        let row = try #require(TasteConstants.standard.ruleConflicts.first { $0.measure == .openFloor })
+        #expect(
+            row.reason == "Furniture scale scores 0 when furniture covers 15% of the floor or less, or 60% or more.")
+    }
+
+    /// A rule's conflict is said whatever the owner said of the measure before.
+    @Test func aConflictComesBeforeWhatTheOwnerSaid() throws {
+        let dark = samples(liked: Array(repeating: 0, count: 9), disliked: [0.5, 1], measure: .ceilingLightShare)
+        let dropped = try #require(fit(dark).dropped.first)
+        var accepted = LearnedTargets()
+        accepted.targets = [
+            LearnedTargets.Target(
+                tendency: dropped.proposed, acceptedAt: Self.date, liked: 9, disliked: 2, roomTypes: [.livingRoom])
+        ]
+        var declined = LearnedTargets()
+        declined.declined = [
+            LearnedTargets.Declined(proposed: dropped.proposed, sampleCount: 11, declinedAt: Self.date)
+        ]
+        for learned in [accepted, declined] {
+            let result = fit(dark, learned: learned)
+            #expect(result.dropped == [dropped])
+            #expect(result.silent[.ceilingLightShare] == nil)
+        }
+    }
+
     /// The table names rules the catalog holds.
     @Test func everyConflictNamesARule() {
         let rules = Set(RuleCatalog.standard.rules.map(\.id))
@@ -246,6 +324,35 @@ struct TasteFitTests {
         // Other readings propose another target, which is shown beside the accepted one.
         let moved = fit(clear + samples(liked: [0.9, 0.9, 0.9]), learned: learned)
         #expect(moved.proposals.first?.current == proposal.proposed)
+    }
+
+    /// An accepted target the samples fit again is the same one, though a later proposal for the measure was declined.
+    @Test func anAcceptedTargetComesBeforeALaterDecline() throws {
+        let first = try #require(fit(clear).proposals.first)
+        let second = try #require(fit(clear + samples(liked: [0.9, 0.9, 0.9])).proposals.first)
+        let learned = LearnedTargets().accepting(first, at: Self.date).declining(second, at: Self.date)
+        #expect(learned.declined.count == 1)
+        #expect(fit(clear, learned: learned).silent[.floated] == .sameAsAccepted)
+    }
+
+    /// Two targets are the same within the tolerance, and never when only one of them has a bound.
+    @Test func theSameTargetIsToldWithinTheTolerance() throws {
+        let proposed = try #require(fit(clear).proposals.first?.proposed)
+        func silence(minimum: Double?, maximum: Double?) -> TasteSilence? {
+            var learned = LearnedTargets()
+            learned.targets = [
+                LearnedTargets.Target(
+                    tendency: Tendency(measure: .floated, minimum: minimum, maximum: maximum), acceptedAt: Self.date,
+                    liked: 10, disliked: 6, roomTypes: [.livingRoom])
+            ]
+            return fit(clear, learned: learned).silent[.floated]
+        }
+        let minimum = try #require(proposed.minimum)
+        let maximum = try #require(proposed.maximum)
+        #expect(silence(minimum: minimum + 5e-10, maximum: maximum - 5e-10) == .sameAsAccepted)
+        #expect(silence(minimum: minimum + 5e-9, maximum: maximum) == nil)
+        #expect(silence(minimum: nil, maximum: maximum) == nil)
+        #expect(silence(minimum: minimum, maximum: nil) == nil)
     }
 
     @Test func aDeclinedProposalWaitsForFiveMoreSamples() throws {

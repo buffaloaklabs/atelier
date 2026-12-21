@@ -490,6 +490,25 @@ struct PlaybookLoaderTests {
         #expect(playbook.personalPath == nil)
     }
 
+    /// A conflicting target for a measure `profile.md` targets would not be merged anyway, so nothing is said of it.
+    @Test func aConflictUnderAHandWrittenTargetIsNotWarnedOf() throws {
+        let learned = try writeLearned([Tendency(measure: .ceilingLightShare, minimum: nil, maximum: 0)])
+        let folder = learned.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = try String(
+            contentsOf: Support.supportRoot.appendingPathComponent("taste/personal-floated.md"), encoding: .utf8
+        ).replacingOccurrences(of: "measure: floated", with: "measure: ceilingLightShare")
+        let file = folder.appendingPathComponent("profile.md")
+        try text.write(to: file, atomically: true, encoding: .utf8)
+
+        let before = try Playbook.load(from: Support.shipped, personalProfile: file)
+        let playbook = try Playbook.load(from: Support.shipped, personalProfile: file, learnedTargets: learned)
+        #expect(playbook.personal?.target(.ceilingLightShare)?.minimum == 0.5)
+        #expect(playbook.personal == before.personal)
+        #expect(playbook.learned?.targets.count == 1)
+        #expect(playbook.warnings == before.warnings)
+    }
+
     enum BadLearnedFile: CaseIterable {
         case notJSON, newerVersion, minimumAboveMaximum, repeatedMeasure
     }

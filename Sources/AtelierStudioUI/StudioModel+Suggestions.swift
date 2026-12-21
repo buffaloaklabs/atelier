@@ -9,7 +9,11 @@
         struct SuggestionSheetState {
             var target: SuggestionTarget
             var item: PlacedItem
+            /// The style products are ranked and dismissed under: the layout's, or `nil` when it has none or has the
+            /// profile of learned targets alone, which no product is judged against (decision 1242).
             var profile: DesignProfile?
+            /// The profile the layout is scored under, which the shortlist's fit is checked with.
+            var fitProfile: DesignProfile?
             /// The profile the placed pieces are closest to, a weak term when the layout names none (decision 1067).
             var piecesProfile: DesignProfile?
             var candidates: [SuggestionCandidate] = []
@@ -98,8 +102,10 @@
                 let layout = session?.layout, let item = layout.item(itemID), let store = suggestionStore
             else { return }
             let target = SuggestionTarget(roomSlug: openRoom.slug, variant: activeVariant, itemID: itemID)
+            let layoutProfile = StudioModel.profile(for: layout, in: playbook)
             var state = SuggestionSheetState(
-                target: target, item: item, profile: StudioModel.profile(for: layout, in: playbook))
+                target: target, item: item, profile: layoutProfile?.isLearnedOnly == true ? nil : layoutProfile,
+                fitProfile: layoutProfile)
             if state.profile == nil, let closest = closestStyleID {
                 state.piecesProfile = pieceStyleProfiles.first { $0.id == closest }
             }
@@ -185,7 +191,7 @@
                     var candidate = candidate
                     candidate.fit = checker(
                         SuggestionMatcher.transientPiece(for: candidate, item: query.item), layout,
-                        query.target.variant, room, query.profile, query.item.id)
+                        query.target.variant, room, query.fitProfile, query.item.id)
                     return candidate
                 }
                 let checked =

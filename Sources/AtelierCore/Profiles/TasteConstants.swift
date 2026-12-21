@@ -77,7 +77,26 @@ public struct TasteConstants: Sendable, Equatable {
             TasteRuleConflict(
                 measure: .lampsPerTenSquareMeters, maximumAtMost: 0, minimumAtLeast: nil, ruleID: "lightingLayers",
                 reason: "Lighting layers wants a lamp by every reading and work seat."),
+            // `openFloor` is 1 less the coverage `furnitureScale` measures, so each end of the coverage it accepts is
+            // the other bound's limit here.
+            TasteRuleConflict(
+                measure: .openFloor, maximumAtMost: 1 - acceptableCoverage.upperBound,
+                minimumAtLeast: 1 - acceptableCoverage.lowerBound, ruleID: "furnitureScale",
+                reason: "Furniture scale scores 0 when furniture covers "
+                    + "\(percent(acceptableCoverage.lowerBound)) of the floor or less, or "
+                    + "\(percent(acceptableCoverage.upperBound)) or more."),
+            TasteRuleConflict(
+                measure: .tallPiecesAgainstWalls, maximumAtMost: 0, minimumAtLeast: nil, ruleID: "wallAnchoring",
+                reason: "Anchored to the wall marks down a tall storage piece that stands free in the room."),
+            TasteRuleConflict(
+                measure: .rugsOffDirections, maximumAtMost: nil, minimumAtLeast: 1, ruleID: "alignment",
+                reason: "Aligned to the walls marks down a rug turned off the room's directions."),
         ])
+
+    /// The share of the floor furniture may cover before `furnitureScale` scores it 0.
+    private static let acceptableCoverage = RuleConstants.standard.floorCoverageAcceptable
+
+    private static func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
 
     /// The first conflict `tendency` has, in the table's order; `nil` with none. The limits are compared within
     /// `Tendency.tolerance`, since a proposed bound is widened by that much: liked readings that are all 0 propose a
