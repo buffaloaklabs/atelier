@@ -147,9 +147,13 @@ final class USDExporterWallArtTests {
     @Test func aMissingArtFileIsTheBoxWithANote() throws {
         let (image, _) = try storedImage()
         let (room, layout) = try livingRectWithArt()
+        let model = try TestModels.box(width: 0.9, depth: 0.04, height: 0.6)
+        defer { try? FileManager.default.removeItem(at: model.deletingLastPathComponent()) }
         let (_, stage, result) = try export(
-            room, layout, options: USDExportOptions(pieceImages: ["made-up-art": image]))
+            room, layout,
+            options: USDExportOptions(pieceModels: ["made-up-art": model], pieceImages: ["made-up-art": image]))
         #expect(isPrim(stage, "/Room/Items/wall_art_1/Body"))
+        #expect(!isPrim(stage, "/Room/Items/wall_art_1/Model"))
         #expect(isPrim(stage, "/Room/Items/wall_art_1/Front"))
         #expect(subsetIndices(stage, "/Room/Items/wall_art_1/Body/ImageFaces") == nil)
         #expect(!isPrim(stage, "/Room/Looks/Image"))

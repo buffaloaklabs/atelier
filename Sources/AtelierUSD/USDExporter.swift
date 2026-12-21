@@ -159,10 +159,10 @@ public enum USDExporter {
         }
 
         // Images last (decision 824): one material per distinct file, roughness, opacity and wrap, in the floor's,
-        // then wall order, then the rugs' and then wall art's, each in item order (decision 1194). A stretched image's is clamped and named `Image`, `Image_2`, …; a tiled
-        // one's repeats and is named `TiledImage`, `TiledImage_2`, …, each counted apart (decision 1185), so an export
-        // without tiles names its materials as before. An image whose file is not given is drawn in the surface's
-        // color, noted.
+        // then wall order, then the rugs' and then wall art's, each in item order (decision 1194). A stretched image's
+        // is clamped and named `Image`, `Image_2`, …; a tiled one's repeats and is named `TiledImage`, `TiledImage_2`,
+        // …, each counted apart (decision 1185), so an export without tiles names its materials as before. An image
+        // whose file is not given is drawn in the surface's color, noted.
         var imageKeys: [ImageMaterialKey] = []
         func imageMaterial(_ key: ImageMaterialKey) -> String {
             if !imageKeys.contains(key) { imageKeys.append(key) }
