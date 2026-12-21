@@ -238,6 +238,8 @@ mac-app-shots:
         # The views nearest the design boards: one hard failure and two soft with the chair selected; the owner's
         # dark screenshot; soft failures only.
         shot living-rect-board --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1
+        # The selected item's fields in view: its size and typed yaw (decision 1398).
+        shot living-rect-selected-item --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1 --show-selected
         shot living-rect-good --fixture-house "$house" --room living-rect --layout good
         shot living-rect-soft --fixture-house "$house" --room living-rect --layout no-lamps
         # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call).

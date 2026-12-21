@@ -11,47 +11,58 @@
     struct Inspector: View {
         @Bindable var model: StudioModel
         @State private var showsPassing = false
+        private static let selectedSectionID = "selected-item"
         @Environment(\.studioColors) private var colors
 
         var body: some View {
             if let session = model.session, let report = model.displayedReport {
                 VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            ScoreCard(model: model, report: report, session: session)
-                            Card(padding: 0) {
-                                VStack(spacing: 0) {
-                                    InspectorRow(title: "Style") { StylePicker(model: model) }
-                                    // The style the placed pieces are closest to, with what it rests on (decision 1066).
-                                    if let line = model.piecesStyleLine {
-                                        Text(line)
-                                            .font(.caption)
-                                            .foregroundStyle(colors.secondaryText)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.horizontal, 10)
-                                            .padding(.bottom, 8)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                ScoreCard(model: model, report: report, session: session)
+                                Card(padding: 0) {
+                                    VStack(spacing: 0) {
+                                        InspectorRow(title: "Style") { StylePicker(model: model) }
+                                        // The style the placed pieces are closest to, with what it rests on (decision 1066).
+                                        if let line = model.piecesStyleLine {
+                                            Text(line)
+                                                .font(.caption)
+                                                .foregroundStyle(colors.secondaryText)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.horizontal, 10)
+                                                .padding(.bottom, 8)
+                                        }
+                                        ProposedFinishRows(model: model)
+                                        ProposedCoveringRows(model: model)
+                                        RoomSection(model: model)
                                     }
-                                    ProposedFinishRows(model: model)
-                                    ProposedCoveringRows(model: model)
-                                    RoomSection(model: model)
+                                }
+                                if let notice = model.notice {
+                                    NoticeView(notice: notice, model: model)
+                                }
+                                findings(report)
+                                StyleFitSection(model: model)
+                                if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
+                                    SelectedItemView(model: model, item: item)
+                                        .id(Self.selectedSectionID)
+                                        .onAppear {
+                                            // `--show-selected`: the section in view for a screenshot (decision 1398).
+                                            if model.inspectorShowsSelection {
+                                                proxy.scrollTo(Self.selectedSectionID, anchor: .bottom)
+                                            }
+                                        }
+                                } else if let layout = model.displayedLayout,
+                                    case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }),
+                                    ids.count > 1
+                                {
+                                    // The count shown is the count checked: the selected items the layout holds.
+                                    SelectionSummaryView(model: model, layout: layout, ids: ids)
                                 }
                             }
-                            if let notice = model.notice {
-                                NoticeView(notice: notice, model: model)
-                            }
-                            findings(report)
-                            StyleFitSection(model: model)
-                            if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
-                                SelectedItemView(model: model, item: item)
-                            } else if let layout = model.displayedLayout,
-                                case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }), ids.count > 1
-                            {
-                                // The count shown is the count checked: the selected items the layout holds.
-                                SelectionSummaryView(model: model, layout: layout, ids: ids)
-                            }
+                            .padding(14)
                         }
-                        .padding(14)
                     }
                     AddItemBar(model: model)
                         .padding(14)

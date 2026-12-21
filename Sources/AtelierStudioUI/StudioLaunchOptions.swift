@@ -191,6 +191,9 @@
         var reduceTransparency = false
         /// `--select-item <item-id>`: select an item of the layout after it opens, as a click would.
         var selectItem: String?
+        /// `--show-selected`: with `--select-item`, scroll the inspector to the selected item's section, so a screenshot
+        /// shows its fields (decision 1398).
+        var showSelected = false
         /// `--select-items <id,id,…>`: select several items of the layout after it opens, as Shift-clicks would; with
         /// `--drag` on one of them, the drag moves them together (decision 624).
         var selectItems: [String]?
@@ -837,6 +840,7 @@
                 case "--increase-contrast": options.increaseContrast = true
                 case "--reduce-transparency": options.reduceTransparency = true
                 case "--select-item": options.selectItem = try value(for: argument)
+                case "--show-selected": options.showSelected = true
                 case "--select-items":
                     let text = try value(for: argument)
                     let ids = text.split(separator: ",", omittingEmptySubsequences: false).map {
@@ -924,6 +928,9 @@
             if options.selectItem != nil {
                 if options.layout == nil { throw .conflicting("--select-item", "without --layout") }
                 if options.compareAll { throw .conflicting("--select-item", "--compare-all") }
+            }
+            if options.showSelected && options.selectItem == nil {
+                throw .conflicting("--show-selected", "without --select-item")
             }
             if options.selectItems != nil {
                 if options.selectItem != nil { throw .conflicting("--select-item", "--select-items") }

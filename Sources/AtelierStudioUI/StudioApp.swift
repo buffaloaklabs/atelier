@@ -364,6 +364,7 @@
                     })
             }
             if let itemID = options.selectItem { model.selectedItemID = itemID }
+            model.inspectorShowsSelection = options.showSelected
             if let itemIDs = options.selectItems { model.selection = ItemSelection(itemIDs) }
             if let move = options.move {
                 model.selectedItemID = move.itemID

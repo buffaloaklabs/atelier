@@ -64,6 +64,16 @@
             #expect(options.selectItem == "armchair-1")
         }
 
+        /// `--show-selected` scrolls the inspector to the selected item, so a screenshot shows its fields (decision 1398).
+        @Test func showSelectedNeedsASelectedItem() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--show-selected", "without --select-item")) {
+                try StudioLaunchOptions.parse(["app", "--layout", "good", "--show-selected"])
+            }
+            let options = try StudioLaunchOptions.parse(
+                ["app", "--layout", "good", "--select-item", "armchair-1", "--show-selected"])
+            #expect(options.showSelected)
+        }
+
         @Test func selectItemsTakesSeveralIDs() throws {
             let options = try StudioLaunchOptions.parse(
                 ["app", "--layout", "good", "--select-items", "armchair-1,side-table-1"])
