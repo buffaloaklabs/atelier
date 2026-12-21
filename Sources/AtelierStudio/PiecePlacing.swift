@@ -160,30 +160,67 @@ public enum PiecePlacing {
     /// rule naming the same items, openings and features), so a layout that already fails elsewhere still takes a
     /// piece; nothing else moves. Of the first `acceptedLimit` accepted places, the one with the highest soft score
     /// (without deferrals) under `profile` is kept, the earlier on a tie. `shouldStop` is asked before each pose is
-    /// judged, and the search ends with `stopped` when it says so (decision 496).
+    /// judged, and the search ends with `stopped` when it says so (decision 496). It is the kind overload with the
+    /// piece's kind, size and ID, no zone and no `near` (decision 1209).
     public static func findRoom(
         for piece: Piece, in layout: Layout, room: PreparedRoom, profile: DesignProfile?,
         options: SearchOptions = .standard, shouldStop: () -> Bool = { false }
     ) -> Found {
         guard hasUsableSize(piece) else { return .noRoom(Refusal.badSize(pieceID: piece.id).description) }
-        let template = ItemFactory.item(kind: piece.kind, at: room.room.outlinePolygon.centroid, in: layout)
+        let found = findRoom(
+            kind: piece.kind, size: piece.size, pieceID: piece.id, zoneID: "", near: nil, in: layout, room: room,
+            profile: profile, options: options, shouldStop: shouldStop)
+        guard case .noRoom = found else { return found }
+        return .noRoom(noRoomWords(piece.name))
+    }
+
+    /// The piece overload's search for an item of `kind` at `size` in `zoneID`, with `pieceID` set when given
+    /// (decision 1209). The new item's ID, name, lock and `placedBy` are Add Item's (`ItemFactory.item(kind:at:in:)`),
+    /// and its zone `zoneID` (none when empty), which the proposer reads to set a lamp on a piece of its own zone
+    /// first. With `near`, an item the layout holds, a floor item is first offered the proposer's poses beside it
+    /// (`Relationship.beside`, either side), then the plain search's, and accepted places rank by the gap from the new
+    /// footprint to `near`'s first, then by score; decision 492's acceptance stands either way. The piece overload
+    /// calls this one with no zone and no `near`, and its results are unchanged.
+    public static func findRoom(
+        kind: FurnitureKind, size: ItemSize, pieceID: String?, zoneID: String, near: String?,
+        in layout: Layout, room: PreparedRoom, profile: DesignProfile?,
+        options: SearchOptions = .standard, shouldStop: () -> Bool = { false }
+    ) -> Found {
+        guard [size.width, size.depth, size.height].allSatisfy({ $0.isFinite && $0 > 0 }) else {
+            return .noRoom(noRoomWords(kind: kind))
+        }
+        var template = ItemFactory.item(kind: kind, at: room.room.outlinePolygon.centroid, in: layout)
+        template.zoneID = zoneID.isEmpty ? nil : zoneID
+        let anchor = near.flatMap { layout.item($0) }
         let before = Set(hardFailures(in: layout, room: room, profile: profile))
         let directions = RoomDirections(room.room)
-        let size = piece.size
         let range = { (value: Double) in LengthRange(min: value, max: value) }
-        var best: (item: PlacedItem, layout: Layout, score: Double)?
+        var best: (item: PlacedItem, layout: Layout, score: Double, gap: Double)?
         var accepted = 0
-        search: for mount in mounts(for: piece.kind) {
+        search: for mount in mounts(for: kind) {
             let intent = ItemIntent(
-                id: template.id, kind: piece.kind, zoneID: "", widthRange: range(size.width),
+                id: template.id, kind: kind, zoneID: zoneID, widthRange: range(size.width),
                 depthRange: range(size.depth), heightRange: range(size.height), required: false, isAnchor: false,
                 mount: mount)
             if shouldStop() { return .stopped }
             var generator = SeededGenerator(seed: options.seed)
-            let poses = PoseProposer.propose(
+            var poses = PoseProposer.propose(
                 for: intent, size: size, relationships: [], placed: layout.items, in: room, directions: directions,
                 generator: &generator, limit: options.poseLimit, profile: profile
             ).poses
+            if let anchor, mount == .floor {
+                // The poses beside it first, then the plain search's, each once. `beside` alone offers no pose
+                // elsewhere, and a pose that breaks it is not offered at all, so the plain search's follow.
+                var besideGenerator = SeededGenerator(seed: options.seed)
+                let beside = PoseProposer.propose(
+                    for: intent, size: size,
+                    relationships: [
+                        .beside(item: template.id, target: .item(id: anchor.id), side: .either, gapRange: nil)
+                    ], placed: layout.items, in: room, directions: directions, generator: &besideGenerator,
+                    limit: options.poseLimit, profile: profile
+                ).poses
+                poses = beside + poses.filter { !beside.contains($0) }
+            }
             for pose in poses {
                 if shouldStop() { return .stopped }
                 guard
@@ -196,7 +233,7 @@ public enum PiecePlacing {
                 item.yawDegrees = proposed.yawDegrees
                 item.elevation = proposed.elevation
                 item.mount = proposed.mount
-                item.pieceID = piece.id
+                item.pieceID = pieceID
                 let applied = EditApplier.apply([.place(item: item)], to: layout, in: room, profile: profile)
                 guard applied.refused.isEmpty, let placed = applied.layout, let landed = placed.item(item.id) else {
                     continue
@@ -207,17 +244,35 @@ public enum PiecePlacing {
                 let report = RuleCatalog.standard.evaluate(
                     prepared: room, layout: placed, mode: .scores, profile: profile)
                 let score = PieceFit.plainScore(report)
-                if best == nil || score > best!.score + 1e-9 { best = (landed, placed, score) }
+                let gap = anchor.map { landed.footprint.shape.distance(to: $0.footprint.shape) } ?? 0
+                if let current = best {
+                    if gap < current.gap - 1e-6 || (abs(gap - current.gap) <= 1e-6 && score > current.score + 1e-9) {
+                        best = (landed, placed, score, gap)
+                    }
+                } else {
+                    best = (landed, placed, score, gap)
+                }
                 accepted += 1
                 if accepted >= options.acceptedLimit { break search }
             }
         }
         guard let best else {
-            return .noRoom(
-                "Nowhere in this layout takes \(piece.name) without failing a rule. Drag it onto the plan to place it "
-                    + "by hand, or make room first.")
+            return .noRoom(noRoomWords(kind: kind))
         }
         return .placed(best.item, layout: best.layout)
+    }
+
+    /// "Nowhere in this layout takes <what> without failing a rule. Drag it onto the plan to place it by hand, or make
+    /// room first."
+    static func noRoomWords(_ what: String) -> String {
+        "Nowhere in this layout takes \(what) without failing a rule. Drag it onto the plan to place it by hand, or "
+            + "make room first."
+    }
+
+    /// "Nowhere in this layout takes a new armchair without failing a rule. Make room first.": no piece to drag.
+    static func noRoomWords(kind: FurnitureKind) -> String {
+        "Nowhere in this layout takes a new \(kind.lowercaseWords.joined(separator: " ")) without failing a rule. "
+            + "Make room first."
     }
 
     // MARK: Helpers

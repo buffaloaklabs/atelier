@@ -65,7 +65,8 @@ public enum EditResolver {
 
     /// One search edit's proposals over `base`, the layout the request's direct edits make. Each search kind resolves
     /// here: a swap over the house's pieces and the suggestion index (decision 1207), a restyle over the house's pieces
-    /// (decision 1208); one this build does not resolve yet is refused in words.
+    /// (decision 1208), an add through Add to Room's placer (decision 1209); one this build does not resolve yet is
+    /// refused in words.
     static func searchResolution(
         _ edit: RequestedEdit, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool
     ) async -> EditResolution {
@@ -74,7 +75,9 @@ public enum EditResolver {
             SwapResolution.proposals(itemID: itemID, constraint: constraint, base: base, in: context)
         case .restyle(let profileID, let instruction):
             RestyleResolution.proposals(profileID: profileID, instruction: instruction, base: base, in: context)
-        case .add, .changeZoneIntent, .tryAlternative:
+        case .add(let request):
+            AddResolution.proposals(request, base: base, in: context, shouldStop: shouldStop)
+        case .changeZoneIntent, .tryAlternative:
             .refusal(ConversationText.notSupported(edit))
         case .move, .rotate, .resize, .remove, .lock, .unlock:
             .refusal(ConversationText.notSupported(edit))

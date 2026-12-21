@@ -89,6 +89,27 @@ public enum ConversationText {
         "\(id) is not in this layout."
     }
 
+    /// "dining is not a zone in this layout."
+    public static func notAZone(_ id: String) -> String {
+        "\(id) is not a zone in this layout."
+    }
+
+    /// "made-up-chair is not one of the house's pieces."
+    public static func notAHousePiece(_ id: String) -> String {
+        "\(id) is not one of the house's pieces."
+    }
+
+    /// "Harbor Sofa is already on sofa-1."
+    public static func pieceAlreadyOn(_ name: String, itemID: String) -> String {
+        "\(name) is already on \(itemID)."
+    }
+
+    /// An add's title: "Add armchair-2", "Add armchair-2 beside sofa-1", "Add Harbor Sofa as sofa-2".
+    public static func addTitle(_ itemID: String, piece: String?, beside: String?) -> String {
+        let what = piece.map { "\($0) as \(itemID)" } ?? itemID
+        return "Add \(what)" + (beside.map { " beside \($0)" } ?? "")
+    }
+
     /// "door-3 is not in this room."
     public static func notInRoom(_ id: String) -> String {
         "\(id) is not in this room."
