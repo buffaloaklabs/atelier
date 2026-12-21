@@ -282,8 +282,8 @@
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(width: StylePhotoThumbnail.size.width, height: StylePhotoThumbnail.size.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .croppedThumbnail(
+                        width: StylePhotoThumbnail.size.width, height: StylePhotoThumbnail.size.height, cornerRadius: 6)
             } else if images.failed.contains(photo.url) {
                 StylePhotoPlaceholder(help: "\(photo.file) could not be read", systemImage: "exclamationmark.triangle")
             } else {

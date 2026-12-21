@@ -13,6 +13,8 @@
     public enum ModelRegistry {
         /// The Claude API models this build knows, by ID.
         static let claudeAPIModels: [String: ClaudeModel] = [
+            opusFivePointSix.id: opusFivePointSix,
+            sonnetFivePointSix.id: sonnetFivePointSix,
             ClaudeModel.opus5_5.id: .opus5_5,
             ClaudeModel.sonnet5_5.id: .sonnet5_5,
             fableFivePointTwo.id: fableFivePointTwo,
@@ -23,12 +25,22 @@
         static let fableFivePointTwo = ClaudeModel(
             id: "claude-fable-5-2", capabilities: ClaudeModel.fable5_1.capabilities)
 
-        /// Names worth listing: every form, with the latest model IDs. `claude-code:`, `codex:` and `antigravity:`
+        /// Opus 5.6, which `ClaudeForFoundationModels` 0.2.3 does not yet list, with Opus 5.5's capabilities (decision 1391).
+        static let opusFivePointSix = ClaudeModel(
+            id: "claude-opus-5-6", capabilities: ClaudeModel.opus5_5.capabilities)
+
+        /// Sonnet 5.6, likewise, with Sonnet 5.5's capabilities (decision 1391).
+        static let sonnetFivePointSix = ClaudeModel(
+            id: "claude-sonnet-5-6", capabilities: ClaudeModel.sonnet5_5.capabilities)
+
+        /// Names worth listing: every form, with the latest model IDs, and Opus 5.5 and Sonnet 5.5 kept so a choice
+        /// saved in the app still names a listed model (decision 1391). `claude-code:`, `codex:` and `antigravity:`
         /// accept other model IDs too, such as the earlier ones recorded runs name, or a Gemini model at low effort
         /// (`agy models` lists them). Gemini's high and medium efforts are both listed (decision 729).
         public static let knownNames: [String] =
             ["pcc", "on-device", StandInLanguageModel.name]
-            + ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"].map { "claude-code:\($0)" }
+            + ["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5"]
+            .map { "claude-code:\($0)" }
             + ["codex:gpt-6-astra"]
             + ["neon", "carbon", "hydrogen"].flatMap { family in
                 ["high", "medium"].map { "antigravity:gemini-4-\(family)-\($0)" }
