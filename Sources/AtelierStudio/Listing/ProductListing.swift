@@ -154,6 +154,10 @@ public struct ProductListing: Codable, Sendable, Equatable {
     /// Each variant of the page's `ProductGroup` that gives a size, in the page's order (decision 1143); `nil` when none
     /// does, and in listings read before it.
     public var variantSizes: [ListedVariantSize]?
+    /// The lines of the page's details sections, then one `name: value` line for each JSON-LD `additionalProperty` of
+    /// its product record, each trimmed, as wall art's size is read from them (decision 1197); `nil` when the page has
+    /// none, and in listings read before it.
+    public var detailLines: [String]?
 
     /// The most photos kept: 24.
     public static let maximumPhotos = 24
@@ -164,8 +168,9 @@ public struct ProductListing: Codable, Sendable, Equatable {
         pageModels: [PageModelLink] = [], photos: [URL] = [], productURL: String, visibleText: String = "",
         notes: [String] = [], selection: ProductSelection? = nil, photoTexts: [String: String]? = nil,
         swatches: [URL]? = nil, swatchMeters: Double? = nil, footprints: [ListedFootprint]? = nil,
-        footprint: ListedFootprint? = nil, variantSizes: [ListedVariantSize]? = nil
+        footprint: ListedFootprint? = nil, variantSizes: [ListedVariantSize]? = nil, detailLines: [String]? = nil
     ) {
+        self.detailLines = detailLines
         self.variantSizes = variantSizes
         self.footprints = footprints
         self.footprint = footprint

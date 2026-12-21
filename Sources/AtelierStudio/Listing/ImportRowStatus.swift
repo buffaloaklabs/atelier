@@ -37,6 +37,33 @@ public enum ImportDecision: Sendable, Equatable {
     case readyToPlace
     /// Tripo's retexture is back: compare it with Drawing Room's finish and keep one.
     case compareRetexture
+    /// Wall art's photos are downloaded: confirm the picture's crop and the piece's size (decision 1197).
+    case confirmPicture
+    /// Wall art with no photo to crop: drop the artwork's photo on the piece sheet (decision 1199).
+    case dropPicture
+
+    /// The decision a finished model search waits on.
+    public init(_ result: ModelSearch.Result) {
+        switch result {
+        case .inCatalog, .generatedEarlier, .generated, .fromPage: self = .readyToPlace
+        case .samePageEntry: self = .samePageEntry
+        case .libraryMatch: self = .libraryMatch
+        case .pendingGeneration: self = .pendingGeneration
+        case .offerGeneration: self = .choosePhoto
+        case .wallArt: self = .confirmPicture
+        case .none: self = .noModel
+        }
+    }
+
+    /// The decision a finished search waits on, for wall art too: wall art with no photo asks for one, since no model
+    /// was looked for (decision 1199).
+    public init(_ result: ModelSearch.Result, isWallArt: Bool) {
+        if isWallArt, case .none = result {
+            self = .dropPicture
+        } else {
+            self.init(result)
+        }
+    }
 }
 
 /// The words a row shows under its name, and what VoiceOver reads.
@@ -64,6 +91,8 @@ public enum ImportRowText {
         case .noModel: "No model found"
         case .readyToPlace: "Ready to place"
         case .compareRetexture: "Compare Tripo's texture"
+        case .confirmPicture: "Picture found: confirm its crop and size."
+        case .dropPicture: "No photo found: drop the artwork's photo."
         }
     }
 

@@ -127,9 +127,17 @@ public struct EditSession: Sendable {
         report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .full, profile: profile)
     }
 
-    /// What `operation` would make of the current layout; changes nothing.
+    /// What `operation` would make of the current layout; changes nothing. A person's turn keeps the yaw asked
+    /// (`turnsFreely`, decision 1398).
     public func preview(_ operation: EditOperation) -> EditResult {
-        EditApplier.apply([operation], to: layout, in: room, profile: profile)
+        applying([operation], request: nil)
+    }
+
+    /// What `operations` make of the current layout. A step that carries a designer conversation's `request` takes its
+    /// yaws as `EditResolver` did, the nearest each item may take, so keeping a proposal gives the layout shown;
+    /// decision 1398's free turns are for a person's own.
+    private func applying(_ operations: [EditOperation], request: EditRequestRecord?) -> EditResult {
+        EditApplier.apply(operations, to: layout, in: room, profile: profile, turnsFreely: request == nil)
     }
 
     /// Applies one operation; on success saves the layout, appends one `HistoryEntry` holding `operation` (and
@@ -139,7 +147,7 @@ public struct EditSession: Sendable {
         _ operation: EditOperation, actor: HistoryEntry.Actor = .user, at date: Date = Date(),
         request: EditRequestRecord? = nil
     ) throws(EditSessionError) -> EditOutcome {
-        let result = preview(operation)
+        let result = applying([operation], request: request)
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }
         let commit = try commit(edited, operations: [operation], actor: actor, at: date, request: request)
@@ -157,7 +165,7 @@ public struct EditSession: Sendable {
         request: EditRequestRecord? = nil
     ) throws(EditSessionError) -> EditOutcome {
         if operations.count == 1 { return try apply(operations[0], actor: actor, at: date, request: request) }
-        let result = EditApplier.apply(operations, to: layout, in: room, profile: profile)
+        let result = applying(operations, request: request)
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }
         guard !operations.isEmpty else { return .applied(ReportDelta(before: report, after: report)) }

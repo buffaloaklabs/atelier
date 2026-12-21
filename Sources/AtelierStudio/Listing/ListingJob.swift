@@ -7,11 +7,14 @@ public struct ListingReview: Sendable, Equatable {
     public var listing: ProductListing
     public var proposal: PieceFormProposal
     public var notes: [String]
+    /// Whether the product is wall art, which is drawn as its picture and gets no model search (decision 1197).
+    public var isWallArt: Bool
 
-    public init(listing: ProductListing, proposal: PieceFormProposal, notes: [String]) {
+    public init(listing: ProductListing, proposal: PieceFormProposal, notes: [String], isWallArt: Bool = false) {
         self.listing = listing
         self.proposal = proposal
         self.notes = notes
+        self.isWallArt = isWallArt
     }
 }
 
@@ -29,10 +32,12 @@ public struct GenerationOffer: Sendable, Equatable {
     public var contents: [PhotoContent?]
     /// How each photo's words match the page's selection, parallel to `photos`; empty with no selection (decision 543).
     public var matches: [SelectionPhotoMatch?]
+    /// The indices of the photos the owner added, which are captioned as theirs and never dimmed (decision 1280).
+    public var ownPhotos: Set<Int>
 
     public init(
         photos: [URL], stats: [PhotoStats?], preselected: Int?, estimate: Money, monthToDate: Money, cap: Money,
-        contents: [PhotoContent?] = [], matches: [SelectionPhotoMatch?] = []
+        contents: [PhotoContent?] = [], matches: [SelectionPhotoMatch?] = [], ownPhotos: Set<Int> = []
     ) {
         self.photos = photos
         self.stats = stats
@@ -42,11 +47,28 @@ public struct GenerationOffer: Sendable, Equatable {
         self.cap = cap
         self.contents = contents
         self.matches = matches
+        self.ownPhotos = ownPhotos
     }
 
-    /// The words under photo `index` in the picker: a busy photo's reason, "ranked lower" (decision 544), else what
-    /// its words match of the selection (decision 543); `nil` for a photo with nothing to say.
+    /// The caption under a photo the owner added (decision 1280).
+    public static let ownPhotoLine = "Your photo"
+
+    /// Whether the owner added photo `index` (decision 1280).
+    public func isOwnPhoto(_ index: Int) -> Bool { ownPhotos.contains(index) }
+
+    /// Whether the picker dims photo `index`: one that is not the product alone on white (decision 445), unless the
+    /// owner added it, since the owner chose it (decision 1280).
+    public func isDimmed(_ index: Int) -> Bool {
+        if isOwnPhoto(index) { return false }
+        guard stats.indices.contains(index), let stats = stats[index] else { return true }
+        return !ProductPhotoRanking.isClean(stats)
+    }
+
+    /// The words under photo `index` in the picker: "Your photo" for the owner's (decision 1280), else a busy photo's
+    /// reason, "ranked lower" (decision 544), else what its words match of the selection (decision 543); `nil` for a
+    /// photo with nothing to say.
     public func line(at index: Int) -> String? {
+        if isOwnPhoto(index) { return Self.ownPhotoLine }
         if contents.indices.contains(index), let reason = contents[index]?.busyReason {
             return "\(reason), ranked lower"
         }
@@ -91,6 +113,9 @@ public struct ModelSearch: Sendable, Equatable {
         case fromPage(CatalogEntry)
         case libraryMatch(LibraryOffer)
         case offerGeneration(GenerationOffer)
+        /// Wall art's photos, downloaded in the page's order, for the owner to choose and crop the picture: no model is
+        /// looked for (decision 1197).
+        case wallArt(photos: [URL])
         /// A generation paid for earlier that could not be finished: the search stops here, so the product is never
         /// offered a second paid generation while one may still be charged (decision 453). The owner retries the
         /// download, when `pending.canRetry`, or discards it.
@@ -172,6 +197,10 @@ public actor ListingJob {
     private var lastOffer: GenerationOffer?
     /// Each downloaded photo's address on the page, so its words reach the match (decision 543).
     private var downloadedSources: [URL: URL] = [:]
+    /// The owner's photos copied so far, which numbers each copy so none overwrites another (decision 1280).
+    private var ownPhotoCopies = 0
+    /// The last addition of the owner's photos, which the next awaits (decision 1280).
+    private var ownPhotoAddition: Task<GenerationOffer?, Never>?
 
     public init(url: URL, services: ListingServices, workFolder: URL, now: @escaping @Sendable () -> Date = { Date() })
     {
@@ -183,6 +212,15 @@ public actor ListingJob {
 
     // MARK: Reading
 
+    /// What to do about a refusal (decision 1397): a page the hidden view could not load is opened in Safari and sent;
+    /// a captured page that was itself a block page is opened in Safari, the site's check passed, and sent again.
+    static let refusedHint = "Open the page in Safari and use Send to Drawing Room instead."
+    static let refusedCapturedHint = "Open the page in Safari, pass the site's check, then send it again."
+
+    private func refusalText(_ refusal: PageLoadError) -> String {
+        "\(refusal.description) \(services.pageLoader.isCapturedPage ? Self.refusedCapturedHint : Self.refusedHint)"
+    }
+
     /// Loads and reads the page, and with a model and an extractor makes the one counted extraction call.
     public func read(extractionModel: String?) async throws(ListingFailure) -> ListingReview {
         let page: ProductPage
@@ -191,11 +229,11 @@ public actor ListingJob {
         } catch {
             switch error {
             case .canceled: throw .canceled
-            case .blocked: throw .noProduct(error.description)
+            case .blocked: throw .noProduct(refusalText(error))
             default: throw .pageUnreadable(error.description)
             }
         }
-        if let refusal = page.refusal { throw .noProduct(refusal.description) }
+        if let refusal = page.refusal { throw .noProduct(refusalText(refusal)) }
         let listing = ListingParser.parse(page)
         guard listing.name != nil || !listing.identifiers.isEmpty else {
             throw .noProduct("The page shows no product Drawing Room can read.")
@@ -211,10 +249,67 @@ public actor ListingJob {
                 notes.append(ListingNotes.readingSkipped(error))
             }
         }
-        let review = ListingReview(
-            listing: listing, proposal: ListingProposal.merged(listing: listing, extracted: extracted), notes: notes)
+        var proposal = ListingProposal.merged(listing: listing, extracted: extracted)
+        let kind = proposal.kind ?? SuggestionKindKeywords.kind(name: listing.name ?? "", category: nil)
+        let isWallArt = kind == .wallArt
+        if isWallArt {
+            proposal = Self.wallArtProposal(proposal, listing: listing, extracted: extracted)
+            notes.append(ArtText.reviewLine)
+        }
+        let review = ListingReview(listing: listing, proposal: proposal, notes: notes, isWallArt: isWallArt)
         self.review = review
         return review
+    }
+
+    /// The quote a typical wall art depth is proposed with.
+    public static let typicalDepthQuote = "Typical depth for wall art"
+
+    /// A wall art proposal (decisions 1197 and 1199): its kind, the page's art size in place of its width, height
+    /// and, when read, depth, and a missing depth proposed at `ArtSizeReader.typicalDepth`. A width or height the
+    /// reader replaces loses the merge's sentence about it, and the extraction's value, when it differs, is set against
+    /// the art size instead. When the reader finds no size, a width or height the page's record did not give is the
+    /// extraction's guess: it is cleared, with a sentence, so it is never proposed as read.
+    static func wallArtProposal(_ merged: PieceFormProposal, listing: ProductListing, extracted: PieceFormProposal?)
+        -> PieceFormProposal
+    {
+        var proposal = merged
+        proposal.kind = .wallArt
+        let axes: [(String, WritableKeyPath<PieceFormProposal, PieceFormProposal.Dimension?>, ReadValue<Double>?)] = [
+            ("width", \.width, listing.dimensions.width),
+            ("height", \.height, listing.dimensions.height),
+        ]
+        if let size = ArtSizeReader.read(listing) {
+            for (word, path, _) in axes {
+                let read = word == "width" ? size.width : size.height
+                proposal.dropped.removeAll { $0.hasPrefix("The \(word) it gave,") }
+                proposal[keyPath: path] = PieceFormProposal.Dimension(meters: read.value, quote: read.quote)
+                if let other = extracted?[keyPath: path], abs(other.meters - read.value) > read.value * 0.005 {
+                    proposal.dropped.append(
+                        "The \(word) it gave, \(other.quote), differs from the page's \(read.quote); the page's is "
+                            + "kept.")
+                }
+            }
+            if let depth = size.depth {
+                proposal.dropped.removeAll { $0.hasPrefix("The depth it gave,") }
+                proposal.depth = PieceFormProposal.Dimension(meters: depth.value, quote: depth.quote)
+                if let other = extracted?.depth, abs(other.meters - depth.value) > depth.value * 0.005 {
+                    proposal.dropped.append(
+                        "The depth it gave, \(other.quote), differs from the page's \(depth.quote); the page's is "
+                            + "kept.")
+                }
+            }
+        } else {
+            for (word, path, structured) in axes where structured == nil {
+                guard let guessed = proposal[keyPath: path] else { continue }
+                proposal[keyPath: path] = nil
+                proposal.dropped.append(
+                    "The \(word) it gave, \(guessed.quote), is not a size the page states; type the artwork's size.")
+            }
+        }
+        if proposal.depth == nil {
+            proposal.depth = PieceFormProposal.Dimension(meters: ArtSizeReader.typicalDepth, quote: typicalDepthQuote)
+        }
+        return proposal
     }
 
     /// The product's identifiers: the page's, else the pasted address's canonical form.
@@ -353,27 +448,98 @@ public actor ListingJob {
         return ModelSearch(result: .offerGeneration(offer), notes: notes)
     }
 
+    /// Wall art's photos (decision 1197): the page's photos downloaded, at most `maximumPhotos`, each at most
+    /// `maximumPhotoBytes`, and nothing else asked: no catalog, pending generation, page model, library or offer.
+    public func findArtPhotos(progress: @escaping @Sendable (String) -> Void = { _ in }) async -> ModelSearch {
+        let photos = review?.listing.photos ?? []
+        guard !photos.isEmpty else { return ModelSearch(result: .none(reason: Self.noArtPhotoListedReason), notes: []) }
+        progress("Downloading the photos…")
+        let downloaded = await download(photos: photos)
+        if !downloaded.isEmpty { return ModelSearch(result: .wallArt(photos: downloaded), notes: []) }
+        return ModelSearch(result: .none(reason: Self.noArtPhotoReason), notes: [])
+    }
+
+    /// Why a wall art search found no photo: none of the page's could be downloaded.
+    public static let noArtPhotoReason = "None of the page's photos could be downloaded. " + ArtText.dropThePhoto
+    /// Why a wall art search found no photo: the page lists none.
+    public static let noArtPhotoListedReason = "The page lists no photos. " + ArtText.dropThePhoto
+    /// Why a wall art import found no photo: those downloaded could not be read as images.
+    public static let noArtPhotoReadReason = "None of the page's photos could be read. " + ArtText.dropThePhoto
+
     /// The owner's own photos, dropped on the sheet when the page gave none or could not be read: copied into the work
     /// folder and offered for generation, the product keyed by the pasted address when the page gave no identifier.
     public func offer(droppedPhotos: [URL]) async -> GenerationOffer? {
+        let copies = await copyOwnPhotos(droppedPhotos)
+        guard !copies.isEmpty else { return nil }
+        return await offerOwnPhotosAlone(copies)
+    }
+
+    private func offerOwnPhotosAlone(_ copies: [URL]) async -> GenerationOffer? {
         if review?.listing.identifiers.isEmpty ?? true {
             droppedIdentifiers = ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
         }
+        return await makeOffer(copies, own: Set(copies))
+    }
+
+    /// The owner's own photos added to the offer (decision 1280): copied as `offer(droppedPhotos:)` copies them, after
+    /// the offer's photos, which stay, within `maximumPhotos`, and the first added preselected. To keep within it the
+    /// page's photos give way from their end before the owner's earlier ones do. With no offer yet the owner's photos
+    /// are offered alone, as `offer(droppedPhotos:)` offers them. `nil` when no file could be used. Additions are taken
+    /// one after another, each starting from the offer the one before it made, so none is lost.
+    public func offer(adding ownPhotos: [URL]) async -> GenerationOffer? {
+        let previous = ownPhotoAddition
+        let addition = Task { () -> GenerationOffer? in
+            _ = await previous?.value
+            return await self.addOwnPhotos(ownPhotos)
+        }
+        ownPhotoAddition = addition
+        return await addition.value
+    }
+
+    private func addOwnPhotos(_ ownPhotos: [URL]) async -> GenerationOffer? {
+        let copies = await copyOwnPhotos(ownPhotos)
+        guard !copies.isEmpty else { return nil }
+        // Read after the copies are sampled, so the offer is the latest.
+        guard let existing = lastOffer else { return await offerOwnPhotosAlone(copies) }
+        let own = Set(
+            existing.ownPhotos.compactMap { existing.photos.indices.contains($0) ? existing.photos[$0] : nil })
+        var kept = existing.photos
+        while kept.count > Self.maximumPhotos - copies.count {
+            if let page = kept.lastIndex(where: { !own.contains($0) }) {
+                kept.remove(at: page)
+            } else {
+                kept.removeLast()
+            }
+        }
+        return await makeOffer(kept + copies, own: own.union(copies), selecting: copies[0])
+    }
+
+    /// The owner's files copied into the work folder's `dropped-photos/`, at most `maximumPhotos`, each a file of at
+    /// most `maximumPhotoBytes` that samples as an image; a copy that does not is deleted, and a file that cannot be
+    /// read or copied is left out.
+    private func copyOwnPhotos(_ photos: [URL]) async -> [URL] {
         let folder = workFolder.appending(path: "dropped-photos")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var copies: [URL] = []
-        for (index, photo) in droppedPhotos.prefix(Self.maximumPhotos).enumerated() {
+        for photo in photos {
+            guard copies.count < Self.maximumPhotos else { break }
             let size = (try? photo.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size > 0, Int64(size) <= Self.maximumPhotoBytes else { continue }
-            let copy = folder.appending(path: "\(index)-\(photo.lastPathComponent)")
+            let copy = folder.appending(path: "\(ownPhotoCopies)-\(photo.lastPathComponent)")
+            ownPhotoCopies += 1
             try? FileManager.default.removeItem(at: copy)
-            if (try? FileManager.default.copyItem(at: photo, to: copy)) != nil { copies.append(copy) }
+            guard (try? FileManager.default.copyItem(at: photo, to: copy)) != nil else { continue }
+            guard await services.photos.stats(of: copy) != nil else {
+                try? FileManager.default.removeItem(at: copy)
+                continue
+            }
+            copies.append(copy)
         }
-        guard !copies.isEmpty else { return nil }
-        return await makeOffer(copies)
+        return copies
     }
 
-    private func makeOffer(_ photos: [URL]) async -> GenerationOffer? {
+    /// An offer of `photos`, those in `own` the owner's; `selecting` is preselected in place of the ranking's choice.
+    private func makeOffer(_ photos: [URL], own: Set<URL> = [], selecting: URL? = nil) async -> GenerationOffer? {
         guard let generator = services.generator, let spending = services.spending else { return nil }
         var stats: [PhotoStats?] = []
         for photo in photos { stats.append(await services.photos.stats(of: photo)) }
@@ -403,14 +569,16 @@ public actor ListingJob {
             if found.contains(where: { $0 != nil }) { matches = found }
         }
         let known = stats.enumerated().compactMap { index, value in value.map { (index, $0) } }
-        let preselected = ProductPhotoRanking.preselected(
+        let ranked = ProductPhotoRanking.preselected(
             known.map(\.1), matches: matches.isEmpty ? [] : known.map { matches[$0.0] },
             contents: contents.isEmpty ? [] : known.map { contents[$0.0] }
         ).map { known[$0].0 }
+        let preselected = selecting.flatMap { photos.firstIndex(of: $0) } ?? ranked
         guard let spent = try? await spending.monthToDate(), let cap = try? await spending.cap() else { return nil }
         let offer = GenerationOffer(
             photos: photos, stats: stats, preselected: preselected, estimate: generator.estimate(GenerationOptions()),
-            monthToDate: spent, cap: cap, contents: contents, matches: matches)
+            monthToDate: spent, cap: cap, contents: contents, matches: matches,
+            ownPhotos: Set(photos.indices.filter { own.contains(photos[$0]) }))
         lastOffer = offer
         return offer
     }

@@ -34,6 +34,11 @@
                 Button("Add from Product Page…") { launch.model?.openListing() }
                     .keyboardShortcut("n", modifiers: [.option, .command])
                     .disabled(launch.model?.canAddFromProductPage != true)
+                // Every piece without a reading judged, after a question (decision 1396).
+                Button(JudgeAllStylesText.command) {
+                    if let model = launch.model { Task { await model.requestJudgeAllStyles() } }
+                }
+                .disabled(launch.model?.canJudgeAllStyles != true)
                 // A MagicPlan plan.xml, its folder, or a capture file (decision 363).
                 Button("Import…") {
                     if let model = launch.model { ImportPanel.run(model) }

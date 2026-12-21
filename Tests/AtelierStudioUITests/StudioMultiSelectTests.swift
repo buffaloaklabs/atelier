@@ -231,6 +231,8 @@
             let before = try #require(model.session?.layout)
             model.selection = ItemSelection(["sofa-1", "armchair-1"])
             await model.rotateSelected(counterclockwise: true)
+            await model.rotateSelected(counterclockwise: false, byFineStep: true)
+            #expect(!(await model.setSelectedYaw("45")))
             await model.setSelectedLocked(true)
             await model.resizeSelected(width: "3′", depth: nil, height: nil)
             #expect(model.session?.layout == before)

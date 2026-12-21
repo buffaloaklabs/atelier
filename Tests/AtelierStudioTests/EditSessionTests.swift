@@ -41,6 +41,23 @@ final class EditSessionTests {
 
     private enum Failure: Error { case notApplied }
 
+    /// A step kept from the designer conversation takes the yaws its proposal showed, the item's own, while a person's
+    /// turn keeps the yaw asked (decisions 1202 and 1398).
+    @Test func aRequestedTurnTakesTheItemsOwnYaws() throws {
+        let sofa = try #require(try openGood().layout.item("sofa-1"))
+        let turn = EditOperation.rotate(itemID: "sofa-1", yawDegrees: sofa.yawDegrees + 15)
+        var requested = try openGood()
+        guard case .refused = try requested.apply(turn, request: EditRequestRecord(words: "Turn it", requested: turn))
+        else {
+            Issue.record("A requested turn 15° off the room's directions was not refused")
+            return
+        }
+        #expect(requested.layout.item("sofa-1")?.yawDegrees == sofa.yawDegrees)
+        var own = try openGood()
+        _ = try requireApplied(try own.apply(turn))
+        #expect(own.layout.item("sofa-1")?.yawDegrees == Angle.normalized(sofa.yawDegrees + 15))
+    }
+
     /// A step from the designer conversation records the owner's request on each of its lines (decision 1202).
     @Test func aStepsLinesAllCarryItsRequest() throws {
         var session = try openGood()

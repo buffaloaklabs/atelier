@@ -1460,7 +1460,8 @@ extension SurfaceImage: SchemaDescribed {
             optional: ["tile"],
             description:
                 "An image in the house's `images/` folder, `<digest>.<fileExtension>`, stretched over a whole wall, "
-                + "the floor or a rug's top, or with a `tile` repeated at a real size over a wall or the floor.")
+                + "the floor, a rug's top or wall art's face, or with a `tile` repeated at a real size over a wall or "
+                + "the floor.")
     }
 }
 

@@ -19,6 +19,28 @@
             #expect(!CanvasKeys.removes(key: .escape, characters: "\u{1B}"))
         }
 
+        /// R turns, and so does Option-R, whose characters on a US keyboard are "®" (and "‰" with Shift); the key is
+        /// read from the characters without modifiers (decision 1398).
+        @Test func rAndOptionRTurn() {
+            #expect(CanvasKeys.rotates(characters: "r", ignoringModifiers: "r"))
+            #expect(CanvasKeys.rotates(characters: "R", ignoringModifiers: "r"))
+            #expect(CanvasKeys.rotates(characters: "®", ignoringModifiers: "r"))
+            #expect(CanvasKeys.rotates(characters: "‰", ignoringModifiers: "R"))
+            #expect(CanvasKeys.rotates(characters: "r", ignoringModifiers: nil))
+            #expect(!CanvasKeys.rotates(characters: "®", ignoringModifiers: nil))
+            #expect(!CanvasKeys.rotates(characters: "x", ignoringModifiers: "x"))
+            #expect(CanvasKeys.rotates(characters: "‰", ignoringModifiers: "R", modifiers: [.option, .shift]))
+            #expect(CanvasKeys.rotates(characters: "R", ignoringModifiers: "r", modifiers: [.shift, .capsLock]))
+            #expect(!CanvasKeys.rotates(characters: "\u{12}", ignoringModifiers: "r", modifiers: [.control]))
+            #expect(!CanvasKeys.rotates(characters: "r", ignoringModifiers: "r", modifiers: [.command]))
+        }
+
+        @Test func theYawFieldShowsTenthsOnlyWhenNeeded() {
+            #expect(InspectorText.yawField(270) == "270")
+            #expect(InspectorText.yawField(22.5) == "22.5")
+            #expect(InspectorText.yawField(90.04) == "90")
+        }
+
         @Test func shiftOrCommandExtendsTheSelection() {
             #expect(CanvasKeys.extendsSelection([.shift]))
             #expect(CanvasKeys.extendsSelection([.command]))

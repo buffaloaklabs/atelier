@@ -2,6 +2,7 @@
     import AtelierCore
     import AtelierUSD
     import Foundation
+    import Synchronization
     import Testing
 
     @testable import AtelierStudio
@@ -388,6 +389,124 @@
             #expect(other.pieceSheet?.form.text(.productURL) == StudioListingTests.url.absoluteString)
         }
 
+        /// A drop on the sheet over an offer adds the owner's photos to the page's and selects the first added
+        /// (decision 1280).
+        @Test func aDropKeepsThePagesPhotos() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            _ = try await open(model, url: StudioListingTests.url)
+            guard case .offer(let offer, _)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            model.dropListingPhotos([assets.productPhoto])
+            await model.waitForListing()
+            guard case .offer(let added, let selected)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer with the dropped photo")
+                return
+            }
+            #expect(added.photos.count == offer.photos.count + 1)
+            #expect(Array(added.photos.prefix(offer.photos.count)) == offer.photos)
+            #expect(selected == offer.photos.count)
+            #expect(added.line(at: offer.photos.count) == "Your photo")
+        }
+
+        /// A file that can't be used leaves the offer as it was and says so (decision 1280).
+        @Test func aFileThatCantBeUsedIsRefused() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            _ = try await open(model, url: StudioListingTests.url)
+            let before = model.listingSheet?.phase
+            let big = directory.appending(path: "too-big.png")
+            #expect(FileManager.default.createFile(atPath: big.path, contents: Data([0x89, 0x50, 0x4E, 0x47])))
+            let handle = try FileHandle(forWritingTo: big)
+            try handle.truncate(atOffset: UInt64(ListingJob.maximumPhotoBytes) + 1)
+            try handle.close()
+            model.addOwnListingPhotos([big])
+            await model.waitForListing()
+            #expect(model.listingSheet?.problem == "That file couldn't be used to generate a model.")
+            #expect(model.listingSheet?.phase == before)
+            // Pasted bytes that are not an image are refused the same way.
+            model.pasteOwnListingPhoto(Data("not an image".utf8))
+            await model.waitForListing()
+            #expect(model.listingSheet?.problem == "That file couldn't be used to generate a model.")
+            #expect(model.listingSheet?.phase == before)
+        }
+
+        /// A pasted image is written as a PNG in the import's folder and added as a file is (decision 1280).
+        @Test func aPastedImageIsAdded() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            _ = try await open(model, url: StudioListingTests.url)
+            guard case .offer(let offer, _)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            model.pasteOwnListingPhoto(try Data(contentsOf: assets.productPhoto))
+            await model.waitForListing()
+            guard case .offer(let added, let selected)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer with the pasted photo")
+                return
+            }
+            #expect(added.photos.count == offer.photos.count + 1)
+            #expect(selected == offer.photos.count)
+            #expect(added.photos.last?.pathExtension == "png")
+            #expect(model.listingSheet?.problem == nil)
+            // The pasted PNG's first copy is deleted once the import has its own.
+            let folder = try #require(model.listingSheet?.workFolder).appending(path: "dropped-photos")
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            #expect(!names.contains { $0.hasPrefix("pasted-") })
+        }
+
+        /// Waits until row `id` has no addition of the owner's photos under way.
+        private func waitForOwnPhotos(_ model: StudioModel, _ id: UUID) async throws {
+            for _ in 0..<500 {
+                if model.listingRow(id)?.addingOwnPhotos == 0 { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            Issue.record("the addition never ended")
+        }
+
+        /// An addition that lands after the row has moved on leaves its phase alone, and Generate waits for an
+        /// addition under way (decision 1280).
+        @Test func anAdditionThatLandsLateLeavesThePhaseAlone() async throws {
+            let (model, scripted) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            let id = try await open(model, url: StudioListingTests.url)
+            guard case .offer? = model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            #expect(model.addOwnListingPhotos([assets.productPhoto]))
+            #expect(model.listingRow(id)?.addingOwnPhotos == 1)
+            model.selectListingPhoto(0)
+            model.confirmGeneration()
+            #expect(model.listingSheet != nil)
+            if case .offer? = model.listingRow(id)?.phase {} else { Issue.record("Generate ran during an addition") }
+            model.continueToPlacing()
+            #expect(model.listingRow(id)?.phase == .placing)
+            try await waitForOwnPhotos(model, id)
+            #expect(model.listingRow(id)?.phase == .placing)
+            #expect(scripted.generator?.submitCount == 0)
+        }
+
+        /// No photo is added while a generation runs (decision 1280).
+        @Test func anAdditionDuringAGenerationIsRefused() async throws {
+            let clean = PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)
+            let (model, _) = try model(
+                ListingScript(
+                    page: StudioListingTests.page, withoutPageModels: true, generator: .running, photoStats: [clean]))
+            let id = try await open(model, url: StudioListingTests.url)
+            model.confirmGeneration()
+            try await waitUntilGenerating(model, id)
+            model.openListingRow(id)
+            #expect(!model.addOwnListingPhotos([assets.productPhoto]))
+            #expect(!model.pasteOwnListingPhoto(try Data(contentsOf: assets.productPhoto)))
+            model.dropListingPhotos([assets.productPhoto])
+            #expect(model.listingRow(id)?.addingOwnPhotos == 0)
+            if case .generating? = model.listingRow(id)?.phase {
+            } else {
+                Issue.record("the generation's phase changed")
+            }
+            model.cancelListing()
+        }
+
         @Test func aNoteIsShownOnce() async throws {
             let (model, _) = try model(
                 ListingScript(page: StudioListingTests.page, withoutPageModels: true, generator: .running))
@@ -475,6 +594,361 @@
             #expect(model.listingRows.isEmpty)
             model.cancelListingAddress()
             #expect(model.listingAddress == nil)
+        }
+
+        // MARK: Wall art (decision 1199)
+
+        private static let artPage = "listings/pages/wall-art-framed.page.json"
+        private static let artURL = URL(string: "https://shop.example.com/made-up-harbor-at-dusk/710001")!
+        /// The framed print's rectangle in its made-up photo, close to the page's 26 × 38 in framed size.
+        private static let artRect = SurfaceTile.PixelRect(x: 150, y: 100, width: 300, height: 440)
+        private static let inch = 0.0254
+
+        /// An extraction that proposes wall art and nothing else.
+        private struct WallArtExtractor: PieceExtracting {
+            var modelNames: [String] { ["made-up-model"] }
+            func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+                -> PieceFormProposal
+            {
+                PieceFormProposal(kind: .wallArt)
+            }
+        }
+
+        /// A spending stand-in that counts every call, so a test can say no spend or cap was ever read.
+        private final class CountingSpending: GenerationSpending {
+            private let base = StandInSpending()
+            private let count = Mutex(0)
+            var calls: Int { count.withLock { $0 } }
+            private func called() { count.withLock { $0 += 1 } }
+
+            func monthToDate() async throws(SpendingError) -> Money {
+                called()
+                return try await base.monthToDate()
+            }
+            func cap() async throws(SpendingError) -> Money {
+                called()
+                return try await base.cap()
+            }
+            func reserve(estimate: Money, service: String) async throws(SpendingError) -> SpendingReservation {
+                called()
+                return try await base.reserve(estimate: estimate, service: service)
+            }
+            func settle(_ reservation: SpendingReservation, cost: Money) async {
+                called()
+                await base.settle(reservation, cost: cost)
+            }
+            func release(_ reservation: SpendingReservation) async {
+                called()
+                await base.release(reservation)
+            }
+        }
+
+        private struct WallArtSetup {
+            var model: StudioModel
+            var scripted: ScriptedListingServices
+            var transport: StandInTransport
+            var photos: [URL]
+            var coder: StandInSwatchImageCoder
+            var spending: CountingSpending
+        }
+
+        /// The framed print's page read through `SnapshotPageLoader`, its first photo a made-up room shot and its
+        /// second the made-up print on a wall, or with `photos` false both failing to download.
+        private func wallArt(photos: Bool = true) throws -> WallArtSetup {
+            let fixtures = try FixtureCatalog()
+            let scripted = try ScriptedListingServices(
+                script: ListingScript(page: Self.artPage), fixtures: fixtures, assets: assets,
+                catalogURL: directory.appending(path: "catalog"))
+            let page = try JSONDecoder().decode(
+                ProductPage.self, from: Data(contentsOf: fixtures.root.appending(path: Self.artPage)))
+            let urls = ListingParser.parse(page).photos
+            #expect(urls.count == 2)
+            let coder = StandInSwatchImageCoder()
+            let transport = StandInTransport()
+            if photos {
+                let room = try #require(coder.png(MadeUpArtwork.roomShot(size: (width: 800, height: 600))))
+                let art = try #require(
+                    coder.png(MadeUpArtwork.photo(size: (width: 600, height: 650), art: Self.artRect, frame: 12)))
+                transport.stub(urls[0].absoluteString, .body(room))
+                transport.stub(urls[1].absoluteString, .body(art))
+            } else {
+                for url in urls { transport.stub(url.absoluteString, .failure(.unreachable("made-up failure"))) }
+            }
+            var services = scripted.services
+            services.transport = transport
+            services.extractor = WallArtExtractor()
+            services.pageLoader = SnapshotPageLoader(page: page)
+            let spending = CountingSpending()
+            services.spending = spending
+            let model = StudioModel(house: house, playbook: nil, pieceExtractor: WallArtExtractor())
+            model.listingServices = services
+            model.swatchCoder = coder
+            model.surfaceImagePreparer = ArtPassThroughPreparer()
+            return WallArtSetup(
+                model: model, scripted: scripted, transport: transport, photos: urls, coder: coder, spending: spending)
+        }
+
+        @Test func aWallArtListingRanksTheArtFirst() async throws {
+            let setup = try wallArt()
+            let id = try await open(setup.model, url: Self.artURL)
+            let row = try #require(setup.model.listingRow(id))
+            let candidates = try #require(row.artCandidates)
+            #expect(candidates.count == 2)
+            #expect(candidates.first?.pageIndex == 1)
+            #expect(setup.model.importStatus(row) == .needsYou(.confirmPicture))
+            guard case .review(let review, let search?) = row.phase, case .wallArt = search.result else {
+                Issue.record("expected the artwork's photos, got \(row.phase)")
+                return
+            }
+            #expect(review.isWallArt)
+            #expect(
+                ListingSheetText.artLine(try #require(candidates.first))
+                    == "Photo 2 of the page shows the artwork best. Confirm its crop in the piece sheet.")
+            #expect(ListingSheetText.artButton(hasPicture: true) == "Confirm Picture…")
+            // The review's line is the sheet's own, not repeated in the notes.
+            #expect(!row.notes.contains(ArtText.reviewLine))
+            // Before its photos are read, a wall art row never says it looks for a model.
+            var reading = row
+            reading.phase = .review(review, nil)
+            #expect(setup.model.importStatus(reading) == .working("Finding the artwork…"))
+        }
+
+        /// The shots' wall art script (decision 1200): its made-up extraction reads the framed page as wall art with no
+        /// model call, its second photo is the made-up framed print, and Confirm Picture… opens the piece sheet with
+        /// the crop proposed on the print's frame.
+        @Test func theWallArtScriptConfirmsThePicture() async throws {
+            let scripted = try ScriptedListingServices(
+                scriptAt: try FixtureCatalog().root.appending(path: "studio/listing-script-wall-art.json"),
+                assets: assets, catalogURL: directory.appending(path: "catalog"))
+            let model = StudioModel(
+                house: house, playbook: nil, pieceExtractor: ScriptedKindExtractor(kind: .wallArt))
+            model.listingServices = scripted.services
+            let id = try await open(model, url: URL(string: "https://shop.example.com/made-up-framed-print")!)
+            let row = try #require(model.listingRow(id))
+            #expect(row.review?.isWallArt == true)
+            #expect(row.artCandidates?.first?.pageIndex == 1)
+            model.continueToPlacing()
+            await model.waitForPieceSheetArtPreview()
+            let art = try #require(model.pieceSheet?.art)
+            let prepared = art.candidates[art.chosen].prepared
+            let scale = Double(prepared.pixelWidth) / Double(SampleSurfaceImages.artPhotoSize.width)
+            let frame = SampleSurfaceImages.artPhotoArt
+            let expected = [frame.x, frame.y, frame.width, frame.height].map { Double($0) * scale }
+            let found = [art.crop.x, art.crop.y, art.crop.width, art.crop.height].map(Double.init)
+            #expect(zip(found, expected).allSatisfy { abs($0 - $1) <= 6 }, "crop \(found), frame \(expected)")
+            #expect(model.pieceSheetArtPreview != nil)
+        }
+
+        @Test func aWallArtListingOffersNoGeneration() async throws {
+            let setup = try wallArt()
+            let model = setup.model
+            let id = try #require(model.startListing(url: Self.artURL))
+            var phases: [StudioModel.ListingRow.Phase] = []
+            for _ in 0..<10_000 where !model.listingTasks.isEmpty {
+                if let phase = model.listingRow(id)?.phase { phases.append(phase) }
+                await Task.yield()
+            }
+            await model.waitForListing()
+            if let phase = model.listingRow(id)?.phase { phases.append(phase) }
+            #expect(
+                !phases.contains {
+                    if case .offer = $0 { return true }
+                    if case .generating = $0 { return true }
+                    return false
+                })
+            #expect(setup.scripted.generator?.callCount == 0)
+            #expect(setup.spending.calls == 0)
+            #expect(setup.transport.requests.map(\.url) == setup.photos)
+            #expect(try setup.scripted.services.catalog.entries().isEmpty)
+        }
+
+        /// Photos dropped on a wall art sheet are read as the page's are, never offered for generation; the row keeps
+        /// the best four.
+        @Test func aDroppedPhotoOnWallArtIsNeverOffered() async throws {
+            let setup = try wallArt(photos: false)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            let bytes = try #require(
+                setup.coder.png(MadeUpArtwork.photo(size: (width: 600, height: 650), art: Self.artRect, frame: 12)))
+            let dropped = try (0..<5).map { index in
+                let url = directory.appending(path: "dropped-\(index).png")
+                try bytes.write(to: url)
+                return url
+            }
+            model.dropListingPhotos(dropped)
+            var phases: [StudioModel.ListingRow.Phase] = []
+            for _ in 0..<10_000 where !model.listingTasks.isEmpty {
+                if let phase = model.listingRow(id)?.phase { phases.append(phase) }
+                await Task.yield()
+            }
+            await model.waitForListing()
+            let row = try #require(model.listingRow(id))
+            phases.append(row.phase)
+            #expect(!phases.contains { if case .offer = $0 { true } else { false } })
+            guard case .review(_, let search?) = row.phase, case .wallArt = search.result else {
+                Issue.record("expected the dropped photos as the artwork's, got \(row.phase)")
+                return
+            }
+            #expect(row.artCandidates?.count == StudioModel.maximumArtCandidates)
+            #expect(StudioModel.maximumArtCandidates == 4)
+            #expect(model.importStatus(row) == .needsYou(.confirmPicture))
+            #expect(setup.spending.calls == 0)
+            #expect(setup.scripted.generator?.callCount == 0)
+        }
+
+        /// The made-up print on a wall, written `count` times as files to drop.
+        private func droppedArt(_ setup: WallArtSetup, count: Int) throws -> [URL] {
+            let bytes = try #require(
+                setup.coder.png(MadeUpArtwork.photo(size: (width: 600, height: 650), art: Self.artRect, frame: 12)))
+            return try (0..<count).map { index in
+                let url = directory.appending(path: "dropped-\(index)-\(UUID().uuidString).png")
+                try bytes.write(to: url)
+                return url
+            }
+        }
+
+        /// Wall art looks for no model, so its review never says the page has none (decision 1199).
+        @Test func aWallArtReviewDoesNotSayThePageHasNoModel() async throws {
+            let setup = try wallArt()
+            let id = try await open(setup.model, url: Self.artURL)
+            let row = try #require(setup.model.listingRow(id))
+            guard case .review(let review, _) = row.phase else {
+                Issue.record("expected the review, got \(row.phase)")
+                return
+            }
+            #expect(review.notes.contains(ListingNotes.noPageModel), "the page itself has no model")
+            #expect(!row.notes.contains(ListingNotes.noPageModel))
+        }
+
+        /// A drop of more photos than a page may give is read only up to `ListingJob.maximumPhotos`.
+        @Test func aWallArtDropIsCapped() async throws {
+            let setup = try wallArt(photos: false)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            let dropped = try droppedArt(setup, count: ListingJob.maximumPhotos + 3)
+            model.dropListingPhotos(dropped)
+            await model.waitForListing()
+            let row = try #require(model.listingRow(id))
+            guard case .review(_, let search?) = row.phase, case .wallArt(let photos) = search.result else {
+                Issue.record("expected the dropped photos as the artwork's, got \(row.phase)")
+                return
+            }
+            #expect(photos == Array(dropped.prefix(ListingJob.maximumPhotos)))
+        }
+
+        /// A drop while the page is read or searched is ignored: the kind is not known yet, so nothing is offered.
+        @Test func aDropWhileReadingIsIgnored() async throws {
+            let setup = try wallArt(photos: false)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            let dropped = try droppedArt(setup, count: 1)
+            for phase in [StudioModel.ListingRow.Phase.reading, .findingModel("Looking for a model…")] {
+                model.updateListingRow(id) { $0.phase = phase }
+                model.dropListingPhotos(dropped)
+                #expect(model.listingTasks[id] == nil)
+                await model.waitForListing()
+                #expect(model.listingRow(id)?.phase == phase)
+            }
+            #expect(setup.spending.calls == 0)
+        }
+
+        /// Look for a Model Instead while a drop is still being ranked wins: the drop never brings the photos back.
+        @Test func lookingForAModelWinsOverADropBeingRanked() async throws {
+            let setup = try wallArt(photos: false)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            model.dropListingPhotos(try droppedArt(setup, count: 3))
+            model.lookForModelInstead()
+            await model.waitForListing()
+            for _ in 0..<200 {
+                await Task.yield()
+            }
+            let row = try #require(model.listingRow(id))
+            #expect(row.artCandidates == nil)
+            #expect(row.review?.isWallArt == false)
+            if case .review(_, let search?) = row.phase, case .wallArt = search.result {
+                Issue.record("the drop brought the artwork's photos back")
+            }
+        }
+
+        /// Look for a Model Instead lets the photos go and runs the model search, so a page misread as art can still
+        /// get a model.
+        @Test func lookingForAModelInsteadRunsTheModelSearch() async throws {
+            let setup = try wallArt()
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            model.lookForModelInstead()
+            #expect(model.listingSheet == nil)
+            await model.waitForListing()
+            let row = try #require(model.listingRow(id))
+            #expect(row.artCandidates == nil)
+            #expect(row.review?.isWallArt == false)
+            #expect(setup.scripted.generator?.callCount == 0)
+            switch row.phase {
+            case .offer: break
+            case .review(_, let search?):
+                if case .wallArt = search.result { Issue.record("expected the model search's result") }
+            default: Issue.record("expected the model search's result, got \(row.phase)")
+            }
+        }
+
+        @Test func confirmingOpensThePieceSheetOnTheCrop() async throws {
+            let setup = try wallArt()
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            model.continueToPlacing()
+            #expect(model.listingSheet == nil)
+            #expect(model.captureSheet == nil)
+            #expect(model.listingRow(id)?.phase == .placing)
+            let sheet = try #require(model.pieceSheet)
+            let art = try #require(sheet.art)
+            #expect(art.chosen == 0)
+            #expect(art.candidates.first?.pageIndex == 1)
+            #expect(art.crop == art.candidates[0].finding.crop)
+            #expect(sheet.listingRowID == id)
+            #expect(sheet.form.kind == .wallArt)
+            #expect(abs((sheet.form.meters(.width) ?? 0) - 26 * Self.inch) < 1e-6)
+            #expect(abs((sheet.form.meters(.height) ?? 0) - 38 * Self.inch) < 1e-6)
+            #expect(model.pieceSheetArtSizeNote == nil)
+        }
+
+        @Test func savingEndsTheRowAndStoresOnlyTheCrop() async throws {
+            let setup = try wallArt()
+            let model = setup.model
+            _ = try await open(model, url: Self.artURL)
+            model.continueToPlacing()
+            let crop = try #require(model.pieceSheet?.art?.crop)
+            model.updateForm { form in
+                for field in form.proposed { form.confirm(field) }
+            }
+            await model.savePieceSheet()
+            #expect(model.pieceSheet == nil)
+            #expect(model.listingRows.isEmpty)
+            let folder = house.url.appending(path: SurfaceImageLibrary.folderName)
+            let stored = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !$0.hasPrefix(".") }
+            #expect(stored.count == 1)
+            let name = try #require(stored.first)
+            let image = try #require(setup.coder.decode(try Data(contentsOf: folder.appending(path: name))))
+            #expect(image.width == crop.width && image.height == crop.height)
+            let piece = try #require(try PieceCatalog(house: house).pieces().first { $0.kind == .wallArt })
+            #expect(piece.surfaceImage?.digest == (name as NSString).deletingPathExtension)
+            #expect(piece.modelFile == nil)
+        }
+
+        @Test func noPhotoLeavesTheSheetAskingForOne() async throws {
+            let setup = try wallArt(photos: false)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            let row = try #require(model.listingRow(id))
+            #expect(row.artCandidates?.isEmpty != false)
+            #expect(model.importStatus(row) == .needsYou(.dropPicture))
+            model.continueToPlacing()
+            #expect(model.captureSheet == nil)
+            let sheet = try #require(model.pieceSheet)
+            #expect(sheet.art == nil)
+            #expect(sheet.extractionNotes.contains(ListingJob.noArtPhotoReason))
+            #expect(sheet.extractionNotes.contains { $0.hasSuffix(ArtText.dropThePhoto) })
+            #expect(setup.scripted.generator?.callCount == 0)
         }
     }
 #endif

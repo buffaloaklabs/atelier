@@ -196,32 +196,39 @@ extension SuggestionStore {
     }
 
     /// Rewrites `judgments.jsonl` without the lines of `productIDs`, every other line byte for byte; returns how many
-    /// lines went. Through a temporary file and a rename.
+    /// lines went. Through a temporary file and a rename, holding the file's own lock, so an append waiting for it
+    /// writes to the new file (decision 1350).
     public func removeJudgments(of productIDs: Set<String>) throws(SuggestionStoreError) -> Int {
-        guard !productIDs.isEmpty, FileManager.default.fileExists(atPath: judgmentsFile.path) else { return 0 }
-        struct Line: Decodable { var productID: String }
-        let data: Data
-        do { data = try Data(contentsOf: judgmentsFile) } catch {
-            throw .unreadable(path: judgmentsFile.path, reason: error.localizedDescription)
-        }
-        var kept = Data()
-        var removed = 0
-        var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
-        // A last line without its newline was cut short by a crash; appending drops it too.
-        if data.last != 0x0A, !lines.isEmpty { lines.removeLast() }
-        for line in lines {
-            if let id = (try? JSONDecoder().decode(Line.self, from: Data(line)))?.productID, productIDs.contains(id) {
-                removed += 1
-                continue
+        guard !productIDs.isEmpty else { return 0 }
+        let file = judgmentsFile
+        let removed = try JSONLines.withFileLock(file, create: false) { _ throws(SuggestionStoreError) -> Int in
+            struct Line: Decodable { var productID: String }
+            let data: Data
+            do { data = try Data(contentsOf: file) } catch {
+                throw .unreadable(path: file.path, reason: error.localizedDescription)
             }
-            kept.append(contentsOf: line)
-            kept.append(0x0A)
+            var kept = Data()
+            var removed = 0
+            var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
+            // A last line without its newline was cut short by a crash; appending drops it too.
+            if data.last != 0x0A, !lines.isEmpty { lines.removeLast() }
+            for line in lines {
+                if let id = (try? JSONDecoder().decode(Line.self, from: Data(line)))?.productID,
+                    productIDs.contains(id)
+                {
+                    removed += 1
+                    continue
+                }
+                kept.append(contentsOf: line)
+                kept.append(0x0A)
+            }
+            guard removed > 0 else { return 0 }
+            do { try kept.write(to: file, options: .atomic) } catch {
+                throw .unwritable(path: file.path, reason: error.localizedDescription)
+            }
+            return removed
         }
-        guard removed > 0 else { return 0 }
-        do { try kept.write(to: judgmentsFile, options: .atomic) } catch {
-            throw .unwritable(path: judgmentsFile.path, reason: error.localizedDescription)
-        }
-        return removed
+        return removed ?? 0
     }
 
     // MARK: Internals
