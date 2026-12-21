@@ -260,7 +260,7 @@ struct BeamSearch {
             pitch: search.room.constants.diningChairPitch, lowFirst: lowFirst)
     }
 
-    /// `candidates` with those that leave a pose for every dependent of `item` (`PlacementOrder.dependents`) moved to
+    /// `candidates` with those that leave a pose for every dependent of `item` (`SolverPlacementOrder.dependents`) moved to
     /// the front, in order, until `wanted` of them are found; the rest follow in their order, and those that leave a
     /// dependent no pose go last, never dropped, so the beam can still place something; how many go last comes back
     /// with them, and the states they make rank after the others with as many hard failures (`roomyFirst`). A lamp that stays beside its
@@ -292,7 +292,7 @@ struct BeamSearch {
         _ candidates: [PlacedItem], for item: ItemIntent, in state: BeamState, wanted: Int,
         generator: SeededGenerator, evaluationLimit: Int = 0, more: (() -> [PlacedItem])? = nil
     ) -> (candidates: [PlacedItem], cramped: Int, evaluations: Int) {
-        let dependents = PlacementOrder.dependentChecks(
+        let dependents = SolverPlacementOrder.dependentChecks(
             of: item, in: search.intent, placed: Set(state.items.map(\.id)))
         // The other half of the circle case: `item` is the focal item of seats placed before it, which it must leave
         // facing it.
@@ -393,7 +393,7 @@ struct BeamSearch {
     }
 
     /// The `facesFocalPoint` relations of seats in `placed` whose zone's focal point is `item`: a seat placed before
-    /// the item it faces (`PlacementOrder`'s circle case).
+    /// the item it faces (`SolverPlacementOrder`'s circle case).
     static func facingSeats(of item: ItemIntent, in intent: DesignIntent, placed: [PlacedItem]) -> [Relationship] {
         intent.relationships.filter { relationship in
             guard case .facesFocalPoint(let seatID, _) = relationship,
