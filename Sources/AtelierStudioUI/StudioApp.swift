@@ -1172,6 +1172,7 @@
             }
             model.houseBoardFolderOverride = options.houseBoard
             model.coveringsExportDirectory = DataDirectory.url()
+            model.pieceThumbnails.diskFolder = StudioLaunch.pieceThumbnailFolder(for: options)
             if let folder = options.coveringCatalog {
                 model.coveringCatalogSource = CoveringCatalogFolder(url: folder)
             } else if options.screenshot == nil {
@@ -1266,6 +1267,8 @@
             await model?.waitForPieceSheetPreview()
             StudioLaunch.watchdog?.reached("decoding the walls' and rugs' images")
             await model?.prepareSurfaceImages()
+            StudioLaunch.watchdog?.reached("loading the pieces' thumbnails")
+            await model?.preparePieceThumbnails()
             StudioLaunch.watchdog?.reached("loading Suggest…'s thumbnails")
             await model?.prepareSuggestionThumbnails()
             await model?.prepareSavedSuggestionThumbnails()
