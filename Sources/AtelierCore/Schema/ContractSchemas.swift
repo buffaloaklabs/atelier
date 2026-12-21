@@ -24,7 +24,7 @@ public enum ContractSchemas {
     public static let definitions: [String: JSONSchema] = {
         let types: [any SchemaDescribed.Type] = [
             Vec2.self, OrientedBox.self, Wall.self, DoorSwing.self, Opening.self, FixedFeature.self,
-            CaptureProvenance.self, Room.self, ItemSize.self, PlacedItem.self, FocalPoint.self, Zone.self,
+            CaptureProvenance.self, Closet.self, Room.self, ItemSize.self, PlacedItem.self, FocalPoint.self, Zone.self,
             CritiqueNote.self, LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self,
             StyleDirection.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
@@ -247,6 +247,25 @@ extension CaptureProvenance: SchemaDescribed {
     }
 }
 
+extension Closet: SchemaDescribed {
+    public static let schemaName = "Closet"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "id": .identifier,
+                "name": .text,
+                "outline": .array(items: Vec2.reference, minItems: 3),
+                "ceilingHeight": .positiveMeters,
+                "openingIDs": .array(items: .identifier, minItems: 1),
+                "origin": .origin,
+                "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the closet."),
+            ],
+            optional: ["name", "origin", "sourceUID"],
+            description: "A closet behind one of its room's walls, in the room's frame, reached through the room's "
+                + "openings it names (decision 1310).")
+    }
+}
+
 extension Room: SchemaDescribed {
     public static let schemaName = "Room"
     public static var jsonSchema: JSONSchema {
@@ -270,8 +289,9 @@ extension Room: SchemaDescribed {
                 "surfaces": RoomSurfaces.reference,
                 "coverings": .array(items: OpeningCovering.reference, minItems: 1),
                 "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the room."),
+                "closets": .array(items: Closet.reference, minItems: 1),
             ],
-            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings", "sourceUID"],
+            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings", "sourceUID", "closets"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }
