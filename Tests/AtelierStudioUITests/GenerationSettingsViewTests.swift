@@ -47,6 +47,22 @@
             #expect(!key.isSaved && !store.hasSecret(for: .tripo))
         }
 
+        /// The photo instructions' picker shows the model used, Off, or nothing for a stored model no longer offered
+        /// (decision 1335).
+        @Test func theInstructionPickerShowsWhatIsUsed() throws {
+            let suite = "GenerationSettingsViewTests-\(UUID().uuidString)"
+            defer { UserDefaults().removePersistentDomain(forName: suite) }
+            let setting = PhotoInstructionSetting(defaults: try #require(UserDefaults(suiteName: suite)))
+            let models = ["made-up-a", "made-up-b"]
+            #expect(GenerationSettingsView.shownInstructionModel(setting, among: models) == "made-up-a")
+            setting.choose("made-up-b")
+            #expect(GenerationSettingsView.shownInstructionModel(setting, among: models) == "made-up-b")
+            setting.turnOff()
+            #expect(GenerationSettingsView.shownInstructionModel(setting, among: models) == "off")
+            setting.choose("made-up-gone")
+            #expect(GenerationSettingsView.shownInstructionModel(setting, among: models).isEmpty)
+        }
+
         @Test func aSavedKeyIsSeenWhenSettingsOpens() throws {
             let store = InMemorySecretStore.withMadeUpKey()
             let key = SecretKeyDraft(account: .tripo, store: store)

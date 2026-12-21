@@ -666,6 +666,18 @@
         /// Rows stopped while a generation or retexture runs, which end when the cancel reaches their task.
         @ObservationIgnored var listingStopping: Set<UUID> = []
 
+        // MARK: Instructions for a generation's photo (`StudioModel+GenerationPrompt`, decision 1335)
+
+        /// Each row's words for its photos, and the chosen photo's preparation.
+        var listingPrompts: [UUID: ListingPrompt] = [:]
+        @ObservationIgnored var listingPromptWork: [UUID: ListingPromptWork] = [:]
+        @ObservationIgnored var listingPreparationSerial = 0
+        /// How long a photo stays chosen before a model is asked about it; tests wait for nothing.
+        @ObservationIgnored let listingSuggestionDelay: Duration
+        /// The model that reads photo instructions, in the app's defaults on a plain launch; none otherwise, so no test
+        /// or scripted launch asks a model on its own (decision 1333).
+        @ObservationIgnored var photoInstructionSetting = PhotoInstructionSetting.none
+
         // MARK: Send to Drawing Room's waiting list (`StudioModel+WaitingListings`)
 
         /// The pages Send to Drawing Room captured, newest first (decision 506), as summaries (decision 509).
@@ -909,9 +921,10 @@
         init(
             house: House, playbook: Playbook?, pieceExtractor: (any PieceExtracting)? = nil,
             designer: (any DesignCalling)? = nil, critic: (any CritiqueCalling)? = nil,
-            calls: (any CallLedgerReading)? = nil
+            calls: (any CallLedgerReading)? = nil, listingSuggestionDelay: Duration = StudioModel.suggestionDelay
         ) {
             self.house = house
+            self.listingSuggestionDelay = listingSuggestionDelay
             houseName = (try? house.manifest().name) ?? "Drawing Room"
             self.playbook = playbook
             self.pieceExtractor = pieceExtractor

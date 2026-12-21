@@ -85,6 +85,7 @@
                         $0.problem = hadOffer ? Self.ownPhotoRefused : Self.droppedPhotosRefused
                     }
                 }
+                studio.listingPhotoChosen(in: id)
             }
             return true
         }

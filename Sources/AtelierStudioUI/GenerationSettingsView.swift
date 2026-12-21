@@ -107,12 +107,25 @@
         let styleJudgeSetting: PieceStyleJudgeSetting
         @State private var styleJudgeModel = ""
 
+        /// The models that can read photo instructions, and where the owner's choice is kept (decision 1335); with no
+        /// such model the section is left out.
+        let instructionModels: [String]
+        let instructionSetting: PhotoInstructionSetting
+        /// The model used, `PhotoInstructionSetting.offValue`, or empty for a stored model no longer offered.
+        @State private var instructionModel = ""
+
         init(
             dataDirectory: URL, spending: (any GenerationSpending)?, secrets: any SecretStore,
             boardLocation: HouseBoardLocation = HouseBoardLocation(defaults: .standard),
             styleJudgeModels: [String] = [],
-            styleJudgeSetting: PieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
+            styleJudgeSetting: PieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard),
+            instructionModels: [String] = [],
+            instructionSetting: PhotoInstructionSetting = PhotoInstructionSetting(defaults: .standard)
         ) {
+            self.instructionModels = instructionModels
+            self.instructionSetting = instructionSetting
+            _instructionModel = State(
+                initialValue: Self.shownInstructionModel(instructionSetting, among: instructionModels))
             self.styleJudgeModels = styleJudgeModels
             self.styleJudgeSetting = styleJudgeSetting
             _styleJudgeModel = State(initialValue: styleJudgeSetting.chosenModel(among: styleJudgeModels) ?? "")
@@ -162,6 +175,7 @@
                             .keyboardShortcut(.defaultAction)
                     }
                 }
+                if !instructionModels.isEmpty { instructionSection }
                 Section("Style judge") {
                     Picker("Model", selection: $styleJudgeModel) {
                         Text("None chosen").tag("")
@@ -230,6 +244,42 @@
                 spent = try? await spending?.monthToDate()
             }
             .onChange(of: draft) { saved = false }
+        }
+
+        /// The picker's value for `setting`: Off, the model used, or empty when the stored one is no longer offered.
+        static func shownInstructionModel(_ setting: PhotoInstructionSetting, among models: [String]) -> String {
+            setting.isOff ? PhotoInstructionSetting.offValue : setting.chosenModel(among: models) ?? ""
+        }
+
+        /// The model that reads a generation's photo instructions (decision 1335).
+        private var instructionSection: some View {
+            Section("Photo instructions") {
+                Picker("Read photo instructions with:", selection: $instructionModel) {
+                    if instructionModel.isEmpty { Text("None chosen").tag("") }
+                    ForEach(instructionModels, id: \.self) { Text($0).tag($0) }
+                    Text("Off").tag(PhotoInstructionSetting.offValue)
+                }
+                .onChange(of: instructionModel) {
+                    // Only a choice is stored: the model shown because none was chosen is not.
+                    guard
+                        instructionModel != Self.shownInstructionModel(instructionSetting, among: instructionModels)
+                    else { return }
+                    if instructionModel == PhotoInstructionSetting.offValue {
+                        instructionSetting.turnOff()
+                    } else if !instructionModel.isEmpty {
+                        instructionSetting.choose(instructionModel)
+                    }
+                }
+                if let unusable = instructionSetting.unusableChoice(among: instructionModels) {
+                    Text(unusable).font(.callout).foregroundStyle(colors.hard)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(
+                    "Suggests instructions for a photo that shows more than the product, and reads yours to choose the "
+                        + "parts to keep. Each reading is one call, counted in the ledger."
+                )
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
 
         private func chooseBoardFolder() {

@@ -416,6 +416,7 @@
                     row.phase = .review(review, search)
                 }
             }
+            listingPhotoChosen(in: id)
         }
 
         /// The notes under the model line: the page's reading and the search's, each once, since both may say the
@@ -464,7 +465,9 @@
             switch row.phase {
             case .placing: return
             case .retextured: reopenRetexture(id)
-            default: openListingRowID = id
+            default:
+                openListingRowID = id
+                listingPhotoChosen(in: id)
             }
         }
 
@@ -511,6 +514,7 @@
             listingConsents[id] = nil
             listingRowServices[id] = nil
             listingStopping.remove(id)
+            endListingPrompt(id)
             for next in generationLine.finish(id) { startGeneration(next) }
             if row.phase != .placing, FileManager.default.fileExists(atPath: row.workFolder.path) {
                 try? FileManager.default.removeItem(at: row.workFolder)
@@ -657,6 +661,7 @@
                 offer.photos.indices.contains(index)
             else { return }
             updateListingRow(sheet.id) { $0.phase = .offer(offer, selected: index) }
+            listingPhotoChosen(in: sheet.id)
         }
 
         /// The owner's own photos, dropped anywhere on the sheet: wall art's go to its crop (decision 1199), any other
@@ -677,9 +682,12 @@
         func confirmGeneration() {
             // Generate waits for an addition of the owner's photos under way (decision 1280).
             guard let sheet = listingSheet, sheet.addingOwnPhotos == 0, let job = listingJobs[sheet.id],
-                case .offer(_, let selected?) = sheet.phase
+                case .offer(_, let selected?) = sheet.phase,
+                // Words in the box are carried out and shown before anything is paid for (decision 1335).
+                case .generate = listingOfferButton
             else { return }
             let id = sheet.id
+            let prepared = preparedListingPhoto(in: id)
             let offerPhase = sheet.phase
             importSheetWentDown(.continued, row: sheet.id)
             openListingRowID = nil
@@ -690,7 +698,7 @@
             }
             updateListingRow(id) { $0.phase = .waitingToGenerate }
             runListing(id) { studio in
-                guard let consent = await job.confirm(photo: selected) else {
+                guard let consent = await job.confirm(photo: selected, prepared: prepared) else {
                     // The offer no longer holds the photo: back to the offer, so the row is never left waiting.
                     studio.updateListingRow(id) { $0.phase = offerPhase }
                     return

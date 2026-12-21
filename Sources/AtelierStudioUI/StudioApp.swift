@@ -177,7 +177,8 @@
                     GenerationSettingsView(
                         dataDirectory: DataDirectory.url(), spending: StudioLaunch.services.listing?.spending,
                         secrets: StudioLaunch.secrets,
-                        styleJudgeModels: StudioLaunch.services.pieceStyleJudge?.modelNames ?? []
+                        styleJudgeModels: StudioLaunch.services.pieceStyleJudge?.modelNames ?? [],
+                        instructionModels: StudioLaunch.services.listing?.instructor?.modelNames ?? []
                     )
                     .tabItem { Label("Generation", systemImage: "wand.and.stars") }
                     CatalogsView(model: StudioLaunch.shared.model?.catalogs() ?? StudioLaunch.catalogs())
@@ -1074,6 +1075,9 @@
             if options.readsHouseLocation {
                 model.pieceStyleJudge = services.pieceStyleJudge
                 model.pieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
+                // The model that reads a generation's photo instructions, the first that can see until the owner
+                // chooses one or Off (decisions 1333 and 1335).
+                model.photoInstructionSetting = PhotoInstructionSetting(defaults: .standard)
                 // Reading sizes from pages on its own, on unless the owner turned it off (decision 1130).
                 let autoSizeRead = SuggestionAutoSizeReadSetting(defaults: .standard)
                 model.autoSizeReadSetting = autoSizeRead
