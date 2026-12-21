@@ -110,12 +110,14 @@ final class RoomTracking {
     /// Tells the alignment whether the room's remembered anchor is tracked.
     func syncAnchor(model: HeadsetModel) {
         guard let id = model.rememberedAnchorID, let anchor = anchors[id] else {
-            model.roomAnchorPlaced(nil)
+            model.roomAnchorPlaced(nil, floorHeight: nil)
             return
         }
         model.alignment.anchorTracked(anchor.tracked)
-        // Where the anchor is, so the paint is snapped to the walls seen while the room stands on it (decision 845).
-        model.roomAnchorPlaced(AnchorPose.transform(of: simd_double4x4(anchor.transform)).transform)
+        // Where the anchor is, so the paint is snapped to the walls seen while the room stands on it (decision 845),
+        // and a pinch is put in the room's frame (decision 1303).
+        let placed = AnchorPose.transform(of: simd_double4x4(anchor.transform))
+        model.roomAnchorPlaced(placed.transform, floorHeight: placed.floorHeight)
     }
 
     private func plane(_ update: AnchorUpdate<PlaneAnchor>, model: HeadsetModel) {

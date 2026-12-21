@@ -190,6 +190,9 @@ public enum PlacementText {
         "\(Int((fraction * 100).rounded()))% filled"
     }
 
+    public static let notSaved =
+        "Your placements could not be saved. They will be lost when you stop placing or close Drawing Room."
+
     public static let handsDenied =
         "Drawing Room cannot see your hands. Allow hand tracking in Settings, or place by eye and choose Placed."
 }
