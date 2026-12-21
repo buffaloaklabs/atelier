@@ -111,19 +111,22 @@ public struct ProductPlanRow: Sendable, Identifiable {
     public var content: Content
     /// The matcher's products of the kind whose size is unknown, in its order (decision 980); empty for a piece row.
     public var sizeUnknown: [SuggestionCandidate]
+    /// Resize to Fit It (decision 1228): set on every `.noneWithinTolerance` row, nil on every other row.
+    public var resize: ProductResizeCheck?
 
     public var id: String { itemIDs[0] }
     public var count: Int { itemIDs.count }
 
     public init(
         itemIDs: [String], kind: FurnitureKind, itemSize: ItemSize, content: Content,
-        sizeUnknown: [SuggestionCandidate] = []
+        sizeUnknown: [SuggestionCandidate] = [], resize: ProductResizeCheck? = nil
     ) {
         self.itemIDs = itemIDs
         self.kind = kind
         self.itemSize = itemSize
         self.content = content
         self.sizeUnknown = sizeUnknown
+        self.resize = resize
     }
 }
 

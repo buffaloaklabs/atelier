@@ -4,7 +4,7 @@ import Foundation
 /// Builds a layout's product plan from the suggestion index, with no model call (decisions 1225 and 1226): a row per
 /// item that names a piece, and a row per group of matching items (`ProductPlanGroups`) of a kind the index can hold,
 /// each proposed the best-ranked product that fits every item of the group, with up to two alternates, or a gap that
-/// says why not.
+/// says why not; a row whose nearest product is outside the size tolerances carries Resize to Fit It (decision 1228).
 public enum ProductPlanBuilder {
     /// The kinds the index can hold: those the kind table names.
     public static let catalogKinds: Set<FurnitureKind> = Set(SuggestionKindTable.kinds.values)
@@ -61,7 +61,7 @@ public enum ProductPlanBuilder {
             if let chosen = works[index].chosen { taken.insert(chosen.product.id) }
         }
 
-        rows += works.map { $0.row(input: input, products: products) }
+        rows += works.map { $0.row(input: input, products: products, fitCheck: fitCheck) }
         let order = Dictionary(
             input.layout.items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         rows.sort { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }
@@ -206,9 +206,10 @@ private struct GroupWork {
         return fitted
     }
 
-    func row(input: ProductPlanInput, products: [SuggestionProduct]) -> ProductPlanRow {
+    func row(input: ProductPlanInput, products: [SuggestionProduct], fitCheck: ProductFitChecking) -> ProductPlanRow {
         let first = members[0]
         let content: ProductPlanRow.Content
+        var resize: ProductResizeCheck?
         if let chosen {
             var credits: [String: [String]] = [:]
             for candidate in [chosen] + alternates {
@@ -220,11 +221,17 @@ private struct GroupWork {
                 ProductProposal(
                     chosen: chosen, alternates: alternates, isPinned: isPinned, isExpired: expired, credits: credits))
         } else {
-            content = .gap(gap(input: input, products: products))
+            let gap = gap(input: input, products: products)
+            if case .noneWithinTolerance(let nearest) = gap {
+                resize = ProductResize.check(
+                    nearest: nearest, items: members, layout: input.layout, variant: input.variant, room: input.room,
+                    profile: input.profile, fitCheck: fitCheck)
+            }
+            content = .gap(gap)
         }
         return ProductPlanRow(
             itemIDs: group.itemIDs, kind: group.kind, itemSize: first.size, content: content,
-            sizeUnknown: list.sizeUnknown)
+            sizeUnknown: list.sizeUnknown, resize: resize)
     }
 
     /// The first that holds: nothing of the kind, a locked item, nothing checked fits, the nearest outside the
