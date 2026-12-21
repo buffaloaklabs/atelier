@@ -125,4 +125,23 @@ struct PoseOperationsTests {
         let result = try applied(operations, to: before, in: room)
         #expect(PoseOperations.matches(result, after, itemIDs: ["side-table-1", "table-lamp-1", "other-1"]))
     }
+
+    /// Under a profile that allows angled furniture the table turns to 195°, carrying its lamp round, so a lamp that
+    /// stays where it stood needs a move back.
+    @Test func aTurnOnlyTheProfileAllowsIsFollowed() throws {
+        let playbook = try Playbook.load(from: repoRoot.appending(path: "Playbook"))
+        let angled = playbook.profiles.first { $0.allowsAngledFurniture }
+        let profile = try #require(angled)
+        let room = try room()
+        let before = try changing(try good(), "table-lamp-1") { $0.position = Vec2(x: 3.3, z: 4.58) }
+        let after = try changing(before, "side-table-1") { $0.yawDegrees = 195 }
+        let operations = PoseOperations.operations(
+            from: before, to: after, itemIDs: ["side-table-1", "table-lamp-1"], room: room, profile: profile)
+        #expect(operations.count == 2)
+        let result = EditApplier.apply(operations, to: before, in: room, profile: profile)
+        #expect(result.refused.isEmpty)
+        #expect(
+            PoseOperations.matches(
+                try #require(result.layout), after, itemIDs: ["side-table-1", "table-lamp-1"]))
+    }
 }

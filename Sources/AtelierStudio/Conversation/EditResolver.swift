@@ -13,7 +13,7 @@ public enum EditResolver {
     /// A direct edit that makes no operation, or that `EditApplier` refuses, is left out with its refusal in words as a
     /// note; when nothing is left, the request is refused with those words. A search's question is the result; its
     /// refusal is a note on the direct edits' proposal, or the result when there is none. `shouldStop` is read before
-    /// a search, and a search stopped proposes nothing.
+    /// a search and, by an add and an arrangement, during it, and a search stopped proposes nothing.
     public static func resolve(
         _ edits: [RequestedEdit], in context: EditResolverContext, shouldStop: @Sendable () -> Bool = { false }
     ) async -> EditResolution {
@@ -65,8 +65,8 @@ public enum EditResolver {
 
     /// One search edit's proposals over `base`, the layout the request's direct edits make. Each search kind resolves
     /// here: a swap over the house's pieces and the suggestion index (decision 1207), a restyle over the house's pieces
-    /// (decision 1208), an add through Add to Room's placer (decision 1209); one this build does not resolve yet is
-    /// refused in words.
+    /// (decision 1208), an add through Add to Room's placer (decision 1209), another arrangement (decision 1210) and a
+    /// zone's new purpose (decision 1211) with the solver.
     static func searchResolution(
         _ edit: RequestedEdit, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool
     ) async -> EditResolution {
@@ -77,8 +77,11 @@ public enum EditResolver {
             RestyleResolution.proposals(profileID: profileID, instruction: instruction, base: base, in: context)
         case .add(let request):
             AddResolution.proposals(request, base: base, in: context, shouldStop: shouldStop)
-        case .changeZoneIntent, .tryAlternative:
-            .refusal(ConversationText.notSupported(edit))
+        case .changeZoneIntent(let zoneID, let purpose):
+            await AlternativeResolution.changeZone(
+                zoneID: zoneID, purpose: purpose, base: base, in: context, shouldStop: shouldStop)
+        case .tryAlternative(let scope):
+            await AlternativeResolution.proposals(scope: scope, base: base, in: context, shouldStop: shouldStop)
         case .move, .rotate, .resize, .remove, .lock, .unlock:
             .refusal(ConversationText.notSupported(edit))
         }

@@ -153,6 +153,57 @@ public enum ConversationText {
         }
     }
 
+    /// "Another arrangement of the reading zone" (decision 1210).
+    public static func anotherArrangement(_ scope: AlternativeScope) -> String {
+        "Another arrangement of \(scopeName(scope))"
+    }
+
+    /// "Moves armchair-1 and side-table-1.": the items another arrangement moves or turns (decision 1210).
+    public static func moves(_ itemIDs: [String]) -> String {
+        "Moves \(list(itemIDs))."
+    }
+
+    /// "No other arrangement of the reading zone scores within 5% of this one." (decisions 1210 and 1211).
+    public static func noArrangement(_ scope: AlternativeScope) -> String {
+        let percent = Int(((1 - ConversationConstants.alternativeScoreShare) * 100).rounded())
+        return "No other arrangement of \(scopeName(scope)) scores within \(percent)% of this one."
+    }
+
+    /// `noArrangement(_:)` with "Ask again to search with another seed." (decision 1210).
+    public static func noAlternative(_ scope: AlternativeScope) -> String {
+        "\(noArrangement(scope)) Ask again to search with another seed."
+    }
+
+    /// Why `scope` holds nothing to arrange in `layout`: an ID the layout lacks, a locked item or one that carries a
+    /// locked rider in the words an edit of it is refused with, "The reading zone holds no items.", or "Everything in the
+    /// reading zone is locked or carries a locked item. Unlock something first, or ask to unlock it." (decision 1210).
+    public static func nothingToArrange(_ scope: AlternativeScope, in layout: Layout, room: PreparedRoom) -> String {
+        let isEmpty: Bool
+        switch scope {
+        case .item(let id):
+            return locked(id, in: layout, room: room) ?? notInLayout(id)
+        case .zone(let id):
+            guard layout.zone(id) != nil else { return notAZone(id) }
+            isEmpty = !layout.items.contains { $0.zoneID == id }
+        case .room:
+            isEmpty = layout.items.isEmpty
+        }
+        let name = scopeName(scope)
+        return isEmpty
+            ? "\(name.prefix(1).uppercased() + name.dropFirst()) holds no items."
+            : "Everything in \(name) is locked or carries a locked item. Unlock something first, or ask to unlock it."
+    }
+
+    /// "Set the reading zone to work" (decision 1211).
+    public static func zonePurposeTitle(_ zoneID: String, purpose: ZonePurpose) -> String {
+        "Set \(scopeName(.zone(id: zoneID))) to \(purpose.rawValue)"
+    }
+
+    /// "The reading zone's purpose is already reading." (decision 1211).
+    public static func alreadyHasPurpose(_ zoneID: String, purpose: ZonePurpose) -> String {
+        "The \(zoneID) zone's purpose is already \(purpose.rawValue)."
+    }
+
     /// A search edit this build does not resolve yet: "Adding an item is not supported yet."
     public static func notSupported(_ edit: RequestedEdit) -> String {
         let what =

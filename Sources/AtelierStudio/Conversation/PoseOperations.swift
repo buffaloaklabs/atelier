@@ -12,9 +12,10 @@ public enum PoseOperations {
     ///
     /// Each item is compared with where the operations before it leave it, applied through `EditApplier`, so a rider a
     /// support's move carries to its place needs no move of its own. An ID missing from `after` makes no operation.
-    public static func operations(from before: Layout, to after: Layout, itemIDs: [String], room: PreparedRoom)
-        -> [EditOperation]
-    {
+    /// `profile` is the one the operations will be applied under, whose yaws they may turn an item to.
+    public static func operations(
+        from before: Layout, to after: Layout, itemIDs: [String], room: PreparedRoom, profile: DesignProfile? = nil
+    ) -> [EditOperation] {
         var operations: [EditOperation] = []
         var current = before
         for id in supportsFirst(itemIDs, in: before, tolerance: room.constants.restingTolerance) {
@@ -44,7 +45,9 @@ public enum PoseOperations {
             }
             guard !added.isEmpty else { continue }
             operations += added
-            if let next = EditApplier.apply(operations, to: before, in: room).layout { current = next }
+            if let next = EditApplier.apply(operations, to: before, in: room, profile: profile).layout {
+                current = next
+            }
         }
         return operations
     }

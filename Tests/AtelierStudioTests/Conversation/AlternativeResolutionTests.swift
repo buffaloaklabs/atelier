@@ -1,0 +1,412 @@
+import AtelierCore
+import Foundation
+import Synchronization
+import Testing
+
+@testable import AtelierStudio
+
+/// Another arrangement and a zone's new purpose resolved with the solver over a derived intent (decisions 1210 and
+/// 1211), in `living-rect/good` (zones `media` and `reading`; `plant-1` and `bookshelf-1` in none). The tests that
+/// solve for real use a small search; the rest hand the resolver made-up layouts in the solver's place.
+struct AlternativeResolutionTests {
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// A search small enough for a debug build.
+    private static let small = SolverOptions(
+        count: 3, beamWidth: 3, posesPerItem: 8, hillClimbSteps: 5, evaluationBudget: 60, workers: 2,
+        retryBudgetFactor: 1)
+
+    private func good() throws -> Layout {
+        try fixtureCatalog.layout(room: "living-rect", variant: "good")
+    }
+
+    private func context(
+        _ layout: Layout? = nil, seed: UInt64 = 1, options: SolverOptions = small, profile: DesignProfile? = nil
+    ) throws -> EditResolverContext {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let layout = try layout ?? good()
+        return EditResolverContext(
+            room: room, layout: layout,
+            report: RuleCatalog.standard.evaluate(prepared: room, layout: layout, profile: profile),
+            roomSlug: "living-rect", variant: "good", profile: profile, profiles: profile.map { [$0] } ?? [],
+            pieces: try fixtureCatalog.pieces().pieces, alternativeSeed: seed, solverOptions: options, now: Self.now)
+    }
+
+    private func changing(_ layout: Layout, _ id: String, _ change: (inout PlacedItem) -> Void) throws -> Layout {
+        var layout = layout
+        let index = try #require(layout.items.firstIndex { $0.id == id })
+        change(&layout.items[index])
+        return layout
+    }
+
+    private func proposals(_ resolution: EditResolution) throws -> [EditProposal] {
+        guard case .proposals(let proposals) = resolution else {
+            Issue.record("Expected proposals, got \(resolution)")
+            throw CancellationError()
+        }
+        return proposals
+    }
+
+    private func operations(_ proposal: EditProposal) -> [EditOperation] {
+        guard case .apply(let operations) = proposal.action else { return [] }
+        return operations
+    }
+
+    /// A stand-in for the solver that returns `layouts` as they are.
+    private func returning(_ layouts: [Layout], in room: PreparedRoom) -> AlternativeResolution.Solve {
+        let scored = layouts.map { layout in
+            ScoredLayout(
+                layout: layout, report: RuleCatalog.standard.evaluate(prepared: room, layout: layout), repairLog: [],
+                droppedItemIDs: [], preferencesMet: 0, preferencesTotal: 0)
+        }
+        return { input in
+            SolverOutput(
+                layouts: scored, unplaced: [], failedRelationships: [], roomProblem: nil, evaluations: 0,
+                seed: input.seed)
+        }
+    }
+
+    private func alternatives(
+        _ scope: AlternativeScope, in context: EditResolverContext, solve: AlternativeResolution.Solve? = nil
+    ) async -> EditResolution {
+        await AlternativeResolution.proposals(
+            scope: scope, base: context.layout, in: context, shouldStop: { false },
+            solve: solve ?? { await LayoutSolver.solve($0) })
+    }
+
+    /// `plant-1` standing at `position`, and otherwise `layout`.
+    private func plant(at x: Double, _ z: Double, in layout: Layout) throws -> Layout {
+        try changing(layout, "plant-1") { $0.position = Vec2(x: x, z: z) }
+    }
+
+    // MARK: - What stays
+
+    @Test func noItemOutsideTheScopeMoves() async throws {
+        let context = try context()
+        for (scope, ids) in [
+            (AlternativeScope.zone(id: "reading"), ["reading-chair-1", "floor-lamp-1"]),
+            (.item(id: "armchair-1"), ["armchair-1"]),
+        ] {
+            let proposals = try proposals(await EditResolver.resolve([.tryAlternative(scope: scope)], in: context))
+            #expect(!proposals.isEmpty, "\(scope)")
+            for proposal in proposals {
+                #expect(proposal.layout.items.map(\.id).sorted() == context.layout.items.map(\.id).sorted())
+                for item in context.layout.items where !ids.contains(item.id) {
+                    #expect(proposal.layout.item(item.id) == item, "\(scope): \(item.id)")
+                }
+                #expect(ids.contains { proposal.layout.item($0) != context.layout.item($0) })
+            }
+        }
+    }
+
+    /// A person may leave an item at any yaw (decision 1398); one outside the scope keeps it to the degree.
+    @Test func aFreeYawItemOutsideTheScopeStaysAsItStands() async throws {
+        let turned = try changing(try good(), "armchair-1") { $0.yawDegrees = 283 }
+        let context = try context(turned)
+        let proposals = try proposals(
+            await EditResolver.resolve([.tryAlternative(scope: .zone(id: "reading"))], in: context))
+        #expect(!proposals.isEmpty)
+        for proposal in proposals {
+            #expect(proposal.layout.item("armchair-1") == turned.item("armchair-1"))
+        }
+    }
+
+    /// The solver turns a scoped item to a yaw it may take, and the proposal stands exactly there; a yaw `EditApplier`
+    /// would snap or refuse makes no proposal.
+    @Test func aScopedFreeYawItemMatchesOrIsNotProposed() async throws {
+        let turned = try changing(try good(), "plant-1") { $0.yawDegrees = 20 }
+        let context = try context(turned)
+        let square = try changing(try plant(at: 0.25, 4.6, in: turned), "plant-1") { $0.yawDegrees = 90 }
+        let odd = try changing(try plant(at: 0.25, 4.6, in: turned), "plant-1") { $0.yawDegrees = 110 }
+        let made = try proposals(
+            await alternatives(
+                .item(id: "plant-1"), in: context, solve: returning([odd, square], in: context.room)))
+        #expect(made.count == 1)
+        #expect(made.first?.layout.item("plant-1")?.yawDegrees == 90)
+    }
+
+    @Test func lockedItemsNeverMove() async throws {
+        let layout = try changing(try good(), "floor-lamp-1") { $0.locked = true }
+        let context = try context(layout)
+        let solved = try proposals(
+            await EditResolver.resolve([.tryAlternative(scope: .zone(id: "reading"))], in: context))
+        #expect(!solved.isEmpty)
+        for proposal in solved {
+            for item in layout.items where item.id != "reading-chair-1" {
+                #expect(proposal.layout.item(item.id) == item, "\(item.id)")
+            }
+        }
+
+        // Even a solver that moved it would not move it in a proposal.
+        let moved = try changing(try plant(at: 0.25, 4.6, in: try good()), "floor-lamp-1") {
+            $0.position = Vec2(x: 4.0, z: 2.0)
+        }
+        let made = try proposals(
+            await alternatives(.item(id: "plant-1"), in: context, solve: returning([moved], in: context.room)))
+        #expect(made.count == 1)
+        #expect(made.first?.layout.item("floor-lamp-1") == layout.item("floor-lamp-1"))
+    }
+
+    @Test func aScopeWithNothingToMoveSaysWhy() async throws {
+        var layout = try good()
+        for index in layout.items.indices where layout.items[index].zoneID == "reading" {
+            layout.items[index].locked = true
+        }
+        layout = try changing(layout, "table-lamp-1") { $0.locked = true }
+        layout.zones.append(Zone(id: "spare", purpose: .storage))
+        let context = try context(layout)
+        let expected: [(AlternativeScope, String)] = [
+            (
+                .zone(id: "reading"),
+                "Everything in the reading zone is locked or carries a locked item. Unlock something first, or ask to unlock it."
+            ),
+            (.zone(id: "spare"), "The spare zone holds no items."),
+            (.zone(id: "dining"), "dining is not a zone in this layout."),
+            (.item(id: "sofa-9"), "sofa-9 is not in this layout."),
+            (.item(id: "floor-lamp-1"), "floor-lamp-1 is locked. Unlock it first, or ask to unlock it."),
+            (
+                .item(id: "side-table-1"),
+                "side-table-1 carries the locked table-lamp-1. Unlock table-lamp-1 first, or ask to unlock it."
+            ),
+        ]
+        for (scope, words) in expected {
+            #expect(await alternatives(scope, in: context) == .refusal(words))
+        }
+    }
+
+    // MARK: - What is offered
+
+    @Test func everyAlternativeIsValidAndWithinFivePercent() async throws {
+        let context = try context()
+        let current = PieceFit.plainScore(context.report)
+        let solved = try proposals(await alternatives(.zone(id: "reading"), in: context))
+        #expect(!solved.isEmpty)
+        for proposal in solved {
+            #expect(proposal.isValid)
+            #expect(PieceFit.plainScore(proposal.report) >= 0.95 * current - 1e-9)
+            #expect(proposal.requested == .tryAlternative(scope: .zone(id: "reading")))
+            #expect(proposal.stepName == "Try an Alternative")
+        }
+
+        // An invalid layout and one that scores too low are passed over, whatever the solver said of them.
+        let blocked = try changing(context.layout, "armchair-1") { $0.position = Vec2(x: 3.4, z: 0.8) }
+        let poor = try changing(context.layout, "armchair-1") {
+            $0.position = Vec2(x: 3.3, z: 2.4)
+            $0.yawDegrees = 90
+        }
+        let blockedReport = RuleCatalog.standard.evaluate(prepared: context.room, layout: blocked)
+        let poorReport = RuleCatalog.standard.evaluate(prepared: context.room, layout: poor)
+        #expect(!blockedReport.isValid)
+        #expect(poorReport.isValid && PieceFit.plainScore(poorReport) < 0.95 * current)
+        #expect(
+            await alternatives(
+                .item(id: "armchair-1"), in: context, solve: returning([blocked, poor], in: context.room))
+                == .refusal(
+                    "No other arrangement of armchair-1 scores within 5% of this one. Ask again to search with another seed."
+                ))
+    }
+
+    @Test func alternativesDifferByTheMinimum() async throws {
+        let context = try context()
+        let good = context.layout
+        let least = 0.95 * PieceFit.plainScore(context.report)
+        let spots = [Vec2(x: 0.25, z: 4.6), Vec2(x: 4.05, z: 1.3), Vec2(x: 0.25, z: 4.0), Vec2(x: 4.05, z: 1.9)]
+        let away = try spots.map { try plant(at: $0.x, $0.z, in: good) }
+        let near = [try plant(at: 3.95, 4.2, in: good), try plant(at: 0.25, 4.3, in: good)]
+        for layout in away + near {
+            let report = RuleCatalog.standard.evaluate(prepared: context.room, layout: layout)
+            #expect(
+                report.isValid && PieceFit.plainScore(report) >= least,
+                "\(layout.item("plant-1")!.position): \(PieceFit.plainScore(report))")
+        }
+        let made = try proposals(
+            await alternatives(
+                .item(id: "plant-1"), in: context,
+                solve: returning([good, near[0], away[0], near[1]] + away.dropFirst(), in: context.room)))
+        // One item's difference is its own distance, however many items the room holds; at most three are offered.
+        #expect(made.map { $0.layout.item("plant-1")?.position } == spots.prefix(3).map { Optional($0) })
+        #expect(
+            made.map(\.title) == [
+                "Another arrangement of plant-1, 1 of 3", "Another arrangement of plant-1, 2 of 3",
+                "Another arrangement of plant-1, 3 of 3",
+            ])
+        #expect(made.allSatisfy { $0.notes == ["Moves plant-1."] })
+    }
+
+    @Test func theSameSeedGivesTheSameProposals() async throws {
+        let context = try context()
+        let first = try proposals(await alternatives(.zone(id: "reading"), in: context))
+        let second = try proposals(await alternatives(.zone(id: "reading"), in: context))
+        #expect(!first.isEmpty)
+        #expect(first.map(\.layout) == second.map(\.layout))
+        #expect(first.map(\.action) == second.map(\.action))
+    }
+
+    @Test func anotherSeedSearchesAgain() async throws {
+        let one = try proposals(await alternatives(.item(id: "armchair-1"), in: try context(seed: 1)))
+        let two = try proposals(await alternatives(.item(id: "armchair-1"), in: try context(seed: 2)))
+        #expect(!one.isEmpty && !two.isEmpty)
+        #expect(one.map(\.layout) != two.map(\.layout))
+    }
+
+    // MARK: - What is solved
+
+    @Test func aDerivedIntentInventsNoRelation() async throws {
+        let context = try context(seed: 7)
+        let solved = Mutex<SolverInput?>(nil)
+        _ = await AlternativeResolution.proposals(
+            scope: .zone(id: "media"), base: context.layout, in: context, shouldStop: { false },
+            solve: { input in
+                solved.withLock { $0 = input }
+                return SolverOutput(
+                    layouts: [], unplaced: [], failedRelationships: [], roomProblem: nil, evaluations: 0,
+                    seed: input.seed)
+            })
+        let input = try #require(solved.withLock { $0 })
+        let derived = try #require(
+            LayoutIntent.derive(from: context.layout, scope: .zone(id: "media"), in: context.room, profile: nil))
+        #expect(!input.intent.relationships.isEmpty)
+        #expect(input.intent == derived.intent)
+        #expect(input.keptItems.map(\.id) == derived.keptItems.map(\.id))
+        #expect(input.keptItems.map(\.position) == derived.keptItems.map(\.position))
+        #expect(input.seed == 7)
+        #expect(input.options == Self.small)
+        #expect(input.createdAt == Self.now)
+    }
+
+    /// An item with no zone is solved in a zone the intent adds; the proposal takes only its pose, so it holds no such
+    /// zone and the item keeps its piece and name.
+    @Test func aProposalTakesOnlyPosesFromTheSolver() async throws {
+        let base = try changing(try good(), "plant-1") { $0.name = "Made-up fern" }
+        let context = try context(base)
+        var solved = try plant(at: 0.25, 4.6, in: base)
+        solved.zones.append(Zone(id: "unzoned", purpose: .storage))
+        solved = try changing(solved, "plant-1") {
+            $0.zoneID = "unzoned"
+            $0.name = "plant"
+        }
+        let made = try proposals(
+            await alternatives(.item(id: "plant-1"), in: context, solve: returning([solved], in: context.room)))
+        let proposal = try #require(made.first)
+        #expect(made.count == 1)
+        #expect(proposal.title == "Another arrangement of plant-1")
+        #expect(proposal.layout.zones == base.zones)
+        let expected = try plant(at: 0.25, 4.6, in: base)
+        #expect(proposal.layout.item("plant-1") == expected.item("plant-1"))
+        #expect(operations(proposal) == [.move(itemID: "plant-1", position: Vec2(x: 0.25, z: 4.6))])
+    }
+
+    @Test func directEditsComeFirst() async throws {
+        let context = try context()
+        let made = try proposals(
+            await EditResolver.resolve(
+                [.lock(itemID: "sofa-1"), .tryAlternative(scope: .zone(id: "reading"))], in: context))
+        #expect(!made.isEmpty)
+        for proposal in made {
+            #expect(operations(proposal).first == .lock(itemID: "sofa-1"))
+            #expect(proposal.title.hasPrefix("Lock sofa-1; Another arrangement of the reading zone"))
+            #expect(proposal.baseLayout == context.layout)
+        }
+    }
+
+    // MARK: - A zone's purpose
+
+    @Test func changeZoneSetsThePurposeFirst() async throws {
+        let context = try context()
+        let made = try proposals(
+            await EditResolver.resolve([.changeZoneIntent(zoneID: "reading", purpose: .conversation)], in: context))
+        #expect(!made.isEmpty)
+        for proposal in made {
+            let operations = operations(proposal)
+            #expect(operations.first == .setZonePurpose(zoneID: "reading", purpose: .conversation))
+            #expect(operations.count > 1)
+            #expect(proposal.layout.zone("reading")?.purpose == .conversation)
+            #expect(proposal.title.hasPrefix("Set the reading zone to conversation and rearrange it"))
+            #expect(proposal.stepName == "Set reading to Conversation")
+            #expect(proposal.requested == .changeZoneIntent(zoneID: "reading", purpose: .conversation))
+            for item in context.layout.items where item.zoneID != "reading" {
+                #expect(proposal.layout.item(item.id) == item)
+            }
+        }
+    }
+
+    @Test func changeZoneWithNoAlternativeOffersThePurposeAlone() async throws {
+        let context = try context()
+        let solvedPurpose = Mutex<ZonePurpose?>(nil)
+        let resolution = await AlternativeResolution.changeZone(
+            zoneID: "reading", purpose: .work, base: context.layout, in: context, shouldStop: { false },
+            solve: { input in
+                solvedPurpose.withLock { $0 = input.intent.zones.first { $0.id == "reading" }?.purpose }
+                return SolverOutput(
+                    layouts: [], unplaced: [], failedRelationships: [], roomProblem: nil, evaluations: 0,
+                    seed: input.seed)
+            })
+        #expect(solvedPurpose.withLock { $0 } == .work)
+        let made = try proposals(resolution)
+        #expect(made.count == 1)
+        #expect(made.first.map(operations) == [.setZonePurpose(zoneID: "reading", purpose: .work)])
+        #expect(made.first?.layout.items == context.layout.items)
+        #expect(made.first?.title == "Set the reading zone to work")
+        #expect(
+            made.first?.notes == ["No other arrangement of the reading zone scores within 5% of this one."])
+    }
+
+    @Test func changeZoneRefusesAnUnknownZoneAndItsOwnPurpose() async throws {
+        let context = try context()
+        #expect(
+            await EditResolver.resolve([.changeZoneIntent(zoneID: "dining", purpose: .work)], in: context)
+                == .refusal("dining is not a zone in this layout."))
+        #expect(
+            await EditResolver.resolve([.changeZoneIntent(zoneID: "reading", purpose: .reading)], in: context)
+                == .refusal("The reading zone's purpose is already reading."))
+    }
+
+    // MARK: - Stopping
+
+    /// The stand-in solver ends only when its task is canceled, so the test ends only when `shouldStop` cancels it.
+    @Test func aCanceledSearchProposesNothing() async throws {
+        let context = try context()
+        let started = Mutex(false)
+        let canceled = Mutex(false)
+        let solve: AlternativeResolution.Solve = { input in
+            started.withLock { $0 = true }
+            while !Task.isCancelled { await Task.yield() }
+            canceled.withLock { $0 = true }
+            return SolverOutput(
+                layouts: [], unplaced: [], failedRelationships: [], roomProblem: nil, evaluations: 0, seed: input.seed)
+        }
+        let stopped: @Sendable () -> Bool = { started.withLock { $0 } }
+        #expect(
+            await AlternativeResolution.proposals(
+                scope: .room, base: context.layout, in: context, shouldStop: stopped, solve: solve) == .proposals([]))
+        #expect(canceled.withLock { $0 })
+
+        started.withLock { $0 = false }
+        #expect(
+            await AlternativeResolution.changeZone(
+                zoneID: "reading", purpose: .work, base: context.layout, in: context, shouldStop: stopped, solve: solve)
+                == .proposals([]))
+
+        // A canceled calling task stops the solver itself.
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await AlternativeResolution.proposals(
+                scope: .room, base: context.layout, in: context, shouldStop: { false })
+        }
+        #expect(await task.value == .proposals([]))
+    }
+
+    #if !DEBUG
+        /// The whole room with the default options, which a debug build is too slow for.
+        @Test func theWholeRoomHasAlternatives() async throws {
+            let context = try context(options: SolverOptions(count: 6))
+            let made = try proposals(await alternatives(.room, in: context))
+            #expect(!made.isEmpty)
+            for proposal in made {
+                #expect(proposal.isValid)
+                #expect(PieceFit.plainScore(proposal.report) >= 0.95 * PieceFit.plainScore(context.report) - 1e-9)
+                #expect(proposal.layout.zones == context.layout.zones)
+            }
+        }
+    #endif
+}
