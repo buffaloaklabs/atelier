@@ -82,6 +82,8 @@ extension Room {
         }
         let movedOpenings = validatedOpenings(
             usableWalls: usableWalls, placements: placements, rebuiltWalls: rebuiltWalls, into: &issues)
+        let validClosets = validatedClosets(
+            outline: polygon, openings: movedOpenings, walls: rebuiltWalls, into: &issues)
         let features = validatedFeatures(inside: polygon, into: &issues)
         if let mainEntryID,
             !openings.contains(where: { $0.id == mainEntryID && ($0.kind == .door || $0.kind == .passage) })
@@ -109,19 +111,21 @@ extension Room {
 
         guard let polygon else { return (self, issues.items) }
         var room = self
-        // Written at the lowest version that holds it (decisions 364, 761, 860 and 881), once a too-new version has
-        // been reported.
-        if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
-            room.schemaVersion = lowestSchemaVersion
-        }
         room.outline = polygon.vertices
         room.walls = rebuiltWalls
         // Each finish stays on the wall it names, in the rebuilt walls' order (decision 761).
         room.surfaces = surfaces?.sorted(by: rebuiltWalls)
         room.openings = movedOpenings
+        // Each closet in the written order, its outline normalized; an empty list is none (decision 1311).
+        room.closets = validClosets
         // Each covering stays on the opening it names, in the openings' order (decision 881).
         room.coverings = coverings?.sorted(by: movedOpenings)
         room.fixedFeatures = features
+        // Written at the lowest version that holds it (decisions 364, 761, 860, 881 and 1311), once a too-new version
+        // has been reported.
+        if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
+            room.schemaVersion = room.lowestSchemaVersion
+        }
         return (room, issues.items)
     }
 

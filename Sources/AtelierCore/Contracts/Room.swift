@@ -12,14 +12,14 @@ public struct Room: Codable, Sendable, Equatable {
     public static let currentSchemaVersion = 10
 
     /// The lowest version that holds a room with this peak, these finishes, these openings, these coverings, this
-    /// source ID and these closets: 10 with closets, 9 with a floor image or a tiled image among the finishes, 8 with a `sourceUID`, 7 with a drapery over
+    /// source ID and these closets: 10 with at least one closet, 9 with a floor image or a tiled image among the finishes, 8 with a `sourceUID`, 7 with a drapery over
     /// a covering, 6 with coverings or an opening that says `glazed` or a `sourceUID`, 5 with a door that says its
     /// `leaves` (a pair of doors), 4 with an image among the finishes, 3 with finishes, else 2 with a peak, else 1.
     public static func schemaVersion(
         forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening], coverings: [OpeningCovering]? = nil,
         sourceUID: String? = nil, closets: [Closet]? = nil
     ) -> Int {
-        if closets != nil { return 10 }
+        if closets?.isEmpty == false { return 10 }
         if surfaces?.hasFloorImageOrTile == true { return 9 }
         if sourceUID != nil { return 8 }
         if OpeningCovering.anyLayered(coverings) { return 7 }

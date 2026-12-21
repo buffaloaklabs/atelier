@@ -308,8 +308,7 @@ enum ClosetSamples {
             ceilingHeight: 2.44, openingIDs: openingIDs)
     }
 
-    /// The hall with that closet attached (both doors sliding closet doors), validated. Validation of the closet
-    /// itself comes with decision 1311's checks; until then `validated()` passes it through unchanged.
+    /// The hall with that closet attached (both doors sliding closet doors), validated with decision 1311's checks.
     static func hallWithCloset() -> Room {
         var room = hall()
         for index in room.openings.indices where ["door-6", "door-7"].contains(room.openings[index].id) {
