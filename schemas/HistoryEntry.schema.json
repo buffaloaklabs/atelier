@@ -50,6 +50,60 @@
         }
       ]
     },
+    "Closet" : {
+      "additionalProperties" : false,
+      "description" : "A closet behind one of its room's walls, in the room's frame, reached through the room's openings it names (decision 1310).",
+      "properties" : {
+        "ceilingHeight" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "openingIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
+        "origin" : {
+          "description" : "Where the element came from: detected by the capture, inferred by the extractor, or annotated (entered or confirmed) by a person. Absent when unknown. Nothing that measures reads it.",
+          "enum" : [
+            "detected",
+            "inferred",
+            "annotated"
+          ],
+          "type" : "string"
+        },
+        "outline" : {
+          "items" : {
+            "$ref" : "#/$defs/Vec2"
+          },
+          "minItems" : 3,
+          "type" : "array"
+        },
+        "sourceUID" : {
+          "description" : "The source's own ID for the closet.",
+          "pattern" : "\\S",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "ceilingHeight",
+        "id",
+        "openingIDs",
+        "outline"
+      ],
+      "type" : "object"
+    },
     "CoveringProduct" : {
       "additionalProperties" : false,
       "description" : "An entry of the owner's covering catalog taken onto a covering: a label.",
@@ -650,6 +704,38 @@
       ],
       "type" : "object"
     },
+    "NewClosetDoor" : {
+      "additionalProperties" : false,
+      "description" : "A closet door added with a closet, from the floor, where nobody has recorded one.",
+      "properties" : {
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "offset" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "wallID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "height",
+        "offset",
+        "wallID",
+        "width"
+      ],
+      "type" : "object"
+    },
     "OpeningCovering" : {
       "additionalProperties" : false,
       "description" : "A window's or glazed door's covering, and optionally a drapery hung over it on the room side.",
@@ -1162,6 +1248,58 @@
           },
           "required" : [
             "sourceUIDs",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "closet" : {
+              "$ref" : "#/$defs/Closet"
+            },
+            "door" : {
+              "$ref" : "#/$defs/NewClosetDoor"
+            },
+            "type" : {
+              "const" : "addCloset"
+            }
+          },
+          "required" : [
+            "closet",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "closet" : {
+              "$ref" : "#/$defs/Closet"
+            },
+            "type" : {
+              "const" : "setCloset"
+            }
+          },
+          "required" : [
+            "closet",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "closetID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "removeCloset"
+            }
+          },
+          "required" : [
+            "closetID",
             "type"
           ],
           "type" : "object"

@@ -36,7 +36,7 @@ public enum ContractSchemas {
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self, SurfaceTile.self,
-            WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self,
+            WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self, NewClosetDoor.self,
             CatalogTerms.self, CatalogHeader.self, CatalogFetchGroup.self, CatalogOffer.self, CatalogMedia.self,
             CatalogOption.self,
             CatalogIdentifier.self, FeedDimensionsText.self, CatalogVariant.self, CatalogProduct.self,
@@ -860,6 +860,12 @@ extension RoomAnswer: SchemaDescribed {
                 ["coverings": .array(items: OpeningCovering.reference, minItems: nil)], optional: ["coverings"]),
             .tagged(Tag.glazed.rawValue, ["openingID": .identifier, "glazed": .boolean]),
             .tagged(Tag.sourceUIDs.rawValue, ["sourceUIDs": .array(items: OpeningSourceUID.reference, minItems: 1)]),
+            // A closet's answers (decision 1312).
+            .tagged(
+                Tag.addCloset.rawValue, ["closet": Closet.reference, "door": NewClosetDoor.reference],
+                optional: ["door"]),
+            .tagged(Tag.setCloset.rawValue, ["closet": Closet.reference]),
+            .tagged(Tag.removeCloset.rawValue, ["closetID": .identifier]),
         ])
     }
 }
@@ -1614,6 +1620,18 @@ extension WindowCovering: SchemaDescribed {
                 "What covers a window or a glazed door: its type, mount, opacity, material, color in CIELAB under D65 "
                 + "(absent means the type's default), a plain description, a drapery's length, a product taken from "
                 + "the owner's catalog, and where it came from.")
+    }
+}
+
+extension NewClosetDoor: SchemaDescribed {
+    public static let schemaName = "NewClosetDoor"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "wallID": .identifier, "offset": .nonNegativeMeters, "width": .positiveMeters,
+                "height": .positiveMeters,
+            ],
+            description: "A closet door added with a closet, from the floor, where nobody has recorded one.")
     }
 }
 

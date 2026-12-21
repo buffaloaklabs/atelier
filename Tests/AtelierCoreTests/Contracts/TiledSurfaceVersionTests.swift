@@ -62,7 +62,7 @@ struct TiledSurfaceVersionTests {
     }
 
     @Test func historyLinesWithAFloorImageOrTileAreThirteen() {
-        #expect(HistoryEntry.currentSchemaVersion == 13)
+        #expect(HistoryEntry.currentSchemaVersion == 16)
         #expect(HistoryEntry.tiledSurfacesSchemaVersion == 13)
         for surfaces in [Self.floorImage, Self.wallTile] {
             #expect(HistoryEntry.schemaVersion(for: RoomAnswer.surfaces(surfaces)) == 13)
