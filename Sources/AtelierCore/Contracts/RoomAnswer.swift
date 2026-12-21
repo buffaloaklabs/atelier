@@ -191,16 +191,16 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     /// A highest point that is not finite, below the ceiling or the highest opening's top, or above 10 m.
     case peakOutOfRange(height: Double, lowestAllowed: Double, highestAllowed: Double)
     /// `door` names a window, or gives a kind other than `door`, `closetDoor` or `passage`; `addWayIn` gives a kind
-    /// other than `door` or `passage`; `mainEntry` names a window, a closet door or a pass-through (a door or passage
-    /// set above `RuleConstants.walkableSillMaximum`; decision 631).
+    /// other than `door` or `passage`; `mainEntry` names a window, a closet door, a pass-through (a door or passage
+    /// set above `RuleConstants.walkableSillMaximum`; decision 631) or a passage into a closet (decision 1313).
     case wrongKind(id: String, kind: String)
     case hingedNeedsHingeAndDirection(openingID: String)
     /// `door` makes an opening a door or closet door without saying how it moves (decision 862).
     case doorNeedsSwing(openingID: String)
     /// `door` makes an opening a passage and gives it a swing, which a passage cannot have (decision 862).
     case passageHasNoSwing(openingID: String)
-    /// `door` makes the room's main entry a closet door, which cannot be one (decision 862): choose another main entry
-    /// first.
+    /// `door` makes the room's main entry a closet door, which cannot be one (decision 862), or a closet answer names it
+    /// (decisions 1312 and 1313): choose another main entry first.
     case closetDoorAsMainEntry(openingID: String)
     /// The answer would leave a covering on an opening that can no longer take one: a door said to have no glass, or
     /// made a passage, while the room's coverings name it (decision 883). Remove its covering first.
@@ -235,7 +235,7 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
         case .passageHasNoSwing(let openingID):
             "\(openingID) is to be a passage, which has no door to swing."
         case .closetDoorAsMainEntry(let openingID):
-            "\(openingID) is the room's main entry, and a closet door cannot be one: choose another main entry first."
+            "\(openingID) is the room's main entry, and a closet door or a passage into a closet cannot be one: choose another main entry first."
         case .coveredOpening(let openingID):
             "\(openingID) has a covering, which needs glass to go on: remove the covering first."
         case .badSourceUID(let what):
@@ -278,6 +278,8 @@ extension Room {
             }
             // A door or passage set above the floor is a pass-through, no way in (decision 631).
             guard opening.isWayIn() else { throw .wrongKind(id: openingID, kind: "pass-through") }
+            // A passage into a closet leads only into the closet, so it is no way in either (decision 1313).
+            guard closet(behind: openingID) == nil else { throw .wrongKind(id: openingID, kind: "closet passage") }
             room.mainEntryID = openingID
         case .door(let openingID, let kind, let swing):
             let index = try openingIndex(openingID)
@@ -441,7 +443,7 @@ extension Room {
 
     /// Makes each named `door` a closet door, keeping its ID and swing, for a closet answer (decision 1312). Every name
     /// must be an opening of the room and not a window; a closet door or passage is left as it is, and the room's chosen
-    /// main entry cannot become a closet door.
+    /// main entry cannot become a closet door or a passage into a closet (decision 1313).
     private mutating func convertToClosetDoors(_ openingIDs: [String]) throws(RoomAnswerError) {
         for openingID in openingIDs {
             let index = try openingIndex(openingID)
@@ -452,7 +454,10 @@ extension Room {
                 if mainEntryID == openingID { throw .closetDoorAsMainEntry(openingID: openingID) }
                 openings[index].kind = .closetDoor
                 openings[index].origin = .annotated
-            case .closetDoor, .passage:
+            case .passage:
+                // A passage into a closet is no way in, so the main entry cannot be one (decision 1313).
+                if mainEntryID == openingID { throw .closetDoorAsMainEntry(openingID: openingID) }
+            case .closetDoor:
                 break
             }
         }

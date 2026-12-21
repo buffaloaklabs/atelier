@@ -71,7 +71,8 @@ public struct PreparedRoom: Sendable {
         self.featureBarriers = blockingFeatures.map {
             Barrier(ownerID: $0.id, isWall: false, outline: $0.footprint.shape.vertices)
         }
-        let entries = room.openings.filter { $0.isWayIn(maximumSill: constants.walkableSillMaximum) }
+        // A passage into a closet leads only into the closet, so it is no entry (decision 1313).
+        let entries = room.waysIn(maximumSill: constants.walkableSillMaximum)
         self.entries = entries
         // Validation rejects an opening on an unknown wall, so the helpers below never return nil for lack of one.
         var interiorPoints: [String: Vec2] = [:]
