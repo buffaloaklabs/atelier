@@ -39,11 +39,18 @@
         /// made-up text through a stand-in reader, so no launch runs Vision (decision 859). Needs `--finish-sheet`.
         var nixReading: URL?
         /// `--wall-image <walls|wall-id>`: give the room's walls, or one wall, a made-up wallpaper drawn at launch
-        /// (decision 829). Needs `--room`.
+        /// (decision 829). Needs `--room` and `--fixture-house` (decision 1200).
         var wallImage: String?
         /// `--rug-image <item-id>`: give that rug a made-up rug image drawn at launch, which makes it the piece
-        /// `made-up-rug` (decision 829). Needs `--room`.
+        /// `made-up-rug` (decision 829). Needs `--room` and `--fixture-house` (decision 1200).
         var rugImage: String?
+        /// `--art-photo <item-id>`: give that wall art the new piece `made-up-art` and open its sheet with a made-up
+        /// framed photo entered, as if dropped, its crop proposed; nothing but the piece is written (decision 1200).
+        /// Needs `--room` and `--fixture-house`.
+        var artPhoto: String?
+        /// `--art-image <item-id>`: give that wall art the new piece `made-up-art` with a made-up picture stored as its
+        /// image, as the sheet's Save stores a crop (decision 1200). Needs `--room` and `--fixture-house`.
+        var artImage: String?
         /// `--surface-page <file.page.json>`: the finish sheet's tile area reads this saved wallpaper, tile or plank
         /// page as the sheet shows, through a stand-in loader, each swatch it names a made-up one from a stand-in
         /// transport (`StudioLaunch.scriptedSwatchTransport(for:)`), so no launch reaches an address (decision 1192).
@@ -191,6 +198,9 @@
         var reduceTransparency = false
         /// `--select-item <item-id>`: select an item of the layout after it opens, as a click would.
         var selectItem: String?
+        /// `--show-selected`: with `--select-item`, scroll the inspector to the selected item's section, so a screenshot
+        /// shows its fields (decision 1398).
+        var showSelected = false
         /// `--select-items <id,id,…>`: select several items of the layout after it opens, as Shift-clicks would; with
         /// `--drag` on one of them, the drag moves them together (decision 624).
         var selectItems: [String]?
@@ -234,6 +244,15 @@
         /// `--piece-styles <file.json>`: made-up style readings written into the fixture house's pieces and those pieces
         /// put on items at launch, with no model call (decision 1068); needs `--fixture-house`.
         var pieceStyles: URL?
+        /// `--judge-all-styles <ask|judging>`: with `--piece-styles` (and `--piece-model` for a piece to judge), a
+        /// stand-in judge whose model is `stand-in`, then Judge Styles of All Pieces…'s question (`ask`) or its run held
+        /// on its first call (`judging`), so no model is called (decision 1396).
+        var judgeAllStyles: JudgeAllStylesShot?
+
+        /// What `--judge-all-styles` shows.
+        enum JudgeAllStylesShot: String, Sendable, Equatable {
+            case ask, judging
+        }
         /// `--suggestion-script <file.json>`: a made-up suggestion index installed in a temporary folder in place of
         /// the owner's, so no launch from the command line reads or writes it (decision 873).
         var suggestionScript: URL?
@@ -285,6 +304,8 @@
             case retextureOffer = "retexture-offer"
             /// The same, the made-up retexture run and compared with the Mac's finish.
             case retextureCompare = "retexture-compare"
+            /// Wall art's Confirm Picture…: the piece sheet over the best photo, its crop proposed (decision 1200).
+            case artCrop = "art-crop"
             case failed
         }
 
@@ -398,6 +419,7 @@
                     (hoverPiece != nil, "--hover-piece"), (addToRoom != nil, "--add-to-room"),
                     (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
                     (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
+                    (artPhoto != nil, "--art-photo"), (artImage != nil, "--art-image"),
                     (!tiledFinishes.isEmpty, "--tiled-finish"), (useSentPage != nil, "--use-sent-page"),
                     (coverings != nil, "--coverings"), (coveringSheet != nil, "--covering-sheet"),
                 ]
@@ -531,6 +553,9 @@
         func checkSuggestionOptions() throws(ParseError) {
             if pieceStyles != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--piece-styles", house != nil ? "--house" : "without --fixture-house")
+            }
+            if judgeAllStyles != nil && pieceStyles == nil {
+                throw .conflicting("--judge-all-styles", "without --piece-styles")
             }
             if suggestionScript != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--suggestion-script", house != nil ? "--house" : "without --fixture-house")
@@ -728,6 +753,8 @@
                 case "--nix-reading": options.nixReading = try fileURL(for: argument)
                 case "--wall-image": options.wallImage = try value(for: argument)
                 case "--rug-image": options.rugImage = try value(for: argument)
+                case "--art-photo": options.artPhoto = try value(for: argument)
+                case "--art-image": options.artImage = try value(for: argument)
                 case "--surface-page": options.surfacePage = try fileURL(for: argument)
                 case "--tile-correction": options.tileCorrection = true
                 case "--tiled-finish":
@@ -837,6 +864,7 @@
                 case "--increase-contrast": options.increaseContrast = true
                 case "--reduce-transparency": options.reduceTransparency = true
                 case "--select-item": options.selectItem = try value(for: argument)
+                case "--show-selected": options.showSelected = true
                 case "--select-items":
                     let text = try value(for: argument)
                     let ids = text.split(separator: ",", omittingEmptySubsequences: false).map {
@@ -859,6 +887,10 @@
                 case "--listing-script": options.listingScript = try fileURL(for: argument)
                 case "--suggestion-script": options.suggestionScript = try fileURL(for: argument)
                 case "--piece-styles": options.pieceStyles = try fileURL(for: argument)
+                case "--judge-all-styles":
+                    let text = try value(for: argument)
+                    guard let shot = JudgeAllStylesShot(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.judgeAllStyles = shot
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
@@ -925,6 +957,9 @@
                 if options.layout == nil { throw .conflicting("--select-item", "without --layout") }
                 if options.compareAll { throw .conflicting("--select-item", "--compare-all") }
             }
+            if options.showSelected && options.selectItem == nil {
+                throw .conflicting("--show-selected", "without --select-item")
+            }
             if options.selectItems != nil {
                 if options.selectItem != nil { throw .conflicting("--select-item", "--select-items") }
                 if options.layout == nil { throw .conflicting("--select-items", "without --layout") }
@@ -964,15 +999,23 @@
         /// through the loader `--paint-page` would, so not both; `--tile-correction` needs `--surface-page`; and
         /// `--use-sent-page` opens the sheet itself, from the made-up inbox. `--tiled-finish` and `--surface-page`
         /// store made-up tiles in the house and save its finishes, so each needs `--fixture-house`, never `--house`, as
-        /// `--piece-styles` does (decision 1192).
+        /// `--piece-styles` does (decision 1192); so do `--wall-image`, `--rug-image`, `--art-photo` and `--art-image`,
+        /// which store made-up images or pieces (decision 1200). `--art-photo` and `--art-image` each make the piece
+        /// `made-up-art`, so not both.
         func checkFinishOptions() throws(ParseError) {
-            for (isSet, name) in [(!tiledFinishes.isEmpty, "--tiled-finish"), (surfacePage != nil, "--surface-page")]
-            where isSet && (house != nil || fixtureHouse == nil) {
+            let stored = [
+                (!tiledFinishes.isEmpty, "--tiled-finish"), (surfacePage != nil, "--surface-page"),
+                (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
+                (artPhoto != nil, "--art-photo"), (artImage != nil, "--art-image"),
+            ]
+            for (isSet, name) in stored where isSet && (house != nil || fixtureHouse == nil) {
                 throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
             }
+            if artPhoto != nil && artImage != nil { throw .conflicting("--art-photo", "--art-image") }
             let flags = [
                 (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
                 (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
+                (artPhoto != nil, "--art-photo"), (artImage != nil, "--art-image"),
                 (!tiledFinishes.isEmpty, "--tiled-finish"), (useSentPage != nil, "--use-sent-page"),
             ]
             if paintPage != nil, finishSheet == nil { throw .conflicting("--paint-page", "without --finish-sheet") }

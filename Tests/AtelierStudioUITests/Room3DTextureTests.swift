@@ -58,7 +58,7 @@
             layout.items[rug].pieceID = "made-up-rug"
             var options = USDExportOptions(
                 pieceModels: ["made-up-chair": chair], imageFiles: [image.fileName: imageFile],
-                rugImages: ["made-up-rug": image])
+                pieceImages: ["made-up-rug": image])
 
             // As the house's model is, SceneKit draws the chair a plain color.
             let plain = folder.appending(path: "plain.usdz")
@@ -130,6 +130,37 @@
                 #expect(Self.isTexture(material.diffuse.contents), "\(material.name ?? "")")
                 #expect(material.diffuse.wrapS == .repeat && material.diffuse.wrapT == .repeat)
             }
+        }
+
+        /// Wall art's picture (decision 1194) reaches SceneKit as the export writes it: the panel's image material
+        /// carries a texture.
+        @Test func wallArtsPictureHasATextureInSceneKit() throws {
+            let folder = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let bytes = SyntheticGLB.png(red: 200, green: 60, blue: 40)
+            let image = SurfaceImage(digest: SHA256Digest.hex(of: bytes), fileExtension: .png, quarterTurns: 0)
+            let imageFile = folder.appending(path: image.fileName)
+            try bytes.write(to: imageFile)
+            let room = try fixtureCatalog.room("living-rect")
+            var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            let size = ItemSize(width: 0.9, depth: 0.04, height: 0.6)
+            let wall = try #require(room.walls.first { $0.id == "wall-4" })
+            let pose = MountedPlacement.onWall(
+                wall, near: (wall.start + wall.end) * 0.5, size: size, kind: .wallArt,
+                constants: RuleConstants.standard, in: room)
+            var art = PlacedItem(
+                id: "wall-art-1", kind: .wallArt, name: "Wall art", size: size, position: pose.position,
+                yawDegrees: pose.yawDegrees, elevation: pose.elevation, mount: .wall, locked: false, placedBy: .user,
+                zoneID: nil, rationale: nil)
+            art.pieceID = "made-up-art"
+            layout.items.append(art)
+            let url = folder.appending(path: "art.usdz")
+            try USDExporter.export(
+                room: room, layout: layout, to: url,
+                options: USDExportOptions(
+                    imageFiles: [image.fileName: imageFile], pieceImages: ["made-up-art": image]))
+            let images = try Self.diffuseContents(of: url).filter { $0.name.hasPrefix("Image") }
+            #expect(images.count == 1 && images.allSatisfy { Self.isTexture($0.contents) })
         }
 
         @Test func aModelThatCannotBeCopiedIsReferencedAsItIs() throws {

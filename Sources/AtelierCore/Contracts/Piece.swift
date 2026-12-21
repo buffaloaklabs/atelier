@@ -85,8 +85,10 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     /// `true` while the height is one nobody measured: MagicPlan's, or the middle of the kind's typical range; absent
     /// once the owner types or confirms it (decision 576).
     public var heightUnconfirmed: Bool?
-    /// An image stretched over a rug's whole top (decision 821), for a rug only: every layout and room where the piece
-    /// stands shows it, and a rug with a model shows the model instead. No rule, plan or prompt reads it.
+    /// An image stretched over a rug's whole top (decision 821) or over a wall art piece's front (decision 1193), for
+    /// those two kinds only (`imageKinds`): every layout and room where the piece stands shows it. A rug with a model
+    /// shows the model instead; wall art shows its image over its model (`drawnImage`, `drawsModel`). No rule, plan or
+    /// prompt reads it.
     public var surfaceImage: SurfaceImage?
     /// The catalog source and terms of the suggestion the piece was imported from, when it was (decision 953); nothing
     /// that measures reads it.
@@ -145,6 +147,27 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
 }
 
 extension Piece {
+    /// The kinds that may carry an image: rug and wall art (decisions 821 and 1193).
+    public static let imageKinds: Set<FurnitureKind> = [.rug, .wallArt]
+
+    /// The image drawn on the piece in 3D: wall art's whenever it has one, its model kept but not drawn
+    /// (decision 1193); a rug's only when it has no model (decision 821); nil otherwise.
+    public var drawnImage: SurfaceImage? {
+        guard let surfaceImage else { return nil }
+        switch kind {
+        case .wallArt: return surfaceImage
+        case .rug: return modelFile == nil ? surfaceImage : nil
+        default: return nil
+        }
+    }
+
+    /// Whether the piece's model is drawn: it has one, and it is not wall art with an image (decision 1193).
+    public var drawsModel: Bool {
+        modelFile != nil && !(kind == .wallArt && surfaceImage != nil)
+    }
+}
+
+extension Piece {
     /// The MagicPlan furniture a piece was made from, as the plan read at import (decision 572).
     public struct MagicPlanOrigin: Codable, Sendable, Equatable {
         /// The longest `furnitureID` taken.
@@ -198,16 +221,20 @@ extension Piece {
 /// `<house>/pieces/catalog.json`: the house's catalog of pieces, in the order they were added (decision 305).
 ///
 /// Version 2 adds a rug's `surfaceImage` (decision 821), version 3 a piece of a later kind
-/// (`FurnitureKind.laterKinds`, decisions 836 and 837), version 4 a piece's `suggestedFrom` (decision 953) and version 5
-/// a piece's `style` (decision 1060) and version 6 a suggestion origin's entry or size (decision 1142). A catalog is written at the lowest version that holds it (`schemaVersion(for:)`),
-/// so a catalog without images, later kinds, suggestion origins or styles stays version 1, and an older build refuses
-/// one that has them rather than dropping them.
+/// (`FurnitureKind.laterKinds`, decisions 836 and 837), version 4 a piece's `suggestedFrom` (decision 953), version 5
+/// a piece's `style` (decision 1060), version 6 a suggestion origin's entry or size (decision 1142) and version 7 a wall
+/// art piece's `surfaceImage` (decision 1193). A catalog is written at the lowest version that holds it
+/// (`schemaVersion(for:)`), so a catalog without images, later kinds, suggestion origins or styles stays version 1, a
+/// catalog whose only images are rugs' is written as before, and an older build refuses one that has them rather than
+/// dropping them.
 public struct PieceList: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 6
+    public static let currentSchemaVersion = 7
 
-    /// The lowest version that holds `pieces`: 6 when any suggestion origin records its entry or size, 5 when any has a style reading, 4 when any records a suggestion's
+    /// The lowest version that holds `pieces`: 7 when any wall art piece has an image (decision 1193), 6 when any
+    /// suggestion origin records its entry or size, 5 when any has a style reading, 4 when any records a suggestion's
     /// origin, 3 when any is of a later kind, 2 when any has an image, else 1.
     public static func schemaVersion(for pieces: [Piece]) -> Int {
+        if pieces.contains(where: { $0.kind == .wallArt && $0.surfaceImage != nil }) { return 7 }
         if pieces.contains(where: { $0.suggestedFrom?.hasEntryOrSize == true }) { return 6 }
         if pieces.contains(where: { $0.style != nil }) { return 5 }
         if pieces.contains(where: { $0.suggestedFrom != nil }) { return 4 }
@@ -228,7 +255,7 @@ public struct PieceList: Codable, Sendable, Equatable {
     /// three-letter currency, a selection's empty option, a finish with no option value or a lightness outside
     /// 0 to 100, and a MagicPlan origin whose furniture ID is empty, longer than 200 characters or recorded by an
     /// earlier piece, whose type or floor is empty, or whose floor or room is longer than 120 characters, and an image
-    /// on a piece that is not a rug or an image's own problems (decision 821).
+    /// on a piece that is not a rug or wall art, a tiled one, or an image's own problems (decisions 821 and 1193).
     public func validated() throws(ValidationError) -> PieceList {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: PieceList.currentSchemaVersion)
@@ -309,10 +336,12 @@ public struct PieceList: Codable, Sendable, Equatable {
                 finish.check(at: "\(path)/finishes/\(finishIndex)", into: &issues)
             }
             if let image = piece.surfaceImage {
-                if piece.kind != .rug { issues.add("\(path)/surfaceImage", "is set, but only a rug shows an image") }
+                if !Piece.imageKinds.contains(piece.kind) {
+                    issues.add("\(path)/surfaceImage", "is set, but only a rug or wall art shows an image")
+                }
                 image.check(at: "\(path)/surfaceImage", into: &issues)
                 if image.tile != nil {
-                    issues.add("\(path)/surfaceImage/tile", "is set; a rug's image is stretched, never tiled")
+                    issues.add("\(path)/surfaceImage/tile", "is set; a piece's image is stretched, never tiled")
                 }
             }
         }

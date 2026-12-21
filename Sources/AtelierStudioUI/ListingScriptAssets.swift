@@ -5,7 +5,8 @@
     import Foundation
 
     /// The made-up files `--listing-script` hands out (decision 451): the made-up chair as a USDZ, a photo of a
-    /// product alone on white and a room scene, drawn at launch so none is in the repo.
+    /// product alone on white, a room scene and a framed print on a wall (decision 1200), drawn at launch so none is
+    /// in the repo.
     enum ListingScriptAssets {
         static func write(into folder: URL) throws -> ScriptedListingServices.Assets {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -62,6 +63,10 @@
                         modelAt: source, fabric: parts.contains(.upholstery), wood: parts.contains(.legs), to: target)
                 }, retexturedModel: retextured)
             assets.textured = try textured(into: folder, swatch: swatch)
+            // A made-up framed print on a wall, for a wall art page's photo (decision 1200).
+            let art = folder.appending(path: "framed-print.png")
+            try SampleSurfaceImages.artPhoto().write(to: art)
+            assets.artPhoto = art
             return assets
         }
 

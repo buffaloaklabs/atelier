@@ -98,6 +98,12 @@
             String(format: "%.0f°", degrees)
         }
 
+        /// The inspector's editable yaw, in degrees without the sign: "270", or "22.5" when a tenth shows.
+        static func yawField(_ degrees: Double) -> String {
+            let tenths = (degrees * 10).rounded() / 10
+            return tenths == tenths.rounded() ? String(format: "%.0f", tenths) : String(format: "%.1f", tenths)
+        }
+
         /// A kind in words: `coffeeTable` → "Coffee table".
         static func kind(_ kind: FurnitureKind) -> String {
             ItemFactory.words(kind)

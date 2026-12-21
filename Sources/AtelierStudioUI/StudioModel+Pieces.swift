@@ -45,6 +45,15 @@
             var surfaceImage: SurfaceImage?
             /// Why the last image entered could not be stored.
             var imageProblem: String?
+            /// A wall art photo and its proposed crop, held in memory and stored, cropped, only on Save (decision
+            /// 1198).
+            var art: ArtCropState?
+            /// Save is cropping and storing `art`.
+            var isStoringArt = false
+            /// The latest photo being read for `art`: a slower, older read that finishes after it is dropped.
+            var artRequest: UUID?
+            /// The photo `artRequest` reads, so a read the capture set aside is read again (decision 1199).
+            var artSource: SurfaceImageSource?
             /// The catalog entry the piece is linked to, when it has a model the piece lacks: Use the Saved Model…
             /// places it (decision 835).
             var savedModel: CatalogEntry?
@@ -79,6 +88,7 @@
                 refreshThumbnails()
             }
             refreshModelChecks()
+            pieceThumbnails.invalidate(keeping: Set(pieces.map(\.id)))
             if readingPlacements { readPlacements() }
         }
 
@@ -289,6 +299,8 @@
             // Back to its row, ready to place again (decisions 610 and 700).
             importSheetWentDown(.setAside, row: row)
             pieceSheet = nil
+            // A wall art photo held for the sheet is let go, never stored (decision 1198).
+            clearPieceSheetArtImages()
             if let row { listingPlacingEnded(row, saved: false) }
         }
 
@@ -448,6 +460,7 @@
             }
             preferredPieceUnit = state.form.unit
             pieceSheet = nil
+            clearPieceSheetArtImages()
             closePiecePicker()
             reloadPieces(readingPlacements: false)
             // A rug piece's image changed in the sheet is sent to the headset again (decision 846).
@@ -537,7 +550,8 @@
                 designerSheet == nil, critiqueSheet == nil
             else { return false }
             if let sheet = pieceSheet {
-                return sheet.pieceID == id && !sheet.isAttaching && !sheet.isExtracting
+                // Not while Save stores a crop, which a sheet gone would leave unnamed (decision 1198).
+                return sheet.pieceID == id && !sheet.isAttaching && !sheet.isExtracting && !sheet.isStoringArt
             }
             return true
         }

@@ -169,8 +169,8 @@
                 return
             }
             room3D.isGenerating = true
-            // iCloud Drive is asked for the images without waiting: the export draws a missing one in its color, and
-            // its arrival exports again (`watchForRoom3DImages`).
+            // iCloud Drive is asked for the floor's, the walls', the rugs' and the wall art's images without waiting:
+            // the export draws a missing one in its color, and its arrival exports again (`watchForRoom3DImages`).
             let named = VisionExport.namedImages(room: input.room, layout: input.layout, pieces: input.pieces)
             if !named.isEmpty {
                 let folder = surfaceImageLibrary.url

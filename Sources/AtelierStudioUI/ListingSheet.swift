@@ -87,9 +87,13 @@
                 }
             case .review(let review, let search):
                 reviewLines(review)
-                if let search { modelLine(search) }
-                if let line = ListingSheetText.houseLine(model.listingHousePiece) {
-                    Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if review.isWallArt {
+                    artLines(search)
+                } else {
+                    if let search { modelLine(search) }
+                    if let line = ListingSheetText.houseLine(model.listingHousePiece) {
+                        Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             case .offer(let offer, let selected):
                 if let review = state.review { reviewLines(review) }
@@ -149,6 +153,21 @@
             }
         }
 
+        /// Wall art's review (decision 1199): no model is looked for, so no model line, offer or generation price; the
+        /// best photo's thumbnail, or why there is none.
+        @ViewBuilder private func artLines(_ search: ModelSearch?) -> some View {
+            Label(ArtText.reviewLine, systemImage: "photo").fixedSize(horizontal: false, vertical: true)
+            if let best = state.artCandidates?.first {
+                HStack(spacing: 10) {
+                    ListingArtThumbnail(bytes: best.prepared.bytes, coder: model.swatchCoder)
+                    Text(ListingSheetText.artLine(best)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+            } else if case .none(let reason)? = search?.result {
+                Label(reason, systemImage: "photo.badge.exclamationmark").font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
         private func modelLine(_ search: ModelSearch) -> some View {
             Label(
                 ListingSheetText.modelLine(search), systemImage: search.entry == nil ? "cube.transparent" : "cube.fill"
@@ -179,11 +198,19 @@
                         Button("Retry Download") { model.retryPendingGeneration() }
                             .disabled(!pending.canRetry)
                     }
+                    if state.review?.isWallArt == true, search != nil {
+                        Button("Look for a Model Instead") { model.lookForModelInstead() }
+                            .help("For a page that is not wall art: look for its model, as for any other piece")
+                    }
                     if state.entry != nil, model.listingHousePiece != nil {
                         Button("Add as New Piece…") { model.continueToPlacing(asNewPiece: true) }
                             .help("Your house has this piece already; add another, or a variant, as a piece of its own")
                     }
-                    Button(ListingSheetText.placeButton(entry: state.entry, housePiece: model.listingHousePiece)) {
+                    Button(
+                        state.review?.isWallArt == true
+                            ? ListingSheetText.artButton(hasPicture: !(state.artCandidates ?? []).isEmpty)
+                            : ListingSheetText.placeButton(entry: state.entry, housePiece: model.listingHousePiece)
+                    ) {
                         model.continueToPlacing()
                     }
                     .keyboardShortcut(.defaultAction)
@@ -221,6 +248,34 @@
             group.notify(queue: .main) {
                 let urls = collected.values
                 MainActor.assumeIsolated { deliver(urls) }
+            }
+        }
+    }
+
+    /// A wall art photo's thumbnail in the listing sheet, decoded off the main actor (decision 1199).
+    private struct ListingArtThumbnail: View {
+        let bytes: Data
+        let coder: any SwatchImageCoding
+        @State private var image: CGImage?
+
+        var body: some View {
+            Group {
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                } else {
+                    RoundedRectangle(cornerRadius: 4).fill(.quaternary)
+                }
+            }
+            .frame(width: CGFloat(StudioModel.artThumbnailSide), height: CGFloat(StudioModel.artThumbnailSide))
+            .accessibilityLabel("The artwork's photo")
+            .task(id: bytes) {
+                let coder = coder
+                let bytes = bytes
+                image = await Task.detached(priority: .userInitiated) {
+                    coder.decode(bytes).flatMap {
+                        SwatchImageCoder.cgImage($0.scaled(toFit: StudioModel.artThumbnailSide))
+                    }
+                }.value
             }
         }
     }
@@ -264,6 +319,7 @@
             case .pendingGeneration(let pending, let reason):
                 "A generation paid for earlier (\(pending.name), \(pending.estimate.words)) is pending. \(reason)"
             case .offerGeneration(let offer): "Generate from this photo (\(offer.estimate.words))"
+            case .wallArt: ArtText.reviewLine
             case .none(let reason): "No model: \(reason)"
             }
         }
@@ -283,6 +339,16 @@
             guard entry != nil else { return "Add Piece" }
             guard let housePiece else { return "Confirm Fields…" }
             return housePiece.modelFile == nil ? "Add Model to Piece…" : "Open Piece"
+        }
+
+        /// Wall art's review button (decision 1199): the crop to confirm, else the piece to add with a dropped photo.
+        static func artButton(hasPicture: Bool) -> String {
+            hasPicture ? "Confirm Picture…" : "Add Piece…"
+        }
+
+        /// The best photo of wall art, by its place on the page.
+        static func artLine(_ candidate: ArtCandidate) -> String {
+            "Photo \(candidate.pageIndex + 1) of the page shows the artwork best. Confirm its crop in the piece sheet."
         }
 
         static func footer(_ offer: GenerationOffer) -> String {
