@@ -68,7 +68,7 @@ public enum TileText {
     public static let noSwatch = "No swatch image downloaded. Drop the swatch file here."
 
     /// The note the anchored viewer's send adds, `SceneMessage.tiledFinishesNote`, which `AtelierStudio` cannot
-    /// import (decision 1186).
+    /// import (decision 1186): a copy, which `TiledFinishesNoteTests` keeps equal (decision 1192).
     public static let headsetShowsColor = "Tiled finishes show as their color on the headset."
 
     /// No lattice, or too few repeats: the whole swatch is repeated, and the owner types its size, with the page's

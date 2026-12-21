@@ -11,6 +11,13 @@
         var page: String
     }
 
+    /// A launch's read of a surface page into the finish sheet's tile area (decision 1192): whether the correction
+    /// view opens over its proposal, and whether the tile area has finished it.
+    struct LaunchTileRead: Sendable, Equatable {
+        var opensCorrection: Bool
+        var isDone = false
+    }
+
     /// Why a tile's unit could not be stored.
     enum TiledImageError: Error, Equatable, CustomStringConvertible {
         case form(TileFormError)
@@ -229,6 +236,60 @@
                 let pixels = coder.decode(data)
             else { return .failure(.notAnImage(fileName: image.fileName)) }
             return .success(pixels)
+        }
+    }
+    /// The tiled-surface launches (decision 1192): `--tiled-finish`'s made-up tiles, and the wait for the tile area's
+    /// read of `--surface-page` or `--use-sent-page`.
+    extension StudioModel {
+        /// Tiles the room's floor or walls with each made-up swatch in turn, proposed and stored as the finish sheet
+        /// proposes and stores a tile, and saved as the room's finishes as the sheet's Save would. A swatch that does
+        /// not make a tile becomes the notice, and the rest are not tiled.
+        func applyLaunchTiles(_ tiles: [TiledFinishLaunch]) async {
+            for launch in tiles {
+                let swatch = launch.swatch
+                let proposed = await proposeTile(
+                    from: .data(SampleSurfaceImages.png(swatch), name: "made-up-\(swatch.rawValue).png"),
+                    reading: swatch.reading, page: nil, surface: launch.surface)
+                let form: TileForm
+                let pixels: SwatchImage
+                switch proposed {
+                case .success(let made): (form, pixels) = made
+                case .failure(let error):
+                    notice = Notice(message: "--tiled-finish: \(error.description)")
+                    return
+                }
+                let image: SurfaceImage
+                switch await storeTiledImage(form, original: pixels) {
+                case .success(let stored): image = stored
+                case .failure(let error):
+                    notice = Notice(message: "--tiled-finish: \(error.description)")
+                    return
+                }
+                let finish = SurfaceFinish(kind: swatch.kind, name: swatch.name, source: .image, image: image)
+                let start = roomSurfaces
+                var surfaces = start ?? RoomSurfaces()
+                switch launch.surface {
+                case .floor: surfaces.floor = finish
+                case .wall: surfaces.walls = finish
+                }
+                await setRoomSurfaces(surfaces, replacing: start)
+            }
+        }
+
+        /// The tile area's end of a launch's read: gives whether the correction view opens over the proposal, once.
+        func finishLaunchTileRead() -> Bool {
+            guard var read = launchTileRead, !read.isDone else { return false }
+            read.isDone = true
+            launchTileRead = read
+            return read.opensCorrection
+        }
+
+        /// Waits until the tile area has finished a launch's read, or the sheet has closed; the screenshot's watchdog
+        /// bounds it.
+        func waitForLaunchTileRead() async {
+            while let read = launchTileRead, !read.isDone, finishSheet != nil {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
     }
 #endif

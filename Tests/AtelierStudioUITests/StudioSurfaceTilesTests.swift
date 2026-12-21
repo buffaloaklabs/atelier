@@ -137,6 +137,62 @@
             #expect(form.directionDegrees == SurfaceTile.floorDirection(of: room))
         }
 
+        /// The screenshots' made-up swatches (decision 1192): on each made-up surface page, served by the stand-in
+        /// transport and decoded by the app's coder, the swatch is the best candidate and proposes the page's tile.
+        @Test(arguments: [
+            ("surface-wallpaper-half-drop", SampleSurfaceImages.Swatch.wallpaper, TileSurface.wall),
+            ("surface-tile-floor", .tile, .floor), ("surface-plank-floor", .planks, .floor),
+        ])
+        func eachMadeUpSwatchIsItsPagesBestCandidate(
+            name: String, swatch: SampleSurfaceImages.Swatch, surface: TileSurface
+        ) async throws {
+            let model = await openGood(transport: SampleSurfaceImages.swatchTransport())
+            model.swatchCoder = SwatchImageCoder()
+            let read = await model.readSurfacePage(try page(name), kind: nil)
+            defer { model.discardSurfaceRead() }
+            #expect(read.candidates.count >= 2)
+            let best = try #require(read.candidates.first)
+            #expect(SampleSurfaceImages.swatchAddresses[best.url?.absoluteString ?? ""] == swatch)
+            let (form, _) = try await model.proposeTile(
+                from: best, reading: read.reading, page: read.page, surface: surface
+            ).get()
+            let tile = try form.tile().get()
+            switch swatch {
+            case .wallpaper:
+                #expect(tile.match == .halfDrop)
+                #expect(abs(tile.repeatWidth - 21 * Length.metersPerInch) < 1e-6)
+                #expect(abs(tile.repeatHeight - 27 * Length.metersPerInch) < 1e-6)
+            case .tile:
+                #expect(tile.match == .straight)
+                #expect(abs(tile.repeatWidth - 12 * Length.metersPerInch) < 1e-6)
+                #expect(abs(tile.repeatHeight - 24 * Length.metersPerInch) < 1e-6)
+            case .planks:
+                #expect(tile.plank?.count == 6)
+                #expect(abs(tile.repeatHeight - 30 * Length.metersPerInch) < 1e-6)
+            }
+        }
+
+        /// `--tiled-finish` tiles the walls and the floor with the made-up swatches, each stored as an original and a
+        /// unit and saved as the room's finishes (decision 1192).
+        @Test func theLaunchTilesTheWallsAndTheFloor() async throws {
+            let model = await openGood()
+            model.swatchCoder = SwatchImageCoder()
+            await model.applyLaunchTiles([
+                TiledFinishLaunch(surface: .wall, swatch: .wallpaper),
+                TiledFinishLaunch(surface: .floor, swatch: .planks),
+            ])
+            #expect(model.notice == nil)
+            let surfaces = try #require(model.roomSurfaces)
+            let walls = try #require(surfaces.walls?.image?.tile)
+            #expect(walls.match == .halfDrop && walls.directionDegrees == nil)
+            #expect(surfaces.walls?.kind == .paint)
+            let floor = try #require(surfaces.floor?.image?.tile)
+            #expect(floor.plank?.count == 6)
+            #expect(surfaces.floor?.kind == .wood)
+            // Each tile's original and unit are in the house's images.
+            #expect(imagesFolderContents().count == 4)
+        }
+
         /// No candidate downloads: the reading is kept for the sheet, which asks for a file, and a dropped swatch is
         /// proposed through the same finding.
         @Test func noCandidateLeavesTheReadingAndAsksForAFile() async throws {

@@ -82,14 +82,16 @@
         }
 
         /// The floor's and the walls' forms as the sheet opens, over `start`. Opened from a page sent from Safari
-        /// (decision 1191), the sheet's surface has a form for the tile area to propose into, empty when it had no
-        /// finish, of the kind the page reads as (`FinishSheetState.formKind`); the other surface's is left as it was.
+        /// (decision 1191), or to read `--surface-page`'s page (decision 1192), the sheet's surface has a form for the
+        /// tile area to propose into, empty when it had no finish, of the kind the page reads as
+        /// (`FinishSheetState.formKind`); the other surface's is left as it was.
         static func initialForms(
             start: RoomSurfaces?, state: FinishSheetState
         ) -> (floor: FinishForm?, walls: FinishForm?) {
             var floor = start?.floor.map { FinishForm($0) }
             var walls = start?.walls.map { FinishForm($0) }
-            guard state.sentPageID != nil, let product = state.sentPageProduct else { return (floor, walls) }
+            guard state.sentPageID != nil || state.surfacePageAddress != nil, let product = state.sentPageProduct
+            else { return (floor, walls) }
             switch state.surface {
             case .floor:
                 var form = floor ?? FinishForm(nil)

@@ -632,6 +632,9 @@
         /// The folder the current surface read's candidates are kept in, removed when the read is discarded or
         /// replaced (`discardSurfaceRead()`); `nil` when no read keeps one.
         @ObservationIgnored var surfaceReadFolder: URL?
+        /// A launch's read of a surface page into the finish sheet's tile area, while the screenshot waits for it
+        /// (`--surface-page`, `--use-sent-page`; decision 1192); `nil` for every other launch and in the app.
+        @ObservationIgnored var launchTileRead: LaunchTileRead?
         /// What reads a Nix reading's image for the finish sheet (decision 859): Vision in the app, `--nix-reading`'s
         /// stand-in in a scripted launch, `nil` in tests unless one sets it, when the image's swatch is sampled.
         @ObservationIgnored var scanTextReader: (any ScanTextReading)?

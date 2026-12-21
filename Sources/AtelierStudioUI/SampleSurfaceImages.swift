@@ -1,4 +1,6 @@
 #if os(macOS)
+    import AtelierCore
+    import AtelierStudio
     import CoreGraphics
     import Foundation
     import ImageIO
@@ -61,6 +63,103 @@
                     context.fillPath()
                 }
             }
+        }
+
+        // MARK: Tiled surfaces (decision 1192)
+
+        /// The made-up swatches of the tiled-surface shots, drawn by `MadeUpSwatches`, never read from disk.
+        enum Swatch: String, CaseIterable, Sendable {
+            /// A half drop whose cell is 21 by 27, the made-up wallpaper page's repeat.
+            case wallpaper
+            /// A straight grid whose cell is 1 by 2, the made-up tile page's 12″ by 24″ face.
+            case tile
+            /// Six planks with the grain across the image, the made-up plank page's 5″ face.
+            case planks
+
+            /// The swatch's pixels.
+            var image: SwatchImage {
+                switch self {
+                case .wallpaper: MadeUpSwatches.lattice(cell: (width: 84, height: 108), shear: 2, across: 6, down: 5)
+                case .tile: MadeUpSwatches.lattice(cell: (width: 60, height: 120), shear: 1, across: 6, down: 3)
+                case .planks:
+                    MadeUpSwatches.planks(
+                        widths: Array(repeating: 40, count: 6), length: 600, buttJoints: false, seamStrength: 0.6,
+                        streakStrength: 0.3)
+                }
+            }
+
+            /// The page's reading `--tiled-finish` proposes from, as the made-up page of the same product reads
+            /// (`Fixtures/listings/pages/surface-*.page.json`).
+            var reading: SurfacePageReading {
+                switch self {
+                case .wallpaper:
+                    SurfacePageReading(
+                        product: .wallpaper, repeatWidth: 21 * Length.metersPerInch,
+                        repeatHeight: 27 * Length.metersPerInch, match: .halfDrop,
+                        page: "https://www.example.com/wallcoverings/fernhollow-trellis")
+                case .tile:
+                    SurfacePageReading(
+                        product: .tile, tileWidth: 12 * Length.metersPerInch,
+                        tileHeight: 24 * Length.metersPerInch, page: "https://www.example.com/tile/quarry-mist-12x24")
+                case .planks:
+                    SurfacePageReading(
+                        product: .plank, plankFaceWidth: 5 * Length.metersPerInch,
+                        page: "https://www.example.com/flooring/harbor-oak-engineered")
+                }
+            }
+
+            /// The finish's kind and name.
+            var kind: SurfaceKind {
+                switch self {
+                case .wallpaper: .paint
+                case .tile: .tile
+                case .planks: .wood
+                }
+            }
+
+            var name: String {
+                switch self {
+                case .wallpaper: "Made-up Fernhollow Trellis"
+                case .tile: "Made-up Quarry Mist"
+                case .planks: "Made-up Harbor Oak"
+                }
+            }
+        }
+
+        /// The swatch's PNG bytes, through the app's swatch coder.
+        static func png(_ swatch: Swatch) -> Data { SwatchImageCoder().png(swatch.image) ?? Data() }
+
+        /// A made-up room photograph for the pages' other images: a wall, a floor and a window, nothing that repeats,
+        /// so the swatch is always the best candidate.
+        static func roomPhoto() -> Data {
+            png(width: 480, height: 320) { context, width, height in
+                fill(context, CGRect(x: 0, y: 0, width: width, height: height), 0xE4DCCB)
+                fill(context, CGRect(x: 0, y: 0, width: width, height: height / 3), 0xA98B68)
+                fill(context, CGRect(x: 300, y: 150, width: 120, height: 140), 0xF6F3EC)
+                fill(context, CGRect(x: 357, y: 150, width: 6, height: 140), 0xB8AE9C)
+                fill(context, CGRect(x: 60, y: 90, width: 170, height: 70), 0x5F6E64)
+            }
+        }
+
+        /// Every image the made-up surface pages name, each swatch its made-up swatch and every other image the made-up
+        /// room photograph, on `images.example.com` alone. Any other address fails, so no launch reaches one.
+        static let swatchAddresses: [String: Swatch?] = [
+            "https://images.example.com/wallcoverings/fernhollow-trellis-swatch.jpg": .wallpaper,
+            "https://images.example.com/wallcoverings/fernhollow-trellis-roll.jpg?w=1200": nil,
+            "https://images.example.com/wallcoverings/fernhollow-trellis-room.jpg": nil,
+            "https://images.example.com/tile/quarry-mist-laid.jpg": .tile,
+            "https://images.example.com/tile/quarry-mist-face.jpg": nil,
+            "https://images.example.com/tile/quarry-mist-room.jpg": nil,
+            "https://images.example.com/flooring/harbor-oak-swatch.jpg": .planks,
+            "https://images.example.com/flooring/harbor-oak-room.jpg": nil,
+        ]
+
+        /// A stand-in transport serving `swatchAddresses`.
+        static func swatchTransport() -> StandInTransport {
+            let photo = roomPhoto()
+            let swatches = Dictionary(uniqueKeysWithValues: Swatch.allCases.map { ($0, png($0)) })
+            return StandInTransport(
+                swatchAddresses.mapValues { swatch in .body(swatch.flatMap { swatches[$0] } ?? photo) })
         }
 
         /// PNG bytes of a `width` × `height` sRGB image `draw` paints, in Core Graphics' y-up space.

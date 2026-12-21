@@ -19,7 +19,8 @@
         var surfacePageAddress: String?
         /// A page sent from Safari the sheet's tile area reads as it shows (decision 1191); taken once.
         var sentPageID: UUID?
-        /// What that page reads as, which gives the surface's form its kind as the sheet opens (`formKind`).
+        /// What that page, or the surface page the sheet was opened to read, reads as, which gives the surface's form
+        /// its kind as the sheet opens (`formKind`).
         var sentPageProduct: SurfacePageReading.Product?
         /// The pages sent from Safari a tiled image was stored from in this sheet, each with the tiled images stored
         /// from it here: a Save whose finishes hold one of them removes the page from the waiting list (decision 1191).

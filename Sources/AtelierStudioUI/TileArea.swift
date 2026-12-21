@@ -118,6 +118,9 @@
                 } else if form == nil, let tile = image?.tile {
                     await reopen(tile)
                 }
+                // A launch's read is done, and `--tile-correction` opens the correction view over its proposal
+                // (decision 1192).
+                if model.finishLaunchTileRead(), form != nil, pixels != nil { showsCorrection = true }
             }
             .onChange(of: image?.tile == nil) { _, untiled in
                 // The image removed, or replaced by a stretched one: the tile is gone with it.
