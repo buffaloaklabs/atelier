@@ -120,12 +120,29 @@ struct ArtworkFinderTests {
         let image = MadeUpArtwork.hungAboveFurniture(
             size: size, art: print, frame: 8, furniture: sideboard, legHeight: 40)
         let finding = ArtworkFinder.find(in: image)
-        if finding.whole == nil {
-            expectNear(finding.crop, print)
-        } else {
-            expectWhole(finding, image)
-        }
-        #expect(finding.crop.y + finding.crop.height < sideboard.y || finding.whole != nil)
+        #expect(finding.whole == nil)
+        expectNear(finding.crop, print)
+        #expect(finding.crop.y + finding.crop.height < sideboard.y)
+    }
+
+    /// Review: large art running off one border may continue past it, so the whole image is kept as a faint edge.
+    @Test func largeArtRunningOffOneBorderIsAFaintEdge() {
+        // A fifth of the photo, running off the bottom over a third of its width.
+        let image = MadeUpArtwork.photo(size: size, art: SurfaceTile.PixelRect(x: 300, y: 250, width: 200, height: 450))
+        let finding = ArtworkFinder.find(in: image)
+        #expect(finding.whole == .faintEdge)
+        expectWhole(finding, image)
+    }
+
+    /// Review: a photo whose sides are not whole multiples of the reduction's block still maps the crop back without
+    /// drifting. 700 rows reduce by 8 to 87 blocks, leaving 4 rows over.
+    @Test func aCropNearTheFarEdgesOfAnUnevenPhotoDoesNotDrift() {
+        let art = SurfaceTile.PixelRect(x: 3000, y: 200, width: 1540, height: 470)
+        let image = MadeUpArtwork.photo(size: (width: 4600, height: 700), art: art, frame: 6)
+        let finding = ArtworkFinder.find(in: image)
+        #expect(finding.whole == nil)
+        expectNear(finding.crop, art)
+        #expect(ArtworkFinder.reduction(of: image).coveredHeight == 696)
     }
 
     /// Review I3: a frame 2 px wide around a white mat on a white wall, in a photo large enough to be thinned, is kept

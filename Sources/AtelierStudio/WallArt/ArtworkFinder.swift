@@ -65,7 +65,8 @@ public enum ArtworkFinder {
             ArtworkFinding(crop: whole, whole: reason, fill: 1)
         }
         guard min(image.width, image.height) >= 16 else { return keepWhole(.tooSmall) }
-        let small = Analysis(decimated(image).scaled(toFit: analysisSide))
+        let reduced = reduction(of: image)
+        let small = Analysis(reduced.image.scaled(toFit: analysisSide))
         guard let wall = small.wallPlane() else { return keepWhole(.noPlainMargin) }
         let regions = small.regions(off: wall)
         guard let largest = regions.max(by: { $0.size < $1.size }) else { return keepWhole(.tooSmall) }
@@ -87,64 +88,77 @@ public enum ArtworkFinder {
         }
         guard let edges = small.edges(of: chosen.box) else { return keepWhole(.faintEdge) }
         guard fill(edges) >= minimumFill else { return keepWhole(.tooSmall) }
-        let crop = refined(edges, analysis: small, in: image)
+        let crop = refined(
+            edges, analysis: small, covering: (reduced.coveredWidth, reduced.coveredHeight), in: image)
         let fill = Double(crop.width * crop.height) / Double(image.width * image.height)
         return ArtworkFinding(crop: crop, whole: nil, fill: fill)
     }
 
+    /// An image reduced for reading, and the part of the input it covers, from the top-left corner.
+    struct Reduction {
+        var image: SwatchImage
+        var coveredWidth: Int
+        var coveredHeight: Int
+    }
+
     /// The image reduced by a whole `stride`, each pixel the mean of its `stride × stride` block, the stride the
     /// largest that leaves the long side at least `analysisSide`, so `scaled(toFit:)` has little left to do; an image
-    /// within that as it is. Averaging keeps a
-    /// thin frame that a point sample could step over (review I3). The edges are set on the input's own pixels
-    /// afterward. The last `width % stride` columns and `height % stride` rows are left out.
-    static func decimated(_ image: SwatchImage) -> SwatchImage {
+    /// within that as it is. Averaging keeps a thin frame that a point sample could step over (review I3). The last
+    /// `width % stride` columns and `height % stride` rows are left out, and the reduction says how much it covers, so
+    /// the edges map back onto the input without drifting.
+    static func reduction(of image: SwatchImage) -> Reduction {
         // At most 256, so a row of a block fits a 16-bit lane.
         let stride = min(max(image.width, image.height) / analysisSide, 256)
-        guard stride >= 2 else { return image }
+        guard stride >= 2 else {
+            return Reduction(image: image, coveredWidth: image.width, coveredHeight: image.height)
+        }
         let width = image.width / stride
         let height = image.height / stride
         let area = stride * stride
         var bytes = [UInt8](repeating: 255, count: width * height * 4)
         var sums = [Int](repeating: 0, count: width * 3)
-        image.rgba.withUnsafeBytes { raw in
+        image.rgba.withUnsafeBufferPointer { bytesIn in
             // Whole pixels as 32-bit words, red in the low byte: two channels summed in each word's 16-bit lanes, so a
             // debug build makes fewer steps for each pixel. A lane holds one row of a block, at most `stride × 255`.
-            let pixels = raw.bindMemory(to: UInt32.self)
-            bytes.withUnsafeMutableBufferPointer { target in
-                sums.withUnsafeMutableBufferPointer { sum in
-                    for y in 0..<height {
-                        for index in 0..<(width * 3) { sum[index] = 0 }
-                        for row in (y * stride)..<(y * stride + stride) {
-                            var from = row * image.width
-                            var to = 0
-                            // `while`, not `for … in`: a range's iterator costs a debug build more than the sums do.
-                            while to < width * 3 {
-                                var redBlue: UInt32 = 0
-                                var green: UInt32 = 0
-                                let end = from + stride
-                                while from < end {
-                                    let pixel = pixels[from]
-                                    redBlue &+= pixel & 0x00FF_00FF
-                                    green &+= pixel & 0x0000_FF00
-                                    from += 1
+            bytesIn.withMemoryRebound(to: UInt32.self) { pixels in
+                bytes.withUnsafeMutableBufferPointer { target in
+                    sums.withUnsafeMutableBufferPointer { sum in
+                        for y in 0..<height {
+                            for index in 0..<(width * 3) { sum[index] = 0 }
+                            for row in (y * stride)..<(y * stride + stride) {
+                                var from = row * image.width
+                                var to = 0
+                                // `while`, not `for … in`: a range's iterator costs a debug build more than the sums do.
+                                while to < width * 3 {
+                                    var redBlue: UInt32 = 0
+                                    var green: UInt32 = 0
+                                    let end = from + stride
+                                    while from < end {
+                                        let pixel = pixels[from]
+                                        redBlue &+= pixel & 0x00FF_00FF
+                                        green &+= pixel & 0x0000_FF00
+                                        from += 1
+                                    }
+                                    sum[to] += Int(redBlue & 0xFFFF)
+                                    sum[to + 1] += Int(green >> 8)
+                                    sum[to + 2] += Int(redBlue >> 16)
+                                    to += 3
                                 }
-                                sum[to] += Int(redBlue & 0xFFFF)
-                                sum[to + 1] += Int(green >> 8)
-                                sum[to + 2] += Int(redBlue >> 16)
-                                to += 3
                             }
-                        }
-                        for x in 0..<width {
-                            let out = (y * width + x) * 4
-                            target[out] = UInt8((sum[x * 3] + area / 2) / area)
-                            target[out + 1] = UInt8((sum[x * 3 + 1] + area / 2) / area)
-                            target[out + 2] = UInt8((sum[x * 3 + 2] + area / 2) / area)
+                            for x in 0..<width {
+                                let out = (y * width + x) * 4
+                                target[out] = UInt8((sum[x * 3] + area / 2) / area)
+                                target[out + 1] = UInt8((sum[x * 3 + 1] + area / 2) / area)
+                                target[out + 2] = UInt8((sum[x * 3 + 2] + area / 2) / area)
+                            }
                         }
                     }
                 }
             }
         }
-        return SwatchImage(width: width, height: height, rgba: bytes)
+        return Reduction(
+            image: SwatchImage(width: width, height: height, rgba: bytes), coveredWidth: width * stride,
+            coveredHeight: height * stride)
     }
 
     /// A box by its boundary lines: columns `left..<right`, rows `top..<bottom`.
@@ -457,10 +471,13 @@ public enum ArtworkFinder {
 
     /// The analysis box set on the input's own pixels: each side moved to the outermost line within the scale factor
     /// plus 1 pixel whose mean step is at least `edgeStrength`, else the strongest, then clamped inside the image with
-    /// each side at least `TileCropGeometry.minimumSide`.
-    static func refined(_ box: Box, analysis: Analysis, in image: SwatchImage) -> SurfaceTile.PixelRect {
-        let scaleX = Double(image.width) / Double(analysis.width)
-        let scaleY = Double(image.height) / Double(analysis.height)
+    /// each side at least `TileCropGeometry.minimumSide`. `covering` is the part of the input, from its top-left
+    /// corner, the analysis was made from.
+    static func refined(
+        _ box: Box, analysis: Analysis, covering: (width: Int, height: Int), in image: SwatchImage
+    ) -> SurfaceTile.PixelRect {
+        let scaleX = Double(covering.width) / Double(analysis.width)
+        let scaleY = Double(covering.height) / Double(analysis.height)
         var mapped = Box(
             left: Int((Double(box.left) * scaleX).rounded()), top: Int((Double(box.top) * scaleY).rounded()),
             right: Int((Double(box.right) * scaleX).rounded()), bottom: Int((Double(box.bottom) * scaleY).rounded()))
