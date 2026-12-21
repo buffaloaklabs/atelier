@@ -843,6 +843,7 @@
                 model.selectListingPhoto(photo)
                 model.closeListingSheet()
             }
+            if options.listingOwnPhoto { await addOwnListingPhoto(row: id, model: model) }
             switch stop {
             case .generating:
                 model.openListingRow(id)
@@ -879,6 +880,23 @@
                 }
             case .reading, .review, .offer, .failed:
                 model.openListingRow(id)
+            }
+        }
+
+        /// `--listing-own-photo`: a made-up photo of the owner's, drawn at launch, added to the row's offer as Your
+        /// Photo… adds one (decision 1280); the drawing is removed once the job has copied it.
+        @MainActor private static func addOwnListingPhoto(row id: UUID, model: StudioModel) async {
+            let folder = FileManager.default.temporaryDirectory.appending(
+                path: StudioModel.listingFolderPrefix + "own-photo-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            do {
+                let photo = try ListingScriptAssets.ownPhoto(into: folder)
+                model.openListingRow(id)
+                model.addOwnListingPhotos([photo])
+                await model.waitForListing(id)
+                model.closeListingSheet()
+            } catch {
+                model.notice = .init(message: "The made-up photo could not be drawn: \(error)")
             }
         }
 

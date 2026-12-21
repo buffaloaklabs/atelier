@@ -93,9 +93,11 @@
                 }
             case .offer(let offer, let selected):
                 if let review = state.review { reviewLines(review) }
-                ListingPhotoPicker(offer: offer, selected: selected) { model.selectListingPhoto($0) }
+                ListingPhotoPicker(
+                    offer: offer, selected: selected, choose: { model.selectListingPhoto($0) },
+                    addFiles: { model.addOwnListingPhotos($0) }, addData: { model.pasteOwnListingPhoto($0) })
                 if selected == nil {
-                    Text("None of the photos shows the product alone on white. Choose one, or drop your own.")
+                    Text(ListingSheetText.noCleanPhoto)
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Text(ListingSheetText.footer(offer)).font(.caption).foregroundStyle(.secondary)
@@ -191,7 +193,7 @@
                     Button("Add Piece Without a Model") { model.continueToPlacing() }
                     Button("Generate for \(offer.estimate.words)") { model.confirmGeneration() }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(selected == nil)
+                        .disabled(selected == nil || state.addingOwnPhotos > 0)
                 case .generating, .retexturing:
                     Button("Stop Waiting", role: .destructive) { model.cancelListing() }
                         .help(ListingFailure.canceledAfterCharge.description)
@@ -243,6 +245,8 @@
 
     /// The listing sheet's words.
     enum ListingSheetText {
+        static let noCleanPhoto =
+            "None of the photos shows the product alone on white. Choose one, or add your own."
         static let dropHint =
             "Paste the product's description into the piece sheet, or drop its photos here to generate a model."
 

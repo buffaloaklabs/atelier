@@ -388,6 +388,124 @@
             #expect(other.pieceSheet?.form.text(.productURL) == StudioListingTests.url.absoluteString)
         }
 
+        /// A drop on the sheet over an offer adds the owner's photos to the page's and selects the first added
+        /// (decision 1280).
+        @Test func aDropKeepsThePagesPhotos() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            _ = try await open(model, url: StudioListingTests.url)
+            guard case .offer(let offer, _)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            model.dropListingPhotos([assets.productPhoto])
+            await model.waitForListing()
+            guard case .offer(let added, let selected)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer with the dropped photo")
+                return
+            }
+            #expect(added.photos.count == offer.photos.count + 1)
+            #expect(Array(added.photos.prefix(offer.photos.count)) == offer.photos)
+            #expect(selected == offer.photos.count)
+            #expect(added.line(at: offer.photos.count) == "Your photo")
+        }
+
+        /// A file that can't be used leaves the offer as it was and says so (decision 1280).
+        @Test func aFileThatCantBeUsedIsRefused() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            _ = try await open(model, url: StudioListingTests.url)
+            let before = model.listingSheet?.phase
+            let big = directory.appending(path: "too-big.png")
+            #expect(FileManager.default.createFile(atPath: big.path, contents: Data([0x89, 0x50, 0x4E, 0x47])))
+            let handle = try FileHandle(forWritingTo: big)
+            try handle.truncate(atOffset: UInt64(ListingJob.maximumPhotoBytes) + 1)
+            try handle.close()
+            model.addOwnListingPhotos([big])
+            await model.waitForListing()
+            #expect(model.listingSheet?.problem == "That file couldn't be used to generate a model.")
+            #expect(model.listingSheet?.phase == before)
+            // Pasted bytes that are not an image are refused the same way.
+            model.pasteOwnListingPhoto(Data("not an image".utf8))
+            await model.waitForListing()
+            #expect(model.listingSheet?.problem == "That file couldn't be used to generate a model.")
+            #expect(model.listingSheet?.phase == before)
+        }
+
+        /// A pasted image is written as a PNG in the import's folder and added as a file is (decision 1280).
+        @Test func aPastedImageIsAdded() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            _ = try await open(model, url: StudioListingTests.url)
+            guard case .offer(let offer, _)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            model.pasteOwnListingPhoto(try Data(contentsOf: assets.productPhoto))
+            await model.waitForListing()
+            guard case .offer(let added, let selected)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer with the pasted photo")
+                return
+            }
+            #expect(added.photos.count == offer.photos.count + 1)
+            #expect(selected == offer.photos.count)
+            #expect(added.photos.last?.pathExtension == "png")
+            #expect(model.listingSheet?.problem == nil)
+            // The pasted PNG's first copy is deleted once the import has its own.
+            let folder = try #require(model.listingSheet?.workFolder).appending(path: "dropped-photos")
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            #expect(!names.contains { $0.hasPrefix("pasted-") })
+        }
+
+        /// Waits until row `id` has no addition of the owner's photos under way.
+        private func waitForOwnPhotos(_ model: StudioModel, _ id: UUID) async throws {
+            for _ in 0..<500 {
+                if model.listingRow(id)?.addingOwnPhotos == 0 { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            Issue.record("the addition never ended")
+        }
+
+        /// An addition that lands after the row has moved on leaves its phase alone, and Generate waits for an
+        /// addition under way (decision 1280).
+        @Test func anAdditionThatLandsLateLeavesThePhaseAlone() async throws {
+            let (model, scripted) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            let id = try await open(model, url: StudioListingTests.url)
+            guard case .offer? = model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            #expect(model.addOwnListingPhotos([assets.productPhoto]))
+            #expect(model.listingRow(id)?.addingOwnPhotos == 1)
+            model.selectListingPhoto(0)
+            model.confirmGeneration()
+            #expect(model.listingSheet != nil)
+            if case .offer? = model.listingRow(id)?.phase {} else { Issue.record("Generate ran during an addition") }
+            model.continueToPlacing()
+            #expect(model.listingRow(id)?.phase == .placing)
+            try await waitForOwnPhotos(model, id)
+            #expect(model.listingRow(id)?.phase == .placing)
+            #expect(scripted.generator?.submitCount == 0)
+        }
+
+        /// No photo is added while a generation runs (decision 1280).
+        @Test func anAdditionDuringAGenerationIsRefused() async throws {
+            let clean = PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)
+            let (model, _) = try model(
+                ListingScript(
+                    page: StudioListingTests.page, withoutPageModels: true, generator: .running, photoStats: [clean]))
+            let id = try await open(model, url: StudioListingTests.url)
+            model.confirmGeneration()
+            try await waitUntilGenerating(model, id)
+            model.openListingRow(id)
+            #expect(!model.addOwnListingPhotos([assets.productPhoto]))
+            #expect(!model.pasteOwnListingPhoto(try Data(contentsOf: assets.productPhoto)))
+            model.dropListingPhotos([assets.productPhoto])
+            #expect(model.listingRow(id)?.addingOwnPhotos == 0)
+            if case .generating? = model.listingRow(id)?.phase {
+            } else {
+                Issue.record("the generation's phase changed")
+            }
+            model.cancelListing()
+        }
+
         @Test func aNoteIsShownOnce() async throws {
             let (model, _) = try model(
                 ListingScript(page: StudioListingTests.page, withoutPageModels: true, generator: .running))

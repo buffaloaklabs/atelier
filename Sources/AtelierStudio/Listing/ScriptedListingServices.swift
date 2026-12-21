@@ -178,6 +178,9 @@ public struct ScriptedListingServices: Sendable {
                 stats[photo.lastPathComponent] = value
             }
         }
+        // The owner's made-up photos, which are PNGs, sample as room scenes; the page's photos keep their own
+        // (decision 1280).
+        stats["png"] = PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
         let generator: StandInGenerator? =
             switch script.generator {
             case .done: StandInGenerator(.done(model: assets.generatedModel))
