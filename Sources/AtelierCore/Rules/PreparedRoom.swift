@@ -42,6 +42,9 @@ public struct PreparedRoom: Sendable {
     let directions: RoomDirections
     /// The side of a clearance-field cell: `constants.gridCellSize` when it lies in 0.01…0.25 m, else 0.05 m.
     let cellSize: Double
+    /// One per closet `Closet.asRoom(in:)` can build, prepared with the room, in the room's closet order; empty for a
+    /// room without closets (decision 1315).
+    public let closets: [PreparedCloset]
     private let layer: LazyBox<ClearanceLayer>
     private let routes: LazyBox<[[Vec2]]>
     private let ways = WayAroundCache()
@@ -106,6 +109,14 @@ public struct PreparedRoom: Sendable {
         self.dominantWallDirection = Self.dominantDirection(of: room.walls)
         let cellSize = (0.01...0.25).contains(constants.gridCellSize) ? constants.gridCellSize : 0.05
         self.cellSize = cellSize
+        // A closet's room has no closets of its own, so this goes one level deep.
+        self.closets = (room.closets ?? []).compactMap { closet in
+            closet.asRoom(in: room).map { closetRoom in
+                PreparedCloset(
+                    closetID: closet.id, isWalkIn: closet.isWalkIn(in: room),
+                    room: PreparedRoom(validated: closetRoom, constants: constants))
+            }
+        }
         let doorways = entries.compactMap { $0.segment(in: room) }
         let fixed = blockingFeatures.map(\.footprint.shape)
         let layer = LazyBox {
@@ -200,6 +211,18 @@ public struct PreparedRoom: Sendable {
         guard sum.length > 1e-9 else { return nil }
         let angle = atan2(sum.z, sum.x) / 4
         return Vec2(x: cos(angle), z: sin(angle))
+    }
+}
+
+extension PreparedRoom {
+    /// A closet of the room as a small room (`Closet.asRoom(in:)`), prepared once, which its items are evaluated
+    /// against (decision 1315).
+    public struct PreparedCloset: Sendable {
+        public let closetID: String
+        /// Whether the closet is a walk-in (`Closet.isWalkIn(in:)`), which chooses the rules its items answer to.
+        public let isWalkIn: Bool
+        /// The closet as a room, in the room's frame, its openings under their own IDs.
+        public let room: PreparedRoom
     }
 }
 

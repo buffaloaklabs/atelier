@@ -85,9 +85,17 @@ public struct RuleCatalog: Sendable {
         prepared: PreparedRoom, layout: Layout, mode: EvaluationMode = .full, profile: DesignProfile? = nil
     ) -> RuleReport {
         guard !layout.items.isEmpty else { return emptyReport(mode: mode, profile: profile) }
+        // A room with closets evaluates each closet's items against the closet as a small room (decision 1315); a
+        // layout with nothing in a closet takes the path below, byte for byte.
+        if !prepared.closets.isEmpty,
+            let report = ClosetEvaluation.evaluate(
+                self, prepared: prepared, layout: layout, mode: mode, profile: profile)
+        {
+            return report
+        }
         let context = RuleContext(
             prepared: prepared, layout: layout, buildsDetail: mode.buildsDetail, runsSoftRules: mode.runsSoftRules)
-        return run(context, mode: mode, profile: profile)
+        return report(run(context, mode: mode), context: context, mode: mode, profile: profile)
     }
 
     /// Runs the rules `mode` asks for on `context`. A context built with `RuleContext.init(prepared:layout:)` builds
@@ -97,44 +105,80 @@ public struct RuleCatalog: Sendable {
         -> RuleReport
     {
         guard !context.layout.items.isEmpty else { return emptyReport(mode: mode, profile: profile) }
-        return run(context, mode: mode, profile: profile)
+        return report(run(context, mode: mode), context: context, mode: mode, profile: profile)
     }
 
     /// The report on a layout with no items: one `notApplicable` finding per rule the mode runs, so nothing defers.
     private func emptyReport(mode: EvaluationMode, profile: DesignProfile?) -> RuleReport {
-        let run = rules.filter { mode.runsSoftRules || $0.severity == .hard }
-        let empty = run.map { rule in [rule.notApplicable(mode.buildsDetail ? "The layout has no items." : "")] }
-        return RuleReport(rules: run, findings: empty, scoresSoftRules: mode.runsSoftRules, profile: profile)
+        let empty = emptyRun(mode: mode)
+        return RuleReport(
+            rules: empty.rules, findings: empty.findings, scoresSoftRules: mode.runsSoftRules, profile: profile)
     }
 
-    private func run(_ context: RuleContext, mode: EvaluationMode, profile: DesignProfile?) -> RuleReport {
+    /// The rules run and what each found, in catalog order; `stopped` when `.firstHardFailure` stopped at a failure.
+    struct RuleRun {
+        var rules: [any DesignRule]
+        var findings: [[RuleFinding]]
+        var stopped: Bool
+    }
+
+    /// What a layout with no items finds: one `notApplicable` finding per rule the mode runs.
+    func emptyRun(mode: EvaluationMode) -> RuleRun {
+        let run = rules.filter { mode.runsSoftRules || $0.severity == .hard }
+        let empty = run.map { rule in [rule.notApplicable(mode.buildsDetail ? "The layout has no items." : "")] }
+        return RuleRun(rules: run, findings: empty, stopped: false)
+    }
+
+    /// Runs the rules `mode` asks for on `context`, in catalog order, a rule that finds nothing reporting
+    /// `notApplicable`; in `.firstHardFailure`, up to the first failing finding.
+    func run(_ context: RuleContext, mode: EvaluationMode) -> RuleRun {
         var run: [any DesignRule] = []
         var findings: [[RuleFinding]] = []
         for rule in rules where mode.runsSoftRules || rule.severity == .hard {
             var found = rule.evaluate(context)
             if found.isEmpty { found = [rule.notApplicable("Nothing to check.")] }
-            if !mode.buildsDetail {
-                found = found.map { finding in
-                    var finding = finding
-                    finding.message = ""
-                    finding.overlays = []
-                    return finding
-                }
-            }
+            if !mode.buildsDetail { found = found.map(Self.withoutDetail) }
             run.append(rule)
             if mode == .firstHardFailure, let failure = found.firstIndex(where: { $0.status == .fail }) {
                 findings.append(Array(found[...failure]))
-                break
+                return RuleRun(rules: run, findings: findings, stopped: true)
             }
             findings.append(found)
         }
-        var deferrals: [RuleDeferral] = []
-        if let profile, mode.runsSoftRules {
-            deferrals = Deferral.apply(
-                to: &findings, profile: profile, layout: context.layout, room: context.prepared)
-        }
-        return RuleReport(
-            rules: run, findings: findings, scoresSoftRules: mode.runsSoftRules, profile: profile,
+        return RuleRun(rules: run, findings: findings, stopped: false)
+    }
+
+    /// `finding` without its message and overlays, as `.scores` reports it.
+    static func withoutDetail(_ finding: RuleFinding) -> RuleFinding {
+        var finding = finding
+        finding.message = ""
+        finding.overlays = []
+        return finding
+    }
+
+    /// The report on `run`, its soft findings deferred under `profile` (with `context`'s layout and room) first.
+    private func report(_ run: RuleRun, context: RuleContext, mode: EvaluationMode, profile: DesignProfile?)
+        -> RuleReport
+    {
+        var run = run
+        let deferrals = Self.defer(&run, layout: context.layout, room: context.prepared, mode: mode, profile: profile)
+        return report(run, mode: mode, profile: profile, deferrals: deferrals)
+    }
+
+    /// Defers `run`'s soft findings under `profile` (`Deferral`); none with no profile or no soft rule run.
+    static func `defer`(
+        _ run: inout RuleRun, layout: Layout, room: PreparedRoom, mode: EvaluationMode, profile: DesignProfile?
+    ) -> [RuleDeferral] {
+        guard let profile, mode.runsSoftRules else { return [] }
+        return Deferral.apply(to: &run.findings, profile: profile, layout: layout, room: room)
+    }
+
+    /// The report built from `run`: the one place a report is made from findings.
+    func report(_ run: RuleRun, mode: EvaluationMode, profile: DesignProfile?, deferrals: [RuleDeferral])
+        -> RuleReport
+    {
+        RuleReport(
+            rules: run.rules, findings: run.findings, scoresSoftRules: mode.runsSoftRules, profile: profile,
             deferrals: deferrals)
     }
 }
