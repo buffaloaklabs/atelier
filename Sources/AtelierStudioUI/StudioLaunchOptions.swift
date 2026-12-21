@@ -954,8 +954,14 @@
         /// The finish options (decisions 768, 829 and 1192): each needs `--room`, the room whose finishes they show, and
         /// they exclude Compare All, whose inspector has no Room section. `--surface-page` needs the sheet and reads
         /// through the loader `--paint-page` would, so not both; `--tile-correction` needs `--surface-page`; and
-        /// `--use-sent-page` opens the sheet itself, from the made-up inbox.
+        /// `--use-sent-page` opens the sheet itself, from the made-up inbox. `--tiled-finish` and `--surface-page`
+        /// store made-up tiles in the house and save its finishes, so each needs `--fixture-house`, never `--house`, as
+        /// `--piece-styles` does (decision 1192).
         func checkFinishOptions() throws(ParseError) {
+            for (isSet, name) in [(!tiledFinishes.isEmpty, "--tiled-finish"), (surfacePage != nil, "--surface-page")]
+            where isSet && (house != nil || fixtureHouse == nil) {
+                throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
+            }
             let flags = [
                 (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
                 (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),

@@ -243,17 +243,21 @@
         /// through the loader `--paint-page` would, so not both (decision 1192).
         @Test func surfacePageNeedsTheFinishSheet() throws {
             let options = try StudioLaunchOptions.parse([
-                "app", "--room", "living-rect", "--finish-sheet", "floor", "--surface-page", "/tmp/tile.page.json",
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--finish-sheet", "floor",
+                "--surface-page",
+                "/tmp/tile.page.json",
             ])
             #expect(options.surfacePage?.path == "/tmp/tile.page.json")
             #expect(!options.tileCorrection)
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--surface-page", "without --finish-sheet")) {
-                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--surface-page", "/tmp/t.page.json"])
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--surface-page", "/tmp/t.page.json",
+                ])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--surface-page", "--paint-page")) {
                 try StudioLaunchOptions.parse([
-                    "app", "--room", "living-rect", "--finish-sheet", "walls", "--surface-page", "/tmp/t.page.json",
-                    "--paint-page", "/tmp/p.page.json",
+                    "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--finish-sheet", "walls",
+                    "--surface-page", "/tmp/t.page.json", "--paint-page", "/tmp/p.page.json",
                 ])
             }
         }
@@ -261,8 +265,8 @@
         /// `--tile-correction` opens the correction view over `--surface-page`'s proposal, so it needs that page.
         @Test func tileCorrectionNeedsASurfacePage() throws {
             let options = try StudioLaunchOptions.parse([
-                "app", "--room", "living-rect", "--finish-sheet", "floor", "--surface-page", "/tmp/plank.page.json",
-                "--tile-correction",
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--finish-sheet", "floor",
+                "--surface-page", "/tmp/plank.page.json", "--tile-correction",
             ])
             #expect(options.tileCorrection)
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--tile-correction", "without --surface-page")) {
@@ -275,8 +279,8 @@
         /// `--tiled-finish` is repeatable, for the floor and the walls, and needs `--room`.
         @Test func tiledFinishParsesBothSurfaces() throws {
             let options = try StudioLaunchOptions.parse([
-                "app", "--room", "living-rect", "--tiled-finish", "walls=wallpaper", "--tiled-finish", "floor=planks",
-                "--tiled-finish", "floor=tile",
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--tiled-finish", "walls=wallpaper",
+                "--tiled-finish", "floor=planks", "--tiled-finish", "floor=tile",
             ])
             #expect(
                 options.tiledFinishes == [
@@ -285,17 +289,48 @@
                     TiledFinishLaunch(surface: .floor, swatch: .tile),
                 ])
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--tiled-finish", "without --room")) {
-                try StudioLaunchOptions.parse(["app", "--tiled-finish", "floor=tile"])
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--tiled-finish", "floor=tile"])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--tiled-finish")) {
                 try StudioLaunchOptions.parse(["app", "--import", "/tmp/plan.xml", "--tiled-finish", "floor=tile"])
             }
         }
 
+        /// `--tiled-finish` stores made-up tiles and saves the room's finishes, so it needs `--fixture-house`, never
+        /// `--house`: no launch writes made-up tiles into the owner's house (decision 1192).
+        @Test func tiledFinishNeedsTheFixtureHouse() {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--tiled-finish", "--house")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--house", "/made-up/house", "--room", "living-rect", "--tiled-finish", "floor=tile",
+                ])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--tiled-finish", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--tiled-finish", "floor=tile"])
+            }
+        }
+
+        /// `--surface-page` stores a made-up tile when the sheet is saved, so it needs `--fixture-house`, never
+        /// `--house` (decision 1192).
+        @Test func surfacePageNeedsTheFixtureHouse() {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--surface-page", "--house")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--house", "/made-up/house", "--room", "living-rect", "--finish-sheet", "floor",
+                    "--surface-page", "/tmp/t.page.json",
+                ])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--surface-page", "without --fixture-house")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--room", "living-rect", "--finish-sheet", "floor", "--surface-page", "/tmp/t.page.json",
+                ])
+            }
+        }
+
         @Test func anUnknownTiledFinishIsRefused() {
             for text in ["ceiling=tile", "floor=carpet", "floor", "walls=", "=planks", "floor=planks=tile"] {
                 #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--tiled-finish", text)) {
-                    try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--tiled-finish", text])
+                    try StudioLaunchOptions.parse([
+                        "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--tiled-finish", text,
+                    ])
                 }
             }
         }
@@ -306,7 +341,8 @@
         @MainActor
         @Test func theScriptedSurfaceFlagsReachNoRealAddress() async throws {
             let surface = try StudioLaunchOptions.parse([
-                "app", "--room", "living-rect", "--finish-sheet", "walls", "--surface-page", "/tmp/w.page.json",
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--finish-sheet", "walls",
+                "--surface-page", "/tmp/w.page.json",
             ])
             let sent = try StudioLaunchOptions.parse([
                 "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--listing-inbox", "/tmp/inbox",
