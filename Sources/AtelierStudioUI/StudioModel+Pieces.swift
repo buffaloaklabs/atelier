@@ -79,7 +79,7 @@
                 refreshThumbnails()
             }
             refreshModelChecks()
-            pieceThumbnails.invalidate()
+            pieceThumbnails.invalidate(keeping: Set(pieces.map(\.id)))
             if readingPlacements { readPlacements() }
         }
 

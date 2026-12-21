@@ -262,6 +262,161 @@
             #expect(image.height == PieceThumbnails.pixels)
         }
 
+        /// Draws only once opened, so loads can be held waiting for a drawing turn.
+        final class GatedDrawer: Sendable {
+            private let isOpen = Mutex(false)
+            private let count = Mutex(0)
+            private let begun = Mutex(0)
+            var drawings: Int { count.withLock { $0 } }
+            /// The drawings started, held or not.
+            var started: Int { begun.withLock { $0 } }
+            func open() { isOpen.withLock { $0 = true } }
+
+            var draw: PieceThumbnails.ModelDrawing {
+                { [self] _ in
+                    begun.withLock { $0 += 1 }
+                    while !isOpen.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+                    count.withLock { $0 += 1 }
+                    return PieceThumbnailsTests.madeUpImage()
+                }
+            }
+        }
+
+        @Test func aRowThatComesBackAfterItsLoadWasCancelledGetsItsThumbnail() async throws {
+            let held = [
+                try withModel(try add("Made-up Held One"), fill: 4),
+                try withModel(try add("Made-up Held Two"), fill: 5),
+            ]
+            let chair = try withModel(try add("Made-up Chair"), fill: 6)
+            let drawer = GatedDrawer()
+            let thumbnails = PieceThumbnails(diskFolder: nil, draw: drawer.draw)
+            let sources = sources
+            // Two drawings take both turns, and the chair waits for one.
+            let holding = held.map { piece in Task { await thumbnails.load(piece, from: sources) } }
+            for _ in 0..<2000 where drawer.started < 2 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(drawer.started == 2)
+            let first = Task { await thumbnails.load(chair, from: sources) }
+            for _ in 0..<2000 where thumbnails.waitingForDrawingTurn < 1 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(thumbnails.waitingForDrawingTurn == 1)
+            // The row scrolls away, then comes back.
+            first.cancel()
+            await Task.yield()
+            let second = Task { await thumbnails.load(chair, from: sources) }
+            drawer.open()
+            await second.value
+            await first.value
+            for task in holding { await task.value }
+            #expect(thumbnails.thumbnail(for: chair.id)?.kind == .model)
+            #expect(thumbnails.thumbnail(for: held[0].id) != nil)
+        }
+
+        @Test func aLoadWhoseOnlyRowLeavesIsCancelledAndNotMarkedFailed() async throws {
+            let held = [
+                try withModel(try add("Made-up Held One"), fill: 4),
+                try withModel(try add("Made-up Held Two"), fill: 5),
+            ]
+            let chair = try withModel(try add("Made-up Chair"), fill: 6)
+            let drawer = GatedDrawer()
+            let thumbnails = PieceThumbnails(diskFolder: nil, draw: drawer.draw)
+            let sources = sources
+            let holding = held.map { piece in Task { await thumbnails.load(piece, from: sources) } }
+            for _ in 0..<2000 where drawer.started < 2 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(drawer.started == 2)
+            let first = Task { await thumbnails.load(chair, from: sources) }
+            for _ in 0..<2000 where thumbnails.waitingForDrawingTurn < 1 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            first.cancel()
+            // The row's leaving reaches the cache before the turns free up.
+            try await Task.sleep(for: .milliseconds(50))
+            drawer.open()
+            await first.value
+            for task in holding { await task.value }
+            await thumbnails.waitForLoads()
+            // Only the two held pieces were drawn; the chair's turn found its load cancelled.
+            #expect(drawer.drawings == 2)
+            #expect(thumbnails.thumbnail(for: chair.id) == nil)
+            // Asked again, it is drawn: a cancelled load is not a failure.
+            await thumbnails.load(chair, from: sources)
+            #expect(thumbnails.thumbnail(for: chair.id)?.kind == .model)
+        }
+
+        @Test func aModelThatCannotBeDrawnFallsBackToThePhotoThenTheSymbol() async throws {
+            let entry = try entryWithPhoto("made-up-chair")
+            let photographed = try withModel(try add("Made-up Photographed Chair", entryID: entry.id))
+            let bare = try withModel(try add("Made-up Bare Chair"), fill: 8)
+            let count = Mutex(0)
+            let thumbnails = PieceThumbnails(diskFolder: nil) { _ in
+                count.withLock { $0 += 1 }
+                return nil
+            }
+            await thumbnails.load(photographed, from: sources)
+            #expect(thumbnails.thumbnail(for: photographed.id)?.kind == .photo)
+            await thumbnails.load(bare, from: sources)
+            #expect(thumbnails.thumbnail(for: bare.id) == nil)
+            // Asked again, neither model is drawn again, and the photo stays.
+            await thumbnails.load(photographed, from: sources)
+            await thumbnails.load(bare, from: sources)
+            #expect(count.withLock { $0 } == 2)
+            #expect(thumbnails.thumbnail(for: photographed.id)?.kind == .photo)
+        }
+
+        @Test func twoHousesWithAPieceOfTheSameIDKeepTheirOwnFiles() async throws {
+            let folder = directory.appending(path: "cache/piece-thumbnails")
+            let otherHouse = try smallFixtureHouse()
+            defer { try? FileManager.default.removeItem(at: otherHouse.url.deletingLastPathComponent()) }
+            let otherPieces = PieceCatalog(house: otherHouse)
+            let here = try withModel(try add("Made-up Chair"))
+            var there = try otherPieces.add(
+                PieceDraft(name: "Made-up Chair", kind: .armchair, size: ItemSize(width: 0.8, depth: 0.8, height: 0.8)))
+            there = try otherPieces.attachModel(from: try fakeModel(2), to: there.id)
+            #expect(here.id == there.id)
+            let otherSources = PieceThumbnailSources(
+                pieces: otherPieces, images: SurfaceImageLibrary(house: otherHouse), catalog: nil)
+            let hereKey = try #require(sources.key(for: here))
+            let thereKey = try #require(otherSources.key(for: there))
+            #expect(hereKey.diskName != thereKey.diskName)
+            let drawer = StandInDrawer()
+            await PieceThumbnails(diskFolder: folder, draw: drawer.draw).load(here, from: sources)
+            await PieceThumbnails(diskFolder: folder, draw: drawer.draw).load(there, from: otherSources)
+            let files = Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
+            #expect(files == [hereKey.diskName, thereKey.diskName])
+        }
+
+        @Test func keepingAThumbnailRemovesPartialFilesOlderThanADay() throws {
+            let folder = directory.appending(path: "cache/piece-thumbnails")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let old = folder.appending(path: ".partial-made-up-old.png")
+            let fresh = folder.appending(path: ".partial-made-up-fresh.png")
+            try Data([1]).write(to: old)
+            try Data([1]).write(to: fresh)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: -2 * 24 * 3600)], ofItemAtPath: old.path)
+            let image = try #require(Self.madeUpImage())
+            PieceThumbnails.keep(
+                image, named: "abcd1234-made-up-chair-0123456789abcdef.png", prefix: "abcd1234-made-up-chair",
+                in: folder)
+            #expect(!FileManager.default.fileExists(atPath: old.path))
+            #expect(FileManager.default.fileExists(atPath: fresh.path))
+        }
+
+        @Test func invalidatingForgetsPiecesThatAreGone() async throws {
+            let rug = try withImage(try add("Made-up Rug", kind: .rug))
+            let chair = try withModel(try add("Made-up Chair"))
+            let thumbnails = PieceThumbnails(diskFolder: nil, draw: StandInDrawer().draw)
+            await thumbnails.load(rug, from: sources)
+            await thumbnails.load(chair, from: sources)
+            thumbnails.invalidate(keeping: [chair.id])
+            #expect(thumbnails.thumbnail(for: rug.id) == nil)
+            #expect(thumbnails.thumbnail(for: chair.id) != nil)
+        }
+
         // MARK: The window
 
         @Test func reloadingThePiecesAsksTheRowsAgain() throws {

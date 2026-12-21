@@ -41,12 +41,17 @@
         var pieceID: String
         var source: PieceThumbnailSource
         var stamp: String
+        /// Eight hex digits from the house's `pieces/` folder, so two houses' pieces of one ID keep their own files.
+        var houseTag: String
 
-        /// The drawn model's file under the disk folder: `<piece-id>-<16 hex digits>.png`, the digits from the
-        /// source's path, its stamp and the drawing's version.
+        /// What every drawn file of this piece in this house begins with: `<house tag>-<piece-id>`.
+        var diskPrefix: String { "\(houseTag)-\(pieceID)" }
+
+        /// The drawn model's file under the disk folder: `<house tag>-<piece-id>-<16 hex digits>.png`, the digits from
+        /// the source's path, its stamp and the drawing's version.
         var diskName: String {
             let text = "\(Self.drawingVersion)\n\(source.file.standardizedFileURL.path)\n\(stamp)"
-            return "\(pieceID)-\(SHA256Digest.hex(of: Data(text.utf8)).prefix(16)).png"
+            return "\(diskPrefix)-\(SHA256Digest.hex(of: Data(text.utf8)).prefix(16)).png"
         }
     }
 
@@ -69,18 +74,22 @@
         }
 
         /// The piece's thumbnail source and its key, the first of its drawn image, its working model and its catalog
-        /// entry's main photo whose file is on this Mac; `nil` when none is, and the row shows the kind symbol. Reads
-        /// the file system, so call it off the main actor.
-        func key(for piece: Piece) -> PieceThumbnailKey? {
-            guard let source = source(for: piece), let stamp = Self.stamp(of: source.file) else { return nil }
-            return PieceThumbnailKey(pieceID: piece.id, source: source, stamp: stamp)
+        /// entry's main photo whose file is on this Mac; `nil` when none is, and the row shows the kind symbol.
+        /// `skippingModel` passes over the model, after it could not be drawn. Reads the file system, so call it off
+        /// the main actor.
+        func key(for piece: Piece, skippingModel: Bool = false) -> PieceThumbnailKey? {
+            guard let source = source(for: piece, skippingModel: skippingModel),
+                let stamp = Self.stamp(of: source.file)
+            else { return nil }
+            let tag = String(SHA256Digest.hex(of: Data(pieces.url.standardizedFileURL.path.utf8)).prefix(8))
+            return PieceThumbnailKey(pieceID: piece.id, source: source, stamp: stamp, houseTag: tag)
         }
 
-        private func source(for piece: Piece) -> PieceThumbnailSource? {
+        private func source(for piece: Piece, skippingModel: Bool) -> PieceThumbnailSource? {
             if let image = Self.drawnImage(of: piece), case .success(let url) = images.fileURL(for: image) {
                 return .image(url)
             }
-            if piece.modelFile != nil, case .success(let url) = pieces.modelURL(for: piece) {
+            if !skippingModel, piece.modelFile != nil, case .success(let url) = pieces.modelURL(for: piece) {
                 return .model(url)
             }
             if let entryID = piece.catalogEntryID, let catalog, let entry = Self.entry(entryID, in: catalog),
@@ -111,9 +120,14 @@
     /// drawn, off the main actor, and the row shows the kind symbol until it is ready, since the cache is observed.
     ///
     /// A drawn model is also written to `diskFolder`, when there is one, as `PieceThumbnailKey.diskName`, through a
-    /// temporary file and a rename, and the piece's earlier files there are removed; the next window reads it rather
-    /// than drawing again. At most `maximumDrawings` models are drawn at once. A source that cannot be decoded or drawn
-    /// is not tried again for the same key.
+    /// temporary file and a rename, and the piece's earlier files there for the same house are removed; the next window
+    /// reads it rather than drawing again. At most `maximumDrawings` models are drawn at once. A source that cannot be
+    /// decoded or drawn is not tried again for the same key, and a model that cannot be drawn gives way to the catalog
+    /// photo, else the symbol.
+    ///
+    /// Rows asking for the same key share one load. Each row is a waiter; a row that leaves (scrolled away, its task
+    /// cancelled) stops waiting, and the shared load is cancelled only when its last waiter leaves. A cancelled load is
+    /// never joined: the next row to ask starts a new one. A cancelled load is not a failure.
     @MainActor @Observable
     final class PieceThumbnails {
         /// A model drawn into a thumbnail; `nil` when it cannot be.
@@ -138,7 +152,14 @@
         /// How many files were decoded, the disk's drawn models included: for tests.
         @ObservationIgnored private(set) var decodes = 0
         @ObservationIgnored private let draw: ModelDrawing
-        @ObservationIgnored private var loads: [PieceThumbnailKey: Task<Void, Never>] = [:]
+        /// A load under way and the rows waiting for it.
+        private struct Load {
+            var id: UUID
+            var task: Task<Void, Never>
+            var waiters: Set<UUID>
+        }
+
+        @ObservationIgnored private var loads: [PieceThumbnailKey: Load] = [:]
         @ObservationIgnored private var failed: Set<PieceThumbnailKey> = []
         /// Each piece's newest key asked for, so an older load finishing late never replaces a newer thumbnail.
         @ObservationIgnored private var latest: [String: PieceThumbnailKey] = [:]
@@ -153,13 +174,24 @@
         /// The piece's thumbnail, or `nil` while it loads and when it has none.
         func thumbnail(for pieceID: String) -> Thumbnail? { thumbnails[pieceID] }
 
-        /// Has each row on screen ask again, after the catalog was read.
-        func invalidate() { revision &+= 1 }
+        /// How many loads wait for a turn to draw: for tests.
+        var waitingForDrawingTurn: Int { drawingLine.count }
+
+        /// Has each row on screen ask again, after the catalog was read, and forgets the pieces not in `ids`.
+        func invalidate(keeping ids: Set<String>) {
+            revision &+= 1
+            for id in thumbnails.keys where !ids.contains(id) { thumbnails[id] = nil }
+            for id in latest.keys where !ids.contains(id) { latest[id] = nil }
+            failed = failed.filter { ids.contains($0.pieceID) }
+        }
 
         /// Finds the piece's source and makes its thumbnail, unless it is already made from the same key; returns when
         /// it is done. A piece with no source loses any thumbnail it had.
         func load(_ piece: Piece, from sources: PieceThumbnailSources) async {
-            let key = await Task.detached(priority: .utility) { sources.key(for: piece) }.value
+            var key = await Task.detached(priority: .utility) { sources.key(for: piece) }.value
+            if let found = key, found.source.kind == .model, failed.contains(found) {
+                key = await Task.detached(priority: .utility) { sources.key(for: piece, skippingModel: true) }.value
+            }
             guard !Task.isCancelled else { return }
             guard let key else {
                 latest[piece.id] = nil
@@ -168,26 +200,56 @@
             }
             latest[piece.id] = key
             if thumbnails[piece.id]?.key == key || failed.contains(key) { return }
-            let task: Task<Void, Never>
-            if let running = loads[key] {
-                task = running
+            await wait(for: key)
+            // A model that could not be drawn: the photo, else the symbol, asked for at once.
+            if key.source.kind == .model, failed.contains(key), !Task.isCancelled {
+                await load(piece, from: sources)
+            }
+        }
+
+        /// Joins the load of `key` under way, unless it was cancelled, else starts one, and waits for it as one of its
+        /// waiters; leaving cancels it when no other waiter is left.
+        private func wait(for key: PieceThumbnailKey) async {
+            let waiter = UUID()
+            let load: Load
+            if var running = loads[key], !running.task.isCancelled {
+                running.waiters.insert(waiter)
+                loads[key] = running
+                load = running
             } else {
-                task = Task { await self.make(key) }
-                loads[key] = task
+                let id = UUID()
+                let task = Task {
+                    await self.make(key)
+                    if self.loads[key]?.id == id { self.loads[key] = nil }
+                }
+                load = Load(id: id, task: task, waiters: [waiter])
+                loads[key] = load
             }
             await withTaskCancellationHandler {
-                await task.value
+                await load.task.value
             } onCancel: {
-                task.cancel()
+                Task { @MainActor in self.leave(key, load: load.id, waiter: waiter) }
             }
-            if loads[key] == task { loads[key] = nil }
+            leave(key, load: load.id, waiter: waiter, cancelling: false)
+        }
+
+        /// The waiter stops waiting for the load; the last to leave a load still under way cancels it.
+        private func leave(_ key: PieceThumbnailKey, load id: UUID, waiter: UUID, cancelling: Bool = true) {
+            guard var load = loads[key], load.id == id else { return }
+            load.waiters.remove(waiter)
+            if load.waiters.isEmpty, cancelling {
+                load.task.cancel()
+                loads[key] = nil
+            } else {
+                loads[key] = load
+            }
         }
 
         /// Waits for every load started so far.
         func waitForLoads() async {
             while let entry = loads.first {
-                await entry.value.value
-                if loads[entry.key] == entry.value { loads[entry.key] = nil }
+                await entry.value.task.value
+                if loads[entry.key]?.id == entry.value.id { loads[entry.key] = nil }
             }
         }
 
@@ -226,9 +288,9 @@
             guard let image = await draw(url) else { return nil }
             if let folder = diskFolder {
                 let name = key.diskName
-                let prefix = key.pieceID
+                let prefix = key.diskPrefix
                 await Task.detached(priority: .utility) {
-                    PieceThumbnails.keep(image, named: name, piece: prefix, in: folder)
+                    PieceThumbnails.keep(image, named: name, prefix: prefix, in: folder)
                 }.value
             }
             return image
@@ -264,9 +326,13 @@
             return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         }
 
+        /// How old a temporary file left in the disk folder must be before `keep` removes it: a day.
+        nonisolated static let partialFileAge: TimeInterval = 24 * 3600
+
         /// Writes `image` as `folder/name` through a temporary file and a rename, then removes the piece's other drawn
-        /// files there, `<piece>-<16 hex digits>.png`. A failure leaves the thumbnail in memory only.
-        nonisolated static func keep(_ image: CGImage, named name: String, piece: String, in folder: URL) {
+        /// files there in the same house, `<prefix>-<16 hex digits>.png`, and any temporary file a crash left more than
+        /// a day ago. A failure leaves the thumbnail in memory only.
+        nonisolated static func keep(_ image: CGImage, named name: String, prefix: String, in folder: URL) {
             let manager = FileManager.default
             guard (try? manager.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return }
             let partial = folder.appending(path: ".partial-\(UUID().uuidString).png")
@@ -274,11 +340,20 @@
             guard ModelPreview.writePNG(image, to: partial),
                 rename(partial.path, folder.appending(path: name).path) == 0
             else { return }
+            let now = Date()
             for other in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? [] where other != name {
-                guard other.hasPrefix("\(piece)-"), other.hasSuffix(".png") else { continue }
-                let digits = other.dropFirst(piece.count + 1).dropLast(4)
+                let file = folder.appending(path: other)
+                if other.hasPrefix(".partial-") {
+                    let modified = (try? manager.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+                    if let modified, now.timeIntervalSince(modified) > partialFileAge {
+                        try? manager.removeItem(at: file)
+                    }
+                    continue
+                }
+                guard other.hasPrefix("\(prefix)-"), other.hasSuffix(".png") else { continue }
+                let digits = other.dropFirst(prefix.count + 1).dropLast(4)
                 guard digits.count == 16, digits.allSatisfy(\.isHexDigit) else { continue }
-                try? manager.removeItem(at: folder.appending(path: other))
+                try? manager.removeItem(at: file)
             }
         }
 
