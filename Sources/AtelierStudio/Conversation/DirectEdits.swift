@@ -20,10 +20,11 @@ enum DirectEdits {
 
     /// `edit`'s operation in `layout`. A search edit is never handed here; it is refused if it is.
     ///
-    /// - `move`: toward a wall, the wall's inward normal reversed, cut so the footprint stops at the wall's inner
-    ///   face, with a note when it is; toward or away from another item, along the line between their centers; left,
-    ///   right, forward or back, along the item's own `right` or `forward`, negated for left and back. The request's
-    ///   distance, else `ConversationConstants.defaultMoveStep`.
+    /// - `move`: toward a wall, the wall's inward normal reversed, refused when the footprint swept that way never meets
+    ///   the wall's segment; toward or away from another item, along the line between their centers; left, right,
+    ///   forward or back, along the item's own `right` or `forward`, negated for left and back. The request's distance,
+    ///   else `ConversationConstants.defaultMoveStep`, cut in every direction so the footprint stops at the first wall
+    ///   whose segment it meets (`WallSweep`), touching its inner face, with a note naming that wall.
     /// - `rotate`: facing an item, an opening's middle or a wall's nearest point, the yaw `RoomDirections.facing` gives;
     ///   a quarter left adds 90°, a quarter right takes 90° away, a half turn adds 180°. `EditApplier` then takes the
     ///   nearest yaw the item may take, or refuses (decision 229).
@@ -61,26 +62,17 @@ enum DirectEdits {
     ) -> Outcome {
         let asked = distance ?? ConversationConstants.defaultMoveStep
         let box = item.footprint
-        var moved = asked
-        var notes: [String] = []
         let unit: Vec2
         switch direction {
         case .towardWall(let wallID):
             guard let wall = room.room.walls.first(where: { $0.id == wallID }) else {
                 return .refused(ConversationText.notInRoom(wallID))
             }
-            let normal = wall.inwardNormal
-            // The footprint's nearest point to the wall's line, measured into the room.
-            let gap = box.corners.map { ($0 - wall.start).dot(normal) }.min() ?? 0
-            let free = max(0, gap)
-            guard free > ConversationConstants.boundTolerance else {
-                return .refused(ConversationText.alreadyAgainst(item.id, wallID: wallID))
+            unit = -wall.inwardNormal
+            // The named wall must lie ahead: the footprint swept toward it meets its segment.
+            guard WallSweep.contact(of: box, along: unit, walls: [wall]) != nil else {
+                return .refused(ConversationText.doesNotFace(item.id, wallID: wallID))
             }
-            if asked > free + 1e-9 {
-                moved = free
-                notes.append(ConversationText.stoppedAtWall(wallID, short: asked - free))
-            }
-            unit = -normal
         case .towardItem(let otherID), .awayFromItem(let otherID):
             guard let other = layout.item(otherID) else { return .refused(ConversationText.notInLayout(otherID)) }
             let span = other.position - item.position
@@ -90,6 +82,15 @@ enum DirectEdits {
         case .right: unit = box.right
         case .forward: unit = box.forward
         case .back: unit = -box.forward
+        }
+        var moved = asked
+        var notes: [String] = []
+        if let stop = WallSweep.contact(of: box, along: unit, walls: room.room.walls), stop.distance < asked - 1e-9 {
+            guard stop.distance > ConversationConstants.boundTolerance else {
+                return .refused(ConversationText.alreadyAgainst(item.id, wallID: stop.wallID))
+            }
+            moved = stop.distance
+            notes.append(ConversationText.stoppedAtWall(stop.wallID, short: asked - stop.distance))
         }
         return .resolved(
             Resolved(

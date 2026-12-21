@@ -26,12 +26,29 @@ public enum EditResolver {
             return directResolution(direct, extraNotes: dropped, in: context)
         }
         if shouldStop() { return .proposals([]) }
-        switch await searchResolution(search, base: direct.layout, in: context, shouldStop: shouldStop) {
+        let resolution = await searchResolution(search, base: direct.layout, in: context, shouldStop: shouldStop)
+        return finish(resolution, of: search, direct: direct, dropped: dropped, in: context)
+    }
+
+    /// A search's result with the request's direct edits: its question as it is; its refusal as a note on the direct
+    /// edits' proposal, or the result when there is none; its proposals each with the direct edits first. A search that
+    /// proposes nothing leaves the direct edits' proposal with the note "Found nothing for <it>.", or nothing when
+    /// there is none.
+    static func finish(
+        _ resolution: EditResolution, of search: RequestedEdit, direct: DirectPart, dropped: [String],
+        in context: EditResolverContext
+    ) -> EditResolution {
+        switch resolution {
         case .question(let question):
             return .question(question)
         case .refusal(let refusal):
             return directResolution(direct, extraNotes: [refusal] + dropped, in: context)
         case .proposals(let proposals):
+            if proposals.isEmpty {
+                guard !direct.operations.isEmpty else { return .proposals([]) }
+                return directResolution(
+                    direct, extraNotes: [ConversationText.foundNothing(search)] + dropped, in: context)
+            }
             var made: [EditProposal] = []
             var failures: [String] = []
             for proposal in proposals {
@@ -40,7 +57,7 @@ public enum EditResolver {
                 case .failure(let words): failures.append(words.text)
                 }
             }
-            if made.isEmpty, let first = failures.first, !proposals.isEmpty { return .refusal(first) }
+            if made.isEmpty, let first = failures.first { return .refusal(first) }
             return .proposals(made)
         }
     }
@@ -104,7 +121,7 @@ public enum EditResolver {
     }
 
     /// The direct edits as one proposal, `extraNotes` after their own; a refusal in their words when none is left.
-    private static func directResolution(_ direct: DirectPart, extraNotes: [String], in context: EditResolverContext)
+    static func directResolution(_ direct: DirectPart, extraNotes: [String], in context: EditResolverContext)
         -> EditResolution
     {
         let notes = direct.notes + extraNotes

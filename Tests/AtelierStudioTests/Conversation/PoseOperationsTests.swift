@@ -91,4 +91,17 @@ struct PoseOperationsTests {
         #expect(!PoseOperations.matches(before, moved, itemIDs: ["armchair-1"]))
         #expect(!PoseOperations.matches(before, turned, itemIDs: ["armchair-1"]))
     }
+
+    @Test func aRemovedSupportsOtherRidersArePlacedAgain() throws {
+        let room = try room()
+        let before = try good()
+        // tv-1 rests on tv-stand-1; only the stand is asked about, and its elevation changes.
+        let after = try changing(before, "tv-stand-1") { $0.elevation = 0.05 }
+        let stand = try #require(after.item("tv-stand-1"))
+        let tv = try #require(after.item("tv-1"))
+        let operations = PoseOperations.operations(from: before, to: after, itemIDs: ["tv-stand-1"], room: room)
+        #expect(operations == [.remove(itemID: "tv-stand-1"), .place(item: stand), .place(item: tv)])
+        let result = try applied(operations, to: before, in: room)
+        #expect(PoseOperations.matches(result, after, itemIDs: ["tv-stand-1", "tv-1"]))
+    }
 }

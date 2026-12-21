@@ -15,14 +15,24 @@ struct DirectEditsTests {
         try fixtureCatalog.layout(room: "living-rect", variant: "good")
     }
 
-    private func context(_ layout: Layout? = nil) throws -> EditResolverContext {
-        let room = try room()
-        let layout = try layout ?? good()
+    private func context(_ layout: Layout? = nil, room name: String = "living-rect") throws -> EditResolverContext {
+        let room = try PreparedRoom(fixtureCatalog.room(name))
+        let layout = try layout ?? fixtureCatalog.layout(room: name, variant: "good")
         return EditResolverContext(
             room: room, layout: layout, report: RuleCatalog.standard.evaluate(prepared: room, layout: layout),
-            roomSlug: "living-rect", variant: "good", profile: nil, profiles: [],
+            roomSlug: name, variant: "good", profile: nil, profiles: [],
             pieces: try fixtureCatalog.pieces().pieces, suggestions: nil, alternativeSeed: 1,
             now: Date(timeIntervalSince1970: 1_800_000_000))
+    }
+
+    /// `living-l-shaped/good` (the notch is x > 3.5, z < 2: `wall-5` at x = 3.5 for z 0 to 2 is the reentrant wall,
+    /// `wall-3` at x = 6 for z 2 to 5) without its sofa, with `armchair-2` moved to `position`.
+    private func lShaped(armchairAt position: Vec2) throws -> Layout {
+        var layout = try fixtureCatalog.layout(room: "living-l-shaped", variant: "good")
+        layout.items.removeAll { $0.id == "sofa-1" }
+        let index = try #require(layout.items.firstIndex { $0.id == "armchair-2" })
+        layout.items[index].position = position
+        return layout
     }
 
     /// `good` with `change` made to the item `id`.
@@ -250,5 +260,100 @@ struct DirectEditsTests {
             }
             #expect(id == "sofa-1")
         }
+    }
+
+    @Test func aMoveTowardAWallStopsAtTheReentrantWallInTheWay() async throws {
+        // armchair-2 spans x 2.375 to 3.225 and z 1.675 to 2.525: moving toward wall-3 it meets wall-5 first.
+        let context = try context(lShaped(armchairAt: Vec2(x: 2.8, z: 2.1)), room: "living-l-shaped")
+        let proposal = try await onlyProposal(
+            [.move(itemID: "armchair-2", direction: .towardWall(wallID: "wall-3"), distance: 2)], in: context)
+        let after = try item("armchair-2", in: proposal.layout)
+        #expect(abs((after.footprint.corners.map(\.x).max() ?? 0) - 3.5) < 1e-9)
+        #expect(proposal.notes == ["Stopped at wall-5, 5′ 8″ short of what was asked."])
+        #expect(proposal.title == "Move armchair-2 11″ toward wall-3")
+    }
+
+    @Test func aWallTheItemDoesNotFaceIsRefused() async throws {
+        // Below the notch, wall-3's segment (z 2 to 5) is not ahead of the chair.
+        let below = try context(lShaped(armchairAt: Vec2(x: 2.0, z: 1.0)), room: "living-l-shaped")
+        let resolution = await EditResolver.resolve(
+            [.move(itemID: "armchair-2", direction: .towardWall(wallID: "wall-3"), distance: nil)], in: below)
+        #expect(resolution == .refusal("armchair-2 does not face wall-3."))
+
+        // Past the notch, the chair stands behind wall-5's line.
+        let behind = try context(room: "living-l-shaped")
+        let behindResolution = await EditResolver.resolve(
+            [.move(itemID: "armchair-2", direction: .towardWall(wallID: "wall-5"), distance: nil)], in: behind)
+        #expect(behindResolution == .refusal("armchair-2 does not face wall-5."))
+    }
+
+    @Test func aSideMoveStopsAtTheWall() async throws {
+        // sofa-1 spans x 0.7 to 2.9 and faces −z, so its right is −x: 0.7 m to wall-1, and 1 m is asked.
+        let proposal = try await onlyProposal(
+            [.move(itemID: "sofa-1", direction: .right, distance: 1)], in: try context())
+        let after = try item("sofa-1", in: proposal.layout)
+        #expect(abs((after.footprint.corners.map(\.x).min() ?? 1) - 0) < 1e-9)
+        #expect(abs(after.position.z - 4.405) < 1e-9)
+        #expect(proposal.notes == ["Stopped at wall-1, 1′ 0″ short of what was asked."])
+        #expect(proposal.title == "Move sofa-1 2′ 3½″ right")
+
+        // Against the wall already, the move is refused rather than proposed as nothing.
+        let against = try good(changing: "sofa-1") { $0.position = Vec2(x: 1.1, z: 4.405) }
+        let resolution = await EditResolver.resolve(
+            [.move(itemID: "sofa-1", direction: .right, distance: nil)], in: try context(against))
+        #expect(resolution == .refusal("sofa-1 already stands against wall-1."))
+    }
+
+    @Test func faceOpeningTurnsToTheAllowedYaw() async throws {
+        let context = try context()
+        let proposal = try await onlyProposal(
+            [.rotate(itemID: "armchair-1", target: .faceOpening(openingID: "door-1"))], in: context)
+        let chair = try item("armchair-1", in: context.layout)
+        let door = try #require(context.room.room.openings.first { $0.id == "door-1" })
+        let segment = try #require(door.segment(in: context.room.room))
+        let expected = RoomDirections(context.room.room)
+            .facing(from: chair.position, toward: (segment.a + segment.b) * 0.5)
+        // The door's middle lies almost straight toward −z from the chair.
+        #expect(expected == 180)
+        #expect(try item("armchair-1", in: proposal.layout).yawDegrees == expected)
+        #expect(proposal.title == "Turn armchair-1 to face door-1")
+    }
+
+    @Test func aSecondMoveOfOneItemIsANote() async throws {
+        let proposal = try await onlyProposal(
+            [
+                .move(itemID: "coffee-table-1", direction: .left, distance: 0.1),
+                .move(itemID: "coffee-table-1", direction: .forward, distance: 0.1),
+            ], in: try context())
+        #expect(
+            proposal.notes == [
+                "coffee-table-1 can move, turn and change size once each in one request. Ask for the rest after "
+                    + "keeping this."
+            ])
+        guard case .apply(let operations) = proposal.action else {
+            Issue.record("\(proposal.action)")
+            return
+        }
+        #expect(operations.count == 1)
+    }
+
+    @Test func aSearchThatFindsNothingLeavesTheDirectEdits() throws {
+        let context = try context()
+        let swap = RequestedEdit.swap(
+            itemID: "armchair-1",
+            constraint: SwapConstraint(
+                sizeWords: [], priceCeiling: nil, profileID: nil, otherWords: [], words: "a round one"))
+        let direct = EditResolver.directPart([.lock(itemID: "sofa-1")], in: context)
+        let resolution = EditResolver.finish(.proposals([]), of: swap, direct: direct, dropped: [], in: context)
+        guard case .proposals(let proposals) = resolution, proposals.count == 1 else {
+            Issue.record("\(resolution)")
+            return
+        }
+        #expect(proposals[0].action == .apply([.lock(itemID: "sofa-1")]))
+        #expect(proposals[0].notes == ["Found nothing for the swap of armchair-1."])
+
+        // With no direct edit, nothing is proposed.
+        let none = EditResolver.directPart([], in: context)
+        #expect(EditResolver.finish(.proposals([]), of: swap, direct: none, dropped: [], in: context) == .proposals([]))
     }
 }

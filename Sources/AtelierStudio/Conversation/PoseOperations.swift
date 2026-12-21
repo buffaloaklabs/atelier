@@ -7,7 +7,8 @@ import Foundation
 public enum PoseOperations {
     /// Moves and turns taking `itemIDs` from `before`'s poses to `after`'s: supports before their riders, a `move` then a
     /// `rotate` only where that field differs; an item whose elevation or mount differs is a `remove` then a `place` of
-    /// its `after` copy, as is an item an earlier `remove` took with its support.
+    /// its `after` copy, as is an item an earlier `remove` took with its support. The riders such a `remove` takes that
+    /// are not among `itemIDs` are placed again after it, as `after` has them or else as they stood, so none is lost.
     ///
     /// Each item is compared with where the operations before it leave it, applied through `EditApplier`, so a rider a
     /// support's move carries to its place needs no move of its own. An ID missing from `after` makes no operation.
@@ -21,7 +22,13 @@ public enum PoseOperations {
             var added: [EditOperation] = []
             if let now = current.item(id) {
                 if abs(original.elevation - target.elevation) > 1e-9 || original.mount != target.mount {
-                    added = [.remove(itemID: id), .place(item: target)]
+                    // `remove` takes the item's riders with it: those this call does not place itself are placed
+                    // again as `after` has them, else as they stand, so none is lost.
+                    let wanted = Set(itemIDs)
+                    let carried = riders(of: id, in: current, tolerance: room.constants.restingTolerance)
+                        .filter { !wanted.contains($0) }
+                        .compactMap { after.item($0) ?? current.item($0) }
+                    added = [.remove(itemID: id), .place(item: target)] + carried.map { .place(item: $0) }
                 } else {
                     if now.position.distance(to: target.position) > 1e-9 {
                         added.append(.move(itemID: id, position: target.position))
@@ -47,6 +54,20 @@ public enum PoseOperations {
             return a.position.distance(to: b.position) <= 0.001 + 1e-12
                 && abs(a.elevation - b.elevation) <= 0.001 + 1e-12
                 && DirectEdits.turn(from: a.yawDegrees, to: b.yawDegrees) <= 0.1 + 1e-12
+        }
+    }
+
+    /// The items resting on `id` in `layout`, directly or through others, in layout order.
+    private static func riders(of id: String, in layout: Layout, tolerance: Double) -> [String] {
+        let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+        return layout.items.map(\.id).filter { rider in
+            var seen: Set<String> = [rider]
+            var support = supports[rider]
+            while let next = support, seen.insert(next).inserted {
+                if next == id { return true }
+                support = supports[next]
+            }
+            return false
         }
     }
 

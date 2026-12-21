@@ -58,6 +58,17 @@ public enum ConversationText {
         "\(itemID) already stands against \(wallID)."
     }
 
+    /// "sofa-1 does not face wall-2.": the wall lies behind the item, or to one side, so no move toward it meets it.
+    public static func doesNotFace(_ itemID: String, wallID: String) -> String {
+        "\(itemID) does not face \(wallID)."
+    }
+
+    /// The note on the direct edits' proposal when the request's search found nothing: "Found nothing for the swap of
+    /// armchair-1."
+    public static func foundNothing(_ edit: RequestedEdit) -> String {
+        "Found nothing for \(searchName(edit))."
+    }
+
     /// "reading-chair-1 already faces tv-1."
     public static func alreadyFaces(_ itemID: String, targetID: String) -> String {
         "\(itemID) already faces \(targetID)."
@@ -156,7 +167,8 @@ public enum ConversationText {
             return "\(id) can move, turn and change size once each in one request. Ask for the rest after keeping this."
         case .outsideRoom: return "That would put \(id) outside the room."
         case .yawNotAllowed:
-            return "\(id) cannot turn that way: it faces only along the room's walls and their 45° steps."
+            // No step is named: a profile that allows angled furniture adds its own yaws (`ProfileYaws`).
+            return "\(id) cannot turn to that angle here."
         case .notFinite: return "\(id) cannot take that position or size."
         case .unsupported: return "That change is not supported yet."
         case .duplicateItem: return "\(id) is already in this layout."
