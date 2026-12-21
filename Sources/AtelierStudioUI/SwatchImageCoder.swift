@@ -7,7 +7,8 @@
     import UniformTypeIdentifiers
 
     /// The app's swatch coder (decision 1189), through ImageIO: a downloaded or stored swatch decoded into 8-bit sRGB
-    /// RGBA, the top row first, by `FinishImage.read(data:)`, and a unit's pixels written as a PNG in memory.
+    /// RGBA, the top row first, by `FinishImage.read(data:)`, and a unit's pixels written as a PNG, or a JPEG (decision
+    /// 1196), in memory.
     ///
     /// An image of more than `maximumPixels` pixels is refused from its header, read with
     /// `CGImageSourceCopyPropertiesAtIndex`, before any pixel is decoded, as `SwatchImageCoding` requires.
@@ -33,13 +34,27 @@
         }
 
         func png(_ image: SwatchImage) -> Data? {
-            let drawn = Self.cgImage(image)
+            Self.encode(image, as: .png, properties: nil)
+        }
+
+        /// The pixels as a JPEG at quality 0.9 (decision 1196), for a crop of a JPEG photo.
+        func jpeg(_ image: SwatchImage) -> Data? {
+            Self.encode(
+                image, as: .jpeg,
+                properties: [kCGImageDestinationLossyCompressionQuality: Self.jpegQuality] as CFDictionary)
+        }
+
+        /// The quality a JPEG crop is written at (decision 1196).
+        static let jpegQuality = 0.9
+
+        private static func encode(_ image: SwatchImage, as type: UTType, properties: CFDictionary?) -> Data? {
+            let drawn = cgImage(image)
             let output = NSMutableData()
             guard let drawn,
                 let destination = CGImageDestinationCreateWithData(
-                    output as CFMutableData, UTType.png.identifier as CFString, 1, nil)
+                    output as CFMutableData, type.identifier as CFString, 1, nil)
             else { return nil }
-            CGImageDestinationAddImage(destination, drawn, nil)
+            CGImageDestinationAddImage(destination, drawn, properties)
             guard CGImageDestinationFinalize(destination) else { return nil }
             return output as Data
         }
