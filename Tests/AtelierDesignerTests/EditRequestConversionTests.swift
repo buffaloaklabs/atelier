@@ -88,24 +88,51 @@ struct EditRequestConversionTests {
     }
 
     @Test func unknownIDsAreDroppedWithAnIssue() throws {
-        let parsed = convert([EditWire(type: "remove", itemID: "piano-7")])
-        guard case .edits(let edits, let dropped) = parsed else {
-            Issue.record("expected edits, got \(parsed)")
+        let first = convert([
+            EditWire(type: "remove", itemID: "piano-7"),
+            EditWire(type: "lock", itemID: "sofa-1"),
+        ])
+        guard case .edits(let read, let dropped) = first else {
+            Issue.record("expected edits, got \(first)")
             return
         }
-        #expect(edits.isEmpty)
+        #expect(read == [.lock(itemID: "sofa-1")])
         #expect(dropped.map(\.path) == ["/edits/0/itemID"])
 
         let second = convert([
             EditWire(type: "lock", itemID: "sofa-1"),
             EditWire(type: "move", itemID: "sofa-1", direction: "towardWall", targetID: "wall-9"),
         ])
-        guard case .edits(let kept, let issues) = second else {
+        #expect(second.issues.map(\.path) == ["/edits/1/targetID"])
+        guard case .edits(let kept, _) = second else {
             Issue.record("expected edits, got \(second)")
             return
         }
         #expect(kept == [.lock(itemID: "sofa-1")])
-        #expect(issues.map(\.path) == ["/edits/1/targetID"])
+    }
+
+    @Test func anUnknownIDAloneNamesWhatWasNotFound() {
+        #expect(
+            convert([EditWire(type: "remove", itemID: "piano-7")])
+                == .question("I could not find 'piano-7' in this layout. Which item did you mean?"))
+        #expect(
+            convert([EditWire(type: "move", itemID: "sofa-1", direction: "towardWall", targetID: "wall-9")])
+                == .question("I could not find 'wall-9' in this room. Which wall did you mean?"))
+        #expect(convert([EditWire(type: "dance")]) == .question(EditRequestConversion.couldNotRead))
+    }
+
+    @Test func aQuestionIsNeverLostAmongReadEdits() {
+        let parsed = convert(
+            [
+                EditWire(type: "lock", itemID: "sofa-1"),
+                EditWire(type: "rotate", itemID: "armchair", turn: "quarterRight"),
+            ], in: withSecondArmchair)
+        #expect(parsed == .question("Which armchair: armchair-1, armchair-2 or reading-chair-1?"))
+    }
+
+    @Test func aZeroLengthAsksHowFar() {
+        let parsed = convert([EditWire(type: "move", itemID: "sofa-1", direction: "left", distance: "0 feet")])
+        #expect(parsed == .question("How far should sofa-1 move? I could not read '0 feet' as a length."))
     }
 
     @Test func aLockedItemStillConverts() throws {
@@ -174,6 +201,14 @@ struct EditRequestConversionTests {
                 == .edits([.restyle(profileID: "made-up-bold", instruction: "made-up words")], dropped: []))
     }
 
+    @Test func anUnknownSwapStyleAsksWhichStyle() {
+        let parsed = convert([
+            EditWire(type: "lock", itemID: "sofa-1"),
+            EditWire(type: "swap", itemID: "coffee-table-1", profileID: "made-up-loud"),
+        ])
+        #expect(parsed == .question("Which style? Made-up bold or Made-up calm?"))
+    }
+
     @Test func swapKeepsTheOwnersWords() {
         let words = "Swap the made-up coffee table for something narrower in walnut"
         let parsed = convert(
@@ -205,5 +240,13 @@ struct EditRequestConversionTests {
                 == .edits(
                     [.add(AddRequest(kind: .sideTable, zoneID: nil, besideItemID: "sofa-1", pieceID: nil))],
                     dropped: []))
+    }
+}
+
+extension ParsedRequest {
+    /// The dropped edits' issues, or none for a question.
+    fileprivate var issues: [ValidationIssue] {
+        guard case .edits(_, let dropped) = self else { return [] }
+        return dropped
     }
 }

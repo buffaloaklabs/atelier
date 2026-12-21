@@ -11,19 +11,12 @@ struct LengthWordsTests {
         ("an inch", 0.0254),
         ("Twelve inches", 0.3048),
         ("two feet six inches", 0.762),
-        ("fifty centimeters", -1),
         ("50 centimeters", 0.5),
-        ("eight-inch", -1),
         ("3'", 0.9144),
     ])
-    func spelledLengthsAreRead(text: String, meters: Double) {
-        let parsed = LengthWords.parse(text)
-        if meters < 0 {
-            #expect(parsed == nil, "\(text)")
-        } else {
-            let value = try? #require(parsed, "\(text)")
-            #expect(abs((value ?? .nan) - meters) < 1e-9, "\(text)")
-        }
+    func spelledLengthsAreRead(text: String, meters: Double) throws {
+        let parsed = try #require(LengthWords.parse(text), "\(text)")
+        #expect(abs(parsed - meters) < 1e-9, "\(text)")
     }
 
     @Test func vagueAmountsMeanTheDefaultStep() {
@@ -37,7 +30,10 @@ struct LengthWordsTests {
     }
 
     @Test func nonsenseIsNotALength() {
-        for text in ["towards", "13 bananas", "a", "half", "", "six", "thirteen inches", "a bit"] {
+        for text in [
+            "towards", "13 bananas", "a", "half", "", "six", "thirteen inches", "a bit", "fifty centimeters",
+            "eight-inch",
+        ] {
             #expect(LengthWords.parse(text) == nil, "\(text)")
         }
     }

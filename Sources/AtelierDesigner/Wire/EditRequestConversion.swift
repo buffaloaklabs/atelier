@@ -12,10 +12,11 @@ public enum EditRequestConversion {
     /// Never throws. Checks IDs against `layout` and `room`, kinds and purposes against Core's lists, and profile IDs
     /// against `profileTitles`' keys. An edit that cannot be read is dropped with an issue at `/edits/<i>/<field>`.
     ///
-    /// The result is the edits read, with the issues of those dropped, whenever one edit was read. When none was, it is
-    /// the first dropped edit's question, else the wire's own question (trimmed, cut at `questionLimit`), else the
-    /// dropped edits' issues with no edit, else `whatShouldChange`. `words` is the owner's request, kept in a swap's
-    /// constraint and as a restyle's instruction.
+    /// A question is never lost: when a dropped edit asks one (which item, how far, what size, which style), the
+    /// result is the first such question, even when other edits were read. Otherwise it is the edits read, with the
+    /// issues of those dropped, whenever one edit was read. When none was, it is the wire's own question (trimmed, cut
+    /// at `questionLimit`), else a question naming what the first dropped edit named that could not be found, else
+    /// `whatShouldChange`. `words` is the owner's request, kept in a swap's constraint and as a restyle's instruction.
     public static func convert(
         _ wire: EditRequestWire, words: String, layout: Layout, room: Room,
         profileTitles: [String: String], pieceIDs: [String]
@@ -25,27 +26,41 @@ public enum EditRequestConversion {
         var edits: [RequestedEdit] = []
         var dropped: [ValidationIssue] = []
         var question: String?
+        var unreadable: String?
         for (index, edit) in wire.edits.enumerated() {
             do {
                 edits.append(try reader.read(edit))
             } catch {
                 dropped.append(ValidationIssue(path: "/edits/\(index)/\(error.field)", problem: error.problem))
                 if question == nil { question = error.question }
+                if unreadable == nil { unreadable = error.notFound ?? couldNotRead }
             }
         }
-        if !edits.isEmpty { return .edits(edits, dropped: dropped) }
         if let question { return .question(question) }
+        if !edits.isEmpty { return .edits(edits, dropped: dropped) }
         let own = (wire.question ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !own.isEmpty { return .question(String(own.prefix(questionLimit))) }
-        if !dropped.isEmpty { return .edits([], dropped: dropped) }
+        if let unreadable { return .question(unreadable) }
         return .question(whatShouldChange)
     }
 
-    /// Why one edit was dropped: the field at fault, the problem, and the question it puts to the owner, if any.
+    /// The question when every edit was dropped for a reason that names nothing the owner could correct.
+    public static let couldNotRead = "I could not read that request. What should change in this layout?"
+    /// How much of a name the model gave a question quotes, in characters.
+    static let quotedNameLimit = 60
+
+    /// Why one edit was dropped: the field at fault, the problem, the question it puts to the owner even when other
+    /// edits were read, and the question that names what could not be found, used only when no edit was read.
     struct Drop: Error {
         var field: String
         var problem: String
         var question: String?
+        var notFound: String?
+    }
+
+    /// "I could not find 'sofa-9' in this layout. Which item did you mean?"
+    static func notFound(_ text: String, in place: String, which: String) -> String {
+        "I could not find '\(text.prefix(quotedNameLimit))' \(place). \(which)"
     }
 
     struct Reader {
@@ -104,13 +119,16 @@ public enum EditRequestConversion {
             if ids.contains(text) { return text }
             let name = Self.normalized(text)
             if ids.contains(name) { return name }
+            let notFound = EditRequestConversion.notFound(text, in: "in this layout", which: "Which item did you mean?")
             guard let kind = Self.kind(named: text) else {
-                throw Drop(field: field, problem: "is '\(text)', which names no item in the layout")
+                throw Drop(field: field, problem: "is '\(text)', which names no item in the layout", notFound: notFound)
             }
             let matches = layout.items.filter { $0.kind == kind }.map(\.id).sorted()
             switch matches.count {
             case 0:
-                throw Drop(field: field, problem: "is '\(text)', and the layout holds no \(Self.words(kind))")
+                throw Drop(
+                    field: field, problem: "is '\(text)', and the layout holds no \(Self.words(kind))",
+                    notFound: notFound)
             case 1:
                 return matches[0]
             default:
@@ -122,21 +140,34 @@ public enum EditRequestConversion {
 
         func wall(_ text: String?, field: String) throws(Drop) -> String {
             guard let text, room.walls.contains(where: { $0.id == text }) else {
-                throw Drop(field: field, problem: problem(text, "names no wall of the room"))
+                throw Drop(
+                    field: field, problem: problem(text, "names no wall of the room"),
+                    notFound: text.map {
+                        EditRequestConversion.notFound($0, in: "in this room", which: "Which wall did you mean?")
+                    })
             }
             return text
         }
 
         func opening(_ text: String?, field: String) throws(Drop) -> String {
             guard let text, room.openings.contains(where: { $0.id == text }) else {
-                throw Drop(field: field, problem: problem(text, "names no opening of the room"))
+                throw Drop(
+                    field: field, problem: problem(text, "names no opening of the room"),
+                    notFound: text.map {
+                        EditRequestConversion.notFound(
+                            $0, in: "in this room", which: "Which door or window did you mean?")
+                    })
             }
             return text
         }
 
         func zone(_ text: String?, field: String) throws(Drop) -> String {
             guard let text, layout.zones.contains(where: { $0.id == text }) else {
-                throw Drop(field: field, problem: problem(text, "names no zone of the layout"))
+                throw Drop(
+                    field: field, problem: problem(text, "names no zone of the layout"),
+                    notFound: text.map {
+                        EditRequestConversion.notFound($0, in: "in this layout", which: "Which zone did you mean?")
+                    })
             }
             return text
         }
@@ -168,11 +199,12 @@ public enum EditRequestConversion {
             }
         }
 
-        /// Meters, or nil for the default step: no length, or a vague amount. Text that is neither drops the edit.
+        /// Meters, or nil for the default step: no length, or a vague amount. Text that is neither, or a zero length,
+        /// drops the edit and asks how far.
         func distance(_ text: String?, of itemID: String) throws(Drop) -> Double? {
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             if LengthWords.isVague(text) { return nil }
-            if let meters = LengthWords.parse(text) { return meters }
+            if let meters = LengthWords.parse(text), meters > 0 { return meters }
             throw Drop(
                 field: "distance", problem: "is '\(text)', which is not a length",
                 question: "How far should \(itemID) move? I could not read '\(text)' as a length.")
@@ -231,12 +263,7 @@ public enum EditRequestConversion {
                 }
             }
             let price = edit.priceCeiling?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let profileID = try edit.profileID.map { (text: String) throws(Drop) -> String in
-                guard profileTitles[text] != nil else {
-                    throw Drop(field: "profileID", problem: "is '\(text)', which names no style")
-                }
-                return text
-            }
+            let profileID = try edit.profileID.map { (text: String) throws(Drop) -> String in try style(text) }
             return SwapConstraint(
                 sizeWords: sizeWords, priceCeiling: price?.isEmpty == false ? price : nil, profileID: profileID,
                 otherWords: otherWords, words: words)
@@ -245,7 +272,11 @@ public enum EditRequestConversion {
         /// A kind and where it goes; never a size, which the resolver chooses.
         func addRequest(_ edit: EditWire) throws(Drop) -> AddRequest {
             guard let text = edit.kind, let kind = Self.kind(named: text) else {
-                throw Drop(field: "kind", problem: problem(edit.kind, "is not a kind of furniture"))
+                throw Drop(
+                    field: "kind", problem: problem(edit.kind, "is not a kind of furniture"),
+                    notFound: edit.kind.map {
+                        "I could not read '\($0.prefix(quotedNameLimit))' as a kind of furniture. What should I add?"
+                    })
             }
             let zoneID = try edit.zoneID.map { (text: String) throws(Drop) -> String in
                 try zone(text, field: "zoneID")
@@ -255,7 +286,10 @@ public enum EditRequestConversion {
             }
             let pieceID = try edit.pieceID.map { (text: String) throws(Drop) -> String in
                 guard pieceIDs.contains(text) else {
-                    throw Drop(field: "pieceID", problem: "is '\(text)', which names no piece in the catalog")
+                    throw Drop(
+                        field: "pieceID", problem: "is '\(text)', which names no piece in the catalog",
+                        notFound: EditRequestConversion.notFound(
+                            text, in: "among your pieces", which: "Which piece did you mean?"))
                 }
                 return text
             }
@@ -280,30 +314,12 @@ public enum EditRequestConversion {
         static func kind(named text: String) -> FurnitureKind? {
             let raw = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let name = normalized(text)
-            return FurnitureKind.allCases.first { $0.rawValue.lowercased() == raw || kebab($0) == name }
-        }
-
-        /// `coffeeTable` → `coffee-table`, as `ItemFactory.kebab` writes it in `AtelierStudio`, which this target
-        /// cannot import.
-        static func kebab(_ kind: FurnitureKind) -> String {
-            split(kind).joined(separator: "-")
+            return FurnitureKind.allCases.first { $0.rawValue.lowercased() == raw || $0.kebab == name }
         }
 
         /// `coffeeTable` → "coffee table".
         static func words(_ kind: FurnitureKind) -> String {
-            split(kind).joined(separator: " ")
-        }
-
-        private static func split(_ kind: FurnitureKind) -> [String] {
-            var words: [String] = []
-            for character in kind.rawValue {
-                if character.isUppercase || words.isEmpty {
-                    words.append(character.lowercased())
-                } else {
-                    words[words.count - 1].append(character)
-                }
-            }
-            return words
+            kind.lowercaseWords.joined(separator: " ")
         }
 
         /// "a", "a or b", "a, b or c".

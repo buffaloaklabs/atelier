@@ -97,26 +97,12 @@ public enum ItemFactory {
     }
 
     /// `coffeeTable` → `coffee-table`.
-    public static func kebab(_ kind: FurnitureKind) -> String {
-        split(kind).joined(separator: "-")
-    }
+    public static func kebab(_ kind: FurnitureKind) -> String { kind.kebab }
 
     /// `coffeeTable` → "Coffee table".
     public static func words(_ kind: FurnitureKind) -> String {
-        let text = split(kind).joined(separator: " ")
+        let text = kind.lowercaseWords.joined(separator: " ")
         return text.prefix(1).uppercased() + text.dropFirst()
-    }
-
-    private static func split(_ kind: FurnitureKind) -> [String] {
-        var words: [String] = []
-        for character in kind.rawValue {
-            if character.isUppercase || words.isEmpty {
-                words.append(character.lowercased())
-            } else {
-                words[words.count - 1].append(character)
-            }
-        }
-        return words
     }
 
     private static func middle(_ range: ClosedRange<Double>) -> Double {
