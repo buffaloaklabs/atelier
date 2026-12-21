@@ -74,6 +74,8 @@
         @State private var chosenDirection: TileForm.DirectionChoice?
         /// The page sent from Safari the newest read is of, when it is one: a tile stored from it is noted as its.
         @State private var sentID: UUID?
+        /// How many proposals have been made, so each new one is scrolled into view.
+        @State private var proposals = 0
         @Environment(\.studioColors) private var colors
 
         /// The side of a candidate's thumbnail and the swatch preview's longest side, in points.
@@ -81,6 +83,13 @@
         static let previewSize = CGSize(width: 220, height: 130)
 
         var body: some View {
+            ScrollViewReader { proxy in content(proxy) }
+        }
+
+        /// The proposal's place, scrolled into view when a proposal is made, since the sheet's editor scrolls.
+        static let proposalID = "tile-proposal"
+
+        private func content(_ proxy: ScrollViewProxy) -> some View {
             VStack(alignment: .leading, spacing: 6) {
                 if model.canReadSurfacePage || !model.sentSurfacePages.isEmpty { pageField }
                 if !reads.isReading, let read = reads.read {
@@ -92,8 +101,12 @@
                         .foregroundStyle(colors.hard)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let form { proposal(form) }
+                if let form {
+                    VStack(alignment: .leading, spacing: 6) { proposal(form) }
+                        .id(Self.proposalID)
+                }
             }
+            .onChange(of: proposals) { proxy.scrollTo(Self.proposalID, anchor: .bottom) }
             .task {
                 // A page sent from Safari the sheet was opened for (decision 1191), else `--surface-page`'s address,
                 // read once as the sheet shows.
@@ -331,6 +344,7 @@
                 pixels = original
                 shown = await Self.drawn(original)
                 problem = nil
+                proposals += 1
                 await storeNow()
             case .failure(let error):
                 problem = error.description

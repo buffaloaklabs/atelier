@@ -53,11 +53,11 @@
                     LabeledContent("Repeat") {
                         HStack(spacing: 6) {
                             TextField("Width", text: side(\.repeatWidth, width: true), prompt: Text("1′ 9″"))
-                                .frame(width: 90)
+                                .frame(width: 120)
                                 .accessibilityLabel("Repeat width")
                             Text(verbatim: "×").foregroundStyle(colors.secondaryText)
                             TextField("Height", text: side(\.repeatHeight, width: false), prompt: Text("2′ 3″"))
-                                .frame(width: 90)
+                                .frame(width: 120)
                                 .accessibilityLabel("Repeat height")
                         }
                     }

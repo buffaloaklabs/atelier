@@ -158,6 +158,10 @@
             }
         }
 
+        /// The tallest the editor grows before it scrolls, in points: the sheet with its title, notes and buttons
+        /// fits the window's default 900-point height.
+        static let maximumEditorHeight: CGFloat = 620
+
         /// What an unset finish reads: the room has none, or the layout proposes none.
         private var unsetText: String { state.target == .room ? "Not set" : FinishText.proposed(nil, room: nil) }
 
@@ -166,7 +170,14 @@
                 Text(title).font(.headline).foregroundStyle(colors.text)
                 HStack(alignment: .top, spacing: 14) {
                     if state.surface == .walls { wallList }
-                    editor.frame(width: 330, alignment: .topLeading)
+                    // The tile area makes the editor taller than a window: it scrolls past `maximumEditorHeight`, the
+                    // walls' list staying put, so Save and Cancel stay on screen (decision 1192). The padding leaves
+                    // room for a scroller beside the editor.
+                    ScrollView(.vertical) {
+                        editor.frame(width: 330, alignment: .topLeading)
+                            .padding(.trailing, 16)
+                    }
+                    .frame(maxHeight: Self.maximumEditorHeight)
                 }
                 Text(FinishText.approximate)
                     .font(.caption)
