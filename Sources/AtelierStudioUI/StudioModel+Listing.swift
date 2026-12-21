@@ -371,7 +371,8 @@
             guard let review = listingRow(id)?.review else { return }
             runListing(id) { studio in
                 let candidates = await studio.rankedArtCandidates(urls, review: review)
-                guard studio.listingRow(id) != nil else { return }
+                // Look for a Model Instead, chosen while the drop was ranked, wins.
+                guard let current = studio.listingRow(id)?.review, current.isWallArt else { return }
                 guard !candidates.isEmpty else {
                     studio.updateListingRow(id) { $0.problem = "None of the dropped files could be read as a photo." }
                     return
@@ -380,7 +381,7 @@
                     $0.problem = nil
                     $0.artCandidates = candidates
                 }
-                studio.show(ModelSearch(result: .wallArt(photos: urls), notes: []), review: review, in: id)
+                studio.show(ModelSearch(result: .wallArt(photos: urls), notes: []), review: current, in: id)
             }
         }
 
@@ -659,6 +660,11 @@
         /// generation.
         func dropListingPhotos(_ urls: [URL]) {
             guard let id = openListingRowID, let job = listingJobs[id] else { return }
+            // While the page is read or searched the kind is not known yet, so a drop is ignored (decision 1199).
+            switch listingRow(id)?.phase {
+            case .reading, .findingModel: return
+            default: break
+            }
             if listingRow(id)?.review?.isWallArt == true { return dropWallArtPhotos(urls, in: id) }
             runListing(id) { studio in
                 let offer = await job.offer(droppedPhotos: urls)

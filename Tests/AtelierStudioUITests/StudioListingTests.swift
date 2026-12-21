@@ -652,6 +652,52 @@
             #expect(setup.scripted.generator?.callCount == 0)
         }
 
+        /// The made-up print on a wall, written `count` times as files to drop.
+        private func droppedArt(_ setup: WallArtSetup, count: Int) throws -> [URL] {
+            let bytes = try #require(
+                setup.coder.png(MadeUpArtwork.photo(size: (width: 600, height: 650), art: Self.artRect, frame: 12)))
+            return try (0..<count).map { index in
+                let url = directory.appending(path: "dropped-\(index)-\(UUID().uuidString).png")
+                try bytes.write(to: url)
+                return url
+            }
+        }
+
+        /// A drop while the page is read or searched is ignored: the kind is not known yet, so nothing is offered.
+        @Test func aDropWhileReadingIsIgnored() async throws {
+            let setup = try wallArt(photos: false)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            let dropped = try droppedArt(setup, count: 1)
+            for phase in [StudioModel.ListingRow.Phase.reading, .findingModel("Looking for a model…")] {
+                model.updateListingRow(id) { $0.phase = phase }
+                model.dropListingPhotos(dropped)
+                #expect(model.listingTasks[id] == nil)
+                await model.waitForListing()
+                #expect(model.listingRow(id)?.phase == phase)
+            }
+            #expect(setup.spending.calls == 0)
+        }
+
+        /// Look for a Model Instead while a drop is still being ranked wins: the drop never brings the photos back.
+        @Test func lookingForAModelWinsOverADropBeingRanked() async throws {
+            let setup = try wallArt(photos: false)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            model.dropListingPhotos(try droppedArt(setup, count: 3))
+            model.lookForModelInstead()
+            await model.waitForListing()
+            for _ in 0..<200 {
+                await Task.yield()
+            }
+            let row = try #require(model.listingRow(id))
+            #expect(row.artCandidates == nil)
+            #expect(row.review?.isWallArt == false)
+            if case .review(_, let search?) = row.phase, case .wallArt = search.result {
+                Issue.record("the drop brought the artwork's photos back")
+            }
+        }
+
         /// Look for a Model Instead lets the photos go and runs the model search, so a page misread as art can still
         /// get a model.
         @Test func lookingForAModelInsteadRunsTheModelSearch() async throws {
@@ -664,6 +710,7 @@
             let row = try #require(model.listingRow(id))
             #expect(row.artCandidates == nil)
             #expect(row.review?.isWallArt == false)
+            #expect(setup.scripted.generator?.callCount == 0)
             switch row.phase {
             case .offer: break
             case .review(_, let search?):
