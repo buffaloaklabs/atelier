@@ -18,19 +18,19 @@ public struct USDExportOptions: Sendable, Equatable {
     /// color, with a note.
     public var imageFiles: [String: URL]
 
-    /// Rug pieces' images by piece ID (decision 824): an item naming one of these pieces, drawn as its box, carries
-    /// the image on its top.
-    public var rugImages: [String: SurfaceImage]
+    /// Images of the pieces drawn with one, by piece ID: a rug's over its top, wall art's over its front (decisions 824
+    /// and 1194). An item naming one of these pieces carries the image; on wall art the image wins over a model.
+    public var pieceImages: [String: SurfaceImage]
 
     public init(
         includeCeiling: Bool = false, wallOpacity: Double = 1.0, pieceModels: [String: URL] = [:],
-        imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:]
+        imageFiles: [String: URL] = [:], pieceImages: [String: SurfaceImage] = [:]
     ) {
         self.includeCeiling = includeCeiling
         self.wallOpacity = wallOpacity
         self.pieceModels = pieceModels
         self.imageFiles = imageFiles
-        self.rugImages = rugImages
+        self.pieceImages = pieceImages
     }
 
     /// No ceiling, opaque walls.

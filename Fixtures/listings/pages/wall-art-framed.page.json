@@ -1,0 +1,29 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/made-up-harbor-at-dusk/710001",
+  "detailsText": "Framed size 26 x 38 in\nPrint size 24 x 36 in\nFrame: black wood, 1 in wide\nReady to hang.",
+  "finalURL": "https://shop.example.com/made-up-harbor-at-dusk/710001",
+  "images": [
+    {
+      "alt": "Made-Up Harbor at Dusk over a sofa",
+      "height": 1200,
+      "url": "https://images.example.com/harbor-at-dusk/room.jpg",
+      "width": 1600
+    },
+    {
+      "alt": "Made-Up Harbor at Dusk",
+      "height": 1600,
+      "url": "https://images.example.com/harbor-at-dusk/art.jpg",
+      "width": 1200
+    }
+  ],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org/\", \"@type\": \"Product\", \"name\": \"Made-Up Harbor at Dusk\",\n \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Print House\"},\n \"image\": [\"https://images.example.com/harbor-at-dusk/room.jpg\", \"https://images.example.com/harbor-at-dusk/art.jpg\"],\n \"offers\": {\"@type\": \"Offer\", \"price\": \"189.00\", \"priceCurrency\": \"USD\"}}"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "selectedControls": [],
+  "title": "Made-Up Harbor at Dusk | Made-Up Print House",
+  "visibleText": "Made-Up Harbor at Dusk\nBy Made-Up Print House\n$189.00\nDetails\nFramed size 26 x 38 in\nPrint size 24 x 36 in\nFrame: black wood, 1 in wide\nReady to hang."
+}

@@ -1,0 +1,22 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/made-up-meadow-study/710003",
+  "finalURL": "https://shop.example.com/made-up-meadow-study/710003",
+  "images": [
+    {
+      "alt": "Made-Up Meadow Study",
+      "height": 1600,
+      "url": "https://images.example.com/meadow-study/art.jpg",
+      "width": 1200
+    }
+  ],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org/\", \"@type\": \"Product\", \"name\": \"Made-Up Meadow Study\",\n \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Print House\"},\n \"image\": [\"https://images.example.com/meadow-study/art.jpg\"],\n \"offers\": {\"@type\": \"AggregateOffer\", \"priceCurrency\": \"USD\", \"lowPrice\": \"79.00\", \"highPrice\": \"199.00\"}}"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "selectedControls": [],
+  "title": "Made-Up Meadow Study | Made-Up Print House",
+  "visibleText": "Made-Up Meadow Study\nBy Made-Up Print House\nChoose Size:\nChoose Size\nAdd To Cart\nSizes\nSmall: 12 x 16 in\nMedium: 18 x 24 in\nLarge: 24 x 36 in"
+}

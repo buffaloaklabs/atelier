@@ -5,7 +5,8 @@
     import Foundation
 
     /// The made-up files `--listing-script` hands out (decision 451): the made-up chair as a USDZ, a photo of a
-    /// product alone on white and a room scene, drawn at launch so none is in the repo.
+    /// product alone on white, a room scene and a framed print on a wall (decision 1200), drawn at launch so none is
+    /// in the repo.
     enum ListingScriptAssets {
         static func write(into folder: URL) throws -> ScriptedListingServices.Assets {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -62,7 +63,32 @@
                         modelAt: source, fabric: parts.contains(.upholstery), wood: parts.contains(.legs), to: target)
                 }, retexturedModel: retextured)
             assets.textured = try textured(into: folder, swatch: swatch)
+            // A made-up framed print on a wall, for a wall art page's photo (decision 1200).
+            let art = folder.appending(path: "framed-print.png")
+            try SampleSurfaceImages.artPhoto().write(to: art)
+            assets.artPhoto = art
             return assets
+        }
+
+        /// A made-up photo the owner took (decision 1280): the chair on a wood floor against a pale wall, as a phone
+        /// photo in a room would show it, so it reads as neither the page's clean photo nor its room scene.
+        static func ownPhoto(into folder: URL) throws -> URL {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let photo = folder.appending(path: "my-chair.png")
+            try png(width: 900, height: 1200, to: photo) { size in
+                NSColor(srgbRed: 0.93, green: 0.9, blue: 0.84, alpha: 1).setFill()
+                NSRect(origin: .zero, size: size).fill()
+                NSColor(srgbRed: 0.6, green: 0.45, blue: 0.32, alpha: 1).setFill()
+                NSRect(x: 0, y: 0, width: size.width, height: 380).fill()
+                NSColor(srgbRed: 0.36, green: 0.48, blue: 0.44, alpha: 1).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 220, y: 420, width: 460, height: 190), xRadius: 20, yRadius: 20)
+                    .fill()
+                NSBezierPath(roundedRect: NSRect(x: 240, y: 610, width: 420, height: 270), xRadius: 20, yRadius: 20)
+                    .fill()
+                NSColor(srgbRed: 0.24, green: 0.17, blue: 0.12, alpha: 1).setFill()
+                for x in [250.0, 630.0] { NSRect(x: x, y: 290, width: 22, height: 135).fill() }
+            }
+            return photo
         }
 
         /// The chair textured, its materials naming their textures as a generated model's do (decision 680): a bold

@@ -6,6 +6,8 @@ import Foundation
 public struct SnapshotPageLoader: ProductPageLoading {
     private let read: @Sendable () async throws(PageLoadError) -> ProductPage
 
+    public var isCapturedPage: Bool { true }
+
     /// A loader that returns `page`.
     public init(page: ProductPage) {
         self.read = { page }

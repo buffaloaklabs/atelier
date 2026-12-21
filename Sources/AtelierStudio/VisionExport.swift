@@ -11,10 +11,11 @@ import Foundation
 ///   `PieceCatalog.modelURL(for:)` is mapped to it, and the exporter draws the model in the item's place. A piece with
 ///   no model is drawn as its box without a word; a `pieceID` the catalog does not hold, a model file the catalog's
 ///   checks refuse, or a catalog that cannot be read is noted, and those items are drawn as boxes.
-/// - Each image the room's or layout's wall finishes name, and each rug piece's image, is looked up in the house's
-///   `images/` (decision 825): a file there is mapped by its name, and a rug's image by its piece; a file not there yet
-///   is left out, so the exporter draws that surface in its color and says so. A rug piece with a model shows the
-///   model, so its image is left out.
+/// - Each image the room's or layout's wall finishes name, and each rug or wall art piece's drawn image
+///   (`Piece.drawnImage`), is looked up in the house's `images/` (decision 825): a file there is mapped by its name,
+///   and a piece's image by its piece; a file not there yet is left out, so the exporter draws that surface in its
+///   color and says so. A rug piece with a model shows the model, so its image is left out; wall art with an image
+///   shows the image, so its model is left out (decision 1194).
 /// - A layout that fails a hard rule is never sent as if it were finished (ruling 15): `invalidSummary` names the
 ///   failing rules for the question asked first.
 public struct VisionExport: Sendable, Equatable {
@@ -30,8 +31,8 @@ public struct VisionExport: Sendable, Equatable {
     public var notes: [String]
     /// The image files the export draws, by `SurfaceImage.fileName` (decision 825).
     public var imageFiles: [String: URL]
-    /// Rug pieces' images, by piece ID.
-    public var rugImages: [String: SurfaceImage]
+    /// Rug and wall art pieces' drawn images, by piece ID (decision 1194).
+    public var pieceImages: [String: SurfaceImage]
     /// "fails 1 hard rule (Door swing clear)" when the layout fails a hard rule, else `nil`.
     public var invalidSummary: String?
 
@@ -43,7 +44,7 @@ public struct VisionExport: Sendable, Equatable {
 
     public init(
         file: URL, includeCeiling: Bool, seeThroughWalls: Bool, pieceModels: [String: URL], notes: [String],
-        invalidSummary: String?, imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:]
+        invalidSummary: String?, imageFiles: [String: URL] = [:], pieceImages: [String: SurfaceImage] = [:]
     ) {
         self.file = file
         self.includeCeiling = includeCeiling
@@ -52,18 +53,18 @@ public struct VisionExport: Sendable, Equatable {
         self.notes = notes
         self.invalidSummary = invalidSummary
         self.imageFiles = imageFiles
-        self.rugImages = rugImages
+        self.pieceImages = pieceImages
     }
 
     /// The export of `layout`, the variant `variant` of the house's room `roomSlug`, as it stands, judged by `report`;
-    /// with `room`, the images its walls and the layout's rugs show, from the house's `images/`.
+    /// with `room`, the images its walls and the layout's rugs and wall art show, from the house's `images/`.
     public static func plan(
         house: House, roomSlug: String, variant: String, layout: Layout, report: RuleReport, catalog: PieceCatalog,
         room: Room? = nil, includeCeiling: Bool = true, seeThroughWalls: Bool = false
     ) -> VisionExport {
         let file = exportsURL(of: house).appending(path: roomSlug).appending(path: "\(variant).usdz")
         let (models, notes) = pieceModels(for: layout, in: catalog)
-        var images: (files: [String: URL], rugImages: [String: SurfaceImage]) = ([:], [:])
+        var images: (files: [String: URL], pieceImages: [String: SurfaceImage]) = ([:], [:])
         if let room {
             let pieces = layout.items.contains { $0.pieceID != nil } ? ((try? catalog.pieces()) ?? []) : []
             images = surfaceImages(
@@ -72,45 +73,45 @@ public struct VisionExport: Sendable, Equatable {
         return VisionExport(
             file: file, includeCeiling: includeCeiling, seeThroughWalls: seeThroughWalls, pieceModels: models,
             notes: notes, invalidSummary: invalidSummary(report), imageFiles: images.files,
-            rugImages: images.rugImages)
+            pieceImages: images.pieceImages)
     }
 
-    /// Every image the room's and layout's floor and walls and the layout's rug pieces name (decisions 825 and 1185):
-    /// the floor's and the walls' from `RoomSurfaces.effective(room:layout:)`, the rugs' from the pieces the layout's
-    /// rug items name, a rug piece with a model left out. `files` holds each whose file `library` has, by its name
-    /// (none without a library); `rugImages` each rug piece's image, by piece ID, file or not, so the exporter can say
-    /// which surface it drew in its color.
+    /// Every image the room's and layout's floor and walls and the layout's pieces draw (decisions 825, 1185 and
+    /// 1194): the floor's and the walls' from `RoomSurfaces.effective(room:layout:)`, the pieces' from each piece the
+    /// layout's items name, its `drawnImage` (a rug's only without a model, wall art's always). `files` holds each
+    /// whose file `library` has, by its name (none without a library); `pieceImages` each such piece's image, by piece
+    /// ID, file or not, so the exporter can say which surface it drew in its color.
     public static func surfaceImages(
         room: Room, layout: Layout?, pieces: [Piece], library: SurfaceImageLibrary?
-    ) -> (files: [String: URL], rugImages: [String: SurfaceImage]) {
+    ) -> (files: [String: URL], pieceImages: [String: SurfaceImage]) {
         let surfaces = RoomSurfaces.effective(room: room, layout: layout)
         var named: [SurfaceImage] = [surfaces.floor?.image].compactMap { $0 }
         named += surfaces.wallFinishes.compactMap(\.finish.image)
-        var rugImages: [String: SurfaceImage] = [:]
+        var pieceImages: [String: SurfaceImage] = [:]
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for item in layout?.items ?? [] where item.kind == .rug {
-            guard let pieceID = item.pieceID, let piece = byID[pieceID], piece.modelFile == nil,
-                let image = piece.surfaceImage
+        for item in layout?.items ?? [] {
+            guard let pieceID = item.pieceID, let piece = byID[pieceID], piece.kind == item.kind,
+                let image = piece.drawnImage
             else { continue }
-            rugImages[pieceID] = image
+            pieceImages[pieceID] = image
             named.append(image)
         }
         var files: [String: URL] = [:]
         for image in named where files[image.fileName] == nil {
             if case .success(let url) = library?.fileURL(for: image) { files[image.fileName] = url }
         }
-        return (files, rugImages)
+        return (files, pieceImages)
     }
 
-    /// Every image the room's or layout's floor or walls, or a rug piece without a model the layout names, show, each
-    /// once: what a send asks iCloud Drive for by name before it exports (decisions 825 and 1185).
+    /// Every image the room's or layout's floor or walls, or a piece the layout names, draw (`Piece.drawnImage`), each
+    /// once: what a send asks iCloud Drive for by name before it exports (decisions 825, 1185 and 1194).
     public static func namedImages(room: Room, layout: Layout, pieces: [Piece]) -> [SurfaceImage] {
         let surfaces = RoomSurfaces.effective(room: room, layout: layout)
         var named: [SurfaceImage] = [surfaces.floor?.image].compactMap { $0 }
         named += surfaces.wallFinishes.compactMap(\.finish.image)
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for item in layout.items where item.kind == .rug {
-            if let piece = item.pieceID.flatMap({ byID[$0] }), piece.modelFile == nil, let image = piece.surfaceImage {
+        for item in layout.items {
+            if let piece = item.pieceID.flatMap({ byID[$0] }), piece.kind == item.kind, let image = piece.drawnImage {
                 named.append(image)
             }
         }
@@ -162,8 +163,8 @@ public struct VisionExport: Sendable, Equatable {
         "\(roomSlug)-\(variant).usdz"
     }
 
-    /// The model of each piece the layout names, and a note for each that is drawn as a box though it was meant not to
-    /// be.
+    /// The model of each piece the layout names whose model is drawn (`Piece.drawsModel`: wall art with an image shows
+    /// the image instead, decision 1194), and a note for each that is drawn as a box though it was meant not to be.
     public static func pieceModels(for layout: Layout, in catalog: PieceCatalog) -> (
         models: [String: URL], notes: [String]
     ) {
@@ -187,7 +188,7 @@ public struct VisionExport: Sendable, Equatable {
                     "\(item.id) names the piece \(pieceID), which the catalog does not hold; it is drawn as a box.")
                 continue
             }
-            guard piece.modelFile != nil, models[pieceID] == nil, !noted.contains(pieceID) else { continue }
+            guard piece.drawsModel, models[pieceID] == nil, !noted.contains(pieceID) else { continue }
             switch catalog.modelURL(for: piece) {
             case .success(let url): models[pieceID] = url
             case .failure(let problem):

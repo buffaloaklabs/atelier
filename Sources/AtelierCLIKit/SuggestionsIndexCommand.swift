@@ -158,6 +158,9 @@ extension SuggestionsCommand {
             }
             let store = SuggestionsCommand.store
             try SuggestionsCommand.purgeExpired(store: store, console: console)
+            if let skipped = try? store.readJudgments().skippedLines {
+                SuggestionsCommand.tellSkippedJudgments(skipped, console: console)
+            }
             let feedFile = try feedURL(store: store, source: reader, console: console)
             let data: Data
             do {
@@ -396,7 +399,9 @@ extension SuggestionsCommand {
             let judgments: [String: SuggestionJudgmentLine]
             do {
                 products = try store.products()
-                judgments = try store.judgments()
+                let reading = try store.readJudgments()
+                judgments = reading.latest
+                SuggestionsCommand.tellSkippedJudgments(reading.skippedLines, console: console)
             } catch {
                 console.error(error.description)
                 throw ExitCode(1)

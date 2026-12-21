@@ -129,6 +129,9 @@
         var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         var isEditingText = false
+        /// Whether the inspector scrolls to the selected item's section when it appears: `--show-selected`, for a
+        /// screenshot of its fields (decision 1398).
+        var inspectorShowsSelection = false
         /// Whether the studio's window is the key window, which `KeyWindowObserver` keeps; a sheet or Settings being
         /// key makes it false, so the Edit menu leaves the layout alone (decision 670).
         var studioWindowIsKey = true
@@ -237,6 +240,8 @@
         var surfaceImageLibrary: SurfaceImageLibrary { SurfaceImageLibrary(house: house) }
         /// The house's images decoded for the sheets and the canvas (decisions 826 and 828).
         @ObservationIgnored let surfaceImageCache = SurfaceImageCache()
+        /// The sidebar's piece thumbnails (decision 1395).
+        @ObservationIgnored let pieceThumbnails = PieceThumbnails()
         /// Why the selected rug's image could not be set (decision 827).
         var rugImageProblem: String?
         /// The images iCloud Drive was asked for once this launch, by file name, and the asks under way (decision 828).
@@ -554,6 +559,12 @@
         @ObservationIgnored var styleRenderer: PieceStyleJudgingPass.Renderer = { piece, model in
             await StudioModel.renderForJudging(piece, model: model)
         }
+        /// Judge Styles of All Pieces…'s question, which shows while it is set (`StudioModel+JudgeAllStyles`, decision
+        /// 1396).
+        var judgeAllStylesQuestion: JudgeAllStylesQuestion?
+        /// Its run, shown under PIECES while it runs and as a summary after, until dismissed.
+        var judgeAllStyles: JudgeAllStylesRun?
+        @ObservationIgnored var judgeAllStylesTask: Task<Void, Never>?
         /// The room's style from its pieces, cached by layout and catalog.
         @ObservationIgnored var piecesStyleCache:
             (layout: Layout, pieces: [Piece], profiles: [String: Int], blend: PieceStyleBlend)?
@@ -594,6 +605,11 @@
         /// The piece sheet's drawing of its model, the pending one or the piece's (decision 682).
         var pieceSheetPreview: PieceSheetPreview?
         @ObservationIgnored var pieceSheetPreviewTask: Task<Void, Never>?
+        /// The wall art crop's photos drawn for the piece sheet, off the main actor (decision 1198).
+        var pieceSheetArtImages: ArtImages?
+        @ObservationIgnored var pieceSheetArtImagesTask: Task<Void, Never>?
+        /// A photo read again for the piece sheet after a capture set it aside (decision 1199).
+        @ObservationIgnored var artResumeTask: Task<Void, Never>?
         /// Retexture with Tripo…, shown in place of the placing step or a piece's sheet (decision 568).
         var retexture: RetextureState?
         @ObservationIgnored var retextureTask: Task<Void, Never>?

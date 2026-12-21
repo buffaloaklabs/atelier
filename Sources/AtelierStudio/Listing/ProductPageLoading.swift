@@ -6,6 +6,13 @@ import Foundation
 public protocol ProductPageLoading: Sendable {
     func load(_ url: URL, progress: @escaping @Sendable (PageLoadProgress) -> Void) async throws(PageLoadError)
         -> ProductPage
+    /// Whether the page was captured elsewhere, in Safari through Send to Drawing Room, and not loaded by the hidden
+    /// view (decision 1397).
+    var isCapturedPage: Bool { get }
+}
+
+extension ProductPageLoading {
+    public var isCapturedPage: Bool { false }
 }
 
 /// Where a page load stands, for the sheet's progress line.

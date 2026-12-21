@@ -210,6 +210,23 @@
             }
         }
 
+        /// `--listing-own-photo` adds a made-up photo of the owner's to the offer, only over a script (decision 1280).
+        @Test func listingOwnPhotoNeedsAScriptedListing() throws {
+            let options = try StudioLaunchOptions.parse(
+                ["app"] + house + script + url + ["--listing-stop", "offer", "--listing-own-photo"])
+            #expect(options.listingOwnPhoto)
+            #expect(try !StudioLaunchOptions.parse(["app"] + house + script + url).listingOwnPhoto)
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--listing-own-photo", "without --listing-script")
+            ) {
+                try StudioLaunchOptions.parse(["app"] + house + ["--listing-own-photo"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-own-photo", "without --listing-url"))
+            {
+                try StudioLaunchOptions.parse(["app"] + house + script + ["--listing-own-photo"])
+            }
+        }
+
         @Test func stopValuesParse() throws {
             for stop in StudioLaunchOptions.ListingStop.allCases {
                 let options = try StudioLaunchOptions.parse(
@@ -233,6 +250,25 @@
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-url", "--compare-all")) {
                 try StudioLaunchOptions.parse(["app"] + house + script + url + ["--compare-all"])
             }
+        }
+
+        /// `art-crop`: the piece sheet over a wall art listing's best photo, its crop proposed (decision 1200). The
+        /// shot's script reads the framed print's page as wall art and serves the made-up framed print for its
+        /// second photo.
+        @Test func artCropIsAListingStop() throws {
+            let art = ["--listing-script", "Fixtures/studio/listing-script-wall-art.json"]
+            let address = ["--listing-url", "https://shop.example.com/made-up-framed-print"]
+            let options = try StudioLaunchOptions.parse(
+                ["app"] + house + art + address + ["--listing-stop", "art-crop"])
+            #expect(options.listingStop == .artCrop)
+            #expect(StudioLaunchOptions.ListingStop(rawValue: "art-crop") == .artCrop)
+            let fixtures = try FixtureCatalog()
+            let wallArt = try ContractCoding.decoder.decode(
+                ListingScript.self,
+                from: Data(contentsOf: fixtures.root.appending(path: "studio/listing-script-wall-art.json")))
+            #expect(wallArt.page == "listings/pages/wall-art-framed.page.json")
+            #expect(wallArt.kind == .wallArt)
+            #expect(wallArt.artPhoto == 1)
         }
     }
 #endif
