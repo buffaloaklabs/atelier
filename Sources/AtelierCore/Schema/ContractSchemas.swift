@@ -14,6 +14,7 @@ public enum ContractSchemas {
         (HistoryEntry.schemaName, HistoryEntry.jsonSchema),
         (DesignBrief.schemaName, DesignBrief.jsonSchema),
         (DesignProfile.schemaName, DesignProfile.jsonSchema),
+        (LearnedTargets.schemaName, LearnedTargets.jsonSchema),
         (PieceList.schemaName, PieceList.jsonSchema),
         (CatalogEntry.schemaName, CatalogEntry.jsonSchema),
         (CatalogLine.schemaName, CatalogLine.jsonSchema),
@@ -31,7 +32,7 @@ public enum ContractSchemas {
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
             HistoryEntry.self, RoomTypeChange.self, RoomUpdateRecord.self, RoomAnswer.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
-            DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
+            DesignProfile.self, LearnedTargets.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
@@ -923,6 +924,37 @@ extension ProfileSelection: SchemaDescribed {
             ],
             optional: ["heightBias"],
             description: "Which furniture a profile leans toward.")
+    }
+}
+
+extension LearnedTargets: SchemaDescribed {
+    public static let schemaName = "LearnedTargets"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "targets": .array(
+                    items: .record(
+                        [
+                            "tendency": Tendency.reference,
+                            "acceptedAt": .date,
+                            "liked": .integer,
+                            "disliked": .integer,
+                            "roomTypes": .array(items: .cases(of: RoomType.self), minItems: nil),
+                        ],
+                        description: "An accepted target, with the liked and disliked layouts it was fitted from."),
+                    minItems: nil),
+                "declined": .array(
+                    items: .record(
+                        ["proposed": Tendency.reference, "sampleCount": .integer, "declinedAt": .date],
+                        description: "A proposal turned down, with the measure's sample count then."),
+                    minItems: nil),
+                "history": .array(
+                    items: .record(
+                        ["action": .cases(of: Change.Action.self), "tendency": Tendency.reference, "date": .date]),
+                    minItems: nil),
+            ],
+            description: "learned.json: the targets the owner accepted from their ratings and kept layouts.")
     }
 }
 

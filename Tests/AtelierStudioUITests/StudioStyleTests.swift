@@ -54,6 +54,28 @@
             #expect(model.fitProfile?.id == "owner")
         }
 
+        /// The studio's loader reads the learned targets of the data directory, which alone make a personal profile
+        /// (decision 1240).
+        @Test func theStudioLoadsTheLearnedTargets() throws {
+            let data = FileManager.default.temporaryDirectory.appending(path: "learned-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: data) }
+            let environment = ["ATELIER_DATA_DIR": data.path]
+            let file = Playbook.standardLearnedTargets(environment: environment)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var learned = LearnedTargets()
+            learned.targets = [
+                LearnedTargets.Target(
+                    tendency: Tendency(measure: .lowness, minimum: 0.6, maximum: nil),
+                    acceptedAt: Date(timeIntervalSince1970: 1_790_000_000), liked: 6, disliked: 4,
+                    roomTypes: [.livingRoom])
+            ]
+            try ContractCoding.encoder.encode(learned).write(to: file)
+            let loaded = try #require(StudioPlaybook.load(environment: environment)).get()
+            #expect(loaded.personal?.id == DesignProfile.learnedOnlyID)
+            #expect(loaded.learned == learned)
+        }
+
         /// A personal profile whose ID a design profile has is left out everywhere: the choices, the session's
         /// profiles and a layout's lookup all take the design profile (decision 304).
         @Test func aPersonalProfileSharingADesignProfilesIDIsLeftOut() throws {

@@ -15,6 +15,11 @@ public enum PlaybookWarning: Sendable, Equatable, CustomStringConvertible {
     /// A Markdown file the loader does not read, since it is neither at the top of the directory nor directly in
     /// `profiles/`, by its path relative to the directory.
     case ignoredFile(origin: Origin, path: String)
+    /// The learned targets' file cannot be read, is newer than this build reads or is not valid, so none of its
+    /// targets reaches the personal profile (decision 1240). `path` is the file's full path.
+    case learnedTargetsIgnored(path: String, reason: String)
+    /// One learned target is left out of the personal profile. `path` is the learned targets' file's full path.
+    case learnedTargetSkipped(path: String, measure: TendencyMeasure, reason: String)
 
     public var description: String {
         switch self {
@@ -23,6 +28,10 @@ public enum PlaybookWarning: Sendable, Equatable, CustomStringConvertible {
         case .ignoredFile(let origin, let path):
             "\(origin.rawValue) \(path): not read; playbook files go at the top of the directory and profiles "
                 + "directly in profiles/"
+        case .learnedTargetsIgnored(let path, let reason):
+            "learned targets \(path): ignored; \(reason)"
+        case .learnedTargetSkipped(let path, let measure, let reason):
+            "learned targets \(path): the target for '\(measure.rawValue)' is skipped; \(reason)"
         }
     }
 }
@@ -35,19 +44,28 @@ public enum PlaybookWarning: Sendable, Equatable, CustomStringConvertible {
 /// deeper in `profiles/`, is not read and gives a warning. The override, `ATELIER_DATA_DIR/playbook`,
 /// has the same shape: a file at a shipped file's relative path replaces it, a new path adds a file, and a profile
 /// with a shipped profile's `id` replaces it, else is added. The personal profile is one file,
-/// `ATELIER_DATA_DIR/profile.md`.
+/// `ATELIER_DATA_DIR/profile.md`, to which the loader adds the owner's accepted learned targets,
+/// `ATELIER_DATA_DIR/taste/learned.json`, for the measures the file does not target (decision 1240).
 public struct Playbook: Sendable {
     /// Every playbook file, sorted by path.
     public var files: [PlaybookFile]
     /// The shipped profiles in file-name order, each replaced in place by an override profile with its `id`, then the
     /// override's new profiles in file-name order.
     public var profiles: [DesignProfile]
+    /// The owner's personal profile with the learned targets merged in, or one made from the learned targets alone when
+    /// there is no hand-written one; `nil` with neither.
     public var personal: DesignProfile?
+    /// The personal profile as `profile.md` has it, before the merge; `nil` when there is no such file.
+    public var handWrittenPersonal: DesignProfile?
+    /// The learned targets as read and validated; `nil` when there is no file, or when it was ignored
+    /// (`PlaybookWarning.learnedTargetsIgnored`).
+    public var learned: LearnedTargets?
     public var warnings: [PlaybookWarning]
     /// The full path each profile was read from, by `id`, which its lint findings name. The lint names a profile it
     /// has no path for `profiles/<id>.md`.
     public var profilePaths: [String: String]
-    /// The full path the personal profile was read from, which its warnings and lint findings name.
+    /// The full path the personal profile was read from, which its warnings and lint findings name: the learned
+    /// targets' file for a profile made from them alone.
     public var personalPath: String?
 
     public init(
@@ -56,7 +74,9 @@ public struct Playbook: Sendable {
         personal: DesignProfile?,
         warnings: [PlaybookWarning],
         profilePaths: [String: String] = [:],
-        personalPath: String? = nil
+        personalPath: String? = nil,
+        handWrittenPersonal: DesignProfile? = nil,
+        learned: LearnedTargets? = nil
     ) {
         self.files = files
         self.profiles = profiles
@@ -64,6 +84,8 @@ public struct Playbook: Sendable {
         self.warnings = warnings
         self.profilePaths = profilePaths
         self.personalPath = personalPath
+        self.handWrittenPersonal = handWrittenPersonal
+        self.learned = learned
     }
 
     /// The profile with `id`, shipped or the override's.
@@ -78,8 +100,12 @@ public struct Playbook: Sendable {
     /// refused under `shipped` and read under `override`; two profiles with one `id` in one directory are refused; the
     /// personal profile must have `kind` `personal`. Every error names the file by its full path, and a lint finding
     /// names the full path of the file it is in.
+    ///
+    /// `learnedTargets` fills the measures the personal profile does not target (`merge(_:into:)`), and alone makes a
+    /// personal profile. A file there that cannot be used is ignored with a warning rather than refused, since the
+    /// owner never writes it by hand and an error would stop every prompt.
     public static func load(
-        from shipped: URL, override: URL? = nil, personalProfile: URL? = nil
+        from shipped: URL, override: URL? = nil, personalProfile: URL? = nil, learnedTargets: URL? = nil
     ) throws(PlaybookError) -> Playbook {
         let shippedLayer = try Layer.read(shipped, isShipped: true)
         let overrideLayer = try override.flatMap { url throws(PlaybookError) in
@@ -105,6 +131,21 @@ public struct Playbook: Sendable {
             guard profile.kind == .personal else { throw .personalProfileKind(path: personalProfile.path) }
             personal = (profile, personalProfile)
         }
+        let handWritten = personal?.profile
+
+        var learned: LearnedTargets?
+        var learnedWarnings: [PlaybookWarning] = []
+        if let learnedTargets, FileManager.default.fileExists(atPath: learnedTargets.path) {
+            switch readLearned(learnedTargets) {
+            case .success(let read):
+                learned = read
+                if let merged = merge(read.targets.map(\.tendency), into: handWritten) {
+                    personal = (merged, personal?.url ?? learnedTargets)
+                }
+            case .failure(let ignored):
+                learnedWarnings.append(.learnedTargetsIgnored(path: learnedTargets.path, reason: ignored.reason))
+            }
+        }
 
         let sortedFiles = files.keys.sorted().compactMap { files[$0] }
         var warnings: [PlaybookWarning] = shippedLayer.ignored.map { .ignoredFile(origin: .shipped, path: $0) }
@@ -119,12 +160,13 @@ public struct Playbook: Sendable {
                 .profile(origin: .personal, path: personal.url.path, id: personal.profile.id, warning: $0)
             }
         }
+        warnings += learnedWarnings
 
         let playbook = Playbook(
             files: sortedFiles.map(\.file), profiles: profiles.map(\.profile), personal: personal?.profile,
             warnings: warnings,
             profilePaths: Dictionary(profiles.map { ($0.profile.id, $0.url.path) }, uniquingKeysWith: { $1 }),
-            personalPath: personal?.url.path)
+            personalPath: personal?.url.path, handWrittenPersonal: handWritten, learned: learned)
 
         // A playbook file's findings carry its relative path; they name the full path it was read from. A profile's
         // already name the full path, through `profilePaths`.
@@ -139,6 +181,39 @@ public struct Playbook: Sendable {
                 })
         }
         return playbook
+    }
+
+    /// `handWritten` with each of `learned` whose measure it does not target added after its own targets, in
+    /// `TendencyMeasure.allCases` order. With no hand-written profile, a profile of `learned` alone, or `nil` when
+    /// `learned` is empty.
+    private static func merge(_ learned: [Tendency], into handWritten: DesignProfile?) -> DesignProfile? {
+        // Task 2: skip each target that conflicts with a rule, with a `learnedTargetSkipped` warning.
+        let added = TendencyMeasure.allCases.compactMap { measure in
+            handWritten?.target(measure) == nil ? learned.first { $0.measure == measure } : nil
+        }
+        guard var merged = handWritten else { return added.isEmpty ? nil : .learnedOnly(added) }
+        merged.tendencies += added
+        return merged
+    }
+
+    /// Why a learned targets' file is not used.
+    private struct LearnedFileProblem: Error {
+        var reason: String
+    }
+
+    private static func readLearned(_ url: URL) -> Result<LearnedTargets, LearnedFileProblem> {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            return .failure(LearnedFileProblem(reason: "it cannot be read: \(error.localizedDescription)"))
+        }
+        do throws(ValidationError) {
+            return .success(try LearnedTargets.parse(data))
+        } catch {
+            let issues = error.issues.map(\.description).joined(separator: "; ")
+            return .failure(LearnedFileProblem(reason: "it is not valid: \(issues)"))
+        }
     }
 
     /// `ATELIER_PLAYBOOK_DIR` when set, else the first `Playbook/` directory holding a `general.md` in `start` or one
@@ -176,6 +251,14 @@ public struct Playbook: Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL {
         DataDirectory.url(environment: environment).appendingPathComponent("profile.md")
+    }
+
+    /// `ATELIER_DATA_DIR/taste/learned.json`, by default
+    /// `~/Library/Application Support/Atelier/taste/learned.json`.
+    public static func standardLearnedTargets(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
+        DataDirectory.url(environment: environment).appendingPathComponent("taste/learned.json")
     }
 
     // MARK: - Reading a directory

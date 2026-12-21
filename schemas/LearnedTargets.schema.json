@@ -1,0 +1,162 @@
+{
+  "$defs" : {
+    "Tendency" : {
+      "additionalProperties" : false,
+      "description" : "A profile's target for one reading of a layout: at least one bound, either open.",
+      "properties" : {
+        "maximum" : {
+          "description" : "Inclusive, in the measure's unit.",
+          "type" : "number"
+        },
+        "measure" : {
+          "enum" : [
+            "openFloor",
+            "symmetry",
+            "focalAxisOffset",
+            "floated",
+            "seatingGroups",
+            "seatsServed",
+            "lowness",
+            "tallPieces",
+            "tallPiecesAgainstWalls",
+            "lampsPerTenSquareMeters",
+            "ceilingLightShare",
+            "rugs",
+            "rugsOffDirections",
+            "plants",
+            "angledPieces",
+            "storageWalls",
+            "casesUnderWindows",
+            "naturalFocalZones",
+            "diningGap"
+          ],
+          "type" : "string"
+        },
+        "minimum" : {
+          "description" : "Inclusive, in the measure's unit.",
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "measure"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "learned.json: the targets the owner accepted from their ratings and kept layouts.",
+  "properties" : {
+    "declined" : {
+      "items" : {
+        "additionalProperties" : false,
+        "description" : "A proposal turned down, with the measure's sample count then.",
+        "properties" : {
+          "declinedAt" : {
+            "description" : "ISO 8601 date and time.",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+            "type" : "string"
+          },
+          "proposed" : {
+            "$ref" : "#/$defs/Tendency"
+          },
+          "sampleCount" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "declinedAt",
+          "proposed",
+          "sampleCount"
+        ],
+        "type" : "object"
+      },
+      "type" : "array"
+    },
+    "history" : {
+      "items" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "action" : {
+            "enum" : [
+              "accepted",
+              "removed",
+              "declined"
+            ],
+            "type" : "string"
+          },
+          "date" : {
+            "description" : "ISO 8601 date and time.",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+            "type" : "string"
+          },
+          "tendency" : {
+            "$ref" : "#/$defs/Tendency"
+          }
+        },
+        "required" : [
+          "action",
+          "date",
+          "tendency"
+        ],
+        "type" : "object"
+      },
+      "type" : "array"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    },
+    "targets" : {
+      "items" : {
+        "additionalProperties" : false,
+        "description" : "An accepted target, with the liked and disliked layouts it was fitted from.",
+        "properties" : {
+          "acceptedAt" : {
+            "description" : "ISO 8601 date and time.",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+            "type" : "string"
+          },
+          "disliked" : {
+            "type" : "integer"
+          },
+          "liked" : {
+            "type" : "integer"
+          },
+          "roomTypes" : {
+            "items" : {
+              "enum" : [
+                "livingRoom",
+                "bedroom",
+                "homeOffice",
+                "diningRoom",
+                "other",
+                "unspecified"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "tendency" : {
+            "$ref" : "#/$defs/Tendency"
+          }
+        },
+        "required" : [
+          "acceptedAt",
+          "disliked",
+          "liked",
+          "roomTypes",
+          "tendency"
+        ],
+        "type" : "object"
+      },
+      "type" : "array"
+    }
+  },
+  "required" : [
+    "declined",
+    "history",
+    "schemaVersion",
+    "targets"
+  ],
+  "type" : "object"
+}
