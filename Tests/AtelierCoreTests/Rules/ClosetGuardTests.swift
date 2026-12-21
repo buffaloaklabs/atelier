@@ -8,7 +8,7 @@ import Testing
 struct ClosetGuardTests {
     /// The folders that hold the rules, and the names their code must not use.
     static let guardedFolders = ["Sources/AtelierCore/Rules/Hard", "Sources/AtelierCore/Rules/Soft"]
-    static let forbidden = ["closets", "Closet", "ClosetRegions"]
+    static let forbidden = ["closets", "Closet", "ClosetRegions", "closet(behind"]
 
     @Test func noRuleFileReadsACloset() throws {
         let repo = fixturesRoot.deletingLastPathComponent()
@@ -29,6 +29,36 @@ struct ClosetGuardTests {
             }
         }
         #expect(files > 30)
+        #expect(found.isEmpty, "\(found)")
+    }
+
+    /// The search's folders, the four files through which it reaches closets, and the names other files must not use:
+    /// the solver, repair and improve read closets only through `ClosetRegions`, in their entry files (decision 1316).
+    static let searchFolders = [
+        "Sources/AtelierCore/Solver", "Sources/AtelierCore/Repair", "Sources/AtelierCore/Improve",
+    ]
+    static let searchEntryFiles: Set<String> = ["LayoutSolver.swift", "LayoutRepairer.swift", "LayoutImprover.swift"]
+    static let searchForbidden = ["closets", "Closet(", "asRoom", "closet(behind"]
+
+    @Test func theSearchReachesClosetsOnlyThroughClosetRegions() throws {
+        let repo = fixturesRoot.deletingLastPathComponent()
+        var found: [String] = []
+        var files = 0
+        for folder in Self.searchFolders {
+            let folderURL = repo.appending(path: folder)
+            let enumerator = FileManager.default.enumerator(at: folderURL, includingPropertiesForKeys: nil)
+            while let url = enumerator?.nextObject() as? URL {
+                guard url.pathExtension == "swift", !Self.searchEntryFiles.contains(url.lastPathComponent) else {
+                    continue
+                }
+                files += 1
+                let text = try String(contentsOf: url, encoding: .utf8)
+                for name in Self.searchForbidden where text.contains(name) {
+                    found.append("\(folder)/\(url.lastPathComponent): \(name)")
+                }
+            }
+        }
+        #expect(files > 10)
         #expect(found.isEmpty, "\(found)")
     }
 }

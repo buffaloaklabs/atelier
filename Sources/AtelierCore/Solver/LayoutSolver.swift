@@ -56,8 +56,43 @@ public enum LayoutSolver {
     /// rounds, it returns no layout and the note `canceledNote`, so a canceled solve never returns a partial result. It
     /// runs on the calling task for its whole length (seconds), spreading its work over `workers` threads with
     /// `DispatchQueue.concurrentPerform`, so a caller on an actor should call it from a detached task.
+    ///
+    /// Kept items that stand in a closet (`ClosetRegions`) are set aside: the search places the intent around the
+    /// room's kept items alone and proposes poses in the room's outline only, and every layout it returns has the
+    /// closet items rejoined at their poses, its report and objective those of the rejoined layout (decision 1316).
     public static func solve(_ input: SolverInput) async -> SolverOutput {
-        SolverRun(input: input).run()
+        let closetItems = input.keptItems.filter { ClosetRegions.closetID(of: $0, in: input.room.room) != nil }
+        guard !closetItems.isEmpty else { return SolverRun(input: input).run() }
+        return solve(input, settingAside: closetItems)
+    }
+
+    /// `solve(_:)` with `closetItems`, kept items standing in closets, set aside and rejoined (decision 1316). An intent
+    /// that does not validate against every kept item is answered as `SolverRun` answers it. The search's budget keeps
+    /// back one evaluation per layout asked for, for the rejoined layouts' final reports, which `evaluations` counts.
+    static func solve(_ input: SolverInput, settingAside closetItems: [PlacedItem]) -> SolverOutput {
+        guard (try? input.intent.validated(in: input.room.room, keptItems: input.keptItems)) != nil else {
+            return SolverRun(input: input).run()
+        }
+        let closetIDs = Set(closetItems.map(\.id))
+        var roomInput = input
+        roomInput.keptItems = input.keptItems.filter { !closetIDs.contains($0.id) }
+        roomInput.options.evaluationBudget = max(input.options.evaluationBudget - max(input.options.count, 0), 0)
+        var output = SolverRun(input: roomInput).run()
+        let constants = input.room.constants
+        for index in output.layouts.indices {
+            var scored = output.layouts[index]
+            scored.layout = ClosetRegions.rejoin(scored.layout, closetItems)
+            scored.report = RuleCatalog.standard.evaluate(
+                prepared: input.room, layout: scored.layout, mode: .full, profile: input.profile)
+            // The fit reads the room's items alone (`TendencyReadings.measure`), so only the report's term changes.
+            if let fit = scored.fit {
+                scored.objective =
+                    scored.report.softScore - constants.profileTermWeight * fit.searchMiss(constants: constants)
+            }
+            output.layouts[index] = scored
+        }
+        output.evaluations += output.layouts.count
+        return output
     }
 
     /// What a candidate is ranked by: its hard failures, fewest first; then its score, with ties broken by the

@@ -38,11 +38,20 @@ public enum LayoutRepairer {
     /// Repairs a validated `layout` in the room `room` holds. Under `profile`, every evaluation reads it, so its
     /// deferrals apply to the floor, the screens and the result's report; the yaws snapping turns to are chosen by
     /// `options` (`snapsRugs`, `extraYaws`), which a caller sets from the same profile.
+    ///
+    /// A layout with items standing in closets (`ClosetRegions`) is repaired in parts (decision 1316): the room's items
+    /// as today, and each closet whose items fail a hard rule as the small room `Closet.asRoom(in:)` builds, under the
+    /// rules its items answer to; a part's rejection rejects the whole (`ClosetRepair`). No clearing move takes an item
+    /// from one region to another, so none puts a room item in an empty closet either.
     public static func repair(
         _ layout: Layout, in room: PreparedRoom, options: RepairOptions = .standard, profile: DesignProfile? = nil
     ) -> RepairResult {
+        if let parts = ClosetRepair(layout: layout, prepared: room, options: options, profile: profile) {
+            return parts.run(evaluationCap: nil, accepting: nil).result
+        }
         var session = RepairSession(
-            layout: layout, prepared: room, options: options, budgets: .standard, probe: nil, profile: profile)
+            layout: layout, prepared: room, options: options, budgets: .standard, probe: nil, profile: profile,
+            accepting: ClosetRepair.keepingRegions(of: layout, in: room.room, accepting: nil))
         return session.run()
     }
 
@@ -59,9 +68,13 @@ public enum LayoutRepairer {
         _ layout: Layout, in room: PreparedRoom, options: RepairOptions = .standard, evaluationCap: Int? = nil,
         profile: DesignProfile? = nil, accepting: (@Sendable (Layout) -> Bool)? = nil
     ) -> (result: RepairResult, evaluations: Int) {
+        if let parts = ClosetRepair(layout: layout, prepared: room, options: options, profile: profile) {
+            return parts.run(evaluationCap: evaluationCap, accepting: accepting)
+        }
         var session = RepairSession(
             layout: layout, prepared: room, options: options, budgets: .standard, probe: nil,
-            evaluationCap: evaluationCap, profile: profile, accepting: accepting)
+            evaluationCap: evaluationCap, profile: profile,
+            accepting: ClosetRepair.keepingRegions(of: layout, in: room.room, accepting: accepting))
         let result = session.run()
         return (result, session.evaluations.value)
     }
@@ -189,7 +202,11 @@ struct RepairSession {
     let options: RepairOptions
     let original: Layout
     let directions: RoomDirections
-    let catalog = RuleCatalog.standard
+    /// The rules every evaluation runs: the standard catalog, or a closet's rules when a closet's items are repaired
+    /// as a small room (decision 1316).
+    let catalog: RuleCatalog
+    /// `catalog`'s hard rules that measure geometry alone (`geometricRules(of:)`).
+    let geometric: RuleCatalog
     let probe: (([PlacedItem]) -> Void)?
     let budgets: RepairBudgets
     let inputReport: RuleReport
@@ -242,8 +259,11 @@ struct RepairSession {
     init(
         layout: Layout, prepared: PreparedRoom, options: RepairOptions, budgets: RepairBudgets,
         probe: (([PlacedItem]) -> Void)?, evaluationCap: Int? = nil, profile: DesignProfile? = nil,
-        accepting: (@Sendable (Layout) -> Bool)? = nil
+        accepting: (@Sendable (Layout) -> Bool)? = nil, catalog: RuleCatalog = .standard,
+        geometric: RuleCatalog = RepairSession.geometricRules
     ) {
+        self.catalog = catalog
+        self.geometric = geometric
         self.accepting = accepting
         self.profile = profile
         self.evaluationCap = evaluationCap
@@ -254,7 +274,7 @@ struct RepairSession {
         self.current = layout
         self.directions = RoomDirections(prepared.room)
         self.probe = probe
-        let report = RuleCatalog.standard.evaluate(
+        let report = catalog.evaluate(
             prepared: prepared, layout: layout, mode: .full, profile: profile, counting: evaluations)
         self.inputReport = report
         self.floor = options.softScoreFloor * report.softScore
@@ -851,12 +871,19 @@ struct RepairSession {
     }
 
     /// The hard rules that measure geometry alone, without routes: cheap to run before the full hard evaluation.
-    static let geometricRules = RuleCatalog(
-        rules: RuleCatalog.standard.rules.filter { $0.severity == .hard && $0.id != "passageConnectivity" })
+    static let geometricRules = geometricRules(of: .standard)
+
+    /// `catalog`'s hard rules that measure geometry alone.
+    static func geometricRules(of catalog: RuleCatalog) -> RuleCatalog {
+        RuleCatalog(rules: catalog.rules.filter { $0.severity == .hard && $0.id != "passageConnectivity" })
+    }
 
     /// Judges candidates for one failure against the layout as it stands: pure, so many can run at once.
     struct Judge: Sendable {
         let prepared: PreparedRoom
+        /// The session's rules, and their geometric hard rules (`RepairSession.catalog`, `.geometric`).
+        let catalog: RuleCatalog
+        let geometric: RuleCatalog
         let base: Layout
         let target: RepairFailure
         let counts: [String: Int]
@@ -881,13 +908,13 @@ struct RepairSession {
             var layout = base
             for (index, item) in candidate.items { layout.items[index] = item }
             if screen {
-                let geometric = RepairFailure.counts(
+                let screened = RepairFailure.counts(
                     RepairFailure.all(
-                        in: RepairSession.geometricRules.evaluate(
+                        in: geometric.evaluate(
                             prepared: prepared, layout: layout, mode: .hardOnly, counting: evaluations)))
-                if geometric.contains(where: { $0.value > counts[$0.key, default: 0] }) { return .setAside }
+                if screened.contains(where: { $0.value > counts[$0.key, default: 0] }) { return .setAside }
             }
-            let report = RuleCatalog.standard.evaluate(
+            let report = catalog.evaluate(
                 prepared: prepared, layout: layout, mode: .hardOnly, profile: profile, counting: evaluations)
             let after = RepairFailure.all(in: report)
             let afterCounts = RepairFailure.counts(after)
@@ -895,7 +922,7 @@ struct RepairSession {
             let added = after.filter { afterCounts[$0.key, default: 0] > counts[$0.key, default: 0] }
             guard added.isEmpty else { return cleared ? .newFailures(layout, report, added) : .rejected }
             guard cleared else { return .rejected }
-            let scores = RuleCatalog.standard.evaluate(
+            let scores = catalog.evaluate(
                 prepared: prepared, layout: layout, mode: .scores, profile: profile, counting: evaluations)
             guard scores.softScore < floor - 1e-9 else {
                 // A move may not zero a soft finding the input passed, whatever it names, however much margin the
@@ -937,7 +964,8 @@ struct RepairSession {
 
     func judge(for target: RepairFailure, counts: [String: Int]) -> Judge {
         Judge(
-            prepared: prepared, base: current, target: target, counts: counts, floor: floor,
+            prepared: prepared, catalog: catalog, geometric: geometric, base: current, target: target, counts: counts,
+            floor: floor,
             inputScores: Dictionary(
                 inputReport.summaries.compactMap { summary in summary.score.map { (summary.ruleID, $0) } },
                 uniquingKeysWith: { first, _ in first }),
@@ -1847,5 +1875,178 @@ extension RuleCatalog {
     ) -> RuleReport {
         count.add()
         return evaluate(prepared: prepared, layout: layout, mode: mode, profile: profile)
+    }
+}
+
+/// The repair of a layout with items standing in closets, in parts (decision 1316).
+///
+/// The room's items are repaired as a layout without closet items is, in the room. Each closet whose items the input
+/// report fails on a hard rule is repaired by the same session over the closet as a small room (`PreparedRoom.closets`,
+/// built by `Closet.asRoom(in:)`), its items alone, no zones, under the rules its items answer to (a walk-in's or a
+/// reach-in's, `ClosetEvaluation`) and no profile, since no closet finding defers. Every clearing candidate of a part
+/// must keep each of its items in the region it stood in, and the caller's predicate judges the whole layout the
+/// candidate makes. The parts are joined in the input's item order and judged once more in the room; the first part
+/// rejected, the room's then each closet's in the room's order, rejects the whole, a closet's reason starting
+/// "In <closet-id>: ".
+struct ClosetRepair {
+    let layout: Layout
+    let prepared: PreparedRoom
+    let options: RepairOptions
+    let profile: DesignProfile?
+    /// The room's items, and those of any closet that could not be prepared as a room, which the room checks.
+    let roomLayout: Layout
+    /// Each prepared closet holding items, in the room's closet order.
+    let parts: [(closet: PreparedRoom.PreparedCloset, items: [PlacedItem])]
+
+    /// `nil` when no item stands in a closet the room prepares, so the caller repairs as before.
+    init?(layout: Layout, prepared: PreparedRoom, options: RepairOptions, profile: DesignProfile?) {
+        guard !prepared.closets.isEmpty else { return nil }
+        let split = ClosetRegions.split(layout, in: prepared.room)
+        guard !split.closets.isEmpty else { return nil }
+        var roomLayout = split.room
+        var parts: [(closet: PreparedRoom.PreparedCloset, items: [PlacedItem])] = []
+        for group in split.closets {
+            if let closet = prepared.closets.first(where: { $0.closetID == group.closetID }) {
+                parts.append((closet, group.items))
+            } else {
+                roomLayout = ClosetRegions.rejoin(roomLayout, group.items)
+            }
+        }
+        guard !parts.isEmpty else { return nil }
+        self.layout = layout
+        self.prepared = prepared
+        self.options = options
+        self.profile = profile
+        self.roomLayout = roomLayout
+        self.parts = parts
+    }
+
+    /// `accepting`, refusing first every layout in which an item of `layout` stands in another region than it does in
+    /// `layout`; `accepting` itself in a room without closets.
+    static func keepingRegions(of layout: Layout, in room: Room, accepting: (@Sendable (Layout) -> Bool)?)
+        -> (@Sendable (Layout) -> Bool)?
+    {
+        guard room.closets?.isEmpty == false else { return accepting }
+        let regions = Dictionary(
+            layout.items.map { ($0.id, ClosetRegions.closetID(of: $0, in: room)) },
+            uniquingKeysWith: { first, _ in first })
+        return { candidate in
+            candidate.items.allSatisfy { item in
+                regions[item.id].map { ClosetRegions.closetID(of: item, in: room) == $0 } ?? true
+            } && accepting?(candidate) != false
+        }
+    }
+
+    /// The repair, and the evaluations it made: the input's report and the joined layout's in the room, and every
+    /// part's. With `evaluationCap`, each part may make what the parts before it left, less the two in the room.
+    func run(evaluationCap: Int?, accepting: (@Sendable (Layout) -> Bool)?) -> (result: RepairResult, evaluations: Int)
+    {
+        let catalog = RuleCatalog.standard
+        let inputReport = catalog.evaluate(prepared: prepared, layout: layout, mode: .full, profile: profile)
+        var evaluations = 1
+        let original = layout
+        func capLeft() -> Int? { evaluationCap.map { max($0 - evaluations - 1, 1) } }
+        // `items` replaced in the input by ID: the whole layout a part's candidate makes.
+        @Sendable func whole(_ items: [PlacedItem]) -> Layout {
+            let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var joined = original
+            joined.items = original.items.map { byID[$0.id] ?? $0 }
+            return joined
+        }
+        // A part's candidate is judged as the whole layout it makes.
+        let acceptsWhole = Self.keepingRegions(of: layout, in: prepared.room, accepting: accepting)
+        let acceptsPart: @Sendable (Layout) -> Bool = { acceptsWhole?(whole($0.items)) != false }
+
+        var results: [(closetID: String?, result: RepairResult)] = []
+        var room = RepairSession(
+            layout: roomLayout, prepared: prepared, options: options, budgets: .standard, probe: nil,
+            evaluationCap: capLeft(), profile: profile, accepting: acceptsPart)
+        results.append((nil, room.run()))
+        evaluations += room.evaluations.value
+
+        let failing = Set(
+            inputReport.findings.filter { $0.severity == .hard && $0.status == .fail }.flatMap(\.itemIDs))
+        for (closet, items) in parts where results.allSatisfy({ $0.result.rejection == nil }) {
+            guard items.contains(where: { failing.contains($0.id) }) else { continue }
+            var closetLayout = layout
+            closetLayout.roomID = closet.closetID
+            closetLayout.items = items
+            closetLayout.zones = []
+            let closetCatalog = RuleCatalog(
+                rules: closet.isWalkIn
+                    ? ClosetEvaluation.walkInRules(of: catalog) : ClosetEvaluation.reachInRules(of: catalog))
+            var session = RepairSession(
+                layout: closetLayout, prepared: closet.room, options: options, budgets: .standard, probe: nil,
+                evaluationCap: capLeft(), profile: nil, accepting: acceptsPart, catalog: closetCatalog,
+                geometric: RepairSession.geometricRules(of: closetCatalog))
+            results.append((closet.closetID, session.run()))
+            evaluations += session.evaluations.value
+        }
+
+        // Every item's entry, in the input's order, from the part that holds it.
+        var entries: [String: RepairEntry] = [:]
+        for part in results {
+            for var entry in part.result.log {
+                if let closetID = part.closetID, entry.action == .rejected {
+                    entry.note = "In \(closetID): \(entry.note)"
+                }
+                entries[entry.itemID] = entry
+            }
+        }
+        let log = layout.items.map { item in
+            entries[item.id]
+                ?? RepairEntry(
+                    itemID: item.id, action: .kept, ruleID: nil, displacement: 0, rotation: 0,
+                    note: "Left where it was.")
+        }
+        let snapsRefused = results.reduce(0) { $0 + $1.result.snapsRefusedForScore }
+
+        func rejected(_ rejection: RepairResult.Rejection) -> (result: RepairResult, evaluations: Int) {
+            let kept = log.map { entry in
+                rejection.itemIDs.contains(entry.itemID)
+                    ? entry
+                    : RepairEntry(
+                        itemID: entry.itemID, action: .kept, ruleID: nil, displacement: 0, rotation: 0,
+                        note: "Left where it was.")
+            }
+            return (
+                RepairResult(
+                    layout: nil, report: inputReport, log: kept, itemsMoved: 0, itemsSnapped: 0,
+                    totalDisplacement: 0, softScoreBefore: inputReport.softScore, softScoreAfter: nil,
+                    rejection: rejection, snapsRefusedForScore: snapsRefused),
+                evaluations
+            )
+        }
+
+        for part in results {
+            guard var rejection = part.result.rejection else { continue }
+            if let closetID = part.closetID { rejection.message = "In \(closetID): \(rejection.message)" }
+            return rejected(rejection)
+        }
+
+        let joined = whole(results.flatMap { $0.result.layout?.items ?? [] })
+        let report = catalog.evaluate(prepared: prepared, layout: joined, mode: .full, profile: profile)
+        evaluations += 1
+        // Each part kept the floor on its own score; the whole layout's is what a caller reads.
+        let floor = options.softScoreFloor * inputReport.softScore
+        guard report.softScore >= floor - 1e-9 else {
+            return rejected(
+                RepairResult.Rejection(
+                    reason: .softScoreFloor, ruleID: nil, itemIDs: [],
+                    message: String(
+                        format: "The room and its closets repaired together would lower the soft score from %.2f to "
+                            + "%.2f, under the floor of %.2f; the original is kept with its failure named.",
+                        inputReport.softScore, report.softScore, floor)))
+        }
+        return (
+            RepairResult(
+                layout: joined, report: report, log: log,
+                itemsMoved: results.reduce(0) { $0 + $1.result.itemsMoved },
+                itemsSnapped: results.reduce(0) { $0 + $1.result.itemsSnapped },
+                totalDisplacement: results.reduce(0) { $0 + $1.result.totalDisplacement },
+                softScoreBefore: inputReport.softScore, softScoreAfter: report.softScore, rejection: nil,
+                snapsRefusedForScore: snapsRefused, softLosses: results.flatMap(\.result.softLosses)),
+            evaluations
+        )
     }
 }
