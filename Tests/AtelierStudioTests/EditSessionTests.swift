@@ -604,6 +604,35 @@ final class EditSessionTests {
         #expect(session.report.finding(identity)?.status == .ignored)
     }
 
+    /// Removing one of two accepted items shortens the ignore's list; undo brings back the item and the full list.
+    @Test func undoOfRemovingAnAcceptedItemRestoresTheFullList() throws {
+        var (session, identity) = try openChairInSwing()
+        var plant = try #require(session.layout.item("plant-1"))
+        plant.id = "plant-2"
+        plant.position = Vec2(x: 3.3, z: 0.8)
+        _ = try requireApplied(try session.apply(.place(item: plant)))
+        _ = try requireApplied(
+            try session.apply(try #require(session.ignoreOperation(for: identity, note: nil, at: Date()))))
+        let full = try #require(session.layout.ignoredFindings?.first)
+        #expect(full.acceptedItemIDs == ["armchair-1", "plant-2"])
+        _ = try requireApplied(try session.apply(.remove(itemID: "plant-2")))
+        var shorter = full
+        shorter.acceptedItemIDs = ["armchair-1"]
+        #expect(session.layout.ignoredFindings == [shorter])
+        #expect(session.report.isValid)
+
+        #expect(try session.undo())
+        #expect(session.layout.item("plant-2") != nil)
+        #expect(session.layout.ignoredFindings == [full])
+        #expect(session.report.finding(identity)?.status == .ignored)
+        #expect(try store().history().last?.operation == .ignoreFinding(full))
+        #expect(try session.redo())
+        #expect(session.layout.item("plant-2") == nil)
+        #expect(session.layout.ignoredFindings == [shorter])
+        #expect(try session.undo())
+        #expect(session.layout.ignoredFindings == [full])
+    }
+
     @Test func ignoreOperationIsNilForAPassingFinding() throws {
         let session = try openGood()
         let index = try #require(

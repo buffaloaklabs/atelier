@@ -26,15 +26,17 @@ import Foundation
 ///   the item turns with it about its center, and each rider then takes the nearest of its own yaws, so no rider is
 ///   left at a free angle. A person's turn (`turnsFreely`) keeps the yaw asked, normalized, and turns each rider by
 ///   the same turn without snapping it (decision 1398).
-/// - `remove` takes the item out, and what rests on it with it, and drops every ignored finding naming one of them, as
-///   its subject or among what was accepted in the way (decision 1404).
+/// - `remove` takes the item out, and what rests on it with it. It drops every ignored finding about one of them, and
+///   takes their IDs out of what the others accepted in the way, dropping an ignore left accepting no item (decision
+///   1404).
 /// - `lock` and `unlock` set the item's `locked`. `unlock` is the one edit a locked item takes, so it skips the lock
 ///   checks; `lock` is not refused for a locked rider, and locking a locked item applies with no change.
 /// - `resize` gives the item the size and keeps its `position`, `yawDegrees` and `elevation`; what rests on it stays
 ///   where it is. A size not above zero is applied and left to the validator to report.
 /// - `place` appends a hand-placed item at the end of `items`, `placedBy` `user`, its yaw turned to the nearest allowed
-///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center. It drops every ignored finding
-///   naming the item's ID, left over from another item, so no old ignore covers the new one (decision 1404).
+///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center. It treats the
+///   ignored findings naming the item's ID, left over from another item, as `remove` does, so no old ignore covers the
+///   new one (decision 1404).
 /// - `setPiece` puts a catalog piece on an item of the piece's kind: its `pieceID` and its size, keeping its
 ///   `position`, `yawDegrees` and `mount`, with `resize`'s refusals (a `resize` or `setPiece` of the item earlier in
 ///   the batch is `sameItemTwice`), and `pieceMismatch` for a piece of another kind or an ID no piece can have. Unlike
@@ -226,7 +228,7 @@ private struct Editing {
             let gone = Set([itemID] + carriedRiders(of: itemID))
             layout.items.removeAll { gone.contains($0.id) }
             for id in gone { removed[id] = index }
-            dropIgnores(naming: gone)
+            forgetInIgnores(gone)
         case .lock(let itemID):
             guard let position = editable(itemID, at: index) else { return }
             layout.items[position].locked = true
@@ -295,7 +297,7 @@ private struct Editing {
                 self[keyPath: record][item.id] = nil
             }
             carriedBy[item.id] = nil
-            dropIgnores(naming: [item.id])
+            forgetInIgnores([item.id])
         case .setProfile(let id):
             if let id, !DesignProfile.isValidID(id) {
                 return refuse(index, .invalidProfileID, "names the profile '\(id)', an ID no design profile can have")
@@ -328,11 +330,12 @@ private struct Editing {
             }
             layout.ignoredFindings = ignores
         case .restoreFinding(let identity):
-            guard layout.ignoredFindings?.contains(where: { $0.identity == identity }) == true else {
+            let ignores = layout.ignoredFindings ?? []
+            guard ignores.contains(where: { $0.identity == identity }) else {
                 return refuse(
                     index, .notIgnored, "restores a finding of '\(identity.ruleID)' that the layout does not ignore")
             }
-            dropIgnores { $0.identity == identity }
+            setIgnores(ignores.filter { $0.identity != identity })
         case .swap, .add, .restyle, .changeZoneIntent, .tryAlternative:
             return refuse(
                 index, .unsupported,
@@ -343,18 +346,24 @@ private struct Editing {
         applied.append(index)
     }
 
-    /// Drops every ignored finding whose subject or accepted items name one of `itemIDs`.
-    private mutating func dropIgnores(naming itemIDs: Set<String>) {
-        dropIgnores { ignore in
-            !itemIDs.isDisjoint(with: ignore.identity.itemIDs) || !itemIDs.isDisjoint(with: ignore.acceptedItemIDs)
-        }
+    /// Drops every ignored finding whose subject names one of `itemIDs`, and takes them out of the others' accepted
+    /// items: an ignore still accepting another item stays, since something leaving the way makes a finding no worse
+    /// (decision 1406), and one left accepting none is dropped.
+    private mutating func forgetInIgnores(_ itemIDs: Set<String>) {
+        guard let ignores = layout.ignoredFindings else { return }
+        setIgnores(
+            ignores.compactMap { ignore in
+                guard itemIDs.isDisjoint(with: ignore.identity.itemIDs) else { return nil }
+                guard !itemIDs.isDisjoint(with: ignore.acceptedItemIDs) else { return ignore }
+                var shorter = ignore
+                shorter.acceptedItemIDs.removeAll { itemIDs.contains($0) }
+                return shorter.acceptedItemIDs.isEmpty ? nil : shorter
+            })
     }
 
-    /// Drops the ignored findings `isDropped` picks, leaving `nil` rather than an empty list.
-    private mutating func dropIgnores(where isDropped: (IgnoredFinding) -> Bool) {
-        guard let ignores = layout.ignoredFindings else { return }
-        let kept = ignores.filter { !isDropped($0) }
-        layout.ignoredFindings = kept.isEmpty ? nil : kept
+    /// Stores `ignores`, as `nil` rather than an empty list.
+    private mutating func setIgnores(_ ignores: [IgnoredFinding]) {
+        layout.ignoredFindings = ignores.isEmpty ? nil : ignores
     }
 
     /// The first ID of `identity`'s subject that names nothing, in words for a refusal; `nil` when each names an item of

@@ -173,7 +173,53 @@ struct EditApplierIgnoreTests {
         #expect(moved.ignoredFindings == [ignore])
     }
 
+    /// The chair and `plant-2` both stand in the swing, and the failure is ignored with both accepted.
+    private func chairAndPlantInSwing() throws -> (PreparedRoom, Layout, IgnoredFinding, plant: PlacedItem) {
+        var (room, layout, _) = try chairInSwing()
+        try IgnoredFindingMatchTests.addPlant("plant-2", x: 3.3, z: 0.8, to: &layout)
+        let ignore = try IgnoredReportTests.ignore("doorSwingClear", in: room, layout)
+        #expect(ignore.acceptedItemIDs == ["armchair-1", "plant-2"])
+        let ignored = try #require(EditApplier.apply([.ignoreFinding(ignore)], to: layout, in: room).layout)
+        return (room, ignored, ignore, try #require(layout.item("plant-2")))
+    }
+
+    /// Taking one of two accepted items out leaves the finding ignored, as decision 1406 has it, with the shorter list.
+    @Test func removingOneAcceptedItemKeepsTheIgnore() throws {
+        let (room, ignored, ignore, _) = try chairAndPlantInSwing()
+        let edited = try #require(EditApplier.apply([.remove(itemID: "plant-2")], to: ignored, in: room).layout)
+        var shorter = ignore
+        shorter.acceptedItemIDs = ["armchair-1"]
+        #expect(edited.ignoredFindings == [shorter])
+        let report = RuleCatalog.standard.evaluate(prepared: room, layout: edited)
+        #expect(report.finding(ignore.identity)?.status == .ignored)
+        #expect(report.isValid)
+    }
+
+    @Test func anItemPlacedWithARemovedAcceptedIDBringsTheFindingBack() throws {
+        let (room, ignored, ignore, plant) = try chairAndPlantInSwing()
+        let edited = try #require(
+            EditApplier.apply([.remove(itemID: "plant-2"), .place(item: plant)], to: ignored, in: room).layout)
+        #expect(edited.ignoredFindings?.map(\.acceptedItemIDs) == [["armchair-1"]])
+        let report = RuleCatalog.standard.evaluate(prepared: room, layout: edited)
+        #expect(report.finding(ignore.identity)?.status == .fail)
+        #expect(report.ignores?.map(\.outcome) == [.worse])
+        #expect(report.ignores?.first?.reason == "plant-2 is now in it too")
+        #expect(!report.isValid)
+    }
+
+    /// The same for an ID accepted in an ignore whose item the layout already lacks.
+    @Test func placingAnItemTakesItsIDOutOfTheAcceptedOnes() throws {
+        let (room, ignored, ignore, plant) = try chairAndPlantInSwing()
+        var without = ignored
+        without.items.removeAll { $0.id == "plant-2" }
+        let placed = try #require(EditApplier.apply([.place(item: plant)], to: without, in: room).layout)
+        #expect(placed.ignoredFindings?.map(\.acceptedItemIDs) == [["armchair-1"]])
+        let report = RuleCatalog.standard.evaluate(prepared: room, layout: placed)
+        #expect(report.finding(ignore.identity)?.status == .fail)
+    }
+
     @Test func bothOperationsRoundTripAtTheirHistoryVersion() throws {
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.ignoredFindingsSchemaVersion)
         for operation in [
             EditOperation.ignoreFinding(Samples.ignoredSwing), .restoreFinding(Samples.ignoredSwing.identity),
         ] {

@@ -63,8 +63,7 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// coverings line holding a drapery over a covering version 11 (decision 902), a room update's line version 12
 /// (decision 1047), a finishes line holding a floor image or a tiled image version 13 (decision 1184) and an
 /// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), so an older build refuses any of them as written
-/// by a newer version rather than as malformed. Versions 14 to 16 are taken by other features in flight; this build
-/// writes none of them.
+/// by a newer version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
     public static let currentSchemaVersion = 17
