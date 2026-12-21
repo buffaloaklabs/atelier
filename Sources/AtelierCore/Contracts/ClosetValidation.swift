@@ -168,12 +168,18 @@ extension Room {
 
     /// Whether `opening`, on `wall`, faces the closet `polygon` (decision 1311).
     static func opening(_ opening: Opening, on wall: Wall, faces polygon: Polygon, tolerance: Double) -> Bool {
+        facingEdge(of: opening, on: wall, in: polygon, tolerance: tolerance) != nil
+    }
+
+    /// The index in `polygon.edges` of the first edge `opening`, on `wall`, faces (decision 1311), or `nil` when it
+    /// faces none. `Closet.asRoom(in:)` places the opening on it (decision 1314).
+    static func facingEdge(of opening: Opening, on wall: Wall, in polygon: Polygon, tolerance: Double) -> Int? {
         let direction = wall.segment.direction
         let outward = -wall.inwardNormal
         let start = wall.segment.point(at: opening.offset)
         let ends = [start, start + direction * opening.width]
         let parallel = sin(Closet.parallelTolerance * .pi / 180)
-        for edge in polygon.edges where edge.length > 1e-9 {
+        for (index, edge) in polygon.edges.enumerated() where edge.length > 1e-9 {
             guard abs(edge.direction.cross(direction)) <= parallel else { continue }
             let meets = ends.allSatisfy { end in
                 let d = edge.b - edge.a
@@ -186,9 +192,9 @@ extension Room {
                 return distance >= -tolerance && distance <= Closet.maximumWallGap + 1e-9
                     && along >= -slack && along <= 1 + slack
             }
-            if meets { return true }
+            if meets { return index }
         }
-        return false
+        return nil
     }
 }
 
