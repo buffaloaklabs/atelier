@@ -304,6 +304,61 @@
             #expect(try historyCount() == 0)
         }
 
+        /// The yaw typed is compared with the item's as a number, not as the text shown: "22.5" over an item at 22.53°
+        /// commits 22.5°.
+        @Test func aTypedYawIsComparedAsANumber() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            #expect(await model.setSelectedYaw("22.53"))
+            #expect(InspectorText.yawField(22.53) == "22.5")
+            #expect(await model.setSelectedYaw("22.5"))
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 22.5)
+            #expect(try historyCount() == 2)
+        }
+
+        /// A yaw typed for one item lands on that item though another is selected by the time it is sent, as when the
+        /// owner types and then clicks another item.
+        @Test func aTypedYawLandsOnTheItemItWasTypedFor() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "sofa-1"
+            #expect(await model.setYaw("300", forItem: "armchair-1"))
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 300)
+            #expect(model.session?.layout.item("sofa-1")?.yawDegrees == 180)
+            #expect(model.selectedItemID == "sofa-1")
+        }
+
+        /// Plain R from a free yaw turns to the next square yaw.
+        @Test func plainRFromAFreeYawGoesToTheNextSquareYaw() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            await model.rotateSelected(counterclockwise: true, byFineStep: true)
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 285)
+            await model.rotateSelected(counterclockwise: true)
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 0)
+            await model.rotateSelected(counterclockwise: false, byFineStep: true)
+            await model.rotateSelected(counterclockwise: false)
+            #expect(model.session?.layout.item("armchair-1")?.yawDegrees == 270)
+        }
+
+        /// Art on a wall faces out from its wall: it takes no fine turn and no typed yaw, and R still turns it as
+        /// before.
+        @Test func aWallItemTakesNoFineTurnOrTypedYaw() async throws {
+            let model = try await openLivingRect()
+            await model.beginAdding(.wallArt)
+            await model.placePending(at: Vec2(x: 1.8, z: 4.8))
+            let id = try #require(model.selectedItemID)
+            let before = try #require(model.session?.layout)
+            let history = try historyCount()
+            await model.rotateSelected(counterclockwise: true, byFineStep: true)
+            #expect(model.notice?.message.contains("faces out from its wall") == true)
+            model.notice = nil
+            #expect(!(await model.setSelectedYaw("15")))
+            #expect(model.notice?.message.contains("faces out from its wall") == true)
+            #expect(model.session?.layout == before)
+            #expect(try historyCount() == history)
+            #expect(before.item(id)?.mount == .wall)
+        }
+
         /// A locked item takes neither a fine turn nor a typed yaw.
         @Test func aLockedItemTakesNoFineTurnOrTypedYaw() async throws {
             let model = try await openLivingRect()

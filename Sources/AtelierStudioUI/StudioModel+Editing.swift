@@ -627,6 +627,10 @@
         func rotateSelected(counterclockwise: Bool, byFineStep: Bool = false) async {
             guard let session, let id = selectedItemID, let item = session.layout.item(id) else { return }
             if byFineStep {
+                guard item.mount != .wall else {
+                    notice = Self.wallItemTurnNotice
+                    return
+                }
                 await apply(computing: { session in
                     session.layout.item(id).map {
                         .rotate(
@@ -654,12 +658,31 @@
             })
         }
 
-        /// Turns the selection to a yaw typed in the inspector, in degrees (`RotationStep.typedYaw`), through the same
-        /// edit as a turn (decision 1398). Returns `false`, posting a notice, when the text is not a number or several
-        /// items are selected, so the field shows the item's yaw again; a yaw the item already has commits nothing.
+        /// What a fine turn or a typed yaw of a wall-mounted item posts: it keeps facing out from its wall, and R and
+        /// Shift-R still turn it as before (decision 1398).
+        static let wallItemTurnNotice = Notice(
+            message: "A wall-mounted item faces out from its wall. R and Shift-R still turn it.")
+
+        /// Turns the selected item to a yaw typed in the inspector; `setYaw(_:forItem:)` with the selection. Returns
+        /// `false` when no single item is selected.
         @discardableResult
         func setSelectedYaw(_ text: String) async -> Bool {
-            guard let session, let id = selectedItemID, let item = session.layout.item(id) else { return false }
+            guard let id = selectedItemID else { return false }
+            return await setYaw(text, forItem: id)
+        }
+
+        /// Turns `id` to a yaw typed in the inspector, in degrees (`RotationStep.typedYaw`), through the same edit as a
+        /// turn (decision 1398), whether or not it is still selected, so a yaw typed before another item was clicked
+        /// lands on the item it was typed for. Returns `false`, posting a notice, when the layout lacks the item, the
+        /// text is not a number or the item is wall-mounted; `true` when the edit was sent, the applier then posting
+        /// any refusal (a locked item), or when the item already has that yaw, which commits nothing.
+        @discardableResult
+        func setYaw(_ text: String, forItem id: String) async -> Bool {
+            guard let session, let item = session.layout.item(id) else { return false }
+            guard item.mount != .wall else {
+                notice = Self.wallItemTurnNotice
+                return false
+            }
             guard let yaw = RotationStep.typedYaw(text) else {
                 notice = Notice(message: "“\(text)” is not a yaw. Type degrees counterclockwise, such as 45 or -15.")
                 return false

@@ -24,7 +24,8 @@ import Foundation
 ///   `RoomDirections.mergeTolerance` from every one of them is refused as `yawNotAllowed`, naming the nearest allowed
 ///   yaws on each side. A rug under a profile with `allowsRugsOffDirections` keeps any yaw, normalized. What rests on
 ///   the item turns with it about its center, and each rider then takes the nearest of its own yaws, so no rider is
-///   left at a free angle. A person's turn (`turnsFreely`) keeps the yaw asked, normalized (decision 1398).
+///   left at a free angle. A person's turn (`turnsFreely`) keeps the yaw asked, normalized, and turns each rider by
+///   the same turn without snapping it (decision 1398).
 /// - `remove` takes the item out, and what rests on it with it.
 /// - `lock` and `unlock` set the item's `locked`. `unlock` is the one edit a locked item takes, so it skips the lock
 ///   checks; `lock` is not refused for a locked rider, and locking a locked item applies with no change.
@@ -57,7 +58,8 @@ public enum EditApplier {
     ///
     /// With `turnsFreely`, a person's edits from the studio (`EditSession`), a `rotate` keeps the yaw asked, normalized,
     /// rather than the nearest of the item's yaws, so a person may turn an item by 15° or to a typed yaw (decision
-    /// 1398, amending 229); its riders still take the nearest of their own yaws. A critic's edits never set it.
+    /// 1398, amending 229), and what rests on it turns by the same turn, unsnapped, keeping its yaw to its support. A
+    /// critic's edits never set it.
     public static func apply(
         _ operations: [EditOperation], to layout: Layout, in room: PreparedRoom, profile: DesignProfile? = nil,
         turnsFreely: Bool = false
@@ -424,7 +426,10 @@ private struct Editing {
             var rider = layout.items[index]
             let offset = (rider.position - item.position).rotated(byDegrees: turn)
             rider.position = position + offset
-            if turn != 0 {
+            if turn != 0, turnsFreely {
+                // A person's turn carries each rider through the same turn, unsnapped (decision 1398).
+                rider.yawDegrees = Angle.normalized(rider.yawDegrees + turn)
+            } else if turn != 0 {
                 let turned = RoomDirections.clean(rider.yawDegrees + turn)
                 let zone = rider.zoneID.flatMap { before.zone($0) }
                 let yaws = ProfileYaws.yaws(for: rider, zone: zone, in: room, layout: before, profile: profile)

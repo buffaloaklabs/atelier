@@ -272,8 +272,8 @@
                 guard
                     CanvasKeys.rotates(
                         characters: press.characters,
-                        ignoringModifiers: NSApp.currentEvent?.charactersIgnoringModifiers),
-                    model.selectedItemID != nil, !press.modifiers.contains(.command)
+                        ignoringModifiers: NSApp.currentEvent?.charactersIgnoringModifiers, modifiers: press.modifiers),
+                    model.selectedItemID != nil
                 else { return .ignored }
                 // Option turns by 15° rather than to the next allowed yaw (decision 1398).
                 let fine = press.modifiers.contains(.option)
@@ -298,10 +298,12 @@
             flags.contains(.shift) || flags.contains(.command)
         }
 
-        /// Whether a key press is R, the rotate key, with or without Shift and Option. Option-R types "®" on a US
-        /// keyboard, so the key is read from the event's characters without modifiers when there is one (decision 1398).
-        static func rotates(characters: String, ignoringModifiers: String?) -> Bool {
-            (ignoringModifiers ?? characters).lowercased() == "r"
+        /// Whether a key press is R, the rotate key, with or without Shift and Option and no other modifier but Caps
+        /// Lock, so Control-R and ⌘R are not. Option-R types "®" on a US keyboard, so the key is read from the event's
+        /// characters without modifiers when there is one (decision 1398).
+        static func rotates(characters: String, ignoringModifiers: String?, modifiers: EventModifiers = []) -> Bool {
+            modifiers.subtracting([.shift, .option, .capsLock]).isEmpty
+                && (ignoringModifiers ?? characters).lowercased() == "r"
         }
 
         /// Whether a key press removes the selection: the Mac's Delete key, which sends DEL (U+007F) rather than

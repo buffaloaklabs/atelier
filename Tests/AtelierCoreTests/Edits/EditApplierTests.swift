@@ -144,6 +144,29 @@ struct EditApplierTests {
         #expect(locked.refused.map(\.reason) == [.lockedItem])
     }
 
+    /// A person's turn carries what rests on the item through the same turn, unsnapped: a television on its console,
+    /// the console turned 15° six times, ends a quarter turn round with the console, still over it (decision 1398).
+    @Test func aPersonsTurnTurnsItsRidersByTheSameTurn() throws {
+        let room = try Self.room()
+        var layout = try Self.layout()
+        let stand = try #require(layout.item("tv-stand-1"))
+        let tv = try #require(layout.item("tv-1"))
+        let offset = tv.position - stand.position
+        for step in 1...6 {
+            let yaw = Angle.normalized(stand.yawDegrees + Double(step) * 15)
+            let result = EditApplier.apply(
+                [.rotate(itemID: "tv-stand-1", yawDegrees: yaw)], to: layout, in: room, turnsFreely: true)
+            #expect(result.refused.isEmpty)
+            layout = try #require(result.layout)
+            let turnedTV = try #require(layout.item("tv-1"))
+            #expect(abs(Angle.normalized(turnedTV.yawDegrees - tv.yawDegrees) - Double(step) * 15) < 1e-6)
+        }
+        #expect(abs(try #require(layout.item("tv-stand-1")).yawDegrees - 90) < 1e-6)
+        let turnedTV = try #require(layout.item("tv-1"))
+        #expect(abs(turnedTV.yawDegrees - Angle.normalized(tv.yawDegrees + 90)) < 1e-6)
+        #expect(isClose(turnedTV.position, stand.position + offset.rotated(byDegrees: 90), within: 1e-6))
+    }
+
     @Test func aRugKeepsItsTurnOnlyWhenAllowed() throws {
         let room = try Self.room()
         let layout = try Self.layout()

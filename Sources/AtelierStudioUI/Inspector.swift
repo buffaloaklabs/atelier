@@ -478,8 +478,11 @@
         @State private var depth = ""
         @State private var height = ""
         @State private var yaw = ""
-        /// The yaw text last sent, so Return and then leaving the field commit it once.
-        @State private var submittedYaw: String?
+        /// Whether the yaw was typed since the field was last filled, so leaving a field showing a rounded yaw
+        /// ("22.5" for 22.53°) commits nothing, and typing "22.5" over it does.
+        @State private var yawTyped = false
+        /// The text the field was last filled with, so filling it is not taken for typing.
+        @State private var filledYaw = ""
         @FocusState private var focusedField: String?
 
         var body: some View {
@@ -491,12 +494,17 @@
             }
             .onAppear(perform: fill)
             .onChange(of: item.size) { fill() }
-            .onChange(of: item.id) { fill() }
+            .onChange(of: item.id) { old, _ in
+                // A yaw typed for the item selected before lands on it, before the field shows the new item's.
+                submitYaw(for: old)
+                fill()
+            }
+            .onChange(of: yaw) { if yaw != filledYaw { yawTyped = true } }
             .onChange(of: item.yawDegrees) { fillYaw() }
             // While a size or yaw field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
             .onChange(of: focusedField) { old, new in
                 model.isEditingText = new != nil
-                if old == Self.yawFieldID, new != Self.yawFieldID { submitYaw() }
+                if old == Self.yawFieldID, new != Self.yawFieldID { submitYaw(for: item.id) }
             }
             .onDisappear { model.isEditingText = false }
         }
@@ -538,7 +546,7 @@
                                 .monospacedDigit()
                                 .frame(width: 52)
                                 .focused($focusedField, equals: Self.yawFieldID)
-                                .onSubmit(submitYaw)
+                                .onSubmit { submitYaw(for: item.id) }
                                 .disabled(item.locked)
                                 .help("Yaw in degrees, counterclockwise from above, such as 45 or -15")
                             Text("°").foregroundStyle(.secondary)
@@ -593,26 +601,27 @@
         private static let yawFieldID = "Yaw"
 
         private func fillYaw() {
-            yaw = InspectorText.yawField(item.yawDegrees)
-            submittedYaw = nil
+            show(item.yawDegrees)
         }
 
-        /// Sends the typed yaw when it differs from the one shown and was not just sent, then shows the item's yaw as it
-        /// stands, so text that is not a number, or a refused edit, puts the field back.
-        private func submitYaw() {
+        private func show(_ degrees: Double) {
+            filledYaw = InspectorText.yawField(degrees)
+            yaw = filledYaw
+            yawTyped = false
+        }
+
+        /// Sends the yaw typed since the field was filled to `id`, the item it was typed for, once; the model compares
+        /// it with the item's yaw as a number and commits nothing when they match. The field then shows the selected
+        /// item's yaw as it stands, so text that is not a number, or a refused edit, puts it back.
+        private func submitYaw(for id: String) {
+            guard yawTyped else { return }
+            yawTyped = false
             let text = yaw
-            guard model.selectedItemID == item.id, text != InspectorText.yawField(item.yawDegrees),
-                text != submittedYaw
-            else { return }
-            submittedYaw = text
-            let id = item.id
             Task {
-                await model.setSelectedYaw(text)
-                // The yaw as it now stands: the one typed, or the item's again when the text or the edit was refused.
-                if let current = model.session?.layout.item(id)?.yawDegrees {
-                    yaw = InspectorText.yawField(current)
+                await model.setYaw(text, forItem: id)
+                if model.selectedItemID == id, let current = model.session?.layout.item(id)?.yawDegrees {
+                    show(current)
                 }
-                submittedYaw = nil
             }
         }
 

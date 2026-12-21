@@ -29,6 +29,10 @@
             #expect(CanvasKeys.rotates(characters: "r", ignoringModifiers: nil))
             #expect(!CanvasKeys.rotates(characters: "®", ignoringModifiers: nil))
             #expect(!CanvasKeys.rotates(characters: "x", ignoringModifiers: "x"))
+            #expect(CanvasKeys.rotates(characters: "‰", ignoringModifiers: "R", modifiers: [.option, .shift]))
+            #expect(CanvasKeys.rotates(characters: "R", ignoringModifiers: "r", modifiers: [.shift, .capsLock]))
+            #expect(!CanvasKeys.rotates(characters: "\u{12}", ignoringModifiers: "r", modifiers: [.control]))
+            #expect(!CanvasKeys.rotates(characters: "r", ignoringModifiers: "r", modifiers: [.command]))
         }
 
         @Test func theYawFieldShowsTenthsOnlyWhenNeeded() {
