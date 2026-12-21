@@ -97,7 +97,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `CanvasGestureState` (the canvas's drag gesture, which Escape cancels), `ItemSelection` and `GroupMove` (the items
                           selected, and what a group's move or removal acts on; decisions 620 to 623), `KeyPressEdge` (a
                           key's presses from samples of its state, for Escape during a drag), `ItemHitTest` (the item
-                          under a click), `RotationStep` (the next yaw a turn takes, a 15° turn and a typed yaw; decision 1398), `ItemFactory` (items added by
+                          under a click), `RotationStep` (the next yaw a turn takes, a 15° turn and a typed yaw; decision 1398) and `YawFieldEntry` (the item a typed yaw is for), `ItemFactory` (items added by
                           hand), `PlanViewport` (a scene fitted into a view), `Comparison` (Compare All's table),
                           `FindingText` (a finding's telling measurement in feet and inches), `FinishForm` and `FinishText` (a finish's sheet fields, and its words; decision 766), `PaintPageReader` and `PaintColor` (a paint color read from a page) and `FinishForm.importing(_:)` (`PaintImport`, the form filled from it, its LRV computed; decision 838), `NixScanReader`, `NixReading` and `NixScan` (a Nix Color Sensor's reading from its shared image's text or its pasted text, the form filled with its L\*a\*b\* adapted from D50 to D65), and `ScanTextReading` with `StandInScanTextReader` (the seam an image's text is read through; decision 859), `StyleFitText` (a profile
                           fit's targets and a report's deferrals in the CLI's words), `RoomTypeText` (a room's type in
