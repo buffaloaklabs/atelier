@@ -1,0 +1,209 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierDesigner
+
+/// `EditRequestConversion` over `living-rect/good`, whose two armchairs are `armchair-1` and `reading-chair-1`, and a
+/// copy with `armchair-2` added through `place` (decision 1203). Every request here is made up.
+struct EditRequestConversionTests {
+    private let room: Room
+    private let layout: Layout
+    private let withSecondArmchair: Layout
+    private let profileTitles = ["made-up-calm": "Made-up calm", "made-up-bold": "Made-up bold"]
+    private let pieceIDs = ["made-up-sofa"]
+
+    init() throws {
+        let catalog = FixtureCatalog(root: fixturesRoot)
+        room = try catalog.room("living-rect")
+        layout = try catalog.layout(room: "living-rect", variant: "good")
+        var armchair = try #require(layout.items.first { $0.id == "armchair-1" })
+        armchair.id = "armchair-2"
+        armchair.position = Vec2(x: armchair.position.x + 0.1, z: armchair.position.z)
+        let result = EditApplier.apply([.place(item: armchair)], to: layout, in: try PreparedRoom(room))
+        withSecondArmchair = try #require(result.layout)
+    }
+
+    private func convert(
+        _ edits: [EditWire], question: String? = nil, words: String = "made-up words", in layout: Layout? = nil
+    ) -> ParsedRequest {
+        EditRequestConversion.convert(
+            EditRequestWire(edits: edits, question: question), words: words, layout: layout ?? self.layout,
+            room: room, profileTitles: profileTitles, pieceIDs: pieceIDs)
+    }
+
+    @Test func everyOperationConverts() throws {
+        let wires: [EditWire] = [
+            EditWire(type: "move", itemID: "sofa-1", direction: "towardWall", targetID: "wall-2", distance: "a foot"),
+            EditWire(type: "move", itemID: "sofa-1", direction: "left", distance: "a bit"),
+            EditWire(type: "move", itemID: "armchair-1", direction: "awayFromItem", targetID: "sofa-1"),
+            EditWire(type: "rotate", itemID: "armchair-1", targetID: "door-1", turn: "faceOpening"),
+            EditWire(type: "rotate", itemID: "armchair-1", turn: "quarterLeft"),
+            EditWire(type: "resize", itemID: "rug-1", resize: "larger"),
+            EditWire(type: "resize", itemID: "rug-1", resize: "size", width: "eight feet"),
+            EditWire(type: "remove", itemID: "plant-1"),
+            EditWire(type: "lock", itemID: "sofa-1"),
+            EditWire(type: "unlock", itemID: "sofa-1"),
+            EditWire(
+                type: "swap", itemID: "coffee-table-1", sizeWords: ["smaller", "round"], priceCeiling: "under $300",
+                otherWords: ["Oak"]),
+            EditWire(type: "add", kind: "floorLamp", zoneID: "reading", pieceID: "made-up-sofa"),
+            EditWire(type: "restyle", profileID: "made-up-calm"),
+            EditWire(type: "changeZoneIntent", zoneID: "reading", purpose: "work"),
+            EditWire(type: "tryAlternative", scope: "zone", scopeID: "media"),
+            EditWire(type: "tryAlternative", scope: "room"),
+        ]
+        let parsed = convert(wires, words: "Made-up request")
+        let expected: [RequestedEdit] = [
+            .move(itemID: "sofa-1", direction: .towardWall(wallID: "wall-2"), distance: 0.3048),
+            .move(itemID: "sofa-1", direction: .left, distance: nil),
+            .move(itemID: "armchair-1", direction: .awayFromItem(itemID: "sofa-1"), distance: nil),
+            .rotate(itemID: "armchair-1", target: .faceOpening(openingID: "door-1")),
+            .rotate(itemID: "armchair-1", target: .quarterLeft),
+            .resize(itemID: "rug-1", request: .larger),
+            .resize(itemID: "rug-1", request: .size(width: 8 * 0.3048, depth: nil, height: nil)),
+            .remove(itemID: "plant-1"),
+            .lock(itemID: "sofa-1"),
+            .unlock(itemID: "sofa-1"),
+            .swap(
+                itemID: "coffee-table-1",
+                constraint: SwapConstraint(
+                    sizeWords: [.smaller], priceCeiling: "under $300", profileID: nil, otherWords: ["oak", "round"],
+                    words: "Made-up request")),
+            .add(AddRequest(kind: .floorLamp, zoneID: "reading", besideItemID: nil, pieceID: "made-up-sofa")),
+            .restyle(profileID: "made-up-calm", instruction: "Made-up request"),
+            .changeZoneIntent(zoneID: "reading", purpose: .work),
+            .tryAlternative(scope: .zone(id: "media")),
+            .tryAlternative(scope: .room),
+        ]
+        #expect(parsed == .edits(expected, dropped: []))
+        #expect(expected.filter(\.isResolvedBySearch).count == 6)
+
+        let data = try ContractCoding.encoder.encode(parsed)
+        #expect(try ContractCoding.decoder.decode(ParsedRequest.self, from: data) == parsed)
+        let question = ParsedRequest.question("Which way?")
+        #expect(
+            try ContractCoding.decoder.decode(ParsedRequest.self, from: ContractCoding.encoder.encode(question))
+                == question)
+    }
+
+    @Test func unknownIDsAreDroppedWithAnIssue() throws {
+        let parsed = convert([EditWire(type: "remove", itemID: "piano-7")])
+        guard case .edits(let edits, let dropped) = parsed else {
+            Issue.record("expected edits, got \(parsed)")
+            return
+        }
+        #expect(edits.isEmpty)
+        #expect(dropped.map(\.path) == ["/edits/0/itemID"])
+
+        let second = convert([
+            EditWire(type: "lock", itemID: "sofa-1"),
+            EditWire(type: "move", itemID: "sofa-1", direction: "towardWall", targetID: "wall-9"),
+        ])
+        guard case .edits(let kept, let issues) = second else {
+            Issue.record("expected edits, got \(second)")
+            return
+        }
+        #expect(kept == [.lock(itemID: "sofa-1")])
+        #expect(issues.map(\.path) == ["/edits/1/targetID"])
+    }
+
+    @Test func aLockedItemStillConverts() throws {
+        var locked = layout
+        let index = try #require(locked.items.firstIndex { $0.id == "sofa-1" })
+        locked.items[index].locked = true
+        let parsed = convert(
+            [
+                EditWire(type: "move", itemID: "sofa-1", direction: "forward", distance: "six inches"),
+                EditWire(type: "rotate", itemID: "sofa-1", turn: "half"),
+            ], in: locked)
+        #expect(
+            parsed
+                == .edits(
+                    [
+                        .move(itemID: "sofa-1", direction: .forward, distance: 6 * Length.metersPerInch),
+                        .rotate(itemID: "sofa-1", target: .half),
+                    ], dropped: []))
+    }
+
+    @Test func anUnreadableLengthAsksHowFar() {
+        let parsed = convert([EditWire(type: "move", itemID: "sofa-1", direction: "back", distance: "quite far")])
+        #expect(parsed == .question("How far should sofa-1 move? I could not read 'quite far' as a length."))
+    }
+
+    @Test func anEmptyAnswerAsksWhatShouldChange() {
+        #expect(convert([]) == .question("What should change in this layout?"))
+        #expect(convert([], question: "   ") == .question("What should change in this layout?"))
+    }
+
+    @Test func aQuestionIsPassedThroughTrimmed() {
+        #expect(convert([], question: "  Which wall?\n") == .question("Which wall?"))
+        let long = String(repeating: "a", count: 400)
+        #expect(convert([], question: long) == .question(String(repeating: "a", count: 300)))
+    }
+
+    @Test func aKindNameForOneItemNamesIt() {
+        let parsed = convert([
+            EditWire(type: "remove", itemID: "sofa"),
+            EditWire(type: "lock", itemID: "coffee-table"),
+            EditWire(type: "move", itemID: "the floor lamp", direction: "towardItem", targetID: "bookshelf"),
+        ])
+        #expect(
+            parsed
+                == .edits(
+                    [
+                        .remove(itemID: "sofa-1"),
+                        .lock(itemID: "coffee-table-1"),
+                        .move(itemID: "floor-lamp-1", direction: .towardItem(itemID: "bookshelf-1"), distance: nil),
+                    ], dropped: []))
+    }
+
+    @Test func aKindNameForSeveralItemsAsksWhich() {
+        let parsed = convert([EditWire(type: "remove", itemID: "armchair")], in: withSecondArmchair)
+        #expect(parsed == .question("Which armchair: armchair-1, armchair-2 or reading-chair-1?"))
+        let two = convert([EditWire(type: "rotate", itemID: "armchair", turn: "quarterRight")])
+        #expect(two == .question("Which armchair: armchair-1 or reading-chair-1?"))
+    }
+
+    @Test func anUnknownProfileAsksWhichStyle() {
+        let expected = ParsedRequest.question("Which style? Made-up bold or Made-up calm?")
+        #expect(convert([EditWire(type: "restyle", profileID: "made-up-loud")]) == expected)
+        #expect(convert([EditWire(type: "restyle")]) == expected)
+        #expect(
+            convert([EditWire(type: "restyle", profileID: "Made-up bold")])
+                == .edits([.restyle(profileID: "made-up-bold", instruction: "made-up words")], dropped: []))
+    }
+
+    @Test func swapKeepsTheOwnersWords() {
+        let words = "Swap the made-up coffee table for something narrower in walnut"
+        let parsed = convert(
+            [
+                EditWire(
+                    type: "swap", itemID: "coffee-table-1", sizeWords: ["narrower"], otherWords: ["Walnut"],
+                    profileID: "made-up-calm")
+            ], words: words)
+        #expect(
+            parsed
+                == .edits(
+                    [
+                        .swap(
+                            itemID: "coffee-table-1",
+                            constraint: SwapConstraint(
+                                sizeWords: [.narrower], priceCeiling: nil, profileID: "made-up-calm",
+                                otherWords: ["walnut"], words: words))
+                    ], dropped: []))
+    }
+
+    @Test func addFillsNoSize() {
+        let parsed = convert([
+            EditWire(
+                type: "add", targetID: "sofa-1", width: "three feet", depth: "a foot", height: "two feet",
+                kind: "side-table")
+        ])
+        #expect(
+            parsed
+                == .edits(
+                    [.add(AddRequest(kind: .sideTable, zoneID: nil, besideItemID: "sofa-1", pieceID: nil))],
+                    dropped: []))
+    }
+}
