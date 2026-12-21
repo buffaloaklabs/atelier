@@ -143,7 +143,7 @@ struct VisionExportTests {
             found.files == [
                 wall.fileName: try library.fileURL(for: wall).get(), rug.fileName: try library.fileURL(for: rug).get(),
             ])
-        #expect(found.rugImages == ["made-up-rug": rug])
+        #expect(found.pieceImages == ["made-up-rug": rug])
         #expect(VisionExport.namesImages(room: room, layout: layout, pieces: pieces))
         let (plainLayout, _) = try self.layout("good")
         #expect(
@@ -159,7 +159,7 @@ struct VisionExportTests {
             room: room, layout: layout, pieces: pieces, library: SurfaceImageLibrary(house: house))
         #expect(Set(found.files.keys) == [wall.fileName])
         // The rug's image is still named, so the exporter says it drew the rug in its color.
-        #expect(found.rugImages == ["made-up-rug": absent])
+        #expect(found.pieceImages == ["made-up-rug": absent])
         #expect(VisionExport.surfaceImages(room: room, layout: layout, pieces: pieces, library: nil).files.isEmpty)
     }
 
@@ -169,7 +169,7 @@ struct VisionExportTests {
         let (room, layout, pieces) = try roomAndRug(wall: wall, rug: rug, rugModel: true)
         let found = VisionExport.surfaceImages(
             room: room, layout: layout, pieces: pieces, library: SurfaceImageLibrary(house: house))
-        #expect(found.rugImages.isEmpty)
+        #expect(found.pieceImages.isEmpty)
         #expect(Set(found.files.keys) == [wall.fileName])
     }
 
@@ -188,6 +188,72 @@ struct VisionExportTests {
         found = VisionExport.surfaceImages(room: room, layout: layout, pieces: [], library: library)
         #expect(found.files == [proposed.fileName: try library.fileURL(for: proposed).get()])
         #expect(VisionExport.namedImages(room: room, layout: layout, pieces: []) == [proposed])
+    }
+
+    // MARK: Wall art (decision 1194)
+
+    /// The room, the `good` layout with made-up wall art hung on `wall-4` naming `made-up-art`, and the catalog's
+    /// piece for it, with `image` and, when `model`, a model.
+    private func roomAndArt(image: SurfaceImage?, model: Bool = false) throws -> (Room, Layout, Piece) {
+        let room = try house.store(forRoom: "living-rect").room()
+        var (layout, _) = try layout("good")
+        let size = ItemSize(width: 0.9, depth: 0.04, height: 0.6)
+        let wall = try #require(room.walls.first { $0.id == "wall-4" })
+        let pose = MountedPlacement.onWall(
+            wall, near: (wall.start + wall.end) * 0.5, size: size, kind: .wallArt, constants: RuleConstants.standard,
+            in: room)
+        var art = PlacedItem(
+            id: "wall-art-1", kind: .wallArt, name: "Wall art", size: size, position: pose.position,
+            yawDegrees: pose.yawDegrees, elevation: pose.elevation, mount: .wall, locked: false, placedBy: .user,
+            zoneID: nil, rationale: nil)
+        var piece = try catalog.add(
+            PieceDraft(name: "Made-up Art", kind: .wallArt, size: size, surfaceImage: image))
+        if model { piece = try catalog.attachModel(from: try modelFile(), to: piece.id) }
+        art.pieceID = piece.id
+        layout.items.append(art)
+        return (room, layout, piece)
+    }
+
+    @Test func wallArtsImageIsNamedAndFound() throws {
+        let image = try store(7)
+        let (room, layout, piece) = try roomAndArt(image: image, model: true)
+        let library = SurfaceImageLibrary(house: house)
+        let found = VisionExport.surfaceImages(room: room, layout: layout, pieces: [piece], library: library)
+        #expect(found.pieceImages == [piece.id: image])
+        #expect(found.files == [image.fileName: try library.fileURL(for: image).get()])
+        #expect(VisionExport.namedImages(room: room, layout: layout, pieces: [piece]) == [image])
+        // Without an image, wall art names none.
+        let (_, plainLayout, plain) = try roomAndArt(image: nil)
+        #expect(
+            VisionExport.surfaceImages(room: room, layout: plainLayout, pieces: [plain], library: library).pieceImages
+                .isEmpty)
+    }
+
+    @Test func wallArtsModelIsLeftOutWhenItHasAnImage() throws {
+        let image = try store(7)
+        let (room, layout, piece) = try roomAndArt(image: image, model: true)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+        let export = VisionExport.plan(
+            house: house, roomSlug: "living-rect", variant: "good", layout: layout, report: report, catalog: catalog,
+            room: room)
+        #expect(export.pieceModels[piece.id] == nil)
+        #expect(export.notes.isEmpty)
+        #expect(export.pieceImages == [piece.id: image])
+        // Without the image, its model is drawn.
+        try catalog.setSurfaceImage(nil, of: piece.id)
+        #expect(VisionExport.pieceModels(for: layout, in: catalog).models[piece.id] != nil)
+    }
+
+    /// Ruling F10: the anchored send draws wall art as its box, its image never named and its model left out.
+    @Test func anchoredImagesNeverNameWallArt() throws {
+        let image = try store(7)
+        let (room, layout, piece) = try roomAndArt(image: image, model: true)
+        let found = VisionExport.anchoredImages(
+            room: room, layout: layout, pieces: [piece], library: SurfaceImageLibrary(house: house))
+        #expect(found.named.isEmpty)
+        #expect(found.files.isEmpty)
+        #expect(found.rugImages.isEmpty)
+        #expect(VisionExport.pieceModels(for: layout, in: catalog).models[piece.id] == nil)
     }
 
     // MARK: The anchored viewer (decision 846)

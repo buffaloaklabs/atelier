@@ -103,7 +103,7 @@ public struct ExportUSDZCommand: ParsableCommand {
                 throw ExitCode(2)
             }
             let named = Set(loadedLayout?.items.compactMap(\.pieceID) ?? [])
-            for piece in listed where named.contains(piece.id) && piece.modelFile != nil {
+            for piece in listed where named.contains(piece.id) && piece.drawsModel {
                 switch catalog.modelURL(for: piece) {
                 case .success(let file): models[piece.id] = file
                 case .failure(let problem): notes.append("\(piece.id): its model is drawn as a box: \(problem)")
@@ -111,8 +111,8 @@ public struct ExportUSDZCommand: ParsableCommand {
             }
         }
 
-        // Images (decision 825): the rugs' from the catalog, the files from --images; without it every image is drawn
-        // in its surface's color, and the exporter notes each.
+        // Images (decisions 825 and 1194): the rugs' and wall art's from the catalog, the files from --images; without
+        // it every image is drawn in its surface's color, and the exporter notes each.
         let library = images.map { SurfaceImageLibrary(url: URL(fileURLWithPath: $0)) }
         let found = VisionExport.surfaceImages(
             room: loadedRoom, layout: loadedLayout, pieces: listed, library: library)
@@ -125,7 +125,7 @@ public struct ExportUSDZCommand: ParsableCommand {
                 room: loadedRoom, layout: loadedLayout, to: url,
                 options: USDExportOptions(
                     includeCeiling: ceiling, wallOpacity: wallOpacity, pieceModels: models, imageFiles: found.files,
-                    rugImages: found.rugImages))
+                    pieceImages: found.pieceImages))
             notes += result.notes
         } catch let error as USDExportError {
             print(error.description, to: &errors)

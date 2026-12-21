@@ -252,7 +252,7 @@
         static func exportOptions(_ plan: VisionExport) -> USDExportOptions {
             USDExportOptions(
                 includeCeiling: plan.includeCeiling, wallOpacity: plan.wallOpacity, pieceModels: plan.pieceModels,
-                imageFiles: plan.imageFiles, rugImages: plan.rugImages)
+                imageFiles: plan.imageFiles, pieceImages: plan.pieceImages)
         }
 
         /// How long a send or Export USDZ… waits for the images it names before it draws the rest in their colors.
