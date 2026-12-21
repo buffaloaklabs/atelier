@@ -30,9 +30,11 @@ public struct DerivedIntent: Sendable, Equatable {
 /// - **Relations** come from a fixed list of candidates, and one is kept only when `RelationGeometry.check` finds it
 ///   holds in the layout, so a derived intent never states a relation the layout breaks: `againstWall` with no wall
 ///   named, for each scoped item; `facesFocalPoint` for a seat in a zone with a focal point; `seatedAt` for a desk chair
-///   and its nearest desk; `beside` for a side table or nightstand within `besideReach` of a seat, the nearest, on the
-///   side it stands; and `onRug` with front legs, per rug, for the floor items whose footprints meet it, each member
-///   kept only when its own front legs rest on the rug. A candidate whose items are all kept is not stated.
+///   and its nearest desk; `centeredOn` for an item resting on a scoped item, so the solver places the support first
+///   and the rider on it (decision 1210); `beside` for a side table or nightstand within `besideReach` of a seat, the
+///   nearest, on the side it stands; and `onRug` with front legs, per rug, for the floor items whose footprints meet
+///   it, each member kept only when its own front legs rest on the rug. A candidate whose items are all kept is not
+///   stated.
 public enum LayoutIntent {
     /// How near a side table or nightstand must stand to a seat for `beside` to be a candidate: 0.3 m between their
     /// footprints. Source: interpretation (decision 1205).
@@ -104,16 +106,17 @@ public enum LayoutIntent {
                 angledFurniture: angled
             ).status == .holds
         }
-        let relationships = candidateRelations(in: layout, scoped: chosen).compactMap { candidate -> Relationship? in
-            // A rug's members are kept one by one, so one item off the rug does not drop the others.
-            if case .onRug(let members, let rug, let legs) = candidate {
-                let on = members.filter { holds(.onRug(items: [$0], rug: rug, legs: legs)) }
-                guard chosen.contains(rug) || on.contains(where: chosen.contains) else { return nil }
-                let relationship = Relationship.onRug(items: on, rug: rug, legs: legs)
-                return !on.isEmpty && holds(relationship) ? relationship : nil
+        let relationships = candidateRelations(in: layout, scoped: chosen, restingTolerance: tolerance)
+            .compactMap { candidate -> Relationship? in
+                // A rug's members are kept one by one, so one item off the rug does not drop the others.
+                if case .onRug(let members, let rug, let legs) = candidate {
+                    let on = members.filter { holds(.onRug(items: [$0], rug: rug, legs: legs)) }
+                    guard chosen.contains(rug) || on.contains(where: chosen.contains) else { return nil }
+                    let relationship = Relationship.onRug(items: on, rug: rug, legs: legs)
+                    return !on.isEmpty && holds(relationship) ? relationship : nil
+                }
+                return holds(candidate) ? candidate : nil
             }
-            return holds(candidate) ? candidate : nil
-        }
 
         let intent = DesignIntent(
             zones: zones, items: items, relationships: relationships, style: layout.style,
@@ -122,12 +125,15 @@ public enum LayoutIntent {
     }
 
     /// The candidate relations of the scoped items, in a fixed order: per scoped item in layout order, `againstWall`,
-    /// `facesFocalPoint`, `seatedAt` and `beside`; then `onRug` per rug in layout order. Each names at least one scoped
-    /// item.
-    static func candidateRelations(in layout: Layout, scoped: Set<String>) -> [Relationship] {
+    /// `facesFocalPoint`, `centeredOn`, `seatedAt` and `beside`; then `onRug` per rug in layout order. Each
+    /// names at least one scoped item.
+    static func candidateRelations(in layout: Layout, scoped: Set<String>, restingTolerance: Double)
+        -> [Relationship]
+    {
         var result: [Relationship] = []
         let seats = layout.items.filter { $0.kind.isSeating && $0.mount == .floor }
         let desks = layout.items.filter { $0.kind == .desk }
+        let supports = Resting.supports(of: layout.items, tolerance: restingTolerance)
 
         func nearest(to item: PlacedItem, among others: [PlacedItem]) -> (item: PlacedItem, gap: Double)? {
             let shape = item.footprint.shape
@@ -145,6 +151,10 @@ public enum LayoutIntent {
                 result.append(.againstWall(item: item.id, wallID: nil))
                 if item.kind.isSeating, let zoneID = item.zoneID, layout.zone(zoneID)?.focalPoint != nil {
                     result.append(.facesFocalPoint(item: item.id, distanceRange: nil))
+                }
+                // A kept support already stands, so a rider scoped without it may go to another surface.
+                if let support = supports[item.id], scoped.contains(support) {
+                    result.append(.centeredOn(item: item.id, target: .item(id: support)))
                 }
             }
             if item.kind == .deskChair, let desk = nearest(to: item, among: desks)?.item,

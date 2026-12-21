@@ -129,6 +129,24 @@ struct LayoutIntentTests {
         #expect(LayoutIntent.derive(from: layout, scope: .item(id: "side-table-1"), in: room, profile: nil) == nil)
     }
 
+    /// The solver sets a surface item on a piece already standing, and `sofa-1` waits for the TV it faces, so without the
+    /// TV's relation to its stand the TV would be placed first, on nothing, and no layout found.
+    @Test func aRiderIsCenteredOnItsScopedSupport() throws {
+        let tv = Relationship.centeredOn(item: "tv-1", target: .item(id: "tv-stand-1"))
+        let lamp = Relationship.centeredOn(item: "table-lamp-1", target: .item(id: "side-table-1"))
+        let derived = try #require(LayoutIntent.derive(from: good, scope: .room, in: room, profile: nil))
+        #expect(derived.intent.relationships.contains(tv))
+        #expect(derived.intent.relationships.contains(lamp))
+        let order = PlacementOrder.order(derived.intent, kept: derived.keptItems).map(\.id)
+        #expect(try #require(order.firstIndex(of: "tv-stand-1")) < #require(order.firstIndex(of: "tv-1")))
+        #expect(try #require(order.firstIndex(of: "side-table-1")) < #require(order.firstIndex(of: "table-lamp-1")))
+
+        // On a kept support the lamp is free to go to another surface.
+        let alone = try #require(
+            LayoutIntent.derive(from: good, scope: .item(id: "table-lamp-1"), in: room, profile: nil))
+        #expect(!alone.intent.relationships.contains(lamp))
+    }
+
     @Test func aHeldSupportBringsNoneOfItsRiders() throws {
         var layout = good
         let lamp = try #require(layout.items.firstIndex { $0.id == "table-lamp-1" })
