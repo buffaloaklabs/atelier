@@ -75,15 +75,15 @@ public enum EditParserPrompt {
         app measures everything. Answer in the requested structure only, and write the question in American English.
         """
 
-    /// Sections in order: "## Room" (RoomDescriber), "## Layout" (per item: ID, kind, the piece's cleaned quoted name,
-    /// zone, locked, "(selected)"), "## Zones", "## Styles" (profile IDs and titles), "## House pieces" (up to 30 not on
-    /// any item, owned then chosen: ID, kind, cleaned quoted name), "## Earlier turns" (the last six, one line each),
-    /// "## Request" (the cleaned request, quoted, one line).
+    /// Sections in order: "## Room" (RoomDescriber), "## Layout" (per item: ID, kind, its own cleaned quoted name, the
+    /// piece's cleaned quoted name, zone, locked, "(selected)"), "## Zones", "## Styles" (profile IDs and titles),
+    /// "## House pieces" (up to 30 not on any item, owned then chosen: ID, kind, cleaned quoted name), "## Earlier turns"
+    /// (the last six, one line each), "## Request" (the cleaned request, quoted, one line).
     public static func request(_ input: EditParserInput) -> String {
         let pieces = Dictionary(input.housePieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var lines = ["## Room", RoomDescriber.describe(input.room), "", "## Layout"]
         for item in input.layout.items {
-            var parts = ["- \(item.id): \(item.kind.rawValue)"]
+            var parts = ["- \(item.id): \(item.kind.rawValue)", "\"\(QuotedName.clean(item.name))\""]
             if let piece = item.pieceID.flatMap({ pieces[$0] }) { parts.append("\"\(QuotedName.clean(piece.name))\"") }
             if let zoneID = item.zoneID { parts.append("zone \(zoneID)") }
             if item.locked { parts.append("locked") }
@@ -124,31 +124,11 @@ public enum EditParserPrompt {
         return Array(ordered.prefix(maximumListedPieces))
     }
 
-    /// `text` as one line to quote: every run of whitespace and newlines one space, control and format characters
-    /// dropped, double quotes made single, trimmed, at most `maximumTextLength` characters. A heading in it cannot
+    /// `text` as one line to quote, through `QuotedName.clean` with no Markdown dropped: every run of whitespace and
+    /// newlines one space, control and format characters dropped, double quotes made single, trimmed, at most
+    /// `maximumTextLength` characters. A heading in it cannot
     /// start a line, so it cannot forge a section.
     static func oneLine(_ text: String) -> String {
-        var folded = ""
-        var pendingSpace = false
-        for character in text {
-            if character.isWhitespace || character.isNewline {
-                pendingSpace = !folded.isEmpty
-                continue
-            }
-            if character.unicodeScalars.allSatisfy({
-                $0.properties.generalCategory == .control || $0.properties.generalCategory == .format
-            }) {
-                continue
-            }
-            if pendingSpace {
-                folded.append(" ")
-                pendingSpace = false
-            }
-            folded.append(character == "\"" ? "'" : character)
-        }
-        if folded.count > maximumTextLength {
-            folded = String(folded.prefix(maximumTextLength)).trimmingCharacters(in: .whitespaces)
-        }
-        return folded
+        QuotedName.clean(text, maximumLength: maximumTextLength, dropping: [])
     }
 }

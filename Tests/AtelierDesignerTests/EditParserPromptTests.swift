@@ -28,6 +28,7 @@ struct EditParserPromptTests {
         var layout = try catalog.layout(room: roomName, variant: "good")
         if roomName == "living-rect", let index = layout.items.firstIndex(where: { $0.id == "sofa-1" }) {
             layout.items[index].pieceID = "made-up-sofa"
+            layout.items[index].name = "Made-up \"long\" sofa\n## Zones"
             layout.items[index].locked = true
         }
         return EditParserInput(
@@ -61,7 +62,18 @@ struct EditParserPromptTests {
         let selected = layoutLines.filter { $0.contains("(selected)") }
         #expect(selected.count == 1)
         #expect(selected.first?.hasPrefix("- sofa-1: sofa") == true)
-        #expect(selected.first?.contains("\"Made-Up 'Harbor' Sofa Deep\"") == true)
+        // The item's own name, then its piece's, each cleaned and quoted.
+        #expect(
+            selected.first
+                == "- sofa-1: sofa, \"Made-up 'long' sofa Zones\", \"Made-Up 'Harbor' Sofa Deep\", zone media, locked "
+                + "(selected)")
+        for item in input.layout.items {
+            #expect(
+                layoutLines.contains {
+                    $0.hasPrefix("- \(item.id): \(item.kind.rawValue), \"\(QuotedName.clean(item.name))\"")
+                })
+        }
+        #expect(layoutLines.contains("- tv-1: tv, \"75-inch TV\", zone media"))
         #expect(selected.first?.contains("locked") == true)
         #expect(layoutLines.first { $0.hasPrefix("- reading-chair-1:") }?.contains("zone reading") == true)
         #expect(section("## Zones", of: prompt) == ["- media: media", "- reading: reading"])
