@@ -140,6 +140,24 @@ enum Samples {
         return copy
     }()
 
+    /// `layout` ignoring a made-up door-swing finding and a soft finding with an occurrence (decision 1403).
+    static let layoutWithIgnores: Layout = {
+        var copy = layout
+        copy.ignoredFindings = [
+            IgnoredFinding(
+                identity: FindingIdentity(
+                    ruleID: "doorSwingClear", key: "swingReach", itemIDs: [], openingIDs: ["door-1"], featureIDs: []),
+                acceptedItemIDs: ["lamp-1", "sofa-1"], value: 0.135, unit: .meters, ignoredAt: date,
+                note: "The door stays open."),
+            IgnoredFinding(
+                identity: FindingIdentity(
+                    ruleID: "focalPointDefined", key: "", itemIDs: [], openingIDs: [], featureIDs: [], occurrence: 1),
+                score: 0.5, ignoredAt: date),
+        ]
+        copy.schemaVersion = Layout.ignoredFindingsSchemaVersion
+        return copy
+    }()
+
     static let range = LengthRange(min: 0.4, max: 0.5)
 
     static let relationships: [Relationship] = [

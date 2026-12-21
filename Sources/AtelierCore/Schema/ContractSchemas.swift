@@ -26,7 +26,7 @@ public enum ContractSchemas {
             Vec2.self, OrientedBox.self, Wall.self, DoorSwing.self, Opening.self, FixedFeature.self,
             CaptureProvenance.self, Room.self, ItemSize.self, PlacedItem.self, FocalPoint.self, Zone.self,
             CritiqueNote.self, LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self,
-            StyleDirection.self, Layout.self,
+            StyleDirection.self, FindingIdentity.self, IgnoredFinding.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
             HistoryEntry.self, RoomTypeChange.self, RoomUpdateRecord.self, RoomAnswer.self,
@@ -406,10 +406,57 @@ extension Layout: SchemaDescribed {
                 "provenance": LayoutProvenance.reference,
                 "proposedSurfaces": RoomSurfaces.reference,
                 "proposedCoverings": .array(items: OpeningCovering.reference, minItems: 1),
+                "ignoredFindings": .array(items: IgnoredFinding.reference, minItems: 1),
             ],
-            optional: ["style", "rationale", "proposedSurfaces", "proposedCoverings"],
-            description: "One design for a room: the items placed in it and the zones they serve, and any floor and "
-                + "wall finishes and window coverings it proposes instead of the room's.")
+            optional: ["style", "rationale", "proposedSurfaces", "proposedCoverings", "ignoredFindings"],
+            description: "One design for a room: the items placed in it and the zones they serve, any floor and "
+                + "wall finishes and window coverings it proposes instead of the room's, and the rule findings the "
+                + "owner chose to ignore in it.")
+    }
+}
+
+extension FindingIdentity: SchemaDescribed {
+    public static let schemaName = "FindingIdentity"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "ruleID": .identifier,
+                "key": .string(
+                    enum: nil, pattern: nil,
+                    description: "The telling measurement's key; empty for a finding with no measurement."),
+                "itemIDs": .array(items: .identifier, minItems: nil),
+                "openingIDs": .array(items: .identifier, minItems: nil),
+                "featureIDs": .array(items: .identifier, minItems: nil),
+                "occurrence": .integer,
+            ],
+            optional: ["occurrence"],
+            description: "Which finding: its rule, its telling key, its subject's IDs, sorted, and its place among "
+                + "findings of the rule about the same subject, absent when 0.")
+    }
+}
+
+extension IgnoredFinding: SchemaDescribed {
+    public static let schemaName = "IgnoredFinding"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "identity": FindingIdentity.reference,
+                "acceptedItemIDs": .array(items: .identifier, minItems: 1),
+                "acceptedOpeningIDs": .array(items: .identifier, minItems: 1),
+                "value": .number(
+                    minimum: nil, maximum: nil, description: "The keyed measurement's value when ignored."),
+                "unit": .string(
+                    enum: [RuleMeasurement.Unit.meters, .degrees, .ratio].map(\.rawValue), pattern: nil,
+                    description: nil),
+                "score": .number(
+                    minimum: nil, maximum: nil, description: "A soft finding's score when ignored."),
+                "ignoredAt": .date,
+                "note": .string(
+                    enum: nil, pattern: nil,
+                    description: "The owner's words, at most \(IgnoredFinding.maximumNoteLength) characters."),
+            ],
+            optional: ["acceptedItemIDs", "acceptedOpeningIDs", "value", "unit", "score", "note"],
+            description: "A finding the owner chose to ignore in this layout, and what it was when they did.")
     }
 }
 

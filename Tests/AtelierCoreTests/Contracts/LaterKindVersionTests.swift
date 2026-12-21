@@ -20,7 +20,7 @@ struct LaterKindVersionTests {
 
     @Test func aLayoutWithALaterKindIsVersionFour() throws {
         let room = try ShelvingUnitTests.plainRoom()
-        #expect(Layout.currentSchemaVersion == 7)
+        #expect(Layout.currentSchemaVersion == Layout.ignoredFindingsSchemaVersion)
         let plain = makeLayout(items: [])
         #expect(plain.schemaVersion == 1)
         #expect(try plain.validated(in: room).schemaVersion == 1)
