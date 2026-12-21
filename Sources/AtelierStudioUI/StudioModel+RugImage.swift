@@ -239,22 +239,33 @@
 
         // MARK: The piece sheet
 
-        /// What the piece sheet says under its image: the rug's model is drawn in its place.
+        /// What the piece sheet says under a rug's image: the rug's model is drawn in its place. Wall art says the
+        /// reverse, in the model area (`pieceSheetModelNote`, decision 1198).
         var pieceSheetImageNote: String? {
-            guard let state = pieceSheet, state.surfaceImage != nil else { return nil }
+            guard let state = pieceSheet, state.form.kind == .rug, state.surfaceImage != nil else { return nil }
             let stored = state.pieceID.flatMap { id in pieces.first { $0.id == id } }
             return stored?.modelFile != nil || state.pendingModel != nil ? Self.rugModelIsDrawn : nil
         }
 
-        /// Stores the image `source` holds as the piece sheet's, written to the piece on Save.
+        /// Stores the image `source` holds as the piece sheet's, written to the piece on Save. On wall art it opens
+        /// the crop instead, and nothing is stored until Save (`setPieceSheetArt`, decision 1198).
         func setPieceSheetImage(from source: SurfaceImageSource) async {
             guard let sheet = pieceSheet?.id else { return }
+            if pieceSheet?.form.kind == .wallArt {
+                await setPieceSheetArt(from: source)
+                return
+            }
             let result = await storeSurfaceImage(from: source)
             guard var state = pieceSheet, state.id == sheet else { return }
             switch result {
             case .success(let image):
                 state.surfaceImage = image
                 state.imageProblem = nil
+                // A crop left open from wall art gives way to the image stored now.
+                if state.art != nil {
+                    state.art = nil
+                    clearPieceSheetArtImages()
+                }
             case .failure(let error):
                 state.imageProblem = error.description
             }

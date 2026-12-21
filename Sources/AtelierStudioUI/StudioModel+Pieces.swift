@@ -45,6 +45,11 @@
             var surfaceImage: SurfaceImage?
             /// Why the last image entered could not be stored.
             var imageProblem: String?
+            /// A wall art photo and its proposed crop, held in memory and stored, cropped, only on Save (decision
+            /// 1198).
+            var art: ArtCropState?
+            /// Save is cropping and storing `art`.
+            var isStoringArt = false
             /// The catalog entry the piece is linked to, when it has a model the piece lacks: Use the Saved Model…
             /// places it (decision 835).
             var savedModel: CatalogEntry?
@@ -289,6 +294,8 @@
             // Back to its row, ready to place again (decisions 610 and 700).
             importSheetWentDown(.setAside, row: row)
             pieceSheet = nil
+            // A wall art photo held for the sheet is let go, never stored (decision 1198).
+            clearPieceSheetArtImages()
             if let row { listingPlacingEnded(row, saved: false) }
         }
 
@@ -448,6 +455,7 @@
             }
             preferredPieceUnit = state.form.unit
             pieceSheet = nil
+            clearPieceSheetArtImages()
             closePiecePicker()
             reloadPieces(readingPlacements: false)
             // A rug piece's image changed in the sheet is sent to the headset again (decision 846).

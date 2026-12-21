@@ -46,8 +46,11 @@
                         if let id = state.pieceID, let piece = model.pieces.first(where: { $0.id == id }) {
                             PieceStyleArea(model: model, piece: piece)
                         }
-                        // A rug's image (decision 827), and any image left on a piece whose kind changed.
-                        if form.kind == .rug || state.surfaceImage != nil { imageArea }
+                        // A rug's or wall art's image (decisions 827 and 1198), and any image or crop left on a
+                        // piece whose kind changed.
+                        if Piece.imageKinds.contains(form.kind) || state.surfaceImage != nil || state.art != nil {
+                            imageArea
+                        }
                     }
                     .frame(width: 300)
                 }
@@ -74,9 +77,9 @@
                     }
                     Button("Cancel", role: .cancel) { model.dismissPieceSheet() }
                         .keyboardShortcut(.cancelAction)
-                    Button("Save") { try? model.savePiece() }
+                    Button("Save") { Task { await model.savePieceSheet() } }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!problems.isEmpty || state.isExtracting || state.isAttaching)
+                        .disabled(!problems.isEmpty || state.isExtracting || state.isAttaching || state.isStoringArt)
                 }
             }
             .padding(20)
@@ -88,6 +91,22 @@
         private var imageArea: some View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeading("IMAGE")
+                if let art = state.art {
+                    // A wall art photo's crop, stored on Save (decision 1198).
+                    ArtCropView(model: model, art: art, isEnabled: !state.isAttaching && !state.isStoringArt)
+                    if let problem = state.imageProblem {
+                        Text(problem).font(.caption).foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    storedImage
+                }
+            }
+        }
+
+        /// The stored image, a rug's or wall art's: Turn turns it, and a photo dropped on wall art opens the crop.
+        private var storedImage: some View {
+            VStack(alignment: .leading, spacing: 6) {
                 SurfaceImageControl(
                     image: state.surfaceImage,
                     thumbnail: state.surfaceImage.flatMap {
@@ -102,6 +121,12 @@
                     Text(note)
                         .font(.caption)
                         .foregroundStyle(colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let note = model.pieceSheetArtAspectNote {
+                    Label(note, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(colors.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -291,6 +316,10 @@
                 }
                 if let pending = state.pendingModel {
                     pendingModelView(pending)
+                    if let note = model.pieceSheetModelNote {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 } else if let id = state.pieceID {
                     let piece = model.pieces.first { $0.id == id }
                     VStack(spacing: 4) {
@@ -348,6 +377,11 @@
                             .disabled(!model.canImportCapture)
                     }
                     if let piece, piece.modelFile != nil {
+                        // Wall art's picture is drawn over its model (decisions 1193 and 1198).
+                        if let note = model.pieceSheetModelNote {
+                            Text(note).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if let line = PieceSheetText.finishLine(piece) {
                             Text(line).font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
