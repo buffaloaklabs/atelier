@@ -79,6 +79,7 @@
                 refreshThumbnails()
             }
             refreshModelChecks()
+            pieceThumbnails.invalidate()
             if readingPlacements { readPlacements() }
         }
 

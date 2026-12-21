@@ -5,7 +5,8 @@
     import UniformTypeIdentifiers
 
     /// The sidebar's PIECES section: the house's catalog grouped by kind in disclosure sections (decision 901), each
-    /// piece with its status dot, kind icon, size in feet and inches, model badge and where it is placed. A double
+    /// piece with its status dot, thumbnail (its kind's icon until one is ready; decision 1395), size in feet and
+    /// inches, model badge and where it is placed. A double
     /// click opens the piece, a `.usdz` dropped on a row attaches it, a row dragged onto the plan places the piece, and
     /// a row's Add to Room puts it where the rules find room (decisions 490 and 492).
     struct PiecesSection: View {
@@ -130,15 +131,14 @@
         let model: StudioModel
         let piece: Piece
         @State private var isTargeted = false
+        @State private var isOnScreen = false
         @Environment(\.studioColors) private var colors
 
         var body: some View {
             HStack(alignment: .top, spacing: 6) {
                 GroupDot(status: piece.status)
                     .padding(.top, 4)
-                Image(systemName: FurnitureKindSymbol.name(for: piece.kind))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
+                PieceThumbnailView(kind: piece.kind, thumbnail: model.pieceThumbnails.thumbnail(for: piece.id))
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
                         Text(piece.name).lineLimit(1).truncationMode(.middle)
@@ -177,6 +177,8 @@
             .onDrag {
                 model.beginPieceDrag(piece.id)
                 return PieceDrag.provider(for: piece.id)
+            } preview: {
+                PieceDragPreview(piece: piece, thumbnail: model.pieceThumbnails.thumbnail(for: piece.id))
             }
             .contextMenu {
                 Button("Add to Room") { Task { await model.addPieceToRoom(piece.id) } }
@@ -193,6 +195,20 @@
             } isTargeted: {
                 isTargeted = $0
             }
+            // The thumbnail loads while the row is on screen, and again when the catalog is read again, so a model
+            // dropped on the row is drawn anew (decision 1395).
+            .onScrollVisibilityChange(threshold: 0.01) { isOnScreen = $0 }
+            .task(id: ThumbnailRequest(piece: piece, revision: model.pieceThumbnails.revision, isOnScreen: isOnScreen))
+            {
+                guard isOnScreen else { return }
+                await model.loadPieceThumbnail(piece)
+            }
+        }
+
+        private struct ThumbnailRequest: Equatable {
+            var piece: Piece
+            var revision: Int
+            var isOnScreen: Bool
         }
 
         @ViewBuilder
@@ -213,6 +229,52 @@
                         .help("Has a 3D model")
                 }
             }
+        }
+    }
+
+    /// A piece's 32-point thumbnail (decision 1395): its image or photo filling the square, its drawn model fitted
+    /// into it, or its kind's symbol while none is ready and when it has none. Decorative: the row's words name the
+    /// piece and its kind.
+    struct PieceThumbnailView: View {
+        static let side: CGFloat = 32
+        let kind: FurnitureKind
+        let thumbnail: PieceThumbnails.Thumbnail?
+        var side: CGFloat = PieceThumbnailView.side
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+            ZStack {
+                shape.fill(colors.card)
+                if let thumbnail {
+                    Image(decorative: thumbnail.image, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: thumbnail.kind == .model ? .fit : .fill)
+                        .frame(width: side, height: side)
+                } else {
+                    Image(systemName: FurnitureKindSymbol.name(for: kind))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: side, height: side)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(colors.border, lineWidth: 1))
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// What a piece dragged from the sidebar shows under the pointer: its thumbnail and its name.
+    private struct PieceDragPreview: View {
+        let piece: Piece
+        let thumbnail: PieceThumbnails.Thumbnail?
+
+        var body: some View {
+            HStack(spacing: 6) {
+                PieceThumbnailView(kind: piece.kind, thumbnail: thumbnail, side: 48)
+                Text(piece.name).lineLimit(1)
+            }
+            .padding(6)
         }
     }
 

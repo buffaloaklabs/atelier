@@ -237,6 +237,8 @@
         var surfaceImageLibrary: SurfaceImageLibrary { SurfaceImageLibrary(house: house) }
         /// The house's images decoded for the sheets and the canvas (decisions 826 and 828).
         @ObservationIgnored let surfaceImageCache = SurfaceImageCache()
+        /// The sidebar's piece thumbnails (decision 1395).
+        @ObservationIgnored let pieceThumbnails = PieceThumbnails()
         /// Why the selected rug's image could not be set (decision 827).
         var rugImageProblem: String?
         /// The images iCloud Drive was asked for once this launch, by file name, and the asks under way (decision 828).
