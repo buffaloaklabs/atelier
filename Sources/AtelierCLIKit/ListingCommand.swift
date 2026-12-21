@@ -15,8 +15,20 @@ public struct ListingCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "listing",
         abstract: "Read a product page, and fetch or generate its model.",
-        subcommands: [Read.self, Model.self, Generate.self]
+        subcommands: [Read.self, Model.self, Generate.self, Isolate.self]
     )
+
+    /// What finds a photo's objects and cuts them out: Vision on macOS when unbound (decision 1332). Tests bind a
+    /// `StandInSubjectFinder`, so no test runs Vision without `ATELIER_VISION_TESTS=1`.
+    @TaskLocal public static var subjectFinder: (any PhotoSubjectFinding)? = nil
+
+    static var liveSubjectFinder: (any PhotoSubjectFinding)? {
+        #if os(macOS)
+            VisionSubjectIsolator()
+        #else
+            nil
+        #endif
+    }
 
     public init() {}
 
@@ -67,6 +79,119 @@ public struct ListingCommand: AsyncParsableCommand {
         #else
             nil
         #endif
+    }
+
+    /// `atelier listing isolate` (decision 1332).
+    public struct Isolate: AsyncParsableCommand {
+        public static let configuration = CommandConfiguration(
+            commandName: "isolate",
+            abstract: "Find a photo's separate objects and cut the chosen ones out on white.",
+            discussion: """
+                Finds the photo's separate objects with Vision, prints each one's number, its share of the photo and \
+                its box, and writes the kept objects on white as a PNG, cropped to them with a margin and at most \
+                3072 pixels on its longer side. Keeps the largest object unless --keep names others. With --marked, \
+                also writes the photo with each object outlined and numbered, as a JPEG. Makes no model call and \
+                reaches no network. Exit 0; 1 when nothing is found or the cut-out cannot be made; 2 on a usage \
+                error, a number the photo does not have included.
+                """
+        )
+
+        @Argument(help: "A JPEG or PNG photo.")
+        var photo: String
+
+        @Option(help: "The PNG file to write the cut-out to.")
+        var output: String
+
+        @Option(help: "The numbers of the objects to keep, separated by commas; the largest when not given.")
+        var keep: String?
+
+        @Option(help: "A JPEG file to write the photo with each object outlined and numbered to.")
+        var marked: String?
+
+        public init() {}
+
+        /// The numbers `--keep` names; `nil` when it is not given.
+        var keptNumbers: [Int]? {
+            get throws {
+                guard let keep else { return nil }
+                let parts = keep.split(separator: ",", omittingEmptySubsequences: false)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                let numbers = parts.compactMap { Int($0) }
+                guard !parts.isEmpty, numbers.count == parts.count else {
+                    throw ValidationError("--keep takes object numbers separated by commas, such as 1,3.")
+                }
+                return numbers
+            }
+        }
+
+        public func validate() throws {
+            _ = try keptNumbers
+        }
+
+        public func run() async throws {
+            try await execute(console: .standard)
+        }
+
+        func execute(console: Console) async throws {
+            guard let finder = ListingCommand.subjectFinder ?? ListingCommand.liveSubjectFinder else {
+                throw ValidationError("Finding a photo's objects needs macOS.")
+            }
+            let photoURL = URL(fileURLWithPath: photo)
+            guard FileManager.default.fileExists(atPath: photoURL.path) else {
+                throw ValidationError("\(photo) does not exist.")
+            }
+            guard let found = await finder.subjects(in: photoURL) else {
+                console.error(PhotoPreparationError.unreadable.description)
+                throw ExitCode(1)
+            }
+            guard let largest = found.largest else {
+                console.error(PhotoPreparationError.noSubjects.description)
+                throw ExitCode(1)
+            }
+            for subject in found.subjects {
+                console.output(Self.line(subject))
+            }
+            let keeping = try keptNumbers ?? [largest]
+            let missing = keeping.filter { !found.numbers.contains($0) }
+            guard missing.isEmpty else {
+                let has = found.numbers.map(String.init).joined(separator: ", ")
+                let named = missing.map(String.init).joined(separator: ", ")
+                throw ValidationError("This photo has no object \(named); its objects are \(has).")
+            }
+            let kept = found.numbers.filter { keeping.contains($0) }
+            if let marked {
+                let markedURL = URL(fileURLWithPath: marked)
+                guard await finder.markedPhoto(of: photoURL, subjects: found, into: markedURL) else {
+                    console.error("Drawing Room couldn't write the marked photo to \(marked).")
+                    throw ExitCode(1)
+                }
+                console.output("Marked photo: \(markedURL.path)")
+            }
+            let outputURL = URL(fileURLWithPath: output)
+            let shortSide: Int
+            do {
+                shortSide = try await finder.cutOut(photoURL, keeping: Set(kept), into: outputURL)
+            } catch {
+                console.error(error.description)
+                throw ExitCode(1)
+            }
+            let keptWords = kept.map(String.init).joined(separator: ", ")
+            console.output("Kept \(kept.count) of \(found.subjects.count) objects: \(keptWords).")
+            console.output("Cut-out: \(shortSide) pixels on its short side, \(outputURL.path)")
+            if shortSide < PhotoInstructionText.warningShortSide {
+                console.output(
+                    "Warning: under \(PhotoInstructionText.warningShortSide) pixels on its short side, a model made "
+                        + "from it may lack detail.")
+            }
+        }
+
+        /// "Object 3: 18.0% of the photo, box from 10% across and 20% down, 40% wide and 60% high".
+        static func line(_ subject: PhotoSubject) -> String {
+            func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
+            let share = String(format: "%.1f%%", subject.share * 100)
+            return "Object \(subject.number): \(share) of the photo, box from \(percent(subject.x)) across and "
+                + "\(percent(subject.y)) down, \(percent(subject.width)) wide and \(percent(subject.height)) high"
+        }
     }
 
     /// `atelier listing read`.
