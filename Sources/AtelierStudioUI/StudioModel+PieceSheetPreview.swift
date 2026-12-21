@@ -85,17 +85,25 @@
             let folder = FileManager.default.temporaryDirectory
                 .appending(path: StudioModel.captureFolderPrefix + "made-up-" + UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: folder) }
-            let scaled = await Task.detached(priority: .userInitiated) { () -> URL? in
-                guard let chair = try? ListingScriptAssets.write(into: folder).textured?.model else { return nil }
-                let target = folder.appending(path: "\(id).usdz")
-                return (try? PieceModelNormalizer.write(modelAt: chair, turnedBy: 0, scaledTo: piece.size, to: target))
-                    .map { _ in target }
+            let scaled = await Task.detached(priority: .userInitiated) { () -> Result<URL, any Error> in
+                Result {
+                    guard let chair = try ListingScriptAssets.write(into: folder).textured?.model else {
+                        throw CocoaError(.fileNoSuchFile)
+                    }
+                    let target = folder.appending(path: "\(id).usdz")
+                    _ = try PieceModelNormalizer.write(modelAt: chair, turnedBy: 0, scaledTo: piece.size, to: target)
+                    return target
+                }
             }.value
-            guard let scaled else {
-                notice = Notice(message: "The made-up model could not be written for \(id).")
-                return
+            switch scaled {
+            case .success(let url):
+                await attachModel(from: url, to: id)
+            case .failure(let error):
+                // Said in full, on the window and to standard error, so a broken screenshot launch says why.
+                let message = "The made-up model could not be written for \(id): \(error)"
+                FileHandle.standardError.write(Data((message + "\n").utf8))
+                notice = Notice(message: message)
             }
-            await attachModel(from: scaled, to: id)
         }
 
         /// The model at `url` drawn into a scratch folder that is removed after; `nil` when it cannot be drawn.

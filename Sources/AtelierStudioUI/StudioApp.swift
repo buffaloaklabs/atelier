@@ -410,6 +410,14 @@
                     await model.attachMadeUpTexturedModel(to: pieceID)
                 }
             }
+            // Judge Styles of All Pieces…'s question or its run over a stand-in judge (decision 1396).
+            if let shot = options.judgeAllStyles {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.stageJudgeAllStyles(shot)
+                }
+            }
             if let itemID = options.suggest {
                 let previous = pendingEdit
                 pendingEdit = Task {
