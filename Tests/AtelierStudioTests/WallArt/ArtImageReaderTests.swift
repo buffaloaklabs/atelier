@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierStudio
@@ -119,6 +120,39 @@ struct ArtImageReaderTests {
         let jpegStored = try jpegReader.cropped(jpegCandidate, to: crop).get()
         #expect(jpegStored.fileExtension == .jpg)
         #expect(StandInSwatchImageCoder().decode(jpegStored.bytes) == image.cropped(crop))
+    }
+
+    /// A coder that records which encoder each crop went through, over the stand-in's format.
+    final class RecordingCoder: SwatchImageCoding {
+        private let calls = Mutex<[String]>([])
+        var encoded: [String] { calls.withLock { $0 } }
+
+        func decode(_ data: Data) -> SwatchImage? { StandInSwatchImageCoder().decode(data) }
+
+        func png(_ image: SwatchImage) -> Data? {
+            calls.withLock { $0.append("png") }
+            return StandInSwatchImageCoder().png(image)
+        }
+
+        func jpeg(_ image: SwatchImage) -> Data? {
+            calls.withLock { $0.append("jpeg") }
+            return StandInSwatchImageCoder().jpeg(image)
+        }
+    }
+
+    /// A crop of a JPEG photo is encoded by `jpeg(_:)`, never `png(_:)`, and a PNG's by `png(_:)` (decision 1196),
+    /// which the stand-in coder, writing one format for both, cannot tell apart.
+    @Test func aJpegCropIsEncodedAsAJpeg() throws {
+        let image = MadeUpArtwork.photo(size: ArtPhotos.size, art: ArtPhotos.art)
+        let crop = SurfaceTile.PixelRect(x: 140, y: 90, width: 320, height: 470)
+        for (fileExtension, expected) in [(SurfaceImage.FileExtension.jpg, "jpeg"), (.png, "png")] {
+            let coder = RecordingCoder()
+            let reader = ArtImageReader(preparer: PassThroughPreparer(fileExtension: fileExtension), coder: coder)
+            let candidate = try reader.candidate(from: .data(ArtPhotos.encoded(image), name: "print")).get()
+            let stored = try reader.cropped(candidate, to: crop).get()
+            #expect(stored.fileExtension == fileExtension)
+            #expect(coder.encoded == [expected])
+        }
     }
 
     @Test func aCropOutsideTheImageIsClampedNeverRefusedOrCrashed() throws {

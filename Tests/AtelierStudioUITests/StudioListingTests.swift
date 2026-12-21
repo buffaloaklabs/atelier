@@ -595,6 +595,32 @@
             #expect(setup.model.importStatus(reading) == .working("Finding the artwork…"))
         }
 
+        /// The shots' wall art script (decision 1200): its made-up extraction reads the framed page as wall art with no
+        /// model call, its second photo is the made-up framed print, and Confirm Picture… opens the piece sheet with
+        /// the crop proposed on the print's frame.
+        @Test func theWallArtScriptConfirmsThePicture() async throws {
+            let scripted = try ScriptedListingServices(
+                scriptAt: try FixtureCatalog().root.appending(path: "studio/listing-script-wall-art.json"),
+                assets: assets, catalogURL: directory.appending(path: "catalog"))
+            let model = StudioModel(
+                house: house, playbook: nil, pieceExtractor: ScriptedKindExtractor(kind: .wallArt))
+            model.listingServices = scripted.services
+            let id = try await open(model, url: URL(string: "https://shop.example.com/made-up-framed-print")!)
+            let row = try #require(model.listingRow(id))
+            #expect(row.review?.isWallArt == true)
+            #expect(row.artCandidates?.first?.pageIndex == 1)
+            model.continueToPlacing()
+            await model.waitForPieceSheetArtPreview()
+            let art = try #require(model.pieceSheet?.art)
+            let prepared = art.candidates[art.chosen].prepared
+            let scale = Double(prepared.pixelWidth) / Double(SampleSurfaceImages.artPhotoSize.width)
+            let frame = SampleSurfaceImages.artPhotoArt
+            let expected = [frame.x, frame.y, frame.width, frame.height].map { Double($0) * scale }
+            let found = [art.crop.x, art.crop.y, art.crop.width, art.crop.height].map(Double.init)
+            #expect(zip(found, expected).allSatisfy { abs($0 - $1) <= 6 }, "crop \(found), frame \(expected)")
+            #expect(model.pieceSheetArtPreview != nil)
+        }
+
         @Test func aWallArtListingOffersNoGeneration() async throws {
             let setup = try wallArt()
             let model = setup.model

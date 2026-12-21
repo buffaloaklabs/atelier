@@ -693,6 +693,15 @@
                     if options.critiqueResult { model.showCritiqueResult() }
                 }
             }
+            // Wall art's made-up photo or picture, after `--add` (decision 1200).
+            if options.artPhoto != nil || options.artImage != nil {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    await model.applyLaunchArt(photo: options.artPhoto, image: options.artImage)
+                }
+            }
             if options.showsRoom3D && !options.sendToVisionPro {
                 let previous = pendingEdit
                 pendingEdit = Task {
@@ -877,6 +886,11 @@
                     model.openListingRow(id)
                     await model.waitForCapture()
                 }
+            case .artCrop:
+                // Wall art's Confirm Picture…: the piece sheet over the best photo, its crop proposed (decision 1200).
+                model.openListingRow(id)
+                model.continueToPlacing()
+                await model.waitForPieceSheetArtPreview()
             case .reading, .review, .offer, .failed:
                 model.openListingRow(id)
             }
@@ -990,6 +1004,14 @@
                 services.calls = scripted
                 services.pieceExtractor = nil
                 services.pieceStyleJudge = nil
+                StudioLaunch.services = services
+            }
+            // A listing script that names its page's kind reads it through a made-up extraction, under the one model
+            // name `stand-in`, so the listing asks for one and no model is called (decision 1200).
+            if let url = options.listingScript,
+                let kind = (try? ContractCoding.decoder.decode(ListingScript.self, from: Data(contentsOf: url)))?.kind
+            {
+                services.pieceExtractor = ScriptedKindExtractor(kind: kind)
                 StudioLaunch.services = services
             }
             let model = StudioModel(
@@ -1246,6 +1268,7 @@
             await model?.catalogsModel?.waitForIdle()
             StudioLaunch.watchdog?.reached("drawing the piece sheet's model")
             await model?.waitForPieceSheetPreview()
+            await model?.waitForPieceSheetArtPreview()
             StudioLaunch.watchdog?.reached("decoding the walls' and rugs' images")
             await model?.prepareSurfaceImages()
             StudioLaunch.watchdog?.reached("loading Suggest…'s thumbnails")

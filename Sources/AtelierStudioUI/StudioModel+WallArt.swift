@@ -241,6 +241,62 @@
             return stored?.modelFile != nil || state.pendingModel != nil ? ArtText.imageIsDrawn : nil
         }
 
+        // MARK: Launch (decision 1200)
+
+        /// The piece `--art-photo` and `--art-image` make, and its name.
+        nonisolated static let launchArtPieceName = "Made-up art"
+
+        /// `--art-photo` or `--art-image` on wall art item `photo` or `image`: the item is given a new wall art piece,
+        /// `made-up-art`, under consideration, in one undoable step. With `photo`, the piece has the item's size, and
+        /// its sheet opens with `SampleSurfaceImages.artPhoto()` entered as if dropped, its crop proposed, and nothing
+        /// else is written; with `image`, the piece has the item's height and depth and the picture's shape, as an owner
+        /// would set it after the sheet's aspect note, so the 3D view draws the print unstretched, and
+        /// `SampleSurfaceImages.artImage()` is stored and set as its image, as Save stores a crop. An item the layout
+        /// lacks, or one that is not wall art, is refused with the notice.
+        func applyLaunchArt(photo: String?, image: String?) async {
+            guard let itemID = photo ?? image else { return }
+            let flag = photo != nil ? "--art-photo" : "--art-image"
+            guard let item = session?.layout.item(itemID), item.kind == .wallArt else {
+                notice = Notice(message: "\(flag): \(itemID) is not wall art in this layout.")
+                return
+            }
+            var size = item.size
+            if image != nil {
+                let picture = SampleSurfaceImages.artPhotoArt
+                size.width = size.height * Double(picture.width) / Double(picture.height)
+            }
+            let piece: Piece
+            do {
+                piece = try pieceCatalog.add(
+                    PieceDraft(name: Self.launchArtPieceName, kind: .wallArt, size: size, status: .considering))
+            } catch {
+                notice = Notice(message: error.description)
+                return
+            }
+            reloadPieces(readingPlacements: false)
+            await apply(.setPiece(itemID: item.id, piece: PieceAssignment(piece)))
+            await waitForQueuedCommits()
+            if let selectedRoom { refreshPlacements(ofRoom: selectedRoom) }
+            if photo != nil {
+                openPiece(piece.id)
+                await setPieceSheetArt(from: .data(SampleSurfaceImages.artPhoto(), name: "made-up-art.png"))
+                await waitForPieceSheetArtPreview()
+                return
+            }
+            switch await storeSurfaceImage(from: .data(SampleSurfaceImages.artImage(), name: "made-up-art.png")) {
+            case .failure(let error):
+                notice = Notice(message: error.description)
+            case .success(let stored):
+                do {
+                    try pieceCatalog.setSurfaceImage(stored, of: piece.id)
+                } catch {
+                    notice = Notice(message: error.description)
+                }
+                reloadPieces(readingPlacements: false)
+                anchoredPiecesChanged()
+            }
+        }
+
         // MARK: Drawing
 
         /// The chosen candidate decoded for the view, at most `artPreviewSide` pixels on its long side, off the main

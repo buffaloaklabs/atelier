@@ -343,6 +343,72 @@
             #expect(model.pieceSheet?.saveProblem != nil)
             #expect(try catalogPieces().first { $0.name == "Made-up Harbor Print" } == nil)
         }
+
+        // MARK: Launch (decision 1200)
+
+        /// `living-rect`'s `good` layout with wall art added over the sofa, as `--add wallArt@1.8,4.8` adds it, read
+        /// with the app's own preparer and coder, since the made-up photos are real PNGs.
+        private func goodWithWallArt() async throws -> StudioModel {
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("good")
+            await model.beginAdding(.wallArt)
+            await model.placePending(at: Vec2(x: 1.8, z: 4.8))
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout.item("wall-art-1")?.kind == .wallArt)
+            return model
+        }
+
+        /// `--art-photo` gives the wall art the piece `made-up-art` and opens its sheet with the made-up framed photo's
+        /// crop proposed on the frame; no image is stored until Save.
+        @Test func anArtPhotoFlagOpensTheCropOnANewPiece() async throws {
+            let model = try await goodWithWallArt()
+            await model.applyLaunchArt(photo: "wall-art-1", image: nil)
+            #expect(model.notice == nil)
+            let piece = try #require(try catalogPieces().first { $0.id == "made-up-art" })
+            #expect(piece.kind == .wallArt && piece.status == .considering && piece.surfaceImage == nil)
+            #expect(piece.size == model.session?.layout.item("wall-art-1")?.size)
+            #expect(model.session?.layout.item("wall-art-1")?.pieceID == "made-up-art")
+            let art = try #require(model.pieceSheet?.art)
+            #expect(model.pieceSheet?.pieceID == "made-up-art")
+            // The crop is on the frame's outer edge, in the prepared photo's pixels.
+            let prepared = try #require(art.candidates.first?.prepared)
+            let scale = Double(prepared.pixelWidth) / Double(SampleSurfaceImages.artPhotoSize.width)
+            let frame = SampleSurfaceImages.artPhotoArt
+            let expected = [frame.x, frame.y, frame.width, frame.height].map { Double($0) * scale }
+            let found = [art.crop.x, art.crop.y, art.crop.width, art.crop.height].map(Double.init)
+            #expect(zip(found, expected).allSatisfy { abs($0 - $1) <= 6 }, "crop \(found), frame \(expected)")
+            #expect(model.pieceSheetArtPreview != nil)
+            // The added item is landscape and the print portrait, so the sheet says they disagree.
+            #expect(model.pieceSheetArtAspectNote != nil)
+            #expect(storedImages().isEmpty)
+        }
+
+        /// `--art-image` stores the made-up picture as the piece's image, as Save stores a crop.
+        @Test func anArtImageFlagStoresThePicture() async throws {
+            let model = try await goodWithWallArt()
+            await model.applyLaunchArt(photo: nil, image: "wall-art-1")
+            #expect(model.notice == nil)
+            let piece = try #require(try catalogPieces().first { $0.id == "made-up-art" })
+            let image = try #require(piece.surfaceImage)
+            #expect(storedImages() == [image.fileName])
+            #expect(model.session?.layout.item("wall-art-1")?.pieceID == "made-up-art")
+            // Sized to the picture's shape, so it is drawn unstretched.
+            let picture = SampleSurfaceImages.artPhotoArt
+            #expect(abs(piece.size.width / piece.size.height - Double(picture.width) / Double(picture.height)) < 1e-9)
+            #expect(model.pieceSheet == nil)
+        }
+
+        @Test func anArtFlagOnAnItemThatIsNotWallArtSaysWhy() async throws {
+            let model = try await goodWithWallArt()
+            let before = try catalogPieces()
+            await model.applyLaunchArt(photo: "sofa-1", image: nil)
+            #expect(model.notice?.message == "--art-photo: sofa-1 is not wall art in this layout.")
+            await model.applyLaunchArt(photo: nil, image: "wall-art-9")
+            #expect(model.notice?.message == "--art-image: wall-art-9 is not wall art in this layout.")
+            #expect(try catalogPieces() == before)
+        }
     }
 
     /// `ArtPassThroughPreparer`, holding the source named `held` until released.

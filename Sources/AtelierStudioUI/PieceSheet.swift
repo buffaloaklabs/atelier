@@ -39,20 +39,35 @@
                     .font(.title3.weight(.semibold))
                 HStack(alignment: .top, spacing: 18) {
                     fields.frame(width: 380)
-                    VStack(alignment: .leading, spacing: 12) {
-                        if model.canExtract { pasteArea }
-                        modelArea
-                        // The piece's style (decisions 1060 and 1066), for a piece already in the catalog.
-                        if let id = state.pieceID, let piece = model.pieces.first(where: { $0.id == id }) {
-                            PieceStyleArea(model: model, piece: piece)
+                    // The column scrolls when it is taller than the window leaves room for, as wall art's crop under
+                    // the model and the style makes it, so Save stays on screen (decision 1200).
+                    // A crop proposed, on opening or later, is scrolled into view.
+                    ScrollViewReader { reader in
+                        ScrollView(.vertical) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if model.canExtract { pasteArea }
+                                modelArea
+                                // The piece's style (decisions 1060 and 1066), for a piece already in the catalog.
+                                if let id = state.pieceID, let piece = model.pieces.first(where: { $0.id == id }) {
+                                    PieceStyleArea(model: model, piece: piece)
+                                }
+                                // A rug's or wall art's image (decisions 827 and 1198), and any image or crop left on
+                                // a piece whose kind changed.
+                                if Piece.imageKinds.contains(form.kind) || state.surfaceImage != nil
+                                    || state.art != nil
+                                {
+                                    imageArea.id(Self.imageAreaID)
+                                }
+                            }
+                            .frame(width: 300)
                         }
-                        // A rug's or wall art's image (decisions 827 and 1198), and any image or crop left on a
-                        // piece whose kind changed.
-                        if Piece.imageKinds.contains(form.kind) || state.surfaceImage != nil || state.art != nil {
-                            imageArea
+                        .scrollBounceBehavior(.basedOnSize)
+                        .onAppear { if state.art != nil { reader.scrollTo(Self.imageAreaID, anchor: .bottom) } }
+                        .onChange(of: state.art?.chosen) { _, chosen in
+                            if chosen != nil { reader.scrollTo(Self.imageAreaID, anchor: .bottom) }
                         }
                     }
-                    .frame(width: 300)
+                    .frame(width: 314)
                 }
                 if let id = state.pieceID, let piece = model.pieces.first(where: { $0.id == id }),
                     let words = model.suggestionOriginWords(of: piece)
@@ -89,6 +104,9 @@
         }
 
         // MARK: Image
+
+        /// The image area's identity in the right column's scroll view.
+        private static let imageAreaID = "piece-sheet-image"
 
         private var imageArea: some View {
             VStack(alignment: .leading, spacing: 6) {
