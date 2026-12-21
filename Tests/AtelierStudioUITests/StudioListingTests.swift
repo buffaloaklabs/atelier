@@ -476,5 +476,166 @@
             model.cancelListingAddress()
             #expect(model.listingAddress == nil)
         }
+
+        // MARK: Wall art (decision 1199)
+
+        private static let artPage = "listings/pages/wall-art-framed.page.json"
+        private static let artURL = URL(string: "https://shop.example.com/made-up-harbor-at-dusk/710001")!
+        /// The framed print's rectangle in its made-up photo, close to the page's 26 × 38 in framed size.
+        private static let artRect = SurfaceTile.PixelRect(x: 150, y: 100, width: 300, height: 440)
+        private static let inch = 0.0254
+
+        /// An extraction that proposes wall art and nothing else.
+        private struct WallArtExtractor: PieceExtracting {
+            var modelNames: [String] { ["made-up-model"] }
+            func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+                -> PieceFormProposal
+            {
+                PieceFormProposal(kind: .wallArt)
+            }
+        }
+
+        private struct WallArtSetup {
+            var model: StudioModel
+            var scripted: ScriptedListingServices
+            var transport: StandInTransport
+            var photos: [URL]
+            var coder: StandInSwatchImageCoder
+        }
+
+        /// The framed print's page read through `SnapshotPageLoader`, its first photo a made-up room shot and its
+        /// second the made-up print on a wall, or with `photos` false both failing to download.
+        private func wallArt(photos: Bool = true) throws -> WallArtSetup {
+            let fixtures = try FixtureCatalog()
+            let scripted = try ScriptedListingServices(
+                script: ListingScript(page: Self.artPage), fixtures: fixtures, assets: assets,
+                catalogURL: directory.appending(path: "catalog"))
+            let page = try JSONDecoder().decode(
+                ProductPage.self, from: Data(contentsOf: fixtures.root.appending(path: Self.artPage)))
+            let urls = ListingParser.parse(page).photos
+            #expect(urls.count == 2)
+            let coder = StandInSwatchImageCoder()
+            let transport = StandInTransport()
+            if photos {
+                let room = try #require(coder.png(MadeUpArtwork.roomShot(size: (width: 800, height: 600))))
+                let art = try #require(
+                    coder.png(MadeUpArtwork.photo(size: (width: 600, height: 650), art: Self.artRect, frame: 12)))
+                transport.stub(urls[0].absoluteString, .body(room))
+                transport.stub(urls[1].absoluteString, .body(art))
+            } else {
+                for url in urls { transport.stub(url.absoluteString, .failure(.unreachable("made-up failure"))) }
+            }
+            var services = scripted.services
+            services.transport = transport
+            services.extractor = WallArtExtractor()
+            services.pageLoader = SnapshotPageLoader(page: page)
+            let model = StudioModel(house: house, playbook: nil, pieceExtractor: WallArtExtractor())
+            model.listingServices = services
+            model.swatchCoder = coder
+            model.surfaceImagePreparer = ArtPassThroughPreparer()
+            return WallArtSetup(model: model, scripted: scripted, transport: transport, photos: urls, coder: coder)
+        }
+
+        @Test func aWallArtListingRanksTheArtFirst() async throws {
+            let setup = try wallArt()
+            let id = try await open(setup.model, url: Self.artURL)
+            let row = try #require(setup.model.listingRow(id))
+            let candidates = try #require(row.artCandidates)
+            #expect(candidates.count == 2)
+            #expect(candidates.first?.pageIndex == 1)
+            #expect(setup.model.importStatus(row) == .needsYou(.confirmPicture))
+            guard case .review(let review, let search?) = row.phase, case .wallArt = search.result else {
+                Issue.record("expected the artwork's photos, got \(row.phase)")
+                return
+            }
+            #expect(review.isWallArt)
+            #expect(
+                ListingSheetText.artLine(try #require(candidates.first))
+                    == "Photo 2 of the page shows the artwork best. Confirm its crop in the piece sheet.")
+            #expect(ListingSheetText.artButton(hasPicture: true) == "Confirm Picture…")
+            // The review's line is the sheet's own, not repeated in the notes.
+            #expect(!row.notes.contains(ArtText.reviewLine))
+        }
+
+        @Test func aWallArtListingOffersNoGeneration() async throws {
+            let setup = try wallArt()
+            let model = setup.model
+            let id = try #require(model.startListing(url: Self.artURL))
+            var phases: [StudioModel.ListingRow.Phase] = []
+            for _ in 0..<10_000 where !model.listingTasks.isEmpty {
+                if let phase = model.listingRow(id)?.phase { phases.append(phase) }
+                await Task.yield()
+            }
+            await model.waitForListing()
+            if let phase = model.listingRow(id)?.phase { phases.append(phase) }
+            #expect(
+                !phases.contains {
+                    if case .offer = $0 { return true }
+                    if case .generating = $0 { return true }
+                    return false
+                })
+            #expect(setup.scripted.generator?.callCount == 0)
+            #expect(setup.transport.requests.map(\.url) == setup.photos)
+            #expect(try setup.scripted.services.catalog.entries().isEmpty)
+        }
+
+        @Test func confirmingOpensThePieceSheetOnTheCrop() async throws {
+            let setup = try wallArt()
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            model.continueToPlacing()
+            #expect(model.listingSheet == nil)
+            #expect(model.captureSheet == nil)
+            #expect(model.listingRow(id)?.phase == .placing)
+            let sheet = try #require(model.pieceSheet)
+            let art = try #require(sheet.art)
+            #expect(art.chosen == 0)
+            #expect(art.candidates.first?.pageIndex == 1)
+            #expect(art.crop == art.candidates[0].finding.crop)
+            #expect(sheet.listingRowID == id)
+            #expect(sheet.form.kind == .wallArt)
+            #expect(abs((sheet.form.meters(.width) ?? 0) - 26 * Self.inch) < 1e-6)
+            #expect(abs((sheet.form.meters(.height) ?? 0) - 38 * Self.inch) < 1e-6)
+            #expect(model.pieceSheetArtSizeNote == nil)
+        }
+
+        @Test func savingEndsTheRowAndStoresOnlyTheCrop() async throws {
+            let setup = try wallArt()
+            let model = setup.model
+            _ = try await open(model, url: Self.artURL)
+            model.continueToPlacing()
+            let crop = try #require(model.pieceSheet?.art?.crop)
+            model.updateForm { form in
+                for field in form.proposed { form.confirm(field) }
+            }
+            await model.savePieceSheet()
+            #expect(model.pieceSheet == nil)
+            #expect(model.listingRows.isEmpty)
+            let folder = house.url.appending(path: SurfaceImageLibrary.folderName)
+            let stored = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !$0.hasPrefix(".") }
+            #expect(stored.count == 1)
+            let name = try #require(stored.first)
+            let image = try #require(setup.coder.decode(try Data(contentsOf: folder.appending(path: name))))
+            #expect(image.width == crop.width && image.height == crop.height)
+            let piece = try #require(try PieceCatalog(house: house).pieces().first { $0.kind == .wallArt })
+            #expect(piece.surfaceImage?.digest == (name as NSString).deletingPathExtension)
+            #expect(piece.modelFile == nil)
+        }
+
+        @Test func noPhotoLeavesTheSheetAskingForOne() async throws {
+            let setup = try wallArt(photos: false)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            let row = try #require(model.listingRow(id))
+            #expect(row.artCandidates?.isEmpty != false)
+            #expect(model.importStatus(row) == .needsYou(.dropPicture))
+            model.continueToPlacing()
+            #expect(model.captureSheet == nil)
+            let sheet = try #require(model.pieceSheet)
+            #expect(sheet.art == nil)
+            #expect(sheet.extractionNotes.contains(ListingJob.noArtPhotoReason))
+            #expect(sheet.extractionNotes.contains { $0.hasSuffix(ArtText.dropThePhoto) })
+            #expect(setup.scripted.generator?.callCount == 0)
+        }
     }
 #endif

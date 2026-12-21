@@ -368,7 +368,7 @@
     }
 
     /// The prepared bytes as they are, sized by the stand-in coder's header (decision 1196's tests' preparer).
-    private struct ArtPassThroughPreparer: SurfaceImagePreparing {
+    struct ArtPassThroughPreparer: SurfaceImagePreparing {
         func prepare(_ source: SurfaceImageSource) throws(SurfaceImageError) -> PreparedSurfaceImage {
             let bytes: Data
             switch source {

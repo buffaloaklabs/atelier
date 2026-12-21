@@ -59,6 +59,9 @@
             var origin: SuggestionOrigin?
             /// That suggestion's thumbnail as Suggest… asked for it, shown on the saved piece's row (decision 1032).
             var thumbnail: SuggestionThumbnailRequest?
+            /// Wall art's photos read and ranked, best first, held in memory for the piece sheet's crop; empty when
+            /// none could be read, `nil` for any other product (decision 1199).
+            var artCandidates: [ArtCandidate]?
 
             /// Whether the row waits on the owner or has stopped: nothing runs for it.
             var isIdle: Bool {
@@ -142,7 +145,8 @@
             case .reading: return .working("Reading the page…")
             case .findingModel(let step): return .working(step)
             case .review(_, nil): return .working("Looking for a model…")
-            case .review(_, let search?): return .needsYou(ImportDecision(search.result))
+            case .review(let review, let search?):
+                return .needsYou(ImportDecision(search.result, isWallArt: review.isWallArt))
             case .offer: return .needsYou(.choosePhoto)
             case .waitingToGenerate: return .waitingToGenerate
             case .waitingForOther: return .working("Waiting for another import of this product…")
@@ -289,6 +293,10 @@
                 updateListingRow(id) { $0.phase = .waitingForOther }
                 return
             }
+            if let review = row.review, review.isWallArt {
+                await findArtPhotos(id, job: job, review: review)
+                return
+            }
             updateListingRow(id) { $0.phase = .findingModel("Looking for a model…") }
             let search = await job.findModel(
                 pastSamePage: pastSamePage,
@@ -321,9 +329,38 @@
             rowLeftWork(id)
         }
 
+        /// Wall art's photos (decision 1199): the page's photos downloaded, then read and ranked off the main actor by
+        /// `ArtImageReader`, and kept on the row for the piece sheet's crop. No model is looked for and nothing is
+        /// offered; photos downloaded that none of which can be read say so, as a page with no photo does.
+        private func findArtPhotos(_ id: UUID, job: ListingJob, review: ListingReview) async {
+            updateListingRow(id) { $0.phase = .findingModel("Downloading the photos…") }
+            var search = await job.findArtPhotos()
+            var candidates: [ArtCandidate] = []
+            if case .wallArt(let photos) = search.result {
+                guard listingRow(id) != nil else { return }
+                updateListingRow(id) { $0.phase = .findingModel("Finding the artwork…") }
+                let reader = ArtImageReader(preparer: surfaceImagePreparer, coder: swatchCoder)
+                let width = review.proposal.width?.meters
+                let height = review.proposal.height?.meters
+                candidates = await Task.detached(priority: .userInitiated) {
+                    reader.candidates(files: photos, width: width, height: height)
+                }.value
+                if candidates.isEmpty {
+                    search = ModelSearch(result: .none(reason: ListingJob.noArtPhotoReadReason), notes: search.notes)
+                }
+            }
+            guard listingRow(id) != nil else { return }
+            updateListingRow(id) { $0.artCandidates = candidates }
+            show(search, review: review, in: id)
+            rowLeftWork(id)
+        }
+
         private func show(_ search: ModelSearch, review: ListingReview, in id: UUID) {
             updateListingRow(id) { row in
-                row.notes = Self.notes(review: review, search: search)
+                // Wall art's line is the sheet's own, so it is not said again among the notes.
+                row.notes = Self.notes(review: review, search: search).filter {
+                    !review.isWallArt || $0 != ArtText.reviewLine
+                }
                 row.entry = search.entry
                 if case .offerGeneration(let offer) = search.result {
                     row.phase = .offer(offer, selected: offer.preselected)
@@ -777,6 +814,10 @@
         /// second of the same product or a variant reached through the same page's entry.
         func continueToPlacing(asNewPiece: Bool = false) {
             guard let sheet = listingSheet else { return }
+            if sheet.review?.isWallArt == true {
+                openWallArtSheet(sheet)
+                return
+            }
             let linked = asNewPiece ? nil : sheet.entry.flatMap { housePiece(linkedTo: $0.id) }
             if let linked, linked.modelFile != nil {
                 openLinkedPiece(linked.id, from: sheet)
@@ -806,6 +847,26 @@
             placeSavedModel(
                 entry, services: services, returnTo: returnTo, workFolder: sheet.workFolder, selection: selection,
                 listing: sheet.review?.listing)
+        }
+
+        /// Wall art's Confirm Picture… (decision 1199): the piece sheet with the page's proposal and the crop proposed on
+        /// the best photo, never the placing step. With no photo, the sheet says why and asks for one. Saving the piece
+        /// ends the row and removes its waiting page, as for any import (decisions 506 and 610).
+        private func openWallArtSheet(_ row: ListingRow) {
+            openListingRowID = nil
+            updateListingRow(row.id) {
+                $0.readyPhase = $0.phase
+                $0.phase = .placing
+            }
+            var state = pieceSheetProposing(row)
+            let candidates = row.artCandidates ?? []
+            if candidates.isEmpty {
+                var reason = ArtText.dropThePhoto
+                if case .review(_, let search?) = row.phase, case .none(let why) = search.result { reason = why }
+                state.extractionNotes.append(reason)
+            }
+            pieceSheet = state
+            proposePieceSheetArt(candidates)
         }
 
         /// The import's product is a piece the house has with its model: the import ends, its waiting page with it,

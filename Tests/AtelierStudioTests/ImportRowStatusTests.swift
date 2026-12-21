@@ -48,6 +48,16 @@ struct ImportRowStatusTests {
                 == "Made-Up Print, Needs you, Picture found: confirm its crop and size.")
     }
 
+    /// Wall art that found no photo asks for one, and never says no model was found (decision 1199).
+    @Test func wallArtWithNoPhotoAsksForOne() {
+        let decision = ImportDecision(.none(reason: "made-up"), isWallArt: true)
+        #expect(decision == .dropPicture)
+        #expect(ImportRowText.hint(.needsYou(decision)) == "No photo found: drop the artwork's photo.")
+        #expect(ImportDecision(.none(reason: "made-up"), isWallArt: false) == .noModel)
+        let photo = URL(filePath: "/made-up/0-art.jpg")
+        #expect(ImportDecision(.wallArt(photos: [photo]), isWallArt: true) == .confirmPicture)
+    }
+
     @Test func atMostTheLimitRunAndTheRestWaitInOrder() {
         var line = GenerationLine<Int>(limit: 2)
         #expect(line.request(1) && line.request(2))

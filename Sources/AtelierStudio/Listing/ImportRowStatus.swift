@@ -39,6 +39,8 @@ public enum ImportDecision: Sendable, Equatable {
     case compareRetexture
     /// Wall art's photos are downloaded: confirm the picture's crop and the piece's size (decision 1197).
     case confirmPicture
+    /// Wall art with no photo to crop: drop the artwork's photo on the piece sheet (decision 1199).
+    case dropPicture
 
     /// The decision a finished model search waits on.
     public init(_ result: ModelSearch.Result) {
@@ -50,6 +52,16 @@ public enum ImportDecision: Sendable, Equatable {
         case .offerGeneration: self = .choosePhoto
         case .wallArt: self = .confirmPicture
         case .none: self = .noModel
+        }
+    }
+
+    /// The decision a finished search waits on, for wall art too: wall art with no photo asks for one, since no model
+    /// was looked for (decision 1199).
+    public init(_ result: ModelSearch.Result, isWallArt: Bool) {
+        if isWallArt, case .none = result {
+            self = .dropPicture
+        } else {
+            self.init(result)
         }
     }
 }
@@ -80,6 +92,7 @@ public enum ImportRowText {
         case .readyToPlace: "Ready to place"
         case .compareRetexture: "Compare Tripo's texture"
         case .confirmPicture: "Picture found: confirm its crop and size."
+        case .dropPicture: "No photo found: drop the artwork's photo."
         }
     }
 
