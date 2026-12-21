@@ -37,23 +37,25 @@ struct PlacementSessionTests {
     }
 
     /// Pinches the points the active method takes for `pose` of `target`.
-    private func pinch(_ session: inout PlacementSession, pose: PlacementPose, of target: PlacementTarget) throws {
+    private func pinch(
+        _ session: inout PlacementSession, pose: PlacementPose, of target: PlacementTarget, at time: Date? = nil
+    ) throws {
         switch session.method {
         case .twoCorners:
             let pair = try #require(session.pair)
             for corner in CornerRegistration.corners(pair, of: pose, size: target.size, fallbackYaw: 0) {
-                session.pinched(SIMD3(corner.x, 0.4, corner.z), at: now)
+                session.pinched(SIMD3(corner.x, 0.4, corner.z), at: time ?? now)
             }
         case .base, .plumb:
-            session.pinched(SIMD3(pose.center.x, 0, pose.center.z), at: now)
+            session.pinched(SIMD3(pose.center.x, 0, pose.center.z), at: time ?? now)
         case .across:
             let half = Vec2(x: target.size.width / 2, z: 0)
             for point in [pose.center - half, pose.center + half] {
-                session.pinched(SIMD3(point.x, 0, point.z), at: now)
+                session.pinched(SIMD3(point.x, 0, point.z), at: time ?? now)
             }
         case .diagonal:
             for point in WallRegistration.corners(of: pose, target: target) {
-                session.pinched(point, at: now)
+                session.pinched(point, at: time ?? now)
             }
         }
     }
@@ -386,7 +388,96 @@ struct PlacementSessionTests {
         #expect(session.readings["chair-b"] == placed && session.state(of: "chair-b") == .placed)
     }
 
+    @Test func aSecondReadingOfOnePieceReplacesTheFirstWhereverItLands() throws {
+        let layout = try placementLayout([
+            placementItem("chair-a", .armchair, width: 0.7, depth: 0.6, x: 1.2, z: 1.5),
+            placementItem("chair-b", .armchair, width: 0.7, depth: 0.6, x: 3.0, z: 3.0, yaw: 90),
+        ])
+        var session = PlacementSession(layout: layout, room: try placementRoom(), snaps: [], records: [])
+        try read(&session, "chair-a")
+        #expect(session.grades == ["chair-a": .placed])
+        // Read again a little farther off, it stays on its target, and placed by the leave tolerance.
+        try read(&session, "chair-a", offset: Vec2(x: 0.06, z: 0))
+        #expect(session.activeItemID == "chair-a" && session.grades == ["chair-a": .placed])
+        // Read again at its twin's place, it is there and nowhere else.
+        session.measure()
+        let other = try #require(session.target("chair-b"))
+        try pinch(&session, pose: other.pose, of: other)
+        #expect(Set(session.readings.keys) == ["chair-b"] && session.grades["chair-a"] == nil)
+        #expect(session.activeItemID == "chair-b" && session.grades["chair-b"] == .placed)
+    }
+
     // MARK: Held against edits
+
+    /// wall-6 and wall-4 of `living-l-shaped` both face +z, 2 m apart, and meet end to end in x at 3.5.
+    @Test func aWallPieceMovedToAnotherWallFacingTheSameWayIsSentBack() throws {
+        let room = try visionFixtures.room("living-l-shaped").validated()
+        var layout = try placementLayout([
+            placementItem(
+                "art-1", .wallArt, width: 0.6, depth: 0.03, height: 0.4, x: 3.47, z: 0.015, elevation: 1.4,
+                mount: .wall)
+        ])
+        var session = PlacementSession(layout: layout, room: room, snaps: [], records: [])
+        #expect(session.target("art-1")?.wallID == "wall-6")
+        try read(&session, "art-1")
+        session.confirm(at: now)
+        let record = try #require(session.records["art-1"])
+        #expect(!record.anyway)
+        // The walls seen moving as far as they may, both ways, leaves it placed.
+        for slide in [WallSnap.maximumDistance, -WallSnap.maximumDistance] {
+            session.update(
+                layout: layout, room: room, snaps: [SnappedWall(wallID: "wall-6", slide: slide, snapped: true)])
+            #expect(session.state(of: "art-1") == .placed && session.grades["art-1"] == .placed)
+        }
+        layout.items[0].position = Vec2(x: 3.53, z: 2.015)
+        session.update(layout: layout, room: room, snaps: [])
+        #expect(session.target("art-1")?.wallID == "wall-4")
+        #expect(session.state(of: "art-1") == .toPlace && session.sentBack == ["art-1"])
+        #expect(session.readings["art-1"] != nil && session.grades["art-1"] == .far)
+        // The same on a launch after the edit.
+        let relaunched = PlacementSession(layout: layout, room: room, snaps: [], records: [record])
+        #expect(relaunched.sentBack == ["art-1"] && relaunched.grades["art-1"] == .far)
+    }
+
+    @Test func aPieceSentBackKeepsAReadingTakenSinceItsRecord() throws {
+        let (room, layout) = try goodRoomAndLayout()
+        var session = PlacementSession(layout: layout, room: room, snaps: [], records: [])
+        try read(&session, "sofa-1")
+        session.confirm(at: now)
+        session.activate("sofa-1")
+        session.measure()
+        let target = try #require(session.target("sofa-1"))
+        var pose = target.pose
+        pose.center = pose.center + Vec2(x: 0.4, z: 0)
+        try pinch(&session, pose: pose, of: target, at: now.addingTimeInterval(60))
+        let newer = try #require(session.readings["sofa-1"])
+        session.update(layout: moved(layout, "sofa-1", by: Vec2(x: 0.254, z: 0)), room: room, snaps: [])
+        #expect(session.sentBack == ["sofa-1"] && session.readings["sofa-1"] == newer)
+        #expect(abs((session.error(for: "sofa-1")?.distance ?? 0) - 0.146) < 1e-9)
+    }
+
+    @Test func anEditKeepsAPinchUnlessTheCornersToPinchChange() throws {
+        let room = try placementRoom()
+        func layout(shelfZ: Double) throws -> Layout {
+            try placementLayout([
+                placementItem("sofa-1", .sofa, width: 2, depth: 0.9, x: 2.135, z: 2.4),
+                placementItem("shelf-1", .bookshelf, width: 2, depth: 0.3, x: 2.135, z: shelfZ),
+            ])
+        }
+        var session = PlacementSession(layout: try layout(shelfZ: 4.6), room: room, snaps: [], records: [])
+        session.activate("sofa-1")
+        session.measure()
+        #expect(session.pair == CornerPair(first: 0, second: 1))
+        let point = SIMD3(1.135, 0.4, 2.85)
+        session.pinched(point, at: now)
+        session.update(layout: try layout(shelfZ: 4.5), room: room, snaps: [])
+        #expect(session.pair == CornerPair(first: 0, second: 1))
+        #expect(session.pinches == [point] && session.isMeasuring)
+        // The shelf now stands against the sofa's front, so its back corners are asked for.
+        session.update(layout: try layout(shelfZ: 3.1), room: room, snaps: [])
+        #expect(session.pair == CornerPair(first: 2, second: 3))
+        #expect(session.pinches.isEmpty && session.isMeasuring && session.activeItemID == "sofa-1")
+    }
 
     @Test func aRelaunchedRecordGivesItsReadingBack() throws {
         var session = try goodSession()

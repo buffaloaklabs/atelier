@@ -124,8 +124,8 @@ public struct PlacementSession: Sendable, Equatable {
         records.values.count { $0.status == .placed }
     }
 
-    /// What is left to do from the item's reading to its target, a wall piece's slide taken along its wall; nil with no
-    /// reading.
+    /// What is left to do from the item's reading to its target, a wall piece's slide taken along its wall while
+    /// the reading is on that wall; nil with no reading.
     public func error(for itemID: String) -> PlacementError? {
         guard let target = target(itemID), let reading = readings[itemID] else { return nil }
         return Self.error(of: reading.geometry.pose, against: target)
@@ -277,7 +277,9 @@ public struct PlacementSession: Sendable, Equatable {
             measured: taken.map { place($0.reading.geometry.pose) },
             to: ([active] + twins).map { ($0.itemID, place($0.pose)) })
 
-        for other in others { readings[other.from] = nil }
+        // The active piece's earlier reading goes too, even when the new one lands on a twin; its grade stays, to hold a
+        // new reading that lands on it.
+        for entry in taken { readings[entry.from] = nil }
         for (entry, itemID) in zip(taken, assigned).reversed() {
             guard let itemID, let target = target(itemID) else { continue }
             var moved = entry.reading
@@ -354,7 +356,8 @@ public struct PlacementSession: Sendable, Equatable {
                 if PlacementGrade.of(error, class: target.placementClass, previous: .placed) == .placed { continue }
             }
             records[target.itemID] = nil
-            if let measured = record.measured, readings[target.itemID]?.geometry.pose != measured {
+            // A reading taken since the record was made is where the piece stands now.
+            if readings[target.itemID].map({ $0.at < record.at && $0.geometry.pose != record.measured }) ?? true {
                 restoreReading(from: record, target: target)
             }
             sentBack.insert(target.itemID)
@@ -386,11 +389,14 @@ public struct PlacementSession: Sendable, Equatable {
         return target
     }
 
+    /// A wall piece's slide is taken along its wall, unless the reading lies more than `maximumOffWall` out from it: that
+    /// reading was taken on another wall, and the whole slide is left to do. Two snaps of one wall lie nearer than that.
     private static func error(of measured: PlacementPose, against target: PlacementTarget) -> PlacementError {
         var error = PlacementError.between(target: target.pose, measured: measured)
         if target.placementClass == .wall {
             let right = WallPieceFace(target: target).viewerRight
-            error.slide = right * error.slide.dot(right)
+            let along = right * error.slide.dot(right)
+            if (error.slide - along).length <= PlacementConstants.maximumOffWall { error.slide = along }
         }
         return error
     }
