@@ -365,10 +365,11 @@
             return Array(ranked.prefix(Self.maximumArtCandidates))
         }
 
-        /// Photos dropped on a wall art row's sheet (decision 1199): read and ranked as the page's are, never offered
-        /// for generation, so no price or spend is read.
-        private func dropWallArtPhotos(_ urls: [URL], in id: UUID) {
+        /// Photos dropped on a wall art row's sheet (decision 1199): at most `ListingJob.maximumPhotos`, read and ranked
+        /// as the page's are, never offered for generation, so no price or spend is read.
+        private func dropWallArtPhotos(_ dropped: [URL], in id: UUID) {
             guard let review = listingRow(id)?.review else { return }
+            let urls = Array(dropped.prefix(ListingJob.maximumPhotos))
             runListing(id) { studio in
                 let candidates = await studio.rankedArtCandidates(urls, review: review)
                 // Look for a Model Instead, chosen while the drop was ranked, wins.

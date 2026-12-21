@@ -689,6 +689,35 @@
             }
         }
 
+        /// Wall art looks for no model, so its review never says the page has none (decision 1199).
+        @Test func aWallArtReviewDoesNotSayThePageHasNoModel() async throws {
+            let setup = try wallArt()
+            let id = try await open(setup.model, url: Self.artURL)
+            let row = try #require(setup.model.listingRow(id))
+            guard case .review(let review, _) = row.phase else {
+                Issue.record("expected the review, got \(row.phase)")
+                return
+            }
+            #expect(review.notes.contains(ListingNotes.noPageModel), "the page itself has no model")
+            #expect(!row.notes.contains(ListingNotes.noPageModel))
+        }
+
+        /// A drop of more photos than a page may give is read only up to `ListingJob.maximumPhotos`.
+        @Test func aWallArtDropIsCapped() async throws {
+            let setup = try wallArt(photos: false)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            let dropped = try droppedArt(setup, count: ListingJob.maximumPhotos + 3)
+            model.dropListingPhotos(dropped)
+            await model.waitForListing()
+            let row = try #require(model.listingRow(id))
+            guard case .review(_, let search?) = row.phase, case .wallArt(let photos) = search.result else {
+                Issue.record("expected the dropped photos as the artwork's, got \(row.phase)")
+                return
+            }
+            #expect(photos == Array(dropped.prefix(ListingJob.maximumPhotos)))
+        }
+
         /// A drop while the page is read or searched is ignored: the kind is not known yet, so nothing is offered.
         @Test func aDropWhileReadingIsIgnored() async throws {
             let setup = try wallArt(photos: false)

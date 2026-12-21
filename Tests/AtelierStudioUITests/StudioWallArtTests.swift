@@ -297,6 +297,53 @@
             #expect(model.pieceSheetArtSizeNote == nil)
         }
 
+        /// While Save stores a crop, neither Delete Piece… nor Import Capture… may take the sheet away.
+        @Test func storingACropHoldsTheSheet() async throws {
+            let piece = try wallArtPiece(size: ItemSize(width: 0.6096, depth: 0.03, height: 0.9144))
+            let model = model()
+            model.reloadPieces(readingPlacements: false)
+            model.openPiece(piece.id)
+            #expect(model.canDeletePiece(piece.id))
+            #expect(model.canImportCapture)
+            model.pieceSheet?.isStoringArt = true
+            #expect(!model.canDeletePiece(piece.id))
+            #expect(!model.canImportCapture)
+        }
+
+        /// A sheet back from a capture with a new identity draws its crop's photo again, so it does not wait forever.
+        @Test func aSheetBackFromACaptureDrawsItsCropAgain() async throws {
+            let model = model()
+            newWallArtSheet(model)
+            await model.setPieceSheetArt(from: try photoSource())
+            await model.waitForPieceSheetArtPreview()
+            var state = try #require(model.pieceSheet)
+            model.closePieceSheetForCapture()
+            model.clearPieceSheetArtImages()
+            state.id = UUID()
+            model.pieceSheet = state
+            #expect(model.pieceSheetArtPreview == nil)
+            model.resumePieceSheetArt()
+            await model.waitForResumedPieceSheetArt()
+            #expect(model.pieceSheetArtPreview != nil)
+        }
+
+        /// A photo whose read a capture set aside is read again when the sheet comes back.
+        @Test func aReadTheCaptureInterruptedIsReadAgain() async throws {
+            let model = model()
+            newWallArtSheet(model)
+            var state = try #require(model.pieceSheet)
+            state.artRequest = UUID()
+            state.artSource = try photoSource()
+            model.pieceSheet = state
+            model.resumePieceSheetArt()
+            await model.waitForResumedPieceSheetArt()
+            let art = try #require(model.pieceSheet?.art)
+            #expect(art.crop == ArtworkFinder.find(in: photo).crop)
+            #expect(model.pieceSheet?.artRequest == nil)
+            #expect(model.pieceSheet?.artSource == nil)
+            #expect(model.pieceSheetArtPreview != nil)
+        }
+
         @Test func wallArtWithAModelSaysThePictureIsDrawn() async throws {
             let url = try drawnPNG(width: 40, height: 60)
             let image = try SurfaceImageLibrary(house: house).store(try SurfaceImagePreparer().prepare(.file(url)))

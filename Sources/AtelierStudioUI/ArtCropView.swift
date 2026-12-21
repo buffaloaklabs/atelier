@@ -2,16 +2,19 @@
     import AtelierCore
     import AtelierStudio
     import SwiftUI
+    import UniformTypeIdentifiers
 
     /// The piece sheet's wall art crop (decision 1198): the chosen photo fitted whole, the crop boxed with the photo
     /// outside it dimmed and a handle at each corner (`CropBox` over `TileCropGeometry`), the finding's words, the
     /// crop's size in pixels and its share of the photo, the size and aspect notes, a row of the photos when there
-    /// are several, and Remove. Nothing is stored until the sheet is saved.
+    /// are several, and Remove; another photo dropped or pasted on it replaces the photo (decision 1199). Nothing is
+    /// stored until the sheet is saved.
     struct ArtCropView: View {
         @Bindable var model: StudioModel
         let art: ArtCropState
         let isEnabled: Bool
         @Environment(\.studioColors) private var colors
+        @State private var isTargeted = false
 
         /// The photo's area, in points.
         static let photoSize = CGSize(width: 300, height: 240)
@@ -52,6 +55,10 @@
             }
         }
 
+        private func enter(_ source: SurfaceImageSource) {
+            Task { await model.setPieceSheetImage(from: source) }
+        }
+
         private func note(_ text: String, color: Color) -> some View {
             Text(text)
                 .font(.caption)
@@ -83,8 +90,18 @@
                 }
                 .coordinateSpace(name: Self.space)
             }
-            .background(colors.border.opacity(0.2))
+            .background(colors.border.opacity(isTargeted ? 0.5 : 0.2))
             .clipShape(RoundedRectangle(cornerRadius: 6))
+            // Another photo dropped or pasted replaces this one, read and cropped afresh (decision 1199).
+            .focusable(isEnabled)
+            .onPasteCommand(of: [.fileURL, .png, .tiff, .image]) { _ in
+                guard isEnabled, let source = SurfaceImageControl.source(from: .general) else { return }
+                enter(source)
+            }
+            .onDrop(of: [.fileURL, .image], isTargeted: $isTargeted) { providers in
+                guard isEnabled else { return false }
+                return SurfaceImageControl.load(providers) { enter($0) }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("The artwork's photo with its crop")
         }

@@ -25,8 +25,9 @@ public struct ExportUSDZCommand: ParsableCommand {
             measures what the room file says. With --pieces, an item naming a piece of that catalog whose model passes \
             the catalog's checks is drawn as the model, scaled to the item's size; the export prints a note for each \
             model drawn as a box. With --images, a house's images folder, each wall image and rug piece's image is \
-            stretched over its wall or rug; without it, or for an image the folder lacks, the surface is drawn in its \
-            color with a note. Exits 2 on a usage or load error.
+            stretched over its wall or rug, and a wall art piece's picture is drawn on its panel in place of its \
+            model; without it, or for an image the folder lacks, the surface is drawn in its color with a note. Exits \
+            2 on a usage or load error.
             """
     )
 
@@ -48,7 +49,7 @@ public struct ExportUSDZCommand: ParsableCommand {
     @Option(help: "A house's pieces folder, holding catalog.json and models/, whose models replace the pieces' boxes.")
     var pieces: String?
 
-    @Option(help: "A house's images folder, whose images cover the walls and rugs that name them.")
+    @Option(help: "A house's images folder, whose images cover the walls, rugs and wall art that name them.")
     var images: String?
 
     /// Where fixture names are looked up; tests point it at the repo's fixtures.

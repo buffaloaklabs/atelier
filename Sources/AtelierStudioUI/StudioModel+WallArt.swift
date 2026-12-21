@@ -43,6 +43,7 @@
             // Only the latest photo entered is kept: an older one read more slowly is dropped when it lands.
             let request = UUID()
             asked.artRequest = request
+            asked.artSource = source
             pieceSheet = asked
             let reader = ArtImageReader(preparer: surfaceImagePreparer, coder: swatchCoder)
             let result = await Task.detached(priority: .userInitiated) {
@@ -50,6 +51,7 @@
             }.value
             guard var state = pieceSheet, state.id == sheet, state.artRequest == request else { return }
             state.artRequest = nil
+            state.artSource = nil
             pieceSheet = state
             switch result {
             case .success(let candidate):
@@ -59,6 +61,23 @@
                 state.saveProblem = nil
                 pieceSheet = state
             }
+        }
+
+        /// The piece sheet back from a capture (decision 1199): a photo whose read the capture set aside is read again,
+        /// and a crop's photos are drawn again for the sheet as it now is, so neither is left waiting.
+        func resumePieceSheetArt() {
+            guard let state = pieceSheet else { return }
+            if state.artRequest != nil, let source = state.artSource {
+                artResumeTask = Task { await self.setPieceSheetArt(from: source) }
+            } else if state.art != nil {
+                drawPieceSheetArt(thumbnails: true)
+            }
+        }
+
+        /// Waits for a photo read again after a capture, for tests.
+        func waitForResumedPieceSheetArt() async {
+            await artResumeTask?.value
+            await waitForPieceSheetArtPreview()
         }
 
         /// Opens the crop on `candidates`, best first, the first chosen with its finding's crop. The piece takes the

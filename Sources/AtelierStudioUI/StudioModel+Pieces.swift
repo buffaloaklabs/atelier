@@ -52,6 +52,8 @@
             var isStoringArt = false
             /// The latest photo being read for `art`: a slower, older read that finishes after it is dropped.
             var artRequest: UUID?
+            /// The photo `artRequest` reads, so a read the capture set aside is read again (decision 1199).
+            var artSource: SurfaceImageSource?
             /// The catalog entry the piece is linked to, when it has a model the piece lacks: Use the Saved Model…
             /// places it (decision 835).
             var savedModel: CatalogEntry?
@@ -547,7 +549,8 @@
                 designerSheet == nil, critiqueSheet == nil
             else { return false }
             if let sheet = pieceSheet {
-                return sheet.pieceID == id && !sheet.isAttaching && !sheet.isExtracting
+                // Not while Save stores a crop, which a sheet gone would leave unnamed (decision 1198).
+                return sheet.pieceID == id && !sheet.isAttaching && !sheet.isExtracting && !sheet.isStoringArt
             }
             return true
         }
