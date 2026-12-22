@@ -226,6 +226,9 @@
         /// `--listing-own-photo`: with an offer, add a made-up photo of the owner's, drawn at launch, as Your Photo…
         /// would (decision 1280).
         var listingOwnPhoto = false
+        /// `--listing-instruction <text>`: with `--listing-stop offer` or `prepared`, these words in the chosen photo's
+        /// box, as the owner would type them, in place of the script's reading (decision 1336).
+        var listingInstruction: String?
         /// `--finish-off <upholstery|legs>`: in the placing step, turn that part's finish off (decision 547).
         var finishOff: AppliedFinish.Part?
         /// `--listing-inbox <folder>`: a folder of made-up queue files collected in place of Send to Drawing Room's
@@ -298,6 +301,8 @@
             case reading
             case review
             case offer
+            /// The offer's chosen photo prepared from the words in its box, Generate offered again (decision 1336).
+            case prepared
             case generating
             case placing
             /// The placing step's Retexture with Tripo…, its price asked (decision 568).
@@ -635,6 +640,12 @@
             if listingPhoto != nil && listingURL == nil {
                 throw .conflicting("--listing-photo", "without --listing-url")
             }
+            if listingInstruction != nil {
+                if listingScript == nil { throw .conflicting("--listing-instruction", "without --listing-script") }
+                if listingStop != .offer && listingStop != .prepared {
+                    throw .conflicting("--listing-instruction", "without --listing-stop offer or prepared")
+                }
+            }
             if finishOff != nil
                 && listingStop.map({ [.placing, .retextureOffer, .retextureCompare].contains($0) }) != true
             {
@@ -927,6 +938,7 @@
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
                     options.listingPhoto = index
                 case "--listing-own-photo": options.listingOwnPhoto = true
+                case "--listing-instruction": options.listingInstruction = try value(for: argument)
                 case "--finish-off":
                     let text = try value(for: argument)
                     guard let part = AppliedFinish.Part(rawValue: text) else { throw .invalidValue(argument, text) }

@@ -5,8 +5,8 @@
     import Foundation
 
     /// The made-up files `--listing-script` hands out (decision 451): the made-up chair as a USDZ, a photo of a
-    /// product alone on white, a room scene and a framed print on a wall (decision 1200), drawn at launch so none is
-    /// in the repo.
+    /// product alone on white, a room scene, a framed print on a wall (decision 1200) and a photo of several things
+    /// with its cut-out (decision 1336), drawn at launch so none is in the repo.
     enum ListingScriptAssets {
         static func write(into folder: URL) throws -> ScriptedListingServices.Assets {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -67,7 +67,74 @@
             let art = folder.appending(path: "framed-print.png")
             try SampleSurfaceImages.artPhoto().write(to: art)
             assets.artPhoto = art
+            assets.busy = try busy(into: folder)
             return assets
+        }
+
+        /// A made-up photo with a chair, a plant and a side table on white, and the chair cut out of it with the
+        /// margin a real cut-out has (decision 1336). The three shapes fill the boxes `listing-script-offer-busy.json`
+        /// gives as its parts, which `theBusyPhotoMatchesItsScript` holds.
+        private static func busy(into folder: URL) throws -> ScriptedListingServices.Assets.Busy {
+            let photo = folder.appending(path: "busy.png")
+            try png(width: 1200, height: 1200, to: photo) { size in
+                NSColor.white.setFill()
+                NSRect(origin: .zero, size: size).fill()
+                busyPlant(in: NSRect(x: 84, y: 240, width: 192, height: 540))
+                busyChair(in: NSRect(x: 336, y: 240, width: 480, height: 600))
+                busyTable(in: NSRect(x: 864, y: 240, width: 240, height: 300))
+            }
+            let cutOut = folder.appending(path: "busy-cut-out.png")
+            try png(width: 576, height: 696, to: cutOut) { size in
+                NSColor.white.setFill()
+                NSRect(origin: .zero, size: size).fill()
+                busyChair(in: NSRect(x: 48, y: 48, width: 480, height: 600))
+            }
+            return .init(photo: photo, cutOut: cutOut)
+        }
+
+        /// A rounded shape in the frame's own coordinates, from its bottom left corner.
+        private static func block(
+            _ frame: NSRect, _ x: Double, _ y: Double, _ width: Double, _ height: Double, radius: Double = 0
+        ) {
+            NSBezierPath(
+                roundedRect: NSRect(x: frame.minX + x, y: frame.minY + y, width: width, height: height),
+                xRadius: radius, yRadius: radius
+            ).fill()
+        }
+
+        /// A lounge chair seen from the front, 480 by 600: four legs' worth of wood, a back, two arms and a cushion.
+        private static func busyChair(in frame: NSRect) {
+            NSColor(srgbRed: 0.42, green: 0.28, blue: 0.18, alpha: 1).setFill()
+            for x in [40.0, 416.0] { block(frame, x, 0, 24, 130) }
+            NSColor(srgbRed: 0.24, green: 0.4, blue: 0.44, alpha: 1).setFill()
+            block(frame, 50, 200, 380, 400, radius: 48)
+            NSColor(srgbRed: 0.19, green: 0.33, blue: 0.37, alpha: 1).setFill()
+            block(frame, 0, 120, 480, 110, radius: 24)
+            for x in [0.0, 400.0] { block(frame, x, 120, 80, 260, radius: 30) }
+            NSColor(srgbRed: 0.33, green: 0.51, blue: 0.55, alpha: 1).setFill()
+            block(frame, 80, 210, 320, 90, radius: 24)
+        }
+
+        /// A side table, 240 by 300.
+        private static func busyTable(in frame: NSRect) {
+            NSColor(srgbRed: 0.72, green: 0.53, blue: 0.34, alpha: 1).setFill()
+            block(frame, 0, 272, 240, 28, radius: 8)
+            for x in [24.0, 198.0] { block(frame, x, 0, 18, 276) }
+            block(frame, 30, 90, 180, 14)
+        }
+
+        /// A potted plant, 192 by 540.
+        private static func busyPlant(in frame: NSRect) {
+            NSColor(srgbRed: 0.36, green: 0.55, blue: 0.33, alpha: 1).setFill()
+            block(frame, 90, 150, 12, 300)
+            for leaf in [
+                NSRect(x: 56, y: 340, width: 80, height: 200), NSRect(x: 0, y: 280, width: 92, height: 150),
+                NSRect(x: 100, y: 250, width: 92, height: 150),
+            ] {
+                NSBezierPath(ovalIn: leaf.offsetBy(dx: frame.minX, dy: frame.minY)).fill()
+            }
+            NSColor(srgbRed: 0.76, green: 0.44, blue: 0.32, alpha: 1).setFill()
+            block(frame, 30, 0, 132, 160, radius: 12)
         }
 
         /// A made-up photo the owner took (decision 1280): the chair on a wood floor against a pale wall, as a phone

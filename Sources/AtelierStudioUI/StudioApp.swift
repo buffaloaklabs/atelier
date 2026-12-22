@@ -864,8 +864,18 @@
             }
             if options.listingOwnPhoto { await addOwnListingPhoto(row: id, model: model) }
             switch stop {
+            case .prepared:
+                model.openListingRow(id)
+                guard model.showsListingInstructions else {
+                    model.notice = .init(message: "The listing script names no parts, so no photo was prepared.")
+                    return
+                }
+                await fillListingBox(row: id, words: options.listingInstruction, model: model)
+                await prepareListingPhoto(model)
             case .generating:
                 model.openListingRow(id)
+                await fillListingBox(row: id, words: nil, model: model)
+                await prepareListingPhoto(model)
                 model.confirmGeneration()
                 for _ in 0..<200 {
                     if case .generating(let progress)? = model.listingRow(id)?.phase, progress.fraction > 0 { break }
@@ -876,6 +886,8 @@
                 // From an offer, the made-up generation runs first, as the owner's consent would start it.
                 if case .offer? = model.listingRow(id)?.phase {
                     model.openListingRow(id)
+                    await fillListingBox(row: id, words: nil, model: model)
+                    await prepareListingPhoto(model)
                     model.confirmGeneration()
                     await model.waitForListing(id)
                 }
@@ -902,9 +914,34 @@
                 model.openListingRow(id)
                 model.continueToPlacing()
                 await model.waitForPieceSheetArtPreview()
-            case .reading, .review, .offer, .failed:
+            case .offer:
+                model.openListingRow(id)
+                await fillListingBox(row: id, words: options.listingInstruction, model: model)
+            case .reading, .review, .failed:
                 model.openListingRow(id)
             }
+        }
+
+        /// The open offer's box filled as far as it fills on its own, then `words` typed over it when given (decision
+        /// 1336). Does nothing where there is no box, as in every script without `subjects`.
+        @MainActor private static func fillListingBox(row id: UUID, words: String?, model: StudioModel) async {
+            guard model.showsListingInstructions else { return }
+            await model.waitForListingPrompt(id)
+            if let words { model.setListingInstruction(words) }
+        }
+
+        /// Prepare Photo pressed when the open offer's box holds words, and waited for until Generate can be pressed:
+        /// the sheet has drawn the prepared image and the owner's pause has passed (decision 1335). A preparation that
+        /// failed shows its reason in the sheet.
+        @MainActor private static func prepareListingPhoto(_ model: StudioModel) async {
+            guard case .prepare = model.listingOfferButton else { return }
+            model.prepareListingPhoto()
+            for _ in 0..<1000 {
+                if case .failed = model.listingPreparation { return }
+                if case .generate = model.listingOfferButton { return }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            model.notice = .init(message: "The sheet did not draw the prepared photo within 10 seconds.")
         }
 
         /// `--listing-own-photo`: a made-up photo of the owner's, drawn at launch, added to the row's offer as Your
@@ -1107,6 +1144,15 @@
                     StudioLaunch.scriptedListing = scriptedListing
                     let scripted = scriptedListing.services
                     model.listingServices = scripted
+                    // A scripted reading's stand-in is the model chosen, in memory, never the owner's choice; the
+                    // registration domain is never written to disk (decision 1336).
+                    if scripted.instructor != nil {
+                        let defaults = UserDefaults(suiteName: "atelier-screenshot-photo-instruction")
+                        defaults?.register(defaults: [
+                            PhotoInstructionSetting.key: ScriptedListingServices.modelName
+                        ])
+                        model.photoInstructionSetting = PhotoInstructionSetting(defaults: defaults)
+                    }
                     // Settings reads the script's spending and a made-up key held in memory, never the Keychain.
                     StudioLaunch.services.listing = scripted
                 } catch {
