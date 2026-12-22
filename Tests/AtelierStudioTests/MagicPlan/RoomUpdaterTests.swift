@@ -189,9 +189,24 @@ struct RoomUpdaterTests {
         let fixture = try UpdateTestHouse.make(layouts: false)
         defer { fixture.remove() }
         let store = try fixture.store
-        // A variant still names window-9, and an earlier room held wall-20.
+        // A variant still names window-9, and ignores findings at other things gone, and an earlier room held wall-20.
         var layout = SyntheticMagicPlanUpdate.sampleLayouts(for: try store.room())[0].layout
         layout.zones = [Zone(id: "view", purpose: .reading, focalPoint: .opening(id: "window-9"))]
+        func ignore(
+            _ rule: RuleID, openings: [String] = [], features: [String] = [], accepting: [String] = [],
+            problems: [String] = []
+        ) -> IgnoredFinding {
+            IgnoredFinding(
+                identity: FindingIdentity(
+                    ruleID: rule, key: "", itemIDs: [], openingIDs: openings, featureIDs: features),
+                acceptedOpeningIDs: accepting, problems: problems, ignoredAt: Date(timeIntervalSince1970: 0))
+        }
+        layout.ignoredFindings = [
+            ignore("doorSwingClear", openings: ["door-7"]), ignore("fireplaceClear", features: ["fireplace-5"]),
+            ignore("passageConnectivity", accepting: ["door-8"]),
+            ignore("deskGlare", problems: ["faces window-12"]),
+        ]
+        layout.schemaVersion = Layout.ignoredFindingsSchemaVersion
         let file = store.url.appending(path: "designs/view.json")
         try ContractCoding.encoder.encode(layout).write(to: file)
         var manifest = try store.manifest()
@@ -201,9 +216,9 @@ struct RoomUpdaterTests {
         before.walls[0].id = "wall-20"
         try ContractCoding.encoder.encode(before).write(to: store.url.appending(path: "room-before-old.json"))
         let used = RoomUpdater.usedIDs(store)
-        #expect(used.contains("window-9") && used.contains("wall-20"))
+        #expect(used.isSuperset(of: ["window-9", "wall-20", "door-7", "door-8", "fireplace-5", "window-12"]))
         let review = try review(fixture)
-        #expect(review.plan.correspondence.addedOpenings == ["door-2"])
+        #expect(review.plan.correspondence.addedOpenings == ["door-9"])
         #expect(review.plan.walls.contains { if case .added(let id) = $0 { id == "wall-21" } else { false } })
     }
 
