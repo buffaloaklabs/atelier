@@ -64,6 +64,35 @@
             })
         }
 
+        /// `--ignore-finding`'s findings, each the first of its rule that can be ignored, ignored in turn. A rule with
+        /// none is said on standard error.
+        func ignoreAtLaunch(_ findings: [IgnoreFindingLaunch]) async {
+            for launch in findings {
+                guard
+                    let finding = session?.report.findings.first(where: {
+                        $0.ruleID.rawValue == launch.ruleID && IgnoredFindingText.canIgnore($0)
+                    }), let identity = identity(of: finding)
+                else {
+                    Self.noFindingAtLaunch("--ignore-finding", rule: launch.ruleID)
+                    continue
+                }
+                await ignoreFinding(identity, note: launch.note)
+            }
+        }
+
+        /// Opens the popover `--ignore-popover` asks for, on the rule's first failing finding.
+        func requestIgnoreAtLaunch(ofRule rule: String) {
+            let failing = session?.report.findings.first {
+                $0.ruleID.rawValue == rule && $0.status == .fail && IgnoredFindingText.canIgnore($0)
+            }
+            guard let failing else { return Self.noFindingAtLaunch("--ignore-popover", rule: rule) }
+            requestIgnore(failing)
+        }
+
+        private static func noFindingAtLaunch(_ flag: String, rule: String) {
+            FileHandle.standardError.write(Data("\(flag): the layout has no such finding of '\(rule)'.\n".utf8))
+        }
+
         /// The selected items that are a subject of, or accepted in, a finding ignored in force; empty during a drag. The
         /// canvas tags them "ignored" (decision 1414).
         var ignoredTagItemIDs: [String] {

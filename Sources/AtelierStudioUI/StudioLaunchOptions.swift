@@ -203,6 +203,13 @@
         /// `--show-selected`: with `--select-item`, scroll the inspector to the selected item's section, so a screenshot
         /// shows its fields (decision 1398).
         var showSelected = false
+        /// `--ignore-finding <rule-id>[@<note>]`, repeatable: ignore the rule's first finding that can be ignored, as the
+        /// popover's Ignore would, before `--move` (decision 1415).
+        var ignoreFindings: [IgnoreFindingLaunch] = []
+        /// `--ignore-popover <rule-id>`: open the Ignore… popover on the rule's first failing finding, and ignore nothing.
+        var ignorePopover: String?
+        /// `--show-ignored`: open the inspector's Ignored group and scroll to it.
+        var showIgnored = false
         /// `--select-items <id,id,…>`: select several items of the layout after it opens, as Shift-clicks would; with
         /// `--drag` on one of them, the drag moves them together (decision 624).
         var selectItems: [String]?
@@ -868,6 +875,12 @@
                 case "--reduce-transparency": options.reduceTransparency = true
                 case "--select-item": options.selectItem = try value(for: argument)
                 case "--show-selected": options.showSelected = true
+                case "--ignore-finding":
+                    let text = try value(for: argument)
+                    guard let finding = IgnoreFindingLaunch(text) else { throw .invalidValue(argument, text) }
+                    options.ignoreFindings.append(finding)
+                case "--ignore-popover": options.ignorePopover = try value(for: argument)
+                case "--show-ignored": options.showIgnored = true
                 case "--select-items":
                     let text = try value(for: argument)
                     let ids = text.split(separator: ",", omittingEmptySubsequences: false).map {
@@ -968,6 +981,7 @@
                 if options.layout == nil { throw .conflicting("--select-items", "without --layout") }
                 if options.compareAll { throw .conflicting("--select-items", "--compare-all") }
             }
+            try options.checkIgnoreOptions()
             try options.checkImportOptions()
             try options.checkFinishOptions()
             try options.checkCoveringOptions()
@@ -997,6 +1011,32 @@
     }
 
     extension StudioLaunchOptions {
+        /// The ignored findings' options (decision 1415). `--ignore-finding` saves an ignore in the layout, so each needs
+        /// `--fixture-house`, never `--house`, and `--layout`, the layout it is about; the popover and the group are the
+        /// inspector's, which Compare All replaces. A finding ignored has no popover, so `--ignore-popover` does not go
+        /// with `--ignore-finding` of its rule.
+        func checkIgnoreOptions() throws(ParseError) {
+            let flags = [
+                (!ignoreFindings.isEmpty, "--ignore-finding"), (ignorePopover != nil, "--ignore-popover"),
+                (showIgnored, "--show-ignored"),
+            ]
+            for (isSet, name) in flags where isSet {
+                if house != nil || fixtureHouse == nil {
+                    throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
+                }
+                if layout == nil { throw .conflicting(name, "without --layout") }
+                if importPath != nil { throw .conflicting(name, "--import") }
+                if annotate != nil { throw .conflicting(name, "--annotate") }
+            }
+            if compareAll {
+                if ignorePopover != nil { throw .conflicting("--ignore-popover", "--compare-all") }
+                if showIgnored { throw .conflicting("--show-ignored", "--compare-all") }
+            }
+            if let ignorePopover, ignoreFindings.contains(where: { $0.ruleID == ignorePopover }) {
+                throw .conflicting("--ignore-popover", "--ignore-finding")
+            }
+        }
+
         /// The finish options (decisions 768, 829 and 1192): each needs `--room`, the room whose finishes they show, and
         /// they exclude Compare All, whose inspector has no Room section. `--surface-page` needs the sheet and reads
         /// through the loader `--paint-page` would, so not both; `--tile-correction` needs `--surface-page`; and
@@ -1067,6 +1107,24 @@
             static func read(from url: URL) throws -> CoveringScript {
                 try ContractCoding.decoder.decode(CoveringScript.self, from: Data(contentsOf: url))
             }
+        }
+    }
+
+    /// `--ignore-finding`'s value: a rule's ID and, after the first `@`, the owner's note.
+    struct IgnoreFindingLaunch: Sendable, Equatable {
+        var ruleID: String
+        var note: String
+
+        init(ruleID: String, note: String = "") {
+            self.ruleID = ruleID
+            self.note = note
+        }
+
+        /// `nil` when no rule is named.
+        init?(_ text: String) {
+            let parts = text.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard let rule = parts.first, !rule.isEmpty else { return nil }
+            self.init(ruleID: rule, note: parts.count > 1 ? parts[1] : "")
         }
     }
 

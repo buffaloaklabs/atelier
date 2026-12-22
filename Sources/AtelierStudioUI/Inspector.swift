@@ -44,6 +44,7 @@
                                     NoticeView(notice: notice, model: model)
                                 }
                                 findings(report)
+                                    .id(InspectorSection.findings)
                                 StyleFitSection(model: model)
                                 if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
                                     SelectedItemView(model: model, item: item)
@@ -63,6 +64,13 @@
                                 }
                             }
                             .padding(14)
+                        }
+                        .onChange(of: model.inspectorScrollTarget) { _, target in
+                            switch target {
+                            case .findings: proxy.scrollTo(InspectorSection.findings, anchor: .top)
+                            case .ignored: proxy.scrollTo(InspectorSection.ignored, anchor: .bottom)
+                            case nil: break
+                            }
                         }
                     }
                     AddItemBar(model: model)
@@ -114,6 +122,7 @@
                     }
                 }
                 IgnoredGroup(model: model)
+                    .id(InspectorSection.ignored)
             }
             // The popover asks about the layout it opened over, so any change of it, another layout shown or a drag
             // closes it.

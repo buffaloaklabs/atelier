@@ -3,12 +3,18 @@
     import AtelierStudio
     import SwiftUI
 
+    /// A part of the inspector a screenshot launch can scroll to (decision 1415).
+    enum InspectorSection: Hashable, Sendable {
+        case findings, ignored
+    }
+
     /// The question Ignore… asks, anchored to the finding's line (decision 1413): what will be ignored, what that does,
     /// an optional note, Cancel and Ignore.
     struct IgnorePopover: View {
         let model: StudioModel
         let request: StudioModel.IgnoreRequest
         @State private var note: String
+        @FocusState private var noteFocused: Bool
         @Environment(\.studioColors) private var colors
 
         init(model: StudioModel, request: StudioModel.IgnoreRequest) {
@@ -31,6 +37,9 @@
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(2...5)
                     .accessibilityLabel("Note")
+                    .focused($noteFocused)
+                    // Return in the field submits it and never reaches the default button; Option-Return adds a line.
+                    .onSubmit(ignore)
                     // Cut here, where the owner sees it, rather than when the ignore is made.
                     .onChange(of: note) { _, text in
                         let capped = Self.capped(text)
@@ -40,16 +49,21 @@
                     Spacer()
                     Button("Cancel") { model.ignoreRequest = nil }
                         .keyboardShortcut(.cancelAction)
-                    Button("Ignore") {
-                        let note = note
-                        model.ignoreRequest = nil
-                        Task { await model.ignoreFinding(request.identity, note: note) }
-                    }
-                    .keyboardShortcut(.defaultAction)
+                    Button("Ignore", action: ignore)
+                        .keyboardShortcut(.defaultAction)
                 }
             }
             .padding(14)
             .frame(width: 300)
+            .onAppear { noteFocused = true }
+        }
+
+        /// Ignores the finding once, though both the field and the button may ask.
+        private func ignore() {
+            guard model.ignoreRequest == request else { return }
+            let note = note
+            model.ignoreRequest = nil
+            Task { await model.ignoreFinding(request.identity, note: note) }
         }
 
         /// The note's first `IgnoredFinding.maximumNoteLength` characters, all an ignore keeps.

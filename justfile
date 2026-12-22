@@ -243,6 +243,14 @@ mac-app-shots:
         shot living-rect-board --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1
         # The selected item's fields in view: its size and typed yaw (decision 1398).
         shot living-rect-selected-item --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1 --show-selected
+        # Ignored findings (decision 1415): the popover, the failure ignored with its group open and the chair tagged,
+        # the chair 8 cm deeper in the swing so the failure is back, with another finding still ignored, that
+        # layout's four counts on the score card, and Compare All's mark.
+        shot living-rect-ignore-popover --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-popover doorSwingClear
+        shot living-rect-ignored --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-finding 'doorSwingClear@we never use this door' --show-ignored --select-item armchair-1
+        shot living-rect-ignored-worse --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-finding 'doorSwingClear@we never use this door' --ignore-finding tvViewingDistance --show-ignored --select-item armchair-1 --move armchair-1@3.84,1.12
+        shot living-rect-ignored-counts --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-finding 'doorSwingClear@we never use this door' --ignore-finding tvViewingDistance --select-item armchair-1 --move armchair-1@3.84,1.12
+        shot living-rect-compare-ignored --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-finding doorSwingClear --compare-all --rule doorSwingClear
         shot living-rect-good --fixture-house "$house" --room living-rect --layout good
         shot living-rect-soft --fixture-house "$house" --room living-rect --layout no-lamps
         # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call). The section's

@@ -132,6 +132,8 @@
         /// Whether the inspector scrolls to the selected item's section when it appears: `--show-selected`, for a
         /// screenshot of its fields (decision 1398).
         var inspectorShowsSelection = false
+        /// The part of the inspector a screenshot launch scrolls to, when it asks for one (decision 1415).
+        var inspectorScrollTarget: InspectorSection?
         /// Whether the studio's window is the key window, which `KeyWindowObserver` keeps; a sheet or Settings being
         /// key makes it false, so the Edit menu leaves the layout alone (decision 670).
         var studioWindowIsKey = true

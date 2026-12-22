@@ -366,9 +366,39 @@
             if let itemID = options.selectItem { model.selectedItemID = itemID }
             model.inspectorShowsSelection = options.showSelected
             if let itemIDs = options.selectItems { model.selection = ItemSelection(itemIDs) }
+            model.showsIgnoredFindings = options.showIgnored
+            // Ignored before `--move`, so a move can bring one back (decision 1415).
+            if !options.ignoreFindings.isEmpty {
+                pendingEdit = Task { await model.ignoreAtLaunch(options.ignoreFindings) }
+            }
             if let move = options.move {
                 model.selectedItemID = move.itemID
-                pendingEdit = Task { await model.apply(.move(itemID: move.itemID, position: move.position)) }
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.apply(.move(itemID: move.itemID, position: move.position))
+                }
+            }
+            if options.showIgnored {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    // Once the inspector has drawn the group the edits above leave.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.inspectorScrollTarget = .ignored
+                }
+            }
+            if let rule = options.ignorePopover {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    // Once the inspector has its line on screen, which the popover is anchored to.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.inspectorScrollTarget = .findings
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.requestIgnoreAtLaunch(ofRule: rule)
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
             }
             if let drag = options.drag, let item = model.session?.layout.item(drag.itemID) {
                 model.beginDrag(itemID: drag.itemID, at: item.position)
