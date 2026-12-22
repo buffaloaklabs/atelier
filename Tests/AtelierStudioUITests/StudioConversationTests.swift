@@ -265,6 +265,44 @@
             #expect(try history().allSatisfy { $0.request == nil })
         }
 
+        /// A proposal shown when the layout changes gives the reference its place back, and its card says why.
+        @Test func aShownProposalThatGoesStaleIsHidden() async throws {
+            let model = await open()
+            model.referenceVariant = "no-lamps"
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            #expect(model.canvasReference == .proposal(proposal))
+            await model.apply(.lock(itemID: "plant-1"))
+            #expect(model.canvasReference == .variant("no-lamps"))
+            #expect(
+                ConversationPaneText.state(model.proposalState(proposal))
+                    == "Out of date: the layout has changed since this was proposed. Ask again.")
+            // A changed room too.
+            let second = try #require(try await proposals(Self.nudge, of: model).first)
+            #expect(model.shownProposal == second)
+            var room = try #require(model.session?.room.room)
+            room.ceilingHeight += 0.1
+            await model.roomChanged(to: try PreparedRoom(room), slug: "living-rect")
+            #expect(model.shownProposal == nil)
+        }
+
+        /// Keep says why it wrote nothing, in the conversation's words.
+        @Test func keepSaysWhyAStepWasNotApplied() async throws {
+            let model = await open()
+            let before = try #require(model.session?.layout)
+            var proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            proposal.action = .apply([.remove(itemID: "made-up-9")])
+            await model.keep(proposal)
+            #expect(model.notice?.message == "Nothing was kept. made-up-9 is not in this layout.")
+            model.notice = nil
+            // A piece as deep as the room is long, half of it outside.
+            proposal.action = .apply([.resize(itemID: "sofa-1", size: ItemSize(width: -1, depth: 1, height: 1))])
+            await model.keep(proposal)
+            #expect(model.notice?.message.hasPrefix("Nothing was kept. ") == true)
+            #expect(model.session?.layout == before)
+            #expect(model.proposalState(proposal) == .open)
+            #expect(try history().isEmpty)
+        }
+
         @Test func keepingOneMakesTheTurnsOthersStale() async throws {
             let model = await open()
             let first = try #require(try await proposals(Self.nudge, of: model).first)
@@ -560,6 +598,48 @@
             #expect(model.importFacts(of: proposal)?.credits == ["Products from Example Lamps"])
             let edit = try #require(try await proposals(Self.nudge, of: model).first)
             #expect(model.importFacts(of: edit) == nil)
+        }
+
+        /// The index may have changed since the swap was proposed: a product no longer in it starts no import.
+        @Test func anImportOfAProductNoLongerListedSaysSo() async throws {
+            let model = await open()
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = store
+            model.pieces.removeAll { $0.kind == .armchair }
+            let proposal = try #require(try await proposals(Self.swap, of: model).first)
+            let name = try #require(proposal.suggestion).product.name
+            let assets = try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets"))
+            model.listingServices = try ScriptedListingServices(
+                script: ListingScript(page: "listings/pages/jsonld-product-3dmodel.page.json"),
+                fixtures: try FixtureCatalog(), assets: assets,
+                catalogURL: try temporaryDirectory().appending(path: "catalog")
+            ).services
+            try store.write(products: [])
+            await model.keep(proposal)
+            #expect(model.listingRows.isEmpty)
+            #expect(model.notice?.message == "\(name) is no longer among the suggestions. Ask again.")
+            #expect(model.proposalState(proposal) == .open)
+            await model.waitForListing()
+        }
+
+        /// The `import` screenshot's swap: products as narrow as the house pieces must be, one with its credit.
+        @Test func theImportShotsSwapShowsACreditedProduct() async throws {
+            let script = try ConversationScript.load(
+                from: repoRoot.appending(path: "Fixtures/studio/conversation-script.json"))
+            let model = await open(parser: ScriptedEditParser(script: script))
+            try script.addPieces(to: model.pieceCatalog)
+            model.reloadPieces(readingPlacements: false)
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/conversation-suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = store
+            let proposals = try await proposals("Swap the sofa for something narrower", of: model)
+            #expect(proposals.first?.title == "Swap sofa-1 for Cove Sofa")
+            let imports = proposals.compactMap(model.importFacts)
+            #expect(!imports.isEmpty)
+            #expect(imports.contains { $0.credits == ["Products from Example Loft"] })
         }
 
         @Test func anUnreadableIndexIsNoted() async throws {

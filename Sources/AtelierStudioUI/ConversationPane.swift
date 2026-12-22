@@ -26,7 +26,7 @@
         static func state(_ state: StudioModel.ProposalState) -> String? {
             switch state {
             case .open: nil
-            case .stale: ConversationText.stale
+            case .stale: ConversationText.outOfDate
             case .elsewhere(let layout): "For \(layout). Open it to show or keep this."
             case .kept: "Kept."
             case .discarded: "Discarded."

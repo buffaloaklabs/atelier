@@ -135,6 +135,35 @@
             #expect(made.queue.path.hasPrefix(FileManager.default.temporaryDirectory.path))
         }
 
+        /// A launch over a conversation script reads neither the owner's inbox nor Keychain (decision 1218).
+        @Test @MainActor func aConversationScriptKeepsToMadeUpServices() async throws {
+            let script = ["--room", "living-rect", "--conversation-script", "/made-up/c.json"]
+            var services = StudioServices(listingInbox: URL(fileURLWithPath: "/made-up/live"))
+            services.claudeAccount = StandInClaudeAccountReader(status: .signedOut)
+            let replaced = StudioApp.servicesForLaunch(services, arguments: ["app"] + house + script)
+            #expect(replaced.listingInbox == nil)
+            #expect(await replaced.claudeAccount?.read() == .signedIn(StandInClaudeAccountReader.madeUpAccount))
+            #expect(
+                try StudioLaunch.waitingQueue(
+                    for: StudioLaunchOptions.parse(["app"] + house + script),
+                    inbox: URL(fileURLWithPath: "/made-up/live")) == nil)
+        }
+
+        /// The suggestion index of a scripted launch is a new temporary folder, never the data directory's.
+        @Test @MainActor func aScriptedLaunchsDataIsTemporary() throws {
+            let room = ["app"] + house + ["--room", "living-rect"]
+            #expect(try StudioLaunch.temporaryDataFolder(for: StudioLaunchOptions.parse(room)) == nil)
+            for flags in [
+                ["--conversation-script", "/made-up/c.json"], ["--catalogs-demo"],
+                ["--suggestion-script", "/made-up/s.json"],
+            ] {
+                let options = try StudioLaunchOptions.parse(room + flags)
+                let first = try #require(StudioLaunch.temporaryDataFolder(for: options), "\(flags)")
+                #expect(first.path.hasPrefix(FileManager.default.temporaryDirectory.path))
+                #expect(first != StudioLaunch.temporaryDataFolder(for: options))
+            }
+        }
+
         @Test func generationSettingsParses() throws {
             #expect(try StudioLaunchOptions.parse(["app"] + house + ["--generation-settings"]).generationSettings)
         }

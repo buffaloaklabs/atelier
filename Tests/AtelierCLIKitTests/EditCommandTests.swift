@@ -273,5 +273,47 @@
             #expect(console.errorText.contains("nothing was written"))
             #expect(!FileManager.default.fileExists(atPath: output.path))
         }
+
+        /// A credit is printed as the studio shows it: only for a source whose products may be shown (decision 951).
+        @Test func anImportsCreditIsTheStudios() async throws {
+            let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appending(path: "Fixtures")
+            func credits(mayShow: Bool) throws -> [String] {
+                let data = try temporaryDirectory()
+                defer { try? FileManager.default.removeItem(at: data) }
+                let store = SuggestionStore(dataDirectory: data)
+                let text = try String(
+                    contentsOf: fixtures.appending(path: "suggestions/made-up-loft-sofas.catalog.jsonl"),
+                    encoding: .utf8
+                ).replacingOccurrences(of: "\"mayShowInApp\":true", with: "\"mayShowInApp\":\(mayShow)")
+                let folder = store.sourceFolder("example-loft")
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try Data(text.utf8).write(to: folder.appending(path: "2026-12-15T060000.catalog.jsonl"))
+                let registry = SourceRegistry.loadInstalled(store: store)
+                _ = try CatalogIndexer.index("example-loft", store: store, registry: registry, now: Date())
+                let product = try #require(try store.products().first)
+                let room = try PreparedRoom(FixtureCatalog(root: fixtures).room("living-rect"))
+                let layout = try FixtureCatalog(root: fixtures).layout(room: "living-rect", variant: "good")
+                let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout)
+                let item = try #require(layout.item("sofa-1"))
+                let candidate = try #require(
+                    SuggestionMatcher.candidates(
+                        SuggestionQuery(
+                            item: item, profile: nil, budget: nil, dismissed: [], tastePieces: []),
+                        products: [product], judgments: [:], pageSizes: SuggestionPageSizes()
+                    ).candidates.first)
+                let proposal = EditProposal(
+                    title: "Import", stepName: "Swap", notes: [], baseLayout: layout, layout: layout, report: report,
+                    delta: ReportDelta(before: report, after: report),
+                    action: .importSuggestion(
+                        productID: product.id,
+                        target: SuggestionTarget(roomSlug: "living-rect", variant: "good", itemID: "sofa-1")),
+                    requested: .swap(itemID: "sofa-1", constraint: "another"), suggestion: candidate)
+                return try EditCommand.lines(proposal, number: 1, registry: registry)
+                    .filter { $0.contains("Products from") }
+            }
+            #expect(try credits(mayShow: true) == ["   Products from Example Loft"])
+            #expect(try credits(mayShow: false).isEmpty)
+        }
     }
 #endif

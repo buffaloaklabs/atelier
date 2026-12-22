@@ -284,7 +284,10 @@
         let house: House
         let playbook: Playbook?
         /// Every session opened in this window, by `slug/variant`.
-        var sessions: [String: EditSession] = [:]
+        var sessions: [String: EditSession] = [:] {
+            // A proposal drawn over a layout that has changed would compare it with one no longer there.
+            didSet { hideStaleProposal() }
+        }
         /// Bumped when a variant's session is replaced by reading it again, or deleted. A commit reads it when it
         /// starts to run, after the commits queued before it, and drops its result when it changed meanwhile: so a
         /// commit already running on the old session is dropped rather than written over the new one, while one still

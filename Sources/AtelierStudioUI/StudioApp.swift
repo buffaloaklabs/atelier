@@ -123,6 +123,7 @@
             guard
                 scripted || arguments.contains("--screenshot") || arguments.contains("--listing-inbox")
                     || arguments.contains("--catalogs-demo") || arguments.contains("--suggestion-script")
+                    || arguments.contains("--conversation-script")
             else {
                 return services
             }
@@ -809,10 +810,22 @@
                 return ListingQueue(
                     inbox: made, queue: ListingQueue.queueURL(catalog: folder.appending(path: "catalog")))
             }
-            guard options.screenshot == nil, options.listingScript == nil, options.listingRows == nil else {
+            guard options.screenshot == nil, options.listingScript == nil, options.listingRows == nil,
+                options.conversationScript == nil
+            else {
                 return nil
             }
             return ListingQueue(inbox: inbox, queue: ListingQueue.queueURL(catalog: LocalProductCatalog.standardURL()))
+        }
+
+        /// A new temporary folder for a scripted launch's suggestion index and plugins, so it neither reads nor writes
+        /// the owner's (decisions 873, 954 and 1218); `nil` for every other launch.
+        static func temporaryDataFolder(for options: StudioLaunchOptions) -> URL? {
+            guard options.suggestionScript != nil || options.catalogsDemo || options.conversationScript != nil else {
+                return nil
+            }
+            return FileManager.default.temporaryDirectory.appending(
+                path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
         }
 
         /// The made-up swatches a launch that reads a surface page downloads in place of the network
@@ -1174,11 +1187,7 @@
             // `--catalogs-demo` adds two made-up catalog plugins to a temporary folder, the script's when it has one
             // (decision 954). `--conversation-script` alone gets an empty one, since a swap reads the index (decision
             // 1218).
-            var dataFolder: URL?
-            if options.suggestionScript != nil || options.catalogsDemo || options.conversationScript != nil {
-                dataFolder = FileManager.default.temporaryDirectory.appending(
-                    path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
-            }
+            let dataFolder = StudioLaunch.temporaryDataFolder(for: options)
             if let script = options.suggestionScript, let folder = dataFolder {
                 do {
                     let store = SuggestionStore(dataDirectory: folder)

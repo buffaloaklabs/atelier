@@ -255,9 +255,29 @@
             if shownProposal?.id == proposal.id { shownProposal = nil }
         }
 
+        /// Gives the reference its place back when the layout or the room the proposal shown was made from has changed;
+        /// the proposal's card says it is out of date.
+        func hideStaleProposal() {
+            if let shownProposal, proposalState(shownProposal) == .stale { self.shownProposal = nil }
+        }
+
+        /// Whether the product `id` is still in the index and may still be shown, read from disk off the main actor as a
+        /// request reads it.
+        private func isStillSuggested(_ id: String) async -> Bool {
+            guard let store = suggestionStore else { return false }
+            return await Task.detached(priority: .userInitiated) {
+                guard let products = try? store.products() else { return false }
+                return SuggestionSources.showable(
+                    products.filter { $0.id == id }, registry: SourceRegistry.loadInstalled(store: store), now: Date(),
+                    includeExpired: false
+                ).isEmpty == false
+            }.value
+        }
+
         /// Applies `proposal` as one undoable step that carries the request, once the edits queued before it have landed;
         /// an index product's import is started instead. Writes nothing when the layout or the room has
-        /// changed since.
+        /// changed since, when the step is refused or leaves the layout invalid, or when the product has left the index,
+        /// and says which.
         func keep(_ proposal: EditProposal) async {
             await waitForQueuedCommits()
             guard conversationHold == nil, let turn = turn(of: proposal), let target = conversationTargets[turn.id]
@@ -270,8 +290,22 @@
             default: return
             }
             switch proposal.action {
-            case .importSuggestion(_, let item):
-                guard let candidate = proposal.suggestion,
+            case .importSuggestion(let productID, let item):
+                guard let candidate = proposal.suggestion else { return }
+                guard await isStillSuggested(productID) else {
+                    notice = Notice(message: ConversationText.noLongerSuggested(candidate.product.name))
+                    return
+                }
+                // The window went on while the index was read.
+                guard conversationHold == nil else { return }
+                switch proposalState(proposal) {
+                case .open: break
+                case .stale:
+                    notice = Notice(message: ConversationText.stale)
+                    return
+                default: return
+                }
+                guard
                     importSuggestion(
                         candidate: candidate, target: item, now: Date(),
                         thumbnail: suggestionThumbnail(for: candidate.product))
@@ -287,11 +321,22 @@
                     guard session.layout == proposal.baseLayout, session.room.room == room else { return nil }
                     return try session.apply(operations, named: proposal.stepName, request: request)
                 }
-                if case .applied = outcome {
+                switch outcome {
+                case .applied:
                     settle(proposal, as: .kept)
                     refreshPlacements(ofRoom: target.room)
-                } else if outcome == nil, proposalState(proposal) == .stale {
-                    notice = Notice(message: ConversationText.stale)
+                case .refused(let refused):
+                    guard let session = sessions[StudioModel.key(target.room, target.variant)],
+                        operations.indices.contains(refused.index)
+                    else { return }
+                    notice = Notice(
+                        message: ConversationText.notKept(
+                            ConversationText.refusal(
+                                refused, of: operations[refused.index], in: session.layout, room: session.room)))
+                case .invalid(let issues):
+                    notice = Notice(message: ConversationText.notKept(ConversationText.invalid(issues)))
+                case nil:
+                    if proposalState(proposal) == .stale { notice = Notice(message: ConversationText.stale) }
                 }
             }
         }

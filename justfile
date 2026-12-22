@@ -402,7 +402,7 @@ mac-app-shots:
         # A proposal that fails a hard rule, and a swap that also finds made-up products to import, after two requests, so
         # the transcript is at its cap.
         ask invalid --ask "Push armchair-1 up against the coffee table"
-        ask import --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --ask "Move the armchair closer to the coffee table" --ask "Try the reading chair another way" --ask "Swap the sofa for something narrower"
+        ask import --suggestion-script "$PWD/Fixtures/studio/conversation-suggestion-script.json" --ask "Move the armchair closer to the coffee table" --ask "Try the reading chair another way" --ask "Swap the sofa for something narrower"
         # The room in 3D in the canvas's place, Send to Vision Pro in its corner (decision 834).
         shot living-rect-3d --fixture-house "$house" --room living-rect --layout good --show-3d
         # The same with a made-up textured chair whose texture is named on its material, as a generated model's is, a

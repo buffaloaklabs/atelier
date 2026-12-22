@@ -192,7 +192,9 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
 
     // MARK: - Writing
 
-    static func lines(_ proposal: EditProposal, number: Int, registry: SourceRegistry) throws -> [String] {
+    static func lines(
+        _ proposal: EditProposal, number: Int, registry: SourceRegistry, now: Date = SuggestionsCommand.clock()
+    ) throws -> [String] {
         var lines = ["\(number). \(proposal.title)"]
         switch proposal.action {
         case .apply(let operations):
@@ -210,9 +212,11 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
             let product = proposal.suggestion?.product
             lines.append("   Import \(product?.name ?? productID) in the studio")
             if let product { lines.append("   \(product.pageURL)") }
-            // The source's required credit stays beside its product (decision 951).
-            if let credit = product?.sources.first.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
-                lines.append("   \(credit)")
+            // Its sources' required credits stay beside the product, as in the studio (decision 951).
+            if let product {
+                lines += SuggestionAttribution.credits(
+                    for: product, registry: registry, now: now, includeExpired: false
+                ).map { "   \($0)" }
             }
         }
         return lines + proposal.notes.map { "   Note: \($0)" }

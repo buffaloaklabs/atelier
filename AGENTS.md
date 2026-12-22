@@ -25,7 +25,7 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
                           JSON coding
   Capture/                Vision Pro and RoomPlan capture mirrors, their extractors, synthetic captures, ground truth
   Catalog/                A product's identity and what a page says of it: `ProductIdentifier` (GTIN, maker's part
-                          number, ASIN, canonical URL), `Money`, `ProductPrice` (a price as written),
+                          number, ASIN, canonical URL), `Money`, `DollarWords` (the one dollar amount in a price ceiling's words; decision 1207), `ProductPrice` (a price as written),
                           `ProductDimensions` (a page's dimensions as written, and with `NamedPlanSize` a plan size in a name, `9'3" X 13'`; decision 1140), `ProductSelection` and `Handedness` (the variant chosen on a page and its hand), `AppliedFinish` and `LabColor` (a finish applied to a piece's model; decision 541), `SurfaceImage` (an image a wall, the floor or a rug shows, by its digest; decision 820) and `SurfaceTile` (`SurfaceImage.tile`: the image repeated at a real size, its match, original swatch, crop, page, plank reading and a floor's direction; decision 1183), `SurfaceFinish` and `SurfaceKind` (what a floor or wall is finished in; decision 760), `WindowCovering` and `OpeningCovering` (in `Contracts/`: what covers a window or glazed door; decisions 880 and 881) and `SHA256Digest` (entry IDs; decision 430) and `StyleJudgment` with `StyleVerdict` and `JudgeErrorKind` (a product's style judged, stored by the suggestion index; decision 868), `PieceStyle` (a piece's style reading: the owner's choice and the judge's; decision 1060), `SuggestionOrigin` (the source and terms of the suggestion a piece was imported from, `Piece.suggestedFrom`; decision 953), and the catalog plugins' format, `CatalogFormat.swift` (`CatalogLine`: a header with the source's terms, products and deletes, one JSON Lines file per pass; its schema `schemas/CatalogLine.schema.json` is generated; decision 910; the header may carry the host's `fetchedAt`, decision 917, and `laterFetches`, the products fetched later than it, decision 1154) and a tier-1 plugin's manifest, `PluginManifest.swift` (`PluginManifest` with `PluginTerms`, `PluginNetwork`, `PluginSetting`, `PluginFeed`, `FieldMapping` and `FieldSpec`, whose `join` builds an `itemID` from several columns, decision 1009, and whose `template` builds `pageURL`, `affiliateURL` or `photos` from fixed text and placeholders, `FieldTemplate.swift`, decision 1100: `plugin.json`, read only through `PluginManifest.read`, which refuses an unknown key at any level; its schema `schemas/PluginManifest.schema.json` is generated; decision 915)
   Schema/                 `JSONSchema`, its validator, and every contract's schema
   Rules/                  The design rules: engine, `RuleConstants`, `RuleContext`, access points; `Hard/`, `Soft/`
@@ -426,12 +426,15 @@ Fixtures/studio/          `design-script.json`: a made-up designer, critic and l
                           made-up judgments, the index `--suggestion-script` installs in a temporary folder (decision 873),
                           with made-up unsized sofas and one size read from a made-up page (decision 986), and
                           `conversation-script.json`: made-up requests to the designer with what each reads as, and a
-                          made-up sofa for the fixture house, which `--conversation-script` replays (decision 1218)
+                          made-up sofa for the fixture house, which `--conversation-script` replays (decision 1218), with
+                          `conversation-suggestion-script.json`, the made-up feed and Example Loft's catalog, for its import
 Fixtures/suggestions/     `made-up-feed.csv`: a made-up store feed, made-up makers on `example.com` hosts, GTINs in GS1's
                           restricted-circulation range, for the suggestion index (decision 867), and
                           `made-up-catalog.catalog.jsonl`: a made-up catalog file in the standard format, source
                           `example-furniture` (decision 910), and `made-up-feed-unsized.csv`: made-up sofas whose
-                          feed gives no size, for the size-unknown section (decision 986)
+                          feed gives no size, for the size-unknown section (decision 986), and
+                          `made-up-loft-sofas.catalog.jsonl`: two narrow made-up sofas of the source `example-loft`, whose
+                          terms require a credit (decision 1218)
 Fixtures/listings/        Made-up product pages (`*.html`, hosts under `example.com`, made-up makers) and what the loader
                           reads from each, `pages/<name>.page.json`, so the parser is tested without WebKit (decision 434);
                           `queue/`, three made-up queued pages for the waiting list's tests and screenshots (decision 501); `surface-*.html` and their `pages/` readings, made-up wallpaper, tile and plank floor pages (decision 1189), and `surface-queue/`, the made-up wallpaper page sent from Safari for `--use-sent-page` (decision 1192)
