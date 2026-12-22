@@ -33,7 +33,9 @@ extension LayoutProposal {
     /// records an issue and the rest of the layout is kept. Yaw is normalized into [0, 360).
     ///
     /// The brief's kept items come first, unmoved, locked and placed by `user`. A kept item repeating an earlier kept
-    /// item's ID is left out with an issue, and a proposed item with a kept item's ID is dropped.
+    /// item's ID is left out with an issue, and a proposed item with a kept item's ID is dropped. A kept item the model
+    /// was told of only by `ClosetItemsNote` comes last instead, at its pose and in no zone, and a focal point naming it
+    /// names an unknown item (decision 1317).
     public func converted(for room: Room, brief: DesignBrief, provenance: LayoutProvenance) -> ConvertedLayout {
         var conversion = Conversion(proposal: self, room: room, brief: brief)
         return conversion.run(provenance: provenance)
@@ -57,7 +59,8 @@ private struct Conversion {
     mutating func run(provenance: LayoutProvenance) -> ConvertedLayout {
         var zones = convertZones()
         let zoneIDs = Set(zones.map(\.zone.id))
-        let items = keptItems(zoneIDs: zoneIDs) + convertItems(zoneIDs: zoneIDs)
+        let kept = ClosetItemsNote.shown(keptItems(zoneIDs: zoneIDs), in: room)
+        let items = kept.items + convertItems(zoneIDs: zoneIDs)
         let itemIDs = Set(items.map(\.id))
         for index in zones.indices {
             zones[index].zone.focalPoint = focalPoint(of: zones[index].source, itemIDs: itemIDs)
@@ -66,7 +69,7 @@ private struct Conversion {
             id: "proposal",
             roomID: room.id,
             name: proposal.styleName.isEmpty ? "Proposed layout" : proposal.styleName,
-            items: items,
+            items: items + kept.closetItems,
             zones: zones.map(\.zone),
             style: style(),
             rationale: proposal.rationale.isEmpty ? nil : proposal.rationale,
@@ -153,7 +156,9 @@ private struct Conversion {
             var kept = item
             kept.locked = true
             kept.placedBy = .user
-            if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
+            if ClosetItemsNote.isSetApart(item, in: room) {
+                kept.zoneID = nil
+            } else if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
                 if let resolved = ZonePrefix.variant(of: zoneID, in: zoneIDs) {
                     issue(
                         "/keptItems/\(index)/zoneID",

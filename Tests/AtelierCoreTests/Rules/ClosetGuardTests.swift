@@ -61,4 +61,34 @@ struct ClosetGuardTests {
         #expect(files > 10)
         #expect(found.isEmpty, "\(found)")
     }
+
+    /// The designer's one file that reads closets, and what its other files may say: its name and its results, the
+    /// closet doors and closet features every room could already have, in code and in the rule digest's words.
+    static let noteFile = "ClosetItemsNote.swift"
+    static let promptAllowed = [
+        "ClosetItemsNote", "closetItems", "namesCloset", "closetDoor", #"\.closet\b"#, "closet door", "closet's doors",
+        "closet feature",
+    ]
+
+    /// Models do not see closets (decision 1317): every prompt, picture and conversion reaches a closet item through
+    /// `ClosetItemsNote`.
+    @Test func noPromptReadsACloset() throws {
+        let folder = fixturesRoot.deletingLastPathComponent().appending(path: "Sources/AtelierDesigner")
+        var found: [String] = []
+        var files = 0
+        let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+        while let url = enumerator?.nextObject() as? URL {
+            guard url.pathExtension == "swift", url.lastPathComponent != Self.noteFile else { continue }
+            files += 1
+            var text = try String(contentsOf: url, encoding: .utf8)
+            for allowed in Self.promptAllowed {
+                text = text.replacingOccurrences(of: allowed, with: "", options: .regularExpression)
+            }
+            for line in text.components(separatedBy: "\n") where line.lowercased().contains("closet") {
+                found.append("\(url.lastPathComponent): \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+        #expect(files > 20)
+        #expect(found.isEmpty, "\(found)")
+    }
 }

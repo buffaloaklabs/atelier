@@ -59,8 +59,9 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
                           `Playbook` (loads the shipped playbook and the owner's override), `PlaybookLint` (no numbers
                           in the text), `PlaybookSelection` (the entries for a prompt, placeholders filled in)
 Sources/AtelierDesigner/  Model-facing `@Generable` wire types, their validating conversion, prompt conventions, the critique
-                          loop and `ReportFormatter`; `StyleJudge`, `StyleJudgePrompt` and `StyleJudgmentWire`, the
-                          suggestions bake-off's style judge (decision 784)
+                          loop and `ReportFormatter`; `ClosetItemsNote`, the one file that reads closets (a model is shown
+                          the room's items and a line naming the closets'; decision 1317); `StyleJudge`,
+                          `StyleJudgePrompt` and `StyleJudgmentWire`, the suggestions bake-off's style judge (decision 784)
 Sources/AtelierDesignerTestSupport/  `ScriptedLanguageModel`, the model every unit test uses instead of a real one
 Sources/AtelierPluginTestSupport/  `MockCatalogPlugin`: a made-up catalog plugin (manifest, folder, feed, stand-in network, install and run) the plugin
                           tests share (decision 935), and `GatedClock`, a pacer clock that moves only when a sleep returns
