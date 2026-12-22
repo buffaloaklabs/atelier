@@ -1910,7 +1910,11 @@
                 return
             }
             guard let result else {
-                notice = Notice(message: "Improve found no nearby layout that scores higher.")
+                // Improve holds a closet's items, so one that fails a hard rule leaves it nothing to propose.
+                let failing = ClosetRegions.failingClosets(in: session.report, of: room.room)
+                notice = Notice(
+                    message: failing.isEmpty
+                        ? "Improve found no nearby layout that scores higher." : ClosetText.improveNeeds(failing))
                 return
             }
             improvementBasis = (key, layout)

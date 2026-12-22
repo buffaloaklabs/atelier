@@ -66,6 +66,18 @@ struct ClosetTextTests {
                 == "Its doors stay in the room. You can't undo this here, but you can attach it again.")
     }
 
+    @Test func improveSaysAClosetComesFirst() {
+        var named = closet
+        named.name = "Walk-in"
+        #expect(
+            ClosetText.improveNeeds([closet])
+                == "closet-1 fails a hard rule, and Improve leaves a closet's items where they stand, so fix it first.")
+        #expect(
+            ClosetText.improveNeeds([closet, named])
+                == "closet-1 and Walk-in fail a hard rule, and Improve leaves a closet's items where they stand, so fix "
+                + "them first.")
+    }
+
     @Test func aClosetAnUpdateLeavesBehindIsNamed() {
         #expect(
             ClosetText.droppedInUpdate(closet, reason: "door-6 is no longer in the room", items: 0)

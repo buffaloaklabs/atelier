@@ -149,4 +149,11 @@ public enum ClosetText {
     public static let itemsStay = "Its furniture stays in that room's layouts. Place it in the closet by hand."
     public static let noAdjoiningRoom =
         "No room in the house adjoins this one through a door, so it stays a room of its own."
+
+    /// Why Improve proposes nothing (decision 1316): "closet-1 fails a hard rule, and Improve leaves a closet's items
+    /// where they stand, so fix it first."
+    public static func improveNeeds(_ failing: [Closet]) -> String {
+        "\(RoomUpdateText.list(failing.map(title))) \(failing.count == 1 ? "fails" : "fail") a hard rule, and Improve "
+            + "leaves a closet's items where they stand, so fix \(failing.count == 1 ? "it" : "them") first."
+    }
 }

@@ -504,6 +504,24 @@
             #expect(model.activeVariant != "good")
         }
 
+        // MARK: Improve
+
+        /// Improve holds a closet's items, so when one fails a hard rule it says the closet comes first (decision 1316).
+        @Test func improveSaysAFailingClosetComesFirst() async throws {
+            let model = await model(room: "bedroom-closets", variant: "dresser-in-walk-in")
+            model.improver = { _, _, _ in nil }
+            await model.proposeImprovement()
+            #expect(model.notice?.message == "Improve found no nearby layout that scores higher.")
+            // Through the walk-in's far wall, its center still inside.
+            _ = await model.apply(.move(itemID: "dresser-2", position: Vec2(x: 0.7, z: -1.85)))
+            #expect(model.session?.report.isValid == false)
+            await model.proposeImprovement()
+            #expect(
+                model.notice?.message
+                    == "Walk-in fails a hard rule, and Improve leaves a closet's items where they stand, so fix it first."
+            )
+        }
+
         // MARK: The designer
 
         /// A run keeps an item in a closet, locked or not, whatever the designer answers (decision 1325).
