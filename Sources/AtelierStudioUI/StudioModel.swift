@@ -532,6 +532,8 @@
         /// only the room edited is read again.
         var piecePlacements: [String: [PiecePlacement]] = [:]
         var piecesFilter: PiecesFilter = .all
+        /// What is typed in the search field over the pieces; blank shows them all (decision 1416).
+        var pieceSearch = ""
         /// The piece sheet; `nil` when it is down.
         var pieceSheet: PieceSheetState?
         /// The piece whose deletion the confirmation asks about; `nil` when it is down (decision 660).

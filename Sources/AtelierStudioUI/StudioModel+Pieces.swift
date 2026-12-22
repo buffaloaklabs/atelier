@@ -469,6 +469,8 @@
             clearPieceSheetArtImages()
             closePiecePicker()
             reloadPieces(readingPlacements: false)
+            // A piece just saved is never hidden by an earlier search (decision 1416).
+            if !PieceSearch.matches(saved, pieceSearch) { pieceSearch = "" }
             // A rug piece's image changed in the sheet is sent to the headset again (decision 846).
             anchoredPiecesChanged()
             if let queued = state.queuedListingID { removeWaitingListing(queued) }

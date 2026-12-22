@@ -122,7 +122,8 @@ public struct SuggestionStore: Sendable {
         try readJudgments().latest
     }
 
-    /// The latest judgment of each product, and how many complete lines were skipped because they were not a
+    /// The latest judgment of each product, one made with its photo kept over a later one made on its text alone under
+    /// the same prompt (`SuggestionJudgmentLine.outweighs(_:)`, decision 1417), and how many complete lines were skipped because they were not a
     /// judgment: a line torn by two writers before appends were locked (decision 1350). A skipped product has no
     /// judgment, so the next pass judges it again. A line of a newer version is refused.
     public func readJudgments() throws(SuggestionStoreError)
@@ -130,7 +131,10 @@ public struct SuggestionStore: Sendable {
     {
         let reading = try JSONLines.reading(SuggestionJudgmentLine.self, from: judgmentsFile)
         var latest: [String: SuggestionJudgmentLine] = [:]
-        for line in reading.lines { latest[line.productID] = line }
+        for line in reading.lines {
+            if let kept = latest[line.productID], kept.outweighs(line) { continue }
+            latest[line.productID] = line
+        }
         return (latest, reading.skippedLines)
     }
 

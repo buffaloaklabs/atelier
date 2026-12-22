@@ -282,4 +282,10 @@ public struct SuggestionJudgmentLine: Codable, Sendable, Equatable {
     public func isCurrent(promptHash hash: String, judgedBy modelName: String) -> Bool {
         promptHash == hash && (model != Self.standInModel || modelName == Self.standInModel)
     }
+
+    /// Whether this judgment stands when `later` was made after it: it saw the product's photo, `later` read its text
+    /// alone, and both answered the same prompt (decision 1417). A stand-in's judgment never does.
+    func outweighs(_ later: SuggestionJudgmentLine) -> Bool {
+        photoSHA256 != nil && later.photoSHA256 == nil && promptHash == later.promptHash && model != Self.standInModel
+    }
 }
