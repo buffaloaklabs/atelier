@@ -231,7 +231,36 @@ struct PiecePlacingTests {
         }
         #expect(item.mount == .surface && item.elevation > 0)
         let support = Resting.supports(of: layout.items, tolerance: try room().constants.restingTolerance)[item.id]
-        #expect(support != nil)
+        #expect(support == "coffee-table-1")
+    }
+
+    /// Decision 492 as amended: a lamp stands on a table, dresser or desk, never a TV or what carries one.
+    @Test func addToRoomKeepsALampOffATVAndWhatCarriesOne() throws {
+        let room = try room()
+        let lamp = try piece("paper-shade-lamp")
+        for variant in ["good", "no-lamps"] {
+            var layout = try fixtureCatalog.layout(room: "living-rect", variant: variant)
+            // Nothing but the TV stand, then a dresser in its place, holds things.
+            layout.items.removeAll { ["coffee-table-1", "side-table-1", "table-lamp-1"].contains($0.id) }
+            #expect(
+                PiecePlacing.findRoom(for: lamp, in: layout, room: room, profile: nil)
+                    == .noRoom(
+                        "I found no free spot for Paper Shade Lamp on a table, dresser, desk, nightstand or sideboard. "
+                            + "Make room on one, or add one first."))
+            let stand = try #require(layout.items.firstIndex { $0.id == "tv-stand-1" })
+            layout.items[stand].kind = .dresser
+            guard case .noRoom = PiecePlacing.findRoom(for: lamp, in: layout, room: room, profile: nil) else {
+                Issue.record("\(variant): the lamp stands on the piece that carries the TV")
+                continue
+            }
+            // The same dresser with no TV on it takes the lamp.
+            layout.items.removeAll { $0.kind == .tv }
+            for index in layout.zones.indices { layout.zones[index].focalPoint = nil }
+            guard case .placed = PiecePlacing.findRoom(for: lamp, in: layout, room: room, profile: nil) else {
+                Issue.record("\(variant): the bare dresser takes no lamp")
+                continue
+            }
+        }
     }
 
     @Test func addToRoomSaysSoWhenNothingFits() throws {
@@ -240,8 +269,8 @@ struct PiecePlacingTests {
         #expect(
             found
                 == .noRoom(
-                    "Nowhere in this layout takes Made-up without failing a rule. Drag it onto the plan to place it by "
-                        + "hand, or make room first."))
+                    "I found no place for Made-up among the ones I tried. "
+                        + "Drag it onto the plan to place it by hand, or make room first."))
     }
 
     @Test func aLayoutThatAlreadyFailsStillTakesAPieceThatAddsNoFailure() throws {
@@ -301,6 +330,88 @@ struct PiecePlacingTests {
         #expect(report.isValid)
         let walkways = report.findings.filter { $0.ruleID.rawValue == "primaryWalkway" }
         #expect(walkways.allSatisfy { $0.status != .fail })
+    }
+
+    /// Decision 1209: the piece overload is the kind overload with no zone and no `near`, and lands where it landed
+    /// before (the places pinned here were read from the piece overload before the kind overload existed, and the
+    /// lamp's when decision 492 was amended).
+    @Test func thePieceOverloadIsUnchanged() throws {
+        let room = try room()
+        let failing = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
+        let pinned:
+            [(piece: String, layout: Layout, id: String, x: Double, z: Double, yaw: Double, elevation: Double)] =
+                [
+                    ("reading-lounge-chair", try good(), "armchair-2", 3.818, 1.955, 270, 0),
+                    ("paper-shade-lamp", try good(), "table-lamp-2", 1.8, 3.2, 180, 0.43),
+                    ("paper-shade-lamp", failing, "table-lamp-2", 1.8, 3.2, 180, 0.43),
+                ]
+        for case (let id, let layout, let itemID, let x, let z, let yaw, let elevation) in pinned {
+            let piece = try piece(id)
+            let found = PiecePlacing.findRoom(for: piece, in: layout, room: room, profile: nil)
+            guard case .placed(let item, let placed) = found else {
+                Issue.record("\(id): \(found)")
+                continue
+            }
+            #expect(item.id == itemID && item.pieceID == id && item.size == piece.size && item.zoneID == nil)
+            #expect(abs(item.position.x - x) < 1e-9 && abs(item.position.z - z) < 1e-9, "\(id)")
+            #expect(item.yawDegrees == yaw && abs(item.elevation - elevation) < 1e-9, "\(id)")
+            #expect(
+                PiecePlacing.findRoom(
+                    kind: piece.kind, size: piece.size, pieceID: piece.id, zoneID: "", near: nil, in: layout,
+                    room: room, profile: nil) == .placed(item, layout: placed))
+        }
+        let sofa = try piece("harbor-sofa")
+        #expect(
+            PiecePlacing.findRoom(for: sofa, in: try good(), room: room, profile: nil)
+                == .noRoom(
+                    "I found no place for Harbor Sofa among the ones I tried. "
+                        + "Drag it onto the plan to place it by hand, or make room first."))
+        guard
+            case .noRoom = PiecePlacing.findRoom(
+                kind: .sofa, size: sofa.size, pieceID: sofa.id, zoneID: "", near: nil, in: try good(), room: room,
+                profile: nil)
+        else {
+            Issue.record("the kind overload found room for harbor-sofa")
+            return
+        }
+    }
+
+    @Test func nearRanksPlacesByTheirGapToTheItem() throws {
+        let room = try room()
+        let layout = try good()
+        let sofa = try #require(layout.item("sofa-1"))
+        let size = ItemSize(width: 0.5, depth: 0.5, height: 0.6)
+        let gap = { (found: PiecePlacing.Found) -> Double in
+            guard case .placed(let item, _) = found else { return .infinity }
+            return item.footprint.shape.distance(to: sofa.footprint.shape)
+        }
+        let plain = PiecePlacing.findRoom(
+            kind: .sideTable, size: size, pieceID: nil, zoneID: "", near: nil, in: layout, room: room, profile: nil)
+        let near = PiecePlacing.findRoom(
+            kind: .sideTable, size: size, pieceID: nil, zoneID: "media", near: "sofa-1", in: layout, room: room,
+            profile: nil)
+        #expect(gap(near) < gap(plain))
+        #expect(gap(near) <= 0.3 + 1e-6)
+        guard case .placed(let item, let placed) = near else { return }
+        #expect(item.zoneID == "media" && item.pieceID == nil)
+        #expect(
+            Set(PiecePlacing.hardFailures(in: placed, room: room, profile: nil))
+                .isSubset(of: Set(PiecePlacing.hardFailures(in: layout, room: room, profile: nil))))
+        // An item the layout does not hold ranks nothing.
+        #expect(
+            PiecePlacing.findRoom(
+                kind: .sideTable, size: size, pieceID: nil, zoneID: "", near: "ottoman-9", in: layout, room: room,
+                profile: nil) == plain)
+    }
+
+    @Test func aPieceWithNoUsableSizeGetsTheSameWordsFromBothOverloads() throws {
+        let flat = madeUp(.armchair, ItemSize(width: 0, depth: 0.8, height: 0.8))
+        let words = PiecePlacing.Found.noRoom(PiecePlacing.Refusal.badSize(pieceID: flat.id).description)
+        #expect(PiecePlacing.findRoom(for: flat, in: try good(), room: try room(), profile: nil) == words)
+        #expect(
+            PiecePlacing.findRoom(
+                kind: flat.kind, size: flat.size, pieceID: flat.id, zoneID: "", near: nil, in: try good(),
+                room: try room(), profile: nil) == words)
     }
 
     @Test func mountsFollowTheKind() {

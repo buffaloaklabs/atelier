@@ -85,7 +85,8 @@
         }
     }
 
-    /// Settings > Generation: the month's cap and this month's spend, and the Tripo key in the Keychain.
+    /// Settings > Generation: the month's cap and this month's spend, the Tripo key in the Keychain, and the models chosen
+    /// for the style judge, the photo instructions and the designer conversation.
     struct GenerationSettingsView: View {
         let dataDirectory: URL
         var spending: (any GenerationSpending)?
@@ -114,6 +115,10 @@
         let instructionSetting: PhotoInstructionSetting
         /// The model used, `PhotoInstructionSetting.offValue`, or empty for a stored model no longer offered.
         @State private var instructionModel = ""
+        /// The models the designer conversation offers, and where the owner's choice is kept (decisions 1212 and 1214).
+        let editParserModels: [String]
+        let editParserSetting: EditParserSetting
+        @State private var editParserModel = ""
 
         init(
             dataDirectory: URL, spending: (any GenerationSpending)?, secrets: any SecretStore,
@@ -121,12 +126,17 @@
             styleJudgeModels: [String] = [],
             styleJudgeSetting: PieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard),
             instructionModels: [String] = [],
-            instructionSetting: PhotoInstructionSetting = .none
+            instructionSetting: PhotoInstructionSetting = .none,
+            editParserModels: [String] = [],
+            editParserSetting: EditParserSetting = EditParserSetting(defaults: .standard)
         ) {
             self.instructionModels = instructionModels
             self.instructionSetting = instructionSetting
             _instructionModel = State(
                 initialValue: Self.shownInstructionModel(instructionSetting, among: instructionModels))
+            self.editParserModels = editParserModels
+            self.editParserSetting = editParserSetting
+            _editParserModel = State(initialValue: editParserSetting.chosenModel(among: editParserModels) ?? "")
             self.styleJudgeModels = styleJudgeModels
             self.styleJudgeSetting = styleJudgeSetting
             _styleJudgeModel = State(initialValue: styleJudgeSetting.chosenModel(among: styleJudgeModels) ?? "")
@@ -206,6 +216,31 @@
                         "Judges a piece's style from its photo or model when it is added, once a model is chosen here "
                             + "or in the piece sheet. Only models that can read images are offered. Each judgment is "
                             + "one call, counted in the ledger."
+                    )
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Section("Designer conversation") {
+                    Picker("Model", selection: $editParserModel) {
+                        Text("None chosen").tag("")
+                        ForEach(editParserModels, id: \.self) { Text($0).tag($0) }
+                    }
+                    .onChange(of: editParserModel) {
+                        if editParserModel.isEmpty {
+                            // A stored name no longer offered reads as none here; it is cleared only by a choice.
+                            if editParserSetting.unusableChoice(among: editParserModels) == nil {
+                                editParserSetting.clear()
+                            }
+                        } else {
+                            editParserSetting.choose(editParserModel)
+                        }
+                    }
+                    if let unusable = editParserSetting.unusableChoice(among: editParserModels) {
+                        Text(unusable).font(.callout).foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(
+                        "Reads a request to the designer when the on-device model cannot. Each request it reads is one "
+                            + "call on your subscription, counted in the ledger."
                     )
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -314,7 +349,9 @@
                     // A screenshot never shows the owner's chosen folder: a throwaway suite holds none.
                     boardLocation: HouseBoardLocation(
                         defaults: UserDefaults(suiteName: "atelier-settings-shot-\(UUID().uuidString)") ?? .standard),
-                    styleJudgeSetting: .none, instructionSetting: .none)
+                    styleJudgeSetting: .none, instructionSetting: .none,
+                    // Only a script's made-up model, since no other screenshot launch has a parser.
+                    editParserModels: model.editParser?.choices ?? [], editParserSetting: .none)
                 HStack {
                     Spacer()
                     Button("Done") { model.showsGenerationSettings = false }

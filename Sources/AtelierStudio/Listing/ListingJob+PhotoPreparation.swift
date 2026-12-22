@@ -147,7 +147,9 @@ extension ListingJob {
         let name = QuotedName.clean(productName)
         return PhotoInstructionRequest(
             productName: name.isEmpty ? "Product" : name, kind: kind.map(RetexturePrompt.noun),
-            selectionLines: SelectionText.lines(selection, kind: kind).map(QuotedName.clean).filter { !$0.isEmpty },
+            selectionLines: SelectionText.lines(selection, kind: kind).map { QuotedName.clean($0) }.filter {
+                !$0.isEmpty
+            },
             photo: photo, markedPhoto: markedPhoto, numbers: numbers, instruction: instruction)
     }
 

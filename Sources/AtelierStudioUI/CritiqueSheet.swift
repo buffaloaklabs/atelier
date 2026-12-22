@@ -190,6 +190,11 @@
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                ForEach(CritiqueText.notApplied(review), id: \.self) { line in
+                    Text(verbatim: line)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if let failure = review.failure {
                     Text(CritiqueText.failureLine(failure))
                         .font(.caption)
@@ -260,16 +265,25 @@
             return parts.joined(separator: " · ")
         }
 
+        /// "Not applied: Revision 0: the kind is 'bed', and nowhere takes one…", one for each revision that made no
+        /// operation.
+        static func notApplied(_ review: CritiqueSummary.Review) -> [String] {
+            (review.notApplied ?? []).map { "Not applied: \($0)" }
+        }
+
         /// Every line the result sheet shows outside the critic's words, for the test that no model number is shown.
         static func coreLines(_ summary: CritiqueSummary, saved: String?) -> [String] {
-            [choice(summary, saved: saved), footnote]
-                + summary.rounds.flatMap { round in
-                    ["ROUND \(round.number)"]
-                        + round.reviews.flatMap { review in
-                            [reviewLine(review)] + review.refused.map { "Refused: \($0)" }
-                                + (review.failure.map { [failureLine($0)] } ?? [])
-                        }
+            var lines = [choice(summary, saved: saved), footnote]
+            for round in summary.rounds {
+                lines.append("ROUND \(round.number)")
+                for review in round.reviews {
+                    lines.append(reviewLine(review))
+                    lines += review.refused.map { "Refused: \($0)" }
+                    lines += notApplied(review)
+                    if let failure = review.failure { lines.append(failureLine(failure)) }
                 }
+            }
+            return lines
         }
     }
 #endif

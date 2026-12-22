@@ -850,6 +850,7 @@
                 return
                     "Tripo is editing a photo and charges for it; Drawing Room does not download it later. Quit anyway?"
             }
+            if askTask != nil { return "A request to the designer is being read. Stop it and quit?" }
             if !listingTasks.isEmpty { return "A product page is being read. Stop it and quit?" }
             // Judge Styles of All Pieces…, or a piece from its sheet or on add (decision 1396).
             if isJudgingStyles { return "Piece styles are being judged. Stop and quit?" }
@@ -874,6 +875,8 @@
             let listings = Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
             for task in listings { task.cancel() }
             let judging = stopStyleJudging()
+            let asking = askTask
+            asking?.cancel()
             // Whichever comes first: the tasks end, or the bound passes. Not a task group, which would wait for the
             // tasks however long they take (decision 381).
             let (ended, signal) = AsyncStream.makeStream(of: Void.self)
@@ -883,6 +886,7 @@
                 _ = await capture?.value
                 for task in listings { await task.value }
                 for task in judging { await task.value }
+                await asking?.value
                 signal.yield()
             }
             let deadline = Task {

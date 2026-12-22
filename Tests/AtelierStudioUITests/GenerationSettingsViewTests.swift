@@ -78,8 +78,27 @@
             #expect(try !keeps(fixtures + ["--generation-settings"]))
             let pane = GenerationSettingsView(
                 dataDirectory: URL(fileURLWithPath: "/made-up/data"), spending: nil, secrets: InMemorySecretStore(),
-                styleJudgeSetting: .none, instructionModels: ["made-up-a"])
+                styleJudgeSetting: .none, instructionModels: ["made-up-a"], editParserSetting: .none)
             #expect(!pane.instructionSetting.keepsChoice)
+        }
+
+        /// The photo instructions' model and the designer conversation's are kept apart: choosing or clearing one leaves
+        /// the other (decisions 1214 and 1335).
+        @Test func theTwoModelChoicesAreKeptApart() throws {
+            let name = "atelier-two-models-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let instructions = PhotoInstructionSetting(defaults: defaults)
+            let parser = EditParserSetting(defaults: defaults)
+            let models = ["made-up-a", "made-up-b"]
+            instructions.choose("made-up-b")
+            #expect(parser.chosenModel(among: models) == nil)
+            parser.choose("made-up-a")
+            #expect(instructions.chosenModel(among: models) == "made-up-b")
+            instructions.turnOff()
+            #expect(parser.chosenModel(among: models) == "made-up-a")
+            parser.clear()
+            #expect(instructions.isOff)
         }
 
         /// A command line that does not parse opens no house, and its Settings window keeps no choice (decision 1336).
@@ -87,6 +106,7 @@
             let launch = StudioLaunch(arguments: ["app", "--listing-stop", "made-up"])
             #expect(launch.failure != nil && launch.model == nil)
             #expect(!launch.photoInstructionSetting.keepsChoice)
+            #expect(!launch.keepsEditParserChoice)
         }
 
         @Test func aSavedKeyIsSeenWhenSettingsOpens() throws {

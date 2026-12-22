@@ -398,7 +398,9 @@
         /// What the canvas shows, as `canvasTextScaleKeys` records it: the room, the variant edited and the reference.
         /// A room's variants often share names (`good`), so the room is part of it.
         var shownPlanKeys: [String] {
-            [selectedRoom, activeVariant, visibleReferenceVariant].map { $0 ?? "" }
+            [
+                selectedRoom, activeVariant, shownProposal.map { "proposal|\($0.id)" } ?? visibleReferenceVariant,
+            ].map { $0 ?? "" }
         }
 
         /// Whether the text scale may be chosen now: outside a drag, or during one before the first choice, which a
@@ -445,8 +447,7 @@
         private func chooseCanvasTextScale() async {
             guard mayChooseCanvasTextScale, let scale = pendingCanvasScale else { return }
             let keys = shownPlanKeys
-            let plans = shownVariants.compactMap(openedSession)
-                .map { (room: $0.room.room, layout: $0.layout, report: $0.report) }
+            let plans = shownPlans
             let candidates = PlanTextScale.candidates(viewportScale: scale)
             let work = Task.detached(priority: .userInitiated) {
                 PlanTextScale.choose(from: candidates, shouldStop: { Task.isCancelled }) { textScale in
@@ -728,8 +729,8 @@
         }
 
         /// Whether Delete removes the selection: an item is selected in the edited layout, no inspector text field has
-        /// focus, no drag is under way, no sheet is up (`isPresentingSheet`, decision 670), and the window is not in
-        /// Compare All.
+        /// focus, nor the request's field, no drag is under way, no sheet is up (`isPresentingSheet`, decision 670),
+        /// and the window is not in Compare All.
         var canRemoveSelection: Bool {
             if isPresentingSheet { return false }
             guard !selection.isEmpty, mode == .edit, !isTyping, !isDragging, repairProposal == nil,

@@ -21,6 +21,11 @@ public enum ScriptedCritiqueAnswers {
         #"{"operation": "remove", "itemID": "\#(itemID)"}"#
     }
 
+    /// Read only by a critic that may add (`CritiqueLoop.addPlacer`).
+    public static func add(_ kind: String, zone zoneID: String) -> String {
+        #"{"operation": "add", "kind": "\#(kind)", "zoneID": "\#(zoneID)"}"#
+    }
+
     public static func choose(_ id: String, rationale: String = "Balanced.") -> String {
         #"{"candidateID": "\#(id)", "rationale": "\#(rationale)"}"#
     }

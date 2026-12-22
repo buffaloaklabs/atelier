@@ -140,6 +140,32 @@
             #expect(table.generator?.submitCount == 0 && table.spending.reservations == 0)
         }
 
+        /// The same while a request to the designer is being read: the question names the charge first, the request is
+        /// stopped too, and the generation in line never starts (decisions 1214 and 1341).
+        @Test func quittingWhileARequestIsReadStartsNoWaitingGeneration() async throws {
+            let chair = try chairGenerating()
+            let table = try tableGenerating()
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = chair.services
+            model.generationLine = GenerationLine(limit: 1)
+            let first = try #require(model.startListing(url: Self.chair))
+            let second = try #require(model.startListing(url: Self.table, services: table.services))
+            await model.waitForListing()
+            let asking = Task<Void, Never> { try? await Task.sleep(for: .seconds(600)) }
+            model.askTask = asking
+            #expect(model.quitQuestion == "A request to the designer is being read. Stop it and quit?")
+            confirm(model, first)
+            try await waitFor { chair.generator?.submitCount == 1 }
+            confirm(model, second)
+            try await waitFor { model.generationLine.waiting == [second] }
+            #expect(model.quitQuestion?.hasPrefix("A model is being generated.") == true)
+            await model.stopEverything(endChildProcesses: {})
+            #expect(asking.isCancelled)
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(chair.generator?.submitCount == 1 && chair.spending.reservations == 1)
+            #expect(table.generator?.submitCount == 0 && table.spending.reservations == 0)
+        }
+
         /// A confirmation caught by the quit before it reached the line, or just after it took a place, reserves and
         /// submits nothing.
         @Test(arguments: [false, true])

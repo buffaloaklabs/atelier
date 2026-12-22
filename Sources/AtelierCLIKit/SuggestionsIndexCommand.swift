@@ -38,29 +38,15 @@ extension SuggestionsCommand {
         try log.markSummarized()
     }
 
-    /// The other vendor's model the default chain asks after the judge's (decision 1120).
-    static let otherVendorKindFallback = "claude-code:claude-sonnet-5-6"
-
     /// The fallback kind models in the order asked: those `named`, else the judge's model then
-    /// `otherVendorKindFallback`; a stand-in judge's default chain is the stand-in alone, so a stand-in pass reaches no
-    /// real model. A model is listed once, and the kind model, which has just refused, never.
+    /// `ModelFallbacks.otherVendor`; a stand-in judge's default chain is the stand-in alone, so a stand-in pass
+    /// reaches no real model. A model is listed once, and the kind model, which has just refused, never.
     static func kindFallbackChain(named: [String], judge: String, kindModel: String) -> [String] {
         let wanted =
             !named.isEmpty
-            ? named : judge == SuggestionJudgmentLine.standInModel ? [judge] : [judge, otherVendorKindFallback]
+            ? named : judge == SuggestionJudgmentLine.standInModel ? [judge] : [judge, ModelFallbacks.otherVendor]
         var chain: [String] = []
         for name in wanted where name != kindModel && !chain.contains(name) { chain.append(name) }
-        return chain
-    }
-
-    /// The judges asked once the judge reaches its usage limit, in order: those `named`, else
-    /// `otherVendorKindFallback`, Claude through its subscription (decision 1180). A stand-in judge's default chain is
-    /// empty, so a stand-in pass reaches no real model. A model is listed once, and the judge itself never.
-    static func judgeFallbackChain(named: [String], judge: String) -> [String] {
-        let wanted =
-            !named.isEmpty ? named : judge == SuggestionJudgmentLine.standInModel ? [] : [otherVendorKindFallback]
-        var chain: [String] = []
-        for name in wanted where name != judge && !chain.contains(name) { chain.append(name) }
         return chain
     }
 
@@ -108,7 +94,7 @@ extension SuggestionsCommand {
         @Option(
             help: ArgumentHelp(
                 "A model asked about a product the kind models before it refused; repeat it for a chain, asked in "
-                    + "order. By default the judge's model (--model), then \(SuggestionsCommand.otherVendorKindFallback).",
+                    + "order. By default the judge's model (--model), then \(ModelFallbacks.otherVendor).",
                 valueName: "name"))
         var kindFallbackModel: [String] = []
 
@@ -118,7 +104,7 @@ extension SuggestionsCommand {
         @Option(
             help: ArgumentHelp(
                 "A judge asked once the judges before it reach their usage limit, or about a product they refused; "
-                    + "repeat it for a chain, asked in order. By default \(SuggestionsCommand.otherVendorKindFallback).",
+                    + "repeat it for a chain, asked in order. By default \(ModelFallbacks.otherVendor).",
                 valueName: "name"))
         var judgeFallbackModel: [String] = []
 
@@ -207,9 +193,7 @@ extension SuggestionsCommand {
             // each judges under the same profiles and prompt version, so under the same prompt hash (decision 1180).
             var judgeFallbacks: [StyleJudgeAdapter] = []
             if !noJudgeFallback {
-                for name in SuggestionsCommand.judgeFallbackChain(
-                    named: judgeFallbackModel, judge: judgeDescriptor.name)
-                {
+                for name in ModelFallbacks.chain(after: judgeDescriptor.name, named: judgeFallbackModel) {
                     let descriptor = try environment.descriptor(name)
                     judgeFallbacks.append(
                         StyleJudgeAdapter(

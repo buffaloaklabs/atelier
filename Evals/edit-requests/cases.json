@@ -1,0 +1,360 @@
+[
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "direction": {
+            "itemID": "coffee-table-1",
+            "type": "towardItem"
+          },
+          "distance": 0.1524,
+          "itemID": "armchair-1",
+          "type": "move"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-rect",
+    "selected": null,
+    "words": "Move the lounge chair six inches toward the coffee table"
+  },
+  {
+    "expected": {
+      "question": "Which armchair: armchair-1 or armchair-2?",
+      "type": "question"
+    },
+    "layout": "good",
+    "room": "living-l-shaped",
+    "selected": null,
+    "words": "Move the armchair a foot toward the sofa"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "itemID": "reading-chair-1",
+          "target": {
+            "openingID": "window-1",
+            "type": "faceOpening"
+          },
+          "type": "rotate"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-rect",
+    "selected": "reading-chair-1",
+    "words": "Turn this to face window-1"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "itemID": "armchair-1",
+          "target": {
+            "type": "quarterLeft"
+          },
+          "type": "rotate"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "office-small",
+    "selected": null,
+    "words": "Turn the reading chair a quarter turn to the left"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "itemID": "rug-1",
+          "request": {
+            "type": "larger"
+          },
+          "type": "resize"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-rect",
+    "selected": null,
+    "words": "Make the rug larger"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "itemID": "dresser-1",
+          "request": {
+            "type": "size",
+            "width": 1.2192
+          },
+          "type": "resize"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "bedroom-rect",
+    "selected": null,
+    "words": "Make the dresser four feet wide"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "itemID": "plant-1",
+          "type": "remove"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-rect",
+    "selected": null,
+    "words": "Take out the plant"
+  },
+  {
+    "expected": {
+      "question": "I could not find 'piano' in this layout. Which item did you mean?",
+      "type": "question"
+    },
+    "layout": "good",
+    "room": "office-small",
+    "selected": null,
+    "words": "Remove the piano"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "itemID": "bed-1",
+          "type": "lock"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "bedroom-rect",
+    "selected": null,
+    "words": "Lock the bed so it stays where it is"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "itemID": "sofa-1",
+          "type": "unlock"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-l-shaped",
+    "selected": null,
+    "words": "Unlock the sofa"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "constraint": {
+            "otherWords": [],
+            "sizeWords": [
+              "smaller"
+            ],
+            "words": "swap this for something smaller"
+          },
+          "itemID": "sofa-1",
+          "type": "swap"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-rect",
+    "selected": "sofa-1",
+    "words": "swap this for something smaller"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "constraint": {
+            "otherWords": [],
+            "priceCeiling": "$400",
+            "sizeWords": [
+              "narrower"
+            ],
+            "words": "Replace the entry console with a narrower one under $400"
+          },
+          "itemID": "console-1",
+          "type": "swap"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-narrow",
+    "selected": null,
+    "words": "Replace the entry console with a narrower one under $400"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "request": {
+            "besideItemID": "reading-chair-1",
+            "kind": "sideTable",
+            "zoneID": "reading"
+          },
+          "type": "add"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-rect",
+    "selected": null,
+    "words": "Add a side table to the reading zone, beside the reading chair"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "request": {
+            "kind": "ottoman",
+            "zoneID": "conversation"
+          },
+          "type": "add"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-l-shaped",
+    "selected": null,
+    "words": "Put an ottoman in the conversation zone"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "instruction": "Make the whole room feel Japandi",
+          "profileID": "japandi",
+          "type": "restyle"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-rect",
+    "selected": null,
+    "words": "Make the whole room feel Japandi"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "instruction": "Restyle the room as mid-century modern",
+          "profileID": "mid-century-modern",
+          "type": "restyle"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "bedroom-rect",
+    "selected": null,
+    "words": "Restyle the room as mid-century modern"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "purpose": "work",
+          "type": "changeZoneIntent",
+          "zoneID": "reading"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "living-rect",
+    "selected": null,
+    "words": "Turn the reading zone into a work zone"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "purpose": "storage",
+          "type": "changeZoneIntent",
+          "zoneID": "reading"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "bedroom-bay",
+    "selected": null,
+    "words": "Use the reading zone for storage from now on"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "scope": {
+            "id": "reading",
+            "type": "zone"
+          },
+          "type": "tryAlternative"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "office-small",
+    "selected": null,
+    "words": "Show me another arrangement of the reading zone"
+  },
+  {
+    "expected": {
+      "dropped": [],
+      "edits": [
+        {
+          "scope": {
+            "type": "room"
+          },
+          "type": "tryAlternative"
+        }
+      ],
+      "type": "edits"
+    },
+    "layout": "good",
+    "room": "dining-rect",
+    "selected": null,
+    "words": "Try a different arrangement of the whole room"
+  }
+]

@@ -53,6 +53,9 @@
         /// What reads the Claude account the app's Claude calls bill to, for Settings' Accounts pane (decision 1181):
         /// `claude auth status --json`, from `AtelierStudioModels`; `nil` says no reader is linked.
         public var claudeAccount: (any ClaudeAccountReading)?
+        /// What reads a request to the designer (decision 1212): the on-device model, then the owner's chosen one, over
+        /// the launch's budget, from `AtelierStudioModels`; `nil` leaves the window without the conversation's pane.
+        public var editParser: (any EditParsing)?
         /// Where the owner's choices are recorded (decision 1246): `TasteLog` over the data directory, from
         /// `AtelierStudioModels`; `nil` records nothing.
         public var taste: (any TasteRecording)?
@@ -69,9 +72,11 @@
             makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
             appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
             plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil,
-            claudeAccount: (any ClaudeAccountReading)? = nil, taste: (any TasteRecording)? = nil
+            claudeAccount: (any ClaudeAccountReading)? = nil, taste: (any TasteRecording)? = nil,
+            editParser: (any EditParsing)? = nil
         ) {
             self.taste = taste
+            self.editParser = editParser
             self.claudeAccount = claudeAccount
             self.pieceStyleJudge = pieceStyleJudge
             self.plugins = plugins
@@ -126,6 +131,7 @@
             guard
                 scripted || arguments.contains("--screenshot") || arguments.contains("--listing-inbox")
                     || arguments.contains("--catalogs-demo") || arguments.contains("--suggestion-script")
+                    || arguments.contains("--conversation-script")
             else {
                 return services
             }
@@ -203,7 +209,12 @@
                         // Where no choice would be kept, none is offered.
                         instructionModels: instructionSetting.keepsChoice
                             ? StudioLaunch.services.listing?.instructor?.modelNames ?? [] : [],
-                        instructionSetting: instructionSetting
+                        instructionSetting: instructionSetting,
+                        // As for the photo instructions: a scripted launch offers and keeps no choice (decision 1218).
+                        editParserModels: StudioLaunch.shared.keepsEditParserChoice
+                            ? StudioLaunch.services.editParser?.choices ?? [] : [],
+                        editParserSetting: StudioLaunch.shared.keepsEditParserChoice
+                            ? EditParserSetting(defaults: .standard) : .none
                     )
                     .tabItem { Label("Generation", systemImage: "wand.and.stars") }
                     CatalogsView(model: StudioLaunch.shared.model?.catalogs() ?? StudioLaunch.catalogs())
@@ -339,6 +350,10 @@
         var photoInstructionSetting: PhotoInstructionSetting {
             model?.photoInstructionSetting ?? (isParsed ? Self.photoInstructionSetting(for: options) : .none)
         }
+
+        /// Whether the Settings window shows and writes the owner's model for the designer conversation: on a plain
+        /// launch only, as the model reads it, and never for a command line that does not parse (decision 1218).
+        var keepsEditParserChoice: Bool { isParsed && options.readsHouseLocation }
 
         /// Whether the house in the chosen folder is being downloaded from iCloud before the window opens over it.
         private(set) var isDownloading = false
@@ -879,6 +894,16 @@
                     await StudioLaunch.runListing(nil, options: options, model: model, waiting: index)
                 }
             }
+            // The designer conversation over the made-up script, after every edit above (decision 1218).
+            if options.lock != nil || !options.asks.isEmpty {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    if let id = options.lock { await model.apply(.lock(itemID: id)) }
+                    await model.askAtLaunch(options.asks, keeping: options.keepProposal)
+                }
+            }
             if options.compareAll {
                 let rule = options.rule.map(RuleID.init(rawValue:))
                 let previous = pendingEdit
@@ -901,10 +926,22 @@
                 return ListingQueue(
                     inbox: made, queue: ListingQueue.queueURL(catalog: folder.appending(path: "catalog")))
             }
-            guard options.screenshot == nil, options.listingScript == nil, options.listingRows == nil else {
+            guard options.screenshot == nil, options.listingScript == nil, options.listingRows == nil,
+                options.conversationScript == nil
+            else {
                 return nil
             }
             return ListingQueue(inbox: inbox, queue: ListingQueue.queueURL(catalog: LocalProductCatalog.standardURL()))
+        }
+
+        /// A new temporary folder for a scripted launch's suggestion index and plugins, so it neither reads nor writes
+        /// the owner's (decisions 873, 954 and 1218); `nil` for every other launch.
+        static func temporaryDataFolder(for options: StudioLaunchOptions) -> URL? {
+            guard options.suggestionScript != nil || options.catalogsDemo || options.conversationScript != nil else {
+                return nil
+            }
+            return FileManager.default.temporaryDirectory.appending(
+                path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
         }
 
         /// The made-up swatches a launch that reads a surface page downloads in place of the network
@@ -1168,6 +1205,18 @@
             options.screenshot == nil ? SendOptionMemory(defaults: defaults) : SendOptionMemory()
         }
 
+        /// What reads a launch's requests to the designer: `--conversation-script`'s made-up parser, which makes no model
+        /// call and no ledger entry (decision 1218); the app's own on a plain launch; none on any other launch from the
+        /// command line, whose window has no pane (decision 1214).
+        static func editParser(for options: StudioLaunchOptions, live: (any EditParsing)?) throws
+            -> (any EditParsing)?
+        {
+            if let url = options.conversationScript {
+                return ScriptedEditParser(script: try ConversationScript.load(from: url))
+            }
+            return options.readsHouseLocation ? live : nil
+        }
+
         /// The model over the house `source` names. A plain launch's house is written through the services' file
         /// coordinator (decision 753).
         private static func open(_ options: StudioLaunchOptions, source: StudioLaunchOptions.HouseSource) throws
@@ -1208,6 +1257,7 @@
                 services.calls = scripted
                 services.pieceExtractor = nil
                 services.pieceStyleJudge = nil
+                services.editParser = nil
                 StudioLaunch.services = services
             }
             // A listing script that names its page's kind reads it through a made-up extraction, under the one model
@@ -1257,10 +1307,22 @@
                 // The model that reads a generation's photo instructions, the first that can see until the owner
                 // chooses one or Off (decisions 1333 and 1335).
                 model.photoInstructionSetting = StudioLaunch.photoInstructionSetting(for: options)
+                // The model chosen for the designer conversation, on a plain launch only for the same reason (decision
+                // 1214).
+                model.editParserSetting = EditParserSetting(defaults: .standard)
                 // Reading sizes from pages on its own, on unless the owner turned it off (decision 1130).
                 let autoSizeRead = SuggestionAutoSizeReadSetting(defaults: .standard)
                 model.autoSizeReadSetting = autoSizeRead
                 model.autoReadsSizes = autoSizeRead.isOn
+            }
+            do {
+                model.editParser = try StudioLaunch.editParser(for: options, live: services.editParser)
+                if let url = options.conversationScript {
+                    try ConversationScript.load(from: url).addPieces(to: model.pieceCatalog)
+                    model.reloadPieces(readingPlacements: false)
+                }
+            } catch {
+                model.notice = .init(message: "The conversation script could not be read: \(error)")
             }
             // Vision reads a Nix reading's image; `--nix-reading` sets a stand-in when the sheet opens (decision 859).
             model.scanTextReader = services.scanText
@@ -1326,12 +1388,9 @@
             // The suggestion index (decisions 872 and 873): under `--suggestion-script` a made-up one in a temporary
             // folder, so no launch from the command line reads or writes the owner's; otherwise the data directory's.
             // `--catalogs-demo` adds two made-up catalog plugins to a temporary folder, the script's when it has one
-            // (decision 954).
-            var dataFolder: URL?
-            if options.suggestionScript != nil || options.catalogsDemo {
-                dataFolder = FileManager.default.temporaryDirectory.appending(
-                    path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
-            }
+            // (decision 954). `--conversation-script` alone gets an empty one, since a swap reads the index (decision
+            // 1218).
+            let dataFolder = StudioLaunch.temporaryDataFolder(for: options)
             if let script = options.suggestionScript, let folder = dataFolder {
                 do {
                     let store = SuggestionStore(dataDirectory: folder)

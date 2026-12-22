@@ -109,6 +109,39 @@ import Testing
         #expect(try await ledger.subscriptionCallsUsed == 3)
     }
 
+    /// `run.json` says `criticAdds` only for a run whose critic may add, whose recorded prompt then differs
+    /// (decision 1217).
+    @Test func criticAddsIsRecordedOnlyWhenOn() async throws {
+        for adds in [false, true] {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let source = try sourceRun(in: data)
+            let model = ScriptedLanguageModel { request in
+                request.prompt.contains("How to choose")
+                    ? .text(ScriptedCritiqueAnswers.choose("none")) : .text(ScriptedCritiqueAnswers.keep)
+            }
+            _ = try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+                try await EvalCommand.Critique.parse(
+                    [source.root.path, "--model", "scripted:critic", "--rounds", "1", "--name", "adds"]
+                        + (adds ? ["--critic-adds"] : [])
+                ).execute(console: CapturedConsole().console)
+            }
+            let evals = data.appendingPathComponent("evals")
+            let name = try #require(
+                FileManager.default.contentsOfDirectory(atPath: evals.path).first { $0.hasSuffix("-adds") })
+            let run = EvalRunStore(root: evals.appendingPathComponent(name))
+            let info = try run.runInfo()
+            #expect(info.criticAdds == (adds ? true : nil))
+            let written = try String(contentsOf: run.root.appendingPathComponent("run.json"), encoding: .utf8)
+            #expect(written.contains("criticAdds") == adds)
+            #expect(
+                info.prompts.map(\.templateDigest)
+                    == [PromptRecord.digest(CritiquePrompt.templateText(allowAdds: adds))])
+            let prompt = try #require(model.requests.first?.prompt)
+            #expect(prompt.contains("An add names a kind of furniture and a zone") == adds)
+        }
+    }
+
     @Test func evalCritiqueExitsFourOnACriticSetupFailure() async throws {
         let data = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: data) }

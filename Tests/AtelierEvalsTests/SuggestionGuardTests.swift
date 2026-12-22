@@ -53,6 +53,24 @@ struct SuggestionGuardTests {
         #expect(found.isEmpty, "\(found)")
     }
 
+    /// No test that runs `atelier edit` or `atelier eval edits` resolves a real model (decisions 1215 and 1216): each
+    /// binds `resolveModel` and the data directory, and none reads the live environment or the registry, whose
+    /// `claude-code:` model in the default chain would run the installed `claude`.
+    @Test func noEditCommandTestResolvesARealModel() throws {
+        var found: [String] = []
+        var checked = 0
+        for (name, text) in try Self.testFiles()
+        where text.contains("EditCommand" + ".parse(") || text.contains("EvalCommand" + ".Edits") {
+            checked += 1
+            if !text.contains("resolveModel:") { found.append("\(name): does not bind resolveModel") }
+            if !text.contains("ATELIER_" + "DATA_DIR") { found.append("\(name): does not set ATELIER_DATA_DIR") }
+            if text.contains("CommandEnvironment" + ".live") { found.append("\(name): binds the live environment") }
+            if text.contains("ModelRegistry" + ".") { found.append("\(name): resolves through the registry") }
+        }
+        #expect(found.isEmpty, "\(found)")
+        #expect(checked >= 2)
+    }
+
     /// Every test that runs `atelier suggestions index` binds the photo download's transport, so none reaches the
     /// network (decision 869).
     @Test func everySuggestionsIndexTestBindsTheTransport() throws {

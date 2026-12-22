@@ -543,8 +543,57 @@
             "type"
           ],
           "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "purpose" : {
+              "enum" : [
+                "conversation",
+                "media",
+                "sleeping",
+                "work",
+                "dining",
+                "reading",
+                "storage",
+                "entry"
+              ],
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "setZonePurpose"
+            },
+            "zoneID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "purpose",
+            "type",
+            "zoneID"
+          ],
+          "type" : "object"
         }
       ]
+    },
+    "EditRequestRecord" : {
+      "additionalProperties" : false,
+      "description" : "The owner's request a step from the designer conversation came from (decision 1202).",
+      "properties" : {
+        "requested" : {
+          "$ref" : "#/$defs/EditOperation"
+        },
+        "words" : {
+          "description" : "The owner's words, whitespace folded to single spaces, at most 500 characters.",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "requested",
+        "words"
+      ],
+      "type" : "object"
     },
     "ItemIntent" : {
       "additionalProperties" : false,
@@ -1943,6 +1992,9 @@
         },
         "operation" : {
           "$ref" : "#/$defs/EditOperation"
+        },
+        "request" : {
+          "$ref" : "#/$defs/EditRequestRecord"
         },
         "schemaVersion" : {
           "type" : "integer"

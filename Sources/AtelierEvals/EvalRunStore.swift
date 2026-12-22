@@ -31,6 +31,9 @@ public struct RunInfo: Codable, Sendable, Equatable {
     /// Whether the run's prompts ask for window coverings (`atelier eval run --coverings`); `nil`, and absent from
     /// the file, when they do not.
     public var includeCoverings: Bool?
+    /// Whether the critic of a critiqued run could add an item (`atelier eval critique --critic-adds`; decision 1217);
+    /// `nil`, and absent from the file, when it could not.
+    public var criticAdds: Bool?
 
     public init(
         schemaVersion: Int = 1,
@@ -45,7 +48,8 @@ public struct RunInfo: Codable, Sendable, Equatable {
         path: String = EvalPath.direct.rawValue,
         playbook: Bool? = nil,
         profiles: [String]? = nil,
-        includeCoverings: Bool? = nil
+        includeCoverings: Bool? = nil,
+        criticAdds: Bool? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.name = name
@@ -60,6 +64,7 @@ public struct RunInfo: Codable, Sendable, Equatable {
         self.playbook = playbook
         self.profiles = profiles
         self.includeCoverings = includeCoverings
+        self.criticAdds = criticAdds
     }
 
     /// Whether the run's prompts carry the playbook: `playbook`, read as `false` when absent.
@@ -92,7 +97,8 @@ public struct RunInfo: Codable, Sendable, Equatable {
             path: try container.decodeIfPresent(String.self, forKey: .path) ?? EvalPath.direct.rawValue,
             playbook: try container.decodeIfPresent(Bool.self, forKey: .playbook),
             profiles: try container.decodeIfPresent([String].self, forKey: .profiles),
-            includeCoverings: try container.decodeIfPresent(Bool.self, forKey: .includeCoverings))
+            includeCoverings: try container.decodeIfPresent(Bool.self, forKey: .includeCoverings),
+            criticAdds: try container.decodeIfPresent(Bool.self, forKey: .criticAdds))
     }
 }
 

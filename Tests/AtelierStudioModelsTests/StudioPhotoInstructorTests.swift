@@ -103,6 +103,36 @@
             #expect(try await entries().count == 1)
         }
 
+        /// A photo's reading and a request to the designer count toward one launch cap (decisions 1212 and 1333).
+        @Test func theDesignerConversationSharesTheCap() async throws {
+            let photo = ScriptedLanguageModel(responses: [Self.answer])
+            let onDevice = ScriptedLanguageModel(responses: [#"{"edits": [{"type": "lock", "itemID": "sofa-1"}]}"#])
+            let budget = StudioCallBudget(
+                ledgerURL: ledgerURL, launchCap: 1,
+                descriptor: { name in
+                    switch name {
+                    case "scripted":
+                        ModelDescriptor(name: name, billing: .subscription, concurrency: 1, make: { photo })
+                    case "on-device":
+                        ModelDescriptor(name: name, billing: .onDevice, concurrency: 1, make: { onDevice })
+                    default: throw Boom()
+                    }
+                },
+                modelNames: ["scripted"])
+            let first = await StudioPhotoInstructor(budget: budget).read(try request(), modelName: "scripted")
+            #expect(first.reading != nil && budget.sinceLaunch == 1)
+            let catalog = FixtureCatalog(root: repoRoot.appending(path: "Fixtures"))
+            let asked = await StudioEditParser(budget: budget).parse(
+                EditParseRequest(
+                    room: try PreparedRoom(catalog.room("living-rect")),
+                    layout: try catalog.layout(room: "living-rect", variant: "good"), selectedItemID: nil,
+                    profiles: [], housePieces: [], turns: [], words: "Lock the made-up sofa"),
+                chosen: nil)
+            #expect(asked.parsed == nil && asked.failure?.contains("ATELIER_EVAL_CALL_CAP") == true)
+            #expect(onDevice.requests.isEmpty)
+            #expect(try await entries().count == 1)
+        }
+
         @Test func aRefusedCallMakesNoReading() async throws {
             let model = ScriptedLanguageModel(responses: [Self.answer])
             let outcome = await instructor(model, cap: 0).read(try request(), modelName: "scripted")

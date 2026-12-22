@@ -1569,6 +1569,20 @@
             #expect(setup.model.isEditWaiting(in: second) && setup.model.quitQuestion == nil)
         }
 
+        /// While a request to the designer is read too, the question names the edit's charge, and the quit stops the
+        /// request and starts no waiting edit (decisions 1214 and 1341).
+        @Test func quittingWhileARequestIsReadStartsNoWaitingEdit() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let (setup, second) = try await oneBehind(editor)
+            let asking = Task<Void, Never> { try? await Task.sleep(for: .seconds(600)) }
+            setup.model.askTask = asking
+            #expect(setup.model.quitQuestion?.contains("editing a photo") == true)
+            await setup.model.stopEverything(endChildProcesses: {})
+            #expect(asking.isCancelled)
+            #expect(editor.inner.submissions.count == 1 && setup.spending.reservations == 1)
+            #expect(setup.model.photoEditLine.running.isEmpty && !setup.model.isEditWaiting(in: second))
+        }
+
         /// The sheet draws the edited image, and again when it is shown again, so Generate comes on both times.
         @Test func theSheetReportsTheEditItDraws() async throws {
             let setup = try await readyToEdit(finishing())
