@@ -519,13 +519,6 @@
                     model.requestRoomDeletion(slug)
                 }
             }
-            if let slug = options.attachRoom {
-                let previous = pendingEdit
-                pendingEdit = Task {
-                    await previous?.value
-                    model.requestClosetAttach(slug)
-                }
-            }
             if let roomType = options.roomType {
                 let previous = pendingEdit
                 pendingEdit = Task {
@@ -651,12 +644,16 @@
                 pendingEdit = Task {
                     await previous?.value
                     await model.importFile(at: path)
-                    if let index = options.selectFound { model.selectFoundRoom(index) }
+                    if let index = options.selectFound {
+                        model.selectFoundRoom(index)
+                        if options.addSheet { model.openAddRoomForm(index) }
+                    }
                     if options.selectFurniture || options.addFurniture { model.selectImportFurniture() }
                     if options.addFurniture { await model.addImportFurniture() }
-                    if let choice = options.addFound, let rooms = model.importReview?.record.rooms,
-                        rooms.indices.contains(choice.index)
-                    {
+                    for choice in options.addFound {
+                        if model.importReview == nil, let id = model.imports.first?.id { model.openImport(id) }
+                        guard let rooms = model.importReview?.record.rooms, rooms.indices.contains(choice.index)
+                        else { continue }
                         await model.addFoundRoom(
                             choice.index, name: choice.name, ceilingHeight: rooms[choice.index].room.ceilingHeight,
                             roomType: .unspecified, closets: options.noClosets ? [] : nil)
@@ -669,6 +666,14 @@
                         await StudioLaunch.reviewUpdate(from: after, options, model: model)
                     }
                     StudioLaunch.answerRow(options, model: model)
+                }
+            }
+            if let slug = options.attachRoom {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    if model.mode == .importing { model.endImport() }
+                    model.requestClosetAttach(slug)
                 }
             }
             if let slug = options.annotate {

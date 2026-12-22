@@ -9,7 +9,6 @@
     struct ImportView: View {
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
-        @State private var adding: AddRoomForm?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
@@ -25,14 +24,14 @@
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if let review = model.importReview {
-                            FoundRooms(model: model, review: review, adding: $adding)
+                            FoundRooms(model: model, review: review)
                         } else if let state = model.annotation {
                             ChecklistView(model: model, state: state)
                         }
                     }
                 }
             }
-            .sheet(item: $adding) { form in
+            .sheet(item: $model.addRoomForm) { form in
                 AddRoomSheet(model: model, form: form)
             }
         }
@@ -101,7 +100,6 @@
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let review: StudioModel.ImportReview
-        @Binding var adding: AddRoomForm?
         @State private var showsWarnings = false
 
         var body: some View {
@@ -148,21 +146,16 @@
             if !model.foundClosets.attached.contains(index) {
                 Button("Add to House…") {
                     model.selectFoundRoom(index)
-                    adding = AddRoomForm(index: index, found: found)
+                    model.openAddRoomForm(index)
                 }
                 .disabled(!found.canAdd || model.isAnswering)
             }
-            AttachToMenu(model: model, index: index, add: openAddSheet)
+            AttachToMenu(model: model, index: index)
             Button("Skip") {
                 model.selectFoundRoom(index)
                 model.skipFoundRoom(index)
             }
             .disabled(found.isAdded || found.status == .skipped)
-        }
-
-        private func openAddSheet(_ index: Int) {
-            guard review.record.rooms.indices.contains(index) else { return }
-            adding = AddRoomForm(index: index, found: review.record.rooms[index])
         }
 
         /// "Update a Room…": the house's MagicPlan rooms of the found room's floor, for the owner to choose (decision
@@ -208,17 +201,24 @@
                         .disabled(!found.canAdd || model.isAnswering)
                     }
                 }
-                HStack {
-                    if !model.foundClosets.attached.contains(review.selectedRoom) {
-                        Button("Add to House…") { adding = AddRoomForm(index: review.selectedRoom, found: found) }
-                            .disabled(!found.canAdd || model.isAnswering)
+                // On two rows when the pane is too narrow for one, so no button's words are cut.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        addButton(found)
+                        attachMenu
+                        skipButton(found)
+                        updateMenu(for: review.selectedRoom, found: found)
                     }
-                    AttachToMenu(model: model, index: review.selectedRoom, add: openAddSheet)
-                        .fixedSize()
-                    Button("Skip") { model.skipFoundRoom(review.selectedRoom) }
-                        .disabled(found.isAdded || found.status == .skipped)
-                    updateMenu(for: review.selectedRoom, found: found)
-                    Spacer()
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            addButton(found)
+                            skipButton(found)
+                        }
+                        HStack {
+                            attachMenu
+                            updateMenu(for: review.selectedRoom, found: found)
+                        }
+                    }
                 }
                 if !found.issues.isEmpty {
                     Text(
@@ -272,6 +272,25 @@
                 }
             }
             .padding(12)
+        }
+
+        @ViewBuilder
+        private func addButton(_ found: FoundRoom) -> some View {
+            if !model.foundClosets.attached.contains(review.selectedRoom) {
+                Button("Add to House…") { model.openAddRoomForm(review.selectedRoom) }
+                    .fixedSize()
+                    .disabled(!found.canAdd || model.isAnswering)
+            }
+        }
+
+        private var attachMenu: some View {
+            AttachToMenu(model: model, index: review.selectedRoom).fixedSize()
+        }
+
+        private func skipButton(_ found: FoundRoom) -> some View {
+            Button("Skip") { model.skipFoundRoom(review.selectedRoom) }
+                .fixedSize()
+                .disabled(found.isAdded || found.status == .skipped)
         }
 
         /// The record's floors in order, each with its rooms' indices; a capture's room is under "Captured".

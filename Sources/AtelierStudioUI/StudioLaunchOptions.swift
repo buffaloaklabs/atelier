@@ -137,7 +137,8 @@
         /// shows the confirmation; nothing is deleted (decision 722).
         var deleteRoom: String?
         /// `--attach-room <slug>`: open Attach to a Room as a Closet… for a room of the house, as its row's menu does;
-        /// nothing is attached (decision 1325).
+        /// nothing is attached. With `--import` the room is one `--add-found` adds, and the import mode ends first
+        /// (decision 1325).
         var attachRoom: String?
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if
         /// a model had proposed it, so a screenshot shows the marks without a model call.
@@ -146,10 +147,13 @@
         var importPath: URL?
         /// `--select-found <index>`: select that found room of the import shown.
         var selectFound: Int?
+        /// `--add-sheet`: with `--select-found`, open that room's Add to House… sheet; nothing is added (decision 1325).
+        var addSheet = false
         /// `--add-found <index>=<name>`: add that found room with the file's ceiling height and no type, the closets
-        /// MagicPlan names attached, and show its checklist.
-        var addFound: FoundChoice?
-        /// `--no-closets`: with `--add-found`, add the room without its closets (decision 1325).
+        /// MagicPlan names attached, and show its checklist. Given more than once, each room is added in turn and the
+        /// last one's checklist shown.
+        var addFound: [FoundChoice] = []
+        /// `--no-closets`: with `--add-found`, add each room without its closets (decision 1325).
         var noClosets = false
         /// `--attach-found <index>=<slug>`: attach that found room to the house room as a closet, after `--add-found`,
         /// and show that room's checklist (decision 1325).
@@ -419,7 +423,7 @@
             for (isSet, name) in flags where isSet && (house != nil || fixtureHouse == nil) {
                 throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
             }
-            if noClosets && addFound == nil { throw .conflicting("--no-closets", "without --add-found") }
+            if noClosets && addFound.isEmpty { throw .conflicting("--no-closets", "without --add-found") }
             guard attachFound != nil else { return }
             if importPath == nil { throw .conflicting("--attach-found", "without --import") }
             let others = [
@@ -442,7 +446,7 @@
                     (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
                     (deletePiece != nil, "--delete-piece"), (deleteRoom != nil, "--delete-room"),
-                    (attachRoom != nil, "--attach-room"),
+                    (attachRoom != nil && addFound.isEmpty, "--attach-room"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (roomType != nil, "--room-type"),
                     (selectItem != nil, "--select-item"), (selectItems != nil, "--select-items"),
@@ -461,20 +465,22 @@
                 if layout != nil { throw .conflicting("--annotate", "--layout") }
             }
             if selectFound != nil && importPath == nil { throw .conflicting("--select-found", "without --import") }
-            if addFound != nil && importPath == nil { throw .conflicting("--add-found", "without --import") }
-            if selectFound != nil && addFound != nil { throw .conflicting("--select-found", "--add-found") }
+            if !addFound.isEmpty && importPath == nil { throw .conflicting("--add-found", "without --import") }
+            if selectFound != nil && !addFound.isEmpty { throw .conflicting("--select-found", "--add-found") }
+            if addSheet && selectFound == nil { throw .conflicting("--add-sheet", "without --select-found") }
             for (isSet, name) in [(selectFurniture, "--select-furniture"), (addFurniture, "--add-furniture")]
             where isSet {
                 if importPath == nil { throw .conflicting(name, "without --import") }
                 if selectFound != nil { throw .conflicting(name, "--select-found") }
-                if addFound != nil { throw .conflicting(name, "--add-found") }
+                if !addFound.isEmpty { throw .conflicting(name, "--add-found") }
             }
             if selectFurniture && addFurniture { throw .conflicting("--select-furniture", "--add-furniture") }
-            if answerRow != nil && annotate == nil && addFound == nil && attachFound == nil {
+            if answerRow != nil && annotate == nil && addFound.isEmpty && attachFound == nil {
                 throw .conflicting("--answer-row", "without --annotate, --add-found or --attach-found")
             }
             if previewSwing != nil && answerRow == nil { throw .conflicting("--preview-swing", "without --answer-row") }
-            if updateFrom != nil && addFound == nil { throw .conflicting("--update-from", "without --add-found") }
+            if updateFrom != nil && addFound.isEmpty { throw .conflicting("--update-from", "without --add-found") }
+            if updateFrom != nil && attachRoom != nil { throw .conflicting("--update-from", "--attach-room") }
             if updateFrom != nil && answerRow != nil { throw .conflicting("--update-from", "--answer-row") }
             if applyUpdate && updateFrom == nil { throw .conflicting("--apply-update", "without --update-from") }
         }
@@ -837,13 +843,14 @@
                     let text = try value(for: argument)
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
                     options.selectFound = index
+                case "--add-sheet": options.addSheet = true
                 case "--add-found":
                     let text = try value(for: argument)
                     let parts = text.split(separator: "=", maxSplits: 1).map(String.init)
                     guard parts.count == 2, let index = Int(parts[0]), index >= 0, !parts[1].isEmpty else {
                         throw .invalidValue(argument, text)
                     }
-                    options.addFound = FoundChoice(index: index, name: parts[1])
+                    options.addFound.append(FoundChoice(index: index, name: parts[1]))
                 case "--no-closets": options.noClosets = true
                 case "--attach-found":
                     let text = try value(for: argument)

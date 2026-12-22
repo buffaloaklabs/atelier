@@ -107,6 +107,12 @@
             importFurniture?.isShown = false
         }
 
+        /// Opens Add to House… for the found room `index`.
+        func openAddRoomForm(_ index: Int) {
+            guard let rooms = importReview?.record.rooms, rooms.indices.contains(index) else { return }
+            addRoomForm = AddRoomForm(index: index, found: rooms[index])
+        }
+
         /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist. `closets` are the
         /// adjoining rooms to attach, as indices into the found room's `adjoining`: the recognized ones for `nil`, none
         /// for an empty list (decision 1322).
@@ -368,6 +374,7 @@
             mode = .edit
             importReview = nil
             annotation = nil
+            addRoomForm = nil
             importEntryRoom = nil
             if let slug, slug != selectedRoom, rooms.contains(where: { $0.id == slug }) {
                 selectRoom(slug)
@@ -444,9 +451,10 @@
 
         static func review(_ record: ImportRecord, selecting index: Int, closets: [Closet] = []) -> ImportReview {
             let found = record.rooms[index]
-            var options = annotationPlanOptions
-            options.margin = max(options.margin, reach(of: closets, past: found.room) + closetMargin)
-            let scene = PlanSceneBuilder.build(room: found.room, layout: nil, report: nil, options: options)
+            var scene = PlanSceneBuilder.build(
+                room: drawn(found.room, with: closets), layout: nil, report: nil, options: annotationPlanOptions)
+            // `MarksLayer` draws the outlines dashed: the closets are not in the room yet.
+            scene.elements.removeAll { $0.style == .closetWall }
             return ImportReview(
                 record: record, selectedRoom: index, scene: scene,
                 marks: AnnotationMarks(
@@ -456,16 +464,15 @@
                 closets: closets)
         }
 
-        /// The canvas kept past a closet drawn beside a found room, in meters.
-        nonisolated static let closetMargin = 0.4
-
-        /// How far `closets` reach past the box around `room`, in meters; 0 for none.
-        nonisolated static func reach(of closets: [Closet], past room: Room) -> Double {
-            let corners = closets.flatMap(\.outline)
-            guard let minX = room.outline.map(\.x).min(), let maxX = room.outline.map(\.x).max(),
-                let minZ = room.outline.map(\.z).min(), let maxZ = room.outline.map(\.z).max()
-            else { return 0 }
-            return corners.map { max(minX - $0.x, $0.x - maxX, minZ - $0.z, $0.z - maxZ) }.reduce(0, max)
+        /// The found room `room` with `closets` as the plan places its labels around them, each under an ID of its own.
+        /// Not an answer, so its doors stay as MagicPlan has them.
+        nonisolated static func drawn(_ room: Room, with closets: [Closet]) -> Room {
+            var drawn = room
+            for var closet in closets {
+                closet.id = drawn.nextClosetID
+                drawn.closets = (drawn.closets ?? []) + [closet]
+            }
+            return drawn
         }
 
         static func annotationState(

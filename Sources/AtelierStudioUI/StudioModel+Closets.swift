@@ -59,6 +59,8 @@
                 }
                 let targets = (try? library.attachTargets(for: index, of: record.id)) ?? []
                 read.targets[index] = targets.filter { target in
+                    // A room is no closet of its own closet, whose door opens into it too.
+                    if record.rooms[target.parentIndex].isCloset == true, found.isCloset != true { return false }
                     // A closet in its room but in no record stays offered: attaching again records it.
                     guard let slug = target.slug else { return record.rooms[target.parentIndex].canAdd }
                     let held = updatableRooms.first { $0.slug == slug }?.room.closets?.first {

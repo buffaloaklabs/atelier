@@ -422,6 +422,39 @@
                         slug: "closet", name: "Closet", candidates: [candidate], contents: contents)))
         }
 
+        /// The found room's plan places its labels around the checked closet, whose outline only the marks draw, dashed;
+        /// unchecked, the plan is the room's alone. The hall is not offered as a closet of its own closet.
+        @Test func aFoundRoomsPlanLeavesRoomForItsCheckedClosets() async throws {
+            let model = try await importing()
+            let hall = try index(of: "Made-up Hall", in: model)
+            model.selectFoundRoom(hall)
+            let found = try #require(model.importReview?.found)
+            let shown = try #require(model.importReview?.scene)
+            #expect(shown.elements.contains { $0.style == .closetFloor })
+            #expect(!shown.elements.contains { $0.style == .closetWall })
+            #expect(shown.unplacedLabels.isEmpty)
+            model.setCloset(0, checked: false, forFound: hall)
+            #expect(
+                model.importReview?.scene
+                    == PlanSceneBuilder.build(
+                        room: found.room, layout: nil, report: nil, options: StudioModel.annotationPlanOptions))
+            #expect(model.attachTargets(forFound: hall).isEmpty)
+            let closet = try index(of: "Closet", in: model)
+            #expect(model.attachTargets(forFound: closet).map(\.parentName) == ["Made-up Hall"])
+        }
+
+        /// Add to House… opens for a room of the import, and leaving the import closes it.
+        @Test func theAddSheetOpensForAFoundRoomAndClosesWithTheImport() async throws {
+            let model = try await importing()
+            let hall = try index(of: "Made-up Hall", in: model)
+            model.openAddRoomForm(99)
+            #expect(model.addRoomForm == nil)
+            model.openAddRoomForm(hall)
+            #expect(model.addRoomForm?.index == hall)
+            model.endImport()
+            #expect(model.addRoomForm == nil)
+        }
+
         /// A click inside a closet on the checklist's plan names it.
         @Test func aClickInAClosetNamesIt() async throws {
             let model = await model(room: "bedroom-closets", variant: "good")

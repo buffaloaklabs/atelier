@@ -31,8 +31,6 @@
     struct AttachToMenu: View {
         let model: StudioModel
         let index: Int
-        /// Opens the Add sheet of the found room at this index.
-        let add: (Int) -> Void
 
         var body: some View {
             let targets = model.attachTargets(forFound: index)
@@ -44,7 +42,7 @@
                                 Task { await model.attachFoundRoom(index, toRoom: slug) }
                             } else {
                                 model.checkCloset(of: target)
-                                add(target.parentIndex)
+                                model.openAddRoomForm(target.parentIndex)
                             }
                         }
                     }
@@ -69,10 +67,14 @@
                 let checked = model.checkedClosets(forFound: index)
                 ForEach(adjoining.indices, id: \.self) { position in
                     Toggle(
-                        AddRoomClosets.label(adjoining[position], in: record, parent: found.room),
                         isOn: Binding(
                             get: { model.checkedClosets(forFound: index).contains(position) },
-                            set: { model.setCloset(position, checked: $0, forFound: index) }))
+                            set: { model.setCloset(position, checked: $0, forFound: index) })
+                    ) {
+                        // Wrapped, or a closet with two doors loses their names and widens the form past the sheet.
+                        Text(AddRoomClosets.label(adjoining[position], in: record, parent: found.room))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if leavesNoWayIn {
                     Text(ClosetText.noWayInWarning)
