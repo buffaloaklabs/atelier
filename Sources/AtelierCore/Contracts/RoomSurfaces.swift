@@ -13,7 +13,8 @@ public struct WallFinish: Codable, Sendable, Equatable {
 
 /// A room's floor and wall finishes (decision 761): on a `Room`, what is there; on a `Layout`, what the variant
 /// proposes instead (decision 762). A finish covers a whole wall, floor to ceiling, or the whole floor. No rule,
-/// solver, repair, improve, plan or prompt reads one (decision 765).
+/// solver, repair, improve or plan reads one (decision 765), and a prompt only as `AppearanceNotes`, when asked
+/// (decision 1266).
 public struct RoomSurfaces: Codable, Sendable, Equatable {
     /// The whole floor.
     public var floor: SurfaceFinish?

@@ -108,7 +108,8 @@ extension FinishSource: Codable {
 
 /// What a floor or a wall is finished in (decision 760): its kind, its color in CIELAB under D65 as given (absent
 /// means the kind's default), an optional light reflectance value, a label, and where the color came from. No rule,
-/// solver, plan or prompt reads one; the USDZ export and the studio do.
+/// solver or plan reads one; the USDZ export and the studio do, and a prompt only as `AppearanceNotes`, when asked
+/// (decision 1266).
 public struct SurfaceFinish: Codable, Sendable, Equatable {
     public var kind: SurfaceKind
     /// The color of record, stored as given. Absent means `kind.defaultColor`.

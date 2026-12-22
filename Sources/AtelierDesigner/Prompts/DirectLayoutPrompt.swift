@@ -26,15 +26,17 @@ public struct PromptSection: Sendable, Equatable {
 /// The prompt that asks a model for a complete layout with coordinates (spec section 8, the direct path).
 public enum DirectLayoutPrompt {
     /// The instructions (the model's role, the language, that its coordinates will be measured, and the coordinate
-    /// conventions) and the prompt (`sections(room:brief:playbook:coverings:keptPieces:)`, rendered).
+    /// conventions) and the prompt (`sections(room:brief:playbook:coverings:keptPieces:appearance:)`, rendered).
     public static func build(
         room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
-        keptPieces: [String: KeptPieceStyle] = [:]
+        keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
     ) -> (instructions: String, prompt: String) {
         (
             instructions,
             PromptSection.render(
-                sections(room: room, brief: brief, playbook: playbook, coverings: coverings, keptPieces: keptPieces))
+                sections(
+                    room: room, brief: brief, playbook: playbook, coverings: coverings, keptPieces: keptPieces,
+                    appearance: appearance))
         )
     }
 
@@ -66,16 +68,17 @@ public enum DirectLayoutPrompt {
         \(Conventions.promptText)
         """
 
-    /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `keptStyles` (only when a kept
-    /// item has a note in `keptPieces`; decision 1065), `brief`, `requirements`,
-    /// `rules`, then, with a `playbook`, the sections `PlaybookSection` gives for the brief's room type and profile
-    /// (`playbook`, `profile`, `personal`, each when it has something to say), then `coverings` (only when
-    /// `coverings` is true), then `furniture` and `procedure`. With `playbook` `nil` and `coverings` `false`, the
-    /// sections are the ones this prompt had before the playbook existed, byte for byte, whatever the brief's
-    /// `profileID`, and with no `keptPieces` the sections are the ones before kept pieces' styles existed.
+    /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `keptStyles` (only when a
+    /// kept item has a note in `keptPieces`; decision 1065), `appearance` (only when `appearance` has notes; decision
+    /// 1265), `brief`, `requirements`, `rules`, then, with a `playbook`, the sections `PlaybookSection` gives for the
+    /// brief's room type and profile (`playbook`, `profile`, `personal`, each when it has something to say), then
+    /// `coverings` (only when `coverings` is true), then `furniture` and `procedure`. With `playbook` `nil` and
+    /// `coverings` `false`, the sections are the ones this prompt had before the playbook existed, byte for byte,
+    /// whatever the brief's `profileID`, and with no `keptPieces` the sections are the ones before kept pieces' styles
+    /// existed. With `appearance` `nil` or empty, they are the ones before the room's appearance could be told.
     public static func sections(
         room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
-        keptPieces: [String: KeptPieceStyle] = [:]
+        keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         let shown = ClosetItemsNote.shown(brief.keptItems, in: room)
@@ -84,6 +87,11 @@ public enum DirectLayoutPrompt {
         }
         if let styles = keptStyles(shown.items.map(\.id), notes: keptPieces, closing: keptStylesClosing) {
             sections.append(styles)
+        }
+        if let looks = AppearancePromptSection.section(
+            appearance, closing: AppearancePromptSection.designerClosing)
+        {
+            sections.append(looks)
         }
         sections += [
             PromptSection(id: "brief", title: "The brief", body: brief.text),

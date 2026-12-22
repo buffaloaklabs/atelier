@@ -68,8 +68,9 @@ public struct CoveringProduct: Codable, Sendable, Equatable {
 
 /// What covers a window or a glazed door (decision 880): its type, mount, opacity, material in plain words, color in
 /// CIELAB under D65 (absent means the type's default), a plain description, a drapery's length, a product taken from
-/// the owner's catalog, and where it came from. No rule, solver, plan or prompt but the designer's reads one; the USDZ
-/// export and the studio do.
+/// the owner's catalog, and where it came from. No rule, solver or plan reads one; the USDZ export and the studio do.
+/// The designer's prompt does when asked to propose coverings (decision 892), and the designer's and critic's as
+/// `AppearanceNotes`, when asked (decision 1266).
 public struct WindowCovering: Codable, Sendable, Equatable {
     public var type: CoveringType
     public var mount: CoveringMount?

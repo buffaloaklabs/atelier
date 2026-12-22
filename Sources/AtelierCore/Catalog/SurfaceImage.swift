@@ -2,9 +2,10 @@ import Foundation
 
 /// An image over a whole surface (decision 820): a wall or the floor, through its finish (decision 1183), or a rug's
 /// top or wall art's face, through its piece (decisions 821 and 1193). Without a `tile` it is stretched over the
-/// surface; with one it is repeated at the tile's real size (decision 1183), which a piece's image never is. The image itself is a file in the house's
-/// `images/` folder, named by the SHA-256 digest of its bytes, so the same image pasted twice is stored once. No rule,
-/// solver, plan or prompt reads one; the USDZ export and the studio's canvas do.
+/// surface; with one it is repeated at the tile's real size (decision 1183), which a piece's image never is. The image
+/// itself is a file in the house's `images/` folder, named by the SHA-256 digest of its bytes, so the same image pasted
+/// twice is stored once. No rule, solver or plan reads one; the USDZ export and the studio's canvas do. A prompt hears
+/// of a wall's or the floor's only as `AppearanceNotes`, when asked (decision 1266), and never of a piece's.
 public struct SurfaceImage: Codable, Sendable, Hashable {
     /// The stored file's format: PNG or JPEG, nothing else (decision 823).
     public enum FileExtension: String, Codable, Sendable, CaseIterable {

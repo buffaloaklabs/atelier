@@ -2,8 +2,9 @@ import Foundation
 
 /// How a surface image repeats (decision 1183): the real size of one repeat, how its rows or columns match, and where
 /// the repeat came from, so it can be marked again. A tiled image is drawn as many copies of a stored straight unit,
-/// each `width` × `height` meters, in place of one image stretched over the whole surface. No rule, solver, plan or
-/// prompt reads one; the USDZ export, the headset and the studio do.
+/// each `width` × `height` meters, in place of one image stretched over the whole surface. No rule, solver or plan
+/// reads one; the USDZ export, the headset and the studio do, and a prompt only as `AppearanceNotes`, when asked
+/// (decision 1266).
 public struct SurfaceTile: Codable, Sendable, Hashable {
     /// How neighboring repeats line up, as read from the product's page or chosen by the owner.
     public enum Match: Sendable, Hashable {

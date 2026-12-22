@@ -49,10 +49,13 @@ public struct Room: Codable, Sendable, Equatable {
     /// passage when there is no door.
     public var mainEntryID: String?
     /// What the floor and walls are finished in, as they are (decision 761); `nil` when nobody has said. Changed only
-    /// by an answer (`RoomAnswer.surfaces`). No rule, plan or prompt reads it; the USDZ export and the studio do.
+    /// by an answer (`RoomAnswer.surfaces`). No rule or plan reads it; the USDZ export and the studio do, and a prompt
+    /// only as `AppearanceNotes`, when asked (decision 1266).
     public var surfaces: RoomSurfaces?
     /// What covers each window and glazed door, as it is (decision 881), in opening order; `nil` when nobody has said.
-    /// Changed only by an answer (`RoomAnswer.coverings`). No rule, plan or prompt but the designer's reads it.
+    /// Changed only by an answer (`RoomAnswer.coverings`). No rule or plan reads it. The designer's prompt does when
+    /// asked to propose coverings (decision 892), and the designer's and critic's as `AppearanceNotes`, when asked
+    /// (decision 1266).
     public var coverings: [OpeningCovering]?
     /// The source's own ID for this room: for a MagicPlan room, its `floorRoom`'s `uid` (decision 1040), which an
     /// update from a newer plan matches it by. `nil` for a capture, a hand-authored room and a room imported before

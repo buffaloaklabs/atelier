@@ -61,12 +61,12 @@ public struct Layout: Codable, Sendable, Equatable {
     public var rationale: String?
     public var provenance: LayoutProvenance
     /// The floor and wall finishes this variant proposes instead of the room's (decision 762); `nil` means "as the
-    /// room". No rule, solver, plan or prompt reads it; the USDZ export and the studio do, through
-    /// `RoomSurfaces.effective(room:layout:)`.
+    /// room". No rule, solver or plan reads it; the USDZ export and the studio do, through
+    /// `RoomSurfaces.effective(room:layout:)`, and a prompt only as `AppearanceNotes`, when asked (decision 1266).
     public var proposedSurfaces: RoomSurfaces?
     /// The window coverings this variant proposes instead of the room's (decision 882), in opening order; `nil` means
     /// "as the room". No rule, solver or plan reads it; the USDZ export and the studio do, through
-    /// `OpeningCovering.effective(room:layout:)`, and of the prompts only the designer's.
+    /// `OpeningCovering.effective(room:layout:)`, and a prompt only as `AppearanceNotes`, when asked (decision 1266).
     public var proposedCoverings: [OpeningCovering]?
     /// The findings the owner chose to ignore in this variant (decisions 1402 and 1403); `nil`, never empty, after
     /// validation, and absent from the encoding when `nil`, so a layout without ignores encodes as before. An ignore
@@ -115,8 +115,9 @@ public struct Layout: Codable, Sendable, Equatable {
         return copy
     }
 
-    /// This layout without proposed finishes or coverings, at the version that holds it: what the critic's and the
-    /// judge's prompts show (decisions 765 and 885).
+    /// This layout without proposed finishes or coverings, at the version that holds it: the placement the critic's and
+    /// the judge's prompts show (decisions 765 and 885). The critic may hear of the proposals in words
+    /// (`AppearanceNotes`); the judge never does (decision 1266).
     public func withoutProposals() -> Layout {
         var copy = withoutProposedSurfaces()
         copy.proposedCoverings = nil

@@ -46,14 +46,15 @@ public enum CritiquePrompt {
 
     /// The instructions and prompt for one review of `candidate`, with `comparison` the table of every candidate and
     /// `selection` the playbook's part for the candidate's profile (`nil` for none). `allowAdds` tells the critic it
-    /// may also add an item (decision 1217); without it the text is what it was before a critic could.
+    /// may also add an item (decision 1217); without it the text is what it was before a critic could. `appearance` is
+    /// the room's appearance as this candidate would have it (decision 1265); `nil` or empty adds nothing.
     public static func review(
         room: Room, brief: DesignBrief, candidate: Candidate, comparison: String, selection: PlaybookSelection?,
-        keptPieces: [String: KeptPieceStyle] = [:], allowAdds: Bool = false
+        keptPieces: [String: KeptPieceStyle] = [:], allowAdds: Bool = false, appearance: AppearanceNotes? = nil
     ) -> (instructions: String, prompt: String) {
         var sections = shared(
             room: room, brief: brief, comparison: comparison, selection: selection, candidateID: candidate.id,
-            keptPieces: keptPieces)
+            keptPieces: keptPieces, appearance: appearance)
         let shown = ClosetItemsNote.shown(candidate.layout, in: room)
         sections.append(
             PromptSection(
@@ -86,14 +87,17 @@ public enum CritiquePrompt {
 
     /// The instructions and prompt for the choice among the candidates: `comparison` is the table of every candidate,
     /// `rationales` each candidate's last review rationale by ID in the table's order, and `selection` the playbook's
-    /// part for the brief (`nil` for none). `allowAdds` says that the reviews could add items.
+    /// part for the brief (`nil` for none). `allowAdds` says that the reviews could add items. `appearance` is the
+    /// room's own, with no candidate's proposals, so the choice is not shown one candidate's palette over another's
+    /// (decision 1265); `nil` or empty adds nothing.
     public static func choice(
         room: Room, brief: DesignBrief, comparison: String, rationales: [(id: String, rationale: String)],
-        selection: PlaybookSelection?, keptPieces: [String: KeptPieceStyle] = [:], allowAdds: Bool = false
+        selection: PlaybookSelection?, keptPieces: [String: KeptPieceStyle] = [:], allowAdds: Bool = false,
+        appearance: AppearanceNotes? = nil
     ) -> (instructions: String, prompt: String) {
         var sections = shared(
             room: room, brief: brief, comparison: comparison, selection: selection, candidateID: nil,
-            keptPieces: keptPieces)
+            keptPieces: keptPieces, appearance: appearance)
         let lines = rationales.map { "- \($0.id): \($0.rationale.isEmpty ? "(no review)" : $0.rationale)" }
         sections.append(
             PromptSection(
@@ -103,9 +107,10 @@ public enum CritiquePrompt {
         return (instructions, PromptSection.render(sections))
     }
 
-    /// The candidate's layout as `ContractCoding.encoder` writes it, without the finishes and coverings it proposes:
-    /// the critic sees neither (decisions 765 and 885). Nor does it hold the owner's ignored findings, whose notes are not
-    /// for a model: the table and the report name them (decision 1410).
+    /// The candidate's layout as `ContractCoding.encoder` writes it, without the finishes and coverings it proposes
+    /// (decisions 765 and 885): the critic learns of them only from a review's appearance notes, in words, when they
+    /// are asked for (decision 1266). Nor does it hold the owner's ignored findings, whose notes are not for a model:
+    /// the table and the report name them (decision 1410).
     static func placement(_ layout: Layout) -> String {
         guard let data = try? ContractCoding.encoder.encode(layout.withoutProposals().withoutIgnoredFindings())
         else { return "{}" }
@@ -114,12 +119,12 @@ public enum CritiquePrompt {
 
     /// The sections a review and a choice share, in order: `room`, `kept` (only when the brief keeps items),
     /// `keptStyles` (each kept item with a note in `keptPieces`, or with no kept items every noted item by ID; decision
-    /// 1065), `brief`,
-    /// the playbook's sections for `selection`, and `comparison`. In a review of `candidateID`, the profile section
-    /// opens by saying the candidate was made under it, where a planner's prompt says the person asked for it.
+    /// 1065), `appearance` (only when `appearance` has notes; decision 1265), `brief`, the playbook's sections for
+    /// `selection`, and `comparison`. In a review of `candidateID`, the profile section opens by saying the candidate
+    /// was made under it, where a planner's prompt says the person asked for it.
     private static func shared(
         room: Room, brief: DesignBrief, comparison: String, selection: PlaybookSelection?, candidateID: String?,
-        keptPieces: [String: KeptPieceStyle]
+        keptPieces: [String: KeptPieceStyle], appearance: AppearanceNotes?
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         // A review's candidate section carries the note on the items it does not show, so it is given once.
@@ -139,6 +144,11 @@ public enum CritiquePrompt {
             order, notes: keptPieces, closing: "Favor revisions that go with these pieces.")
         {
             sections.append(styles)
+        }
+        if let looks = AppearancePromptSection.section(
+            appearance, closing: AppearancePromptSection.criticClosing)
+        {
+            sections.append(looks)
         }
         sections.append(PromptSection(id: "brief", title: "The brief", body: brief.text))
         if let selection {
