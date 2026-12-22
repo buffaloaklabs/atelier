@@ -10,6 +10,8 @@ enum DirectEdits {
         var operation: EditOperation
         var title: String
         var notes: [String]
+        /// A move's distance as asked, or the default step, before a wall stopped it.
+        var moveDistance: Double?
     }
 
     enum Outcome: Sendable, Equatable {
@@ -23,8 +25,9 @@ enum DirectEdits {
     /// - `move`: toward a wall, the wall's inward normal reversed, refused when the footprint swept that way never meets
     ///   the wall's segment; toward or away from another item, along the line between their centers; left, right,
     ///   forward or back, along the item's own `right` or `forward`, negated for left and back. The request's distance,
-    ///   else `ConversationConstants.defaultMoveStep` with a note that says so, cut in every direction so the footprint stops at the first wall
-    ///   whose segment it meets (`WallSweep`), touching its inner face, with a note naming that wall.
+    ///   else `ConversationConstants.defaultMoveStep` with a note that says so, cut in every direction so the footprint
+    ///   stops at the first wall whose segment it meets (`WallSweep`), touching its inner face, with a note naming that
+    ///   wall.
     /// - `rotate`: facing an item, an opening's middle or a wall's nearest point, the yaw `RoomDirections.facing` gives;
     ///   a quarter left adds 90°, a quarter right takes 90° away, a half turn adds 180°. `EditApplier` then takes the
     ///   nearest yaw the item may take, or refuses (decision 229).
@@ -88,7 +91,7 @@ enum DirectEdits {
         case .back: unit = -box.forward
         }
         var moved = asked
-        var notes = distance == nil ? [ConversationText.defaultStep] : []
+        var notes = distance == nil ? [ConversationText.defaultStep(item.id)] : []
         if let stop = WallSweep.contact(
             of: box, along: unit, walls: room.room.walls, tolerance: room.constants.containmentTolerance),
             stop.distance < asked - 1e-9
@@ -97,12 +100,15 @@ enum DirectEdits {
                 return .refused(ConversationText.alreadyAgainst(item.id, wallID: stop.wallID))
             }
             moved = stop.distance
-            notes.append(ConversationText.stoppedAtWall(stop.wallID, short: asked - stop.distance))
+            notes.append(
+                ConversationText.stoppedAtWall(
+                    stop.wallID, short: asked - stop.distance, ofDefaultStep: distance == nil))
         }
         return .resolved(
             Resolved(
                 operation: .move(itemID: item.id, position: item.position + unit * moved),
-                title: ConversationText.moveTitle(item.id, distance: moved, direction: direction), notes: notes))
+                title: ConversationText.moveTitle(item.id, distance: moved, direction: direction), notes: notes,
+                moveDistance: asked))
     }
 
     private static func rotate(_ item: PlacedItem, target: TurnTarget, in layout: Layout, room: PreparedRoom)

@@ -65,8 +65,8 @@ public enum EditParser {
         }
         let titles = Dictionary(input.profiles.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         let reading = EditRequestConversion.read(
-            wire, words: input.words, layout: input.layout, room: input.room, profileTitles: titles,
-            pieceIDs: input.housePieces.map(\.id))
+            wire, words: input.words, history: input.history, layout: input.layout, room: input.room,
+            profileTitles: titles, pieceIDs: input.housePieces.map(\.id))
         return EditParseCallOutcome(
             parsed: reading.parsed, isFallbackQuestion: reading.isFallbackQuestion, record: call.record,
             counted: call.counted)

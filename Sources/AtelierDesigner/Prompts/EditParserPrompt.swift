@@ -14,10 +14,12 @@ public struct EditParserInput: Sendable {
     public var turns: [(words: String, answer: String)]
     /// The owner's request.
     public var words: String
+    /// What a follow-up's lengths are read with, which the prompt does not show.
+    public var history: EditRequestHistory
 
     public init(
         room: Room, layout: Layout, selectedItemID: String?, profiles: [DesignProfile], housePieces: [Piece],
-        turns: [(words: String, answer: String)], words: String
+        turns: [(words: String, answer: String)], words: String, history: EditRequestHistory = EditRequestHistory()
     ) {
         self.room = room
         self.layout = layout
@@ -26,6 +28,7 @@ public struct EditParserInput: Sendable {
         self.housePieces = housePieces
         self.turns = turns
         self.words = words
+        self.history = history
     }
 }
 

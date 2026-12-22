@@ -53,6 +53,34 @@ struct ConversationTests {
         #expect(next)
     }
 
+    /// What a follow-up is read with (decision 1213): the requests a trailing question was asked about, and the distance
+    /// the last proposal's moves asked.
+    @Test func aFollowUpIsReadWithTheLastMove() async throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good").validated(in: room.room)
+        let context = EditResolverContext(
+            room: room, layout: layout, report: RuleCatalog.standard.evaluate(prepared: room, layout: layout),
+            roomSlug: "living-rect", variant: "good", profile: nil, profiles: [], pieces: [],
+            now: Date(timeIntervalSince1970: 1_800_000_000))
+        func answer(_ edit: RequestedEdit) async -> ConversationTurn.Answer {
+            guard case .proposals(let proposals) = await EditResolver.resolve([edit], in: context) else {
+                return .failed("made-up")
+            }
+            return .proposals(proposals)
+        }
+        let move = turn(
+            "Move it", await answer(.move(itemID: "coffee-table-1", direction: .forward, distance: 0.3)))
+        let lock = turn("Lock it", await answer(.lock(itemID: "sofa-1")))
+        let asked = turn("Do the same with the chair")
+        #expect([ConversationTurn]().followUp == FollowUp())
+        #expect([move].followUp == FollowUp(askedWords: [], lastMoveDistance: 0.3))
+        #expect([move, asked].followUp == FollowUp(askedWords: [asked.words], lastMoveDistance: 0.3))
+        // Anything else since then leaves nothing safe to repeat.
+        #expect([move, lock].followUp == FollowUp())
+        #expect([move, turn("Move the lamp", .refusal("Made-up refusal."))].followUp == FollowUp())
+        #expect([asked, move].followUp == FollowUp(askedWords: [], lastMoveDistance: 0.3))
+    }
+
     @Test func seedsAdvancePerScope() {
         var conversation = Conversation()
         let scopes: [AlternativeScope] = [

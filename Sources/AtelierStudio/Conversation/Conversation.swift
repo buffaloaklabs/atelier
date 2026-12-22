@@ -53,6 +53,39 @@ public struct ConversationTurn: Sendable, Identifiable, Equatable {
     }
 }
 
+/// What a follow-up needs of the turns before it (decision 1213): `EditRequestHistory`, which this module cannot see.
+public struct FollowUp: Sendable, Equatable {
+    /// The words of the requests the questions at the end of the conversation were asked about, oldest first.
+    public var askedWords: [String]
+    /// The distance the last proposal's moves asked, in meters, kept or not; `nil` when it holds no one distance.
+    public var lastMoveDistance: Double?
+
+    public init(askedWords: [String] = [], lastMoveDistance: Double? = nil) {
+        self.askedWords = askedWords
+        self.lastMoveDistance = lastMoveDistance
+    }
+}
+
+extension [ConversationTurn] {
+    /// Read from the end: the questions still being answered, then the turn before them, whose move "do the same"
+    /// repeats. A refusal or a proposal that moved nothing there leaves no distance, never an older one.
+    public var followUp: FollowUp {
+        var followUp = FollowUp()
+        for turn in reversed() {
+            switch turn.answer {
+            case .question:
+                followUp.askedWords.insert(turn.words, at: 0)
+            case .proposals(let proposals):
+                followUp.lastMoveDistance = proposals.first?.moveDistance
+                return followUp
+            case .refusal, .failed:
+                return followUp
+            }
+        }
+        return followUp
+    }
+}
+
 /// The designer conversation's transcript (decision 1213): it lasts for the launch and is never written to the house. It
 /// takes one request at a time and keeps the seed of each scope another arrangement was asked of.
 public struct Conversation: Sendable {

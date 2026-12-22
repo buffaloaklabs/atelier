@@ -48,9 +48,12 @@ public enum ConversationText {
         }
     }
 
-    /// The note on a move whose request gave no length: "With no length given, a move is 6″."
-    public static let defaultStep =
-        "With no length given, a move is \(length(ConversationConstants.defaultMoveStep))."
+    /// The note on a move whose request gave no length: "No length was given for sofa-1, so it takes the default step,
+    /// 6″."
+    public static func defaultStep(_ itemID: String) -> String {
+        "No length was given for \(itemID), so it takes the default step, "
+            + "\(length(ConversationConstants.defaultMoveStep))."
+    }
 
     /// "The room is 14′ 0″ × 16′ 0″; a dresser 400′ 0″ wide does not fit."
     public static func tooLongForRoom(
@@ -72,9 +75,9 @@ public enum ConversationText {
         return (words.first.map { "aeiou".contains($0) } == true ? "an " : "a ") + words
     }
 
-    /// "Stopped at wall-2, 1′ 0″ short of what was asked."
-    public static func stoppedAtWall(_ wallID: String, short: Double) -> String {
-        "Stopped at \(wallID), \(length(short)) short of what was asked."
+    /// "Stopped at wall-2, 1′ 0″ short of what was asked.", or "… short of the default step." when no length was asked.
+    public static func stoppedAtWall(_ wallID: String, short: Double, ofDefaultStep: Bool = false) -> String {
+        "Stopped at \(wallID), \(length(short)) short of \(ofDefaultStep ? "the default step" : "what was asked")."
     }
 
     /// "sofa-1 already stands against wall-2."

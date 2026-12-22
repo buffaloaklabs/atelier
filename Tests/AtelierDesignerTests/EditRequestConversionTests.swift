@@ -25,18 +25,20 @@ struct EditRequestConversionTests {
     }
 
     private func convert(
-        _ edits: [EditWire], question: String? = nil, words: String = "made-up words", in layout: Layout? = nil
+        _ edits: [EditWire], question: String? = nil, words: String = "made-up words", in layout: Layout? = nil,
+        history: EditRequestHistory = EditRequestHistory()
     ) -> ParsedRequest {
         EditRequestConversion.convert(
-            EditRequestWire(edits: edits, question: question), words: words, layout: layout ?? self.layout,
-            room: room, profileTitles: profileTitles, pieceIDs: pieceIDs)
+            EditRequestWire(edits: edits, question: question), words: words, history: history,
+            layout: layout ?? self.layout, room: room, profileTitles: profileTitles, pieceIDs: pieceIDs)
     }
 
     @Test func everyOperationConverts() throws {
         let wires: [EditWire] = [
             EditWire(type: "move", itemID: "sofa-1", direction: "towardWall", targetID: "wall-2", distance: "a foot"),
             EditWire(type: "move", itemID: "sofa-1", direction: "left", distance: "a bit"),
-            EditWire(type: "move", itemID: "armchair-1", direction: "awayFromItem", targetID: "sofa-1"),
+            EditWire(
+                type: "move", itemID: "armchair-1", direction: "awayFromItem", targetID: "sofa-1", distance: "slightly"),
             EditWire(type: "rotate", itemID: "armchair-1", targetID: "door-1", turn: "faceOpening"),
             EditWire(type: "rotate", itemID: "armchair-1", turn: "quarterLeft"),
             EditWire(type: "resize", itemID: "rug-1", resize: "larger"),
@@ -53,7 +55,7 @@ struct EditRequestConversionTests {
             EditWire(type: "tryAlternative", scope: "zone", scopeID: "media"),
             EditWire(type: "tryAlternative", scope: "room"),
         ]
-        let parsed = convert(wires, words: "Made-up request, a foot")
+        let parsed = convert(wires, words: "Made-up request, a foot, a bit")
         let expected: [RequestedEdit] = [
             .move(itemID: "sofa-1", direction: .towardWall(wallID: "wall-2"), distance: 0.3048),
             .move(itemID: "sofa-1", direction: .left, distance: nil),
@@ -69,9 +71,9 @@ struct EditRequestConversionTests {
                 itemID: "coffee-table-1",
                 constraint: SwapConstraint(
                     sizeWords: [.smaller], priceCeiling: "under $300", profileID: nil, otherWords: ["oak", "round"],
-                    words: "Made-up request, a foot")),
+                    words: "Made-up request, a foot, a bit")),
             .add(AddRequest(kind: .floorLamp, zoneID: "reading", besideItemID: nil, pieceID: "made-up-sofa")),
-            .restyle(profileID: "made-up-calm", instruction: "Made-up request, a foot"),
+            .restyle(profileID: "made-up-calm", instruction: "Made-up request, a foot, a bit"),
             .changeZoneIntent(zoneID: "reading", purpose: .work),
             .tryAlternative(scope: .zone(id: "media")),
             .tryAlternative(scope: .room),
@@ -347,6 +349,119 @@ struct EditRequestConversionTests {
                 == .edits(
                     [.resize(itemID: "sofa-1", request: .size(width: 8 * 0.3048, depth: nil, height: nil))],
                     dropped: []))
+    }
+
+    private func moved(_ distance: Double?) -> ParsedRequest {
+        .edits([.move(itemID: "sofa-1", direction: .left, distance: distance)], dropped: [])
+    }
+
+    private func left(_ distance: String?) -> EditWire {
+        EditWire(type: "move", itemID: "sofa-1", direction: "left", distance: distance)
+    }
+
+    @Test(arguments: [
+        ("another foot", "another foot", 12.0), ("another foot", "a foot", 12), ("another foot", "1 foot", 12),
+        ("another 3 inches", "another 3 inches", 3), ("3 more inches", "3 more inches", 3),
+        ("a couple of inches", "a couple of inches", 2), ("a couple more inches", "a couple more inches", 2),
+    ])
+    func aFollowUpsLengthIsRead(words: String, distance: String, inches: Double) throws {
+        guard case .edits(let edits, _) = convert([left(distance)], words: words),
+            case .move(_, _, let read?) = try #require(edits.first)
+        else {
+            Issue.record("\(words): \(convert([left(distance)], words: words))")
+            return
+        }
+        #expect(abs(read - inches * Length.metersPerInch) < 1e-9)
+    }
+
+    /// Whatever number a model makes of a vague amount, the move takes the default step.
+    @Test(arguments: ["a few more inches", "a bit more", "Move it a few inches left"])
+    func aVagueAmountIsNoLength(words: String) {
+        for distance in [nil, words, "3 inches", "a few inches"] where distance != "Move it a few inches left" {
+            #expect(convert([left(distance)], words: words) == moved(nil), "\(distance ?? "none")")
+        }
+    }
+
+    /// Another number in the request does not make the model's length the owner's.
+    @Test(arguments: ["Move the two armchairs a few inches left", "Move the 2 chairs a bit"])
+    func aVagueAmountBesideANumberIsNoLength(words: String) {
+        #expect(convert([left("3 inches")], words: words) == moved(nil))
+    }
+
+    /// A length in the owner's words that no move took is asked about, so no note says none was given.
+    @Test func aLengthTheModelLeftOutAsksHowFar() {
+        #expect(convert([left(nil)], words: "Move the sofa 2 feet left") == .question("How far should sofa-1 move?"))
+        #expect(convert([left(nil)], words: "Move the sofa 2ft left") == .question("How far should sofa-1 move?"))
+        // The sofa's own size is not how far it goes.
+        for distance in [nil, "6 feet"] {
+            #expect(convert([left(distance)], words: "Move the 6-foot sofa left") == moved(nil))
+        }
+        #expect(convert([left("a bit")], words: "Move the 6-foot sofa left a bit") == moved(nil))
+        #expect(
+            convert([left("a bit")], words: "Move the sofa 2 feet left") == .question("How far should sofa-1 move?"))
+    }
+
+    @Test func theSameRepeatsTheLastMovesDistance() {
+        let last = EditRequestHistory(lastMoveDistance: 0.6096)
+        for distance in [nil, "the same", "2 feet", "a foot", "a bit"] {
+            #expect(convert([left(distance)], words: "Do the same", history: last) == moved(0.6096))
+        }
+        #expect(convert([left("a foot")], words: "Do the same to the 6-foot sofa", history: last) == moved(0.6096))
+        // Core's distance, or the owner's own length, never the model's.
+        #expect(convert([left("a foot")], words: "Do the same but a foot", history: last) == moved(0.3048))
+        #expect(convert([left("a bit")], words: "again, a bit", history: last) == moved(nil))
+        #expect(convert([left("2 feet")], words: "Move it left", history: last) == moved(nil))
+    }
+
+    @Test func theSameWithNoDistanceToRepeatAsksHowFar() {
+        for distance in [nil, "the same", "2 feet"] {
+            #expect(convert([left(distance)], words: "Do the same") == .question("How far should sofa-1 move?"))
+        }
+    }
+
+    /// An answer to a question is read with the request that was asked about.
+    @Test func anAnswerKeepsTheRequestsLength() {
+        let asked = EditRequestHistory(askedWords: ["Move the made-up chair 2 feet left"])
+        #expect(convert([left("2 feet")], words: "sofa-1", history: asked) == moved(0.6096))
+        #expect(convert([left(nil)], words: "sofa-1", history: asked) == .question("How far should sofa-1 move?"))
+        let same = EditRequestHistory(askedWords: ["Do the same with the chair"], lastMoveDistance: 0.3048)
+        #expect(convert([left("2 feet")], words: "sofa-1", history: same) == moved(0.3048))
+        #expect(convert([left("a bit")], words: "just a bit", history: asked) == moved(nil))
+        #expect(convert([left("2ft")], words: "2ft", history: same) == moved(0.6096))
+    }
+
+    /// A new request leaves a question unanswered and takes nothing from what was asked.
+    @Test func aNewRequestIsNoAnswer() {
+        let same = EditRequestHistory(askedWords: ["Do the same with the chair"], lastMoveDistance: 0.6096)
+        #expect(convert([left(nil)], words: "Move the lamp left", history: same) == moved(nil))
+        let asked = EditRequestHistory(askedWords: ["Move the made-up chair 2 feet left"])
+        #expect(convert([left(nil)], words: "Move the lamp left", history: asked) == moved(nil))
+        // It may still be the answer in full, so a length from the request asked about is not dropped in silence.
+        #expect(
+            convert([left("2 feet")], words: "Move the left one", history: asked)
+                == .question("How far should sofa-1 move?"))
+    }
+
+    @Test func aSizeAddedToStaysOneThroughAQuestion() {
+        let size = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "a foot")
+        let asked = EditRequestHistory(askedWords: ["Make the made-up dresser a foot wider"])
+        #expect(
+            convert([size], words: "sofa-1", history: asked)
+                == .question("What size should sofa-1 be? I can set a size, not add to one."))
+        let set = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "8 feet")
+        #expect(
+            convert([set], words: "8 feet", history: asked)
+                == .edits(
+                    [.resize(itemID: "sofa-1", request: .size(width: 8 * 0.3048, depth: nil, height: nil))],
+                    dropped: []))
+    }
+
+    @Test(arguments: ["Make the made-up sofa a foot wider", "another foot"])
+    func aLengthToAddToASizeIsNoSize(words: String) {
+        let size = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "a foot")
+        #expect(
+            convert([size], words: words)
+                == .question("What size should sofa-1 be? I can set a size, not add to one."))
     }
 
     /// Whatever a model names, a question quotes it on one line, capped.

@@ -128,7 +128,17 @@ public enum EditResolver {
         var operations: [EditOperation] = []
         var titles: [String] = []
         var notes: [String] = []
+        /// Each move's distance as asked, or the default step.
+        var moveDistances: [Double] = []
         var layout: Layout
+
+        /// The one distance the moves asked; `nil` with none or several.
+        var moveDistance: Double? {
+            guard let first = moveDistances.first, moveDistances.allSatisfy({ abs($0 - first) < 1e-9 }) else {
+                return nil
+            }
+            return first
+        }
 
         /// The items the operations move, turn, resize or place, which an arrangement leaves as they are.
         var placedItemIDs: Set<String> {
@@ -174,6 +184,7 @@ public enum EditResolver {
                 part.operations = operations
                 part.titles.append(resolved.title)
                 part.notes += resolved.notes
+                if let asked = resolved.moveDistance { part.moveDistances.append(asked) }
             }
         }
         return part
@@ -189,7 +200,7 @@ public enum EditResolver {
         }
         switch proposal(
             direct.operations, title: direct.titles.joined(separator: "; "), stepName: stepName(direct.operations),
-            notes: notes, requested: requested, in: context)
+            notes: notes, requested: requested, moveDistance: direct.moveDistance, in: context)
         {
         case .success(let proposal): return .proposals([proposal])
         case .failure(let refusal): return .refusal(refusal.text)
@@ -216,14 +227,15 @@ public enum EditResolver {
         }
         return self.proposal(
             direct.operations + operations, title: (direct.titles + [proposal.title]).joined(separator: "; "),
-            stepName: proposal.stepName, notes: notes, requested: proposal.requested, in: context)
+            stepName: proposal.stepName, notes: notes, requested: proposal.requested, moveDistance: direct.moveDistance,
+            in: context)
     }
 
     /// The proposal `operations` make from the session's layout: through `EditApplier` and `Layout.validated(in:)`,
     /// then evaluated in full under the profile the result names, against the session's report.
     static func proposal(
         _ operations: [EditOperation], title: String, stepName: String, notes: [String], requested: EditOperation,
-        in context: EditResolverContext
+        moveDistance: Double? = nil, in context: EditResolverContext
     ) -> Result<EditProposal, Refusal> {
         let result = EditApplier.apply(operations, to: context.layout, in: context.room, profile: context.profile)
         if let refused = result.refused.first {
@@ -247,7 +259,7 @@ public enum EditResolver {
             EditProposal(
                 title: title, stepName: stepName, notes: notes, baseLayout: context.layout, layout: layout,
                 report: report, delta: ReportDelta(before: context.report, after: report), action: .apply(operations),
-                requested: requested))
+                requested: requested, moveDistance: moveDistance))
     }
 
     /// `context` with `base` as its layout, and `base`'s report under its profile: what a search builds its proposals

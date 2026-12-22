@@ -1,6 +1,20 @@
 import AtelierCore
 import Foundation
 
+/// What a follow-up is read with beside its own words (decision 1203): "armchair-2" answers a question about an earlier
+/// request, and "do the same" repeats an earlier move.
+public struct EditRequestHistory: Sendable, Equatable {
+    /// The owner's words of the requests the questions just before this one were asked about, oldest first.
+    public var askedWords: [String]
+    /// The distance, in meters, the last proposal's moves asked; `nil` when it moved nothing, or by several distances.
+    public var lastMoveDistance: Double?
+
+    public init(askedWords: [String] = [], lastMoveDistance: Double? = nil) {
+        self.askedWords = askedWords
+        self.lastMoveDistance = lastMoveDistance
+    }
+}
+
 /// An `EditRequestWire` read into Core's terms (decision 1203): every ID checked against the layout and the room, every
 /// length read by `LengthWords`, every kind, purpose and style checked against Core's lists.
 public enum EditRequestConversion {
@@ -18,13 +32,14 @@ public enum EditRequestConversion {
         public var isFallbackQuestion: Bool
     }
 
-    /// `read(_:words:layout:room:profileTitles:pieceIDs:)`'s request alone.
+    /// `read(_:words:history:layout:room:profileTitles:pieceIDs:)`'s request alone.
     public static func convert(
-        _ wire: EditRequestWire, words: String, layout: Layout, room: Room,
-        profileTitles: [String: String], pieceIDs: [String]
+        _ wire: EditRequestWire, words: String, history: EditRequestHistory = EditRequestHistory(), layout: Layout,
+        room: Room, profileTitles: [String: String], pieceIDs: [String]
     ) -> ParsedRequest {
         read(
-            wire, words: words, layout: layout, room: room, profileTitles: profileTitles, pieceIDs: pieceIDs
+            wire, words: words, history: history, layout: layout, room: room, profileTitles: profileTitles,
+            pieceIDs: pieceIDs
         ).parsed
     }
 
@@ -36,14 +51,16 @@ public enum EditRequestConversion {
     /// issues of those dropped, whenever one edit was read. When none was, it is the wire's own question (trimmed, cut
     /// at `questionLimit`), else a fallback question, marked as one: naming what the first dropped edit named that could
     /// not be found, else `whatShouldChange`. `words` is the owner's request, kept in a swap's constraint and as a
-    /// restyle's instruction, and it decides whether a length counts: with no number in it (`LengthWords.holdsNumber`), a
-    /// length is the model's own, so a move takes the default step and a size is asked for.
+    /// restyle's instruction, and with `history`'s it decides whether a length counts: with no number in them
+    /// (`LengthWords.holdsNumber`), a length is the model's own, so a move takes the default step and a size is asked
+    /// for.
     public static func read(
-        _ wire: EditRequestWire, words: String, layout: Layout, room: Room,
-        profileTitles: [String: String], pieceIDs: [String]
+        _ wire: EditRequestWire, words: String, history: EditRequestHistory = EditRequestHistory(), layout: Layout,
+        room: Room, profileTitles: [String: String], pieceIDs: [String]
     ) -> Reading {
         let reader = Reader(
-            words: words, layout: layout, room: room, profileTitles: profileTitles, pieceIDs: Set(pieceIDs))
+            words: words, history: history, layout: layout, room: room, profileTitles: profileTitles,
+            pieceIDs: Set(pieceIDs))
         var edits: [RequestedEdit] = []
         var dropped: [ValidationIssue] = []
         var question: String?
@@ -90,6 +107,7 @@ public enum EditRequestConversion {
 
     struct Reader {
         let words: String
+        let history: EditRequestHistory
         let layout: Layout
         let room: Room
         let profileTitles: [String: String]
@@ -227,17 +245,47 @@ public enum EditRequestConversion {
             }
         }
 
-        /// Meters, or nil for the default step: no length, a vague amount, or one the owner's words do not give. Text that is neither, or a zero length,
-        /// drops the edit and asks how far.
+        /// The owner's words a length is read with: the request's own and, when it only answers a question ("armchair-2",
+        /// "2 feet"), those of the requests asked about. One that names an edit is a new request.
+        var ownersWords: [String] { (LengthWords.namesAnEdit(words) ? [] : history.askedWords) + [words] }
+
+        /// Meters, or nil for the default step, which always means the owner gave this move no length.
+        ///
+        /// A vague amount with no length beside it is nil, whatever the model wrote. "Do the same" with no length of its
+        /// own is the last move's distance, whatever the model wrote, and asks how far when there is none to repeat. So
+        /// does a move the model gave no length when the owner's words state one, and one whose length may come from a
+        /// request asked about. Text that is neither a length nor vague, or a zero length, drops the edit and asks how
+        /// far too. A length that describes an item ("the 6-foot sofa") is not read as one.
         func distance(_ text: String?, of itemID: String) throws(Drop) -> Double? {
-            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            if LengthWords.isVague(text) { return nil }
-            if let meters = LengthWords.parse(text), meters > 0 {
-                return LengthWords.holdsNumber(words) ? meters : nil
+            let text = text.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
+            let isVague = text.map(LengthWords.isVague) ?? false
+            let own = LengthWords.withoutItemSizes(words)
+            let owners = ownersWords.map(LengthWords.withoutItemSizes)
+            if LengthWords.saysVagueAmount(own), isVague || !LengthWords.statesLength(own) { return nil }
+            let statesLength = owners.contains(where: LengthWords.statesLength)
+            let howFar = "How far should \(itemID) move?"
+            if !statesLength, owners.contains(where: LengthWords.asksForTheSame) {
+                if let last = history.lastMoveDistance { return last }
+                throw Drop(field: "distance", problem: "repeats a move with no one distance", question: howFar)
             }
-            throw Drop(
-                field: "distance", problem: "is '\(quoted(text))', which is not a length",
-                question: "How far should \(itemID) move? I could not read '\(quoted(text))' as a length.")
+            if let text, !isVague {
+                guard let meters = LengthWords.parseStep(text), meters > 0 else {
+                    throw Drop(
+                        field: "distance", problem: "is '\(quoted(text))', which is not a length",
+                        question: "\(howFar) I could not read '\(quoted(text))' as a length.")
+                }
+                if owners.contains(where: LengthWords.holdsNumber) { return meters }
+                guard !history.askedWords.contains(where: LengthWords.statesLength) else {
+                    throw Drop(
+                        field: "distance", problem: "is '\(quoted(text))', which an earlier request says",
+                        question: howFar)
+                }
+                return nil
+            }
+            guard !statesLength else {
+                throw Drop(field: "distance", problem: "is missing, though the request states one", question: howFar)
+            }
+            return nil
         }
 
         func turnTarget(_ edit: EditWire) throws(Drop) -> TurnTarget {
@@ -271,10 +319,22 @@ public enum EditRequestConversion {
         func length(_ text: String?, field: String, of itemID: String) throws(Drop) -> Double? {
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             if let meters = LengthWords.parse(text), meters > 0 {
-                if LengthWords.holdsNumber(words) { return meters }
+                // An answer that states a length replaces the one asked about.
+                let read = LengthWords.statesLength(words) ? [words] : ownersWords
+                if read.contains(where: { LengthWords.addsToASize($0, length: text) }) {
+                    throw Drop(
+                        field: field, problem: "is '\(quoted(text))', which the request adds to the size",
+                        question: "What size should \(itemID) be? I can set a size, not add to one.")
+                }
+                if ownersWords.contains(where: LengthWords.holdsNumber) { return meters }
                 throw Drop(
                     field: field, problem: "is '\(quoted(text))', which the request does not say",
                     question: "What size should \(itemID) be?")
+            }
+            if LengthWords.parseStep(text) != nil {
+                throw Drop(
+                    field: field, problem: "is '\(quoted(text))', which adds to the size",
+                    question: "What size should \(itemID) be? I can set a size, not add to one.")
             }
             throw Drop(
                 field: field, problem: "is '\(quoted(text))', which is not a length",

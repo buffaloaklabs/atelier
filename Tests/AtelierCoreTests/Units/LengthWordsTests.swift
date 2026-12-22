@@ -13,10 +13,130 @@ struct LengthWordsTests {
         ("two feet six inches", 0.762),
         ("50 centimeters", 0.5),
         ("3'", 0.9144),
+        ("a couple of inches", 0.0508),
+        ("a couple feet", 0.6096),
     ])
     func spelledLengthsAreRead(text: String, meters: Double) throws {
         let parsed = try #require(LengthWords.parse(text), "\(text)")
         #expect(abs(parsed - meters) < 1e-9, "\(text)")
+    }
+
+    /// A step says how much more; a size does not take these (decision 1203).
+    @Test(arguments: [
+        ("another foot", 0.3048),
+        ("a foot more", 0.3048),
+        ("another 3 inches", 0.0762),
+        ("another two feet", 0.6096),
+        ("3 more inches", 0.0762),
+        ("one more foot", 0.3048),
+        ("another half a foot", 0.1524),
+        ("another couple of inches", 0.0508),
+        ("a couple more inches", 0.0508),
+        ("six inches further", 0.1524),
+        ("Another foot.", 0.3048),
+        ("two feet", 0.6096),
+        ("a full foot", 0.3048),
+        ("2ft more", 0.6096),
+    ])
+    func aStepReadsHowMuchMore(text: String, meters: Double) throws {
+        let parsed = try #require(LengthWords.parseStep(text), "\(text)")
+        #expect(abs(parsed - meters) < 1e-9, "\(text)")
+    }
+
+    @Test(arguments: ["another", "another one", "more", "a few more inches", "another way", ""])
+    func aStepWithNoLengthIsNone(text: String) {
+        #expect(LengthWords.parseStep(text) == nil, "\(text)")
+    }
+
+    @Test(arguments: ["another foot", "3 more inches"])
+    func aSizeDoesNotReadHowMuchMore(text: String) {
+        #expect(LengthWords.parse(text) == nil, "\(text)")
+    }
+
+    @Test(arguments: [
+        "a few inches", "a few more inches", "a few feet", "a bit more", "A little more.", "a little further",
+        "slightly more", "several inches", "more", "a little bit farther",
+    ])
+    func moreOfAVagueAmountIsVague(text: String) {
+        #expect(LengthWords.isVague(text), "\(text)")
+        #expect(LengthWords.parseStep(text) == nil, "\(text)")
+    }
+
+    @Test func aRequestSaysAVagueAmountOrNot() {
+        for text in ["Move the sofa a bit left", "a few more inches", "Slightly to the right, please", "a little more"]
+        {
+            #expect(LengthWords.saysVagueAmount(text), "\(text)")
+        }
+        for text in ["Move the sofa left", "do the same", "a foot", "the little table"] {
+            #expect(!LengthWords.saysVagueAmount(text), "\(text)")
+        }
+    }
+
+    /// A length, not only a number, stands in the words.
+    @Test func aRequestStatesALengthOrNot() {
+        for text in [
+            "Move the sofa 2 feet left", "make it 8' wide", "another foot", "3 more inches", "a couple of inches",
+            "2ft left", "10cm", "a full foot", "a half-inch back", "8½ inches", "half a foot", "one foot", "2.5 m back",
+        ] {
+            #expect(LengthWords.statesLength(text), "\(text)")
+        }
+        for text in [
+            "", "Move armchair-1 in front of the sofa", "a few inches", "the left one", "under $300",
+            "Move armchair-2 a bit", "the 2 chairs", #"Move "armchair 2" left"#,
+        ] {
+            #expect(!LengthWords.statesLength(text), "\(text)")
+        }
+    }
+
+    @Test(arguments: [
+        ("Make the dresser a foot wider", "a foot", true), ("6 inches narrower", "6 inches", true),
+        ("another foot", "a foot", true), ("3 more inches deep", "3 inches", true), ("2' taller", "2'", true),
+        ("2ft wider", "2ft", true), ("6in wider", "6in", true),
+        ("Make the dresser wider by a foot", "a foot", true),
+        ("Make the dresser 5 feet wide", "5 feet", false), ("make it longer, 8 feet", "8 feet", false),
+        ("wider", "8 feet", false), ("a foot wide", "a foot", false),
+        ("Make another rug 8 feet wide", "8 feet", false), ("Make the rug 8 feet by 5 feet", "5 feet", false),
+        ("Make the rug 8 feet wide and move the sofa another foot left", "8 feet", false),
+        ("Make it 6 inches narrower and 8 feet long", "6 inches", true),
+    ])
+    func aRequestAddsToASizeOrNot(request: String, length: String, adds: Bool) {
+        #expect(LengthWords.addsToASize(request, length: length) == adds, "\(request)")
+    }
+
+    /// A length that describes an item is not how far it moves.
+    @Test func anItemsOwnSizeIsLeftOut() {
+        for text in ["Move the 6-foot sofa left", "Do the same to the six-foot sofa"] {
+            #expect(!LengthWords.statesLength(LengthWords.withoutItemSizes(text)), "\(text)")
+        }
+        for text in ["Half-inch back", "a 2-foot nudge", "Move the 6-foot sofa 2 feet left", "2 feet left"] {
+            #expect(LengthWords.statesLength(LengthWords.withoutItemSizes(text)), "\(text)")
+        }
+    }
+
+    @Test func aRequestNamesAnEditOrOnlyAnswers() {
+        for text in ["Move the lamp left", "please nudge it", "Make the sofa smaller"] {
+            #expect(LengthWords.namesAnEdit(text), "\(text)")
+        }
+        for text in ["armchair-2", "the left one", "2ft", "a bit", "the lamp by the window"] {
+            #expect(!LengthWords.namesAnEdit(text), "\(text)")
+        }
+    }
+
+    @Test func aRequestAsksForTheSameAgainOrNot() {
+        for text in [
+            "Do the same to armchair-1", "do the same", "And the same for the chair", "Same again", "again", "Ditto",
+            "the same distance with the lamp", "Move the armchair just as far", "Do that again",
+            "Same as before", "Same.", "same move for the lamp", "the same way", "one more time",
+            "do that to the armchair too",
+        ] {
+            #expect(LengthWords.asksForTheSame(text), "\(text)")
+        }
+        for text in [
+            "Move it to the same wall as the sofa", "Move it as far left as possible", "Move the sofa left",
+            "at the same distance from the wall as the sofa", "against the wall", "the same side of the room",
+        ] {
+            #expect(!LengthWords.asksForTheSame(text), "\(text)")
+        }
     }
 
     @Test func vagueAmountsMeanTheDefaultStep() {
@@ -42,14 +162,16 @@ struct LengthWordsTests {
     @Test func aRequestHoldsANumberOrNot() {
         for text in [
             "Move the sofa 2 feet left", "make it 8' wide", "Move it six inches", "Move it a foot left",
-            "back an inch", "half a foot toward the window", "a couple of inches", "a few feet", "a couple feet",
+            "back an inch", "half a foot toward the window", "a couple of inches", "a couple feet", "another foot",
+            "another couple of inches", "one more foot",
             "fifteen inches", "Half-inch back", "Move armchair-1 3 inches",
         ] {
             #expect(LengthWords.holdsNumber(text), "\(text)")
         }
         for text in [
             "", "Move the sofa a bit left", "Move the sofa left", "make the dresser wider", "a chair by the window",
-            "half the size", "Move armchair-1 closer to the table", "on foot", "a few chairs",
+            "half the size", "Move armchair-1 closer to the table", "on foot", "a few chairs", "a few feet",
+            "a few more inches", "Move the round one left", "another way",
         ] {
             #expect(!LengthWords.holdsNumber(text), "\(text)")
         }

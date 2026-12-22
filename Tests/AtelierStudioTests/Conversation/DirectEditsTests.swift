@@ -82,7 +82,40 @@ struct DirectEditsTests {
         #expect(abs(after.position.z - (3.2 - ConversationConstants.defaultMoveStep)) < 1e-9)
         #expect(abs(after.position.x - 1.8) < 1e-9)
         #expect(proposal.title == "Move coffee-table-1 6″ forward")
-        #expect(proposal.notes == ["With no length given, a move is 6″."])
+        #expect(proposal.notes == ["No length was given for coffee-table-1, so it takes the default step, 6″."])
+    }
+
+    /// Nobody asked for the default step, so a wall in its way is not "short of what was asked".
+    @Test func aDefaultStepStoppedAtAWallSaysSo() async throws {
+        var context = try context()
+        let index = try #require(context.layout.items.firstIndex { $0.id == "armchair-1" })
+        let reach = context.layout.items[index].footprint.corners.map(\.x).max() ?? 0
+        context.layout.items[index].position.x += 4.27 - reach - 3 * Length.metersPerInch
+        let proposal = try await onlyProposal(
+            [.move(itemID: "armchair-1", direction: .towardWall(wallID: "wall-3"), distance: nil)], in: context)
+        #expect(proposal.title == "Move armchair-1 3″ toward wall-3")
+        #expect(
+            proposal.notes == [
+                "No length was given for armchair-1, so it takes the default step, 6″.",
+                "Stopped at wall-3, 3″ short of the default step.",
+            ])
+        #expect(proposal.moveDistance == ConversationConstants.defaultMoveStep)
+    }
+
+    /// What "do the same" repeats: the distance asked, not the one a wall left, and none when the moves differ.
+    @Test func aProposalKeepsTheDistanceItsMovesAsked() async throws {
+        let context = try context()
+        let stopped = try await onlyProposal(
+            [.move(itemID: "armchair-1", direction: .towardWall(wallID: "wall-3"), distance: 0.9144)], in: context)
+        #expect(stopped.moveDistance == 0.9144)
+        let differing = try await onlyProposal(
+            [
+                .move(itemID: "armchair-1", direction: .left, distance: 0.1),
+                .move(itemID: "coffee-table-1", direction: .forward, distance: 0.2),
+            ], in: context)
+        #expect(differing.moveDistance == nil)
+        let locked = try await onlyProposal([.lock(itemID: "sofa-1")], in: context)
+        #expect(locked.moveDistance == nil)
     }
 
     @Test func aMoveTowardAWallStopsAtTheWall() async throws {

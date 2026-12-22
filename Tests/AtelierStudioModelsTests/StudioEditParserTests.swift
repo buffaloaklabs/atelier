@@ -58,12 +58,14 @@
                     modelNames: ["pcc", Self.chosen]))
         }
 
-        private func request(turns: [ConversationTurn] = []) throws -> EditParseRequest {
+        private func request(
+            turns: [ConversationTurn] = [], words: String = "Lock the made-up sofa"
+        ) throws -> EditParseRequest {
             let catalog = FixtureCatalog(root: repoRoot.appending(path: "Fixtures"))
             return EditParseRequest(
                 room: try PreparedRoom(catalog.room("living-rect")),
                 layout: try catalog.layout(room: "living-rect", variant: "good"), selectedItemID: "sofa-1",
-                profiles: [], housePieces: [], turns: turns, words: "Lock the made-up sofa")
+                profiles: [], housePieces: [], turns: turns, words: words)
         }
 
         private func counted() async throws -> [String] {
@@ -85,6 +87,21 @@
             #expect(chosen.requests.isEmpty)
             let prompt = try #require(onDevice.requests.first?.prompt)
             #expect(prompt.contains(#"- Owner: "Move the made-up lamp" Answer: "Which made-up lamp?""#))
+        }
+
+        /// "Do the same" after a question reaches the conversion with the turns' words (decision 1203).
+        @Test func anAnswerIsReadWithTheRequestAskedAbout() async throws {
+            let move = #"{"edits": [{"type": "move", "itemID": "sofa-1", "direction": "left", "distance": "2 feet"}]}"#
+            let asked = ConversationTurn(
+                words: "Move the made-up sofa 2 feet left", answer: .question("Which made-up sofa?"), modelName: nil)
+            func read(_ turns: [ConversationTurn]) async throws -> ParsedRequest? {
+                await parser(onDevice: ScriptedLanguageModel(responses: [move]))
+                    .parse(try request(turns: turns, words: "sofa-1"), chosen: nil).parsed
+            }
+            let far = ParsedRequest.edits(
+                [.move(itemID: "sofa-1", direction: .left, distance: 2 * Length.metersPerFoot)], dropped: [])
+            #expect(try await read([asked]) == far)
+            #expect(try await read([]) != far)
         }
 
         @Test func aRefusalMovesToTheChosenModel() async throws {

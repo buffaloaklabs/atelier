@@ -33,13 +33,16 @@ public struct EditProposal: Sendable, Identifiable, Equatable {
     /// For an import, the index product as it was matched, at the size chosen, so the import records that entry
     /// (decision 1142); `nil` otherwise.
     public var suggestion: SuggestionCandidate?
+    /// The distance its moves asked, in meters, before any wall stopped one, which "do the same" repeats (decision
+    /// 1213); `nil` when it moves nothing by a distance, or by several.
+    public var moveDistance: Double?
 
     public var isValid: Bool { report.isValid }
 
     public init(
         id: UUID = UUID(), title: String, stepName: String, notes: [String], baseLayout: Layout, layout: Layout,
         report: RuleReport, delta: ReportDelta, action: Action, requested: EditOperation,
-        suggestion: SuggestionCandidate? = nil
+        suggestion: SuggestionCandidate? = nil, moveDistance: Double? = nil
     ) {
         self.id = id
         self.title = title
@@ -52,6 +55,7 @@ public struct EditProposal: Sendable, Identifiable, Equatable {
         self.action = action
         self.requested = requested
         self.suggestion = suggestion
+        self.moveDistance = moveDistance
     }
 }
 
