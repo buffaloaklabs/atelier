@@ -3,8 +3,8 @@ import Testing
 
 @testable import AtelierCore
 
-/// Made-up rooms and intents for the lookaheads (`PlacementOrder.dependents`, `BeamSearch.roomFirst`), each of the
-/// shape of a failure M2's runs showed; the recorded intents are private data and never enter the repo.
+/// Made-up rooms and intents for the lookaheads (`SolverPlacementOrder.dependents`, `BeamSearch.roomFirst`), each of
+/// the shape of a failure M2's runs showed; the recorded intents are private data and never enter the repo.
 enum LookaheadFixtures {
     private typealias S = SolverFixtures
 
@@ -100,25 +100,25 @@ struct LookaheadTests {
         // beside armchair-1, so it comes first.
         let second = try #require(byID["armchair-2"])
         let placed: Set<String> = ["sofa-1", "coffee-table-1", "armchair-1"]
-        #expect(PlacementOrder.dependents(of: second, in: intent, placed: placed).map(\.id) == ["rug-1"])
+        #expect(SolverPlacementOrder.dependents(of: second, in: intent, placed: placed).map(\.id) == ["rug-1"])
         let first = try #require(byID["armchair-1"])
         #expect(
-            PlacementOrder.dependents(of: first, in: intent, placed: ["sofa-1", "coffee-table-1"]).map(\.id)
+            SolverPlacementOrder.dependents(of: first, in: intent, placed: ["sofa-1", "coffee-table-1"]).map(\.id)
                 == ["floor-lamp-1", "rug-1"])
-        #expect(PlacementOrder.dependents(of: second, in: intent, placed: placed.union(["rug-1"])).isEmpty)
+        #expect(SolverPlacementOrder.dependents(of: second, in: intent, placed: placed.union(["rug-1"])).isEmpty)
         // A seat placed before its focal item: the circle case.
         let night = try fixtureCatalog.intent("living-narrow--game-night")
         let sofa = try #require(night.items.first { $0.id == "sofa-1" })
-        #expect(PlacementOrder.dependents(of: sofa, in: night, placed: []).map(\.id) == ["coffee-table-1"])
+        #expect(SolverPlacementOrder.dependents(of: sofa, in: night, placed: []).map(\.id) == ["coffee-table-1"])
         // Chairs around a table: the rest of them.
         let dining = try fixtureCatalog.intent("dining-rect--everyday-dining")
         let chair = try #require(dining.items.first { $0.id == "dining-chair-5" })
         let seated = Set(["dining-table-1"] + (1...4).map { "dining-chair-\($0)" })
-        #expect(PlacementOrder.dependents(of: chair, in: dining, placed: seated).map(\.id) == ["dining-chair-6"])
+        #expect(SolverPlacementOrder.dependents(of: chair, in: dining, placed: seated).map(\.id) == ["dining-chair-6"])
         // A wall TV centered on its stand.
         let tv = F.wallTVOverStand(wallID: "wall-1")
         let stand = try #require(tv.items.first { $0.id == "tv-stand-1" })
-        #expect(PlacementOrder.dependents(of: stand, in: tv, placed: []).map(\.id) == ["tv-1"])
+        #expect(SolverPlacementOrder.dependents(of: stand, in: tv, placed: []).map(\.id) == ["tv-1"])
     }
 
     @Test func aSeatPlacedFirstLeavesRoomForItsFocalItem() async throws {
@@ -200,7 +200,7 @@ struct LookaheadTests {
                 .near(item: "a-plant", target: .item(id: "table-1"), maxDistance: 2.0),
                 .againstWall(item: "z-shelf", wallID: nil),
             ])
-        let order = PlacementOrder.order(intent, kept: []).map(\.id)
+        let order = SolverPlacementOrder.order(intent, kept: []).map(\.id)
         #expect(order.firstIndex(of: "a-plant")! < order.firstIndex(of: "chair-1")!, "\(order)")
         #expect(order.firstIndex(of: "chair-6")! < order.firstIndex(of: "z-shelf")!, "\(order)")
         var options = SolverFixtures.small
@@ -223,7 +223,7 @@ struct LookaheadTests {
         let search = SolverSearch(
             intent: try intent.validated(in: room.room, keptItems: []), kept: [], room: room, options: S.small,
             workers: 2, provenance: LayoutProvenance(path: .intent, createdAt: S.date))
-        let order = PlacementOrder.order(search.intent, kept: [])
+        let order = SolverPlacementOrder.order(search.intent, kept: [])
         var free = 400
         let unbounded = BeamSearch(search: search).run(
             order: order, budget: &free, generator: SeededGenerator(seed: 1))

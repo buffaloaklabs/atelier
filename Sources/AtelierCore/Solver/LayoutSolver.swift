@@ -6,9 +6,10 @@ import Foundation
 /// 1. A room with no door or passage returns no layout and says so in `roomProblem`: the rule engine reports an empty
 ///    layout valid in every room and every other layout invalid in that one, so nothing could be returned. An intent
 ///    that does not validate returns no layout and names each problem.
-/// 2. `BeamSearch` places the items one at a time in `PlacementOrder`, keeping the best `beamWidth` partial layouts,
-///    scored in `.scores` mode. When every partial layout ends at a required item and optional items were placed before
-///    it, the search runs again with the optional items placed last, so they are dropped when they leave no room.
+/// 2. `BeamSearch` places the items one at a time in `SolverPlacementOrder`, keeping the best `beamWidth` partial
+///    layouts, scored in `.scores` mode. When every partial layout ends at a required item and optional items were
+///    placed before it, the search runs again with the optional items placed last, so they are dropped when they leave
+///    no room.
 /// 3. Every complete layout is evaluated in `.full`; one that fails a hard rule goes through `LayoutRepairer` with
 ///    `RepairOptions.standard` and a predicate that skips any clearing move breaking a relation's sense that held
 ///    before the repair, so repair tries the next move; a repaired layout that still breaks one is discarded with its
@@ -155,7 +156,7 @@ public enum LayoutSolver {
 /// goes first. Then, one at a time, an item whose relations relate it to something already placed (or to the room) and
 /// whose items it waits for are placed, the most constrained first (the most relations naming it); then the rest.
 /// Ties break by item ID. Kept items are placed before all of these.
-enum PlacementOrder {
+enum SolverPlacementOrder {
     static func order(_ intent: DesignIntent, kept: [PlacedItem]) -> [ItemIntent] {
         let zoneIndex = Dictionary(
             intent.zones.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -424,7 +425,7 @@ struct SolverRun {
             profile: input.profile)
 
         // The beam search, and again with optional items last when every partial layout ended at a required item.
-        let order = PlacementOrder.order(intent, kept: input.keptItems)
+        let order = SolverPlacementOrder.order(intent, kept: input.keptItems)
         let share = Int(Double(budget.total) * LayoutSolver.beamBudgetShare)
         var beamBudget = share
         var beamShare = share

@@ -64,7 +64,7 @@ struct SolverRetryTests {
             provenance: LayoutProvenance(path: .intent, model: input.model, createdAt: input.createdAt))
         var beamBudget = Int(Double(options.evaluationBudget) * LayoutSolver.beamBudgetShare)
         let beam = BeamSearch(search: search).run(
-            order: PlacementOrder.order(intent, kept: input.keptItems), budget: &beamBudget,
+            order: SolverPlacementOrder.order(intent, kept: input.keptItems), budget: &beamBudget,
             generator: SeededGenerator(seed: input.seed).split(0))
         let valid = beam.complete.filter { state in
             RuleCatalog.standard.evaluate(prepared: input.room, layout: search.layout(state.items), mode: .full).isValid
