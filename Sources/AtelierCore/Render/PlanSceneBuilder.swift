@@ -784,7 +784,7 @@ struct SceneBuilder {
             (style: .violation, name: "hard failure", drawn: !layers.violations.isEmpty),
             (style: .softViolation, name: "soft failure", drawn: !layers.softViolations.isEmpty),
             (
-                style: .featureOverhead, name: "Overhead",
+                style: .featureOverhead, name: "overhead",
                 drawn: room.fixedFeatures.contains(where: SceneBuilder.isDrawnOverhead)
             ),
         ].filter(\.drawn)

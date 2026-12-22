@@ -55,7 +55,8 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     case removeCloset(closetID: String)
     /// Finishes every named fixed feature at once (decision 1364): `body` changes each `bodyFinish`, `counter` each
     /// `counterFinish`. Every ID must name a feature, `counter` may set a finish only when each named kind takes one, and
-    /// the two may not both be `keep`; otherwise no feature changes. A feature's `origin` stays as it was. Not a gap. No ⌘Z: a finish is undone by answering again.
+    /// the two may not both be `keep`; otherwise no feature changes. A feature's `origin` stays as it was. Not a gap.
+    /// No ⌘Z: a finish is undone by answering again.
     case featureFinishes(featureIDs: [String], body: FinishChange, counter: FinishChange)
 
     /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).

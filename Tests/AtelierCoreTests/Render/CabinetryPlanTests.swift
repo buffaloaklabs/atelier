@@ -54,7 +54,7 @@ struct CabinetryPlanTests {
     }
 
     static func legend(_ scene: PlanScene) -> Bool {
-        scene.elements.contains { $0.shape.textLines == ["Overhead"] }
+        scene.elements.contains { $0.shape.textLines == ["overhead"] }
     }
 
     // MARK: The drawing

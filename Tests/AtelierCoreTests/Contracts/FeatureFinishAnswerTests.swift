@@ -79,6 +79,14 @@ struct FeatureFinishAnswerTests {
         #expect(try room == Self.kitchen())
     }
 
+    @Test func anIDNamedTwiceCountsOnce() throws {
+        let room = try Self.kitchen()
+        let once = try room.answering(Self.finish(["baseCabinet-1", "tallCabinet-1"], body: .set(Self.white)))
+        let twice = try room.answering(
+            Self.finish(["baseCabinet-1", "tallCabinet-1", "baseCabinet-1"], body: .set(Self.white)))
+        #expect(twice == once)
+    }
+
     @Test func anEmptySetIsRefused() throws {
         let room = try Self.kitchen()
         #expect(throws: RoomAnswerError.emptyFeatureSet) {
@@ -146,6 +154,7 @@ struct FeatureFinishAnswerTests {
     }
 
     @Test func itsHistoryLineIsWrittenAtTheFeatureFinishesVersion() throws {
+        #expect(HistoryEntry.featureFinishesSchemaVersion == 18)
         #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.featureFinishesSchemaVersion)
         for answer in [
             Self.finish(["island-1"], body: .clear), Self.finish(["island-1"], counter: .set(Self.stone)),
