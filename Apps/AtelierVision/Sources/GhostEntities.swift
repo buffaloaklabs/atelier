@@ -34,17 +34,17 @@ enum GhostEntities {
     static let frontMarkerSpread: Float = 0.8
     static let skippedColor = UIColor(white: 0.6, alpha: 1)
 
-    /// Every ghost, under one entity in the room's frame.
-    static func make(_ ghosts: [PlacementGhost]) async -> Entity {
+    /// Every ghost, under one entity in the room's frame, the active one with its model when `models` has loaded it.
+    static func make(_ ghosts: [PlacementGhost], models: GhostModelStore) -> Entity {
         let root = Entity()
         for ghost in ghosts {
-            root.addChild(await make(ghost))
+            root.addChild(make(ghost, models: models))
         }
         return root
     }
 
     /// The ghost's box in its item's frame, and beside it what stands at points in the room's: marks, line and ring.
-    private static func make(_ ghost: PlacementGhost) async -> Entity {
+    private static func make(_ ghost: PlacementGhost, models: GhostModelStore) -> Entity {
         let root = Entity()
         let item = box(ghost)
         root.addChild(item)
@@ -59,7 +59,7 @@ enum GhostEntities {
             for (index, mark) in ghost.marks.enumerated() {
                 root.addChild(self.mark(number: index + 1, at: SIMD3<Float>(mark), color: color))
             }
-            if let file = ghost.model, let model = await PieceEntities.model(file, size: ghost.size) {
+            if let model = models.model(for: ghost) {
                 model.components.set(OpacityComponent(opacity: modelOpacity))
                 item.addChild(model)
             }
@@ -211,6 +211,43 @@ enum GhostEntities {
     /// `floorLift` above the room's floor, in the item's own frame.
     private static func floorHeight(in ghost: PlacementGhost) -> Float {
         floorLift - Float(ghost.pose.translation.y)
+    }
+}
+
+/// The active ghost's model, loaded once and copied into each rebuild, so that a new color never waits for a file and
+/// the ghosts are drawn before their model is ready (decision 1304).
+@MainActor
+final class GhostModelStore {
+    /// What a loaded model depends on: its file, and the size it fills.
+    struct Key: Equatable {
+        var file: URL
+        var size: ItemSize
+
+        init?(_ ghost: PlacementGhost?) {
+            guard let ghost, let file = ghost.model else { return nil }
+            self.file = file
+            size = ghost.size
+        }
+    }
+
+    private var loaded: (key: Key, model: Entity)?
+
+    /// A copy of the ghost's model; nil until it has loaded, and for a ghost with none.
+    func model(for ghost: PlacementGhost) -> Entity? {
+        guard let loaded, loaded.key == Key(ghost) else { return nil }
+        return loaded.model.clone(recursive: true)
+    }
+
+    /// Loads `key`'s model in place of the last one; whether there is a new one to draw.
+    func load(_ key: Key) async -> Bool {
+        guard loaded?.key != key else { return false }
+        guard let model = await PieceEntities.model(key.file, size: key.size), !Task.isCancelled else { return false }
+        loaded = (key, model)
+        return true
+    }
+
+    func removeAll() {
+        loaded = nil
     }
 }
 

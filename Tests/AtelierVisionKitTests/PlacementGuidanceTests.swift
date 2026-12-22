@@ -532,4 +532,51 @@ struct PlacementGuidanceTests {
         #expect(rows.map(\.placed) == [0, 1] && rows.map(\.isActive) == [false, true])
         #expect(rows[1].id == session.target("chair-1")?.groupID)
     }
+
+    @Test func aRowSaysWhatItsPiecesWaitForAndWhichComesNext() throws {
+        let chairs = [1.2, 2.2].enumerated().map { index, x in
+            placementItem("chair-\(index)", .armchair, width: 0.7, depth: 0.6, x: x, z: 1.5)
+        }
+        var session = try session([sofa] + chairs, active: "chair-0")
+        func row(_ itemID: String) throws -> PlacementRow {
+            try #require(session.rows().first { $0.itemIDs.contains(itemID) })
+        }
+        #expect(try row("chair-0").nextItemID == "chair-0" && row("chair-0").note == nil)
+        session.skip(at: now)
+        #expect(try row("chair-0").nextItemID == "chair-1" && row("chair-0").note == PlacementText.skipped(1, of: 2))
+        session.activate("chair-1")
+        session.confirm(at: now)
+        #expect(try !row("chair-0").isPlaced)
+        // Every piece settled: the first, so its Undo is in reach.
+        #expect(try row("chair-0").nextItemID == "chair-0")
+        session.activate("chair-0")
+        session.confirm(at: now)
+        #expect(try row("chair-0").isPlaced && row("chair-0").note == nil)
+        #expect(try !row("sofa-1").isPlaced)
+    }
+
+    @Test func aRowSentBackSaysSoUntilItIsActive() throws {
+        let table = placementItem("table-1", .sideTable, width: 0.5, depth: 0.5, height: 0.5, x: 3, z: 3)
+        var session = try session([sofa, table], active: "sofa-1")
+        session.confirm(at: now)
+        var moved = sofa
+        moved.position.x += 0.5
+        session.update(layout: try placementLayout([moved, table]), room: try placementRoom(), snaps: [])
+        #expect(session.sentBack == ["sofa-1"])
+        session.activate("table-1")
+        #expect(session.rows().compactMap(\.note) == [PlacementText.sentBack])
+        // The guidance's own notes say it then.
+        session.activate("sofa-1")
+        #expect(session.rows().compactMap(\.note).isEmpty)
+    }
+
+    @Test func theCardFloatsOverAPieceAndUnderACeilingLight() throws {
+        let light = placementItem(
+            "light-1", .ceilingLight, width: 0.4, depth: 0.4, height: 0.3, x: 2, z: 2, elevation: 2.1)
+        let session = try session([sofa, light])
+        let over = try ghost(session, "sofa-1")
+        #expect(
+            distance(over.cardPoint, over.pose.translation + SIMD3(0, over.pose.boxHeight + 0.25, 0)) < 1e-9)
+        #expect(distance(try ghost(session, "light-1").cardPoint, SIMD3(2, 1.85, 2)) < 1e-9)
+    }
 }

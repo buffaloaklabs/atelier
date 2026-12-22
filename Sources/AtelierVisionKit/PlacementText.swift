@@ -122,7 +122,9 @@ public enum PlacementText {
     public static func touchError(_ error: TouchError) -> String {
         switch error {
         case .offTheWall: "That pinch was off the wall. Pinch the piece's corners."
-        case .noWall: "Drawing Room cannot tell which wall this piece hangs on. Place it by eye and choose Placed."
+        case .noWall:
+            "Drawing Room cannot tell which wall this piece hangs on. Place it by eye and choose "
+                + "Place Here Anyway."
         case .pointsTooClose: "Those pinches were too close together. Try again."
         case .notFinite, .wrongCount: "That pinch could not be read. Try again."
         }
@@ -185,6 +187,11 @@ public enum PlacementText {
         count > 1 ? "\(name): \(placed) of \(count) placed" : name
     }
 
+    /// "Skipped", or "1 skipped" in a twin group.
+    public static func skipped(_ skipped: Int, of count: Int) -> String {
+        count > 1 ? "\(skipped) skipped" : "Skipped"
+    }
+
     /// `fraction` in 0...1.
     public static func fill(_ fraction: Double) -> String {
         "\(Int((fraction * 100).rounded()))% filled"
@@ -194,5 +201,10 @@ public enum PlacementText {
         "Some placements could not be saved. They may be missing the next time you place this layout's pieces."
 
     public static let handsDenied =
-        "Drawing Room cannot see your hands. Allow hand tracking in Settings, or place by eye and choose Placed."
+        "Drawing Room cannot see your hands. Allow hand tracking in Settings, or place by eye and choose "
+        + "Place Here Anyway."
+
+    /// While placing, where the ghosts are hidden and no pinch is read.
+    public static let trackingLost =
+        "The Vision Pro has lost track of the room. Look around it: placing goes on once it is found."
 }

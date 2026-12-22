@@ -53,6 +53,16 @@ public struct PlacementGhost: Sendable, Equatable {
     public var floorTarget: Vec2?
     /// The active piece's model, while it has no reading or grades far.
     public var model: URL?
+
+    /// How far from the box its card floats: 0.25 m (about 10″). Source: interpretation.
+    static let cardDistance = 0.25
+
+    /// Where the active piece's card is centered: over the box, and under a ceiling piece's, which has the ceiling over
+    /// it.
+    public var cardPoint: SIMD3<Double> {
+        let height = placementClass == .ceiling ? -Self.cardDistance : pose.boxHeight + Self.cardDistance
+        return pose.translation + SIMD3(0, height, 0)
+    }
 }
 
 /// The way toward the target, drawn on the floor or in the wall's plane.
@@ -299,6 +309,13 @@ public struct PlacementRow: Sendable, Equatable, Identifiable {
     public var itemIDs: [String]
     public var placed: Int
     public var isActive: Bool
+    /// The piece choosing the row makes active: its first to place, or its first once all are settled.
+    public var nextItemID: String
+    /// Why the row has pieces to place that the owner has dealt with before: sent back by an edit, or skipped. The active
+    /// row leaves out the first, which its guidance says.
+    public var note: String?
+
+    public var isPlaced: Bool { placed == itemIDs.count }
 }
 
 extension PlacementSession {
@@ -341,11 +358,16 @@ extension PlacementSession {
         }
         return groups.map { group in
             let placed = group.count { state(of: $0.itemID) == .placed }
+            let skipped = group.count { state(of: $0.itemID) == .skipped }
+            let isActive = group.contains { $0.itemID == activeItemID }
+            var note = skipped > 0 ? PlacementText.skipped(skipped, of: group.count) : nil
+            if !isActive, group.contains(where: { sentBack.contains($0.itemID) }) { note = PlacementText.sentBack }
             return PlacementRow(
                 id: group[0].groupID,
                 title: PlacementText.rowTitle(name: group[0].name, placed: placed, of: group.count),
                 itemIDs: group.map(\.itemID), placed: placed,
-                isActive: group.contains { $0.itemID == activeItemID })
+                isActive: isActive,
+                nextItemID: (group.first { state(of: $0.itemID) == .toPlace } ?? group[0]).itemID, note: note)
         }
     }
 

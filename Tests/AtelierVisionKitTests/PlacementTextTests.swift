@@ -104,7 +104,8 @@ struct PlacementTextTests {
         #expect(PlacementText.touchError(.offTheWall) == "That pinch was off the wall. Pinch the piece's corners.")
         #expect(
             PlacementText.touchError(.noWall)
-                == "Drawing Room cannot tell which wall this piece hangs on. Place it by eye and choose Placed.")
+                == "Drawing Room cannot tell which wall this piece hangs on. Place it by eye and choose "
+                + "Place Here Anyway.")
         #expect(PlacementText.touchError(.pointsTooClose) == "Those pinches were too close together. Try again.")
         #expect(PlacementText.touchError(.notFinite) == "That pinch could not be read. Try again.")
         #expect(PlacementText.touchError(.wrongCount) == "That pinch could not be read. Try again.")
@@ -131,6 +132,8 @@ struct PlacementTextTests {
         #expect(PlacementText.rowTitle(name: "Sofa", placed: 1, of: 1) == "Sofa")
         #expect(PlacementText.rowTitle(name: "Armchair", placed: 1, of: 2) == "Armchair: 1 of 2 placed")
         #expect(PlacementText.header(placed: 3, of: 11) == "PLACE PIECES  3 of 11")
+        #expect(PlacementText.skipped(1, of: 1) == "Skipped")
+        #expect(PlacementText.skipped(1, of: 2) == "1 skipped")
     }
 
     @Test func fixedWordsAndNumbers() {
@@ -151,7 +154,10 @@ struct PlacementTextTests {
         #expect(
             PlacementText.handsDenied
                 == "Drawing Room cannot see your hands. Allow hand tracking in Settings, or place by eye and choose "
-                + "Placed.")
+                + "Place Here Anyway.")
+        #expect(
+            PlacementText.trackingLost
+                == "The Vision Pro has lost track of the room. Look around it: placing goes on once it is found.")
     }
 
     @Test func hangingHeightNamesTheCenterAndTheTop() throws {

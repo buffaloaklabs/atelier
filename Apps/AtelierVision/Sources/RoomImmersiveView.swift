@@ -6,18 +6,25 @@ import SwiftUI
 import simd
 
 /// The room in the real one (decision 528): a root entity in the room's frame, placed where the alignment puts it or
-/// at the room's tracked world anchor, holding the outline, the pieces and the paint (decision 847); the alignment
-/// panel beside the owner; and a pinch on the real room's mesh, which the two-corner alignment reads.
+/// at the room's tracked world anchor, holding the outline, the pieces and the paint (decision 847), and while the
+/// owner places the real pieces, their ghosts, the guidance and its card (decision 1304); the alignment's or the
+/// placement's panel beside the owner; and a pinch on the real room's mesh, which the two-corner alignment reads, or on
+/// a ghost, which makes its piece the active one.
 struct RoomImmersiveView: View {
     static let spaceID = "room"
 
     let model: HeadsetModel
     let tracking: RoomTracking
+    let pieceTracking: PieceTracking
+    @Environment(\.scenePhase) private var scenePhase
     @State private var root = Entity()
     @State private var outline = Entity()
     @State private var pieces = Entity()
     @State private var paint = Entity()
+    @State private var ghosts = Entity()
+    @State private var guidance = Entity()
     @State private var textures = TextureStore()
+    @State private var ghostModels = GhostModelStore()
 
     /// What the paint is built from: rebuilt when any of it changes.
     private struct PaintState: Equatable {
@@ -26,10 +33,12 @@ struct RoomImmersiveView: View {
         var panels: [WallPanel]
     }
 
-    /// What the pieces are built from: the scene, and the rugs whose image the paint draws in place of their box.
+    /// What the pieces are built from: the scene, the rugs whose image the paint draws in place of their box, and
+    /// whether the owner is placing, when the ghosts stand in for them.
     private struct PiecesState: Equatable {
         var sendID: UUID?
         var paintedRugs: Set<String>
+        var isPlacing: Bool
     }
 
     var body: some View {
@@ -37,35 +46,78 @@ struct RoomImmersiveView: View {
             root.addChild(outline)
             root.addChild(pieces)
             root.addChild(paint)
+            root.addChild(ghosts)
+            root.addChild(guidance)
+            if let card = attachments.entity(for: "card") {
+                card.components.set(BillboardComponent())
+                root.addChild(card)
+            }
             content.add(root)
             content.add(tracking.meshRoot)
             if let panel = attachments.entity(for: "panel") {
                 panel.position = [0, 1.2, -0.8]
                 content.add(panel)
             }
-        } update: { _, _ in
+        } update: { _, attachments in
             place()
+            placeCard(attachments.entity(for: "card"))
         } attachments: {
             Attachment(id: "panel") {
-                AlignmentPanel(model: model, tracking: tracking)
+                if isPlacing {
+                    PlacementPanel(model: model, tracking: tracking, pieceTracking: pieceTracking)
+                } else {
+                    AlignmentPanel(model: model, tracking: tracking)
+                }
+            }
+            Attachment(id: "card") {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if let guidance = model.placementGuidance(facingWorld: tracking.facing(), now: context.date) {
+                        PlacementCard(model: model, guidance: guidance)
+                    }
+                }
             }
         }
         .gesture(
             SpatialTapGesture().targetedToAnyEntity().onEnded { value in
+                if value.entity.name.hasPrefix(GhostEntities.namePrefix) {
+                    model.placementActivate(String(value.entity.name.dropFirst(GhostEntities.namePrefix.count)))
+                    return
+                }
                 guard value.entity.name == RoomTracking.meshName else { return }
                 let point = value.convert(value.location3D, from: .local, to: .scene)
                 model.alignment.pinched(Vec2(x: Double(point.x), z: Double(point.z)))
-            }
+            },
+            // The pinch that measures a corner is no tap: let go once the reading is made, it would choose whichever
+            // ghost the owner was looking at.
+            isEnabled: model.placement?.isMeasuring != true
         )
         .task { await tracking.run(model: model) }
-        .task(id: PiecesState(sendID: model.scene?.message.sendID, paintedRugs: paintedRugs)) { await rebuild() }
+        .task(id: piecesState) { await rebuild() }
         .task(id: PaintState(sendID: model.scene?.message.sendID, paint: model.paint, panels: model.panels)) {
             await rebuildPaint()
         }
         .task(id: model.rememberedAnchorID) { tracking.syncAnchor(model: model) }
+        .task(id: model.placementGhosts) { rebuildGhosts() }
+        .task(id: ghostModelKey) { await loadGhostModel() }
+        .task(id: drawnGuidance) { rebuildGuidance() }
+        .task(id: isPlacing) {
+            // `run` returns once reading has started, and only `stop` ends it.
+            if isPlacing {
+                await pieceTracking.run(model: model)
+            } else {
+                pieceTracking.stop()
+                ghostModels.removeAll()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // The owner may be back from allowing hand tracking in Settings.
+            guard phase == .active else { return }
+            Task { if isPlacing { await pieceTracking.run(model: model) } }
+        }
         .onAppear { tracking.isOpen = true }
         .onDisappear {
             tracking.stop()
+            pieceTracking.stop()
             tracking.isOpen = false
         }
     }
@@ -78,9 +130,12 @@ struct RoomImmersiveView: View {
         }
         root.isEnabled = true
         root.transform = Transform(matrix: matrix)
-        outline.isEnabled = model.alignment.showsOutline
+        // The placement panel asks the owner to check the outline against the walls.
+        outline.isEnabled = model.alignment.showsOutline || (isPlacing && model.alignment.showsPieces)
         pieces.isEnabled = model.alignment.showsPieces
         paint.isEnabled = model.alignment.showsPieces
+        ghosts.isEnabled = model.alignment.showsPieces
+        guidance.isEnabled = model.alignment.showsPieces
         if case .confirming = model.alignment.phase {
             pieces.components.set(OpacityComponent(opacity: 0.6))
             paint.components.set(OpacityComponent(opacity: 0.6))
@@ -88,6 +143,34 @@ struct RoomImmersiveView: View {
             pieces.components.remove(OpacityComponent.self)
             paint.components.remove(OpacityComponent.self)
         }
+    }
+
+    /// The card at the active ghost's own point for it, turned to the owner; hidden with the ghosts.
+    private func placeCard(_ card: Entity?) {
+        guard let active = activeGhost, model.alignment.showsPieces else {
+            card?.isEnabled = false
+            return
+        }
+        card?.isEnabled = true
+        card?.position = SIMD3<Float>(active.cardPoint)
+    }
+
+    private var isPlacing: Bool { model.placement != nil }
+
+    private var activeGhost: PlacementGhost? {
+        model.placementGhosts.first { $0.strength == .active }
+    }
+
+    private var ghostModelKey: GhostModelStore.Key? { GhostModelStore.Key(activeGhost) }
+
+    /// The guidance as it is drawn: no point or color of it depends on where the owner faces or on the time, so neither
+    /// is given, and it changes only when the drawing does.
+    private var drawnGuidance: PlacementGuidance? {
+        model.placementGuidance(facingWorld: nil, now: .distantPast)
+    }
+
+    private var piecesState: PiecesState {
+        PiecesState(sendID: model.scene?.message.sendID, paintedRugs: paintedRugs, isPlacing: isPlacing)
     }
 
     private var paintedRugs: Set<String> {
@@ -113,20 +196,36 @@ struct RoomImmersiveView: View {
     /// The scene's outline and pieces, built apart and swapped in at once, only if this scene is still the one shown
     /// when they are ready, so two rebuilds that overlap leave no stray pieces (decision 533).
     private func rebuild() async {
-        let sendID = model.scene?.message.sendID
-        let placed = model.pieces
-        let painted = paintedRugs
+        let state = piecesState
+        let placed = state.isPlacing ? model.piecesShownWhilePlacing : model.pieces
         let newOutline = Entity()
         let newPieces = Entity()
         if let scene = model.scene {
             newOutline.addChild(FloorOutline.make(scene.message.room))
-            newPieces.addChild(await PieceEntities.make(placed, painted: painted))
+            newPieces.addChild(await PieceEntities.make(placed, painted: state.paintedRugs))
         }
-        guard !Task.isCancelled, model.scene?.message.sendID == sendID, paintedRugs == painted else { return }
+        guard !Task.isCancelled, piecesState == state else { return }
         outline.children.removeAll()
         pieces.children.removeAll()
         outline.addChild(newOutline)
         pieces.addChild(newPieces)
+    }
+
+    /// The ghosts as they are now, with the active one's model if it has loaded: nothing here waits, so the old ones go
+    /// and the new ones come in one frame. None are left when placing ends, nor is anything a tap could land on.
+    private func rebuildGhosts() {
+        ghosts.children.removeAll()
+        ghosts.addChild(GhostEntities.make(model.placementGhosts, models: ghostModels))
+    }
+
+    /// Loads the active ghost's model apart from the ghosts, which are drawn again once it is ready.
+    private func loadGhostModel() async {
+        if let key = ghostModelKey, await ghostModels.load(key) { rebuildGhosts() }
+    }
+
+    private func rebuildGuidance() {
+        guidance.children.removeAll()
+        if let drawnGuidance { guidance.addChild(GuidanceEntities.make(drawnGuidance)) }
     }
 
     /// The paint, built apart and swapped in at once, only if the paint it was built from is still the model's.

@@ -13,9 +13,10 @@ final class PieceTracking {
     private(set) var problem: String?
 
     @ObservationIgnored private var session: ARKitSession?
-    @ObservationIgnored private var updates: Task<Void, Never>?
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
 
-    /// Reads the hands until `stop()`, asking for hand tracking the first time.
+    /// Reads the hands until `stop()`, asking for hand tracking the first time; returns once reading has started. Called
+    /// again after a refusal, it looks whether the owner has allowed it since; while reading it does nothing.
     func run(model: HeadsetModel) async {
         guard session == nil else { return }
         guard HandTrackingProvider.isSupported else {
@@ -43,22 +44,41 @@ final class PieceTracking {
             return
         }
         problem = nil
-        updates = Task { [weak self] in
-            for await update in hands.anchorUpdates { self?.hand(update, model: model) }
-        }
+        tasks = [
+            Task { [weak self] in
+                for await update in hands.anchorUpdates { self?.hand(update, model: model) }
+            },
+            Task { [weak self] in
+                for await event in session.events where Self.endsReading(event) {
+                    guard let self, self.session === session else { return }
+                    refuse()
+                    return
+                }
+            },
+        ]
     }
 
     func stop() {
-        updates?.cancel()
-        updates = nil
+        for task in tasks { task.cancel() }
+        tasks = []
         session?.stop()
         session = nil
+        problem = nil
     }
 
-    /// The hands cannot be read; the next `run(model:)` asks again.
+    /// The hands cannot be read, or no longer can; the next `run(model:)` asks again.
     private func refuse() {
-        session = nil
+        stop()
         problem = PlacementText.handsDenied
+    }
+
+    /// Whether hand tracking was withdrawn, or its provider stopped, after it had started.
+    private static func endsReading(_ event: ARKitSession.Event) -> Bool {
+        switch event {
+        case .authorizationChanged(let type, let status): type == .handTracking && status != .allowed
+        case .dataProviderStateChanged(_, let state, _): state == .stopped
+        @unknown default: false
+        }
     }
 
     /// Both tips of a tracked hand, at the update's own time. A tip ARKit is not tracking gives nothing.
