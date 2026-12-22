@@ -41,6 +41,39 @@ final class EditSessionTests {
 
     private enum Failure: Error { case notApplied }
 
+    /// The playbook read again: the layout is rescored under the profile it names as that now is, and undo and redo go
+    /// on as they were (decision 1250).
+    @Test func newProfilesRescoreTheLayoutAndKeepItsSteps() throws {
+        func learned(_ measure: TendencyMeasure) -> DesignProfile {
+            .learnedOnly([Tendency(measure: measure, minimum: 0.01, maximum: nil)])
+        }
+        let store = try store()
+        var session = try EditSession.open(
+            store: store, variant: "good", room: try PreparedRoom(store.room()), profiles: [learned(.floated)])
+        let plain = session.report
+        _ = try requireApplied(try session.apply(.setProfile(profileID: DesignProfile.learnedOnlyID)))
+        _ = try requireApplied(try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.35, z: 0.75))))
+        try #require(try session.undo())
+        let (layout, history) = (session.layout, try store.history().count)
+        #expect(session.report.deferrals?.contains { $0.ruleID == "balance" } != true)
+
+        session.adoptProfiles([learned(.symmetry)])
+        #expect(try store.history().count == history)
+        #expect(session.layout == layout)
+        #expect(session.profile == learned(.symmetry))
+        #expect(session.report.deferrals?.contains { $0.ruleID == "balance" } == true)
+        #expect(session.canUndo && session.canRedo)
+        #expect(try session.redo())
+        #expect(session.profile == learned(.symmetry))
+
+        // With its profile gone the layout is judged as none, and an undo past the style is as before.
+        session.adoptProfiles([])
+        #expect(session.profile == nil && session.report.profileID == nil)
+        #expect(try session.undo())
+        #expect(try session.undo())
+        #expect(session.report == plain)
+    }
+
     @Test func severalMovesAreOneStep() throws {
         var session = try openGood()
         let original = session.layout

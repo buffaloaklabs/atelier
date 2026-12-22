@@ -53,6 +53,9 @@
         /// What reads the Claude account the app's Claude calls bill to, for Settings' Accounts pane (decision 1181):
         /// `claude auth status --json`, from `AtelierStudioModels`; `nil` says no reader is linked.
         public var claudeAccount: (any ClaudeAccountReading)?
+        /// Where the owner's choices are recorded (decision 1246): `TasteLog` over the data directory, from
+        /// `AtelierStudioModels`; `nil` records nothing.
+        public var taste: (any TasteRecording)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -66,8 +69,9 @@
             makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
             appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
             plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil,
-            claudeAccount: (any ClaudeAccountReading)? = nil
+            claudeAccount: (any ClaudeAccountReading)? = nil, taste: (any TasteRecording)? = nil
         ) {
+            self.taste = taste
             self.claudeAccount = claudeAccount
             self.pieceStyleJudge = pieceStyleJudge
             self.plugins = plugins
@@ -112,8 +116,11 @@
         /// The services a launch keeps: under `--listing-script`, secrets in memory with a made-up key in place of the
         /// given store, set before any scene reads them, so a scripted launch never reaches the Keychain (decision 451).
         /// Neither a scripted nor a screenshot launch collects Send to Drawing Room's live inbox, so neither moves the
-        /// owner's waiting products into a made-up data directory (decision 502).
+        /// owner's waiting products into a made-up data directory (decision 502). Only a launch the owner acts in alone
+        /// keeps the taste log (`recordsTaste(arguments:)`).
         static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
+            var services = services
+            if !recordsTaste(arguments: arguments) { services.taste = nil }
             // A screenshot launch never reads the owner's Keychain either: Settings shows no key (the review's M11).
             let scripted = arguments.contains("--listing-script") || arguments.contains("--listing-rows")
             guard
@@ -135,6 +142,20 @@
                 replaced.listingInbox = URL(fileURLWithPath: arguments[index + 1])
             }
             return replaced
+        }
+
+        /// The options of a launch that records the owner's choices: they say which house, room and layout to open and
+        /// how the window looks, and do nothing in the owner's place.
+        private nonisolated static let optionsThatRecordTaste: Set<String> = [
+            "--house", "--room", "--layout", "--reference", "--hide-sidebar", "--appearance", "--increase-contrast",
+            "--reduce-transparency",
+        ]
+
+        /// Whether a launch records in the taste log (decision 1246): only on the owner's own house, with no option
+        /// that takes a screenshot, opens made-up data or edits by itself. An option added later records nothing until
+        /// it is listed.
+        nonisolated static func recordsTaste(arguments: [String]) -> Bool {
+            arguments.dropFirst().filter { $0.hasPrefix("--") }.allSatisfy(optionsThatRecordTaste.contains)
         }
 
         /// The name of AppKit's default that makes a launch neither read the saved window state nor write over it: the
@@ -184,6 +205,8 @@
                         .tabItem { Label("Catalogs", systemImage: "books.vertical") }
                     AccountSettingsView(reader: StudioLaunch.services.claudeAccount)
                         .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
+                    TasteSettingsView(model: StudioLaunch.taste(), options: StudioLaunch.shared.options)
+                        .tabItem { Label("Taste", systemImage: "star") }
                 }
             }
         }
@@ -209,6 +232,40 @@
         }
 
         static func setCatalogsDirectory(_ url: URL) { catalogsDirectory = url }
+
+        /// The Taste tab's state (decision 1250): made once, on first use, over the store the window records in. A launch
+        /// that keeps no taste log has no store, so its tab does not read the owner's data.
+        /// Under `--taste-script` the store is the script's (decision 1251).
+        private static var tasteModel: TasteModel?
+        static func taste() -> TasteModel {
+            if let tasteModel { return tasteModel }
+            let environment = playbookEnvironment
+            let made = TasteModel(
+                store: services.taste, loadPlaybook: { StudioPlaybook.load(environment: environment) },
+                onChange: { Task { await shared.model?.reloadPlaybook() } },
+                settleWrites: { await shared.model?.waitForTasteWrites() },
+                inTasteTurn: { work in
+                    if let model = shared.model { await model.inTasteTurn(work) } else { await work() }
+                },
+                onHistoryDeleted: { shared.model?.readRatings() })
+            tasteModel = made
+            return made
+        }
+
+        /// The environment the playbook is read under: the process's, whose data directory holds the owner's override,
+        /// profile and accepted targets, or under `--taste-script` one whose data directory is the script's folder.
+        private static var playbookEnvironment = ProcessInfo.processInfo.environment
+
+        /// Installs `--taste-script`'s made-up log in a fresh temporary folder and makes it the launch's store, which
+        /// `servicesForLaunch` left without one. No launch by hand can so write into the owner's log, whatever its data
+        /// directory (decision 1251).
+        private static func installTasteScript(_ url: URL, house: House) throws {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "atelier-taste-\(UUID().uuidString)")
+            playbookEnvironment["ATELIER_DATA_DIR"] = folder.path
+            let store = TasteLog(directory: folder.appending(path: "taste"))
+            services.taste = store
+            try TasteScript.load(url).install(into: store, house: house)
+        }
 
         /// The services' secret store, made once: the given one, else one in memory for the launch.
         static let secrets: any SecretStore = services.secrets ?? InMemorySecretStore()
@@ -341,6 +398,7 @@
         /// window watches its house's folder for another Mac's changes and may move or switch the house (decisions
         /// 754 and 755); a launch that names a house or takes a screenshot does neither.
         private func start(_ model: StudioModel, location: HouseLocation) {
+            model.continueTaste(from: self.model)
             self.model = model
             if options.readsHouseLocation {
                 let services = StudioLaunch.services
@@ -1052,7 +1110,17 @@
         }
 
         private static func open(_ options: StudioLaunchOptions, house: House) throws -> StudioModel {
-            let loaded = StudioPlaybook.load()
+            // Before the playbook is read, which takes the script's accepted targets.
+            var tasteProblem: String?
+            if let script = options.tasteScript {
+                do {
+                    try installTasteScript(script, house: house)
+                } catch {
+                    tasteProblem = "The taste script could not be installed: \(error)"
+                }
+            }
+            let environment = playbookEnvironment
+            let loaded = StudioPlaybook.load(environment: environment)
             var services = StudioLaunch.services
             if let script = options.designScript {
                 // A made-up designer, critic and tally: no model call and no ledger entry (decision 377).
@@ -1075,6 +1143,9 @@
             let model = StudioModel(
                 house: house, playbook: try? loaded?.get(), pieceExtractor: services.pieceExtractor,
                 designer: services.designer, critic: services.critic, calls: services.calls)
+            model.taste = services.taste
+            model.tasteProvider = { StudioLaunch.taste() }
+            model.playbookLoader = { StudioPlaybook.load(environment: environment) }
             if let now = options.now {
                 model.designClock = { now }
                 model.waitingListingsClock = { now }
@@ -1284,6 +1355,7 @@
             if options.renameHouse { model.openRenameHouse() }
             if options.generationSettings { model.showsGenerationSettings = true }
             if options.accountSettings { model.showsAccountSettings = true }
+            if options.tastePane { model.showsTaste = true }
 
             switch loaded {
             case nil:
@@ -1293,7 +1365,7 @@
                     message: "The design playbook could not be loaded (\(error.description)), so layouts are judged "
                         + "with no profile.")
             case .success?:
-                break
+                if let tasteProblem { model.notice = .init(message: tasteProblem) }
             }
             return model
         }
@@ -1325,6 +1397,9 @@
             await model?.waitForCoveringCatalogs()
             StudioLaunch.watchdog?.reached("reading the plugin to install")
             await model?.catalogsModel?.waitForIdle()
+            StudioLaunch.watchdog?.reached("reading the taste log")
+            await model?.waitForTasteWrites()
+            if options.tastePane { await StudioLaunch.taste().refresh() }
             StudioLaunch.watchdog?.reached("drawing the piece sheet's model")
             await model?.waitForPieceSheetPreview()
             await model?.waitForPieceSheetArtPreview()

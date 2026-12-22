@@ -172,6 +172,7 @@
             ScrollView([.horizontal, .vertical]) {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     Section {
+                        if model.comparesRatings { StarsRow(model: model, layout: layout, scrollX: scrollX) }
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             RuleRow(model: model, row: row, layout: layout, isOdd: index % 2 == 1, scrollX: scrollX)
                         }
@@ -350,6 +351,59 @@
                 Color(nsColor: .controlBackgroundColor)
                 background(selected: selected)
             }
+        }
+    }
+
+    /// Each layout's stars, above the rules whatever their order (decision 1247). A double click on a cell edits that
+    /// layout, as a rule's does.
+    private struct StarsRow: View {
+        @Environment(\.studioColors) private var colors
+        @Environment(\.studioAppearance) private var appearance
+        let model: StudioModel
+        let layout: ColumnLayout
+        let scrollX: CGFloat
+
+        var body: some View {
+            HStack(spacing: 0) {
+                ForEach(layout.scrolling, id: \.self) { index in cell(index) }
+            }
+            .padding(.leading, layout.frozenWidth)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .overlay(alignment: .topLeading) {
+                HStack(spacing: 0) {
+                    Text("Stars")
+                        .font(.callout)
+                        .padding(.horizontal, 10)
+                        .frame(width: RuleTable.nameWidth, height: RuleTable.rowHeight, alignment: .leading)
+                        .overlay(alignment: .trailing) { ColumnRule() }
+                    ForEach(layout.pinned, id: \.self) { index in cell(index) }
+                }
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(alignment: .trailing) { FrozenEdge() }
+                .offset(x: scrollX)
+            }
+            .overlay(alignment: .bottom) { Divider() }
+        }
+
+        private func cell(_ index: Int) -> some View {
+            let variant = layout.columns[index].id
+            let state = model.ratingState(variant: variant)
+            return Text(state.stars.map(TasteText.stars) ?? "")
+                .font(.callout)
+                .foregroundStyle(state.isStale ? colors.secondaryText : colors.accent)
+                .opacity(RatingStars.opacity(of: state, in: appearance))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .frame(width: RuleTable.columnWidth, height: RuleTable.rowHeight, alignment: .trailing)
+                .overlay(alignment: .trailing) { ColumnRule() }
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { model.edit(variant) }
+                .help(
+                    [state.isStale ? TasteText.ratedBeforeEdits : "", state.note].filter { !$0.isEmpty }.joined(
+                        separator: "\n")
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(variant): \(TasteText.accessibilityLabel(state))")
         }
     }
 

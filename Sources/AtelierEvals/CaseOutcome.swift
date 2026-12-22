@@ -236,7 +236,7 @@ extension CaseOutcome {
     }
 
     /// The `key` of an outcome for `caseID`, `model` and `path`, and `profileID` when it is set.
-    static func key(caseID: String, model: String, path: String, profileID: String? = nil) -> String {
+    public static func key(caseID: String, model: String, path: String, profileID: String? = nil) -> String {
         let key = "\(caseID)|\(model)|\(path)"
         return profileID.map { "\(key)|\($0)" } ?? key
     }
