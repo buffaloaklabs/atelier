@@ -220,8 +220,8 @@ struct AlternativeResolutionTests {
                 "\(layout.item("plant-1")!.position): \(PieceFit.plainScore(report))")
         }
         let made = try proposals(
-            await alternatives(
-                .item(id: "plant-1"), in: context,
+            await EditResolver.resolve(
+                [.tryAlternative(scope: .item(id: "plant-1"))], in: context, shouldStop: { false },
                 solve: returning([good, near[0], away[0], near[1]] + away.dropFirst(), in: context.room)))
         // One item's difference is its own distance, however many items the room holds; at most three are offered.
         #expect(made.map { $0.layout.item("plant-1")?.position } == spots.prefix(3).map { Optional($0) })
@@ -306,6 +306,150 @@ struct AlternativeResolutionTests {
             #expect(operations(proposal).first == .lock(itemID: "sofa-1"))
             #expect(proposal.title.hasPrefix("Lock sofa-1; Another arrangement of the reading zone"))
             #expect(proposal.baseLayout == context.layout)
+        }
+    }
+
+    // MARK: - With direct edits
+
+    /// `good` with the bookshelf and the plant in a zone of their own, `spare`.
+    private func goodWithSpareZone() throws -> Layout {
+        var layout = try good()
+        layout.zones.append(Zone(id: "spare", purpose: .storage))
+        for id in ["bookshelf-1", "plant-1"] { layout = try changing(layout, id) { $0.zoneID = "spare" } }
+        return layout
+    }
+
+    /// The bookshelf the owner moved is kept for the solver and stays where the owner put it, though a solver that moved
+    /// it would have; the plant is still arranged.
+    @Test func anItemMovedDirectlyIsHeldOutOfTheArrangement() async throws {
+        let context = try context(goodWithSpareZone())
+        let solved = Mutex<SolverInput?>(nil)
+        let spots = [Vec2(x: 0.25, z: 4.6), Vec2(x: 4.05, z: 1.3)]
+        let layouts = try spots.map { spot in
+            try changing(try plant(at: spot.x, spot.z, in: context.layout), "bookshelf-1") { $0.position.z = 3.2 }
+        }
+        let answer = returning(layouts, in: context.room)
+        let made = try proposals(
+            await EditResolver.resolve(
+                [
+                    .move(itemID: "bookshelf-1", direction: .towardWall(wallID: "wall-2"), distance: 0.05),
+                    .tryAlternative(scope: .zone(id: "spare")),
+                ], in: context, shouldStop: { false },
+                solve: { input in
+                    solved.withLock { $0 = input }
+                    return await answer(input)
+                }))
+        let input = try #require(solved.withLock { $0 })
+        #expect(input.intent.items.map(\.id) == ["plant-1"])
+        #expect(abs(try #require(input.keptItems.first { $0.id == "bookshelf-1" }).position.z - 3.35) < 1e-9)
+        #expect(made.map { $0.layout.item("plant-1")?.position } == spots.map { Optional($0) })
+        for proposal in made {
+            let shelf = try #require(proposal.layout.item("bookshelf-1"))
+            #expect(abs(shelf.position.z - 3.35) < 1e-9)
+            #expect(!shelf.locked)
+            #expect(operations(proposal).count == 2)
+        }
+    }
+
+    /// The owner's turn of the only item in scope is proposed alone; an arrangement would have moved it again.
+    @Test func nothingLeftToArrangeLeavesTheDirectEdit() async throws {
+        let context = try context(goodWithSpareZone())
+        let layouts = [try plant(at: 0.25, 4.6, in: context.layout)]
+        for (scope, note) in [
+            (AlternativeScope.item(id: "plant-1"), "plant-1 stays where the rest of this request puts it."),
+            (.zone(id: "spare"), "Nothing in the spare zone is left to arrange after the rest of this request."),
+        ] {
+            var edits: [RequestedEdit] = [.rotate(itemID: "plant-1", target: .quarterLeft)]
+            if case .zone = scope {
+                edits.append(.move(itemID: "bookshelf-1", direction: .towardWall(wallID: "wall-2"), distance: 0.05))
+            }
+            let made = try proposals(
+                await EditResolver.resolve(
+                    edits + [.tryAlternative(scope: scope)], in: context, shouldStop: { false },
+                    solve: returning(layouts, in: context.room)))
+            #expect(made.count == 1)
+            let proposal = try #require(made.first)
+            #expect(operations(proposal).count == edits.count)
+            #expect(proposal.layout.item("plant-1")?.position == context.layout.item("plant-1")?.position)
+            #expect(proposal.layout.item("plant-1")?.yawDegrees == 90)
+            #expect(proposal.notes == [note])
+        }
+    }
+
+    /// A plan move of `id`, as a search's proposal over `context`'s layout.
+    private func moving(_ id: String, to position: Vec2, in context: EditResolverContext) throws -> EditProposal {
+        try EditResolver.proposal(
+            [.move(itemID: id, position: position)], title: "Another arrangement of the room",
+            stepName: "Try an Alternative", notes: [], requested: .tryAlternative(scope: .room), in: context
+        ).get()
+    }
+
+    /// A search whose proposals cannot follow the direct edits leaves the direct edits, not `sameItemTwice`'s words;
+    /// when only some cannot, the rest are numbered without a gap.
+    @Test func proposalsThatCannotFollowTheDirectEditsAreLeftOut() throws {
+        let context = try context()
+        let direct = EditResolver.directPart(
+            [.move(itemID: "plant-1", direction: .towardWall(wallID: "wall-4"), distance: 0.1)], in: context)
+        #expect(direct.operations.count == 1)
+        let clash = try moving("plant-1", to: Vec2(x: 0.25, z: 4.6), in: context)
+        let search = RequestedEdit.tryAlternative(scope: .room)
+
+        let alone = try proposals(
+            EditResolver.finish(.proposals([clash]), of: search, direct: direct, dropped: [], in: context))
+        #expect(alone.count == 1)
+        #expect(alone.first.map(operations) == direct.operations)
+        #expect(alone.first?.notes == ["Found nothing for another arrangement of the room."])
+
+        let others = try [3.35, 3.4].map { try moving("bookshelf-1", to: Vec2(x: 0.175, z: $0), in: context) }
+        let made = try proposals(
+            EditResolver.finish(
+                .proposals([others[0], clash, others[1]]), of: search, direct: direct, dropped: [], in: context))
+        #expect(made.count == 2)
+        #expect(made.first?.title.hasSuffix("Another arrangement of the room, 1 of 2") == true)
+        #expect(made.last?.title.hasSuffix("Another arrangement of the room, 2 of 2") == true)
+    }
+
+    /// Another seed cannot mend a layout that fails a hard rule where the scope does not reach.
+    @Test func aLayoutThatFailsAHardRuleIsToBeRepairedFirst() async throws {
+        let context = try context(
+            fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing"))
+        #expect(!context.report.isValid)
+        let none = returning([], in: context.room)
+        let words =
+            "No other arrangement of plant-1 scores within 5% of this one. This layout fails a hard rule; repair it first."
+        #expect(await alternatives(.item(id: "plant-1"), in: context, solve: none) == .refusal(words))
+    }
+
+    /// `reading-chair-1` comes before the lamp it faces in the layout, and may turn to the lamp's bearing only once the
+    /// lamp has moved, so its turn must be the last operation.
+    @Test func aSeatTurnsToItsFocalPointAfterThatHasMoved() async throws {
+        let playbook = try Playbook.load(from: repoRoot.appending(path: "Playbook"))
+        let angled = playbook.profiles.first { $0.id == "eclectic-bohemian" }
+        let profile = try #require(angled)
+        var base = try good()
+        base.provenance.profileID = profile.id
+        let zone = try #require(base.zones.firstIndex { $0.id == "reading" })
+        base.zones[zone].focalPoint = .item(id: "floor-lamp-1")
+        let context = try context(base, profile: profile)
+        let layouts = try [Vec2(x: 4.05, z: 1.3), Vec2(x: 4.05, z: 1.5), Vec2(x: 0.25, z: 4.0)].map { spot in
+            var layout = try changing(base, "floor-lamp-1") { $0.position = spot }
+            let chair = try #require(layout.item("reading-chair-1"))
+            let yaw = try #require(
+                ProfileYaws.focalYaw(for: chair, zone: layout.zones[zone], in: context.room, layout: layout))
+            layout = try changing(layout, "reading-chair-1") { $0.yawDegrees = yaw }
+            return layout
+        }
+        let made = try proposals(
+            await alternatives(.zone(id: "reading"), in: context, solve: returning(layouts, in: context.room)))
+        #expect(!made.isEmpty)
+        for proposal in made {
+            guard case .rotate("reading-chair-1", let yaw) = operations(proposal).last else {
+                Issue.record("The chair's turn is not last: \(operations(proposal))")
+                continue
+            }
+            let steps = ProfileYaws.steps(in: context.room)
+            #expect(
+                steps.allSatisfy { DirectEdits.turn(from: $0, to: yaw) > RoomDirections.mergeTolerance })
         }
     }
 

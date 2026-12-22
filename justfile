@@ -30,7 +30,7 @@ test:
 solver-targets:
     swift build --configuration release -Xswiftc -enable-testing --build-tests
     ATELIER_SOLVER_TARGETS=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter solvesEveryFixtureIntent
-    ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|SolverProfilePinTests|LookaheadTests|FasterFieldTests|LayoutImproverReleaseTests|GridCostTests' --skip solvesEveryFixtureIntent
+    ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|SolverProfilePinTests|LookaheadTests|FasterFieldTests|LayoutImproverReleaseTests|GridCostTests|AlternativeResolutionTests' --skip solvesEveryFixtureIntent
 
 # Everything that must pass at the end of each phase of a plan and before a branch is merged (decision 470).
 check: lint test schema-check fixtures

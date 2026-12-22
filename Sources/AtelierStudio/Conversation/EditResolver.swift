@@ -17,6 +17,14 @@ public enum EditResolver {
     public static func resolve(
         _ edits: [RequestedEdit], in context: EditResolverContext, shouldStop: @Sendable () -> Bool = { false }
     ) async -> EditResolution {
+        await resolve(edits, in: context, shouldStop: shouldStop, solve: { await LayoutSolver.solve($0) })
+    }
+
+    /// `resolve(_:in:shouldStop:)` with `solve` placing an arrangement's items, so a test can stand in for the solver.
+    static func resolve(
+        _ edits: [RequestedEdit], in context: EditResolverContext, shouldStop: @Sendable () -> Bool,
+        solve: @escaping AlternativeResolution.Solve
+    ) async -> EditResolution {
         guard !edits.isEmpty else { return .question("What should change in this layout?") }
         let searches = edits.filter(\.isResolvedBySearch)
         let dropped = searches.dropFirst().map(ConversationText.oneRequestAtATime)
@@ -26,14 +34,17 @@ public enum EditResolver {
             return directResolution(direct, extraNotes: dropped, in: context)
         }
         if shouldStop() { return .proposals([]) }
-        let resolution = await searchResolution(search, base: direct.layout, in: context, shouldStop: shouldStop)
+        let resolution = await searchResolution(
+            search, base: direct.layout, holding: direct.placedItemIDs, in: context, shouldStop: shouldStop,
+            solve: solve)
         return finish(resolution, of: search, direct: direct, dropped: dropped, in: context)
     }
 
     /// A search's result with the request's direct edits: its question as it is; its refusal as a note on the direct
     /// edits' proposal, or the result when there is none; its proposals each with the direct edits first. A search that
-    /// proposes nothing leaves the direct edits' proposal with the note "Found nothing for <it>.", or nothing when
-    /// there is none.
+    /// proposes nothing, or nothing that can follow the direct edits, leaves the direct edits' proposal with the note
+    /// "Found nothing for <it>.", or nothing when there is none. Arrangements, which share one title, are numbered here,
+    /// after any is left out: ", 1 of 3".
     static func finish(
         _ resolution: EditResolution, of search: RequestedEdit, direct: DirectPart, dropped: [String],
         in context: EditResolverContext
@@ -58,17 +69,37 @@ public enum EditResolver {
                 case .failure(let words): failures.append(words.text)
                 }
             }
-            if made.isEmpty, let first = failures.first { return .refusal(first) }
-            return .proposals(made)
+            if made.isEmpty, let first = failures.first {
+                guard direct.operations.isEmpty else {
+                    return directResolution(
+                        direct, extraNotes: [ConversationText.foundNothing(search)] + dropped, in: context)
+                }
+                return .refusal(first)
+            }
+            switch search {
+            case .tryAlternative, .changeZoneIntent: return .proposals(numbered(made))
+            default: return .proposals(made)
+            }
+        }
+    }
+
+    /// `proposals` with ", 1 of 3" and so on after their titles when there are several.
+    private static func numbered(_ proposals: [EditProposal]) -> [EditProposal] {
+        guard proposals.count > 1 else { return proposals }
+        return proposals.enumerated().map { index, proposal in
+            var proposal = proposal
+            proposal.title += ", \(index + 1) of \(proposals.count)"
+            return proposal
         }
     }
 
     /// One search edit's proposals over `base`, the layout the request's direct edits make. Each search kind resolves
     /// here: a swap over the house's pieces and the suggestion index (decision 1207), a restyle over the house's pieces
     /// (decision 1208), an add through Add to Room's placer (decision 1209), another arrangement (decision 1210) and a
-    /// zone's new purpose (decision 1211) with the solver.
+    /// zone's new purpose (decision 1211) with the solver, which keep the items `held` where the direct edits put them.
     static func searchResolution(
-        _ edit: RequestedEdit, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool
+        _ edit: RequestedEdit, base: Layout, holding held: Set<String>, in context: EditResolverContext,
+        shouldStop: @Sendable () -> Bool, solve: @escaping AlternativeResolution.Solve
     ) async -> EditResolution {
         switch edit {
         case .swap(let itemID, let constraint):
@@ -79,9 +110,11 @@ public enum EditResolver {
             AddResolution.proposals(request, base: base, in: context, shouldStop: shouldStop)
         case .changeZoneIntent(let zoneID, let purpose):
             await AlternativeResolution.changeZone(
-                zoneID: zoneID, purpose: purpose, base: base, in: context, shouldStop: shouldStop)
+                zoneID: zoneID, purpose: purpose, base: base, holding: held, in: context, shouldStop: shouldStop,
+                solve: solve)
         case .tryAlternative(let scope):
-            await AlternativeResolution.proposals(scope: scope, base: base, in: context, shouldStop: shouldStop)
+            await AlternativeResolution.proposals(
+                scope: scope, base: base, holding: held, in: context, shouldStop: shouldStop, solve: solve)
         case .move, .rotate, .resize, .remove, .lock, .unlock:
             .refusal(ConversationText.notSupported(edit))
         }
@@ -94,6 +127,18 @@ public enum EditResolver {
         var titles: [String] = []
         var notes: [String] = []
         var layout: Layout
+
+        /// The items the operations move, turn, resize or place, which an arrangement leaves as they are.
+        var placedItemIDs: Set<String> {
+            Set(
+                operations.compactMap { operation in
+                    switch operation {
+                    case .move(let itemID, _), .rotate(let itemID, _), .resize(let itemID, _): itemID
+                    case .place(let item): item.id
+                    default: nil
+                    }
+                })
+        }
     }
 
     /// Words a proposal could not be made with.

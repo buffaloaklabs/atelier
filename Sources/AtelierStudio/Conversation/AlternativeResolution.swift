@@ -20,23 +20,26 @@ enum AlternativeResolution {
     /// `EditApplier` makes it from `base`. Each is `PoseOperations` for the scoped items, kept only when
     /// `PoseOperations.matches` holds and every other item stands exactly as it did.
     ///
+    /// `held` are items the request's direct edits placed: they are kept as they are, in scope or not.
+    ///
     /// `shouldStop`, read every `stopCheckInterval`, or a canceled task cancels the solve, and nothing is proposed.
     static func proposals(
-        scope: AlternativeScope, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool,
-        solve: @escaping Solve = { await LayoutSolver.solve($0) }
+        scope: AlternativeScope, base: Layout, holding held: Set<String> = [], in context: EditResolverContext,
+        shouldStop: @Sendable () -> Bool, solve: @escaping Solve = { await LayoutSolver.solve($0) }
     ) async -> EditResolution {
         let requested = EditOperation.tryAlternative(scope: scope)
         let search = await arrangements(
-            of: scope, in: base, context: context, shouldStop: shouldStop, solve: solve)
+            of: scope, in: base, holding: held, context: context, shouldStop: shouldStop, solve: solve)
         switch search {
         case .stopped: return .proposals([])
         case .nothingToArrange(let words): return .refusal(words)
         case .found(let arrangements):
+            let over = EditResolver.context(context, over: base)
             let made = proposals(
                 arrangements, after: [], title: ConversationText.anotherArrangement(scope),
-                stepName: EditSession.stepName(requested), requested: requested,
-                in: EditResolver.context(context, over: base))
-            return made.isEmpty ? .refusal(ConversationText.noAlternative(scope)) : .proposals(made)
+                stepName: EditSession.stepName(requested), requested: requested, in: over)
+            return made.isEmpty
+                ? .refusal(ConversationText.noAlternative(scope, isValid: over.report.isValid)) : .proposals(made)
         }
     }
 
@@ -44,7 +47,8 @@ enum AlternativeResolution {
     /// `setZonePurpose` followed by its moves. The alternatives are judged against the layout with the new purpose,
     /// which some rules read. With no alternative, one proposal of the purpose alone, whose note says why.
     static func changeZone(
-        zoneID: String, purpose: ZonePurpose, base: Layout, in context: EditResolverContext,
+        zoneID: String, purpose: ZonePurpose, base: Layout, holding held: Set<String> = [],
+        in context: EditResolverContext,
         shouldStop: @Sendable () -> Bool, solve: @escaping Solve = { await LayoutSolver.solve($0) }
     ) async -> EditResolution {
         guard let zone = base.zone(zoneID) else { return .refusal(ConversationText.notAZone(zoneID)) }
@@ -63,7 +67,7 @@ enum AlternativeResolution {
         let stepName = EditSession.stepName(setPurpose)
         let note: String
         switch await arrangements(
-            of: .zone(id: zoneID), in: changed, context: context, shouldStop: shouldStop, solve: solve)
+            of: .zone(id: zoneID), in: changed, holding: held, context: context, shouldStop: shouldStop, solve: solve)
         {
         case .stopped: return .proposals([])
         case .found(let arrangements):
@@ -113,13 +117,22 @@ enum AlternativeResolution {
 
     /// The arrangements of `scope` in `layout` that may be offered, at most `maximumAlternatives`.
     private static func arrangements(
-        of scope: AlternativeScope, in layout: Layout, context: EditResolverContext,
+        of scope: AlternativeScope, in layout: Layout, holding held: Set<String>, context: EditResolverContext,
         shouldStop: @Sendable () -> Bool, solve: @escaping Solve
     ) async -> Search {
         let room = context.room
         let over = EditResolver.context(context, over: layout)
-        guard let derived = LayoutIntent.derive(from: layout, scope: scope, in: room, profile: over.profile) else {
-            return .nothingToArrange(ConversationText.nothingToArrange(scope, in: layout, room: room))
+        // Locked in this copy alone, so no proposal locks an item the owner only moved.
+        var holding = layout
+        for index in holding.items.indices where held.contains(holding.items[index].id) {
+            holding.items[index].locked = true
+        }
+        guard let derived = LayoutIntent.derive(from: holding, scope: scope, in: room, profile: over.profile) else {
+            let isHeld = LayoutIntent.derive(from: layout, scope: scope, in: room, profile: over.profile) != nil
+            return .nothingToArrange(
+                isHeld
+                    ? ConversationText.nothingLeftToArrange(scope)
+                    : ConversationText.nothingToArrange(scope, in: layout, room: room))
         }
         // The solver measures how its layouts differ over the items not locked, and it never moves a kept one: locked,
         // they leave the measure to the scoped items, as `difference` takes it.
@@ -165,17 +178,17 @@ enum AlternativeResolution {
         return .found(found)
     }
 
-    /// Each arrangement as a proposal, its operations after `first`, numbered when there are several.
+    /// Each arrangement as a proposal, its operations after `first`.
     private static func proposals(
         _ arrangements: [Arrangement], after first: [EditOperation], title: String, stepName: String,
         requested: EditOperation, in context: EditResolverContext
     ) -> [EditProposal] {
-        arrangements.enumerated().compactMap { index, arrangement in
+        arrangements.compactMap { arrangement in
             let proposal = EditResolver.proposal(
-                first + arrangement.operations,
-                title: arrangements.count > 1 ? "\(title), \(index + 1) of \(arrangements.count)" : title,
-                stepName: stepName, notes: [ConversationText.moves(arrangement.movedItemIDs)], requested: requested,
-                in: context)
+                first + arrangement.operations, title: title, stepName: stepName,
+                notes: [ConversationText.moves(arrangement.movedItemIDs)], requested: requested, in: context)
+            // Never a failure: `arrangements` kept only operations `EditApplier` applied to this same layout, and
+            // `first`, a zone's purpose, neither moves an item nor changes the yaws it may take.
             return try? proposal.get()
         }
     }

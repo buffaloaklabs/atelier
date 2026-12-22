@@ -169,9 +169,21 @@ public enum ConversationText {
         return "No other arrangement of \(scopeName(scope)) scores within \(percent)% of this one."
     }
 
-    /// `noArrangement(_:)` with "Ask again to search with another seed." (decision 1210).
-    public static func noAlternative(_ scope: AlternativeScope) -> String {
-        "\(noArrangement(scope)) Ask again to search with another seed."
+    /// `noArrangement(_:)` with "Ask again to search with another seed.", or, when the layout itself is not valid, with
+    /// "This layout fails a hard rule; repair it first.", since no arrangement of the scope may clear that failure
+    /// (decision 1210).
+    public static func noAlternative(_ scope: AlternativeScope, isValid: Bool) -> String {
+        noArrangement(scope)
+            + (isValid
+                ? " Ask again to search with another seed." : " This layout fails a hard rule; repair it first.")
+    }
+
+    /// Why nothing in `scope` may be arranged when the request's direct edits placed all of it that could move:
+    /// "plant-1 stays where the rest of this request puts it.", or "Nothing in the reading zone is left to arrange after
+    /// the rest of this request." (decision 1210).
+    public static func nothingLeftToArrange(_ scope: AlternativeScope) -> String {
+        if case .item(let id) = scope { return "\(id) stays where the rest of this request puts it." }
+        return "Nothing in \(scopeName(scope)) is left to arrange after the rest of this request."
     }
 
     /// Why `scope` holds nothing to arrange in `layout`: an ID the layout lacks, a locked item or one that carries a
