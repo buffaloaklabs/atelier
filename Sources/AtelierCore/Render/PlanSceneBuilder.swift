@@ -151,6 +151,8 @@ struct SceneBuilder {
     var dimensionLineByWall: [String: Segment] = [:]
     /// The closets drawn, in scene units, in the order of `closets`.
     var closetShapes: [ClosetShape] = []
+    /// The runs of two or more cabinets, each labeled once.
+    var cabinetRunLabels: [CabinetRunLabel] = []
 
     /// The label sizes to try, largest first, before placing a label where it overlaps: 10, 9 and 8 in the classic
     /// look, 10.5, 9.5 and 8.5 in the blueprint one's monospaced text (decision 407).
@@ -178,6 +180,8 @@ struct SceneBuilder {
         var floor: [PlanScene.Element] = []
         var clearances: [PlanScene.Element] = []
         var features: [PlanScene.Element] = []
+        /// Fixed features hung clear of the floor, over those standing on it (decision 1366).
+        var overheadFeatures: [PlanScene.Element] = []
         var rugs: [PlanScene.Element] = []
         var items: [PlanScene.Element] = []
         var raisedItems: [PlanScene.Element] = []
@@ -200,8 +204,8 @@ struct SceneBuilder {
         var text: [PlanScene.Element] = []
 
         var all: [PlanScene.Element] {
-            floor + clearances + rugs + items + features + closetWalls + raisedItems + fronts + walls + wallItems
-                + walkways + softViolations + violations + dimensions + annotations + leaders + text
+            floor + clearances + rugs + items + features + overheadFeatures + closetWalls + raisedItems + fronts
+                + walls + wallItems + walkways + softViolations + violations + dimensions + annotations + leaders + text
         }
     }
 
@@ -770,14 +774,19 @@ struct SceneBuilder {
         }
     }
 
-    /// One swatch and name per kind of overlay drawn, hard and soft failures apart. The legend goes in the row between the scale bar and the axis
-    /// marker when it fits there clear of both; otherwise the canvas grows and it goes in a row below them.
+    /// One swatch and name per kind of overlay drawn, hard and soft failures apart, and one for overhead features.
+    /// The legend goes in the row between the scale bar and the axis marker when it fits there clear of both; otherwise
+    /// the canvas grows and it goes in a row below them.
     mutating func addLegend() {
         let entries = [
             (style: PlanScene.StyleClass.clearance, name: "clearance zone", drawn: !layers.clearances.isEmpty),
             (style: .walkway, name: "walkway", drawn: !layers.walkways.isEmpty),
             (style: .violation, name: "hard failure", drawn: !layers.violations.isEmpty),
             (style: .softViolation, name: "soft failure", drawn: !layers.softViolations.isEmpty),
+            (
+                style: .featureOverhead, name: "Overhead",
+                drawn: room.fixedFeatures.contains(where: SceneBuilder.isDrawnOverhead)
+            ),
         ].filter(\.drawn)
         guard !entries.isEmpty else { return }
         let swatch = 16.0
@@ -812,16 +821,34 @@ struct SceneBuilder {
     // MARK: Features and items
 
     mutating func addFeatures() {
+        cabinetRunLabels = SceneBuilder.cabinetRunLabels(in: room)
         for feature in room.fixedFeatures {
             let corners = feature.footprint.corners.map(px)
-            layers.features.append(
-                PlanScene.Element(.polygon(corners.map(point)), style: .feature, subject: feature.id))
-            if feature.kind != .column {
-                layers.features += frontMarker(of: feature.footprint, subject: feature.id)
+            let isOverhead = SceneBuilder.isDrawnOverhead(feature)
+            var elements = [
+                PlanScene.Element(
+                    .polygon(corners.map(point)), style: isOverhead ? .featureOverhead : .feature, subject: feature.id)
+            ]
+            if feature.kind != .column, !feature.kind.isCabinetry {
+                elements += frontMarker(of: feature.footprint, subject: feature.id)
             }
+            // A label may cover an overhead feature, as it may a rug.
+            guard !isOverhead else {
+                layers.overheadFeatures += elements
+                continue
+            }
+            layers.features += elements
+            // A run's label may cover any of its cabinets.
             placer.obstacles.append(
-                LabelPlacer.Obstacle(shape: ConvexShape(vertices: corners), owner: feature.id, weight: 100))
+                LabelPlacer.Obstacle(
+                    shape: ConvexShape(vertices: corners), owner: cabinetRunLabel(of: feature)?.run.id ?? feature.id,
+                    weight: 100))
         }
+    }
+
+    /// The label of the run the feature is in; `nil` when it is labeled on its own.
+    func cabinetRunLabel(of feature: FixedFeature) -> CabinetRunLabel? {
+        cabinetRunLabels.first { $0.run.memberIDs.contains(feature.id) }
     }
 
     mutating func addItems() {
@@ -1079,7 +1106,9 @@ struct SceneBuilder {
         case .vent: "VENT"
         case .outlet: "OUTLET"
         case .other: "FEATURE"
-        case .baseCabinet, .wallCabinet, .tallCabinet: "CABINET"
+        case .baseCabinet: "BASE CABINET"
+        case .wallCabinet: "WALL CABINET"
+        case .tallCabinet: "TALL CABINET"
         case .island: "ISLAND"
         case .shelving: "SHELVING"
         }
@@ -1088,11 +1117,26 @@ struct SceneBuilder {
     // MARK: Labels on features and items
 
     mutating func addFeatureLabels() {
+        var labeled: Set<String> = []
         for feature in room.fixedFeatures {
-            let word = SceneBuilder.words(for: feature.kind)
-            let variants = [["\(word) \(feature.id)"], [word, feature.id]]
-            placeLabel(variants, subject: feature.id, box: feature.footprint)
+            if let label = cabinetRunLabel(of: feature) {
+                if labeled.insert(label.run.id).inserted { addLabel(for: label) }
+            } else {
+                addFeatureLabel(feature, subject: feature.id)
+            }
         }
+    }
+
+    mutating func addFeatureLabel(_ feature: FixedFeature, subject: String) {
+        let word = SceneBuilder.words(for: feature.kind)
+        let variants = [["\(word) \(feature.id)"], [word, feature.id]]
+        let box = feature.footprint
+        if placeInside(
+            variants, subject: subject, box: box, hasFrontMarker: !feature.kind.isCabinetry, clearOf: overheadFronts)
+        {
+            return
+        }
+        placeLeader(variants[0], subject: subject, box: box)
     }
 
     mutating func addItemLabels() {
@@ -1128,11 +1172,6 @@ struct SceneBuilder {
         }
     }
 
-    mutating func placeLabel(_ variants: [[String]], subject: String, box: OrientedBox) {
-        if placeInside(variants, subject: subject, box: box) { return }
-        placeLeader(variants[0], subject: subject, box: box)
-    }
-
     /// The ID on one line, then split after hyphens onto two or three lines, never leaving a number alone.
     static func lineVariants(_ id: String) -> [[String]] {
         var parts: [String] = []
@@ -1161,10 +1200,24 @@ struct SceneBuilder {
         return variants
     }
 
-    /// Tries to put the label inside `box`, clear of every other item and label. Returns whether it did.
-    mutating func placeInside(_ variants: [[String]], subject: String, box: OrientedBox) -> Bool {
+    /// Tries to put the label inside `box`, clear of every other item and label and of its front marker. Returns
+    /// whether it did. No line of it lies on a segment of `lines` unless it fits nowhere else.
+    mutating func placeInside(
+        _ variants: [[String]], subject: String, box: OrientedBox, hasFrontMarker: Bool = true,
+        clearOf lines: [Segment]
+    ) -> Bool {
+        !lines.isEmpty
+            && placeInside(variants, subject: subject, box: box, hasFrontMarker: hasFrontMarker, avoiding: lines)
+            || placeInside(variants, subject: subject, box: box, hasFrontMarker: hasFrontMarker)
+    }
+
+    mutating func placeInside(
+        _ variants: [[String]], subject: String, box: OrientedBox, hasFrontMarker: Bool = true,
+        avoiding struck: [Segment] = []
+    ) -> Bool {
         let shape = ConvexShape(vertices: box.corners.map(px))
-        let marker = frontMarker(of: box, subject: subject).compactMap { element -> ConvexShape? in
+        let marker = (hasFrontMarker ? frontMarker(of: box, subject: subject) : []).compactMap {
+            element -> ConvexShape? in
             guard case .polygon(let points) = element.shape else { return nil }
             return ConvexShape(vertices: points.map { Vec2(x: $0.x, z: $0.y) })
         }
@@ -1190,6 +1243,7 @@ struct SceneBuilder {
                     guard placer.isFree(candidate.box),
                         placer.penalty(for: candidate.box, ignoring: subject, hardOnly: true) == 0
                     else { continue }
+                    guard struck.isEmpty || !SceneBuilder.strikes(candidate, struck) else { continue }
                     placer.claim(candidate.box)
                     layers.text.append(
                         PlanScene.Element(
@@ -1366,7 +1420,10 @@ struct SceneBuilder {
         let items = (layout?.items ?? []).filter { $0.kind != .rug && $0.kind != .ceilingLight }.map {
             ConvexShape(vertices: drawnBox(of: $0).corners.map(px))
         }
-        let features = room.fixedFeatures.map { ConvexShape(vertices: $0.footprint.corners.map(px)) }
+        // An overhead feature has no fill, so the surface is what is under it.
+        let features = room.fixedFeatures.filter { !SceneBuilder.isDrawnOverhead($0) }.map {
+            ConvexShape(vertices: $0.footprint.corners.map(px))
+        }
         let rugs = (layout?.items ?? []).filter { $0.kind == .rug }.map {
             ConvexShape(vertices: drawnBox(of: $0).corners.map(px))
         }

@@ -83,6 +83,7 @@ extension PlanTheme {
                 .doorSwing: Style(stroke: p.dimensionLine, lineWidth: 1, dash: [4, 3]),
                 .window: Style(stroke: p.wall, lineWidth: 1.2),
                 .feature: Style(stroke: p.wall, lineWidth: 1.5, fill: p.featureFill),
+                .featureOverhead: featureOverhead(p.wall),
                 .item: Style(stroke: p.itemStroke, lineWidth: 1.5, fill: p.itemFill),
                 .raisedItem: Style(
                     stroke: p.itemStroke, lineWidth: 1.2, dash: [5, 3], fill: p.itemFill.withAlpha(0.55)),
