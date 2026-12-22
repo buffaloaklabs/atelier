@@ -130,10 +130,12 @@
                     (change.after ?? change.before)?.status != .notApplicable || change.change != .unchanged
                 }
             } else {
-                let shown = report.findings.filter { $0.status != .notApplicable }
-                let failing = shown.filter { $0.status == .fail }
-                let rest = shown.filter { $0.status != .fail }
-                all = (failing + rest).map { ReportDelta.FindingChange(change: .unchanged, before: $0, after: $0) }
+                let shown = zip(report.findings, report.findingIdentities).filter { $0.0.status != .notApplicable }
+                let failing = shown.filter { $0.0.status == .fail }
+                let rest = shown.filter { $0.0.status != .fail }
+                all = (failing + rest).map { finding, identity in
+                    ReportDelta.FindingChange(change: .unchanged, before: finding, after: finding, identity: identity)
+                }
             }
             let needsAttention = { (change: ReportDelta.FindingChange) in
                 change.change != .unchanged || (change.after ?? change.before)?.status == .fail

@@ -43,7 +43,7 @@
                     ForEach(lines.indices, id: \.self) { index in
                         FindingSubject(change: lines[index].change)
                             .modifier(
-                                IgnoreOffer(model: model, finding: lines[index].change.after, showsButton: true))
+                                IgnoreOffer(model: model, change: lines[index].change, showsButton: true))
                     }
                 }
                 .padding(.vertical, 9)
@@ -146,7 +146,7 @@
                     finding.message.isEmpty
                         ? finding.ruleID.rawValue : "\(finding.message) (\(finding.ruleID.rawValue))"
                 )
-                .modifier(IgnoreOffer(model: model, finding: change.after))
+                .modifier(IgnoreOffer(model: model, change: change))
             }
         }
 

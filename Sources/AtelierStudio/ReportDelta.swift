@@ -40,11 +40,14 @@ public struct ReportDelta: Sendable, Equatable {
         public var before: RuleFinding?
         /// The finding after the edit; `nil` when only the earlier report has it.
         public var after: RuleFinding?
+        /// `after`'s identity in the later report, which tells two equal findings apart; `nil` when it has none.
+        public var identity: FindingIdentity?
 
-        public init(change: Change, before: RuleFinding?, after: RuleFinding?) {
+        public init(change: Change, before: RuleFinding?, after: RuleFinding?, identity: FindingIdentity? = nil) {
             self.change = change
             self.before = before
             self.after = after
+            self.identity = identity
         }
 
         /// How far the soft score moved; 0 unless both sides have a score.
@@ -103,7 +106,7 @@ public struct ReportDelta: Sendable, Equatable {
             let change = FindingChange(
                 change: ReportDelta.change(
                     before: earlier, after: finding, isSameSituation: isSameSituation),
-                before: earlier, after: finding)
+                before: earlier, after: finding, identity: laterIdentities[index])
             paired.append((change, ruleOrder[finding.ruleID] ?? Int.max, index))
         }
         for (identity, queue) in waiting {

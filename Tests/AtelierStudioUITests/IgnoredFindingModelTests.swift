@@ -22,7 +22,16 @@
             model.selectRoom("living-rect")
             model.selectVariant("chair-in-door-swing")
             await model.waitForVariants()
-            return (model, try #require(model.identity(of: try swing(in: model))))
+            return (model, try identity(in: model) { $0.ruleID == "doorSwingClear" })
+        }
+
+        /// The identity of the first finding in the session's report that `matches`.
+        private func identity(
+            in model: StudioModel, where matches: (RuleFinding) -> Bool
+        ) throws -> FindingIdentity {
+            let report = try #require(model.session?.report)
+            let index = report.findings.firstIndex(where: matches)
+            return try #require(index.flatMap { report.findingIdentities[$0] })
         }
 
         private func swing(in model: StudioModel) throws -> RuleFinding {
@@ -95,7 +104,7 @@
                 return
             }
             #expect(IgnoreOffer.offered(worse, model: model) == worse)
-            model.requestIgnore(worse)
+            model.requestIgnore(swing)
             let request = try #require(model.ignoreRequest)
             #expect(request.identity == swing && request.note == "Opens halfway.")
             let old = try #require(model.ignoredRows.first?.ignore.value)
@@ -128,10 +137,8 @@
 
         /// A popover's late dismissal ends its own line's request and no other's.
         @Test func aDismissalLeavesAnotherLinesRequest() async throws {
-            let (model, _) = try await openBroken()
-            let swing = try self.swing(in: model)
-            let other = try #require(
-                model.session?.report.findings.first { $0 != swing && IgnoredFindingText.canIgnore($0) })
+            let (model, swing) = try await openBroken()
+            let other = try identity(in: model) { $0.ruleID != swing.ruleID && IgnoredFindingText.canIgnore($0) }
             model.requestIgnore(other)
             IgnoreOffer.dismiss(swing, model: model)
             #expect(IgnoreOffer.isAsking(about: other, model: model))
@@ -157,7 +164,7 @@
             model.beginDrag(itemID: "sofa-1", at: start)
             model.drag(to: start + Vec2(x: 0.01, z: 0))
             #expect(IgnoreOffer.offered(failing, model: model) == nil)
-            model.requestIgnore(failing)
+            model.requestIgnore(swing)
             #expect(model.ignoreRequest == nil)
             await model.ignoreFinding(swing, note: "")
             #expect(model.session?.layout.ignoredFindings == nil)
@@ -173,6 +180,18 @@
             #expect(IgnoreOffer.offered(passing, model: model) == nil)
         }
 
+        /// Two findings can be equal in all they hold and differ in `occurrence` alone, so a line carries its identity.
+        @Test func equalFindingsKeepTheirOwnIdentities() async throws {
+            let (model, swing) = try await openBroken()
+            var report = try #require(model.session?.report)
+            report.findings.append(try self.swing(in: model))
+            for delta in [nil, ReportDelta(before: report, after: report)] {
+                let lines = InspectorText.findings(report, delta: delta).attention
+                    .filter { $0.change.after?.ruleID == swing.ruleID }
+                #expect(lines.map(\.change.identity?.occurrence) == [0, 1])
+            }
+        }
+
         @Test func aNoteIsCutWhereTheOwnerSeesIt() {
             let long = String(repeating: "a", count: IgnoredFinding.maximumNoteLength + 5)
             #expect(IgnorePopover.capped(long).count == IgnoredFinding.maximumNoteLength)
@@ -182,7 +201,7 @@
         /// The popover and the open group draw.
         @Test func thePopoverAndTheGroupRender() async throws {
             let (model, swing) = try await openBroken()
-            model.requestIgnore(try self.swing(in: model))
+            model.requestIgnore(swing)
             let popover = IgnorePopover(model: model, request: try #require(model.ignoreRequest))
             #expect(ImageRenderer(content: popover).cgImage.map { $0.height > 80 } == true)
             await model.ignoreFinding(swing, note: "Opens halfway.")

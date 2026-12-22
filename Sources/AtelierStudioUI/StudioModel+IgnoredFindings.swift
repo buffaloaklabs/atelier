@@ -23,16 +23,21 @@
             return IgnoredFindingRows.rows(layout: session.layout, report: session.report)
         }
 
-        /// The identity `finding` has in the session's report; `nil` when the report does not hold it.
-        func identity(of finding: RuleFinding) -> FindingIdentity? {
-            guard let report = session?.report, let index = report.findings.firstIndex(of: finding) else { return nil }
-            return report.findingIdentities[index]
+        /// The first finding in the session's report that `matches`, and its identity there; `nil` with none.
+        private func firstFinding(
+            where matches: (RuleFinding) -> Bool
+        ) -> (finding: RuleFinding, identity: FindingIdentity)? {
+            guard let report = session?.report, let index = report.findings.firstIndex(where: matches),
+                let identity = report.findingIdentities[index]
+            else { return nil }
+            return (report.findings[index], identity)
         }
 
-        /// Opens the Ignore… popover on `finding`. A finding ignored before keeps its note in the field.
-        func requestIgnore(_ finding: RuleFinding) {
+        /// Opens the Ignore… popover on the finding `identity` names. A finding ignored before keeps its note in the
+        /// field.
+        func requestIgnore(_ identity: FindingIdentity?) {
             guard canIgnoreFindings else { return }
-            guard let identity = identity(of: finding) else {
+            guard let identity, let finding = session?.report.finding(identity) else {
                 notice = Self.findingGoneNotice
                 return
             }
@@ -69,9 +74,9 @@
         func ignoreAtLaunch(_ findings: [IgnoreFindingLaunch]) async {
             for launch in findings {
                 guard
-                    let finding = session?.report.findings.first(where: {
+                    let identity = firstFinding(where: {
                         $0.ruleID.rawValue == launch.ruleID && IgnoredFindingText.canIgnore($0)
-                    }), let identity = identity(of: finding)
+                    })?.identity
                 else {
                     Self.noFindingAtLaunch("--ignore-finding", rule: launch.ruleID)
                     continue
@@ -82,11 +87,11 @@
 
         /// Opens the popover `--ignore-popover` asks for, on the rule's first failing finding.
         func requestIgnoreAtLaunch(ofRule rule: String) {
-            let failing = session?.report.findings.first {
+            let failing = firstFinding {
                 $0.ruleID.rawValue == rule && $0.status == .fail && IgnoredFindingText.canIgnore($0)
             }
             guard let failing else { return Self.noFindingAtLaunch("--ignore-popover", rule: rule) }
-            requestIgnore(failing)
+            requestIgnore(failing.identity)
         }
 
         private static func noFindingAtLaunch(_ flag: String, rule: String) {

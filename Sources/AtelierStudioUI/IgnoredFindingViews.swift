@@ -77,8 +77,8 @@
     /// last edit removed, one that cannot be ignored, or while the layout cannot be edited, as during a drag.
     struct IgnoreOffer: ViewModifier {
         let model: StudioModel
-        /// The finding as the report has it now; `nil` when the report no longer does.
-        let finding: RuleFinding?
+        /// The line's finding, as the report has it now in `after`, and its identity there.
+        let change: ReportDelta.FindingChange
         var showsButton = false
         @State private var isHovered = false
         @Environment(\.studioColors) private var colors
@@ -90,14 +90,15 @@
         }
 
         func body(content: Content) -> some View {
-            let offered = Self.offered(finding, model: model)
+            let finding = change.after
+            let offered = Self.offered(finding, model: model) != nil
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 content
                 if showsButton, let finding, IgnoredFindingText.canIgnore(finding) {
                     // Its place is kept while hidden, during a drag too, so the line does not wrap again under the
                     // pointer. A finding that cannot be ignored keeps no place for it.
                     Button {
-                        model.requestIgnore(finding)
+                        model.requestIgnore(change.identity)
                     } label: {
                         Image(systemName: "eye.slash").font(.system(size: 11))
                     }
@@ -105,20 +106,20 @@
                     .foregroundStyle(colors.secondaryText)
                     .help("Ignore this finding")
                     .accessibilityHidden(true)
-                    .opacity(offered != nil && isHovered ? 1 : 0)
-                    .disabled(offered == nil)
+                    .opacity(offered && isHovered ? 1 : 0)
+                    .disabled(!offered)
                 }
             }
             .contentShape(Rectangle())
             .onHover { isHovered = $0 }
             .contextMenu {
-                if let offered {
-                    Button("Ignore…") { model.requestIgnore(offered) }
+                if offered {
+                    Button("Ignore…") { model.requestIgnore(change.identity) }
                 }
             }
             .accessibilityActions {
-                if let offered {
-                    Button("Ignore…") { model.requestIgnore(offered) }
+                if offered {
+                    Button("Ignore…") { model.requestIgnore(change.identity) }
                 }
             }
             .popover(isPresented: isAsking, arrowEdge: .leading) {
@@ -128,19 +129,19 @@
             }
         }
 
-        static func isAsking(about finding: RuleFinding?, model: StudioModel) -> Bool {
-            finding != nil && model.ignoreRequest?.finding == finding
+        static func isAsking(about identity: FindingIdentity?, model: StudioModel) -> Bool {
+            identity != nil && model.ignoreRequest?.identity == identity
         }
 
         /// Ends this line's request alone: a popover's dismissal can be reported after another line has opened its own.
-        static func dismiss(_ finding: RuleFinding?, model: StudioModel) {
-            if isAsking(about: finding, model: model) { model.ignoreRequest = nil }
+        static func dismiss(_ identity: FindingIdentity?, model: StudioModel) {
+            if isAsking(about: identity, model: model) { model.ignoreRequest = nil }
         }
 
         private var isAsking: Binding<Bool> {
             Binding(
-                get: { Self.isAsking(about: finding, model: model) },
-                set: { if !$0 { Self.dismiss(finding, model: model) } })
+                get: { Self.isAsking(about: change.identity, model: model) },
+                set: { if !$0 { Self.dismiss(change.identity, model: model) } })
         }
     }
 

@@ -14,8 +14,8 @@
             model.selectRoom("living-rect")
             model.selectVariant("chair-in-door-swing")
             await model.waitForVariants()
-            let finding = try #require(model.session?.report.findings.first { $0.ruleID == "doorSwingClear" })
-            let swing = try #require(model.identity(of: finding))
+            let identities = try #require(model.session?.report.findingIdentities)
+            let swing = try #require(identities.compactMap(\.self).first { $0.ruleID == "doorSwingClear" })
             model.selectedItemID = "armchair-1"
             #expect(model.ignoredTagItemIDs.isEmpty)
             await model.ignoreFinding(swing, note: "")
