@@ -237,6 +237,7 @@ enum Samples {
         .setCoverings(nil),
         .ignoreFinding(ignoredSwing),
         .restoreFinding(ignoredSwing.identity),
+        .setZonePurpose(zoneID: "reading", purpose: .work),
     ]
 
     /// A chair's reach into a door's swing, ignored with a note.

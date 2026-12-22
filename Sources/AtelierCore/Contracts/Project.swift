@@ -61,10 +61,11 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// version 8 (decision 860), a door's answer that makes the opening a passage, with no swing, version 9 (decision 862)
 /// and a coverings line (a `coverings` or `glazed` answer or a `setCoverings` edit) version 10 (decision 883), a
 /// coverings line holding a drapery over a covering version 11 (decision 902), a room update's line version 12
-/// (decision 1047), a finishes line holding a floor image or a tiled image version 13 (decision 1184), a closet's
-/// answer (`addCloset`, `setCloset` or `removeCloset`) version 16 (decision 1312; 14 and 15 are held by other branches)
-/// and an `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), so an older build refuses any of them as
-/// written by a newer version rather than as malformed.
+/// (decision 1047), a finishes line holding a floor image or a tiled image version 13 (decision 1184), a
+/// `setZonePurpose` line or a line carrying the owner's `request` version 14 (decisions 1201 and 1202), a closet's
+/// answer (`addCloset`, `setCloset` or `removeCloset`) version 16 (decision 1312; 15 is held by another branch) and an
+/// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), so an older build refuses any of them as
+/// written by a newer version rather than as malformed. A line that is two of these takes the higher version.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
     public static let currentSchemaVersion = 17
@@ -96,6 +97,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let roomUpdateSchemaVersion = 12
     /// The version a finishes line holding a floor image or a tiled image is written at (decision 1184).
     public static let tiledSurfacesSchemaVersion = 13
+    /// The version a `setZonePurpose` line, and any line carrying a `request`, is written at (decisions 1201 and 1202).
+    public static let conversationSchemaVersion = 14
     /// The version a closet's answer is written at: `addCloset`, `setCloset` or `removeCloset` (decision 1312).
     public static let closetSchemaVersion = 16
     /// The version an `ignoreFinding` or `restoreFinding` line is written at (decision 1404).
@@ -126,6 +129,9 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public var variant: String
     public var change: Change
     public var actor: Actor
+    /// The owner's request the step came from, on every line of a step the designer conversation made; `nil`, and not
+    /// written, on any other line (decision 1202).
+    public var request: EditRequestRecord?
 
     /// The layout edit; `nil` on a room-type line.
     public var operation: EditOperation? {
@@ -156,19 +162,24 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         self.actor = actor
     }
 
-    /// A layout edit's line, at `schemaVersion` when given, else the lowest version that holds `operation`.
+    /// A layout edit's line, at `schemaVersion` when given, else the lowest version that holds `operation` and
+    /// `request`: with a request, never below `conversationSchemaVersion` (decision 1202).
     public init(
         schemaVersion: Int? = nil,
         timestamp: Date,
         variant: String,
         operation: EditOperation,
-        actor: Actor
+        actor: Actor,
+        request: EditRequestRecord? = nil
     ) {
-        self.schemaVersion = schemaVersion ?? HistoryEntry.schemaVersion(for: operation)
+        let lowest = HistoryEntry.schemaVersion(for: operation)
+        self.schemaVersion =
+            schemaVersion ?? (request == nil ? lowest : max(lowest, HistoryEntry.conversationSchemaVersion))
         self.timestamp = timestamp
         self.variant = variant
         self.change = .edit(operation)
         self.actor = actor
+        self.request = request
     }
 
     /// A room-type line.
@@ -232,9 +243,10 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// `roomSurfacesSchemaVersion` for another `setSurfaces`, `pieceSchemaVersion` for a `setPiece` and for a `place`
     /// whose item names a piece (decision 316), `ignoredFindingsSchemaVersion` for an `ignoreFinding` or
     /// `restoreFinding`, else `editSchemaVersion`; `laterKindSchemaVersion` before all of these for a `place`, `add` or
-    /// `setPiece` of a later kind.
+    /// `setPiece` of a later kind; `conversationSchemaVersion` for a `setZonePurpose` (decision 1201).
     public static func schemaVersion(for operation: EditOperation) -> Int {
         switch operation {
+        case .setZonePurpose: conversationSchemaVersion
         case .place(let item) where item.kind.isLaterKind: laterKindSchemaVersion
         case .add(let item) where item.kind.isLaterKind: laterKindSchemaVersion
         case .setPiece(_, let piece?) where piece.kind.isLaterKind: laterKindSchemaVersion
@@ -251,7 +263,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, timestamp, variant, operation, roomType, roomAnswer, roomUpdate, actor
+        case schemaVersion, timestamp, variant, operation, roomType, roomAnswer, roomUpdate, actor, request
     }
 
     public init(from decoder: any Decoder) throws {
@@ -260,6 +272,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         timestamp = try container.decode(Date.self, forKey: .timestamp)
         variant = try container.decode(String.self, forKey: .variant)
         actor = try container.decode(Actor.self, forKey: .actor)
+        request = try container.decodeIfPresent(EditRequestRecord.self, forKey: .request)
         let operation = try container.decodeIfPresent(EditOperation.self, forKey: .operation)
         let roomType = try container.decodeIfPresent(RoomTypeChange.self, forKey: .roomType)
         let answer = try container.decodeIfPresent(RoomAnswer.self, forKey: .roomAnswer)
@@ -284,12 +297,36 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         try container.encode(timestamp, forKey: .timestamp)
         try container.encode(variant, forKey: .variant)
         try container.encode(actor, forKey: .actor)
+        try container.encodeIfPresent(request, forKey: .request)
         switch change {
         case .edit(let operation): try container.encode(operation, forKey: .operation)
         case .roomType(let roomType): try container.encode(roomType, forKey: .roomType)
         case .roomAnswer(let answer): try container.encode(answer, forKey: .roomAnswer)
         case .roomUpdate(let update): try container.encode(update, forKey: .roomUpdate)
         }
+    }
+}
+
+/// The owner's request a step came from (decision 1202): their words, cleaned and capped, and the requested edit in
+/// the contract's terms (`.swap(itemID:constraint:)`, `.add(item:)`, `.tryAlternative(scope:)`, or the direct edit).
+public struct EditRequestRecord: Codable, Sendable, Equatable {
+    /// The most characters of the owner's words a line keeps.
+    public static let maximumWords = 500
+
+    /// The owner's words, every run of whitespace (newlines included) folded to one space, trimmed at both ends, and
+    /// cut at `maximumWords` characters.
+    public var words: String
+    public var requested: EditOperation
+
+    public init(words: String, requested: EditOperation) {
+        self.words = EditRequestRecord.cleaned(words)
+        self.requested = requested
+    }
+
+    /// `words` with each run of whitespace folded to one space, trimmed, and cut at `maximumWords` characters.
+    public static func cleaned(_ words: String) -> String {
+        let folded = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return String(folded.prefix(maximumWords))
     }
 }
 

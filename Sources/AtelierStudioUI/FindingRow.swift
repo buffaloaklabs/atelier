@@ -106,7 +106,8 @@
     /// One passing finding in the fold: a check in the ring's pass color, its rule and measured value, its score.
     /// A row after the first of its rule leaves the rule's name to that row (decision 296).
     struct FindingRow: View {
-        let model: StudioModel
+        /// What Ignore… acts on; `nil` offers none, for a finding of a layout that is not the session's.
+        let model: StudioModel?
         let change: ReportDelta.FindingChange
         var namesRule = true
         @Environment(\.studioColors) private var colors
@@ -115,39 +116,46 @@
 
         var body: some View {
             if let finding {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    statusSymbol(finding)
-                        .frame(width: 14)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            if namesRule {
-                                Text(InspectorText.ruleName(finding.ruleID))
-                                    .font(.callout)
-                                    .foregroundStyle(colors.text)
-                                    .lineLimit(2)
-                            }
-                            if let label = InspectorText.change(change.change) {
-                                Text(label.uppercased())
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(FindingRow.badgeColor(change.change, colors: colors))
-                            }
-                        }
-                        FindingRow.subjectText(finding, change: change, colors: colors)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 4)
-                    Text(trailing(finding))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(colors.secondaryText)
-                        .lineLimit(1)
+                if let model {
+                    line(finding).modifier(IgnoreOffer(model: model, change: change))
+                } else {
+                    line(finding)
                 }
-                .help(
-                    finding.message.isEmpty
-                        ? finding.ruleID.rawValue : "\(finding.message) (\(finding.ruleID.rawValue))"
-                )
-                .modifier(IgnoreOffer(model: model, change: change))
             }
+        }
+
+        private func line(_ finding: RuleFinding) -> some View {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                statusSymbol(finding)
+                    .frame(width: 14)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if namesRule {
+                            Text(InspectorText.ruleName(finding.ruleID))
+                                .font(.callout)
+                                .foregroundStyle(colors.text)
+                                .lineLimit(2)
+                        }
+                        if let label = InspectorText.change(change.change) {
+                            Text(label.uppercased())
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(FindingRow.badgeColor(change.change, colors: colors))
+                        }
+                    }
+                    FindingRow.subjectText(finding, change: change, colors: colors)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Text(trailing(finding))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(colors.secondaryText)
+                    .lineLimit(1)
+            }
+            .help(
+                finding.message.isEmpty
+                    ? finding.ruleID.rawValue : "\(finding.message) (\(finding.ruleID.rawValue))"
+            )
         }
 
         @ViewBuilder

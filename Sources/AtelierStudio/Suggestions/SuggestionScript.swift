@@ -35,6 +35,9 @@ public struct SuggestionScript: Codable, Sendable, Equatable {
     public var feed: String
     /// More made-up feed files of the same source, relative to `Fixtures/`, read after `feed`.
     public var moreFeeds: [String]?
+    /// Made-up catalog files in the standard format, relative to `Fixtures/`, each a source of its own whose header
+    /// states its terms, such as a credit; indexed after the feeds.
+    public var catalogs: [String]?
     /// Sizes read from made-up pages.
     public var pageSizes: [PageSize]?
     /// When its prices were seen.
@@ -49,7 +52,12 @@ public struct SuggestionScript: Codable, Sendable, Equatable {
         return script
     }
 
-    /// Writes the feeds' products, the sizes read from their pages and the judgments into `store`, the judgments stamped
+    /// The source a catalog file's header names.
+    private struct CatalogSourceLine: Decodable {
+        var source: String?
+    }
+
+    /// Writes the feeds' products, the catalogs' as a run of each source would leave them, the sizes read from their pages and the judgments into `store`, the judgments stamped
     /// with `profiles`' versions.
     public func install(into store: SuggestionStore, fixturesRoot: URL, profiles: [DesignProfile]) throws {
         let source = MadeUpFeedSource()
@@ -66,6 +74,19 @@ public struct SuggestionScript: Codable, Sendable, Equatable {
                 PageSizeRecord(
                     source: source.id, itemID: size.item, productID: id, width: size.width, depth: size.depth,
                     height: size.height, pageURL: product.pageURL, readAt: size.readAt))
+        }
+        for name in catalogs ?? [] {
+            let file = fixturesRoot.appending(path: name)
+            let data = try Data(contentsOf: file)
+            guard let line = data.split(separator: 0x0A).first,
+                let id = try ContractCoding.decoder.decode(CatalogSourceLine.self, from: Data(line)).source,
+                CatalogReader.read(data, expectedSource: id).header != nil
+            else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: file.path]) }
+            let folder = store.sourceFolder(id)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: folder.appending(path: CatalogFileName.name(for: seenAt)))
+            _ = try CatalogIndexer.index(
+                id, store: store, registry: SourceRegistry.loadInstalled(store: store), now: seenAt)
         }
         let versions = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0.version) })
         for judgment in judgments {

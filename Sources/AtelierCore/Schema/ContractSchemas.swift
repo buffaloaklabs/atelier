@@ -30,7 +30,7 @@ public enum ContractSchemas {
             StyleDirection.self, FindingIdentity.self, IgnoredFinding.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
-            HistoryEntry.self, RoomTypeChange.self, RoomUpdateRecord.self, RoomAnswer.self,
+            HistoryEntry.self, EditRequestRecord.self, RoomTypeChange.self, RoomUpdateRecord.self, RoomAnswer.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self, LearnedTargets.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
@@ -620,6 +620,7 @@ extension EditOperation: SchemaDescribed {
                 ["coverings": .array(items: OpeningCovering.reference, minItems: nil)], optional: ["coverings"]),
             .tagged(Tag.ignoreFinding.rawValue, ["ignore": IgnoredFinding.reference]),
             .tagged(Tag.restoreFinding.rawValue, ["finding": FindingIdentity.reference]),
+            .tagged(Tag.setZonePurpose.rawValue, ["zoneID": .identifier, "purpose": .cases(of: ZonePurpose.self)]),
         ])
     }
 }
@@ -845,7 +846,9 @@ extension HistoryEntry: SchemaDescribed {
                     "variant": .text,
                     "operation": EditOperation.reference,
                     "actor": .cases(of: Actor.self),
+                    "request": EditRequestRecord.reference,
                 ],
+                optional: ["request"],
                 description: "One line of history.jsonl in a <Name>.atelier project package: one applied edit."),
             .record(
                 [
@@ -878,6 +881,21 @@ extension HistoryEntry: SchemaDescribed {
                 description: "One line of history.jsonl in a <Name>.atelier project package: the room updated from a "
                     + "newer MagicPlan plan, while the variant named was active."),
         ])
+    }
+}
+
+extension EditRequestRecord: SchemaDescribed {
+    public static let schemaName = "EditRequestRecord"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "words": .string(
+                    enum: nil, pattern: nil,
+                    description:
+                        "The owner's words, whitespace folded to single spaces, at most \(maximumWords) characters."),
+                "requested": EditOperation.reference,
+            ],
+            description: "The owner's request a step from the designer conversation came from (decision 1202).")
     }
 }
 

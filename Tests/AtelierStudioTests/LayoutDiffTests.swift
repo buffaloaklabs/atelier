@@ -21,6 +21,20 @@ struct LayoutDiffTests {
         #expect(LayoutDiff.operations(from: layout, to: layout).isEmpty)
     }
 
+    /// A zone whose purpose differs is a `setZonePurpose`, after `setCoverings` (decision 1201).
+    @Test func aZonePurposeChangeIsDiffed() throws {
+        let before = try good()
+        var after = before
+        let index = try #require(after.zones.firstIndex { $0.id == "media" })
+        after.zones[index].purpose = .reading
+        #expect(LayoutDiff.operations(from: before, to: after) == [.setZonePurpose(zoneID: "media", purpose: .reading)])
+        after.proposedCoverings = []
+        after.provenance.profileID = "japandi"
+        let operations = LayoutDiff.operations(from: before, to: after)
+        #expect(operations.last == .setZonePurpose(zoneID: "media", purpose: .reading))
+        #expect(operations.first == .setProfile(profileID: "japandi"))
+    }
+
     @Test func zonesStyleAndProvenanceAreNotCompared() throws {
         let before = try good()
         var after = before

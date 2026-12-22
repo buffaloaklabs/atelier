@@ -41,6 +41,63 @@ final class EditSessionTests {
 
     private enum Failure: Error { case notApplied }
 
+    /// A step kept from the designer conversation takes the yaws its proposal showed, the item's own, while a person's
+    /// turn keeps the yaw asked (decisions 1202 and 1398).
+    @Test func aRequestedTurnTakesTheItemsOwnYaws() throws {
+        let sofa = try #require(try openGood().layout.item("sofa-1"))
+        let turn = EditOperation.rotate(itemID: "sofa-1", yawDegrees: sofa.yawDegrees + 15)
+        var requested = try openGood()
+        guard case .refused = try requested.apply(turn, request: EditRequestRecord(words: "Turn it", requested: turn))
+        else {
+            Issue.record("A requested turn 15° off the room's directions was not refused")
+            return
+        }
+        #expect(requested.layout.item("sofa-1")?.yawDegrees == sofa.yawDegrees)
+        var own = try openGood()
+        _ = try requireApplied(try own.apply(turn))
+        #expect(own.layout.item("sofa-1")?.yawDegrees == Angle.normalized(sofa.yawDegrees + 15))
+    }
+
+    /// A step from the designer conversation records the owner's request on each of its lines (decision 1202).
+    @Test func aStepsLinesAllCarryItsRequest() throws {
+        var session = try openGood()
+        let original = session.layout
+        let operations = GroupMove.operations(
+            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original)
+        #expect(operations.count == 2)
+        let request = EditRequestRecord(
+            words: "Pull the sofa and the armchair\naway from the wall",
+            requested: .tryAlternative(scope: .zone(id: "media")))
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = try requireApplied(try session.apply(operations, named: "Move 2 items", at: date, request: request))
+        let history = try store().history()
+        #expect(history.count == 2)
+        #expect(history.compactMap(\.operation) == operations)
+        #expect(history.allSatisfy { $0.request == request })
+        #expect(history.allSatisfy { $0.schemaVersion == HistoryEntry.conversationSchemaVersion })
+        #expect(Set(history.map(\.timestamp)).count == 1)
+        #expect(request.words == "Pull the sofa and the armchair away from the wall")
+
+        // One operation with a request goes through the single-operation path and carries it too.
+        let plant = try #require(session.layout.item("plant-1"))
+        _ = try requireApplied(
+            try session.apply(
+                .move(itemID: "plant-1", position: plant.position + Vec2(x: 0.05, z: 0)), at: date, request: request))
+        #expect(try store().history().last?.request == request)
+        #expect(session.undoName == "Move plant-1")
+        // Named, a step of one operation keeps the name its request gave it (decision 1214).
+        _ = try requireApplied(
+            try session.apply([.remove(itemID: "plant-1")], named: "Swap plant-1", at: date, request: request))
+        #expect(session.undoName == "Swap plant-1")
+        #expect(try store().history().last?.request == request)
+        #expect(try session.undo())
+        // Without one, a line is written as before.
+        _ = try requireApplied(try session.apply(.lock(itemID: "plant-1"), at: date))
+        let last = try #require(try store().history().last)
+        #expect(last.request == nil && last.schemaVersion == HistoryEntry.editSchemaVersion)
+        #expect(EditSession.stepName(.setZonePurpose(zoneID: "zone-1", purpose: .reading)) == "Set zone-1 to Reading")
+    }
+
     /// The playbook read again: the layout is rescored under the profile it names as that now is, and undo and redo go
     /// on as they were (decision 1250).
     @Test func newProfilesRescoreTheLayoutAndKeepItsSteps() throws {

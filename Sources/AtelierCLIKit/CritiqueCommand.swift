@@ -2,6 +2,7 @@ import ArgumentParser
 import AtelierCore
 import AtelierDesigner
 import AtelierEvals
+import AtelierStudio
 import Foundation
 
 /// `atelier critique`: a critic model reviews candidate layouts, revises them through the validator, and chooses one.
@@ -15,7 +16,8 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
             when it is valid and keeps 95% of the candidate's score without deferrals. A candidate is reviewed \
             again, up to --rounds rounds in all, while its last review proposed revisions. Then one call chooses \
             among the candidates. Every call is counted in the budget ledger, and the command prints each round's \
-            reviews and refusals, the comparison table and the choice.
+            reviews and refusals, the comparison table and the choice. With --critic-adds a revision may also add \
+            an item, naming its kind and zone; the design rules choose its size and place.
 
             A candidate's ID is its file's name without .json (and .layout); a variant name is its own ID. A \
             candidate is judged under the profile --profile-of names for it, else the profile its provenance names, \
@@ -55,6 +57,9 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
 
     @Flag(help: "Do not attach each candidate's plan image to its review.")
     var noImage = false
+
+    @Flag(help: "Let the critic also add an item by kind and zone, placed where the design rules find room.")
+    var criticAdds = false
 
     @Option(help: "The subscription call cap; defaults to ATELIER_EVAL_CALL_CAP, else 100.")
     var cap: Int?
@@ -141,9 +146,10 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
         }
         let descriptor = try environment.descriptor(model)
         let ledger = try environment.ledger(cap: cap)
-        let loop = try CritiqueLoop(
+        var loop = try CritiqueLoop(
             descriptor: descriptor, attachPlanImages: !noImage, planImages: RenderedPlanImages(),
             maximumRounds: rounds, accounting: .counted(in: ledger))
+        if criticAdds { loop.addPlacer = Self.addPlacer }
 
         let outcome = await loop.run(
             room: prepared, brief: designBrief, candidates: candidates, playbook: playbook)
@@ -164,6 +170,11 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
             try ContractCoding.encoder.encode(chosen).write(to: url, options: .atomic)
             console.output("Wrote \(output)")
         }
+    }
+
+    /// Add to Room's placer, which `--critic-adds` gives the critic here and in `eval critique` (decision 1217).
+    static let addPlacer = ClosureCriticAddPlacer {
+        CriticAddPlacer().place(kind: $0, zoneID: $1, in: $2, room: $3, profile: $4)
     }
 
     /// Each candidate, validated in `room`, with the profile `--profile-of` names for it, else the one its provenance

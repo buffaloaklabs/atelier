@@ -118,12 +118,17 @@ public struct PieceStyleBlend: Sendable, Equatable {
 
 /// A name from a product page, made safe to quote in a prompt as data (decision 1071): every run of whitespace and
 /// newlines one space, control characters and Markdown's `#`, backticks, `*`, `_`, `[`, `]`, `<`, `>`, `|` and `~`
-/// dropped, double quotes made single, at most `maximumLength` characters.
+/// dropped, double quotes made single, at most `maximumLength` characters. A caller may give another cap and another set
+/// of dropped characters, as the edit parser's request line does (decision 1204).
 public enum QuotedName {
     public static let maximumLength = 80
     static let dropped: Set<Character> = ["#", "`", "*", "_", "[", "]", "<", ">", "|", "~", "\\"]
 
-    public static func clean(_ text: String) -> String {
+    /// `dropping` is the characters dropped besides control and format characters; `nil` drops `dropped`.
+    public static func clean(
+        _ text: String, maximumLength: Int = QuotedName.maximumLength, dropping: Set<Character>? = nil
+    ) -> String {
+        let dropped = dropping ?? Self.dropped
         var words = ""
         var pendingSpace = false
         for character in text {

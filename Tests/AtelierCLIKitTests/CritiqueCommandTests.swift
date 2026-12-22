@@ -140,6 +140,38 @@ extension StandInCLISuites {
             #expect(try await ledger.entries.count == 2)
         }
 
+        /// Without `--critic-adds` the critic is not told it may add, and an add is no revision; with it, Add to Room's
+        /// placer places the lamp (decision 1217).
+        @Test func criticAddsIsOffByDefault() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            #expect(try !CritiqueCommand.parse(["living-rect", "--brief", "x", "--model", "m", "good"]).criticAdds)
+            for adds in [false, true] {
+                let model = ScriptedLanguageModel { request in
+                    request.prompt.contains("## How to choose")
+                        ? .text(ScriptedCritiqueAnswers.choose("no-lamps"))
+                        : .text(
+                            #"{"keep": false, "rationale": "Light the chair.", "revisions": [{"operation": "add", "#
+                                + #""itemID": "", "kind": "tableLamp", "zoneID": "media"}]}"#)
+                }
+                let output = data.appending(path: "chosen-\(adds).json")
+                let captured = CapturedConsole()
+                try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+                    try await CritiqueCommand.parse(
+                        [
+                            "living-rect", "--brief", "x", "--model", "scripted:one", "--no-image", "--rounds", "1",
+                            "--output", output.path, "no-lamps",
+                        ] + (adds ? ["--critic-adds"] : [])
+                    ).run(console: captured.console)
+                }
+                let prompt = try #require(model.requests.first?.prompt)
+                #expect(prompt.contains("No revision may add, swap or resize") == !adds)
+                #expect(prompt.contains("An add names a kind of furniture and a zone") == adds)
+                let chosen = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: output))
+                #expect(chosen.items.contains { $0.kind == .tableLamp } == adds, "\(captured.outputText)")
+            }
+        }
+
         @Test func anUnknownChoiceExitsOne() async throws {
             let data = try temporaryDirectory()
             defer { try? FileManager.default.removeItem(at: data) }

@@ -37,7 +37,7 @@
                         .init(
                             candidate: "no-lamps", keep: false, rationale: "Move the lamp 30 cm left.", proposed: 2,
                             applied: 1, refused: ["Made-up refusal."], plainScoreBefore: 0.701, plainScoreAfter: 0.733,
-                            revisionKept: true),
+                            revisionKept: true, notApplied: ["Made-up reason."]),
                         .init(
                             candidate: "style-japandi", keep: false, rationale: "", proposed: 0, applied: 0,
                             refused: [],
@@ -68,6 +68,7 @@
             #expect(lines.contains("no-lamps · Revise · 1 of 2 applied · score 0.70 → 0.73, kept"))
             // A failed review's line is Core's kind alone; its message, which can quote the critic, is set apart.
             #expect(lines.contains("Failed: answer"))
+            #expect(lines.contains("Refused: Made-up refusal.") && lines.contains("Not applied: Made-up reason."))
             // Every number shown outside "The critic's words" is a count or a score from the summary's Core fields,
             // or the saved name's date: none of the rationales' "2", "30" or "9".
             let allowed: Set<String> = ["1", "2", "0.81", "0.70", "0.73", "20261205", "1432"]

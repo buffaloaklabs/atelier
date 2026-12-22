@@ -3,9 +3,12 @@ import Foundation
 /// Applies a critic's or a person's edit operations to a layout through the validator, never as raw coordinate writes.
 ///
 /// Operations apply in order, each to the layout as the earlier ones left it. `move`, `rotate`, `remove`, `lock`,
-/// `unlock`, `resize`, `place`, `setProfile`, `setPiece`, `setSurfaces`, `setCoverings`, `ignoreFinding` and
-/// `restoreFinding` are supported; every other case is refused as `unsupported`. The critic proposes only `move`,
-/// `rotate` and `remove` (`ProposedEdit`); the other ten are a person's (decisions 251, 285, 306, 763, 883 and 1404).
+/// `unlock`, `resize`, `place`, `setProfile`, `setPiece`, `setSurfaces`, `setCoverings`, `ignoreFinding`,
+/// `restoreFinding` and `setZonePurpose` are supported; every other case (`swap`, `add`, `restyle`, `changeZoneIntent`
+/// and `tryAlternative`) is refused as `unsupported`. The critic proposes `move`, `rotate` and `remove`
+/// (`ProposedEdit`), and where adds are allowed an item Core sizes and places, which arrives here as a `place`
+/// (`ProposedEditWithAdds`, decision 1217); the other ten are a person's (decisions 251, 285, 306, 763, 883, 1201 and
+/// 1404).
 /// An operation is refused, and the layout left as it was, when it names no item in the layout (`unknownItem`), a
 /// locked item or an item carrying a locked rider (`lockedItem`, so every kept item), a position, yaw or size that is
 /// not finite (`notFinite`), a position outside the room (`outsideRoom`), a yaw the item may not take
@@ -61,6 +64,8 @@ import Foundation
 ///   layout lacks or an opening or feature the room lacks, and `notFinite` for a value or score that is not finite.
 ///   `restoreFinding` takes the ignore out, or is refused as `notIgnored`; with the last one gone `ignoredFindings` is
 ///   `nil`. Neither moves anything or reads `locked` (decision 1404).
+/// - `setZonePurpose` gives the zone `zoneID` the purpose; it moves nothing, and a zone the layout lacks is refused as
+///   `unknownZone` (decision 1201).
 ///
 /// The edited layout's provenance is `edited`, keeping the input's `model`, `profileID` (or the last `setProfile`'s)
 /// and `createdAt`, so the same operations on the same layout always give the same result. When it does not validate
@@ -133,7 +138,7 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         /// The item is locked, or carries a locked item.
         case lockedItem
         /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize`, `place`, `setProfile`, `setPiece`,
-        /// `setSurfaces`, `setCoverings`, `ignoreFinding` and `restoreFinding` are applied.
+        /// `setSurfaces`, `setCoverings`, `ignoreFinding`, `restoreFinding` and `setZonePurpose` are applied.
         case unsupported
         /// The position, yaw or size, or an ignored finding's value or score, is not a finite number.
         case notFinite
@@ -159,6 +164,8 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case unknownSubject
         /// A `restoreFinding` names a finding the layout does not ignore.
         case notIgnored
+        /// A `setZonePurpose` names no zone of the layout (decision 1201).
+        case unknownZone
     }
 
     /// The operation's index in the list given to `apply`.
@@ -361,12 +368,17 @@ private struct Editing {
                     index, .notIgnored, "restores a finding of '\(identity.ruleID)' that the layout does not ignore")
             }
             setIgnores(ignores.filter { $0.identity != identity })
+        case .setZonePurpose(let zoneID, let purpose):
+            guard let zoneIndex = layout.zones.firstIndex(where: { $0.id == zoneID }) else {
+                return refuse(index, .unknownZone, "names the zone '\(zoneID)', which is not in the layout")
+            }
+            layout.zones[zoneIndex].purpose = purpose
         case .swap, .add, .restyle, .changeZoneIntent, .tryAlternative:
             return refuse(
                 index, .unsupported,
                 "is a \(name(of: operation)), which is not applied to a layout; only move, rotate, remove, lock, "
-                    + "unlock, resize, place, setProfile, setPiece, setSurfaces, setCoverings, ignoreFinding and "
-                    + "restoreFinding are")
+                    + "unlock, resize, place, setProfile, setPiece, setSurfaces, setCoverings, ignoreFinding, "
+                    + "restoreFinding and setZonePurpose are")
         }
         applied.append(index)
     }
@@ -644,6 +656,7 @@ private struct Editing {
         case .setCoverings: "setCoverings"
         case .ignoreFinding: "ignoreFinding"
         case .restoreFinding: "restoreFinding"
+        case .setZonePurpose: "setZonePurpose"
         }
     }
 }

@@ -85,7 +85,7 @@ struct ClosetIgnorePromptTests {
         #expect(record.worsenedIgnoreSentence?.contains("(closet-2 · dresser-2) worse: it moved") == true)
         let lines = CritiqueLoop.feedback(
             on: record, rejection: nil, report: report,
-            revisions: [ProposedEdit(operation: "move", itemID: "dresser-1")], room: room.room)
+            revisions: [.edit(ProposedEdit(operation: "move", itemID: "dresser-1"))], room: room.room)
         #expect(
             lines.last
                 == "The revised layout was not kept: it makes a finding the owner accepted worse, so the candidate stays "

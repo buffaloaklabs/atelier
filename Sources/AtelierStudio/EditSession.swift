@@ -130,7 +130,7 @@ public struct EditSession: Sendable {
     /// What `operation` would make of the current layout; changes nothing. A person's turn keeps the yaw asked
     /// (`turnsFreely`, decision 1398), and a person's move may put an item in a closet (decision 1325).
     public func preview(_ operation: EditOperation) -> EditResult {
-        EditApplier.apply([operation], to: layout, in: room, profile: profile, turnsFreely: true, placesInClosets: true)
+        applying([operation], request: nil)
     }
 
     /// The `ignoreFinding` for `identity` as the session's report reads it now, with `note`, made at `date`: a finding
@@ -146,15 +146,26 @@ public struct EditSession: Sendable {
         return .ignoreFinding(ignore)
     }
 
-    /// Applies one operation; on success saves the layout, appends one `HistoryEntry` holding `operation`, pushes an
-    /// undo step and clears redo.
+    /// What `operations` make of the current layout. A step that carries a designer conversation's `request` takes its
+    /// yaws as `EditResolver` did, the nearest each item may take, so keeping a proposal gives the layout shown;
+    /// decision 1398's free turns are for a person's own. Both may leave an item standing in a closet (decision 1325):
+    /// a request's edit of a closet's item is the owner's.
+    private func applying(_ operations: [EditOperation], request: EditRequestRecord?) -> EditResult {
+        EditApplier.apply(
+            operations, to: layout, in: room, profile: profile, turnsFreely: request == nil, placesInClosets: true)
+    }
+
+    /// Applies one operation; on success saves the layout, appends one `HistoryEntry` holding `operation` (and
+    /// `request`, when the step came from the designer conversation; decision 1202), pushes an undo step and clears
+    /// redo.
     public mutating func apply(
-        _ operation: EditOperation, actor: HistoryEntry.Actor = .user, at date: Date = Date()
+        _ operation: EditOperation, actor: HistoryEntry.Actor = .user, at date: Date = Date(),
+        request: EditRequestRecord? = nil
     ) throws(EditSessionError) -> EditOutcome {
-        let result = preview(operation)
+        let result = applying([operation], request: request)
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }
-        let commit = try commit(edited, operations: [operation], actor: actor, at: date)
+        let commit = try commit(edited, operations: [operation], actor: actor, at: date, request: request)
         push(.layout(name: EditSession.stepName(operation), before: commit.previous, after: commit.committed))
         return .applied(commit.change)
     }
@@ -162,17 +173,19 @@ public struct EditSession: Sendable {
     /// Applies several operations as one undoable step named `name`, all or nothing (decision 622): when any is
     /// refused the first refusal is returned and nothing is written, and when the result does not validate, its
     /// issues. On success it saves the layout, appends one `HistoryEntry` per operation, all with one timestamp, as
-    /// `replace` records a repair, and pushes one step, so one undo restores every item. One operation is `apply`'s.
+    /// `replace` records a repair, and pushes one step, so one undo restores every item. One operation is `apply`'s,
+    /// unless a `request` came with it: its step keeps `name`, as "Swap sofa-1" for one `setPiece` (decision 1214).
+    /// A `request` is carried on every line of the step (decision 1202).
     public mutating func apply(
-        _ operations: [EditOperation], named name: String, actor: HistoryEntry.Actor = .user, at date: Date = Date()
+        _ operations: [EditOperation], named name: String, actor: HistoryEntry.Actor = .user, at date: Date = Date(),
+        request: EditRequestRecord? = nil
     ) throws(EditSessionError) -> EditOutcome {
-        if operations.count == 1 { return try apply(operations[0], actor: actor, at: date) }
-        let result = EditApplier.apply(
-            operations, to: layout, in: room, profile: profile, turnsFreely: true, placesInClosets: true)
+        if operations.count == 1, request == nil { return try apply(operations[0], actor: actor, at: date) }
+        let result = applying(operations, request: request)
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }
         guard !operations.isEmpty else { return .applied(ReportDelta(before: report, after: report)) }
-        let commit = try commit(edited, operations: operations, actor: actor, at: date)
+        let commit = try commit(edited, operations: operations, actor: actor, at: date, request: request)
         push(.layout(name: name, before: commit.previous, after: commit.committed))
         return .applied(commit.change)
     }
@@ -422,10 +435,14 @@ public struct EditSession: Sendable {
     /// Saves `next`, records `operations` and makes the layout as stored the session's layout, with its full report.
     /// Everything that can throw happens before the session changes.
     private mutating func commit(
-        _ next: Layout, operations: [EditOperation], actor: HistoryEntry.Actor = .user, at date: Date
+        _ next: Layout, operations: [EditOperation], actor: HistoryEntry.Actor = .user, at date: Date,
+        request: EditRequestRecord? = nil
     ) throws(EditSessionError) -> (previous: Layout, committed: Layout, change: ReportDelta) {
         var committed = next
-        if let store { committed = try persist(next, operations: operations, actor: actor, at: date, in: store) }
+        if let store {
+            committed = try persist(
+                next, operations: operations, actor: actor, at: date, request: request, in: store)
+        }
         let nextProfile = EditSession.profile(for: committed, in: profiles)
         let nextReport = RuleCatalog.standard.evaluate(
             prepared: room, layout: committed, mode: .full, profile: nextProfile)
@@ -440,7 +457,8 @@ public struct EditSession: Sendable {
 
     /// Saves `next` and appends the history; returns the layout as the store now holds it.
     private func persist(
-        _ next: Layout, operations: [EditOperation], actor: HistoryEntry.Actor, at date: Date, in store: ProjectStore
+        _ next: Layout, operations: [EditOperation], actor: HistoryEntry.Actor, at date: Date,
+        request: EditRequestRecord?, in store: ProjectStore
     ) throws(EditSessionError) -> Layout {
         // A compare-and-swap in the store, under its lock, so nothing can save between the check and the write
         // (decision 750).
@@ -455,7 +473,9 @@ public struct EditSession: Sendable {
             let stored = try store.layout(variant: variant)
             // One write for the step's lines, so a failure records none of them (decision 625).
             try store.append(
-                operations.map { HistoryEntry(timestamp: date, variant: variant, operation: $0, actor: actor) })
+                operations.map {
+                    HistoryEntry(timestamp: date, variant: variant, operation: $0, actor: actor, request: request)
+                })
             return stored
         } catch {
             // Put the earlier layout back, so the file matches the session that is left as it was.
@@ -507,7 +527,13 @@ public struct EditSession: Sendable {
         case .setCoverings: "Proposed Coverings"
         case .ignoreFinding(let ignore): "Ignore \(RuleCatalog.displayName(of: ignore.identity.ruleID))"
         case .restoreFinding(let identity): "Restore \(RuleCatalog.displayName(of: identity.ruleID))"
+        case .setZonePurpose(let zoneID, let purpose): "Set \(zoneID) to \(purposeName(purpose))"
         }
+    }
+
+    /// A zone purpose as a step's name shows it: "Reading", "Media".
+    static func purposeName(_ purpose: ZonePurpose) -> String {
+        purpose.rawValue.prefix(1).uppercased() + purpose.rawValue.dropFirst()
     }
 }
 

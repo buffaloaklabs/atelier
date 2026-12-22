@@ -36,7 +36,7 @@
             model.requests.filter { $0.instructions.contains("You name what one product") }.count
         }
 
-        static let claude = SuggestionsCommand.otherVendorKindFallback
+        static let claude = ModelFallbacks.otherVendor
 
         /// Runs the command with `models` by name, each a scripted model; any other name is refused, as an unavailable
         /// model is.

@@ -22,6 +22,10 @@
                         ScrollView {
                             VStack(alignment: .leading, spacing: 14) {
                                 ScoreCard(model: model, report: report, session: session)
+                                // The proposal beside the layout (decision 1214).
+                                if let proposal = model.shownProposal {
+                                    ProposalSection(model: model, proposal: proposal)
+                                }
                                 Card(padding: 0) {
                                     VStack(spacing: 0) {
                                         InspectorRow(title: "Style") { StylePicker(model: model) }

@@ -10,6 +10,8 @@
     struct StudioWindow: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
+        /// The height the canvas and the conversation's pane share.
+        @State private var canvasHeight: CGFloat = 0
 
         var body: some View {
             // Plain splits rather than `NavigationSplitView`, whose floating sidebar draws in layers a window snapshot
@@ -319,15 +321,27 @@
                 CompareAllView(model: model)
             } else if model.selectedRoom != nil {
                 VStack(spacing: 0) {
-                    Group {
-                        // The room in 3D in the plan's place, the strip and inspector kept (decision 834).
-                        if model.showsRoom3D {
-                            Room3DView(model: model)
-                        } else {
-                            CanvasArea(model: model)
+                    VStack(spacing: 0) {
+                        Group {
+                            // The room in 3D in the plan's place, the strip and inspector kept (decision 834).
+                            if model.showsRoom3D {
+                                Room3DView(model: model)
+                            } else {
+                                CanvasArea(model: model)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // The designer conversation, its transcript at most 40% of the height (decision 1214).
+                        if model.showsConversation {
+                            Rectangle().fill(colors.border).frame(height: 1)
+                            ConversationPane(model: model, maximumTranscriptHeight: canvasHeight * 0.4)
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: {
+                        canvasHeight = $0
+                    }
                     Rectangle().fill(colors.border).frame(height: 1)
                     LayoutStrip(model: model)
                 }

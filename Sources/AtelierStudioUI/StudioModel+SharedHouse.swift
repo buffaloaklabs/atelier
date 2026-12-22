@@ -192,10 +192,10 @@
     /// Moving the house to another folder, or opening a house folder another Mac shares (decision 755).
     extension StudioModel {
         /// Whether File > Move House to Folder… and Open House Folder… are on: as Rename House is, with no edit or
-        /// drag's release still landing and no designer or critique run.
+        /// drag's release still landing, no designer or critique run and no request being read.
         var canSwitchHouse: Bool {
             canRenameHouse && queuedCommitCount == 0 && pendingReleases.isEmpty && runTask == nil
-                && captureTask == nil && anchoredSession == nil && generationLine.running.isEmpty
+                && askTask == nil && captureTask == nil && anchoredSession == nil && generationLine.running.isEmpty
                 && listingRows.allSatisfy {
                     if case .failed = $0.phase { true } else { false }
                 }

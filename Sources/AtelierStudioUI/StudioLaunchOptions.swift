@@ -174,6 +174,18 @@
         /// `--preview-swing <hinged|sliding|pocket|bifold>[,<left|right>,<in|out>]`: with `--answer-row` on a door,
         /// draw that swing on the plan in place of the editor's starting one.
         var previewSwing: DoorSwing?
+        // The designer conversation (decision 1218).
+
+        /// `--conversation-script <file.json>`: the pane over `ScriptedEditParser` and this made-up script, whose pieces
+        /// are added to the fixture house, so no model is called.
+        var conversationScript: URL?
+        /// `--ask <words>`, repeatable: with `--conversation-script`, ask each request in order as the pane's Send would.
+        var asks: [String] = []
+        /// `--keep-proposal <n>`: with `--ask`, keep the last answer's n-th proposal, counted from 1.
+        var keepProposal: Int?
+        /// `--lock <item-id>`: lock the item at launch, as the inspector would, before `--ask`.
+        var lock: String?
+
         /// `--design-script <file.json>`: replace the designer, the critic and the ledger's tally with
         /// `ScriptedDesignService` over this made-up script, and the piece extraction with none, so no model is called.
         var designScript: URL?
@@ -903,6 +915,13 @@
                     let text = try value(for: argument)
                     guard let swing = StudioLaunchOptions.swing(text) else { throw .invalidValue(argument, text) }
                     options.previewSwing = swing
+                case "--conversation-script": options.conversationScript = try fileURL(for: argument)
+                case "--ask": options.asks.append(try value(for: argument))
+                case "--keep-proposal":
+                    let text = try value(for: argument)
+                    guard let number = Int(text), number >= 1 else { throw .invalidValue(argument, text) }
+                    options.keepProposal = number
+                case "--lock": options.lock = try value(for: argument)
                 case "--design-script": options.designScript = try fileURL(for: argument)
                 case "--designer-sheet": options.designerSheet = true
                 case "--design": options.design = true
@@ -1095,6 +1114,7 @@
             try options.checkListingOptions()
             try options.checkProductsOptions()
             try options.checkSuggestionOptions()
+            try options.checkConversationOptions()
             return options
         }
     }
@@ -1168,6 +1188,39 @@
                 if room == nil { throw .conflicting(name, "without --room") }
                 if compareAll { throw .conflicting(name, "--compare-all") }
             }
+        }
+
+        /// The conversation options (decision 1218): `--conversation-script` and `--lock` write to the house, so each
+        /// needs `--fixture-house`, never `--house`; `--ask` needs the script and `--room`, and `--keep-proposal` needs
+        /// `--ask`; and `--ask` excludes each mode, sheet, run and drag that holds the field, which would leave the
+        /// request unasked. Suggest… is one, but not `--suggestion-script`, whose index a swap reads.
+        func checkConversationOptions() throws(ParseError) {
+            for (isSet, name) in [(conversationScript != nil, "--conversation-script"), (lock != nil, "--lock")]
+            where isSet && (house != nil || fixtureHouse == nil) {
+                throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
+            }
+            if lock != nil && room == nil { throw .conflicting("--lock", "without --room") }
+            if keepProposal != nil && asks.isEmpty { throw .conflicting("--keep-proposal", "without --ask") }
+            guard !asks.isEmpty else { return }
+            if conversationScript == nil { throw .conflicting("--ask", "without --conversation-script") }
+            if room == nil { throw .conflicting("--ask", "without --room") }
+            let others: [(Bool, String)] = [
+                (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                (drag != nil, "--drag"), (hoverPiece != nil, "--hover-piece"),
+                (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
+                (deleteRoom != nil, "--delete-room"), (pieceProposal != nil, "--piece-proposal"),
+                (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
+                (annotate != nil, "--annotate"), (designerSheet, "--designer-sheet"), (design, "--design"),
+                (critique != nil, "--critique"), (sendToVisionPro, "--send-to-vision-pro"),
+                (renameHouse, "--rename-house"), (generationSettings, "--generation-settings"),
+                (accountSettings, "--account-settings"), (importCapture != nil, "--import-capture"),
+                (listingURL != nil, "--listing-url"), (openWaiting != nil, "--open-waiting"),
+                (finishSheet != nil, "--finish-sheet"), (useSentPage != nil, "--use-sent-page"),
+                (coveringSheet != nil, "--covering-sheet"), (artPhoto != nil, "--art-photo"),
+                (suggest != nil, "--suggest"), (judgeAllStyles != nil, "--judge-all-styles"),
+                (catalogsPane, "--catalogs-pane"), (products.opens, "--products"),
+            ]
+            if let other = others.first(where: \.0) { throw .conflicting("--ask", other.1) }
         }
 
         /// The finish file `--finishes` reads: the room's finishes and the layout's proposal, each optional.

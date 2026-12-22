@@ -41,6 +41,9 @@ public enum EditOperation: Sendable, Equatable {
     case ignoreFinding(IgnoredFinding)
     /// Stop ignoring the finding with this identity (decision 1404). Moves nothing.
     case restoreFinding(FindingIdentity)
+    /// Give the zone `zoneID` a new purpose. Moves nothing, as `setProfile` moves nothing; a `changeZoneIntent` the
+    /// owner asks for is proposed as this followed by the alternative's moves (decision 1201).
+    case setZonePurpose(zoneID: String, purpose: ZonePurpose)
 }
 
 /// What `setPiece` puts on an item: the piece's ID, and its kind and size as the catalog held them when it was chosen,
@@ -62,7 +65,7 @@ public struct PieceAssignment: Codable, Sendable, Equatable {
 }
 
 /// What `tryAlternative` rearranges. Encodes as `{"type": "<case>", …fields}`.
-public enum AlternativeScope: Sendable, Equatable {
+public enum AlternativeScope: Sendable, Hashable {
     case item(id: String)
     case zone(id: String)
     case room
@@ -108,6 +111,7 @@ extension EditOperation: Codable {
         case setCoverings
         case ignoreFinding
         case restoreFinding
+        case setZonePurpose
     }
 
     public init(from decoder: any Decoder) throws {
@@ -146,6 +150,10 @@ extension EditOperation: Codable {
             self = .ignoreFinding(try container.decode(IgnoredFinding.self, forKey: .ignore))
         case .restoreFinding:
             self = .restoreFinding(try container.decode(FindingIdentity.self, forKey: .finding))
+        case .setZonePurpose:
+            self = .setZonePurpose(
+                zoneID: try container.decode(String.self, forKey: .zoneID),
+                purpose: try container.decode(ZonePurpose.self, forKey: .purpose))
         }
     }
 
@@ -212,6 +220,10 @@ extension EditOperation: Codable {
         case .restoreFinding(let identity):
             try container.encode(Tag.restoreFinding, forKey: .type)
             try container.encode(identity, forKey: .finding)
+        case .setZonePurpose(let zoneID, let purpose):
+            try container.encode(Tag.setZonePurpose, forKey: .type)
+            try container.encode(zoneID, forKey: .zoneID)
+            try container.encode(purpose, forKey: .purpose)
         }
     }
 }

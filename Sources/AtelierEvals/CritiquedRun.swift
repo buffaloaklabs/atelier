@@ -47,12 +47,14 @@ public enum CritiquedRun {
     /// and every later one as not run); `completedWithErrors` when a case ended in a `transport` or `setup` failure
     /// (the critic not logged in, a refused flag, a prompt too long), as `eval run` counts them; else
     /// `completed`. The prompt template (`CritiquePrompt.templateText`) and each case's text (`CritiquePrompt.caseText`)
-    /// are recorded in `run.json` and stored under `prompts/`. The source directory is not changed. Throws when the
+    /// are recorded in `run.json` and stored under `prompts/`. With an `addPlacer` the critic may also add an item
+    /// (decision 1217), and `run.json` says so in `criticAdds`. The source directory is not changed. Throws when the
     /// source cannot be read, a candidate's profile is not in `playbook`, or the critic cannot be made.
     public static func make(
         from source: EvalRunStore, into destination: EvalRunStore, fixtures: FixtureCatalog, playbook: Playbook,
         critic: ModelDescriptor, ledger: BudgetLedger, cases: [String]? = nil,
-        rounds: Int = CritiqueLoop.roundLimit, planSVG: (any PlanSVGProviding)?,
+        rounds: Int = CritiqueLoop.roundLimit, addPlacer: (any CriticAddPlacing)? = nil,
+        planSVG: (any PlanSVGProviding)?,
         planImages: (any PlanImageProviding)?, commit: String? = nil, name: String? = nil,
         progress: (CaseOutcome) -> Void = { _ in }
     ) async throws -> [CaseOutcome] {
@@ -75,16 +77,19 @@ public enum CritiquedRun {
         var texts: [String: String] = [:]
         for evalCase in selectedCases {
             texts[evalCase.id] = CritiquePrompt.caseText(
-                room: try room(evalCase.room).room, brief: evalCase.brief, playbook: playbook)
+                room: try room(evalCase.room).room, brief: evalCase.brief, playbook: playbook,
+                allowAdds: addPlacer != nil)
         }
+        let template = CritiquePrompt.templateText(allowAdds: addPlacer != nil)
         let prompt = PromptRecord(
-            templateDigest: PromptRecord.digest(CritiquePrompt.templateText),
+            templateDigest: PromptRecord.digest(template),
             caseDigests: texts.mapValues(PromptRecord.digest), commit: commit, recordedAt: Date())
-        try destination.writePrompts(prompt, template: CritiquePrompt.templateText, texts: texts)
+        try destination.writePrompts(prompt, template: template, texts: texts)
         var written = RunInfo(
             name: name ?? destination.root.lastPathComponent, startedAt: Date(), models: info.models,
             cases: selectedCases, attachPlanImage: planImages != nil, prompts: [prompt],
-            derivedFrom: source.root.lastPathComponent, path: path, playbook: true, profiles: info.profiles)
+            derivedFrom: source.root.lastPathComponent, path: path, playbook: true, profiles: info.profiles,
+            criticAdds: addPlacer == nil ? nil : true)
         try destination.writeRunInfo(written)
 
         // Each case and model, in the order of the source's cases and then its models, whatever order its calls
@@ -106,9 +111,10 @@ public enum CritiquedRun {
                 < (caseOrder[$1.caseID] ?? Int.max, modelOrder[$1.model] ?? Int.max, $1.model)
         }
 
-        let loop = try CritiqueLoop(
+        var loop = try CritiqueLoop(
             descriptor: critic, attachPlanImages: planImages != nil, planImages: planImages, maximumRounds: rounds,
             accounting: .counted(in: ledger))
+        loop.addPlacer = addPlacer
         var outcomes: [CaseOutcome] = []
         var status = RunStatus.completed
         var limitMessage: String?

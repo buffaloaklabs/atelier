@@ -30,7 +30,7 @@ test:
 solver-targets:
     swift build --configuration release -Xswiftc -enable-testing --build-tests
     ATELIER_SOLVER_TARGETS=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter solvesEveryFixtureIntent
-    ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|SolverProfilePinTests|LookaheadTests|FasterFieldTests|LayoutImproverReleaseTests|GridCostTests' --skip solvesEveryFixtureIntent
+    ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|SolverProfilePinTests|LookaheadTests|FasterFieldTests|LayoutImproverReleaseTests|GridCostTests|AlternativeResolutionTests' --skip solvesEveryFixtureIntent
 
 # Everything that must pass at the end of each phase of a plan and before a branch is merged (decision 470).
 check: lint test schema-check fixtures
@@ -432,6 +432,24 @@ mac-app-shots:
         # The same over the made-up suggestion index: each saved card's products and their total (decision 1234).
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed-products --fixture-house "$house" --room living-rect --layout good --design-script "$script" --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z
+        # The designer conversation over a made-up script (decision 1218): no model call and no ledger entry. The script
+        # adds the made-up Cove Sofa to the fixture house, and an empty suggestion index stands in for the owner's.
+        mkdir -p build/conversation-shot-data
+        conversation="$PWD/Fixtures/studio/conversation-script.json"
+        ask() {
+            local name="$1"
+            shift
+            ATELIER_DATA_DIR="$PWD/build/conversation-shot-data" shot "living-rect-conversation-$name" --fixture-house "$house" --room living-rect --layout good --conversation-script "$conversation" "$@"
+        }
+        ask swap --ask "Swap the sofa for something narrower"
+        ask alternative --ask "Try the reading chair another way"
+        ask question --ask "Move the armchair closer to the coffee table"
+        ask refusal --lock sofa-1 --ask "Move the sofa left a foot"
+        ask kept --ask "Swap the sofa for something narrower" --keep-proposal 1
+        # A proposal that fails a hard rule, and a swap that also finds made-up products to import, after two requests, so
+        # the transcript is at its cap.
+        ask invalid --ask "Push armchair-1 three feet toward the coffee table"
+        ask import --suggestion-script "$PWD/Fixtures/studio/conversation-suggestion-script.json" --ask "Move the armchair closer to the coffee table" --ask "Try the reading chair another way" --ask "Swap the sofa for something narrower"
         # The room in 3D in the canvas's place, Send to Vision Pro in its corner (decision 834).
         shot living-rect-3d --fixture-house "$house" --room living-rect --layout good --show-3d
         # The same with a made-up textured chair whose texture is named on its material, as a generated model's is, a
@@ -522,6 +540,16 @@ pieces *ARGS:
     export ATELIER_PLAYBOOK_DIR="${ATELIER_PLAYBOOK_DIR:-{{ justfile_directory() }}/Playbook}"
     executable="$(just signed-cli)"
     "$executable" pieces "$@"
+
+# Run `atelier edit` with the given arguments through the signed CLI, so `pcc` can read the request (decision 1215). The
+# playbook defaults to the repo's, as `eval` does.
+[positional-arguments]
+edit *ARGS:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    export ATELIER_PLAYBOOK_DIR="${ATELIER_PLAYBOOK_DIR:-{{ justfile_directory() }}/Playbook}"
+    executable="$(just signed-cli)"
+    "$executable" edit "$@"
 
 # Run `atelier eval` with the given arguments from a release build, without the signed CLI (so not `pcc`): the intent
 # path's solves run about twenty times slower in a debug build, so its solver times are only comparable in release.

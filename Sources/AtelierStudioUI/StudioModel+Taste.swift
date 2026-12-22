@@ -16,8 +16,8 @@
             /// The person's own edit. It is a hand edit when it changes the layout's items; a style, a finish or a room
             /// type changes none.
             case hand
-            /// A repair or an improvement accepted, or a piece deleted from the catalog, which clears it from the
-            /// layouts that name it.
+            /// A repair, an improvement or a proposal of the designer conversation accepted (decision 1214), or a piece
+            /// deleted from the catalog, which clears it from the layouts that name it.
             case other
             case undo
             case redo
@@ -352,8 +352,8 @@
                 case .resize(let id, _): (name, itemID) = ("resize", id)
                 case .place(let item): (name, itemID) = ("place", item.id)
                 case .setPiece(let id, _): (name, itemID) = ("setPiece", id)
-                case .setProfile, .setSurfaces, .setCoverings, .swap, .add, .restyle, .changeZoneIntent,
-                    .tryAlternative, .ignoreFinding, .restoreFinding:
+                case .setProfile, .setSurfaces, .setCoverings, .setZonePurpose, .swap, .add, .restyle,
+                    .changeZoneIntent, .tryAlternative, .ignoreFinding, .restoreFinding:
                     continue
                 }
                 operations.append(name)
