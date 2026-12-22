@@ -122,11 +122,20 @@ extension ImportLibrary {
         }
         var record = try record(id)
         let (store, room) = try house.closetParent(slug)
-        // Refused by name whatever has become of the room's doors since.
+        // Settled by the source's ID whatever has become of the room's doors since.
         if let uid = target.proposal.closet.sourceUID,
             let existing = room.closets?.first(where: { $0.sourceUID == uid })
         {
-            throw .answer(.closetAlreadyAttached(sourceUID: uid, closetID: existing.id))
+            let recorded = record.rooms[index].attachments ?? []
+            guard !recorded.contains(where: { $0.slug == slug && $0.closetID == existing.id }) else {
+                throw .answer(.closetAlreadyAttached(sourceUID: uid, closetID: existing.id))
+            }
+            // An earlier attach wrote the room and then failed to save the record.
+            let attachment = ClosetAttachment(
+                slug: slug, closetID: existing.id, ceilingUnconfirmed: target.proposal.ceilingUnconfirmed)
+            record.rooms[index].attach(attachment)
+            try save(record)
+            return attachment
         }
         let closet = try Self.closet(of: target.proposal, from: record.rooms[target.parentIndex].room, in: room)
         let attachment = ClosetAttachment(
@@ -213,7 +222,7 @@ extension ImportLibrary {
     }
 
     /// Drops every record's attachments to the closets `closetIDs` of the house room `slug`, which it no longer has.
-    func detach(_ closetIDs: Set<String>, fromRoom slug: String) throws(ImportLibraryError) {
+    public func detach(_ closetIDs: Set<String>, fromRoom slug: String) throws(ImportLibraryError) {
         for var record in records().records {
             var changed = false
             for index in record.rooms.indices {

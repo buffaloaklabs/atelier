@@ -264,6 +264,15 @@
                         try? importLibrary.confirm(value, forRoom: slug, in: recordID)
                     }
                 }
+                // The next closet takes the ID, and must not find this one's attachment (decision 1322).
+                var detachFailure: String?
+                if case .removeCloset(let closetID) = answer {
+                    do {
+                        try importLibrary.detach([closetID], fromRoom: slug)
+                    } catch {
+                        detachFailure = error.description
+                    }
+                }
                 await roomChanged(to: prepared, slug: slug)
                 await afterAnswerWritten?()
                 // The person may have left the mode or opened another room meanwhile; then this room's checklist is
@@ -272,7 +281,7 @@
                 refreshAnnotation(slug: slug, keeping: state.selectedRow)
                 notice =
                     broken.isEmpty
-                    ? nil
+                    ? detachFailure.map { Notice(message: $0) }
                     : Notice(
                         message: "The lower ceiling leaves \(broken.count) layout\(broken.count == 1 ? "" : "s") "
                             + "failing: \(broken.joined(separator: ", ")).")

@@ -268,8 +268,9 @@ public struct ImportLibrary: Sendable {
         try write(record)
     }
 
-    /// The newest record that added the house room `slug`, read once so later questions read that record alone (the
-    /// review's M4); `nil` when none did.
+    /// The newest record that added the house room `slug`, read once so later questions find its proposals and
+    /// unconfirmed values in that record; `nil` when none did. Its closets' ceilings are still looked for in every
+    /// record.
     public func recordAdding(_ slug: String) -> String? {
         adding(slug)?.record.id
     }

@@ -294,6 +294,30 @@ struct ClosetAttachTests {
         #expect(try setup.library.record(record.id).rooms[closetIndex].attachments?.count == 1)
     }
 
+    /// The room was written and the record was not: attaching again records it, and only then is it refused.
+    @Test func attachingAgainRecordsAMissingAttachment() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.hallPlan(neighborCeiling: nil), in: setup)
+        let hall = try addHall(record, in: setup, closets: [])
+        let attachment = try setup.library.attach(1, of: record.id, toRoom: hall.slug, at: date)
+        #expect(attachment == ClosetAttachment(slug: hall.slug, closetID: "closet-1", ceilingUnconfirmed: true))
+        var unsaved = try setup.library.record(record.id)
+        unsaved.rooms[1].attachments = nil
+        try setup.library.save(unsaved)
+        let value = UnconfirmedValue.closetCeiling(closetID: "closet-1")
+        #expect(!setup.library.pending(forRoom: hall.slug).unconfirmed.contains(value))
+        #expect(try setup.library.attach(1, of: record.id, toRoom: hall.slug, at: date) == attachment)
+        #expect(setup.library.pending(forRoom: hall.slug).unconfirmed.contains(value))
+        #expect(try setup.library.record(record.id).rooms[1].attachments == [attachment])
+        let store = try setup.house.store(forRoom: hall.slug)
+        #expect(try store.room().closets?.count == 1)
+        #expect(try store.history().count == 1)
+        #expect(throws: ImportLibraryError.self) {
+            try setup.library.attach(1, of: record.id, toRoom: hall.slug, at: date)
+        }
+    }
+
     @Test func anUnrecognizedNeighborCanBeAttached() throws {
         let setup = try setUp()
         defer { setup.remove() }
