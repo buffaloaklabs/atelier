@@ -67,17 +67,58 @@ extension SceneBuilder {
         return (near, far)
     }
 
-    /// How far the closets behind `wall` reach outside it, in meters: 0 with none.
-    func closetReach(beyond wall: Wall) -> Double {
-        closets.compactMap { reach(of: $0, beyond: wall)?.far }.max() ?? 0
+    /// How far the closets behind `wall` reach outside it, in meters, for something drawn over `band` beyond that: 0
+    /// with none. A closet is ignored when the band moved past it would enter the room, as past a closet standing in a
+    /// bay of the room, whose side walls face each other across it.
+    func closetReach(beyond wall: Wall, for band: ClosedRange<Double>) -> Double {
+        closets.compactMap { reach(of: $0, beyond: wall)?.far }
+            .filter { isOutsideRoom(beyond: wall, from: $0 + band.lowerBound, to: $0 + band.upperBound) }
+            .max() ?? 0
     }
 
-    /// `reach(of:beyond:)` for the closet `opening` leads into; `nil` for one that leads into none.
-    func closetReach(behind opening: Opening) -> (near: Double, far: Double)? {
+    /// Whether the strip as long as `wall`, `from` to `to` meters outside it, holds none of the room.
+    func isOutsideRoom(beyond wall: Wall, from: Double, to: Double) -> Bool {
+        let outward = -wall.inwardNormal
+        let strip = ConvexShape(vertices: [
+            wall.start + outward * from, wall.end + outward * from, wall.end + outward * to,
+            wall.start + outward * to,
+        ])
+        return !room.outlinePolygon.overlaps(strip)
+    }
+
+    /// The strip a dimension line takes, with the label riding it, in meters beyond the wall or its closet.
+    var dimensionBand: ClosedRange<Double> {
+        let half = SceneBuilder.breakHeight * textScale / 2 / scale
+        return dimensionOffset - half...dimensionOffset + half
+    }
+
+    /// Where a wall's label goes when it does not ride its line: how far its closet moves it, and the offsets to try
+    /// from there, none of which puts it in the room. With no closet to clear, the offsets are `offsets` themselves.
+    func wallLabelPlaces(_ lines: [String], beyond wall: Wall, offsets: [Double]) -> (reach: Double, offsets: [Double])
+    {
+        guard !closets.isEmpty, let size = labelSizes.first else { return (0, offsets) }
+        let box = textBox(lines: lines, at: PlanScene.Point(x: 0, y: 0), anchor: .middle, fontSize: size)
+        let isBesideWall = abs(wall.inwardNormal.x) > 0.5
+        let extent = (isBesideWall ? box.maxX - box.minX : box.maxY - box.minY) / scale
+        for reach in closets.compactMap({ reach(of: $0, beyond: wall)?.far }).sorted(by: >) {
+            let clear = offsets.filter {
+                isOutsideRoom(beyond: wall, from: reach + $0, to: reach + $0 + extent)
+            }
+            if !clear.isEmpty { return (reach, clear) }
+        }
+        return (0, offsets)
+    }
+
+    /// Where the label of an opening into a closet may sit, in meters outside its wall: `standard` past the closet's
+    /// near face, inside it, then `standard` past its far one, unless that is in the room; `nil` for an opening that
+    /// leads into no closet.
+    func closetLabelOffsets(for opening: Opening, standard: Double) -> [Double]? {
         guard let closet = closets.first(where: { $0.openingIDs.contains(opening.id) }),
-            let wall = room.wall(opening.wallID)
+            let wall = room.wall(opening.wallID), let reach = reach(of: closet, beyond: wall)
         else { return nil }
-        return reach(of: closet, beyond: wall)
+        let beyond = reach.far + standard
+        let isOutside = isOutsideRoom(beyond: wall, from: reach.far, to: beyond + standard)
+        return [reach.near + standard] + (isOutside ? [beyond] : [])
     }
 
     // MARK: The label
@@ -91,7 +132,7 @@ extension SceneBuilder {
     }
 
     /// Labels each closet inside itself where the text fits clear of its items and every label, on one line, turned
-    /// when the closet is narrow, then on two; else beside it with a leader.
+    /// when it does not fit level, then on two; else beside it with a leader.
     mutating func addClosetLabels() {
         for (closet, shape) in zip(closets, closetShapes) {
             let label = SceneBuilder.closetLabel(closet, in: room)
@@ -100,13 +141,27 @@ extension SceneBuilder {
             let spots = SceneBuilder.interiorSpots(of: shape.polygon)
             if placeInside(closet, shape: shape, variants: variants, spots: spots) { continue }
             // The leader starts on the closet's floor, not on an item or a label, so it points at the closet.
-            let start = spots.first(where: isBareFloor) ?? spots.first ?? point(shape.polygon.centroid)
             let bounds = closet.polygon.boundingBox
-            placeLeader(
-                [line], subject: closet.id,
-                box: OrientedBox(center: bounds.center, width: bounds.width, depth: bounds.depth, yawDegrees: 0),
-                start: Vec2(x: start.x, z: start.y))
+            let box = OrientedBox(center: bounds.center, width: bounds.width, depth: bounds.depth, yawDegrees: 0)
+            let bare = spots.filter(isBareFloor).map { Vec2(x: $0.x, z: $0.y) }
+            let start =
+                bare.first { leaderIsClear([line], subject: closet.id, box: box, start: $0) } ?? bare.first
+                ?? spots.first.map { Vec2(x: $0.x, z: $0.y) } ?? shape.polygon.centroid
+            placeLeader([line], subject: closet.id, box: box, start: start)
         }
+    }
+
+    /// Whether the leader `placeLeader` would draw from `start` crosses no label.
+    private func leaderIsClear(_ lines: [String], subject: String, box: OrientedBox, start: Vec2) -> Bool {
+        for size in labelSizes {
+            let candidates = leaderCandidates(
+                lines, subject: subject, box: box, size: size, from: start, avoiding: nil
+            ).usable
+            guard let chosen = placer.choose(candidates, owner: subject) else { continue }
+            let leader = Segment(a: start, b: SceneBuilder.nearestPoint(on: chosen.box, to: start))
+            return !placer.placed.contains { LabelPlacer.crosses(leader, $0.expanded(by: 1)) }
+        }
+        return false
     }
 
     /// Whether nothing stands at `spot` and no label covers it, with room for a leader's dot.
@@ -137,6 +192,21 @@ extension SceneBuilder {
     private mutating func placeInside(
         _ closet: Closet, shape: ClosetShape, variants: [[String]], spots: [PlanScene.Point]
     ) -> Bool {
+        // Clear of a door's swing first, then over one.
+        for hardOnly in [false, true] {
+            if let candidate = insideCandidate(
+                closet, shape: shape, variants: variants, spots: spots, hardOnly: hardOnly)
+            {
+                addLabel(candidate, subject: closet.id)
+                return true
+            }
+        }
+        return false
+    }
+
+    private func insideCandidate(
+        _ closet: Closet, shape: ClosetShape, variants: [[String]], spots: [PlanScene.Point], hardOnly: Bool
+    ) -> LabelPlacer.Candidate? {
         for lines in variants {
             for size in labelSizes {
                 for vertical in [false, true] {
@@ -148,14 +218,13 @@ extension SceneBuilder {
                         guard placer.isFree(candidate.box),
                             shape.polygon.contains(
                                 Vec2(x: candidate.box.center.x, z: candidate.box.center.y)),
-                            placer.penalty(for: candidate.box, ignoring: closet.id, hardOnly: true) == 0
+                            placer.penalty(for: candidate.box, ignoring: closet.id, hardOnly: hardOnly) == 0
                         else { continue }
-                        addLabel(candidate, subject: closet.id)
-                        return true
+                        return candidate
                     }
                 }
             }
         }
-        return false
+        return nil
     }
 }

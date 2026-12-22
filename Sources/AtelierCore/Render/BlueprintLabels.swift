@@ -53,13 +53,13 @@ extension SceneBuilder {
             let orientation = SceneBuilder.orientation(of: span.direction)
             // An opening into a closet is labeled inside the closet, or beyond it, clear of what stands there, and
             // without the kind's word, which the closet around the label says (decision 1318).
-            let closetReach = closetReach(behind: opening)
-            let text =
-                closetReach == nil
-                ? SceneBuilder.openingText(opening) : "\(opening.id) · \(Length.feetAndInches(opening.width))"
             let standard =
                 orientation == .angled ? SceneBuilder.angledOpeningLabelOffset : SceneBuilder.openingLabelOffset
-            let offsets = closetReach.map { [$0.near + standard, $0.far + standard] } ?? [standard]
+            let closetOffsets = closetLabelOffsets(for: opening, standard: standard)
+            let text =
+                closetOffsets == nil
+                ? SceneBuilder.openingText(opening) : "\(opening.id) · \(Length.feetAndInches(opening.width))"
+            let offsets = closetOffsets ?? [standard]
             var placed = false
             offsets: for offset in offsets {
                 for size in labelSizes {
@@ -79,7 +79,7 @@ extension SceneBuilder {
                     // The first clear spot, nearest first.
                     if let chosen = candidates.first(where: {
                         placer.isFree($0.box)
-                            && (closetReach == nil
+                            && (closetOffsets == nil
                                 || placer.penalty(for: $0.box, ignoring: nil, hardOnly: true) == 0)
                     }) {
                         addLabel(chosen, subject: opening.id, style: .dimension)
@@ -106,14 +106,16 @@ extension SceneBuilder {
             if options.showDimensions, let line = dimensionLineByWall[wall.id], ridesItsLine(wall, line: line) {
                 continue
             }
+            let lines = options.showDimensions ? [wall.id, length] : [wall.id]
             // Beyond the closet behind the wall, when there is one (decision 1318).
-            let reach = outward * closetReach(beyond: wall)
+            let places = wallLabelPlaces(
+                lines, beyond: wall,
+                offsets: options.showDimensions ? SceneBuilder.beyondDimensionOffsets : SceneBuilder.outsideOffsets)
             let limit = wall.length / 2
             let slides = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3, 1.8, -1.8].filter { abs($0) <= limit }
             placeOutside(
-                options.showDimensions ? [wall.id, length] : [wall.id], subject: wall.id,
-                middle: wall.segment.midpoint + reach, along: wall.segment.direction, outward: outward, slides: slides,
-                offsets: options.showDimensions ? SceneBuilder.beyondDimensionOffsets : SceneBuilder.outsideOffsets)
+                lines, subject: wall.id, middle: wall.segment.midpoint + outward * places.reach,
+                along: wall.segment.direction, outward: outward, slides: slides, offsets: places.offsets)
         }
     }
 

@@ -247,6 +247,93 @@ struct ClosetDrawingTests {
         let start = try #require(scene.frame).roomPoint(dot)
         #expect(try #require(room.closets?.first).polygon.contains(start))
         #expect(!rack.footprint.shape.contains(start))
+        // And its line crosses no other label.
+        let line = try #require(
+            scene.elements.compactMap { element -> Segment? in
+                guard element.subject == "closet-1", case .polyline(let points) = element.shape, points.count == 2
+                else { return nil }
+                return Segment(a: Vec2(x: points[0].x, z: points[0].y), b: Vec2(x: points[1].x, z: points[1].y))
+            }.first)
+        for element in scene.elements where element.subject != "closet-1" {
+            guard let box = Self.textBox(element) else { continue }
+            #expect(!LabelPlacer.crosses(line, box), "\(element.shape)")
+        }
+    }
+
+    /// The second place for a door's label: beyond the closet, when what stands inside leaves no spot.
+    @Test func aDoorsLabelGoesBeyondAFullCloset() throws {
+        let room = try Self.hallWithNorthCloset()
+        var shelves = ClosetSamples.dresser(at: Vec2(x: 2.9, z: -0.42))
+        shelves.size = ItemSize(width: 1.7, depth: 0.56, height: 0.8)
+        shelves.yawDegrees = 0
+        let scene = Self.scene(room, makeLayout(items: [shelves], roomID: "hall"))
+        let frame = try #require(scene.frame)
+        let door = try #require(scene.elements.first { $0.subject == "door-8" && $0.shape.textLines != nil })
+        let box = try #require(Self.textBox(door))
+        // Centered 0.2 m past the closet's far face, short of the wall's dimension line.
+        #expect(abs(frame.roomPoint(box.center).z - -0.92) < 1e-6)
+        #expect(box.maxY < frame.scenePoint(Vec2(x: 0, z: -0.72)).y)
+        #expect(box.minY > frame.scenePoint(Vec2(x: 0, z: -1.17)).y)
+        #expect(!scene.unplacedLabels.contains("door-8"))
+    }
+
+    /// A room that wraps three sides of a closet: the closet stands in a bay, so past it from either of the bay's side
+    /// walls is the room again.
+    @Test(arguments: [true, false])
+    func aClosetInABayPushesNothingIntoTheRoom(showDimensions: Bool) throws {
+        let outline = [
+            Vec2(x: 0, z: 4), Vec2(x: 6, z: 4), Vec2(x: 6, z: -0.1), Vec2(x: 4.1, z: -0.1), Vec2(x: 4.1, z: 0.7),
+            Vec2(x: 1.9, z: 0.7), Vec2(x: 1.9, z: -0.1), Vec2(x: 0, z: -0.1),
+        ]
+        var room = ClosetSamples.hall()
+        room.outline = outline
+        room.walls = outline.indices.map { index in
+            Wall(
+                id: "wall-\(index + 1)", start: outline[index], end: outline[(index + 1) % outline.count], height: 2.44)
+        }
+        room.openings = [
+            Opening(id: "door-1", kind: .door, wallID: "wall-1", offset: 1, width: 0.9, sillHeight: 0, height: 2.03),
+            Opening(
+                id: "door-2", kind: .closetDoor, wallID: "wall-5", offset: 0.5, width: 1.2, sillHeight: 0,
+                height: 2.03, swing: DoorSwing(style: .sliding)),
+        ]
+        room.closets = [
+            Closet(
+                id: "closet-1",
+                outline: [Vec2(x: 2, z: 0), Vec2(x: 2, z: 0.6), Vec2(x: 4, z: 0.6), Vec2(x: 4, z: 0)],
+                ceilingHeight: 2.44, openingIDs: ["door-2"])
+        ]
+        room = try room.validated()
+        let scene = Self.scene(room, options: PlanOptions(showDimensions: showDimensions, look: .blueprint))
+        let frame = try #require(scene.frame)
+        let wallIDs = Set(room.walls.map(\.id))
+        var checked = 0
+        for element in scene.elements where wallIDs.contains(element.subject ?? "") {
+            let shape: ConvexShape
+            if case .polyline(let points) = element.shape, element.style == .dimension, points.count == 2 {
+                let ends = points.map(frame.roomPoint)
+                let middle = (ends[0] + ends[1]) * 0.5
+                // A tick may stand on the outline where a line ends at a corner, but nothing is inside it.
+                let isInside =
+                    room.outlinePolygon.contains(middle)
+                    && room.outlinePolygon.distanceToBoundary(from: middle) > 1e-6
+                #expect(!isInside, "\(element.subject ?? ""): line at \(ends)")
+                checked += 1
+                continue
+            } else if let box = Self.textBox(element) {
+                shape = ConvexShape(vertices: box.corners.map(frame.roomPoint))
+            } else {
+                continue
+            }
+            #expect(!room.outlinePolygon.overlaps(shape), "\(element.subject ?? ""): \(element.shape)")
+            checked += 1
+        }
+        #expect(checked >= room.walls.count)
+        // The wall with the closet's door still clears it: 0.7 m to the closet's far face, and 0.45 m more.
+        if showDimensions {
+            let line = try #require(BlueprintLabelTests.dimensionLine(scene, "wall-5"))
+            #expect(abs(frame.roomPoint(line.0).z - -0.45) < 1e-6)
+        }
     }
 
     @Test func aNamedClosetIsLabeledByItsName() {

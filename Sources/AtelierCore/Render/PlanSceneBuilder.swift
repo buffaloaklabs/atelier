@@ -948,7 +948,7 @@ struct SceneBuilder {
         if options.showDimensions {
             for wall in room.walls {
                 let outward = -wall.inwardNormal
-                let offset = outward * (closetReach(beyond: wall) + dimensionOffset)
+                let offset = outward * (closetReach(beyond: wall, for: dimensionBand) + dimensionOffset)
                 let tick = outward * 0.06
                 let a = wall.start + offset
                 let b = wall.end + offset
@@ -1223,8 +1223,10 @@ struct SceneBuilder {
         var avoid: Vec2?
         if let shared = leaderOrigins.first(where: { $0.center.distance(to: center) < 3 }) {
             avoid = shared.direction
-            let reach = isCircle ? min(box.width, box.depth) / 2 : min(box.width, box.depth) * 0.3
-            anchor = center - shared.direction * (reach * scale)
+            if start == nil {
+                let reach = isCircle ? min(box.width, box.depth) / 2 : min(box.width, box.depth) * 0.3
+                anchor = center - shared.direction * (reach * scale)
+            }
         }
         var fallback: LabelPlacer.Candidate?
         for size in sizes {
