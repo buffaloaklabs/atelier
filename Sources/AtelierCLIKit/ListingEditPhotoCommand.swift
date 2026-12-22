@@ -16,13 +16,13 @@ extension ListingCommand {
             discussion: """
                 Prints the edit's price and this month's spend against the cap in generation.json, asks to go on (or \
                 takes --yes; without a terminal, --yes is required), reserves the price in the budget ledger, uploads \
-                the photo, and sends the instruction followed by the sentence the app adds. Asks for the \
-                photo's own shape. Writes the result to edited-<model>.png and prints its path and both photos' \
-                sizes in pixels, the model, the seconds taken and what Tripo charged. Refuses, before paying, when that file already exists. An edit leaves no pending \
-                record: one interrupted, timed out or not downloaded stays counted as charged and is not fetched \
-                again. The key is the one entered in Drawing Room's Settings, read from the Keychain when the call is \
-                made; macOS may ask to allow it. Exit 0; 1 when the edit fails; 2 with no key saved, without consent \
-                or on a usage error; 3 when the month's cap would be passed.
+                the photo, and sends the instruction followed by the sentence the app adds. Asks for the photo's own \
+                shape. Writes the result to edited-<model>.png and prints its path and both photos' sizes in pixels, \
+                the model, the seconds taken and what Tripo charged. Refuses, before paying, when that file already \
+                exists. An edit leaves no pending record: one interrupted, timed out or not downloaded stays counted \
+                as charged and is not fetched again. The key is the one entered in Drawing Room's Settings, read from \
+                the Keychain when the call is made; macOS may ask to allow it. Exit 0; 1 when the edit fails; 2 with \
+                no key saved, without consent or on a usage error; 3 when the month's cap would be passed.
                 """
         )
 
@@ -148,9 +148,11 @@ extension ListingCommand {
                     switch edited.costSource {
                     case .amount: "Tripo's cost_amount: \(edited.cost.words), settled."
                     case .credits:
-                        "Tripo gave no cost_amount; its credits_consumed at $0.01 each, \(edited.cost.words), was settled."
+                        "Tripo gave no cost_amount; its credits_consumed at $0.01 each, "
+                            + "\(edited.cost.words), was settled."
                     case .estimate:
-                        "Tripo gave no cost_amount or credits_consumed, so the estimate, \(edited.cost.words), was settled."
+                        "Tripo gave no cost_amount or credits_consumed, so the estimate, "
+                            + "\(edited.cost.words), was settled."
                     }
                 console.output(charged)
             #else

@@ -287,8 +287,8 @@
             #expect(upload.contains("filename=\"photo.jpg\""))
         }
 
-        /// A 60 by 40 image, its left half red and its right half blue as stored, tagged with an EXIF orientation.
-        private func drawn(_ type: UTType, orientation: Int, name: String) throws -> URL {
+        /// A 60 by 40 image, its left half red and its right half blue as stored, with an EXIF orientation, if any.
+        private func drawn(_ type: UTType, orientation: Int?, name: String) throws -> URL {
             let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
             let context = try #require(
                 CGContext(
@@ -304,7 +304,7 @@
                 CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
             CGImageDestinationAddImage(
                 destination, try #require(context.makeImage()),
-                [kCGImagePropertyOrientation: orientation] as CFDictionary)
+                orientation.map { [kCGImagePropertyOrientation: $0] as CFDictionary })
             try #require(CGImageDestinationFinalize(destination))
             return url
         }
@@ -333,14 +333,18 @@
             return pixels[index] > pixels[index + 2]
         }
 
-        /// A converted photo is stored as it is shown, with no turn left to apply: here a made-up TIFF standing in for
-        /// an iPhone's HEIC, at each quarter turn (decision 1338).
-        @Test(arguments: [
-            (1, 60, 40, 0.25, 0.5), (3, 60, 40, 0.75, 0.5), (6, 40, 60, 0.5, 0.25), (8, 40, 60, 0.5, 0.75),
-        ])
-        func aConvertedPhotoIsUpright(turn: Int, width: Int, height: Int, redX: Double, redY: Double) throws {
-            let photo = try TripoClient.photo(at: try drawn(.tiff, orientation: turn, name: "turned.tiff"))
+        /// A turned photo is sent as it is shown, with no turn left to apply, whatever its format: a made-up TIFF
+        /// standing in for an iPhone's HEIC, a JPEG and a PNG, at a half turn and both quarter turns (decision 1338).
+        @Test(
+            arguments: [UTType.tiff, .jpeg, .png],
+            [(3, 60, 40, 0.75, 0.5), (6, 40, 60, 0.5, 0.25), (8, 40, 60, 0.5, 0.75)])
+        func aTurnedPhotoIsSentUpright(type: UTType, turned: (Int, Int, Int, Double, Double)) throws {
+            let (turn, width, height, redX, redY) = turned
+            let file = try drawn(type, orientation: turn, name: "turned")
+            try #require(try orientation(Data(contentsOf: file)) == turn)
+            let photo = try TripoClient.photo(at: file)
             #expect(photo.mime == "image/jpeg")
+            #expect(photo.ext == "jpg")
             #expect(try orientation(photo.data) == 1)
             let source = try #require(CGImageSourceCreateWithData(photo.data as CFData, nil))
             let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
@@ -349,12 +353,21 @@
             #expect(try !isRed(photo.data, x: 1 - redX, y: 1 - redY))
         }
 
-        /// A JPEG is sent byte for byte, so its EXIF turn goes with it.
-        @Test func aTurnedJPEGKeepsItsTag() throws {
-            let file = try drawn(.jpeg, orientation: 6, name: "turned.jpg")
+        /// A TIFF with no turn is converted as it is stored.
+        @Test func anUnturnedTIFFIsConverted() throws {
+            let photo = try TripoClient.photo(at: try drawn(.tiff, orientation: 1, name: "photo.tiff"))
+            #expect(photo.mime == "image/jpeg")
+            #expect(try isRed(photo.data, x: 0.25, y: 0.5))
+            #expect(try !isRed(photo.data, x: 0.75, y: 0.5))
+        }
+
+        /// A JPEG or PNG with no turn, tagged 1 or not tagged at all, is sent byte for byte.
+        @Test(arguments: [UTType.jpeg, .png], [1, nil])
+        func anUnturnedJPEGOrPNGIsSentAsItIs(type: UTType, turn: Int?) throws {
+            let file = try drawn(type, orientation: turn, name: "photo")
             let photo = try TripoClient.photo(at: file)
             #expect(photo.data == (try Data(contentsOf: file)))
-            #expect(try orientation(photo.data) == 6)
+            #expect(photo.mime == (type == .jpeg ? "image/jpeg" : "image/png"))
         }
     }
 #endif

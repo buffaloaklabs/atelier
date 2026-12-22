@@ -282,14 +282,18 @@
 
         /// The photo's bytes, kind and extension: a JPEG or PNG of at most 20 MB, told by its first bytes. Any other
         /// image macOS can read (WebP, AVIF and HEIC, which image servers often send in place of a JPEG) is converted
-        /// to a JPEG here, before upload (decision 458).
+        /// to a JPEG here, before upload (decision 458). A JPEG or PNG goes byte for byte unless its EXIF orientation
+        /// is a turn: then it is converted too, upright, since Tripo's docs do not say it reads the tag (decision
+        /// 1338).
         static func photo(at url: URL) throws(GenerationError) -> (data: Data, mime: String, ext: String) {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size > 0 else { throw .unsuitablePhoto("it could not be read") }
             guard size <= maximumPhotoBytes else { throw .unsuitablePhoto("it is larger than 20 MB") }
             guard let data = try? Data(contentsOf: url) else { throw .unsuitablePhoto("it could not be read") }
-            if data.starts(with: [0xFF, 0xD8, 0xFF]) { return (data, "image/jpeg", "jpg") }
-            if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "image/png", "png") }
+            if !isTurned(data) {
+                if data.starts(with: [0xFF, 0xD8, 0xFF]) { return (data, "image/jpeg", "jpg") }
+                if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "image/png", "png") }
+            }
             guard let converted = jpeg(from: data) else {
                 throw .unsuitablePhoto("it is not an image that can be read as a JPEG or PNG")
             }
@@ -297,8 +301,15 @@
             return (converted, "image/jpeg", "jpg")
         }
 
-        /// The first image in `data` as a JPEG, through ImageIO, its pixels turned upright by its EXIF orientation, which
-        /// the JPEG does not carry; `nil` when it is not an image macOS reads.
+        /// Whether the image's EXIF orientation says it is shown turned or mirrored from its stored pixels.
+        private static func isTurned(_ data: Data) -> Bool {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            return ((properties?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) != 1
+        }
+
+        /// The first image in `data` as a JPEG, through ImageIO, its pixels turned upright by its EXIF orientation,
+        /// which the JPEG does not carry; `nil` when it is not an image macOS reads.
         static func jpeg(from data: Data) -> Data? {
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                 let image = uprightImage(source)
