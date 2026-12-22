@@ -30,6 +30,10 @@ struct PlacementPanel: View {
         if case .trackingLost = model.alignment.phase { true } else { false }
     }
 
+    private var problems: [String] {
+        [tracking.problem, model.invalidLine, pieceTracking.problem, model.placementProblem].compactMap(\.self)
+    }
+
     private func panel(_ session: PlacementSession, guidance: PlacementGuidance?) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(PlacementText.header(placed: session.placedCount, of: session.targets.count)).font(.title2)
@@ -38,9 +42,7 @@ struct PlacementPanel: View {
                 Spacer()
                 Button("Adjust") { tracking.adjustAlignment(of: model) }.disabled(isLost)
             }
-            ForEach([pieceTracking.problem, model.placementProblem].compactMap(\.self), id: \.self) { problem in
-                Text(problem)
-            }
+            ForEach(problems, id: \.self) { problem in Text(problem) }
             if isLost { Text(PlacementText.trackingLost) }
             list(session, guidance: isLost ? nil : guidance)
             if let guidance, !isLost { steps(session, guidance: guidance) }
@@ -122,7 +124,8 @@ struct PlacementPanel: View {
     }
 }
 
-/// The card over the active piece: its name, what is left to do, and the button that settles it.
+/// The card over the active piece: its name, what is left to do, and the button that settles it. The button is left out
+/// while measuring, when a pinch at a real corner with the eyes on the card would press it; the panel keeps its own.
 struct PlacementCard: View {
     let model: HeadsetModel
     let guidance: PlacementGuidance
@@ -131,7 +134,9 @@ struct PlacementCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(guidance.name).font(.headline)
             GuidanceWords(guidance: guidance)
-            Button(guidance.confirmTitle) { model.placementConfirm() }
+            if model.placement?.isMeasuring != true {
+                Button(guidance.confirmTitle) { model.placementConfirm() }
+            }
         }
         .padding(18)
         .frame(width: 320)

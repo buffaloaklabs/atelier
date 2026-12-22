@@ -33,12 +33,12 @@ struct RoomImmersiveView: View {
         var panels: [WallPanel]
     }
 
-    /// What the pieces are built from: the scene, the rugs whose image the paint draws in place of their box, and
-    /// whether the owner is placing, when the ghosts stand in for them.
+    /// What the pieces are built from: the scene, the pieces of it to draw, and the rugs whose image the paint draws in
+    /// place of their box.
     private struct PiecesState: Equatable {
         var sendID: UUID?
+        var pieces: [PlacedPiece]
         var paintedRugs: Set<String>
-        var isPlacing: Bool
     }
 
     var body: some View {
@@ -48,16 +48,13 @@ struct RoomImmersiveView: View {
             root.addChild(paint)
             root.addChild(ghosts)
             root.addChild(guidance)
-            if let card = attachments.entity(for: "card") {
-                card.components.set(BillboardComponent())
-                root.addChild(card)
-            }
             content.add(root)
             content.add(tracking.meshRoot)
             if let panel = attachments.entity(for: "panel") {
                 panel.position = [0, 1.2, -0.8]
                 content.add(panel)
             }
+            placeCard(attachments.entity(for: "card"))
         } update: { _, attachments in
             place()
             placeCard(attachments.entity(for: "card"))
@@ -109,6 +106,10 @@ struct RoomImmersiveView: View {
                 ghostModels.removeAll()
             }
         }
+        .onChange(of: pieceTracking.problem) { _, problem in
+            // No pinch will come to finish the measuring.
+            if problem != nil { model.placementCancelMeasuring() }
+        }
         .onChange(of: scenePhase) { _, phase in
             // The owner may be back from allowing hand tracking in Settings.
             guard phase == .active else { return }
@@ -124,6 +125,9 @@ struct RoomImmersiveView: View {
 
     /// Where the root is, what shows, and how translucent the pieces are.
     private func place() {
+        // The two-corner alignment alone reads the real room's mesh, and it never runs while placing. A real piece in
+        // its place would take the pinch meant for its ghost.
+        tracking.meshRoot.isEnabled = !isPlacing
         guard let matrix = rootMatrix() else {
             root.isEnabled = false
             return
@@ -132,7 +136,8 @@ struct RoomImmersiveView: View {
         root.transform = Transform(matrix: matrix)
         // The placement panel asks the owner to check the outline against the walls.
         outline.isEnabled = model.alignment.showsOutline || (isPlacing && model.alignment.showsPieces)
-        pieces.isEnabled = model.alignment.showsPieces
+        // Hidden while the ghosts stand in for them, not taken down, so they are back at once when placing ends.
+        pieces.isEnabled = model.alignment.showsPieces && !(isPlacing && model.piecesShownWhilePlacing.isEmpty)
         paint.isEnabled = model.alignment.showsPieces
         ghosts.isEnabled = model.alignment.showsPieces
         guidance.isEnabled = model.alignment.showsPieces
@@ -147,12 +152,18 @@ struct RoomImmersiveView: View {
 
     /// The card at the active ghost's own point for it, turned to the owner; hidden with the ghosts.
     private func placeCard(_ card: Entity?) {
+        guard let card else { return }
+        // The attachment may not be ready when the room is first made.
+        if card.parent == nil {
+            card.components.set(BillboardComponent())
+            root.addChild(card)
+        }
         guard let active = activeGhost, model.alignment.showsPieces else {
-            card?.isEnabled = false
+            card.isEnabled = false
             return
         }
-        card?.isEnabled = true
-        card?.position = SIMD3<Float>(active.cardPoint)
+        card.isEnabled = true
+        card.position = SIMD3<Float>(active.cardPoint)
     }
 
     private var isPlacing: Bool { model.placement != nil }
@@ -170,7 +181,14 @@ struct RoomImmersiveView: View {
     }
 
     private var piecesState: PiecesState {
-        PiecesState(sendID: model.scene?.message.sendID, paintedRugs: paintedRugs, isPlacing: isPlacing)
+        PiecesState(sendID: model.scene?.message.sendID, pieces: drawnPieces, paintedRugs: paintedRugs)
+    }
+
+    /// The scene's pieces, or while placing those shown beside the ghosts. With none of those the scene's stay built,
+    /// an edit from the Mac included, and `place()` hides them.
+    private var drawnPieces: [PlacedPiece] {
+        let whilePlacing = model.piecesShownWhilePlacing
+        return isPlacing && !whilePlacing.isEmpty ? whilePlacing : model.pieces
     }
 
     private var paintedRugs: Set<String> {
@@ -197,12 +215,11 @@ struct RoomImmersiveView: View {
     /// when they are ready, so two rebuilds that overlap leave no stray pieces (decision 533).
     private func rebuild() async {
         let state = piecesState
-        let placed = state.isPlacing ? model.piecesShownWhilePlacing : model.pieces
         let newOutline = Entity()
         let newPieces = Entity()
         if let scene = model.scene {
             newOutline.addChild(FloorOutline.make(scene.message.room))
-            newPieces.addChild(await PieceEntities.make(placed, painted: state.paintedRugs))
+            newPieces.addChild(await PieceEntities.make(state.pieces, painted: state.paintedRugs))
         }
         guard !Task.isCancelled, piecesState == state else { return }
         outline.children.removeAll()
