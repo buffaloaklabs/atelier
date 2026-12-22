@@ -19,9 +19,14 @@
         private let assets: ScriptedListingServices.Assets
         private let suiteName = "StudioListingPromptTests-\(UUID().uuidString)"
 
+        /// This test process's folder of made-up photos and models, removed as the process ends.
+        private nonisolated static let madeUpFolder = FileManager.default.temporaryDirectory.appending(
+            path: "StudioListingPromptTests-assets-\(UUID().uuidString)")
+
         /// The made-up photos and models, drawn once for the suite and off the main actor, since no test changes them.
         private static let madeUp = Task.detached {
-            try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets"))
+            atexit { try? FileManager.default.removeItem(at: StudioListingPromptTests.madeUpFolder) }
+            return try ListingScriptAssets.write(into: madeUpFolder)
         }
 
         init() async throws {
@@ -992,6 +997,39 @@
             setup.model.showListingEdit()
             try expectEditShown(setup, edited.file, words: Self.suggestion)
             #expect(setup.spending.reservations == 1)
+        }
+
+        /// Away from an edit just drawn and back within the pause: the first drawing's pause does not count for the
+        /// second, which is not drawn yet.
+        @Test func anEditShownAgainWithinThePauseIsNotSeenYet() async throws {
+            let setup = try await readyToEdit(finishing(), isPrepared: true, seenDelay: .milliseconds(200))
+            setup.model.editListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            let edited = try ready(setup.model)
+            setup.model.listingPreparedPhotoShown(edited.file)
+            setup.model.useListingCutOut()
+            setup.model.showListingEdit()
+            #expect(try ready(setup.model).file == edited.file)
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.currentListingPreparation?.seen == nil)
+            #expect(setup.model.listingOfferButton == .preparing && !setup.model.canEditListingPhoto)
+            try await see(setup)
+            #expect(isGenerate(setup.model.listingOfferButton))
+        }
+
+        /// Photos being added move the offer's photos, so Use the Cut-Out rests as Show the Edit does.
+        @Test func useTheCutOutIsOffWhilePhotosAreAdded() async throws {
+            let setup = try await readyToEdit(finishing())
+            setup.model.editListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.canUseListingCutOut)
+            setup.model.addOwnListingPhotos([assets.roomPhoto])
+            #expect(setup.model.offersListingCutOut && !setup.model.canUseListingCutOut)
+            setup.model.useListingCutOut()
+            #expect(try ready(setup.model).input.method == .edit)
+            await setup.model.waitForListing()
+            await chooseBusy(setup)
+            #expect(setup.model.canUseListingCutOut)
         }
 
         /// With no cut-out yet, Use the Cut-Out prepares one from the same words.

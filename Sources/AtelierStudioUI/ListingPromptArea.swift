@@ -96,7 +96,8 @@
                         Spacer()
                         editButton
                         if model.offersListingCutOut {
-                            Button("Use the Cut-Out") { model.useListingCutOut() }.controlSize(.small).fixedSize()
+                            Button("Use the Cut-Out") { model.useListingCutOut() }
+                                .controlSize(.small).fixedSize().disabled(!model.canUseListingCutOut)
                         }
                         useOriginal
                     }

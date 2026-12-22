@@ -333,15 +333,17 @@
         }
 
         /// The sheet has drawn the prepared image `file`: once it has been in view for the pause, Generate can send it.
-        /// A drawing of any other image counts for nothing.
+        /// A drawing of any other image counts for nothing, and neither does one of the same image shown before, since
+        /// each showing is drawn again.
         func listingPreparedPhotoShown(_ file: URL) {
             guard let id = openListingRowID, let current = preparation(in: id), current.prepared?.file == file,
                 current.seen != file
             else { return }
+            let serial = current.serial
             runListingPrompt(id) { studio in
                 try? await Task.sleep(for: studio.listingSeenDelay)
-                guard !Task.isCancelled, studio.openListingRowID == id,
-                    studio.preparation(in: id)?.prepared?.file == file
+                guard !Task.isCancelled, studio.openListingRowID == id, let shown = studio.preparation(in: id),
+                    shown.serial == serial, shown.prepared?.file == file
                 else { return }
                 studio.listingPrompts[id]?.preparation?.seen = file
             }
@@ -467,10 +469,15 @@
             return prepared.input.method == .edit && prompt.cuttable.contains(current.photo)
         }
 
+        /// Whether Use the Cut-Out can be pressed: not while photos are added, as Show the Edit is not.
+        var canUseListingCutOut: Bool {
+            offersListingCutOut && openListingRowID.flatMap { listingRow($0)?.addingOwnPhotos } == 0
+        }
+
         /// Use the Cut-Out, in place of the edit in view: the cut-out these words already have, drawn and seen again
         /// before Generate can send it, else one prepared from them. Nothing is paid to Tripo, and the edit is kept.
         func useListingCutOut() {
-            guard offersListingCutOut, let id = openListingRowID, let wanted = wantedEdit(in: id) else { return }
+            guard canUseListingCutOut, let id = openListingRowID, let wanted = wantedEdit(in: id) else { return }
             if let cutOut = listingPrompts[id]?.cutOuts[wanted] {
                 show(cutOut, of: wanted.photo, in: id)
             } else {
