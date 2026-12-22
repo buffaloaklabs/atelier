@@ -51,3 +51,51 @@ struct UpdateTestHouse {
         try? FileManager.default.removeItem(at: directory)
     }
 }
+
+/// A made-up house for the closets of a room update (decision 1324): `ClosetSamples.hallPlan`'s hall imported and added
+/// with its closet, a dresser standing in the closet in the layout "dressed", and a newer plan of the hall imported as a
+/// second record.
+struct ClosetUpdateHouse {
+    let directory: URL
+    let house: House
+    let library: ImportLibrary
+    let afterRecord: ImportRecord
+    let slug: String
+
+    var store: ProjectStore { get throws { try house.store(forRoom: slug) } }
+
+    static func make(after: SyntheticMagicPlanExport) throws -> ClosetUpdateHouse {
+        let directory = try temporaryDirectory()
+        try ClosetSamples.hallPlan().write(to: directory.appending(path: "before"))
+        try after.write(to: directory.appending(path: "after"))
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "Made-up House")
+        let library = ImportLibrary(house: house)
+        let before = try library.create(from: directory.appending(path: "before"), at: UpdateTestHouse.beforeDate)
+        let added = try library.add(0, of: before.id, name: "Made-up Hall", ceilingHeight: 2.5, roomType: .other)
+        let store = try house.store(forRoom: added.slug)
+        try store.addVariant(named: "dressed", layout: dressed(try store.room()))
+        return ClosetUpdateHouse(
+            directory: directory, house: house, library: library,
+            afterRecord: try library.create(from: directory.appending(path: "after"), at: UpdateTestHouse.afterDate),
+            slug: added.slug)
+    }
+
+    /// `room` with one dresser, its back to the closet's far wall.
+    static func dressed(_ room: Room) -> Layout {
+        let dresser = PlacedItem(
+            id: "dresser-9", kind: .dresser, name: "Dresser", size: ItemSize(width: 0.9, depth: 0.45, height: 0.8),
+            position: Vec2(x: 7.89, z: 1.5), yawDegrees: 270, placedBy: .user)
+        return Layout(
+            id: "\(room.id)-dressed", roomID: room.id, name: "dressed", items: [dresser], zones: [],
+            provenance: LayoutProvenance(path: .handAuthored, createdAt: UpdateTestHouse.beforeDate))
+    }
+
+    func review() throws -> RoomUpdateReview {
+        try RoomUpdater.review(
+            record: afterRecord, match: RoomUpdateMatch(foundIndex: 0, slug: slug, how: .sourceUID), house: house)
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+}

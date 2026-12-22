@@ -54,4 +54,16 @@ struct ClosetTextTests {
             ClosetText.unconnectedNote
                 == "No door to another room was found. Add it as a room, or draw it on its room by hand.")
     }
+
+    @Test func aClosetAnUpdateLeavesBehindIsNamed() {
+        #expect(
+            ClosetText.droppedInUpdate(closet, reason: "door-6 is no longer in the room", items: 0)
+                == "closet-1 was not carried: door-6 is no longer in the room.")
+        #expect(
+            ClosetText.droppedInUpdate(closet, reason: "it no longer fits behind its wall", items: 1)
+                == "closet-1 was not carried: it no longer fits behind its wall. 1 item stood in it.")
+        #expect(
+            ClosetText.droppedInUpdate(closet, reason: "it no longer fits behind its wall", items: 2)
+                .hasSuffix(" 2 items stood in it."))
+    }
 }

@@ -212,6 +212,21 @@ extension ImportLibrary {
             .map { .closetCeiling(closetID: $0.closetID) }
     }
 
+    /// Drops every record's attachments to the closets `closetIDs` of the house room `slug`, which it no longer has.
+    func detach(_ closetIDs: Set<String>, fromRoom slug: String) throws(ImportLibraryError) {
+        for var record in records().records {
+            var changed = false
+            for index in record.rooms.indices {
+                guard let attachments = record.rooms[index].attachments else { continue }
+                let kept = attachments.filter { $0.slug != slug || !closetIDs.contains($0.closetID) }
+                guard kept.count < attachments.count else { continue }
+                record.rooms[index].attachments = kept.isEmpty ? nil : kept
+                changed = true
+            }
+            if changed { try save(record) }
+        }
+    }
+
     /// Marks the ceiling of the closet `closetID` of the house room `slug` measured, in whichever record holds it.
     func confirmClosetCeiling(_ closetID: String, forRoom slug: String) throws(ImportLibraryError) {
         for var record in records().records {

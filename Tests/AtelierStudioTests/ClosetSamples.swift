@@ -1,6 +1,8 @@
 import AtelierCore
 import Foundation
 
+@testable import AtelierStudio
+
 /// The closets design's made-up hall and its closet, as `AtelierCoreTests`' own `ClosetSamples` has them.
 enum ClosetSamples {
     /// 6 m × 3 m, ceiling 2.44, counterclockwise, wall-2 its east wall (x = 6), door-6 and door-7 on wall-2, door-1 on
@@ -37,5 +39,33 @@ enum ClosetSamples {
     /// The hall with that closet attached, its two doors now closet doors.
     static func hallWithCloset() throws -> Room {
         try hall().answering(.addCloset(hallCloset(), door: nil))
+    }
+
+    static let eastDoors = [(uid: "east-1", u: 0.8 / 3), (uid: "east-2", u: 2.2 / 3)]
+
+    /// A made-up floor whose uids stay the same from plan to plan: a hall 3 m deep, `west` meters longer to the west than
+    /// 6 m, with `eastDoors` in its east wall and `others` elsewhere, and behind the east wall a 2 m × 3 m room.
+    static func hallPlan(
+        west: Double = 0, eastDoors: [(uid: String, u: Double)] = eastDoors,
+        others: [(uid: String, wall: Int)] = [("front", 0)], neighbor: (type: String, label: String?) = ("Closet", nil),
+        neighborCeiling: Double? = 2.4
+    ) -> SyntheticMagicPlanExport {
+        typealias Export = SyntheticMagicPlanExport
+        func rectangle(_ width: Double) -> [Vec2] {
+            [Vec2(x: 0, z: 0), Vec2(x: width, z: 0), Vec2(x: width, z: 3), Vec2(x: 0, z: 3)]
+        }
+        func door(_ uid: String, wall: Int, u: Double) -> Export.ItemSpec {
+            Export.ItemSpec(element: .door, symbolID: "doorhinged", wallIndex: wall, u: u, width: 0.8, uid: uid)
+        }
+        let hall = Export.RoomSpec(
+            type: "Hall", label: "Made-up Hall", origin: Vec2(x: -west, z: 0), points: rectangle(6 + west),
+            ceilingHeight: 2.5,
+            items: others.map { door($0.uid, wall: $0.wall, u: 0.3) }
+                + eastDoors.map { door($0.uid, wall: 1, u: $0.u) },
+            uid: "made-up-hall")
+        let closet = Export.RoomSpec(
+            type: neighbor.type, label: neighbor.label, origin: Vec2(x: 6.12, z: 0), points: rectangle(2),
+            ceilingHeight: neighborCeiling, uid: "made-up-closet")
+        return Export(floors: [.init(floorType: 0, ceilingHeight: 2.5, rooms: [hall, closet])])
     }
 }

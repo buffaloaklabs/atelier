@@ -106,6 +106,23 @@ public enum RoomUpdateMatcher {
         return matches.sorted { $0.foundIndex < $1.foundIndex }
     }
 
+    /// The found rooms of `record` that are already a closet of one of `rooms`, by index, in the words to show in place of
+    /// offering them as new rooms: "Closet of Made-up Hall" (decision 1324). A closet is known by its MagicPlan uid,
+    /// which no other found room of the plan may share. One that is also a room of its own in the house is still matched
+    /// by `matches`.
+    public static func attachedClosets(record: ImportRecord, rooms: [UpdatableRoom]) -> [Int: String] {
+        guard record.kind == .magicPlan else { return [:] }
+        let foundUIDs = Dictionary(grouping: record.rooms.compactMap(\.room.sourceUID), by: { $0 }).mapValues(\.count)
+        var marks: [Int: String] = [:]
+        for index in record.rooms.indices where !record.rooms[index].isAdded {
+            guard let uid = record.rooms[index].room.sourceUID, foundUIDs[uid] == 1 else { continue }
+            let parents = rooms.filter { $0.room.closets?.contains { $0.sourceUID == uid } == true }
+            guard !parents.isEmpty else { continue }
+            marks[index] = ClosetText.closetOf(RoomUpdateText.list(parents.map(\.room.name)))
+        }
+        return marks
+    }
+
     /// The house rooms the owner may choose for `found` (rule 3): MagicPlan rooms whose newest import names the found
     /// room's floor; every MagicPlan room when the found room has no floor or none names it.
     public static func candidates(for found: FoundRoom, rooms: [UpdatableRoom]) -> [UpdatableRoom] {

@@ -54,33 +54,6 @@ struct ClosetAttachTests {
             closets: closets)
     }
 
-    private static let eastDoors = [(uid: "east-1", u: 0.8 / 3), (uid: "east-2", u: 2.2 / 3)]
-
-    /// A made-up floor whose uids stay the same from plan to plan: a hall 3 m deep, `west` meters longer to the west than
-    /// 6 m, with `eastDoors` in its east wall and `others` elsewhere, and behind the east wall a 2 m × 3 m room.
-    private func hallPlan(
-        west: Double = 0, eastDoors: [(uid: String, u: Double)] = eastDoors,
-        others: [(uid: String, wall: Int)] = [("front", 0)], neighbor: (type: String, label: String?) = ("Closet", nil),
-        neighborCeiling: Double? = 2.4
-    ) -> Export {
-        func rectangle(_ width: Double) -> [Vec2] {
-            [Vec2(x: 0, z: 0), Vec2(x: width, z: 0), Vec2(x: width, z: 3), Vec2(x: 0, z: 3)]
-        }
-        func door(_ uid: String, wall: Int, u: Double) -> Export.ItemSpec {
-            Export.ItemSpec(element: .door, symbolID: "doorhinged", wallIndex: wall, u: u, width: 0.8, uid: uid)
-        }
-        let hall = Export.RoomSpec(
-            type: "Hall", label: "Made-up Hall", origin: Vec2(x: -west, z: 0), points: rectangle(6 + west),
-            ceilingHeight: 2.5,
-            items: others.map { door($0.uid, wall: $0.wall, u: 0.3) }
-                + eastDoors.map { door($0.uid, wall: 1, u: $0.u) },
-            uid: "made-up-hall")
-        let closet = Export.RoomSpec(
-            type: neighbor.type, label: neighbor.label, origin: Vec2(x: 6.12, z: 0), points: rectangle(2),
-            ceilingHeight: neighborCeiling, uid: "made-up-closet")
-        return Export(floors: [.init(floorType: 0, ceilingHeight: 2.5, rooms: [hall, closet])])
-    }
-
     private func isHallCloset(_ closet: Closet) -> Bool {
         let expected = [Vec2(x: 6.12, z: 0), Vec2(x: 8.12, z: 0), Vec2(x: 8.12, z: 3), Vec2(x: 6.12, z: 3)]
         return closet.outline.count == 4
@@ -137,7 +110,7 @@ struct ClosetAttachTests {
     @Test func aProposalThatCannotBeAttachedIsLeftOutAndNamed() throws {
         let setup = try setUp()
         defer { setup.remove() }
-        var record = try create(hallPlan(), in: setup)
+        var record = try create(ClosetSamples.hallPlan(), in: setup)
         // As a door taken out of the found room by hand would leave it.
         record.rooms[0].adjoining?[0].closet.openingIDs.append("door-9")
         try setup.library.save(record)
@@ -209,7 +182,7 @@ struct ClosetAttachTests {
         let trapsRecord = try traps(in: setup)
         let trapsHall = try index("Made-up Hall", in: trapsRecord)
         #expect(try !setup.library.leavesNoWayIn(trapsHall, of: trapsRecord.id, closets: nil))
-        let record = try create(hallPlan(others: []), in: setup)
+        let record = try create(ClosetSamples.hallPlan(others: []), in: setup)
         #expect(try setup.library.leavesNoWayIn(0, of: record.id, closets: nil))
         #expect(try setup.library.leavesNoWayIn(0, of: record.id, closets: [0]))
         #expect(try !setup.library.leavesNoWayIn(0, of: record.id, closets: []))
@@ -271,10 +244,11 @@ struct ClosetAttachTests {
     @Test func attachingAfterReimportMapsTheDoorsByUID() throws {
         let setup = try setUp()
         defer { setup.remove() }
-        let first = try create(hallPlan(), in: setup)
+        let first = try create(ClosetSamples.hallPlan(), in: setup)
         let hall = try addHall(first, in: setup, closets: [])
         let second = try create(
-            hallPlan(west: 0.5, others: [("front", 0), ("back", 2)]), in: setup, at: date.addingTimeInterval(60))
+            ClosetSamples.hallPlan(west: 0.5, others: [("front", 0), ("back", 2)]), in: setup,
+            at: date.addingTimeInterval(60))
         let target = try #require(try setup.library.attachTargets(for: 1, of: second.id).first)
         #expect(target.slug == hall.slug)
         try setup.library.attach(1, of: second.id, toRoom: hall.slug, at: date)
@@ -290,10 +264,10 @@ struct ClosetAttachTests {
     @Test func attachingWhenTheDoorIsGoneIsRefused() throws {
         let setup = try setUp()
         defer { setup.remove() }
-        let first = try create(hallPlan(eastDoors: [Self.eastDoors[0]]), in: setup)
+        let first = try create(ClosetSamples.hallPlan(eastDoors: [ClosetSamples.eastDoors[0]]), in: setup)
         let hall = try addHall(first, in: setup, closets: [])
         let before = try setup.house.store(forRoom: hall.slug).room()
-        let second = try create(hallPlan(), in: setup, at: date.addingTimeInterval(60))
+        let second = try create(ClosetSamples.hallPlan(), in: setup, at: date.addingTimeInterval(60))
         let missing = try #require(second.rooms[0].room.openings.first { $0.sourceUID == "east-2" }).id
         let error = ImportLibraryError.closetDoorNotInHouseRoom(missing, room: "Made-up Hall")
         #expect(throws: error) { try setup.library.attach(1, of: second.id, toRoom: hall.slug, at: date) }
@@ -323,7 +297,7 @@ struct ClosetAttachTests {
     @Test func anUnrecognizedNeighborCanBeAttached() throws {
         let setup = try setUp()
         defer { setup.remove() }
-        let record = try create(hallPlan(neighbor: ("Other", "Made-up Nook")), in: setup)
+        let record = try create(ClosetSamples.hallPlan(neighbor: ("Other", "Made-up Nook")), in: setup)
         #expect(record.rooms[1].isCloset == false)
         #expect(record.rooms[0].proposedClosets.isEmpty)
         let hall = try addHall(record, in: setup)
@@ -353,12 +327,13 @@ struct ClosetAttachTests {
         let setup = try setUp()
         defer { setup.remove() }
         // The hall comes from one record and its closet from a later one.
-        let first = try create(hallPlan(), in: setup)
+        let first = try create(ClosetSamples.hallPlan(), in: setup)
         let hall = try addHall(first, in: setup, closets: [])
         #expect(
             setup.library.pending(forRoom: hall.slug).unconfirmed.contains(.closetCeiling(closetID: "closet-1"))
                 == false)
-        let second = try create(hallPlan(neighborCeiling: nil), in: setup, at: date.addingTimeInterval(60))
+        let second = try create(
+            ClosetSamples.hallPlan(neighborCeiling: nil), in: setup, at: date.addingTimeInterval(60))
         let attachment = try setup.library.attach(1, of: second.id, toRoom: hall.slug, at: date)
         #expect(attachment.ceilingUnconfirmed)
         let value = UnconfirmedValue.closetCeiling(closetID: "closet-1")
@@ -469,9 +444,9 @@ struct ClosetAttachTests {
     @Test func roomsFromDifferentImportsAreNotCandidates() throws {
         let setup = try setUp()
         defer { setup.remove() }
-        let first = try create(hallPlan(), in: setup)
+        let first = try create(ClosetSamples.hallPlan(), in: setup)
         try addHall(first, in: setup, closets: [])
-        let second = try create(hallPlan(), in: setup, at: date.addingTimeInterval(60))
+        let second = try create(ClosetSamples.hallPlan(), in: setup, at: date.addingTimeInterval(60))
         let closet = try addCloset(second, in: setup)
         #expect(candidates(closet, in: setup).isEmpty)
     }
