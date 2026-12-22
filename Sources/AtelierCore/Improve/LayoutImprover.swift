@@ -86,8 +86,33 @@ public enum LayoutImprover {
     /// finds no layout with a higher soft score, or the task is canceled. A result's soft score is always higher than
     /// the input's when the input is valid, and never lower than the repaired layout's when it is not; and so is the
     /// score without deferrals, which the studio shows, under a profile.
+    ///
+    /// Items standing in a closet are set aside: held as locked items are, so neither the repair nor the climb moves
+    /// one and no move names one, and returned with their own `locked` (decision 1316).
     public static func improve(
         prepared: PreparedRoom, layout: Layout, profile: DesignProfile?, options: ImproveOptions = .standard
+    ) -> Improvement? {
+        let held = Set(ClosetRegions.closetItems(of: layout, in: prepared.room).map(\.id))
+        guard !held.isEmpty else {
+            return improveHolding(prepared: prepared, layout: layout, profile: profile, options: options)
+        }
+        var holding = layout
+        for index in holding.items.indices where held.contains(holding.items[index].id) {
+            holding.items[index].locked = true
+        }
+        guard var improvement = improveHolding(prepared: prepared, layout: holding, profile: profile, options: options)
+        else { return nil }
+        let locked = Dictionary(layout.items.map { ($0.id, $0.locked) }, uniquingKeysWith: { first, _ in first })
+        for index in improvement.layout.items.indices {
+            let id = improvement.layout.items[index].id
+            if held.contains(id), let wasLocked = locked[id] { improvement.layout.items[index].locked = wasLocked }
+        }
+        return improvement
+    }
+
+    /// `improve(prepared:layout:profile:options:)` with every closet item already held.
+    private static func improveHolding(
+        prepared: PreparedRoom, layout: Layout, profile: DesignProfile?, options: ImproveOptions
     ) -> Improvement? {
         let before = RuleCatalog.standard.evaluate(prepared: prepared, layout: layout, mode: .full, profile: profile)
         var evaluations = 1

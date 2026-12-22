@@ -1,0 +1,520 @@
+import AtelierCore
+import Foundation
+
+/// Where a found room was attached as a closet (decision 1322): the house room and the closet's ID in it.
+public struct ClosetAttachment: Codable, Sendable, Equatable {
+    public var slug: String
+    public var closetID: String
+    /// The closet's ceiling is its floor's or the default, still to measure.
+    public var ceilingUnconfirmed: Bool
+
+    public init(slug: String, closetID: String, ceilingUnconfirmed: Bool) {
+        self.slug = slug
+        self.closetID = closetID
+        self.ceilingUnconfirmed = ceilingUnconfirmed
+    }
+}
+
+/// A room a found room can be attached to as a closet (decision 1322).
+public struct ClosetAttachTarget: Sendable, Equatable {
+    /// The found room whose door opens into it, in the same record.
+    public var parentIndex: Int
+    /// The house room's name, or the found room's while it is pending.
+    public var parentName: String
+    /// The house room; `nil` while the parent is pending, when attaching means adding the parent with this closet.
+    public var slug: String?
+    public var proposal: ClosetProposal
+
+    public init(parentIndex: Int, parentName: String, slug: String?, proposal: ClosetProposal) {
+        self.parentIndex = parentIndex
+        self.parentName = parentName
+        self.slug = slug
+        self.proposal = proposal
+    }
+}
+
+extension FoundRoom {
+    /// The adjoining rooms MagicPlan calls closets, which adding this room attaches unless told otherwise.
+    public var proposedClosets: [ClosetProposal] {
+        (adjoining ?? []).filter(\.recognized)
+    }
+
+    /// The proposals at `indices` in `adjoining`, each once; every recognized one for `nil`.
+    func closetProposals(_ indices: [Int]?) throws(ImportLibraryError) -> [ClosetProposal] {
+        guard let indices else { return proposedClosets }
+        let adjoining = adjoining ?? []
+        var seen = Set<Int>()
+        var chosen: [ClosetProposal] = []
+        for index in indices where seen.insert(index).inserted {
+            guard adjoining.indices.contains(index) else { throw .notAdjoining(index) }
+            chosen.append(adjoining[index])
+        }
+        return chosen
+    }
+
+    /// Records `attachment` in place of any earlier one to the same house room.
+    mutating func attach(_ attachment: ClosetAttachment) {
+        attachments = (attachments ?? []).filter { $0.slug != attachment.slug } + [attachment]
+    }
+}
+
+extension ImportRecord {
+    /// The found room's name, for words about it.
+    func name(ofRoom index: Int) -> String {
+        rooms.indices.contains(index) ? rooms[index].name : "A closet"
+    }
+}
+
+extension ImportLibrary {
+    /// Whether adding the found room with `closets` (as `add` takes them) leaves it without the door or passage it has:
+    /// every way in would lead into a closet. A warning, never a refusal.
+    public func leavesNoWayIn(_ index: Int, of id: String, closets: [Int]?) throws(ImportLibraryError) -> Bool {
+        let record = try record(id)
+        guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
+        return try Self.leavesNoWayIn(record.rooms[index], closets: closets)
+    }
+
+    /// The same for a found room already read.
+    public static func leavesNoWayIn(
+        _ found: FoundRoom, closets: [Int]?
+    ) throws(ImportLibraryError) -> Bool {
+        let proposals = try found.closetProposals(closets)
+        guard !found.room.waysIn().isEmpty else { return false }
+        return attaching(proposals, to: found.room).room.waysIn().isEmpty
+    }
+
+    /// The rooms the found room `index` can be attached to as a closet: each found room of the record one of whose
+    /// doors opens into it, whether or not MagicPlan calls it a closet, in the record's order. A parent's house room is
+    /// the one it was added as or updated, else the one `RoomUpdateMatcher` matches it to, by its MagicPlan uid and
+    /// then by import record.
+    public func attachTargets(for index: Int, of id: String) throws(ImportLibraryError) -> [ClosetAttachTarget] {
+        let record = try record(id)
+        guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
+        guard !Self.parents(of: index, in: record).isEmpty else { return [] }
+        let listed: [HouseRoom]
+        do throws(HouseError) {
+            listed = try house.rooms()
+        } catch {
+            throw .house(error)
+        }
+        let records = records().records
+        let matches = RoomUpdateMatcher.matches(
+            record: record, rooms: RoomUpdateMatcher.updatableRooms(house: house, records: records), records: records)
+        let names = Dictionary(listed.map { ($0.slug, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return Self.attachTargets(for: index, in: record, roomNames: names, matches: matches)
+    }
+
+    /// The same from what is already read, with nothing read from disk: `roomNames` is each house room's name by its
+    /// slug, and `matches` what `RoomUpdateMatcher.matches` found for `record`.
+    public static func attachTargets(
+        for index: Int, in record: ImportRecord, roomNames: [String: String], matches: [RoomUpdateMatch]
+    ) -> [ClosetAttachTarget] {
+        parents(of: index, in: record).map { parent in
+            let found = record.rooms[parent.index]
+            let slug = (found.status.slug ?? matches.first { $0.foundIndex == parent.index }?.slug)
+                .flatMap { roomNames[$0] == nil ? nil : $0 }
+            return ClosetAttachTarget(
+                parentIndex: parent.index, parentName: slug.flatMap { roomNames[$0] } ?? found.name, slug: slug,
+                proposal: parent.proposal)
+        }
+    }
+
+    /// The found rooms of `record` one of whose doors opens into the found room `index`, in the record's order.
+    private static func parents(
+        of index: Int, in record: ImportRecord
+    ) -> [(index: Int, proposal: ClosetProposal)] {
+        record.rooms.enumerated().compactMap { parentIndex, parent in
+            parent.adjoining?.first { $0.foundIndex == index }.map { (parentIndex, $0) }
+        }
+    }
+
+    /// Attaches the found room `index` to the house room `slug`, one of its `attachTargets`, as one `addCloset` answer
+    /// recorded on the room's active variant, then records the attachment. When the house room is no longer the
+    /// parent's found room as it stands, the closet is moved into its frame and its doors matched to the house room's,
+    /// as an update matches them; a door with no match refuses. The found room keeps its status.
+    ///
+    /// A closet the room already holds is refused when any import's record says so. When none does, an earlier attach
+    /// wrote the room and then failed to save the record, so the attachment is recorded and returned.
+    @discardableResult
+    public func attach(
+        _ index: Int, of id: String, toRoom slug: String, at date: Date = Date()
+    ) throws(ImportLibraryError) -> ClosetAttachment {
+        guard let target = try attachTargets(for: index, of: id).first(where: { $0.slug == slug }) else {
+            throw .notAdjoining(index)
+        }
+        var record = try record(id)
+        let (store, room) = try house.closetParent(slug)
+        let uid = target.proposal.closet.sourceUID
+        let parent = record.rooms[target.parentIndex].room
+        // Settled by the source's ID whatever has become of the room's doors since; without one, by the outline.
+        let existing: Closet?
+        if let uid {
+            existing = room.closets?.first { $0.sourceUID == uid }
+        } else {
+            let closet = try Self.closet(of: target.proposal, from: parent, in: room)
+            existing = room.closets?.first { HouseClosetAttach.sameOutline($0, closet) }
+        }
+        if let existing {
+            // Another import may have attached it, and its ceiling been confirmed there.
+            guard !isRecorded(existing.id, ofRoom: slug) else {
+                throw .answer(.closetAlreadyAttached(sourceUID: uid ?? "", closetID: existing.id))
+            }
+            let attachment = ClosetAttachment(
+                slug: slug, closetID: existing.id, ceilingUnconfirmed: target.proposal.ceilingUnconfirmed)
+            record.rooms[index].attach(attachment)
+            try save(record)
+            return attachment
+        }
+        let closet = try Self.closet(of: target.proposal, from: parent, in: room)
+        let attachment = ClosetAttachment(
+            slug: slug, closetID: try Self.addCloset(closet, to: room, in: store, at: date),
+            ceilingUnconfirmed: target.proposal.ceilingUnconfirmed)
+        record.rooms[index].attach(attachment)
+        try save(record)
+        return attachment
+    }
+
+    /// `proposal`'s closet in the frame and by the opening IDs of `houseRoom`, where `parent` is the found room it was
+    /// proposed under.
+    static func closet(
+        of proposal: ClosetProposal, from parent: Room, in houseRoom: Room
+    ) throws(ImportLibraryError) -> Closet {
+        var closet = proposal.closet
+        let doorsStand = closet.openingIDs.allSatisfy { id in
+            guard let found = parent.opening(id), let own = houseRoom.opening(id) else { return false }
+            return found.wallID == own.wallID && found.offset == own.offset && found.width == own.width
+                && found.sourceUID == own.sourceUID
+        }
+        if parent.outline == houseRoom.outline && doorsStand { return closet }
+        let correspondence = RoomCorrespondence.make(old: houseRoom, new: parent, usedIDs: [])
+        var openingIDs: [String] = []
+        for id in closet.openingIDs {
+            guard correspondence.alignment != .none, let own = correspondence.openingIDs[id],
+                correspondence.matchedOpenings.contains(own)
+            else { throw .closetDoorNotInHouseRoom(id, room: houseRoom.name) }
+            openingIDs.append(own)
+        }
+        closet.openingIDs = openingIDs
+        closet.outline = closet.outline.map { MagicPlanImporter.round($0 + correspondence.shift) }
+        return closet
+    }
+
+    /// `room` with each proposal attached in turn, the closets' IDs in it, and why any was left out.
+    static func attaching(_ proposals: [ClosetProposal], to room: Room) -> (
+        room: Room, attached: [(proposal: ClosetProposal, closetID: String)],
+        refused: [(proposal: ClosetProposal, reason: String)]
+    ) {
+        var room = room
+        var attached: [(proposal: ClosetProposal, closetID: String)] = []
+        var refused: [(proposal: ClosetProposal, reason: String)] = []
+        for proposal in proposals {
+            let closetID = room.nextClosetID
+            do throws(RoomAnswerError) {
+                room = try room.answering(.addCloset(proposal.closet, door: nil))
+                attached.append((proposal, closetID))
+            } catch {
+                refused.append((proposal, error.description))
+            }
+        }
+        return (room, attached, refused)
+    }
+
+    /// Adds `closet` to `room`, as `store` holds it, and returns the ID it was given: one `addCloset` line on the
+    /// active variant.
+    static func addCloset(
+        _ closet: Closet, to room: Room, in store: ProjectStore, at date: Date
+    ) throws(ImportLibraryError) -> String {
+        let answer = RoomAnswer.addCloset(closet, door: nil)
+        let answered: Room
+        do throws(RoomAnswerError) {
+            answered = try room.answering(answer)
+        } catch {
+            throw .answer(error)
+        }
+        do throws(ProjectStoreError) {
+            let variant = try store.manifest().activeVariant
+            try store.replaceRoom(
+                with: answered, expecting: room,
+                recording: HistoryEntry(timestamp: date, variant: variant, roomAnswer: answer, actor: .user))
+        } catch {
+            throw .house(.store(error))
+        }
+        return room.nextClosetID
+    }
+
+    /// Whether any import's record says a found room is the closet `closetID` of the house room `slug`.
+    func isRecorded(_ closetID: String, ofRoom slug: String) -> Bool {
+        records().records.flatMap(\.rooms).flatMap { $0.attachments ?? [] }
+            .contains { $0.slug == slug && $0.closetID == closetID }
+    }
+
+    /// The ceilings still to measure of the closets attached to the house room `slug`, in any record.
+    func closetCeilings(forRoom slug: String) -> [UnconfirmedValue] {
+        records().records.flatMap(\.rooms).flatMap { $0.attachments ?? [] }
+            .filter { $0.slug == slug && $0.ceilingUnconfirmed }
+            .map { .closetCeiling(closetID: $0.closetID) }
+    }
+
+    /// Drops every record's attachments to the closets `closetIDs` of the house room `slug`, which it no longer has.
+    public func detach(_ closetIDs: Set<String>, fromRoom slug: String) throws(ImportLibraryError) {
+        for var record in records().records {
+            var changed = false
+            for index in record.rooms.indices {
+                guard let attachments = record.rooms[index].attachments else { continue }
+                let kept = attachments.filter { $0.slug != slug || !closetIDs.contains($0.closetID) }
+                guard kept.count < attachments.count else { continue }
+                record.rooms[index].attachments = kept.isEmpty ? nil : kept
+                changed = true
+            }
+            if changed { try save(record) }
+        }
+    }
+
+    /// Marks the ceiling of the closet `closetID` of the house room `slug` measured, in whichever record holds it.
+    func confirmClosetCeiling(_ closetID: String, forRoom slug: String) throws(ImportLibraryError) {
+        for var record in records().records {
+            var changed = false
+            for index in record.rooms.indices {
+                for position in (record.rooms[index].attachments ?? []).indices {
+                    guard let attachment = record.rooms[index].attachments?[position], attachment.slug == slug,
+                        attachment.closetID == closetID, attachment.ceilingUnconfirmed
+                    else { continue }
+                    record.rooms[index].attachments?[position].ceilingUnconfirmed = false
+                    changed = true
+                }
+            }
+            if changed { try save(record) }
+        }
+    }
+}
+
+extension House {
+    /// The store and the validated room of the house room `slug`.
+    func closetParent(_ slug: String) throws(ImportLibraryError) -> (store: ProjectStore, room: Room) {
+        let store: ProjectStore
+        do throws(HouseError) {
+            store = try self.store(forRoom: slug)
+        } catch {
+            throw .house(error)
+        }
+        do throws(ProjectStoreError) {
+            return (store, try store.room())
+        } catch {
+            throw .house(.store(error))
+        }
+    }
+}
+
+/// Attaching a room already in the house to its neighbor as a closet (decision 1323).
+public enum HouseClosetAttach {
+    /// A house room the closet can be attached to, and the closet in that room's frame.
+    public struct Candidate: Sendable, Equatable {
+        /// The house room the closet was read from.
+        public var slug: String
+        public var parentSlug: String
+        public var parentName: String
+        public var closet: Closet
+        /// The measured thickness of the wall between them, in meters.
+        public var gap: Double
+
+        public init(slug: String, parentSlug: String, parentName: String, closet: Closet, gap: Double) {
+            self.slug = slug
+            self.parentSlug = parentSlug
+            self.parentName = parentName
+            self.closet = closet
+            self.gap = gap
+        }
+    }
+
+    /// What a room holds, for deciding whether to remove it.
+    public struct Contents: Sendable, Equatable {
+        public var layouts: Int
+        /// In all its layouts together.
+        public var items: Int
+        /// The layouts that could not be read, whose items are not counted; 1 when the room itself could not be.
+        public var unreadable: Int
+        /// The closets the room has of its own, which go with it: a closet has none.
+        public var closets: Int
+
+        public init(layouts: Int, items: Int, unreadable: Int = 0, closets: Int = 0) {
+            self.layouts = layouts
+            self.items = items
+            self.unreadable = unreadable
+            self.closets = closets
+        }
+    }
+
+    public struct Outcome: Sendable, Equatable {
+        public var closetID: String
+        /// The closet's own room is no longer in the house.
+        public var removed: Bool
+        /// What followed the attaching and failed, which did not undo it.
+        public var warnings: [String]
+
+        public init(closetID: String, removed: Bool, warnings: [String]) {
+            self.closetID = closetID
+            self.removed = removed
+            self.warnings = warnings
+        }
+    }
+
+    /// The house rooms `slug` could be a closet of: MagicPlan rooms that one import record placed on the same floor,
+    /// found by `ClosetAdjacency` with the reach from that import's stored `plan.xml`, else
+    /// `ClosetAdjacency.fallbackReach`. A room that already holds it is still listed, so an attach that stopped part
+    /// way can be finished. Newest import first, then in the plan's order.
+    public static func candidates(for slug: String, house: House, imports: ImportLibrary) -> [Candidate] {
+        guard let room = magicPlanRoom(slug, in: house), let listed = try? house.rooms() else { return [] }
+        var candidates: [Candidate] = []
+        for record in imports.records().records where record.kind == .magicPlan {
+            guard let index = record.rooms.firstIndex(where: { $0.status.slug == slug }) else { continue }
+            let plan = imports.planXML(of: record.id)
+            let reach = plan.flatMap { MagicPlanImporter.wallReach(planXML: $0) } ?? ClosetAdjacency.fallbackReach
+            for other in record.rooms where other.floor == record.rooms[index].floor {
+                guard let parentSlug = other.status.slug, parentSlug != slug,
+                    !candidates.contains(where: { $0.parentSlug == parentSlug }),
+                    let houseRoom = listed.first(where: { $0.slug == parentSlug }),
+                    var parent = magicPlanRoom(parentSlug, in: house)
+                else { continue }
+                // The parent without the closet this room already is: by the source's ID, else by the outline. Any
+                // other closet stands in the way.
+                if let uid = room.sourceUID {
+                    parent.closets?.removeAll { $0.sourceUID == uid }
+                } else if parent.closets?.isEmpty == false {
+                    var bare = parent
+                    bare.closets = nil
+                    if let closet = ClosetAdjacency.closet(of: room, behind: bare, reach: reach).closet {
+                        parent.closets?.removeAll { sameOutline($0, closet) }
+                    }
+                }
+                let found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach)
+                guard var closet = found.closet else { continue }
+                if isTypeAlone(room.name, type: sourceType(ofRoom: index, planXML: plan)) { closet.name = nil }
+                candidates.append(
+                    Candidate(
+                        slug: slug, parentSlug: parentSlug, parentName: houseRoom.name, closet: closet, gap: found.gap))
+            }
+        }
+        return candidates
+    }
+
+    /// The room's layouts, the items in them and the room's own closets.
+    public static func contents(of slug: String, house: House) -> Contents {
+        guard let store = try? house.store(forRoom: slug), let variants = try? store.manifest().variants,
+            let room = try? store.room()
+        else {
+            return Contents(layouts: 0, items: 0, unreadable: 1)
+        }
+        // Read without validation: a layout that no longer validates still holds its items.
+        let layouts = store.rawLayouts()
+        return Contents(
+            layouts: variants.count, items: layouts.map(\.items.count).reduce(0, +),
+            unreadable: variants.count - layouts.count, closets: room.closets?.count ?? 0)
+    }
+
+    /// Whether the room is removed unless the owner says otherwise: no layout holds an item, every one was read, and the
+    /// room has no closet of its own.
+    public static func removesByDefault(_ contents: Contents) -> Bool {
+        contents.items == 0 && contents.unreadable == 0 && contents.closets == 0
+    }
+
+    /// Attaches the house room `slug` to `candidate`'s room: (1) one `addCloset` answer on the parent, skipped when it
+    /// already holds this closet; (2) the attachment on the found room that added `slug`, when it lacks it; (3) with
+    /// `removingRoom`, the room to the Trash and its found room offered again, as Delete Room does (decision 725). Only
+    /// the first can fail the call: a failure after it is a warning, and calling again finishes the rest. When the second
+    /// fails the room is kept, since its found room is what the next call records on. The room's layouts, items,
+    /// finishes, coverings, closets and answers are not carried. A candidate read from another room is refused before
+    /// anything is written.
+    public static func attach(
+        _ slug: String, to candidate: Candidate, removingRoom: Bool, house: House, imports: ImportLibrary,
+        trash: any Trashing, at date: Date = Date()
+    ) throws(ImportLibraryError) -> Outcome {
+        guard candidate.slug == slug else { throw .closetOfAnotherRoom(candidate.slug) }
+        let (store, parent) = try house.closetParent(candidate.parentSlug)
+        let origin = imports.adding(slug)
+        let recorded = origin.flatMap { origin in
+            origin.record.rooms[origin.index].attachments?.first { $0.slug == candidate.parentSlug }
+        }
+        let closetID: String
+        let existing = attached(candidate.closet, in: parent)
+        if let existing {
+            closetID = existing.id
+        } else {
+            closetID = try ImportLibrary.addCloset(candidate.closet, to: parent, in: store, at: date)
+        }
+        // A closet just added is recorded even under an ID already there, which was another closet's.
+        if let origin, existing == nil || recorded?.closetID != closetID {
+            var record = origin.record
+            let index = origin.index
+            let unconfirmed = ImportLibrary.pending(of: record.rooms[index]).unconfirmed.contains(.ceiling)
+            record.rooms[index].attach(
+                ClosetAttachment(slug: candidate.parentSlug, closetID: closetID, ceilingUnconfirmed: unconfirmed))
+            do throws(ImportLibraryError) {
+                try imports.save(record)
+            } catch {
+                return Outcome(
+                    closetID: closetID, removed: false,
+                    warnings: ["The import record could not be marked: \(error.description)"])
+            }
+        }
+        guard removingRoom else { return Outcome(closetID: closetID, removed: false, warnings: []) }
+        do throws(HouseError) {
+            // Already gone when an earlier attach removed it.
+            if try house.manifest().rooms.contains(slug) { try house.removeRoom(slug, trash: trash) }
+        } catch {
+            return Outcome(closetID: closetID, removed: false, warnings: [error.description])
+        }
+        var warnings: [String] = []
+        do throws(ImportLibraryError) {
+            try imports.release(slug)
+        } catch {
+            warnings.append("The import record could not be marked: \(error.description)")
+        }
+        return Outcome(closetID: closetID, removed: true, warnings: warnings)
+    }
+
+    /// The closet of `parent` that `closet` already is: by the source's ID, or for a room without one by its outline
+    /// alone, recorded or not, so an attach whose record failed can be finished. Its ID does not say, since an ID is
+    /// taken again after its closet is removed.
+    private static func attached(_ closet: Closet, in parent: Room) -> Closet? {
+        if let uid = closet.sourceUID { return parent.closets?.first { $0.sourceUID == uid } }
+        return parent.closets?.first { sameOutline($0, closet) }
+    }
+
+    /// How far apart, in meters, the corners of one closet read twice may be. An outline is stored to 0.1 mm, and two
+    /// closets of one room never share one, since they may not overlap.
+    static let sameOutlineTolerance = 0.01
+
+    /// Whether the two outlines have the same corners within `sameOutlineTolerance`, wherever each starts.
+    static func sameOutline(_ one: Closet, _ other: Closet) -> Bool {
+        func holds(_ outline: [Vec2], _ corners: [Vec2]) -> Bool {
+            corners.allSatisfy { corner in outline.contains { $0.distance(to: corner) <= sameOutlineTolerance } }
+        }
+        return one.outline.count == other.outline.count && holds(one.outline, other.outline)
+            && holds(other.outline, one.outline)
+    }
+
+    private static func magicPlanRoom(_ slug: String, in house: House) -> Room? {
+        guard let room = try? house.store(forRoom: slug).room(), room.provenance.source == .magicPlan else {
+            return nil
+        }
+        return room
+    }
+
+    /// MagicPlan's type of the found room `index`, as the importer names rooms by it; `nil` without the plan.
+    private static func sourceType(ofRoom index: Int, planXML: Data?) -> String? {
+        guard let planXML, let file = try? MagicPlanPlanFile(data: planXML) else { return nil }
+        let rooms = file.floors.flatMap(\.rooms)
+        guard rooms.indices.contains(index) else { return nil }
+        return rooms[index].type.isEmpty ? "Room" : MagicPlanImporter.capped(rooms[index].type)
+    }
+
+    /// Whether `name` is only what the importer called a room without a label: its MagicPlan type, numbered or not
+    /// ("Closet", "Closet 2"). Without a type to read, any of `MagicPlanClosetTypes.types`.
+    static func isTypeAlone(_ name: String, type: String?) -> Bool {
+        (type.map { Set([$0]) } ?? MagicPlanClosetTypes.types).contains { type in
+            guard name.hasPrefix(type) else { return false }
+            let rest = name.dropFirst(type.count)
+            return rest.isEmpty || rest.first == " " && Int(rest.dropFirst()) != nil
+        }
+    }
+}

@@ -40,6 +40,19 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     /// Gives openings the source's own IDs (decision 896): the one-time match of an older MagicPlan room's openings to
     /// the plan's, which the person confirms. Sets `sourceUID` on each named opening and nothing else. Not a gap.
     case sourceUIDs([OpeningSourceUID])
+    /// Adds a closet behind one of the room's walls (decision 1312) under `Room.nextClosetID`, whatever `id` it carries.
+    /// With `door`, a closet door is first added on a wall as `addWayIn` adds a door, named `closetDoor-<n>`, and the
+    /// closet names it. Every named opening must exist and not be a window; a named `door` becomes a closet door, its ID
+    /// and swing kept. The closet keeps the `origin` it carries (the importer's `detected` with its `sourceUID`, a
+    /// closet drawn by hand `annotated`), where `setCloset` always makes it `annotated`. With `door`, `openingIDs` may
+    /// be empty: the answer is recorded as given, so replaying it adds the door once. Not a gap. No ⌘Z: a closet is
+    /// undone by answering again.
+    case addCloset(Closet, door: NewClosetDoor?)
+    /// Replaces the closet of this ID (decision 1312): its outline, ceiling, name or openings. The closet becomes
+    /// `annotated` and keeps its stored `sourceUID`; a named `door` becomes a closet door. Not a gap.
+    case setCloset(Closet)
+    /// Removes a closet (decision 1312). Its doors stay closet doors. Not a gap.
+    case removeCloset(closetID: String)
 
     /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).
     public static let standardDoorHeight = 2.032
@@ -48,12 +61,12 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight, surfaces, coverings
-        case glazed, sourceUIDs
+        case glazed, sourceUIDs, closet, door, closetID
     }
 
     enum Tag: String, Codable, CaseIterable {
         case mainEntry, door, addWayIn, confirmWall, confirmOpening, confirmFixedFeature, measurement, ceilingHeight
-        case ceilingPeak, surfaces, coverings, glazed, sourceUIDs
+        case ceilingPeak, surfaces, coverings, glazed, sourceUIDs, addCloset, setCloset, removeCloset
     }
 
     public init(from decoder: any Decoder) throws {
@@ -93,6 +106,12 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
                 openingID: try string(.openingID), glazed: try container.decode(Bool.self, forKey: .glazed))
         case .sourceUIDs:
             self = .sourceUIDs(try container.decode([OpeningSourceUID].self, forKey: .sourceUIDs))
+        case .addCloset:
+            self = .addCloset(
+                try container.decode(Closet.self, forKey: .closet),
+                door: try container.decodeIfPresent(NewClosetDoor.self, forKey: .door))
+        case .setCloset: self = .setCloset(try container.decode(Closet.self, forKey: .closet))
+        case .removeCloset: self = .removeCloset(closetID: try string(.closetID))
         }
     }
 
@@ -149,6 +168,16 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
         case .sourceUIDs(let uids):
             try container.encode(Tag.sourceUIDs, forKey: .type)
             try container.encode(uids, forKey: .sourceUIDs)
+        case .addCloset(let closet, let door):
+            try container.encode(Tag.addCloset, forKey: .type)
+            try container.encode(closet, forKey: .closet)
+            try container.encodeIfPresent(door, forKey: .door)
+        case .setCloset(let closet):
+            try container.encode(Tag.setCloset, forKey: .type)
+            try container.encode(closet, forKey: .closet)
+        case .removeCloset(let closetID):
+            try container.encode(Tag.removeCloset, forKey: .type)
+            try container.encode(closetID, forKey: .closetID)
         }
     }
 }
@@ -162,16 +191,16 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     /// A highest point that is not finite, below the ceiling or the highest opening's top, or above 10 m.
     case peakOutOfRange(height: Double, lowestAllowed: Double, highestAllowed: Double)
     /// `door` names a window, or gives a kind other than `door`, `closetDoor` or `passage`; `addWayIn` gives a kind
-    /// other than `door` or `passage`; `mainEntry` names a window, a closet door or a pass-through (a door or passage
-    /// set above `RuleConstants.walkableSillMaximum`; decision 631).
+    /// other than `door` or `passage`; `mainEntry` names a window, a closet door, a pass-through (a door or passage
+    /// set above `RuleConstants.walkableSillMaximum`; decision 631) or a passage into a closet (decision 1313).
     case wrongKind(id: String, kind: String)
     case hingedNeedsHingeAndDirection(openingID: String)
     /// `door` makes an opening a door or closet door without saying how it moves (decision 862).
     case doorNeedsSwing(openingID: String)
     /// `door` makes an opening a passage and gives it a swing, which a passage cannot have (decision 862).
     case passageHasNoSwing(openingID: String)
-    /// `door` makes the room's main entry a closet door, which cannot be one (decision 862): choose another main entry
-    /// first.
+    /// `door` makes the room's main entry a closet door, which cannot be one (decision 862), or a closet answer names it
+    /// (decisions 1312 and 1313): choose another main entry first.
     case closetDoorAsMainEntry(openingID: String)
     /// The answer would leave a covering on an opening that can no longer take one: a door said to have no glass, or
     /// made a passage, while the room's coverings name it (decision 883). Remove its covering first.
@@ -180,6 +209,8 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     case badLength(String)
     /// `sourceUIDs` names no opening, names one twice, or gives an empty ID (decision 896).
     case badSourceUID(String)
+    /// `addCloset` gives a closet the source's ID of a closet the room already has (decision 1312).
+    case closetAlreadyAttached(sourceUID: String, closetID: String)
     /// The answered room does not validate (an added or corrected opening runs past its wall or overlaps another).
     case invalid([ValidationIssue])
 
@@ -204,13 +235,15 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
         case .passageHasNoSwing(let openingID):
             "\(openingID) is to be a passage, which has no door to swing."
         case .closetDoorAsMainEntry(let openingID):
-            "\(openingID) is the room's main entry, and a closet door cannot be one: choose another main entry first."
+            "\(openingID) is the room's main entry, and a closet door or a passage into a closet cannot be one: choose another main entry first."
         case .coveredOpening(let openingID):
             "\(openingID) has a covering, which needs glass to go on: remove the covering first."
         case .badSourceUID(let what):
             "The source IDs are not usable: \(what)."
         case .badLength(let what):
             "The \(what) must be a length greater than zero."
+        case .closetAlreadyAttached(_, let closetID):
+            "This closet is already attached to the room as \(closetID)."
         case .invalid(let issues):
             "The answer leaves the room invalid: "
                 + issues.map(\.description).joined(separator: "; ")
@@ -245,6 +278,8 @@ extension Room {
             }
             // A door or passage set above the floor is a pass-through, no way in (decision 631).
             guard opening.isWayIn() else { throw .wrongKind(id: openingID, kind: "pass-through") }
+            // A passage into a closet leads only into the closet, so it is no way in either (decision 1313).
+            guard closet(behind: openingID) == nil else { throw .wrongKind(id: openingID, kind: "closet passage") }
             room.mainEntryID = openingID
         case .door(let openingID, let kind, let swing):
             let index = try openingIndex(openingID)
@@ -363,8 +398,69 @@ extension Room {
                 room.openings[try openingIndex(entry.openingID)].sourceUID = entry.sourceUID
             }
             room.schemaVersion = room.lowestSchemaVersion
+        case .addCloset(var closet, let door):
+            if let uid = closet.sourceUID, let existing = closets?.first(where: { $0.sourceUID == uid }) {
+                throw .closetAlreadyAttached(sourceUID: uid, closetID: existing.id)
+            }
+            closet.id = nextClosetID
+            if let door {
+                guard wall(door.wallID) != nil else { throw .unknownElement(door.wallID) }
+                guard door.width.isFinite, door.width > 0 else { throw .badLength("width") }
+                guard door.height.isFinite, door.height > 0 else { throw .badLength("height") }
+                guard door.offset.isFinite, door.offset >= 0 else { throw .badLength("offset") }
+                let ids = Set(openings.map(\.id))
+                let kind = Opening.Kind.closetDoor
+                let number = (1...).first { !ids.contains("\(kind.rawValue)-\($0)") }!
+                let id = "\(kind.rawValue)-\(number)"
+                room.openings.append(
+                    Opening(
+                        id: id, kind: kind, wallID: door.wallID, offset: door.offset, width: door.width,
+                        sillHeight: 0, height: door.height, origin: .annotated))
+                closet.openingIDs.append(id)
+            }
+            try room.convertToClosetDoors(closet.openingIDs)
+            room.closets = (room.closets ?? []) + [closet]
+            room.schemaVersion = room.lowestSchemaVersion
+        case .setCloset(var closet):
+            guard let index = closets?.firstIndex(where: { $0.id == closet.id }) else {
+                throw .unknownElement(closet.id)
+            }
+            closet.origin = .annotated
+            closet.sourceUID = closets?[index].sourceUID
+            try room.convertToClosetDoors(closet.openingIDs)
+            room.closets?[index] = closet
+            room.schemaVersion = room.lowestSchemaVersion
+        case .removeCloset(let closetID):
+            guard let index = closets?.firstIndex(where: { $0.id == closetID }) else {
+                throw .unknownElement(closetID)
+            }
+            room.closets?.remove(at: index)
+            if room.closets?.isEmpty == true { room.closets = nil }
+            room.schemaVersion = room.lowestSchemaVersion
         }
         return room
+    }
+
+    /// Makes each named `door` a closet door, keeping its ID and swing, for a closet answer (decision 1312). Every name
+    /// must be an opening of the room and not a window; a closet door or passage is left as it is, and the room's chosen
+    /// main entry cannot become a closet door or a passage into a closet (decision 1313).
+    private mutating func convertToClosetDoors(_ openingIDs: [String]) throws(RoomAnswerError) {
+        for openingID in openingIDs {
+            let index = try openingIndex(openingID)
+            switch openings[index].kind {
+            case .window:
+                throw .wrongKind(id: openingID, kind: "window")
+            case .door:
+                if mainEntryID == openingID { throw .closetDoorAsMainEntry(openingID: openingID) }
+                openings[index].kind = .closetDoor
+                openings[index].origin = .annotated
+            case .passage:
+                // A passage into a closet is no way in, so the main entry cannot be one (decision 1313).
+                if mainEntryID == openingID { throw .closetDoorAsMainEntry(openingID: openingID) }
+            case .closetDoor:
+                break
+            }
+        }
     }
 
     /// The lowest ceiling an answer may give: the top of the highest opening, or zero in a room without one. With a
@@ -387,6 +483,22 @@ extension Room {
     private func openingIndex(_ id: String) throws(RoomAnswerError) -> Int {
         guard let index = openings.firstIndex(where: { $0.id == id }) else { throw .unknownElement(id) }
         return index
+    }
+}
+
+/// A closet door `addCloset` adds where nobody has recorded one (decision 1312): on a wall, from the floor, at an offset
+/// along the wall, with a width and a height, as `addWayIn` adds a door.
+public struct NewClosetDoor: Codable, Sendable, Equatable {
+    public var wallID: String
+    public var offset: Double
+    public var width: Double
+    public var height: Double
+
+    public init(wallID: String, offset: Double, width: Double, height: Double) {
+        self.wallID = wallID
+        self.offset = offset
+        self.width = width
+        self.height = height
     }
 }
 

@@ -149,9 +149,13 @@ public enum RoomUpdateText {
 
     static func answers(_ plan: RoomUpdatePlan) -> [String] {
         var parts = ["carried: \(plan.carried.count)"]
-        if !plan.dropped.isEmpty {
-            parts.append("dropped: " + plan.dropped.map { "\($0.what) (\($0.why))" }.joined(separator: ", "))
+        let closets = plan.closetsCarried.compactMap { plan.room.closet($0) }
+        if !closets.isEmpty { parts.append(ClosetText.carriedInUpdate(closets)) }
+        let dropped = plan.dropped.filter { $0.sentence == nil }
+        if !dropped.isEmpty {
+            parts.append("dropped: " + dropped.map { "\($0.what) (\($0.why))" }.joined(separator: ", "))
         }
+        parts += plan.dropped.compactMap(\.sentence)
         for conflict in plan.conflicts {
             parts.append(
                 "\(value(conflict.value)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "
@@ -209,6 +213,7 @@ public enum RoomUpdateText {
         case .ceiling: "the ceiling"
         case .sill(let id): "\(id)'s sill"
         case .height(let id): "\(id)'s height"
+        case .closetCeiling(let id): "\(id)'s ceiling"
         }
     }
 

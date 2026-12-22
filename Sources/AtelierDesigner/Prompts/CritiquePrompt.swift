@@ -14,7 +14,7 @@ public enum CritiquePrompt {
         public var id: String
         /// The candidate as it stands, validated in the room.
         public var layout: Layout
-        /// Its full report under its profile.
+        /// The full report under its profile on what the critic is shown of it (`ClosetItemsNote`).
         public var report: RuleReport
         /// What became of each revision the last review proposed, one line each; empty in round 1.
         public var feedback: [String]
@@ -53,17 +53,19 @@ public enum CritiquePrompt {
         var sections = shared(
             room: room, brief: brief, comparison: comparison, selection: selection, candidateID: candidate.id,
             keptPieces: keptPieces)
+        let shown = ClosetItemsNote.shown(candidate.layout, in: room)
         sections.append(
             PromptSection(
                 id: "candidate", title: "Candidate \(candidate.id)",
                 body:
                     "This review is of candidate \(candidate.id) alone. Its placement, as the design rules read it:\n\n"
-                    + "```json\n\(placement(candidate.layout))\n```"))
+                    + "```json\n\(placement(shown.layout))\n```"
+                    + (shown.note.map { "\n\n" + $0 } ?? "")))
         sections.append(
             PromptSection(
                 id: "report", title: "Rule report on candidate \(candidate.id)",
                 body: ReportFormatter.text(
-                    candidate.report, room: room, layout: candidate.layout, verbose: false, units: .meters
+                    candidate.report, room: room, layout: shown.layout, verbose: false, units: .meters
                 )
                 .trimmingCharacters(in: .newlines)))
         if !candidate.feedback.isEmpty {
@@ -115,16 +117,19 @@ public enum CritiquePrompt {
         keptPieces: [String: KeptPieceStyle]
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
-        if !brief.keptItems.isEmpty {
-            sections.append(
-                PromptSection(
-                    id: "kept", title: "Items the person is keeping",
-                    body: "These items are the person's own and are locked in every candidate: no revision may move, "
-                        + "turn or remove one. Design around them.\n"
-                        + DirectLayoutPrompt.keptLines(brief.keptItems, asksForZone: false)))
+        // A review's candidate section carries the note on the items it does not show, so it is given once.
+        let shown = ClosetItemsNote.shown(brief.keptItems, in: room)
+        let list =
+            shown.items.isEmpty
+            ? nil
+            : "These items are the person's own and are locked in every candidate: no revision may move, "
+                + "turn or remove one. Design around them.\n"
+                + DirectLayoutPrompt.keptLines(shown.items, asksForZone: false)
+        if let section = DirectLayoutPrompt.keptSection(list, note: candidateID == nil ? shown.note : nil) {
+            sections.append(section)
         }
         // The studio's critique keeps no items in its brief; the candidates' locked pieces are named by ID instead.
-        let order = brief.keptItems.isEmpty ? keptPieces.keys.sorted() : brief.keptItems.map(\.id)
+        let order = brief.keptItems.isEmpty ? keptPieces.keys.sorted() : shown.items.map(\.id)
         if let styles = DirectLayoutPrompt.keptStyles(
             order, notes: keptPieces, closing: "Favor revisions that go with these pieces.")
         {

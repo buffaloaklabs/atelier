@@ -146,4 +146,25 @@ struct RoomUpdateMatchTests {
         rooms[0].foundName = "Made-up Office"
         #expect(RoomUpdateMatcher.matches(record: fixture.afterRecord, rooms: rooms, records: records).isEmpty)
     }
+
+    // MARK: Closets (decision 1324)
+
+    @Test func aFoundClosetAlreadyAttachedIsNotANewRoom() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan())
+        defer { fixture.remove() }
+        let records = fixture.library.records().records
+        let rooms = RoomUpdateMatcher.updatableRooms(house: fixture.house, records: records)
+        let record = fixture.afterRecord
+        #expect(record.rooms.map(\.name) == ["Made-up Hall", "Closet"])
+        #expect(
+            RoomUpdateMatcher.attachedClosets(record: record, rooms: rooms) == [1: "Closet of Made-up Hall"])
+        #expect(
+            RoomUpdateMatcher.matches(record: record, rooms: rooms, records: records) == [
+                RoomUpdateMatch(foundIndex: 0, slug: fixture.slug, how: .sourceUID)
+            ])
+        // Without the closet in the house room, the found closet is offered as any other room is.
+        var plain = rooms
+        plain[0].room.closets = nil
+        #expect(RoomUpdateMatcher.attachedClosets(record: record, rooms: plain).isEmpty)
+    }
 }

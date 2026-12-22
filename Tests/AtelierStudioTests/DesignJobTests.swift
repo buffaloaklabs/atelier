@@ -107,6 +107,34 @@ final class DesignJobTests: @unchecked Sendable {
         #expect(events.all.contains { if case .saved(0, _, false, _) = $0 { true } else { false } })
     }
 
+    /// A result that lost a closet's item, or came back with it moved and locked, is saved with the item as the layout
+    /// had it (decision 1325).
+    @Test func aClosetsItemsAreSavedAsTheyStood() async throws {
+        let store = try house.store(forRoom: "bedroom-closets")
+        let room = try PreparedRoom(try store.room())
+        let standing = try fixtureCatalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in")
+        let dresser = try #require(standing.item("dresser-2"))
+        #expect(!dresser.locked)
+        var moved = standing
+        let index = try #require(moved.items.firstIndex { $0.id == "dresser-2" })
+        moved.items[index].position = Vec2(x: 0.7, z: -1.1)
+        moved.items[index].locked = true
+        let lost = try fixtureCatalog.layout(room: "bedroom-closets", variant: "good")
+        for made in [moved, lost] {
+            let designer = StandInDesigner(["none": .made(made)])
+            let date = date
+            let record = await DesignJob.run(
+                DesignRequest(
+                    roomSlug: "bedroom-closets", briefText: "A quiet bedroom.", profileIDs: [nil],
+                    modelName: "made-up:model", closetItems: [dresser]),
+                room: room, store: store, library: library, designer: designer, playbook: nil, profiles: [:],
+                now: { date }, timeZone: pacific, hooks: .init(), progress: { _ in })
+            #expect(designer.briefs.first?.keptItems == [dresser])
+            let variant = try #require(record.attempts.first?.variant)
+            #expect(try store.layout(variant: variant).item("dresser-2") == dresser)
+        }
+    }
+
     @Test func repairFollowsTheStyle() async throws {
         // A rug turned 5° (within the snap tolerance) in a layout that fails a hard rule: under Eclectic Bohemian, which
         // allows rugs off the room's directions, repair leaves it turned; with no style, repair squares it.

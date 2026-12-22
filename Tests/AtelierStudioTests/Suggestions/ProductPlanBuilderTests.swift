@@ -727,4 +727,45 @@ struct ProductPlanBuilderTests {
         #expect(Self.summary(again) == Self.summary(plan))
         #expect(again.total == plan.total)
     }
+
+    // MARK: Closets (decision 1315)
+
+    /// `bedroom-closets`' `dresser-in-walk-in`: `dresser-1` in the room and `dresser-2`, its twin, in the walk-in.
+    static func closetSetting() throws -> Setting {
+        let room = try PreparedRoom(fixtureCatalog.room("bedroom-closets"))
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in")
+        return Setting(
+            room: room, layout: layout, registry: try setting().registry,
+            report: RuleCatalog.standard.evaluate(prepared: room, layout: layout))
+    }
+
+    /// Furniture in a closet is a row like any other, its product checked by the rules where it stands: grouped with
+    /// its twin in the room, and a piece row once it names one.
+    @Test func furnitureInAClosetHasItsRow() throws {
+        let setting = try Self.closetSetting()
+        let dresser = try #require(setting.layout.item("dresser-2"))
+        let products = [Self.product("made-up-dresser", like: dresser)]
+        let plan = ProductPlanBuilder.build(setting.input(products))
+        #expect(Self.row(plan, "dresser-1")?.itemIDs == ["dresser-1", "dresser-2"])
+        #expect(Self.proposal(plan, "dresser-1")?.chosen.product.id == "made-up-dresser", "\(Self.summary(plan))")
+        #expect(plan.total.proposed == Self.usd(200))
+
+        var placed = setting.layout
+        let index = try #require(placed.items.firstIndex { $0.id == "dresser-2" })
+        placed.items[index].pieceID = "made-up-piece"
+        let withPiece = ProductPlanBuilder.build(setting.input(products, layout: placed))
+        #expect(Self.summary(withPiece).contains("dresser-2: piece made-up-piece missing"))
+        #expect(Self.row(withPiece, "dresser-1")?.itemIDs == ["dresser-1"])
+    }
+
+    /// The walk-in is 1.6 m wide, so a dresser 1.9 m wide is never offered for the one in it.
+    @Test func aProductTooWideForTheClosetIsNotOfferedAsAResize() throws {
+        let setting = try Self.closetSetting()
+        let dresser = try #require(setting.layout.item("dresser-2"))
+        let nearest = try ProductResizeTests.nearest([Self.product("wide", like: dresser, width: 1.9)], for: dresser)
+        guard case .refused = try ProductResizeTests.check(nearest, items: ["dresser-2"], setting) else {
+            Issue.record("A dresser wider than its closet was offered")
+            return
+        }
+    }
 }

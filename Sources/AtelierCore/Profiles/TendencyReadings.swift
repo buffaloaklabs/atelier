@@ -54,9 +54,10 @@ public struct TendencyReadings: Codable, Sendable, Equatable {
         return kept
     }
 
-    /// Every reading of `layout` in `room`.
+    /// Every reading of `layout` in `room`, of the room's items alone: an item standing in a closet changes no
+    /// reading (`ClosetRegions.split`; decision 1316).
     public static func measure(_ layout: Layout, in room: PreparedRoom) -> TendencyReadings {
-        let input = TendencyInput(layout: layout, room: room)
+        let input = TendencyInput(layout: ClosetRegions.split(layout, in: room.room).room, room: room)
         var readings = TendencyReadings()
         for (measure, value) in SpaceTendencies.measure(input) { readings[measure] = value }
         for (measure, value) in GroupTendencies.measure(input) { readings[measure] = value }

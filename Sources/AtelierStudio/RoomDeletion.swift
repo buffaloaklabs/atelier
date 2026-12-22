@@ -114,7 +114,8 @@ extension House {
 
 extension ImportLibrary {
     /// Marks every found room added as the house room `slug` pending again, after that room was deleted, so IMPORTS
-    /// offers it again (decision 725). Returns how many were marked.
+    /// offers it again (decision 725), and drops every closet attachment to it, which went with the room (decision
+    /// 1322). Returns how many were marked.
     @discardableResult
     public func release(_ slug: String) throws(ImportLibraryError) -> Int {
         var count = 0
@@ -127,6 +128,14 @@ extension ImportLibrary {
                 record.rooms[index].houseProposals = nil
                 changed = true
                 count += 1
+            }
+            for index in record.rooms.indices {
+                guard let attachments = record.rooms[index].attachments,
+                    attachments.contains(where: { $0.slug == slug })
+                else { continue }
+                let kept = attachments.filter { $0.slug != slug }
+                record.rooms[index].attachments = kept.isEmpty ? nil : kept
+                changed = true
             }
             if changed { try save(record) }
         }

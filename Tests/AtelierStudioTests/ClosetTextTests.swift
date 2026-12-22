@@ -1,0 +1,92 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// Every word about a closet that a person reads (decisions 1322 and 1323).
+struct ClosetTextTests {
+    private let closet = ClosetSamples.hallCloset()
+
+    @Test func aClosetIsNamedMeasuredAndPlaced() throws {
+        let room = try ClosetSamples.hallWithCloset()
+        #expect(ClosetText.title(ClosetSamples.hallCloset(name: "Linen closet")) == "Linen closet")
+        #expect(ClosetText.title(closet) == "closet-1")
+        #expect(ClosetText.size(closet, in: room) == "9′ 10″ × 6′ 6½″")
+        #expect(ClosetText.detail(closet, in: room) == "9′ 10″ × 6′ 6½″ · through door-6, door-7")
+        #expect(ClosetText.itemPlace(closet) == "In closet-1")
+        #expect(ClosetText.doorDetail(closet) == "Closet door, into closet-1")
+        #expect(ClosetText.doorDetail(closet, through: .passage) == "Passage, into closet-1")
+    }
+
+    @Test func aProposalSaysWhatItIs() {
+        let proposal = ClosetProposal(
+            foundIndex: 3, closet: closet, recognized: true, ceilingUnconfirmed: false, gap: 0.12)
+        #expect(
+            ClosetText.foundRow(proposal, in: ClosetSamples.hall())
+                == "Closet · 9′ 10″ × 6′ 6½″ · through door-6, door-7")
+        #expect(ClosetText.closetOf("Made-up Hall") == "Closet of Made-up Hall")
+        #expect(
+            ClosetText.alreadyAttached("closet-1", "Made-up Hall") == "Already attached to Made-up Hall as closet-1.")
+    }
+
+    @Test func theSummaryIsInWholeSquareFeet() {
+        var reachIn = closet
+        reachIn.outline = [Vec2(x: 0, z: 0), Vec2(x: 0, z: 0.6), Vec2(x: 1.92, z: 0.6), Vec2(x: 1.92, z: 0)]
+        #expect(ClosetText.summary([closet, reachIn]) == "2 · 77 sq ft")
+    }
+
+    @Test func theFixtureBedroomsClosetsAreSummarized() throws {
+        let closets = try #require(try fixtureCatalog.room("bedroom-closets").closets)
+        #expect(ClosetText.summary(closets) == "2 · 43 sq ft")
+        #expect(ClosetText.itemPlace(closets[1]) == "In Walk-in")
+        #expect([0, 1, 2].map(ClosetText.itemCount) == ["No items", "1 item", "2 items"])
+        #expect(ClosetText.removeQuestion(closets[0]) == "Remove closet-1 from the room?")
+    }
+
+    @Test func aClosetHoldingItemsSaysSo() {
+        #expect(
+            ClosetText.holdsItems(closet, 2)
+                == "closet-1 holds 2 items. Move them into the room before removing it.")
+        #expect(
+            ClosetText.holdsItems(closet, 1) == "closet-1 holds 1 item. Move it into the room before removing it.")
+    }
+
+    @Test func theNotesReadAsWritten() {
+        #expect(
+            ClosetText.noWayInWarning
+                == "With these closets attached the room has no door or passage left. Add the way in after adding the "
+                + "room.")
+        #expect(ClosetText.separateRoomNote == "It will be a separate room, not part of another room's plan.")
+        #expect(
+            ClosetText.unconnectedNote
+                == "No door to another room was found. Add it as a room.")
+        #expect(
+            ClosetText.removeNote
+                == "Its doors stay in the room. You can't undo this here, but you can attach it again.")
+    }
+
+    @Test func improveSaysAClosetComesFirst() {
+        var named = closet
+        named.name = "Walk-in"
+        #expect(
+            ClosetText.improveNeeds([closet])
+                == "closet-1 fails a hard rule, and Improve leaves a closet's items where they stand, so fix it first.")
+        #expect(
+            ClosetText.improveNeeds([closet, named])
+                == "closet-1 and Walk-in fail a hard rule, and Improve leaves a closet's items where they stand, so fix "
+                + "them first.")
+    }
+
+    @Test func aClosetAnUpdateLeavesBehindIsNamed() {
+        #expect(
+            ClosetText.droppedInUpdate(closet, reason: "door-6 is no longer in the room", items: 0)
+                == "closet-1 was not carried: door-6 is no longer in the room.")
+        #expect(
+            ClosetText.droppedInUpdate(closet, reason: "it no longer fits behind its wall", items: 1)
+                == "closet-1 was not carried: it no longer fits behind its wall. 1 item stood in it.")
+        #expect(
+            ClosetText.droppedInUpdate(closet, reason: "it no longer fits behind its wall", items: 2)
+                .hasSuffix(" 2 items stood in it."))
+    }
+}

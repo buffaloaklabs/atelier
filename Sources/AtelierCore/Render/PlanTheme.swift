@@ -23,6 +23,16 @@ public struct PlanTheme: Sendable {
             self.alpha = alpha
         }
 
+        /// The opaque color halfway between this one and `other`, channel by channel.
+        func halfway(to other: Color) -> Color {
+            var color = self
+            color.red = Int((Double(red + other.red) / 2).rounded())
+            color.green = Int((Double(green + other.green) / 2).rounded())
+            color.blue = Int((Double(blue + other.blue) / 2).rounded())
+            color.alpha = 1
+            return color
+        }
+
         /// The same color at another alpha.
         public func withAlpha(_ alpha: Double) -> Color {
             var color = self
@@ -84,12 +94,24 @@ public struct PlanTheme: Sendable {
     /// every theme (decision 405); a classic scene never draws them.
     static func classic(background: Color, styles: [PlanScene.StyleClass: Style], selection: Style) -> PlanTheme {
         var all = styles
+        all[.closetFloor] = closetFloor(ground: background, floor: styles[.floor]?.fill ?? background)
+        all[.closetWall] = closetWall(styles[.wall]?.stroke)
         all[.ceilingFixture] = styles[.raisedItem]
         all[.dimensionBreak] = Style(fill: background)
         all[.violationTag] = styles[.violation]
         all[.softViolationTag] = styles[.softViolation]
         all[.selection] = selection
         return PlanTheme(background: background, styles: all)
+    }
+
+    /// A closet's floor in every theme: halfway between the page and the room's floor (decision 1318).
+    static func closetFloor(ground: Color, floor: Color) -> Style {
+        Style(fill: ground.halfway(to: floor))
+    }
+
+    /// A closet's outline in every theme: the wall's color at 60 % of its width (decision 1318).
+    static func closetWall(_ wall: Color?) -> Style {
+        Style(stroke: wall, lineWidth: PlanScene.wallThickness * 0.6)
     }
 
     public func style(_ styleClass: PlanScene.StyleClass) -> Style {
@@ -102,6 +124,7 @@ public struct PlanTheme: Sendable {
         switch surface {
         case nil, .ground?: background
         case .floor?: style(.floor).fill ?? background
+        case .closetFloor?: style(.closetFloor).fill ?? background
         case .rug?: style(.rug).fill ?? background
         case .feature?: style(.feature).fill ?? background
         case .item?: style(.item).fill ?? background

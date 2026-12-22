@@ -76,6 +76,8 @@ extension PlanTheme {
             background: p.ground,
             styles: [
                 .floor: Style(fill: p.floor),
+                .closetFloor: closetFloor(ground: p.ground, floor: p.floor),
+                .closetWall: closetWall(p.wall),
                 .wall: Style(stroke: p.wall, lineWidth: PlanScene.wallThickness),
                 .opening: Style(stroke: p.wall, lineWidth: 2.25),
                 .doorSwing: Style(stroke: p.dimensionLine, lineWidth: 1, dash: [4, 3]),

@@ -15,6 +15,11 @@ struct ItemHitTestTests {
         #expect(ItemHitTest.item(at: tv.position, in: layout) == "tv-1")
     }
 
+    @Test func aClickInAClosetSelectsItsItem() throws {
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in")
+        #expect(ItemHitTest.item(at: Vec2(x: 1.375, z: -1.35), in: layout) == "dresser-2")
+    }
+
     @Test func aFloorItemIsHit() throws {
         let layout = try good()
         let sofa = try #require(layout.item("sofa-1"))
