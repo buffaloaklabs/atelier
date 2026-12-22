@@ -248,6 +248,8 @@ mac-app-shots:
         # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call). The section's
         # thumbnails show a made-up textured chair drawn and a made-up rug image (decision 1395).
         shot living-rect-pieces --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --rug-image rug-1
+        # The search field over the pieces (decision 1416).
+        shot living-rect-piece-search --fixture-house "$house" --room living-rect --layout good --piece-search "harbor sofa"
         # The piece sheet draws the piece's model with its textures: a made-up textured chair attached at launch
         # (decision 682); the sheet without a model draws its placeholder.
         shot living-rect-piece-sheet --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --edit-piece reading-lounge-chair
