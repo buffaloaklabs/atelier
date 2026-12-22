@@ -110,6 +110,16 @@ extension LengthWords {
     private static func sizeReading(_ clause: String) -> SizeReading {
         if isSwapOrAdd(clause) { return .other }
         let runs = lengthRuns(clause)
+        if runs.isEmpty {
+            // "Make the rug the same width" changes the rug; "but keep the depth" and "same depth" change nothing.
+            let isSame = matches(clause, #"\bsame\s+(?:width|depth|height|length|size)\b"#)
+            if isSame, matches(clause, #"\b(?:make|give|resize|have|be)\b"#) { return .side }
+            if matches(clause, #"\b(?:keep|leave|same|unchanged)\b"#) { return .other }
+        }
+        // "Move the lamp 2 feet from the tall bookcase": the length is the move's.
+        if let run = runs.first, matches(clause, movingVerb), matches(String(clause[run.upperBound...]), awayWords) {
+            return .other
+        }
         let changes = matches(clause, comparative) || matches(clause, #"\b(?:"# + changeWords + #")\b"#)
         let isOther = matches(clause, otherEditWords)
         guard statesLength(clause) || !runs.isEmpty else {
@@ -119,6 +129,9 @@ extension LengthWords {
         if let run = runs.first, runs.count == 1, let (side, meters) = sideChange(clause, run) {
             return .change(side, meters)
         }
+        // "Move it up to 2 feet left" is a move's length, whatever the size words read.
+        let namesASide = matches(clause, #"\b(?:width|depth|height|wide|deep|tall|high|long)\b"#)
+        if isOther, !changes, !namesASide { return .other }
         if !matches(clause, addedWords), matches(clause, sizeItself) { return .size }
         if matches(clause, besideComparative) { return .unclearChange }
         if isOther, !matches(clause, #"\b(?:width|depth|height)\b"#) { return .other }
@@ -179,6 +192,8 @@ extension LengthWords {
         -> (WritableKeyPath<SizeChange, Double?>, Double)?
     {
         guard let meters = parseStep(String(clause[run])), meters > 0 else { return nil }
+        // "Wider than the rug" is measured from the rug, not from the item.
+        if matches(clause, thanAnother) { return nil }
         let before = String(clause[..<run.lowerBound])
         let after = String(clause[run.upperBound...])
         // "6 inches wider".
@@ -188,11 +203,13 @@ extension LengthWords {
             if matches(rest, comparative) { return nil }
             return (side.side, side.grows ? meters : -meters)
         }
-        // "3 more inches deep", "6 inches less deep".
+        // "3 more inches deep", "6 inches less deep", "6 inches too wide".
         let isMore = matches(String(clause[run]), #"\b(?:another|more|extra|additional)\b"#)
-        let isLess = matches(after, #"^\s*less\b"#)
+        let isLess = matches(after, #"^\s*(?:less|too)\b"#)
         if isMore != isLess,
-            let side = sideWords.first(where: { matches(after, #"^\s*(?:less\s+)?(?:"# + $0.adjectives + #")\b"#) })
+            let side = sideWords.first(where: {
+                matches(after, #"^\s*(?:(?:less|too)\s+)?(?:"# + $0.adjectives + #")\b"#)
+            })
         {
             return (side.side, isLess ? -meters : meters)
         }
@@ -246,6 +263,12 @@ extension LengthWords {
             noun: "height"),
     ]
 
+    private static let movingVerb = #"\b(?:move|shift|slide|push|pull|nudge|scoot|bring|put|place)\b"#
+    private static let awayWords = #"^\s*(?:from|away|off|left|right|back|forward|toward|towards|closer|over)\b"#
+
+    /// A change measured from another item: "wider than the rug", but not "wider than now".
+    private static let thanAnother = #"\bthan\b(?!\s+(?:now|before|it\s+is|it['’]s|currently)\b)"#
+
     /// One number of a length, digits or a word.
     private static let number =
         #"(?:\d[\d./]*\s*[½¼¾⅓⅔⅛⅜⅝⅞]?|[½¼¾⅓⅔⅛⅜⅝⅞]|"# + spelledNumber + #"\b|(?:a|an|another|one|half|couple)\b)"#
@@ -260,13 +283,15 @@ extension LengthWords {
     private static let addWords = "add|increase|extend|grow|raise|expand|up"
     private static let changeWords =
         "take|cut|trim|shave|lose|reduce|decrease|shrink|add|increase|extend|grow|raise|expand|widen|narrow|deepen"
-        + "|heighten|lengthen|shorten|enlarge|resize"
+        + "|heighten|lengthen|shorten|enlarge|resize|scale|size\\s+(?:up|down)"
     /// Words for how much more or less, whatever the clause is about.
     private static let addedWords =
-        #"\b(?:more|less|extra|additional|off)\b|\banother\s+(?:"# + number + #"[\s-]*)*(?:of\s+)?"# + unitWord
+        #"\b(?:(?:more|less)\b(?!\s+than)|extra\b|additional\b|off\b|too\b)"#
+        + #"|\banother\s+(?:"# + number + #"[\s-]*)*(?:of\s+)?"# + unitWord
     /// "On each side", or two numbers for one length: "6 to 8 inches".
     private static let notOneLength =
-        #"\b(?:each|both|either)\s+(?:side|end|way|edge)|\ball\s+(?:a?round)\b|\bper\s+side\b|(?:\d|"# + spelledNumber
+        #"\b(?:each|both|either)\s+(?:side|end|way|edge)|\b(?:all|every)\s+(?:(?:four|the)\s+)?(?:sides?|a?round)\b"#
+        + #"|\bper\s+side\b|(?:\d|"# + spelledNumber
         + #"\b|\b(?:an?|one))\s*(?:"# + unitWord + #"\s*)?(?:to|or|-|–)\s*(?:\d|"# + spelledNumber + #")"#
     /// A length beside a comparative: "6 inches slimmer", "bigger by a foot".
     private static let besideComparative =
@@ -277,6 +302,6 @@ extension LengthWords {
         + #"\s+)?"# + length + "|" + length + #"\s*(?:by|x|×)\s*"# + length
     /// A clause about a move, a turn or an add, whose length is its own.
     private static let otherEditWords =
-        #"\b(?:move|shift|slide|push|pull|nudge|scoot|bring|put|place|turn|rotate|add|left|right|forward|backward"#
-        + #"|back|toward|towards|away|closer|further|farther)\b"#
+        #"\b(?:move|shift|slide|push|pull|nudge|scoot|bring|put|place|turn|rotate|left|right|forward|backward"#
+        + #"|back|toward|towards|away|over|closer|further|farther)\b"#
 }

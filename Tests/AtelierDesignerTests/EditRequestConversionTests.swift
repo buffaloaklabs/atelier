@@ -520,6 +520,53 @@ struct EditRequestConversionTests {
         }
     }
 
+    /// An answer that states no length says nothing of what the length asked about is.
+    @Test(arguments: [
+        ("Make the armchair narrower, about 6 inches", "sofa-1"), ("Add 6 inches to the armchair", "sofa-1"),
+        ("Make the sofa narrower, 6 inches", "narrower"),
+    ])
+    func aChangeIsNotTheSizeThroughAnAnswer(asked: String, answer: String) {
+        let wire = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "6 inches")
+        let read = convert([wire], words: answer, history: EditRequestHistory(askedWords: [asked]))
+        guard case .question = read else {
+            Issue.record("\(asked): \(read)")
+            return
+        }
+    }
+
+    /// With no move, swap or add to take it, a stated length is always asked about.
+    @Test(arguments: [
+        "Add 6 inches to the sofa", "Add another 6 inches to the sofa", "Bring the sofa in 6 inches",
+        "Make it a 7-foot sofa",
+    ])
+    func aSteppedResizeNeverPassesOverALength(words: String) {
+        for step in ["smaller", "larger"] {
+            #expect(
+                convert([EditWire(type: "resize", itemID: "sofa-1", resize: step)], words: words)
+                    == .question("What size should sofa-1 be? I could not tell how that length changes it."))
+        }
+    }
+
+    @Test func aHyphenatedSizeIsRead() {
+        let wire = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "7-foot")
+        #expect(
+            convert([wire], words: "Make it a 7-foot sofa")
+                == resized(.size(width: 2.1336, depth: nil, height: nil)))
+    }
+
+    @Test func aScaledRugTakesNoOtherItemsChange() {
+        let two = ["sofa-1", "rug-1"].map { EditWire(type: "resize", itemID: $0, resize: "smaller") }
+        for words in [
+            "6 inches narrower and scale the rug down", "6 inches narrower and size up the rug",
+            "6 inches narrower and make the rug the same width", "6 inches narrower and make the rug the same size",
+        ] {
+            guard case .question = convert(two, words: "Make the sofa " + words) else {
+                Issue.record("\(words)")
+                continue
+            }
+        }
+    }
+
     /// A size said as one is taken, however small.
     @Test func aStatedSizeIsTakenHoweverSmall() {
         let wire = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "2 feet")
@@ -553,6 +600,9 @@ struct EditRequestConversionTests {
                 convert([smaller], words: words, history: EditRequestHistory(lastResize: last)) == resized(last))
         }
         #expect(convert([smaller], words: words) == .question("What size should sofa-1 be?"))
+        let size = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "7 feet")
+        let wide = ResizeRequest.size(width: 2.1336, depth: nil, height: nil)
+        #expect(convert([size], words: words, history: EditRequestHistory(lastResize: wide)) == resized(wide))
         #expect(convert([smaller], words: "Make the sofa smaller again") == resized(.smaller))
     }
 
@@ -592,6 +642,12 @@ struct EditRequestConversionTests {
         let index = try #require(hung.items.firstIndex { $0.id == "sofa-1" })
         hung.items[index].mount = .wall
         let wire = EditWire(type: "resize", itemID: "sofa-1", resize: "smaller")
+        var ceiling = layout
+        ceiling.items[index].kind = .ceilingLight
+        ceiling.items[index].mount = .surface
+        #expect(
+            convert([wire], words: "Lower the ceiling light by 2 inches", in: ceiling)
+                == .question("What size should sofa-1 be? I could not tell how that length changes it."))
         #expect(
             convert([wire], words: "Put the made-up art 2 inches lower", in: hung)
                 == .question("What size should sofa-1 be? I could not tell how that length changes it."))

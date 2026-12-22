@@ -118,6 +118,9 @@ struct LengthWordsTests {
         ("6in shallower", SizeChange(depth: -0.1524)), ("Widen it by a couple of inches", SizeChange(width: 0.0508)),
         ("Make the 6-foot sofa 6 inches narrower", SizeChange(width: -0.1524)),
         ("Make dresser-1 6 inches narrower, then move the sofa 2 feet left", SizeChange(width: -0.1524)),
+        ("The armchair is 6 inches too wide", SizeChange(width: -0.1524)),
+        ("6 inches narrower than now", SizeChange(width: -0.1524)),
+        ("Make it 6 inches narrower but keep the depth", SizeChange(width: -0.1524)),
         ("Make it 6 in. narrower", SizeChange(width: -0.1524)), ("6 inches or so narrower", SizeChange(width: -0.1524)),
         ("about 6 inches narrower", SizeChange(width: -0.1524)), ("wider by about 6 inches", SizeChange(width: 0.1524)),
         ("a foot and a half narrower", SizeChange(width: -0.4572)), ("1 1/2 feet wider", SizeChange(width: 0.4572)),
@@ -146,6 +149,10 @@ struct LengthWordsTests {
         "another foot", "6 inches longer", "6 inches shorter", "6 inches bigger", "narrower", "5 feet wide",
         "6 inches narrower and 2 inches narrower", "6 inches wider or taller", "",
         "6 inches narrower and a foot longer", "Add 6 inches to the width and depth",
+        "Make the sofa 6 inches wider than the rug",
+        "Make the sofa narrower than the rug by 6 inches", "Make the sofa wider by 6 inches than the rug",
+        "Make the sofa 6 inches less wide than the rug", "3 inches lower than the sofa",
+        "Make the rug a foot wider on all sides", "Add 6 inches to the sofa",
         "Make the sofa wider and deeper by 6 inches", "6 inches wider on each side", "6 inches wider on both sides",
         "6 to 8 inches narrower", "6 or 8 inches narrower", "6-8 inches narrower", "between 6 and 8 inches narrower",
         "6 inches slimmer", "Lower the coffee table 2 inches",
@@ -174,6 +181,22 @@ struct LengthWordsTests {
         #expect(abs(read - meters) < 1e-9, "\(text): \(read)")
     }
 
+    /// A move's length is not the size's, whatever stands beside it.
+    @Test(arguments: [
+        "Make it smaller and move it to 2 feet from the wall", "Make it smaller and move it up to 2 feet left",
+        "Move the lamp to 2 feet from the tall bookcase and make the sofa smaller",
+        "Move the lamp 2 feet from the lower shelf and make the sofa smaller",
+    ])
+    func aMoveKeepsItsLengthBesideASize(request: String) {
+        #expect(LengthWords.statesLength(LengthWords.withoutSizeClauses(request)), "\(request)")
+    }
+
+    @Test func aSizeWithALimitIsTheSize() {
+        for text in ["no more than 7 feet wide", "less than 7 feet wide"] {
+            #expect(!LengthWords.addsToASize(text) && LengthWords.statesASizeItself(text), "\(text)")
+        }
+    }
+
     @Test func aHyphenatedStepIsRead() throws {
         #expect(abs(try #require(LengthWords.parseStep("6-inch")) - 0.1524) < 1e-9)
     }
@@ -194,11 +217,16 @@ struct LengthWordsTests {
 
     /// A length that describes an item is not how far it moves.
     @Test func anItemsOwnSizeIsLeftOut() {
-        for text in ["Move the 6-foot sofa left", "Do the same to the six-foot sofa", "Move the 8 foot sofa left"] {
+        for text in [
+            "Move the 6-foot sofa left", "Do the same to the six-foot sofa", "Move the 8 foot sofa left",
+            "Move the 8' sofa left",
+            "Move the 8-foot-wide sofa left",
+        ] {
             #expect(!LengthWords.statesLength(LengthWords.withoutItemSizes(text)), "\(text)")
         }
         for text in [
-            "Half-inch back", "a 2-foot nudge", "Make it 6-inch narrower", "Move the 6-foot sofa 2 feet left",
+            "Half-inch back", "a 2-foot nudge", "Make it 6-inch narrower", "Move this 1 foot over",
+            "Make this 2 ft wide", "Move the 6-foot sofa 2 feet left",
             "2 feet left",
         ] {
             #expect(LengthWords.statesLength(LengthWords.withoutItemSizes(text)), "\(text)")

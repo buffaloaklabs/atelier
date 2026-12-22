@@ -153,8 +153,10 @@ public enum LengthWords {
         let beforeItem =
             #"(?=\s+(?!(?:left|right|forward|back|backward|toward|towards|away|closer|to|from|up|down"#
             + #"|nudge|move|shift|step|further|farther|more|less)\b|"# + comparative + ")[a-z])"
-        let named = #"(?<=\b(?:the|my|our|this|that)\s)"# + number + #"(?:-"# + unitWord + #"|\s+(?:foot|inch|ft)\b)"#
-        let patterns = ofNamedItems ? [named] : [named, number + "-" + unitWord]
+        let side = #"(?:-(?:wide|deep|tall|high|long)\b)?"#
+        let named =
+            #"(?<=\b(?:the|my|our)\s)"# + number + #"(?:-"# + unitWord + #"|\s+(?:foot|inch|ft)\b|['′’])"# + side
+        let patterns = ofNamedItems ? [named] : [named, number + "-" + unitWord + side]
         return patterns.reduce(request) { text, pattern in
             text.replacingOccurrences(
                 of: pattern + beforeItem, with: "", options: [.regularExpression, .caseInsensitive])

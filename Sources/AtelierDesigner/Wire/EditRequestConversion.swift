@@ -338,7 +338,7 @@ public enum EditRequestConversion {
                 else { throw isUnclear }
                 return try smallChange(change, of: itemID)
             }
-            if steps, !LengthWords.statesLength(said), LengthWords.sizeClauseCount(words) == 0,
+            if !LengthWords.statesLength(said), LengthWords.sizeClauseCount(words) == 0,
                 LengthWords.asksForTheSame(said)
             {
                 switch history.lastResize {
@@ -351,7 +351,12 @@ public enum EditRequestConversion {
                         question: "What size should \(itemID) be?")
                 }
             }
-            if steps, LengthWords.statesASize(said), !resizes.contains(where: { $0.resize == "size" }) {
+            // With no move, swap or add to take it, any length stated is this resize's.
+            let isOnlyReader = !edits.contains { ["move", "swap", "add"].contains($0.type) }
+            let stated = LengthWords.withoutItemSizes(said, ofNamedItems: true)
+            if steps, !resizes.contains(where: { $0.resize == "size" }),
+                LengthWords.statesASize(said) || (isOnlyReader && LengthWords.statesLength(stated))
+            {
                 throw isUnclear
             }
             switch edit.resize {
@@ -371,9 +376,10 @@ public enum EditRequestConversion {
         }
 
         /// A size of less than half a side is asked about unless the words say it is the size ("2 feet wide", "to 2 feet")
-        /// or only answer the question: a model may copy a change Core could not see as the size.
+        /// or only answer the question with a length: a model may copy a change Core could not see as the size.
         private func checkSize(_ size: ItemSize, of itemID: String) throws(Drop) {
-            let isAnswer = !history.askedWords.isEmpty && !LengthWords.namesAnEdit(words)
+            let isAnswer =
+                !history.askedWords.isEmpty && LengthWords.statesLength(words) && !LengthWords.namesAnEdit(words)
             guard !isAnswer, !LengthWords.statesASizeItself(words), let now = layout.item(itemID)?.size else { return }
             for (side, now, word) in [
                 (size.width, now.width, "wide"), (size.depth, now.depth, "deep"), (size.height, now.height, "tall"),
@@ -382,13 +388,14 @@ public enum EditRequestConversion {
                     field: "resize", problem: "is a size of less than half the side",
                     question:
                         "What size should \(itemID) be? It is \(Length.feetAndInches(now)) \(word) now, and I could "
-                        + "not tell whether \(Length.feetAndInches(side)) is the size or the change.")
+                        + "not tell whether \(Length.feetAndInches(side)) is its size or a change. "
+                        + "Say how \(word) it should be.")
             }
         }
 
         /// `change` as a request, or the question when a side changes by more than Core does by a length alone.
         private func smallChange(_ change: SizeChange, of itemID: String) throws(Drop) -> ResizeRequest {
-            if change.height != nil, layout.item(itemID)?.mount == .wall {
+            if change.height != nil, let item = layout.item(itemID), item.mount == .wall || item.kind == .ceilingLight {
                 // "2 inches lower" says where it hangs as often as its height.
                 throw Drop(
                     field: "resize", problem: "may be how high it hangs",
@@ -428,7 +435,8 @@ public enum EditRequestConversion {
 
         func length(_ text: String?, field: String, of itemID: String) throws(Drop) -> Double? {
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            if let meters = LengthWords.parse(text), meters > 0 {
+            // "7-foot", from "a 7-foot sofa".
+            if let meters = LengthWords.parse(text.replacingOccurrences(of: "-", with: " ")), meters > 0 {
                 // An answer that states a length replaces the one asked about.
                 let read = LengthWords.statesLength(words) ? [words] : ownersWords
                 if read.contains(where: { LengthWords.addsToASize($0, length: text) }) {
