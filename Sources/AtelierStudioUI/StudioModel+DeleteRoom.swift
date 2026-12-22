@@ -111,6 +111,7 @@
             reloadImports()
             if selectedRoom == slug { selectRoom(after: position) }
             reloadPieces()
+            await forgetProductChoices(room: slug)
             if let importProblem {
                 notice = Notice(
                     message: "The room was deleted, but its import could not offer it again: \(importProblem)")

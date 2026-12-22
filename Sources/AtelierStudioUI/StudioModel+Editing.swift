@@ -397,7 +397,7 @@
         /// What the canvas shows, as `canvasTextScaleKeys` records it: the room, the variant edited and the reference.
         /// A room's variants often share names (`good`), so the room is part of it.
         var shownPlanKeys: [String] {
-            [selectedRoom, activeVariant, referenceVariant].map { $0 ?? "" }
+            [selectedRoom, activeVariant, visibleReferenceVariant].map { $0 ?? "" }
         }
 
         /// Whether the text scale may be chosen now: outside a drag, or during one before the first choice, which a
@@ -444,7 +444,7 @@
         private func chooseCanvasTextScale() async {
             guard mayChooseCanvasTextScale, let scale = pendingCanvasScale else { return }
             let keys = shownPlanKeys
-            let plans = [activeVariant, referenceVariant].compactMap { $0 }.compactMap(openedSession)
+            let plans = shownVariants.compactMap(openedSession)
                 .map { (room: $0.room.room, layout: $0.layout, report: $0.report) }
             let candidates = PlanTextScale.candidates(viewportScale: scale)
             let work = Task.detached(priority: .userInitiated) {
@@ -731,7 +731,7 @@
         /// Compare All.
         var canRemoveSelection: Bool {
             if isPresentingSheet { return false }
-            guard !selection.isEmpty, mode == .edit, !isEditingText, !isEditingNote, !isDragging, repairProposal == nil,
+            guard !selection.isEmpty, mode == .edit, !isTyping, !isDragging, repairProposal == nil,
                 improvementProposal == nil, sendState == nil, let layout = session?.layout
             else { return false }
             return selection.itemIDs.contains { layout.item($0) != nil }
@@ -740,8 +740,8 @@
         /// Whether any sheet of the window is up, or a dialog or Quick Look over it: those `isAnySheetOpen` counts (a
         /// listing row's sheet, the address sheet, the capture and piece sheets and a retexture), the style gallery, the piece picker, the repair and improve sheets, the designer's, critique's and
         /// Model Calls sheets, Send, Rename House, Settings' panes as sheets, a layout's or a room's deletion question,
-        /// Quick Look, the finish sheet (decision 767), the covering sheet (decision 888) and a room update's review (decision
-        /// 1048). Nothing the Edit menu
+        /// Quick Look, Import All's question (decision 1233), the finish sheet (decision 767), the covering sheet
+        /// (decision 888) and a room update's review (decision 1048). Nothing the Edit menu
         /// does then reaches the layout behind it (decision 670).
         var isPresentingSheet: Bool {
             isAnySheetOpen || showsStyleGallery || piecePicker != nil
@@ -749,14 +749,15 @@
                 || showsCritiqueResult || showsModelCalls || sendState != nil || houseRename != nil
                 || showsGenerationSettings || showsAccountSettings || showsTaste || showsCatalogs
                 || pendingVariantDeletion != nil || pendingRoomDeletion != nil
+                || products?.importAllAsked != nil
                 || quickLookURL != nil || finishSheet != nil || coveringSheet != nil || roomUpdate != nil
         }
 
         /// Whether the Edit menu's Undo, Redo and Delete act on the layout: the studio's window is key (no sheet, not
-        /// Settings), no sheet is up and no inspector text field has focus. Otherwise they go to the text that has
-        /// focus, through the responder chain (decision 670).
+        /// Settings), no sheet is up and no text field beside the plan has focus. Otherwise they go to the text that
+        /// has focus, through the responder chain (decision 670).
         var editMenuReachesLayout: Bool {
-            studioWindowIsKey && !isPresentingSheet && !isEditingText && !isEditingNote
+            studioWindowIsKey && !isPresentingSheet && !isTyping
         }
 
         /// Whether the Edit menu's Delete is on: only when it removes the selection, so the key otherwise reaches the
@@ -766,14 +767,14 @@
         }
 
         /// Whether the Edit menu's Undo is on: always while it goes to text, else when the layout has a step to undo
-        /// and edits are on (decisions 259 and 670).
+        /// and undo is on (`undoIsOff`; decisions 259, 670 and 1233).
         var menuUndoIsOn: Bool {
-            !editMenuReachesLayout || (session?.canUndo == true && !editsAreOff)
+            !editMenuReachesLayout || (session?.canUndo == true && !undoIsOff)
         }
 
         /// Whether the Edit menu's Redo is on, as `menuUndoIsOn`.
         var menuRedoIsOn: Bool {
-            !editMenuReachesLayout || (session?.canRedo == true && !editsAreOff)
+            !editMenuReachesLayout || (session?.canRedo == true && !undoIsOff)
         }
 
         /// Removes the selection (and what rests on it); the selection clears when the removal applies. Several items

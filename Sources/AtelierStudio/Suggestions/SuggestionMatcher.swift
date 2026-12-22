@@ -175,34 +175,23 @@ public enum SuggestionMatcher {
                 (closeness, swapped) = fit
             }
             let judgment = judgments[product.id]
-            let style = style(of: judgment, under: query.profile)
-            if style == .off, !query.showOffStyle {
+            let style: SuggestionStyle
+            switch admission(product, judgment: judgment, query: query) {
+            case .offStyle:
                 hidden.offStyle += 1
                 continue
+            case .overBudget:
+                hidden.overBudget += 1
+                continue
+            case .unpriced:
+                hidden.unpriced += 1
+                continue
+            case .admitted(let admitted):
+                style = admitted
             }
-            if let budget = query.budget {
-                if let price = product.usdPrice {
-                    if price.amount > budget.amount {
-                        hidden.overBudget += 1
-                        continue
-                    }
-                } else if !query.includeUnpriced {
-                    hidden.unpriced += 1
-                    continue
-                }
-            }
-            let taste = tasteMatches(product, pieces: query.tastePieces)
-            // With no profile, the pieces' closest profile ranks as the same weak term (decision 1067).
-            let ranking =
-                query.profile == nil && query.piecesProfile != nil
-                ? self.style(of: judgment, under: query.piecesProfile) : style
-            let score =
-                SuggestionConstants.sizeWeight.value * closeness + SuggestionConstants.styleWeight.value * ranking.score
-                + SuggestionConstants.tasteWeight.value * (taste.isEmpty ? 0 : 1)
-            let candidate = SuggestionCandidate(
-                product: product, judgment: judgment?.judgment, sizeCloseness: closeness, swapped: swapped,
-                style: style, tasteMatches: taste, score: score,
-                heightPosition: heightPosition(product, kind: item.kind), pageSize: pageSize, sizeChoice: choice)
+            let candidate = candidate(
+                product, judgment: judgment, style: style, closeness: closeness, swapped: swapped, query: query,
+                pageSize: pageSize, choice: choice)
             if sized {
                 list.append(candidate)
             } else {
@@ -215,6 +204,49 @@ public enum SuggestionMatcher {
         list.sort { order($0, $1, lowFirst: low) }
         unknown.sort { order($0, $1, lowFirst: false) }
         return SuggestionList(candidates: list, sizeUnknown: unknown, hidden: hidden)
+    }
+
+    /// Whether a product passes the filters after kind, dismissal and size: off-style hidden unless shown, then the
+    /// budget, an unpriced product hidden under one unless included.
+    enum Admission: Equatable {
+        case offStyle
+        case overBudget
+        case unpriced
+        case admitted(SuggestionStyle)
+    }
+
+    static func admission(
+        _ product: SuggestionProduct, judgment: SuggestionJudgmentLine?, query: SuggestionQuery
+    ) -> Admission {
+        let style = style(of: judgment, under: query.profile)
+        if style == .off, !query.showOffStyle { return .offStyle }
+        if let budget = query.budget {
+            if let price = product.usdPrice {
+                if price.amount > budget.amount { return .overBudget }
+            } else if !query.includeUnpriced {
+                return .unpriced
+            }
+        }
+        return .admitted(style)
+    }
+
+    /// A candidate scored: size closeness, style and taste weighted.
+    static func candidate(
+        _ product: SuggestionProduct, judgment: SuggestionJudgmentLine?, style: SuggestionStyle, closeness: Double,
+        swapped: Bool, query: SuggestionQuery, pageSize: PageSizeRecord?, choice: SuggestionSizeChoice?
+    ) -> SuggestionCandidate {
+        let taste = tasteMatches(product, pieces: query.tastePieces)
+        // With no profile, the pieces' closest profile ranks as the same weak term (decision 1067).
+        let ranking =
+            query.profile == nil && query.piecesProfile != nil
+            ? self.style(of: judgment, under: query.piecesProfile) : style
+        let score =
+            SuggestionConstants.sizeWeight.value * closeness + SuggestionConstants.styleWeight.value * ranking.score
+            + SuggestionConstants.tasteWeight.value * (taste.isEmpty ? 0 : 1)
+        return SuggestionCandidate(
+            product: product, judgment: judgment?.judgment, sizeCloseness: closeness, swapped: swapped,
+            style: style, tasteMatches: taste, score: score,
+            heightPosition: heightPosition(product, kind: query.item.kind), pageSize: pageSize, sizeChoice: choice)
     }
 
     /// The best first: the higher score; on a tie under a low profile, the lower; then name and ID, so the order never
@@ -249,7 +281,7 @@ public enum SuggestionMatcher {
         return best
     }
 
-    private static func isCheaper(_ a: ProductVariant, than b: ProductVariant) -> Bool {
+    static func isCheaper(_ a: ProductVariant, than b: ProductVariant) -> Bool {
         func dollars(_ variant: ProductVariant) -> Decimal? {
             guard let price = variant.price?.price, price.currency == "USD" else { return nil }
             return price.amount
@@ -281,20 +313,27 @@ public enum SuggestionMatcher {
     }
 
     private static func closeness(width: Double?, depth: Double?, height: Double?, item: PlacedItem) -> Double? {
+        var scores: [Double] = []
+        for axis in axes(width: width, depth: depth, height: height, item: item) {
+            guard axis.difference <= axis.tolerance + 1e-9 else { return nil }
+            scores.append(max(0, 1 - axis.difference / axis.tolerance))
+        }
+        return scores.isEmpty ? nil : scores.reduce(0, +) / Double(scores.count)
+    }
+
+    /// Each axis the product gives, with its difference from the item and the item's tolerance on it.
+    static func axes(
+        width: Double?, depth: Double?, height: Double?, item: PlacedItem
+    ) -> [(difference: Double, tolerance: Double)] {
         let axes: [(Double?, Double, SuggestionConstant, SuggestionConstant)] = [
             (width, item.size.width, SuggestionConstants.widthTolerance, SuggestionConstants.widthToleranceShare),
             (depth, item.size.depth, SuggestionConstants.depthTolerance, SuggestionConstants.depthToleranceShare),
             (height, item.size.height, SuggestionConstants.heightTolerance, SuggestionConstants.heightToleranceShare),
         ]
-        var scores: [Double] = []
-        for (value, itemValue, length, share) in axes {
-            guard let value else { continue }
-            let tolerance = SuggestionConstants.tolerance(length, share: share, itemValue: itemValue)
-            let difference = abs(value - itemValue)
-            guard difference <= tolerance + 1e-9 else { return nil }
-            scores.append(max(0, 1 - difference / tolerance))
+        return axes.compactMap { value, itemValue, length, share in
+            guard let value else { return nil }
+            return (abs(value - itemValue), SuggestionConstants.tolerance(length, share: share, itemValue: itemValue))
         }
-        return scores.isEmpty ? nil : scores.reduce(0, +) / Double(scores.count)
     }
 
     /// The style under `profile`: its verdict when judged under the profile's current version; from the materials when

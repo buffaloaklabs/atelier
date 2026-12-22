@@ -44,6 +44,15 @@
             daysAgo: Int, attribution: String? = "Products from Example Lamps"
         ) async throws -> (StudioModel, SuggestionStore, URL) {
             let (model, store) = try await openGood()
+            try await Self.installLamps(in: store, daysAgo: daysAgo, attribution: attribution)
+            return (model, store, store.root.deletingLastPathComponent())
+        }
+
+        /// Installs the made-up plugin "Example Lamps" beside `store`, run `daysAgo` days before now, and indexes its
+        /// products.
+        static func installLamps(
+            in store: SuggestionStore, daysAgo: Int, attribution: String? = "Products from Example Lamps"
+        ) async throws {
             let data = store.root.deletingLastPathComponent()
             var mock = MockCatalogPlugin(id: "example-lamps", name: "Example Lamps")
             mock.attribution = attribution
@@ -58,7 +67,6 @@
                 products: SuggestionNormalizer.normalize(
                     source.read(bytes).records, source: "example-lamps", into: try store.products(), seenAt: ran,
                     stamp: SourceStamp(fetchedAt: ran, refreshDays: 30, termsVersion: "2026-12-01")))
-            return (model, store, data)
         }
 
         private func lampProducts(_ model: StudioModel) -> [SuggestionCandidate] {

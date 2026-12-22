@@ -97,5 +97,101 @@
                 ListingScript.self, from: Data(contentsOf: repoRoot.appending(path: listing[1])))
             #expect(decoded.pageFailure == .hangs && decoded.robots["shop.example.com"] != nil)
         }
+
+        // MARK: Products (decision 1235)
+
+        private let layout = ["--layout", "good"]
+        private let listing = ["--listing-script", "Fixtures/studio/listing-script-auto-read.json"]
+
+        /// Each Products flag with a value it takes.
+        private static let productsFlags = [
+            ["--products"], ["--products-select", "sofa-1"], ["--pin-product", "sofa-1=made-up-1"],
+            ["--room-budget", "4000"], ["--products-auto-read"], ["--products-import-all"],
+            ["--export-shopping-list"],
+        ]
+
+        @Test func productsFlagsNeedTheSuggestionScript() throws {
+            #expect(Set(Self.productsFlags.map { $0[0] }) == Set(ProductsLaunch.Flag.allCases.map(\.rawValue)))
+            for flag in Self.productsFlags {
+                #expect(
+                    throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "without --suggestion-script")
+                ) {
+                    try StudioLaunchOptions.parse(["app"] + house + room + layout + listing + flag)
+                }
+            }
+            let options = try StudioLaunchOptions.parse(
+                ["app"] + house + script + room + layout + listing + Self.productsFlags.flatMap { $0 })
+            #expect(options.products.flags == Set(ProductsLaunch.Flag.allCases))
+            #expect(options.products.selectedItem == "sofa-1")
+        }
+
+        @Test func productsFlagsAreRefusedWithHouse() {
+            for flag in Self.productsFlags {
+                for scripted in [[], script] {
+                    #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "--house")) {
+                        try StudioLaunchOptions.parse(["app", "--house", "/made-up/house"] + scripted + room + flag)
+                    }
+                }
+            }
+        }
+
+        /// The flags beside `--products` need it; it needs the layout it opens over, and nothing else holding the
+        /// window.
+        @Test func productsNeedsALayoutAndTheWindow() {
+            func refuses(_ first: String, _ second: String, _ arguments: [String]) {
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting(first, second)) {
+                    try StudioLaunchOptions.parse(["app"] + house + script + arguments)
+                }
+            }
+            for flag in Self.productsFlags.dropFirst() {
+                refuses(flag[0], "without --products", room + layout + listing + flag)
+            }
+            refuses("--products", "without --room", layout + ["--products"])
+            refuses("--products", "without --layout", room + ["--products"])
+            refuses(
+                "--products-auto-read", "without --listing-script",
+                room + layout + ["--products", "--products-auto-read"])
+            refuses(
+                "--products-import-all", "without --listing-script",
+                room + layout + ["--products", "--products-import-all"])
+            refuses("--products", "--suggest", room + layout + ["--products", "--suggest", "sofa-1"])
+            refuses("--products", "--compare-all", room + layout + ["--products", "--compare-all"])
+            refuses("--products", "--show-3d", room + layout + ["--products", "--show-3d"])
+            refuses("--products", "--art-photo", room + layout + ["--products", "--art-photo", "wall-art-1"])
+            refuses(
+                "--products", "--use-sent-page",
+                room + layout + listing
+                    + [
+                        "--products", "--listing-inbox", "Fixtures/listings/surface-queue", "--use-sent-page", "0",
+                    ])
+            refuses(
+                "--products", "--catalogs-pane", room + layout + ["--products", "--catalogs-demo", "--catalogs-pane"])
+        }
+
+        @Test func pinProductParsesItemAndProduct() throws {
+            let products = ["app"] + house + script + room + layout + ["--products"]
+            let options = try StudioLaunchOptions.parse(
+                products + ["--pin-product", "sofa-1=made-up-1", "--pin-product", "armchair-1=made-up-2"])
+            #expect(
+                options.products.pins == [
+                    .init(itemID: "sofa-1", productID: "made-up-1"),
+                    .init(itemID: "armchair-1", productID: "made-up-2"),
+                ])
+            for value in ["sofa-1", "sofa-1=", "=made-up-1"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--pin-product", value)) {
+                    try StudioLaunchOptions.parse(products + ["--pin-product", value])
+                }
+            }
+        }
+
+        @Test func roomBudgetMustBePositiveDollars() throws {
+            let products = ["app"] + house + script + room + layout + ["--products"]
+            #expect(try StudioLaunchOptions.parse(products + ["--room-budget", "4000"]).products.roomBudget == 4000)
+            for value in ["0", "-5", "plenty", "40x"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--room-budget", value)) {
+                    try StudioLaunchOptions.parse(products + ["--room-budget", value])
+                }
+            }
+        }
     }
 #endif

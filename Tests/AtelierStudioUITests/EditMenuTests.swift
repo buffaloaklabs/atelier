@@ -95,5 +95,15 @@
             model.mode = .compareAll
             #expect(!model.menuUndoIsOn)
         }
+
+        /// The Designer's help names the mode to leave.
+        @Test func theDesignerNamesTheModeToLeave() async throws {
+            let model = try await model()
+            #expect(model.designBlock == nil)
+            model.mode = .products
+            #expect(model.designBlock == "Leave Products first.")
+            model.mode = .compareAll
+            #expect(model.designBlock == "Leave Compare All first.")
+        }
     }
 #endif
