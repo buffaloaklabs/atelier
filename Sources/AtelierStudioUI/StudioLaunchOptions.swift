@@ -128,6 +128,8 @@
         /// `--piece-model <piece-id>`: attach a made-up textured chair, scaled to the piece's size, to a piece of the
         /// catalog at launch, so the piece sheet's screenshot draws a textured model (decision 682).
         var pieceModel: String?
+        /// `--piece-search <text>`: type `text` in the search field over the pieces (decision 1416).
+        var pieceSearch: String?
         /// `--delete-piece <piece-id>`: ask to delete a piece of the catalog, as its row's Delete Piece… does, so a
         /// screenshot shows the confirmation; nothing is deleted (decision 665).
         var deletePiece: String?
@@ -775,6 +777,7 @@
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
                 case "--piece-model": options.pieceModel = try value(for: argument)
+                case "--piece-search": options.pieceSearch = try value(for: argument)
                 case "--delete-piece": options.deletePiece = try value(for: argument)
                 case "--delete-room": options.deleteRoom = try value(for: argument)
                 case "--add":
