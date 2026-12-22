@@ -1,4 +1,5 @@
 import AtelierCore
+import Foundation
 import Testing
 
 @testable import AtelierStudio
@@ -68,6 +69,78 @@ struct TasteTextTests {
         #expect(
             TasteText.roomTypesLine([.bedroom, .diningRoom, .livingRoom])
                 == "From bedrooms, dining rooms and living rooms")
+    }
+
+    // MARK: Settings' Taste tab
+
+    private func proposal(
+        liked: [Double], disliked: [Double] = [], current: Tendency? = nil, proposed: Tendency
+    ) -> TasteProposal {
+        let values = liked + disliked
+        return TasteProposal(
+            measure: proposed.measure, proposed: proposed, current: current, currentIsHandWritten: false,
+            strength: .supported, liked: liked, disliked: disliked, span: (values.min() ?? 0)...(values.max() ?? 0),
+            roomTypes: [.bedroom], handEdits: nil)
+    }
+
+    @Test func rangesAndLines() {
+        let floated = Tendency(measure: .floated, minimum: 0.69, maximum: 0.81)
+        #expect(TasteText.promptNotice == "An accepted target changes the designer's prompts from its next run.")
+        #expect(TasteText.noStore == "This launch keeps no taste history.")
+        // A density as the style fit section writes it.
+        let lamps = Tendency(measure: .lampsPerTenSquareMeters, minimum: 1, maximum: nil)
+        #expect(TasteText.range(lamps) == "at least 0.93 per 100 sq ft")
+        #expect(TasteText.range(lamps) == StyleFitText.target(lamps))
+        #expect(TasteText.reading(0.3048, of: .diningGap) == "1′ 0″")
+        #expect(
+            TasteText.marksLine(proposal(liked: [0.6, 0.9], disliked: [0, 0.7], proposed: floated))
+                == "2 liked layouts from 0.6 to 0.9 and 2 disliked layouts from 0 to 0.7, on a line from 0 to 0.9, with "
+                + "0.69 to 0.81 proposed.")
+        #expect(
+            TasteText.marksLine(proposal(liked: [1, 1], proposed: floated))
+                == "2 liked layouts at 1, on a line from 1 to 1, with 0.69 to 0.81 proposed.")
+        #expect(
+            TasteText.replacesLine(Tendency(measure: .floated, minimum: 0.5, maximum: nil))
+                == "You accepted at least 0.5 before. Accepting replaces it.")
+        #expect(
+            TasteText.fittedFrom(
+                LearnedTargets.Target(
+                    tendency: floated, acceptedAt: Date(timeIntervalSince1970: 0), liked: 10, disliked: 1,
+                    roomTypes: [.bedroom])) == "From 10 liked and 1 disliked layout.")
+        #expect(
+            TasteText.skippedTarget(reason: "Made-up reason.", path: "taste/learned.json")
+                == "Not used: Made-up reason. Remove it here, or change it by hand in taste/learned.json.")
+        #expect(
+            TasteText.learnedIgnored("learned.json is not used: it is not valid")
+                == "learned.json is not used: it is not valid. None of its targets is used, and none can be accepted, "
+                + "declined or removed here. Fix the file by hand, or delete the taste history with the accepted "
+                + "targets.")
+    }
+
+    /// The log goes first, so a deletion that failed never says nothing was deleted when something was.
+    @Test func aFailedDeletionSaysWhatIsGone() {
+        func line(_ choices: Bool, _ ratings: Bool) -> String {
+            TasteText.deletionFailed("Made up", choicesGone: choices, ratingsGone: ratings)
+        }
+        #expect(line(true, true) == "Your choices and ratings were deleted, but the rest was not finished: Made up.")
+        #expect(line(true, false) == "Your choices were deleted, but your ratings were not: Made up.")
+        #expect(line(false, false) == "The taste history was not deleted: Made up.")
+    }
+
+    @Test func measuresNotProposedAreListedInOrderWithReasons() throws {
+        let proposed = Tendency(measure: .ceilingLightShare, minimum: nil, maximum: 0)
+        let conflict = try #require(TasteConstants.standard.conflict(for: proposed))
+        let rows = TasteText.notProposed(
+            TasteFitResult(
+                proposals: [],
+                dropped: [TasteDropped(measure: .ceilingLightShare, proposed: proposed, conflict: conflict)],
+                silent: [.plants: .indifferent, .openFloor: .tooFewLiked(2), .rugs: .sameAsAccepted]))
+        let order = TendencyMeasure.allCases.filter { [.ceilingLightShare, .plants, .openFloor, .rugs].contains($0) }
+        #expect(rows.map(\.measure) == order)
+        #expect(
+            rows.first { $0.measure == .ceilingLightShare }?.reason
+                == "Your layouts point to at most 0. \(conflict.reason)")
+        #expect(rows.first { $0.measure == .plants }?.reason == "Your liked layouts show no preference.")
     }
 
     @Test func whyAMeasureHasNoProposal() {

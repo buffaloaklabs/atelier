@@ -205,6 +205,8 @@
                         .tabItem { Label("Catalogs", systemImage: "books.vertical") }
                     AccountSettingsView(reader: StudioLaunch.services.claudeAccount)
                         .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
+                    TasteSettingsView(model: StudioLaunch.taste(), options: StudioLaunch.shared.options)
+                        .tabItem { Label("Taste", systemImage: "star") }
                 }
             }
         }
@@ -230,6 +232,21 @@
         }
 
         static func setCatalogsDirectory(_ url: URL) { catalogsDirectory = url }
+
+        /// The Taste tab's state (decision 1250): made once, on first use, over the store the window records in. A launch
+        /// that keeps no taste log has no store, so its tab reads neither the owner's data nor their defaults.
+        private static var tasteModel: TasteModel?
+        static func taste() -> TasteModel {
+            if let tasteModel { return tasteModel }
+            let made = TasteModel(
+                store: services.taste, loadPlaybook: { try? StudioPlaybook.load()?.get() },
+                onChange: { Task { await shared.model?.reloadPlaybook() } },
+                settleWrites: { await shared.model?.waitForTasteWrites() },
+                onHistoryDeleted: { shared.model?.readRatings() },
+                defaults: services.taste == nil ? nil : .standard)
+            tasteModel = made
+            return made
+        }
 
         /// The services' secret store, made once: the given one, else one in memory for the launch.
         static let secrets: any SecretStore = services.secrets ?? InMemorySecretStore()
@@ -1067,6 +1084,7 @@
                 house: house, playbook: try? loaded?.get(), pieceExtractor: services.pieceExtractor,
                 designer: services.designer, critic: services.critic, calls: services.calls)
             model.taste = services.taste
+            model.playbookLoader = { StudioPlaybook.load() }
             if let now = options.now {
                 model.designClock = { now }
                 model.waitingListingsClock = { now }

@@ -572,6 +572,83 @@
             }
         }
 
+        // MARK: The playbook, read again (decision 1250)
+
+        /// Reads the playbook again, after a target was accepted or removed in Settings' Taste tab, and judges again
+        /// every layout whose profile changed. Readings asked for together run one after the other. With no playbook
+        /// found, or one that does not load, the window keeps the playbook it has and says so.
+        ///
+        /// A designer or critique run under way keeps the playbook it started with. The pieces' style needs nothing:
+        /// `PieceStyleBlend` reads the profiles' IDs and the pieces' judgments and no target (decision 1076).
+        func reloadPlaybook() async {
+            let previous = playbookReload
+            let task = Task { [weak self] in
+                await previous?.value
+                await self?.readPlaybookAgain()
+            }
+            playbookReload = task
+            await task.value
+        }
+
+        private func readPlaybookAgain() async {
+            guard let playbookLoader else { return }
+            switch await Task.detached(priority: .userInitiated, operation: { playbookLoader() }).value {
+            case .success(let next)?: await adoptPlaybook(next)
+            case .failure(let error)?:
+                notice = Notice(
+                    message: "The design playbook could not be read again (\(error.description)), so this window keeps "
+                        + "the one it has.")
+            case nil:
+                notice = Notice(message: "No design playbook was found, so this window keeps the one it has.")
+            }
+        }
+
+        private func adoptPlaybook(_ next: Playbook) async {
+            func byID(_ profiles: [DesignProfile]) -> [String: DesignProfile] {
+                Dictionary(profiles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            }
+            let profiles = StudioModel.profiles(in: next)
+            let (old, new) = (byID(StudioModel.profiles(in: playbook)), byID(profiles))
+            let changed = Set(old.keys).union(new.keys).filter { old[$0] != new[$0] }
+            playbook = next
+            if showsStyleGallery { prepareGallery() }
+            guard !changed.isEmpty else { return }
+
+            // Each session takes the profiles as a commit does, behind the edits queued before it, so none is lost.
+            for key in sessions.keys.sorted() {
+                let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                await commit(to: CommitTarget(room: parts[0], variant: parts[1]), source: .other) { session in
+                    session.adoptProfiles(profiles)
+                    return nil
+                }
+            }
+            if let id = activeStyleID, changed.contains(id),
+                isImproving || improvementProposal != nil || repairProposal != nil
+            {
+                cancelImprovement()
+                dismissImprovement()
+                dismissRepair()
+                notice = Notice(
+                    message: "Your taste targets changed, so the change proposed for this layout was dropped.")
+            }
+
+            // The strip's layouts with no session are read and judged again. A reading under way began with the
+            // playbook before this one, so it ends first.
+            await waitForVariants()
+            if variants.contains(where: { $0.profileID.map(changed.contains) == true }) {
+                refreshThumbnails()
+                await waitForVariants()
+            }
+            if mode == .compareAll {
+                let pinned = pinnedVariants
+                await enterCompareAll()
+                if mode == .compareAll, let columns = comparison?.columns.map(\.id) {
+                    pinnedVariants = pinned.filter(columns.contains)
+                }
+            }
+        }
+
         // MARK: Products and pieces
 
         /// A suggested product dismissed: its kind, its maker and the profiles it was judged typical of.

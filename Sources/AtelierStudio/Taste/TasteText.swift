@@ -112,13 +112,10 @@ extension TasteText {
         return "Your profile says \(bounds[0]) to \(bounds[1]). It stays."
     }
 
-    /// At most two decimals, without trailing zeros, or feet and inches for a distance.
+    /// A bound as the style fit section writes it: at most two decimals, without trailing zeros, feet and inches for a
+    /// distance, and lamps per 100 sq ft.
     private static func bound(_ value: Double, of measure: TendencyMeasure) -> String {
-        if measure.unit == .meters { return Length.feetAndInches(value) }
-        var text = String(format: "%.2f", value)
-        while text.last == "0" { text.removeLast() }
-        if text.last == "." { text.removeLast() }
-        return text
+        StyleFitText.bound(value, of: measure)
     }
 
     /// What the disliked layouts say of a proposal.
@@ -176,6 +173,79 @@ extension TasteText {
             "You declined it. It may return at \(revisitAt) liked and disliked layouts."
         }
     }
+
+    // MARK: Settings' Taste tab (decision 1250)
+
+    public static let promptNotice = "An accepted target changes the designer's prompts from its next run."
+    public static let noStore = "This launch keeps no taste history."
+
+    /// A measure's reading at an end of a proposal's line.
+    public static func reading(_ value: Double, of measure: TendencyMeasure) -> String { bound(value, of: measure) }
+
+    /// The line of marks in words: "10 liked layouts from 0.6 to 0.9 and 6 disliked layouts from 0 to 0.7, on a line
+    /// from 0 to 0.9, with 0.69 to 0.81 proposed."
+    public static func marksLine(_ proposal: TasteProposal) -> String {
+        func spread(_ values: [Double], _ kind: String) -> String? {
+            guard let least = values.min(), let greatest = values.max() else { return nil }
+            let (low, high) = (bound(least, of: proposal.measure), bound(greatest, of: proposal.measure))
+            return "\(layouts(values.count, kind)) \(low == high ? "at \(low)" : "from \(low) to \(high)")"
+        }
+        let marks = [spread(proposal.liked, "liked "), spread(proposal.disliked, "disliked ")].compactMap(\.self)
+        let ends = [proposal.span.lowerBound, proposal.span.upperBound].map { bound($0, of: proposal.measure) }
+        return "\(marks.joined(separator: " and ")), on a line from \(ends[0]) to \(ends[1]), with "
+            + "\(range(proposal.proposed)) proposed."
+    }
+
+    /// "You accepted at least 0.5 before. Accepting replaces it.", for a proposal in place of an accepted target.
+    public static func replacesLine(_ current: Tendency) -> String {
+        "You accepted \(range(current)) before. Accepting replaces it."
+    }
+
+    /// The layouts an accepted target was fitted from: "From 10 liked and 6 disliked layouts."
+    public static func fittedFrom(_ target: LearnedTargets.Target) -> String {
+        "From \(target.liked) liked and \(layouts(target.disliked, "disliked "))."
+    }
+
+    /// Every measure with no proposal and why, in `TendencyMeasure.allCases` order.
+    public static func notProposed(_ result: TasteFitResult) -> [(measure: TendencyMeasure, reason: String)] {
+        TendencyMeasure.allCases.compactMap { measure in
+            if let dropped = result.dropped.first(where: { $0.measure == measure }) {
+                return (
+                    measure, "Your layouts point to \(range(dropped.proposed)). \(dropped.conflict.reason)"
+                )
+            }
+            return result.silent[measure].map { (measure, silenceLine($0)) }
+        }
+    }
+
+    /// An accepted target the loader leaves out of the personal profile (decision 1242), and the ways out.
+    public static func skippedTarget(reason: String, path: String) -> String {
+        "Not used: \(sentence(reason)) Remove it here, or change it by hand in \(path)."
+    }
+
+    /// The learned targets' file cannot be used, and the ways out. `problem` names the file.
+    public static func learnedIgnored(_ problem: String) -> String {
+        "\(sentence(problem)) None of its targets is used, and none can be accepted, declined or removed here. Fix the "
+            + "file by hand, or delete the taste history with the accepted targets."
+    }
+
+    public static let proposalChanged =
+        "Your ratings or targets changed after this proposal was shown, so nothing was accepted or declined. Look at it "
+        + "again."
+    public static let noPlaybook =
+        "The design playbook, or your own profile, could not be read, so a target cannot be checked against yours and "
+        + "none can be accepted."
+
+    /// What a deletion that failed did and did not delete. The log goes first and then the ratings.
+    public static func deletionFailed(_ error: String, choicesGone: Bool, ratingsGone: Bool) -> String {
+        switch (choicesGone, ratingsGone) {
+        case (true, true): "Your choices and ratings were deleted, but the rest was not finished: \(sentence(error))"
+        case (true, false): "Your choices were deleted, but your ratings were not: \(sentence(error))"
+        case (false, _): "The taste history was not deleted: \(sentence(error))"
+        }
+    }
+
+    private static func sentence(_ text: String) -> String { text.hasSuffix(".") ? text : "\(text)." }
 
     /// "1 layout", "3 layouts" or, with `kind` "liked ", "3 liked layouts".
     private static func layouts(_ count: Int, _ kind: String = "") -> String {

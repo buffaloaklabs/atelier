@@ -741,6 +741,112 @@
             #expect(increasedContrast ? secondary > 50 : secondary == 0)
         }
 
+        // MARK: The playbook, read again (decision 1250)
+
+        /// The repo's made-up test playbook, with a personal profile of one learned target.
+        private func playbook(learned measure: TendencyMeasure?) throws -> Playbook {
+            var playbook = try Playbook.load(from: repoRoot.appending(path: "Tests/Support/Playbook/shipped"))
+            playbook.personal = measure.map {
+                .learnedOnly([Tendency(measure: $0, minimum: 0.01, maximum: nil)])
+            }
+            return playbook
+        }
+
+        private func defersBalance(_ report: RuleReport?) -> Bool {
+            report?.deferrals?.contains { $0.ruleID == "balance" } == true
+        }
+
+        /// `living-rect` with `good` and `no-lamps` both saved under the learned profile, `good` open.
+        private func openUnderLearnedTaste() async throws -> StudioModel {
+            let before = try playbook(learned: .floated)
+            let first = StudioModel(house: house, playbook: before)
+            first.selectRoom("living-rect")
+            await first.waitForVariants()
+            for variant in ["no-lamps", "good"] {
+                first.selectVariant(variant)
+                await first.setStyle(DesignProfile.learnedOnlyID)
+            }
+            let model = StudioModel(house: house, playbook: before)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("good")
+            return model
+        }
+
+        @Test func aPlaybookReadAgainRescoresEveryLayoutUnderTheProfileAndKeepsUndo() async throws {
+            let model = try await openUnderLearnedTaste()
+            await model.apply(.move(itemID: "armchair-1", position: Self.openSpot))
+            await model.undo()
+            let layout = try #require(model.session?.layout)
+            #expect(!defersBalance(model.session?.report))
+            let unopened = try #require(model.variants.first { $0.id == "no-lamps" })
+            _ = model.styleFit
+            model.openStyleGallery()
+            await model.waitForGallery()
+
+            let after = try playbook(learned: .symmetry)
+            model.playbookLoader = { .success(after) }
+            await model.reloadPlaybook()
+            #expect(model.session?.layout == layout)
+            #expect(defersBalance(model.session?.report))
+            #expect(model.styleFit?.readings.first { $0.measure == .symmetry }?.target != nil)
+            await model.waitForGallery()
+            #expect(model.galleryFits?.profiles == model.styleChoices)
+            #expect(
+                model.galleryFits?.fits[DesignProfile.learnedOnlyID]?.readings.first { $0.measure == .symmetry }?.target
+                    != nil)
+            // `no-lamps` was never opened: its badge is its score with `balance` deferred.
+            let room = try PreparedRoom(try store().room())
+            let stored = try store().layout(variant: "no-lamps")
+            let expected = RuleCatalog.standard.evaluate(
+                prepared: room, layout: stored, mode: .scores, profile: after.personal)
+            let entry = try #require(model.variants.first { $0.id == "no-lamps" })
+            #expect(entry.softScore == expected.softScore && entry.softScore != unopened.softScore)
+            #expect(model.session?.canUndo == false && model.session?.canRedo == true)
+        }
+
+        @Test func aDragGoesOnWhileThePlaybookIsReadAgain() async throws {
+            let model = try await openUnderLearnedTaste()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            model.beginDrag(itemID: "armchair-1", at: start)
+            model.drag(to: Self.openSpot)
+            #expect(model.isDragging)
+            let after = try playbook(learned: .symmetry)
+            model.playbookLoader = { .success(after) }
+            await model.reloadPlaybook()
+            #expect(model.isDragging && defersBalance(model.session?.report))
+            await model.endDrag()
+            let moved = try #require(model.session?.layout.item("armchair-1")).position
+            #expect((moved - start).length > 0.1)
+            #expect(model.session?.profile == after.personal)
+        }
+
+        @Test func aPlaybookThatCannotBeReadAgainKeepsTheOldOne() async throws {
+            let model = try await openUnderLearnedTaste()
+            let report = model.session?.report
+            model.playbookLoader = { .failure(.unreadable(path: "profile.md", message: "made up")) }
+            await model.reloadPlaybook()
+            #expect(model.playbook?.personal?.target(.floated) != nil && model.session?.report == report)
+            #expect(model.notice?.message.contains("keeps the one it has") == true)
+            model.notice = nil
+            model.playbookLoader = { nil }
+            await model.reloadPlaybook()
+            #expect(model.playbook != nil && model.notice?.message.contains("No design playbook") == true)
+        }
+
+        @Test func compareAllIsJudgedAgainWithItsPins() async throws {
+            let model = try await openUnderLearnedTaste()
+            await model.enterCompareAll()
+            model.pinnedVariants = ["no-lamps"]
+            let before = try #require(model.comparison?.columns.first { $0.id == "good" })
+            let after = try playbook(learned: .symmetry)
+            model.playbookLoader = { .success(after) }
+            await model.reloadPlaybook()
+            let column = try #require(model.comparison?.columns.first { $0.id == "good" })
+            #expect(model.mode == .compareAll && model.pinnedVariants == ["no-lamps"])
+            #expect(!defersBalance(before.report) && defersBalance(column.report))
+        }
+
         // MARK: Products and pieces
 
         @Test func aDismissalAndAUseAreRecordedWithoutNames() async throws {

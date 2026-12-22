@@ -196,7 +196,7 @@
         var fitProfileID: String?
         /// The last fit measured, with what it was measured from, so the inspector measures once per layout and
         /// profile.
-        @ObservationIgnored var fitCache: (layout: Layout, profileID: String, fit: ProfileFit)?
+        @ObservationIgnored var fitCache: (layout: Layout, profile: DesignProfile, fit: ProfileFit)?
         /// Whether the style gallery is up (decision 289).
         var showsStyleGallery = false
         /// The style photos, read when the gallery opens; `nil` before, or when the index cannot be read.
@@ -273,7 +273,12 @@
         }
 
         let house: House
-        let playbook: Playbook?
+        /// Set again by `reloadPlaybook()` alone (decision 1250).
+        var playbook: Playbook?
+        /// Reads the playbook again for `reloadPlaybook()`; `nil`, until the app's launch sets it, reads nothing.
+        @ObservationIgnored var playbookLoader: (@Sendable () -> Result<Playbook, PlaybookError>?)?
+        /// The last reading of the playbook asked for; the next waits for it.
+        @ObservationIgnored var playbookReload: Task<Void, Never>?
         /// Every session opened in this window, by `slug/variant`.
         var sessions: [String: EditSession] = [:]
         /// Bumped when a variant's session is replaced by reading it again, or deleted. A commit reads it when it
@@ -1794,7 +1799,7 @@
             }.value
             isRepairing = false
             guard StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key else { return }
-            guard self.session?.layout == layout else {
+            guard self.session?.layout == layout, self.session?.profile == profile else {
                 notice = Notice(
                     message: "The layout changed while repair ran, so its result was dropped; repair it again.")
                 return
@@ -1863,7 +1868,7 @@
             guard !task.isCancelled, StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key else {
                 return
             }
-            guard self.session?.layout == layout else {
+            guard self.session?.layout == layout, self.session?.profile == profile else {
                 notice = Notice(
                     message: "The layout changed while Improve ran, so its result was dropped; improve it again.")
                 return
