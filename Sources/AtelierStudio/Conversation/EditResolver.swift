@@ -4,6 +4,11 @@ import Foundation
 /// Turns a request's edits into proposals (decision 1206). It applies nothing: each proposal's operations go through
 /// `EditApplier` and the validator to make its layout, which is evaluated in full under its profile, and the owner keeps
 /// one or none.
+///
+/// An item standing in one of the room's closets takes the direct edits where it stands, held to the closet's own walls
+/// and size, and a swap in place, whose repair may move what stands in the same closet. No search takes an item into a
+/// closet or out of one, and no move crosses a closet's wall (`crossesAClosetsWall`). So `EditApplier` is always given `placesInClosets`, as `EditSession` gives it for a step with a
+/// request (decision 1219).
 public enum EditResolver {
     /// Off the main actor. The direct edits (move, rotate, resize, remove, lock, unlock) become one proposal, applied in
     /// order. A request may hold at most one edit resolved by search, and each of its proposals carries the direct
@@ -177,7 +182,7 @@ public enum EditResolver {
             case .resolved(let resolved):
                 let operations = part.operations + [resolved.operation]
                 let result = EditApplier.apply(
-                    operations, to: context.layout, in: context.room, profile: context.profile)
+                    operations, to: context.layout, in: context.room, profile: context.profile, placesInClosets: true)
                 if let refused = result.refused.first {
                     part.notes.append(
                         ConversationText.refusal(
@@ -186,6 +191,10 @@ public enum EditResolver {
                 }
                 guard let layout = result.layout else {
                     part.notes.append(ConversationText.invalid(result.issues))
+                    continue
+                }
+                if let crossed = crossesAClosetsWall(from: part.layout, to: layout, in: context.room) {
+                    part.notes.append(ConversationText.crossesAClosetsWall(crossed))
                     continue
                 }
                 part.layout = layout
@@ -247,7 +256,8 @@ public enum EditResolver {
         _ operations: [EditOperation], title: String, stepName: String, notes: [String], requested: EditOperation,
         moveDistance: Double? = nil, resize: ResizeRequest? = nil, in context: EditResolverContext
     ) -> Result<EditProposal, Refusal> {
-        let result = EditApplier.apply(operations, to: context.layout, in: context.room, profile: context.profile)
+        let result = EditApplier.apply(
+            operations, to: context.layout, in: context.room, profile: context.profile, placesInClosets: true)
         if let refused = result.refused.first {
             return .failure(
                 Refusal(
@@ -289,6 +299,30 @@ public enum EditResolver {
         let id = layout.provenance.profileID
         if id == context.layout.provenance.profileID { return context.profile }
         return context.profiles.first { $0.id == id }
+    }
+
+    /// The first item of `after` that a request's edit took into a closet, out of one or into the wall between, riders
+    /// included; `nil` for none. A sweep stops an item at a wall it stands clear of, but a drag may have left one partly
+    /// through it (decision 1325). An item in the wall may come back into the room.
+    static func crossesAClosetsWall(from before: Layout, to after: Layout, in room: PreparedRoom) -> String? {
+        guard room.room.closets?.isEmpty == false else { return nil }
+        let outline = room.room.outlinePolygon
+        func isInRoom(_ item: PlacedItem) -> Bool {
+            let center = item.footprint.center
+            return outline.contains(center)
+                || outline.distanceToBoundary(from: center) <= room.constants.containmentTolerance + 1e-9
+        }
+        return after.items.first { item in
+            guard let old = before.item(item.id), old.position != item.position else { return false }
+            let from = ClosetRegions.closetID(of: old, in: room.room)
+            let to = ClosetRegions.closetID(of: item, in: room.room)
+            return from != to || (to == nil && isInRoom(old) && !isInRoom(item))
+        }?.id
+    }
+
+    /// The closet `item` stands in (`ClosetRegions.closetID(of:in:)`); `nil` in the room, or for no item.
+    static func closet(of item: PlacedItem?, in room: PreparedRoom) -> Closet? {
+        item.flatMap { ClosetRegions.closetID(of: $0, in: room.room) }.flatMap { room.room.closet($0) }
     }
 
     /// The Edit menu's name for a step of `operations`: one operation's name, else each distinct name in order.

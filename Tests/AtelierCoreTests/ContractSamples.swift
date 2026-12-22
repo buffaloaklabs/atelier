@@ -273,3 +273,62 @@ let fixturesRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
     .deletingLastPathComponent()
     .appendingPathComponent("Fixtures")
+
+/// The closets spec's hall and its closet (decision 1310), shared by the closet tests.
+enum ClosetSamples {
+    /// The spec's hall: 6 m × 3 m, ceiling 2.44, counterclockwise, wall-2 its east wall (x = 6), door-6 and door-7 on
+    /// wall-2 (kind `.door`, no swing), door-1 on the west wall as the way in.
+    static func hall() -> Room {
+        let outline = [Vec2(x: 0, z: 3), Vec2(x: 6, z: 3), Vec2(x: 6, z: 0), Vec2(x: 0, z: 0)]
+        let walls = outline.indices.map { index in
+            Wall(
+                id: "wall-\(index + 1)", start: outline[index], end: outline[(index + 1) % outline.count],
+                height: 2.44)
+        }
+        return Room(
+            id: "hall", name: "Made-up Hall", roomType: .other, outline: outline, ceilingHeight: 2.44, walls: walls,
+            openings: [
+                Opening(
+                    id: "door-1", kind: .door, wallID: "wall-4", offset: 1.0, width: 0.9, sillHeight: 0,
+                    height: 2.03),
+                Opening(
+                    id: "door-6", kind: .door, wallID: "wall-2", offset: 0.2, width: 1.2, sillHeight: 0,
+                    height: 2.03),
+                Opening(
+                    id: "door-7", kind: .door, wallID: "wall-2", offset: 1.6, width: 1.2, sillHeight: 0,
+                    height: 2.03),
+            ],
+            fixedFeatures: [], provenance: Samples.provenance)
+    }
+
+    /// (6.12, 0), (8.12, 0), (8.12, 3), (6.12, 3): behind wall-2, 0.12 m from it, through door-6 and door-7.
+    static func hallCloset(id: String = "closet-1", openingIDs: [String] = ["door-6", "door-7"]) -> Closet {
+        Closet(
+            id: id,
+            outline: [Vec2(x: 6.12, z: 0), Vec2(x: 8.12, z: 0), Vec2(x: 8.12, z: 3), Vec2(x: 6.12, z: 3)],
+            ceilingHeight: 2.44, openingIDs: openingIDs)
+    }
+
+    /// The hall with that closet attached (both doors sliding closet doors), validated with decision 1311's checks.
+    static func hallWithCloset() -> Room {
+        var room = hall()
+        for index in room.openings.indices where ["door-6", "door-7"].contains(room.openings[index].id) {
+            room.openings[index].kind = .closetDoor
+            room.openings[index].swing = DoorSwing(style: .sliding)
+        }
+        room.closets = [hallCloset()]
+        do {
+            return try room.validated()
+        } catch {
+            fatalError("The closet sample hall does not validate: \(error)")
+        }
+    }
+
+    /// A dresser 0.9 × 0.45 × 0.8 at `center`, yaw 270 (facing −x), id "dresser-9".
+    static func dresser(at center: Vec2) -> PlacedItem {
+        PlacedItem(
+            id: "dresser-9", kind: .dresser, name: "dresser-9", size: ItemSize(width: 0.9, depth: 0.45, height: 0.8),
+            position: center, yawDegrees: 270, elevation: 0, mount: .floor, locked: false, placedBy: .designer,
+            zoneID: nil, rationale: nil)
+    }
+}

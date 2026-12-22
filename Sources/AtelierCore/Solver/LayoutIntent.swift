@@ -27,6 +27,8 @@ public struct DerivedIntent: Sendable, Equatable {
 ///   its own size, `required`, and `isAnchor` on the first scoped seat or bed of each zone in layout order. An item with no
 ///   zone takes a zone the intent adds, `unzoned` (a number added while that ID is taken), with purpose `storage`,
 ///   which no rule's set of purposes names, since the solver validates its intent and an item's zone must name one.
+/// - **An item standing in a closet** is never scoped: it is held as a locked one is, kept as it stands, and no
+///   relation names it, since the solver places items in the room alone and refuses one that does (decision 1316).
 /// - **Relations** come from a fixed list of candidates, and one is kept only when `RelationGeometry.check` finds it
 ///   holds in the layout, so a derived intent never states a relation the layout breaks: `againstWall` with no wall
 ///   named, for each scoped item; `facesFocalPoint` for a seat in a zone with a focal point; `seatedAt` for a desk chair
@@ -48,7 +50,12 @@ public enum LayoutIntent {
         from layout: Layout, scope: AlternativeScope, in room: PreparedRoom, profile: DesignProfile?
     ) -> DerivedIntent? {
         let tolerance = room.constants.restingTolerance
-        let stacks = RepairSession.stacks(in: layout, tolerance: tolerance)
+        let setApart = Set(ClosetRegions.closetItems(of: layout, in: room.room).map(\.id))
+        var holding = layout
+        for index in holding.items.indices where setApart.contains(holding.items[index].id) {
+            holding.items[index].locked = true
+        }
+        let stacks = RepairSession.stacks(in: holding, tolerance: tolerance)
 
         var chosen: Set<String>
         switch scope {
@@ -61,7 +68,7 @@ public enum LayoutIntent {
         case .room:
             chosen = Set(layout.items.map(\.id))
         }
-        let locked = Set(layout.items.filter(\.locked).map(\.id))
+        let locked = Set(holding.items.filter(\.locked).map(\.id))
         // A support holding a locked rider leaves the scope first, so its other riders never join it on its account.
         chosen.subtract(locked)
         chosen.subtract(stacks.heldBy.keys)
@@ -99,14 +106,15 @@ public enum LayoutIntent {
                 isAnchor: isAnchor, mount: item.mount)
         }
 
+        let standing = ClosetRegions.split(layout, in: room.room).room
         let angled = profile?.allowsAngledFurniture == true
         func holds(_ relationship: Relationship) -> Bool {
             RelationGeometry.check(
-                relationship, in: layout, room: room, directions: room.directions, constants: room.constants,
+                relationship, in: standing, room: room, directions: room.directions, constants: room.constants,
                 angledFurniture: angled
             ).status == .holds
         }
-        let relationships = candidateRelations(in: layout, scoped: chosen, restingTolerance: tolerance)
+        let relationships = candidateRelations(in: standing, scoped: chosen, restingTolerance: tolerance)
             .compactMap { candidate -> Relationship? in
                 // A rug's members are kept one by one, so one item off the rug does not drop the others.
                 if case .onRug(let members, let rug, let legs) = candidate {

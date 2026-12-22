@@ -128,16 +128,18 @@ public struct EditSession: Sendable {
     }
 
     /// What `operation` would make of the current layout; changes nothing. A person's turn keeps the yaw asked
-    /// (`turnsFreely`, decision 1398).
+    /// (`turnsFreely`, decision 1398), and a person's move may put an item in a closet (decision 1325).
     public func preview(_ operation: EditOperation) -> EditResult {
         applying([operation], request: nil)
     }
 
     /// What `operations` make of the current layout. A step that carries a designer conversation's `request` takes its
     /// yaws as `EditResolver` did, the nearest each item may take, so keeping a proposal gives the layout shown;
-    /// decision 1398's free turns are for a person's own.
+    /// decision 1398's free turns are for a person's own. Both may leave an item standing in a closet (decision 1325):
+    /// a request's edit of a closet's item is the owner's.
     private func applying(_ operations: [EditOperation], request: EditRequestRecord?) -> EditResult {
-        EditApplier.apply(operations, to: layout, in: room, profile: profile, turnsFreely: request == nil)
+        EditApplier.apply(
+            operations, to: layout, in: room, profile: profile, turnsFreely: request == nil, placesInClosets: true)
     }
 
     /// Applies one operation; on success saves the layout, appends one `HistoryEntry` holding `operation` (and

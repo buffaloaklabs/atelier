@@ -87,6 +87,23 @@ struct EditParserPromptTests {
         #expect(!unselected.contains("(selected)"))
     }
 
+    /// A closet's item is named by the note alone, which marks it when it is selected (decisions 1204 and 1317).
+    @Test func aClosetsItemIsOnlyNamed() throws {
+        func prompt(selected: String?) throws -> String {
+            EditParserPrompt.request(
+                EditParserInput(
+                    room: try catalog.room("bedroom-closets"),
+                    layout: try catalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in"),
+                    selectedItemID: selected, profiles: [], housePieces: [], turns: [], words: "Remove it"))
+        }
+        let lines = section("## Layout", of: try prompt(selected: "bed-1"))
+        #expect(!lines.contains { $0.hasPrefix("- dresser-2") })
+        #expect(lines.last == "Also in this room's closets, not shown: dresser-2 (dresser).")
+        #expect(
+            section("## Layout", of: try prompt(selected: "dresser-2")).last
+                == "Also in this room's closets, not shown: dresser-2 (dresser). The selected item is dresser-2.")
+    }
+
     @Test func swapAndAlternativeAreDefinedWithAnExample() {
         let instructions = EditParserPrompt.instructions
         #expect(instructions.contains("swap replaces one item with a different product that serves the same function"))

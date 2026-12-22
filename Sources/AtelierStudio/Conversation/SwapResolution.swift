@@ -229,12 +229,14 @@ enum SwapResolution {
         var operations = SuggestionUse.operations(item: item, piece: piece)
         var notes: [String] = []
         if case .fitsAfterMoving(let moved, _) = cell.verdict, !moved.isEmpty {
-            let placed = EditApplier.apply(operations, to: base, in: context.room, profile: profile)
+            let placed = EditApplier.apply(
+                operations, to: base, in: context.room, profile: profile, placesInClosets: true)
             var carried = false
             if let placedLayout = placed.layout, placed.refused.isEmpty {
                 let moves = PoseOperations.operations(
                     from: placedLayout, to: cell.layout, itemIDs: moved, room: context.room, profile: profile)
-                let applied = EditApplier.apply(operations + moves, to: base, in: context.room, profile: profile)
+                let applied = EditApplier.apply(
+                    operations + moves, to: base, in: context.room, profile: profile, placesInClosets: true)
                 if let layout = applied.layout, applied.refused.isEmpty,
                     PoseOperations.matches(layout, cell.layout, itemIDs: moved)
                 {

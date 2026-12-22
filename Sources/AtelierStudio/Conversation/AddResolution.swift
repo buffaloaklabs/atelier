@@ -27,6 +27,9 @@ enum AddResolution {
         var beside: PlacedItem?
         if let besideID = request.besideItemID {
             guard let item = base.item(besideID) else { return .refusal(ConversationText.notInLayout(besideID)) }
+            if let closet = EditResolver.closet(of: item, in: context.room) {
+                return .refusal(ConversationText.addsOnlyToTheRoom(besideID, closet: closet))
+            }
             beside = item
         }
         if let zoneID = request.zoneID, base.zone(zoneID) == nil {

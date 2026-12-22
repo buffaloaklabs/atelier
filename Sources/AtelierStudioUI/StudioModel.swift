@@ -26,6 +26,8 @@
             var roomType: RoomType?
             /// Why the room cannot be opened, when it cannot.
             var problem: String?
+            /// Whether the room came from a MagicPlan plan, which says what rooms adjoin it (decision 1323).
+            var isMagicPlan = false
         }
 
         struct VariantEntry: Identifiable, Equatable, Sendable {
@@ -524,6 +526,12 @@
         var updateMatches: [RoomUpdateMatch] = []
         /// The house's rooms imported from MagicPlan, which "Update a Room…" offers (decision 1041).
         var updatableRooms: [UpdatableRoom] = []
+        /// What the import shown says of closets, and which are checked (decision 1325).
+        var foundClosets = FoundClosets()
+        /// The Add to House… sheet's fields as it opens; `nil` when the sheet is down.
+        var addRoomForm: AddRoomForm?
+        /// Attach to a Room as a Closet…'s question (decision 1323); `nil` when its sheet is down.
+        var closetAttachRequest: ClosetAttachRequest?
         /// The room update under review, its sheet up (decision 1048).
         var roomUpdate: RoomUpdateSheetState?
         /// The review being read off the main actor, which a newer choice cancels.
@@ -1073,7 +1081,7 @@
                 let read = try ProjectStore(url: room.url).room()
                 return RoomEntry(
                     id: room.slug, name: room.name, gapCount: read.annotationGaps.count, roomType: read.roomType,
-                    problem: nil)
+                    problem: nil, isMagicPlan: read.provenance.source == .magicPlan)
             } catch {
                 return RoomEntry(id: room.slug, name: room.name, gapCount: 0, roomType: nil, problem: error.description)
             }
@@ -1221,10 +1229,10 @@
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
         /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
-        /// fewer than two, during a drag, in Compare All, or while the style gallery or the finish sheet is up.
+        /// fewer than two, during a drag, in Compare All, or while the style gallery, the finish sheet or the closet attach sheet is up.
         func selectAdjacentVariant(_ offset: Int) {
             guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery, finishSheet == nil,
-                coveringSheet == nil
+                coveringSheet == nil, closetAttachRequest == nil
             else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
@@ -1954,7 +1962,7 @@
         var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
                 && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil && !isFindingRoom
-                && finishSheet == nil && coveringSheet == nil
+                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.
@@ -2053,7 +2061,11 @@
                 return
             }
             guard let result else {
-                notice = Notice(message: "Improve found no nearby layout that scores higher.")
+                // Improve holds a closet's items, so one that fails a hard rule leaves it nothing to propose.
+                let failing = ClosetRegions.failingClosets(in: session.report, of: room.room)
+                notice = Notice(
+                    message: failing.isEmpty
+                        ? "Improve found no nearby layout that scores higher." : ClosetText.improveNeeds(failing))
                 return
             }
             improvementBasis = (key, layout)

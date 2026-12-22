@@ -435,6 +435,76 @@ struct EditApplierTests {
         #expect(pastWall.applied == [0] && pastWall.layout != nil)
     }
 
+    /// A person's edit may put an item in a closet, or in the wall before one, where the rules judge it; a critic's may
+    /// not, and is told only that it is outside the room (decision 1325).
+    @Test func onlyAPersonsMoveMayGoIntoACloset() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("bedroom-closets"))
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "good")
+        let inCloset = Vec2(x: 1.375, z: -1.35)
+        for position in [inCloset, Vec2(x: 1.375, z: -0.05)] {
+            let move = EditOperation.move(itemID: "dresser-1", position: position)
+            let person = EditApplier.apply([move], to: layout, in: room, placesInClosets: true)
+            #expect(person.refused.isEmpty)
+            #expect(person.layout?.item("dresser-1")?.position == position)
+            let critic = EditApplier.apply([move], to: layout, in: room)
+            #expect(critic.refused.map(\.reason) == [.outsideRoom])
+            #expect(critic.refused.allSatisfy { !$0.message.lowercased().contains("closet") })
+        }
+        // A closet's item belongs to no zone, and one in the wall is still the room's.
+        let moved = EditApplier.apply(
+            [.move(itemID: "dresser-1", position: inCloset)], to: layout, in: room, placesInClosets: true)
+        #expect(layout.item("dresser-1")?.zoneID == "storage")
+        #expect(moved.layout.map { $0.item("dresser-1")?.zoneID == nil } == true)
+        // Past the closet is outside for a person too, and so is beside it.
+        for position in [Vec2(x: 1.375, z: -2.5), Vec2(x: 3, z: -1.35)] {
+            let move = EditOperation.move(itemID: "dresser-1", position: position)
+            let result = EditApplier.apply([move], to: layout, in: room, placesInClosets: true)
+            #expect(result.refused.map(\.reason) == [.outsideRoom], "\(position)")
+        }
+    }
+
+    /// A closet's item belongs to no zone, so a zone's focal item is refused in words a person reads, carried or not.
+    @Test func aZonesFocalItemMayNotGoIntoACloset() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("bedroom-closets"))
+        var layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "good")
+        let position = Vec2(x: 0.7, z: -1.1)
+        let bed = EditApplier.apply(
+            [.move(itemID: "bed-1", position: position)], to: layout, in: room, placesInClosets: true)
+        #expect(bed.layout == layout && bed.issues.isEmpty)
+        #expect(bed.refused.map(\.reason) == [.focalPoint])
+        #expect(
+            bed.refused.map(\.message) == ["bed-1 is its zone's focal point, so it can't move into a closet."])
+        // Within the room, and into the wall before the closet, it is judged as any item is.
+        let inWall = EditApplier.apply(
+            [.move(itemID: "bed-1", position: Vec2(x: 1.375, z: -0.05))], to: layout, in: room, placesInClosets: true)
+        #expect(inWall.refused.isEmpty && inWall.layout != nil)
+
+        let zone = try #require(layout.zones.firstIndex { $0.id == "sleeping" })
+        layout.zones[zone].focalPoint = .item(id: "table-lamp-1")
+        let carried = EditApplier.apply(
+            [.move(itemID: "nightstand-1", position: position)], to: layout, in: room, placesInClosets: true)
+        #expect(
+            carried.refused.map(\.message) == [
+                "table-lamp-1 is its zone's focal point, so nightstand-1 can't carry it into a closet."
+            ])
+        // For a critic a closet is outside the room, as before.
+        #expect(
+            EditApplier.apply([.move(itemID: "bed-1", position: position)], to: layout, in: room).refused.map(\.reason)
+                == [.outsideRoom])
+    }
+
+    /// What rests on an item is judged by the same test as the item.
+    @Test func aRiderGoesIntoAClosetWithItsSupport() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("bedroom-closets"))
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "good")
+        let position = Vec2(x: 0.7, z: -1.1)
+        let move = EditOperation.move(itemID: "nightstand-1", position: position)
+        let person = EditApplier.apply([move], to: layout, in: room, placesInClosets: true)
+        #expect(person.layout?.item("nightstand-1")?.position == position)
+        #expect(isClose(try #require(person.layout?.item("table-lamp-1")).position, position))
+        #expect(EditApplier.apply([move], to: layout, in: room).refused.map(\.reason) == [.outsideRoom])
+    }
+
     @Test func anEditThatDoesNotValidateReturnsItsIssues() throws {
         let room = try Self.room()
         let layout = try Self.layout()

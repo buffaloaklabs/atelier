@@ -622,13 +622,21 @@
                 "--answer-row", "door-1", "--preview-swing", "hinged,right,in",
             ])
             #expect(options.importPath == URL(fileURLWithPath: "/tmp/plan"))
-            #expect(options.addFound == .init(index: 0, name: "Made-up-Living"))
+            #expect(options.addFound == [.init(index: 0, name: "Made-up-Living")])
             #expect(options.answerRow == "door-1")
             #expect(options.previewSwing == DoorSwing(style: .hinged, hinge: .nearStart, direction: .inward))
             let selecting = try StudioLaunchOptions.parse([
                 "app", "--house", "/tmp/h", "--import", "/tmp/plan", "--select-found", "4", "--room", "living-rect",
             ])
-            #expect(selecting.selectFound == 4 && selecting.room == "living-rect")
+            #expect(selecting.selectFound == 4 && selecting.room == "living-rect" && !selecting.addSheet)
+            #expect(
+                try StudioLaunchOptions.parse([
+                    "app", "--house", "/tmp/h", "--import", "/tmp/plan", "--select-found", "2", "--add-sheet",
+                ])
+                .addSheet)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--add-sheet", "without --select-found")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/tmp/h", "--import", "/tmp/plan", "--add-sheet"])
+            }
             let furniture = try StudioLaunchOptions.parse([
                 "app", "--house", "/tmp/h", "--import", "/tmp/plan", "--add-furniture",
             ])
@@ -649,6 +657,45 @@
                     == DoorSwing(style: .hinged, direction: .outward, leaves: .pair))
             #expect(StudioLaunchOptions.swing("bifold,pair") == DoorSwing(style: .bifold, leaves: .pair))
             #expect(StudioLaunchOptions.swing("hinged,pair") == nil)
+        }
+
+        /// The closet options write rooms, so each needs a fixture house (decision 1325).
+        @Test func theClosetFlagsNeedAFixtureHouse() throws {
+            let fixture = ["app", "--fixture-house", "/tmp/h"]
+            let importing = ["--import", "/tmp/plan"]
+            let adding = try StudioLaunchOptions.parse(
+                fixture + importing + [
+                    "--add-found", "2=Made-up-Hall", "--no-closets", "--attach-found", "3=made-up-hall",
+                ])
+            #expect(adding.noClosets)
+            #expect(adding.attachFound == .init(index: 3, name: "made-up-hall"))
+            #expect(try StudioLaunchOptions.parse(fixture + ["--attach-room", "closet"]).attachRoom == "closet")
+            let attaching = try StudioLaunchOptions.parse(
+                fixture + importing + [
+                    "--add-found", "2=Made-up-Hall", "--add-found", "3=Made-up-Closet", "--no-closets",
+                    "--attach-room", "made-up-closet",
+                ])
+            #expect(attaching.addFound.map(\.index) == [2, 3] && attaching.attachRoom == "made-up-closet")
+            let flags = [
+                importing + ["--add-found", "2=Made-up-Hall", "--no-closets"],
+                importing + ["--attach-found", "3=made-up-hall"], ["--attach-room", "closet"],
+            ]
+            for flag in flags {
+                for house in [[], ["--house", "/tmp/h"]] {
+                    #expect(throws: StudioLaunchOptions.ParseError.self, "\(house + flag)") {
+                        try StudioLaunchOptions.parse(["app"] + house + flag)
+                    }
+                }
+            }
+            for refused in [
+                ["--no-closets"], ["--attach-found", "3=hall"], importing + ["--attach-found", "hall"],
+                importing + ["--attach-room", "closet"], ["--attach-room", "closet", "--delete-room", "closet"],
+                importing + ["--attach-found", "3=hall", "--select-found", "1"],
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.self, "\(refused)") {
+                    try StudioLaunchOptions.parse(fixture + refused)
+                }
+            }
         }
 
         @Test func refusesImportConflicts() {

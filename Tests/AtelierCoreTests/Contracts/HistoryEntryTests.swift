@@ -9,7 +9,6 @@ struct HistoryEntryTests {
     static let date = Date(timeIntervalSince1970: 1_790_000_000)
 
     @Test func aSetZonePurposeLineIsFourteen() throws {
-        #expect(HistoryEntry.currentSchemaVersion == 14)
         #expect(HistoryEntry.conversationSchemaVersion == 14)
         let operation = EditOperation.setZonePurpose(zoneID: "media", purpose: .reading)
         #expect(HistoryEntry.schemaVersion(for: operation) == 14)
@@ -79,7 +78,7 @@ struct HistoryEntryTests {
         #expect(try ContractCoding.decoder.decode(HistoryEntry.self, from: Data(expected.utf8)) == line)
     }
 
-    @Test func aLineNewerThanFourteenIsRefused() throws {
+    @Test func aLineNewerThanTheNewestIsRefused() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -92,11 +91,25 @@ struct HistoryEntryTests {
                 words: "Make this a reading corner", requested: .changeZoneIntent(zoneID: "media", purpose: .reading)))
         try store.append(line)
         #expect(try store.history() == [line])
-        line.schemaVersion = 15
+        line.schemaVersion = 17
         try store.append(line)
-        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 15, supported: 14)) {
+        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 17, supported: 16)) {
             try store.history()
         }
+    }
+
+    /// The newest version is the highest any line is written at, and a request never lowers a closet's answer's.
+    @Test func theNewestVersionReadsARequestAndAClosetsAnswer() throws {
+        #expect(
+            HistoryEntry.currentSchemaVersion
+                == max(HistoryEntry.conversationSchemaVersion, HistoryEntry.closetSchemaVersion))
+        var line = HistoryEntry(
+            timestamp: Self.date, variant: "main", roomAnswer: .removeCloset(closetID: "closet-1"), actor: .user)
+        line.request = EditRequestRecord(words: "Remove it", requested: .remove(itemID: "dresser-2"))
+        #expect(line.schemaVersion == 16)
+        let decoded = try ContractCoding.decoder.decode(
+            HistoryEntry.self, from: ContractCoding.encoder.encode(line))
+        #expect(decoded == line && decoded.schemaVersion == 16)
     }
 
     @Test func requestWordsAreFoldedAndCapped() {

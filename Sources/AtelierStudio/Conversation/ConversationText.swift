@@ -72,17 +72,20 @@ public enum ConversationText {
             + "\(length(ConversationConstants.defaultMoveStep))."
     }
 
-    /// "The room is 14′ 0″ × 16′ 0″; a dresser 400′ 0″ wide does not fit."
+    /// "The room is 14′ 0″ × 16′ 0″; a dresser 400′ 0″ wide does not fit.", with a `closet`'s name in place of "The room"
+    /// for an item standing in one.
     public static func tooLongForRoom(
-        _ kind: FurnitureKind, _ length: Double, _ dimension: String, room: BoundingBox
+        _ kind: FurnitureKind, _ length: Double, _ dimension: String, room: BoundingBox, closet: String? = nil
     ) -> String {
-        "The room is \(Length.feetAndInches(room.width)) × \(Length.feetAndInches(room.depth)); "
+        "\(closet ?? "The room") is \(Length.feetAndInches(room.width)) × \(Length.feetAndInches(room.depth)); "
             + "\(withArticle(kind)) \(Length.feetAndInches(length)) \(dimension) does not fit."
     }
 
-    /// "The ceiling is 8′ 0″ high; a dresser 9′ 0″ tall does not fit."
-    public static func tooTallForRoom(_ kind: FurnitureKind, _ height: Double, ceiling: Double) -> String {
-        "The ceiling is \(Length.feetAndInches(ceiling)) high; \(withArticle(kind)) "
+    /// "The ceiling is 8′ 0″ high; a dresser 9′ 0″ tall does not fit.", or "The ceiling of Walk-in is …" in a closet.
+    public static func tooTallForRoom(_ kind: FurnitureKind, _ height: Double, ceiling: Double, closet: String? = nil)
+        -> String
+    {
+        "The ceiling\(closet.map { " of \($0)" } ?? "") is \(Length.feetAndInches(ceiling)) high; \(withArticle(kind)) "
             + "\(Length.feetAndInches(height)) tall does not fit."
     }
 
@@ -95,6 +98,26 @@ public enum ConversationText {
     /// "Stopped at wall-2, 1′ 0″ short of what was asked.", or "… short of the default step." when no length was asked.
     public static func stoppedAtWall(_ wallID: String, short: Double, ofDefaultStep: Bool = false) -> String {
         "Stopped at \(wallID), \(length(short)) short of \(ofDefaultStep ? "the default step" : "what was asked")."
+    }
+
+    /// A closet's wall as a note names it, since its walls have no IDs a person sees: "a wall of Walk-in" (decision 1219).
+    static func closetWall(_ closet: Closet) -> String {
+        "a wall of \(ClosetText.title(closet))"
+    }
+
+    /// "That would take dresser-1 across the wall between the room and a closet." (decision 1219).
+    static func crossesAClosetsWall(_ itemID: String) -> String {
+        "That would take \(itemID) across the wall between the room and a closet."
+    }
+
+    /// "dresser-2 stands in Walk-in, and I add items only to the room itself." (decision 1219).
+    static func addsOnlyToTheRoom(_ itemID: String, closet: Closet) -> String {
+        "\(itemID) stands in \(ClosetText.title(closet)), and I add items only to the room itself."
+    }
+
+    /// "dresser-2 stands in Walk-in, and I arrange only what stands in the room itself." (decision 1219).
+    static func arrangesOnlyTheRoom(_ itemID: String, closet: Closet) -> String {
+        "\(itemID) stands in \(ClosetText.title(closet)), and I arrange only what stands in the room itself."
     }
 
     /// "sofa-1 already stands against wall-2."
@@ -268,6 +291,8 @@ public enum ConversationText {
             guard layout.zone(id) != nil else { return notAZone(id) }
             isEmpty = !layout.items.contains { $0.zoneID == id }
         case .room:
+            let inClosets = ClosetRegions.closetItems(of: layout, in: room.room).count
+            if inClosets > 0, inClosets == layout.items.count { return "The room holds no items outside its closets." }
             isEmpty = layout.items.isEmpty
         }
         let name = scopeName(scope)
@@ -329,6 +354,7 @@ public enum ConversationText {
         case .yawNotAllowed:
             // No step is named: a profile that allows angled furniture adds its own yaws (`ProfileYaws`).
             return "\(id) cannot turn to that angle here."
+        case .focalPoint: return refused.message
         case .notFinite: return "\(id) cannot take that position or size."
         case .unsupported: return "That change is not supported yet."
         case .duplicateItem: return "\(id) is already in this layout."

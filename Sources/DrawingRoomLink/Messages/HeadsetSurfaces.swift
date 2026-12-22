@@ -8,11 +8,15 @@ import Foundation
 public enum HeadsetSurfaces {
     /// `room` and `layout` with every floor image removed and every tiled image removed from its finish, its color kept;
     /// a finish whose source was `.image` becomes `.lab` with no color (its kind's default, which the headset does not
-    /// paint, `isPainted` false). Both validated again, so their versions fall to the lowest that holds them. When
-    /// nothing is removed, `room` and `layout` are returned as given and `changed` is false.
+    /// paint, `isPainted` false). Both validated again, so their versions fall to the lowest that holds them. When no
+    /// image is removed, `room` and `layout` are returned as given and `changed` is false.
+    ///
+    /// The room never has closets (`HeadsetClosets.stripped`, decision 1320), which `changed` does not count, since the
+    /// headset shows the same without them; the layout keeps the items that stand in them.
     public static func stripped(room: Room, layout: Layout) throws(ValidationError) -> (
         room: Room, layout: Layout, changed: Bool
     ) {
+        let room = HeadsetClosets.stripped(room)
         var copyRoom = room
         var copyLayout = layout
         var changed = false

@@ -54,6 +54,54 @@ struct PiecePlacingTests {
         #expect(PiecePlacing.Refusal.outsideRoom.description == "Drop the piece inside the room.")
     }
 
+    // MARK: Closets (decision 1325)
+
+    private func bedroom() throws -> (layout: Layout, room: PreparedRoom) {
+        (
+            try fixtureCatalog.layout(room: "bedroom-closets", variant: "good"),
+            try PreparedRoom(fixtureCatalog.room("bedroom-closets"))
+        )
+    }
+
+    @Test func aPieceDroppedInAClosetLandsThere() throws {
+        let (layout, room) = try bedroom()
+        // Nearest the walk-in's west wall, x = 0, so its back goes there and it faces +x.
+        let point = Vec2(x: 0.4, z: -1.0)
+        let item = try PiecePlacing.item(for: piece("reading-lounge-chair"), at: point, in: layout, room: room).get()
+        #expect(item.position == point)
+        #expect(item.yawDegrees == 90)
+        let result = EditApplier.apply([.place(item: item)], to: layout, in: room, placesInClosets: true)
+        #expect(result.refused.isEmpty)
+        #expect(ClosetRegions.closetID(of: item, in: room.room) == "closet-2")
+        // The wall between the two is no place to drop a piece.
+        let inWall = PiecePlacing.item(
+            for: try piece("reading-lounge-chair"), at: Vec2(x: 1.375, z: -0.05), in: layout, room: room)
+        #expect(inWall == .failure(.outsideRoom))
+    }
+
+    @Test func aWallPieceInAClosetHangsOnTheClosetsWall() throws {
+        let (layout, room) = try bedroom()
+        let art = madeUp(.wallArt, ItemSize(width: 0.6, depth: 0.04, height: 0.4))
+        let item = try PiecePlacing.item(for: art, at: Vec2(x: 0.3, z: -1.0), in: layout, room: room).get()
+        #expect(item.position.x > 0 && item.position.x < 0.05 && abs(item.position.z + 1) < 1e-9)
+        #expect(item.yawDegrees == 90)
+        let result = EditApplier.apply([.place(item: item)], to: layout, in: room, placesInClosets: true)
+        #expect(result.refused.isEmpty && result.layout != nil)
+    }
+
+    /// Add to Room looks for a spot in the room, never in a closet.
+    @Test func addWhereTheRulesFindRoom() throws {
+        let (layout, room) = try bedroom()
+        let shelf = madeUp(.bookshelf, ItemSize(width: 0.6, depth: 0.3, height: 1.8))
+        let found = PiecePlacing.findRoom(for: shelf, in: layout, room: room, profile: nil)
+        guard case .placed(let item, _) = found else {
+            Issue.record("\(found)")
+            return
+        }
+        #expect(ClosetRegions.closetID(of: item, in: room.room) == nil)
+        #expect(room.room.outlinePolygon.contains(item.position))
+    }
+
     @Test func aPieceWithNoUsableSizeIsRefused() throws {
         let flat = madeUp(.armchair, ItemSize(width: 0.8, depth: 0, height: 0.8))
         let result = PiecePlacing.drop(flat, at: Vec2(x: 3.4, z: 1.4), in: try good(), room: try room())

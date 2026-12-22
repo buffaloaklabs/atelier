@@ -14,7 +14,8 @@ enum RestyleResolution {
         }
         let requested = EditOperation.restyle(instruction: instruction)
         let setProfile = EditOperation.setProfile(profileID: profileID)
-        let styled = EditApplier.apply([setProfile], to: base, in: context.room, profile: profile)
+        let styled = EditApplier.apply(
+            [setProfile], to: base, in: context.room, profile: profile, placesInClosets: true)
         guard var current = styled.layout, styled.refused.isEmpty else {
             if let refused = styled.refused.first {
                 return .refusal(ConversationText.refusal(refused, of: setProfile, in: base, room: context.room))
@@ -40,7 +41,8 @@ enum RestyleResolution {
                 continue
             }
             let added = SuggestionUse.operations(item: placed, piece: replacement)
-            let applied = EditApplier.apply(operations + added, to: base, in: context.room, profile: profile)
+            let applied = EditApplier.apply(
+                operations + added, to: base, in: context.room, profile: profile, placesInClosets: true)
             guard let next = applied.layout, applied.refused.isEmpty else {
                 notes.append(
                     applied.refused.first.map {

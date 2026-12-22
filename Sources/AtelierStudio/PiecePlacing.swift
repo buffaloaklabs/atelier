@@ -17,7 +17,7 @@ public enum PiecePlacing {
     public enum Refusal: Error, Sendable, Equatable, CustomStringConvertible {
         /// The item of the piece's kind under the drop is locked, or carries a locked item.
         case locked(itemID: String)
-        /// The drop is outside the room's outline.
+        /// The drop is outside the room's outline and its closets.
         case outsideRoom
         /// A lamp or TV dropped where nothing meant as a surface stands.
         case noSupport(FurnitureKind)
@@ -75,12 +75,14 @@ public enum PiecePlacing {
     /// `placedBy` Add Item gives (`ItemFactory.item(kind:at:in:)`). A floor item is centered at the point and turned
     /// with its back to the nearest wall (`MountedPlacement.nearestWall`, `RoomDirections.yaw(backTo:)`), so it faces
     /// into the room, then to the room's allowed yaw nearest that; a wall, surface or ceiling kind goes where a click
-    /// of Add Item puts it (`ItemFactory.mountedItem`, decision 314), at the piece's size.
+    /// of Add Item puts it (`ItemFactory.mountedItem`, decision 314), at the piece's size. In a closet, the walls and
+    /// directions are the closet's (`ItemFactory.region(at:in:)`, decision 1325).
     public static func item(for piece: Piece, at point: Vec2, in layout: Layout, room: PreparedRoom)
         -> Result<PlacedItem, Refusal>
     {
         guard hasUsableSize(piece) else { return .failure(.badSize(pieceID: piece.id)) }
-        guard room.room.outlinePolygon.contains(point) else { return .failure(.outsideRoom) }
+        let region = ItemFactory.region(at: point, in: room.room)
+        guard region.outlinePolygon.contains(point) else { return .failure(.outsideRoom) }
         var item: PlacedItem
         if ItemFactory.mountedKinds.contains(piece.kind) {
             switch ItemFactory.mountedItem(kind: piece.kind, at: point, in: layout, room: room, size: piece.size) {
@@ -90,8 +92,8 @@ public enum PiecePlacing {
         } else {
             item = ItemFactory.item(kind: piece.kind, at: point, in: layout)
             item.size = piece.size
-            let wall = MountedPlacement.nearestWall(to: point, in: room.room)
-            item.yawDegrees = RoomDirections(room.room).nearest(to: RoomDirections.yaw(backTo: wall)).yaw
+            let wall = MountedPlacement.nearestWall(to: point, in: region)
+            item.yawDegrees = RoomDirections(region).nearest(to: RoomDirections.yaw(backTo: wall)).yaw
         }
         item.pieceID = piece.id
         return .success(item)

@@ -27,7 +27,7 @@ enum DirectEdits {
     ///   forward or back, along the item's own `right` or `forward`, negated for left and back. The request's distance,
     ///   else `ConversationConstants.defaultMoveStep` with a note that says so, cut in every direction so the footprint
     ///   stops at the first wall whose segment it meets (`WallSweep`), touching its inner face, with a note naming that
-    ///   wall.
+    ///   wall. An item in a closet meets the closet's own walls, and one in the room the room's, so none crosses between.
     /// - `rotate`: facing an item, an opening's middle or a wall's nearest point, the yaw `RoomDirections.facing` gives;
     ///   a quarter left adds 90°, a quarter right takes 90° away, a half turn adds 180°. `EditApplier` then takes the
     ///   nearest yaw the item may take, or refuses (decision 229).
@@ -44,7 +44,7 @@ enum DirectEdits {
             return rotate(item, target: target, in: layout, room: room)
         case .resize(let itemID, let request):
             guard let item = layout.item(itemID) else { return .refused(ConversationText.notInLayout(itemID)) }
-            return resize(item, request: request, room: room.room)
+            return resize(item, request: request, room: room)
         case .remove(let itemID):
             guard layout.item(itemID) != nil else { return .refused(ConversationText.notInLayout(itemID)) }
             return .resolved(Resolved(operation: .remove(itemID: itemID), title: "Remove \(itemID)", notes: []))
@@ -92,17 +92,21 @@ enum DirectEdits {
         }
         var moved = asked
         var notes = distance == nil ? [ConversationText.defaultStep(item.id)] : []
+        // An item in a closet is held by the closet's own walls (decision 1219).
+        let closet = EditResolver.closet(of: item, in: room)
+        let walls = ItemFactory.region(at: item.footprint.center, in: room.room).walls
         if let stop = WallSweep.contact(
-            of: box, along: unit, walls: room.room.walls, tolerance: room.constants.containmentTolerance),
+            of: box, along: unit, walls: walls, tolerance: room.constants.containmentTolerance),
             stop.distance < asked - 1e-9
         {
+            let wall = closet.map(ConversationText.closetWall) ?? stop.wallID
             guard stop.distance > ConversationConstants.boundTolerance else {
-                return .refused(ConversationText.alreadyAgainst(item.id, wallID: stop.wallID))
+                return .refused(ConversationText.alreadyAgainst(item.id, wallID: wall))
             }
             moved = stop.distance
             notes.append(
                 ConversationText.stoppedAtWall(
-                    stop.wallID, short: asked - stop.distance, ofDefaultStep: distance == nil))
+                    wall, short: asked - stop.distance, ofDefaultStep: distance == nil))
         }
         return .resolved(
             Resolved(
@@ -135,7 +139,8 @@ enum DirectEdits {
             guard (point - item.position).length > 1e-9 else {
                 return .refused("\(item.id) stands where \(id) is, so it cannot face it.")
             }
-            yaw = RoomDirections(room.room).facing(from: item.position, toward: point)
+            yaw = RoomDirections(ItemFactory.region(at: item.footprint.center, in: room.room)).facing(
+                from: item.position, toward: point)
             guard turn(from: item.yawDegrees, to: yaw) > 1e-6 else {
                 return .refused(ConversationText.alreadyFaces(item.id, targetID: id))
             }
@@ -149,7 +154,7 @@ enum DirectEdits {
                 title: ConversationText.turnTitle(item.id, target: target), notes: []))
     }
 
-    private static func resize(_ item: PlacedItem, request: ResizeRequest, room: Room) -> Outcome {
+    private static func resize(_ item: PlacedItem, request: ResizeRequest, room: PreparedRoom) -> Outcome {
         let size: ItemSize
         switch request {
         case .smaller, .larger:
@@ -179,17 +184,19 @@ enum DirectEdits {
             resolved.title = ConversationText.resizeTitle(item.id, request: request, size: item.size)
             return .resolved(resolved)
         case .size(let width, let depth, let height):
+            let place = EditResolver.closet(of: item, in: room).map(ClosetText.title)
+            let room = ItemFactory.region(at: item.footprint.center, in: room.room)
             let box = room.outlinePolygon.boundingBox
             let longest = max(box.width, box.depth) + ConversationConstants.boundTolerance
             if let width, width > longest {
-                return .refused(ConversationText.tooLongForRoom(item.kind, width, "wide", room: box))
+                return .refused(ConversationText.tooLongForRoom(item.kind, width, "wide", room: box, closet: place))
             }
             if let depth, depth > longest {
-                return .refused(ConversationText.tooLongForRoom(item.kind, depth, "deep", room: box))
+                return .refused(ConversationText.tooLongForRoom(item.kind, depth, "deep", room: box, closet: place))
             }
             let ceiling = room.ceilingPeakHeight ?? room.ceilingHeight
             if let height, height > ceiling + ConversationConstants.boundTolerance {
-                return .refused(ConversationText.tooTallForRoom(item.kind, height, ceiling: ceiling))
+                return .refused(ConversationText.tooTallForRoom(item.kind, height, ceiling: ceiling, closet: place))
             }
             size = ItemSize(
                 width: width ?? item.size.width, depth: depth ?? item.size.depth, height: height ?? item.size.height)

@@ -24,6 +24,28 @@
             return PlanSceneBuilder.build(room: room, layout: layout, report: report, options: PlanOptions())
         }
 
+        /// The grid's and a thumbnail's box hold the closets' floors with the room's; a room without closets keeps its
+        /// own (decision 1325).
+        @Test func aClosetsFloorIsFloor() throws {
+            func painter(_ room: String) throws -> (PlanPainter, PlanScene) {
+                let scene = PlanSceneBuilder.build(
+                    room: try fixtureCatalog.room(room), layout: nil, report: nil,
+                    options: StudioModel.thumbnailOptions)
+                return (PlanPainter(scene: scene, detail: .thumbnail, theme: .light, drag: nil), scene)
+            }
+            let (closets, scene) = try painter("bedroom-closets")
+            let frame = try #require(scene.frame)
+            let bounds = try #require(closets.floorBounds)
+            for corner in [Vec2(x: 0, z: -1.914), Vec2(x: 4.384, z: 3.81), Vec2(x: 0, z: 3.96)] {
+                let point = frame.scenePoint(corner)
+                #expect(point.x >= bounds.minX - 1e-6 && point.x <= bounds.maxX + 1e-6)
+                #expect(point.y >= bounds.minY - 1e-6 && point.y <= bounds.maxY + 1e-6)
+            }
+            let (plain, plainScene) = try painter("bedroom-rect")
+            let floor = try #require(plainScene.elements.first { $0.style == .floor })
+            #expect(plain.floorBounds == PlanPainter.bounds(floor.shape))
+        }
+
         private func render(_ view: some View, width: Double, height: Double) throws -> CGImage {
             let renderer = ImageRenderer(content: view.frame(width: width, height: height))
             renderer.scale = 1

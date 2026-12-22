@@ -45,7 +45,9 @@ public enum PoseOperations {
             }
             guard !added.isEmpty else { continue }
             operations += added
-            if let next = EditApplier.apply(operations, to: before, in: room, profile: profile).layout {
+            if let next = EditApplier.apply(
+                operations, to: before, in: room, profile: profile, placesInClosets: true
+            ).layout {
                 current = next
             }
         }

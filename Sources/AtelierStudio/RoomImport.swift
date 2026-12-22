@@ -51,6 +51,14 @@ public struct FoundRoom: Codable, Sendable, Equatable {
     /// when the found room is released.
     public var houseUnconfirmed: [UnconfirmedValue]? = nil
     public var houseProposals: MagicPlanProposals? = nil
+    /// The rooms of the plan this one's doors open into, each as a closet of it (decision 1321); `nil` for none.
+    public var adjoining: [ClosetProposal]? = nil
+    /// The house rooms this found room is a closet of (decision 1322), whatever its `status`: it may be a room of its
+    /// own too. `nil` for none.
+    public var attachments: [ClosetAttachment]? = nil
+    /// Whether MagicPlan says this room is a closet (`MagicPlanClosetTypes`); `nil` for a capture and in a record made
+    /// before closets.
+    public var isCloset: Bool? = nil
 
     /// What MagicPlan said about this room: the importer's room, before any fix.
     public var magicPlanRoom: Room { asImported ?? room }
@@ -160,11 +168,14 @@ public enum RoomImport {
         } catch {
             throw .magicPlan(error)
         }
-        let rooms = result.rooms.map { found in
-            FoundRoom(
+        let rooms = result.rooms.map { found -> FoundRoom in
+            var room = FoundRoom(
                 name: found.extracted.room.name, floor: found.floor, proposals: found.proposals,
                 ceilingSource: found.ceilingSource, unconfirmed: found.unconfirmed, issues: found.issues,
                 room: found.extracted.room, log: found.extracted.log, status: .pending)
+            room.adjoining = found.adjoining.isEmpty ? nil : found.adjoining
+            room.isCloset = found.isCloset
+            return room
         }
         return Result(kind: .magicPlan, rooms: rooms, log: result.log, files: [("plan.xml", plan.data)])
     }

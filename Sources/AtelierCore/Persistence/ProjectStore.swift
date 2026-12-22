@@ -265,7 +265,9 @@ public struct ProjectStore: Sendable {
     /// manifest order, whose layout would not validate in it (a variant whose file is already unreadable is skipped,
     /// since this change did not break it; validation never reads the ceiling, so a lower ceiling is not this). When
     /// the append fails, `expected` is written back and the append's error thrown, or `unconfirmedSave` when that
-    /// write fails too, as decision 290 does for a room-type line.
+    /// write fails too, as decision 290 does for a room-type line. `layoutInvalidated` also names a variant with an
+    /// item that stands in a closet now and would stand in none in `room`: a closet with an item in it cannot be
+    /// removed or changed from under it (decision 1314).
     public func replaceRoom(with room: Room, expecting expected: Room, recording entry: HistoryEntry)
         throws(ProjectStoreError)
     {
@@ -290,6 +292,15 @@ public struct ProjectStore: Sendable {
                     _ = try layout.validated(in: next)
                 } catch {
                     throw .layoutInvalidated(variant: info.name, reason: String(describing: error))
+                }
+                // Containment is a rule, not validation, so a closet removed or changed from under an item would pass
+                // the check above; refuse it here (decision 1314).
+                for item in ClosetRegions.closetItems(of: layout, in: current)
+                where ClosetRegions.closetID(of: item, in: next) == nil {
+                    let closetID = ClosetRegions.closetID(of: item, in: current) ?? ""
+                    throw .layoutInvalidated(
+                        variant: info.name,
+                        reason: "item '\(item.id)' stands in closet '\(closetID)', and would stand in no closet")
                 }
             }
             try write(next, to: ProjectStore.roomFile)

@@ -158,6 +158,7 @@
             refuses("--products", "--compare-all", room + layout + ["--products", "--compare-all"])
             refuses("--products", "--show-3d", room + layout + ["--products", "--show-3d"])
             refuses("--products", "--art-photo", room + layout + ["--products", "--art-photo", "wall-art-1"])
+            refuses("--products", "--attach-room", room + layout + ["--products", "--attach-room", "office-small"])
             refuses(
                 "--products", "--use-sent-page",
                 room + layout + listing

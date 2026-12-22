@@ -62,7 +62,8 @@ enum AlternativeResolution {
         let requested = EditOperation.changeZoneIntent(zoneID: zoneID, purpose: purpose)
         let setPurpose = EditOperation.setZonePurpose(zoneID: zoneID, purpose: purpose)
         let over = EditResolver.context(context, over: base)
-        let result = EditApplier.apply([setPurpose], to: base, in: context.room, profile: over.profile)
+        let result = EditApplier.apply(
+            [setPurpose], to: base, in: context.room, profile: over.profile, placesInClosets: true)
         guard let changed = result.layout, result.refused.isEmpty else {
             return .refusal(ConversationText.invalid(result.issues))
         }
@@ -137,6 +138,9 @@ enum AlternativeResolution {
         shouldStop: @Sendable () -> Bool, solve: @escaping Solve
     ) async -> Search {
         let room = context.room
+        if case .item(let id) = scope, let closet = EditResolver.closet(of: layout.item(id), in: room) {
+            return .nothingToArrange(ConversationText.arrangesOnlyTheRoom(id, closet: closet))
+        }
         let over = EditResolver.context(context, over: layout)
         // Locked in this copy alone, so no proposal locks an item the owner only moved.
         var holding = layout
@@ -176,7 +180,8 @@ enum AlternativeResolution {
             guard let target = arranging(layout, as: candidate.layout, itemIDs: scoped) else { continue }
             let operations = PoseOperations.operations(
                 from: layout, to: target, itemIDs: order, room: room, profile: over.profile)
-            let result = EditApplier.apply(operations, to: layout, in: room, profile: over.profile)
+            let result = EditApplier.apply(
+                operations, to: layout, in: room, profile: over.profile, placesInClosets: true)
             guard let applied = result.layout, result.refused.isEmpty,
                 PoseOperations.matches(applied, target, itemIDs: derived.scopedItemIDs),
                 applied.items.filter({ !scoped.contains($0.id) }) == layout.items.filter({ !scoped.contains($0.id) }),

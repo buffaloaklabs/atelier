@@ -1,14 +1,15 @@
 import Foundation
 
-/// Where a plan puts the room: scene units per meter, and the room point at the canvas's (margin, margin).
+/// Where a plan puts the room: scene units per meter, and the room point at the canvas's (margin, margin). In the
+/// blueprint look the room's closets are drawn with it, so they count as part of it here (decision 1318).
 ///
 /// A room point `p` is drawn at `((p.x − origin.x + margin) × pixelsPerMeter, (p.z − origin.z + margin) ×
 /// pixelsPerMeter)`, +z down the page with no flip. `PlanSceneBuilder` places everything through it, and `PlanScene`
 /// carries it, so a view drawing the scene can hit-test an item in room meters (decision 254).
 public struct PlanFrame: Sendable, Equatable {
-    /// The outline's bounding box minimum.
+    /// The minimum of the box drawn (`drawnBox`): the outline's, grown in the blueprint look to hold the closets.
     public var origin: Vec2
-    /// Meters of canvas on every side of the outline's bounding box, as the builder chose it: `PlanOptions.margin`, but
+    /// Meters of canvas on every side of the box drawn, as the builder chose it: `PlanOptions.margin`, but
     /// when rulers are drawn at least `minimumMarginWithTicks` and enough for the left ruler's widest number, so the
     /// rulers and their numbers always sit outside the room and on the canvas.
     public var margin: Double
@@ -20,7 +21,7 @@ public struct PlanFrame: Sendable, Equatable {
     static let leftRulerOffset = 1.32
 
     public init(room: Room, options: PlanOptions) {
-        let box = room.outlinePolygon.boundingBox
+        let box = PlanFrame.drawnBox(of: room, look: options.look)
         origin = box.min
         pixelsPerMeter = options.pixelsPerMeter
         margin =
@@ -29,6 +30,14 @@ public struct PlanFrame: Sendable, Equatable {
                 options.margin, PlanFrame.minimumMarginWithTicks,
                 PlanFrame.leftRulerOffset + PlanFrame.leftRulerLabelRoom(box) / options.pixelsPerMeter)
             : options.margin
+    }
+
+    /// The box a plan of the room is drawn around and its rulers span, in room meters: the outline's, and in the
+    /// blueprint look every closet's with it (decision 1318).
+    static func drawnBox(of room: Room, look: PlanOptions.Look) -> BoundingBox {
+        let outline = room.outlinePolygon.boundingBox
+        guard look == .blueprint, let closets = room.closets, !closets.isEmpty else { return outline }
+        return BoundingBox(enclosing: [outline.min, outline.max] + closets.flatMap(\.outline))
     }
 
     /// A room point in scene units.

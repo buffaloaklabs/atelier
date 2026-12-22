@@ -27,6 +27,23 @@ struct LayoutIntentTests {
         }
     }
 
+    /// A closet's item is kept as it stands and named by no relation, which the solver would refuse (decision 1316).
+    @Test func aClosetsItemIsKept() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("bedroom-closets"))
+        var layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in")
+        let closetDresser = try #require(layout.item("dresser-2"))
+        layout.items.append(
+            PlacedItem(
+                id: "table-lamp-3", kind: .tableLamp, name: "Lamp", size: ItemSize(width: 0.2, depth: 0.2, height: 0.4),
+                position: closetDresser.position, yawDegrees: 270, elevation: 0.8, mount: .surface, locked: false,
+                placedBy: .user, zoneID: nil))
+        let derived = try #require(LayoutIntent.derive(from: layout, scope: .room, in: room, profile: nil))
+        #expect(!derived.scopedItemIDs.contains("dresser-2") && !derived.scopedItemIDs.contains("table-lamp-3"))
+        #expect(derived.keptItems == layout.items.filter { ["dresser-2", "table-lamp-3"].contains($0.id) })
+        #expect(!"\(derived.intent.relationships)".contains("dresser-2"))
+        #expect(LayoutIntent.derive(from: layout, scope: .item(id: "dresser-2"), in: room, profile: nil) == nil)
+    }
+
     @Test func solvingWithEverythingKeptPlacesTheScopedItem() throws {
         let derived = try #require(
             LayoutIntent.derive(from: good, scope: .item(id: "armchair-1"), in: room, profile: nil))

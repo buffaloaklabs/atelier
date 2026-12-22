@@ -80,13 +80,14 @@ public enum EditParserPrompt {
         """
 
     /// Sections in order: "## Room" (RoomDescriber), "## Layout" (per item: ID, kind, its own cleaned quoted name, the
-    /// piece's cleaned quoted name, zone, locked, "(selected)"), "## Zones", "## Styles" (profile IDs and titles),
+    /// piece's cleaned quoted name, zone, locked, "(selected)"), then `ClosetItemsNote`'s line when it sets items apart (decision 1317), "## Zones", "## Styles" (profile IDs and titles),
     /// "## House pieces" (up to 30 not on any item, owned then chosen: ID, kind, cleaned quoted name), "## Earlier turns"
     /// (the last six, one line each), "## Request" (the cleaned request, quoted, one line).
     public static func request(_ input: EditParserInput) -> String {
         let pieces = Dictionary(input.housePieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var lines = ["## Room", RoomDescriber.describe(input.room), "", "## Layout"]
-        for item in input.layout.items {
+        let shown = ClosetItemsNote.shown(input.layout, in: input.room)
+        for item in shown.layout.items {
             var parts = ["- \(item.id): \(item.kind.rawValue)", "\"\(QuotedName.clean(item.name))\""]
             if let piece = item.pieceID.flatMap({ pieces[$0] }) { parts.append("\"\(QuotedName.clean(piece.name))\"") }
             if let zoneID = item.zoneID { parts.append("zone \(zoneID)") }
@@ -95,7 +96,11 @@ public enum EditParserPrompt {
             if item.id == input.selectedItemID { line += " (selected)" }
             lines.append(line)
         }
-        if input.layout.items.isEmpty { lines.append("- None.") }
+        if shown.layout.items.isEmpty { lines.append("- None.") }
+        if let note = shown.note {
+            let selected = shown.closetItems.first { $0.id == input.selectedItemID }
+            lines.append(note + (selected.map { " The selected item is \($0.id)." } ?? ""))
+        }
 
         lines += ["", "## Zones"]
         lines += input.layout.zones.map { "- \($0.id): \($0.purpose.rawValue)" }
