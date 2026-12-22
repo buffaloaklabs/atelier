@@ -1,0 +1,200 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+/// A room's cabinet runs found from its features (decision 1363).
+struct CabinetRunsTests {
+    /// A made-up room 5 m by 4 m, counterclockwise from above: `left` runs down the page from the origin, `bottom` to
+    /// the right, `right` up and `top` back to the left.
+    private static let walls = [
+        Wall(id: "left", start: Vec2(x: 0, z: 0), end: Vec2(x: 0, z: 4), height: 2.5),
+        Wall(id: "bottom", start: Vec2(x: 0, z: 4), end: Vec2(x: 5, z: 4), height: 2.5),
+        Wall(id: "right", start: Vec2(x: 5, z: 4), end: Vec2(x: 5, z: 0), height: 2.5),
+        Wall(id: "top", start: Vec2(x: 5, z: 0), end: Vec2(x: 0, z: 0), height: 2.5),
+    ]
+
+    private static func feature(
+        _ id: String, _ kind: FixedFeature.Kind = .baseCabinet, x: Double, z: Double, width: Double = 0.6,
+        depth: Double = 0.6, yaw: Double = 0
+    ) -> FixedFeature {
+        FixedFeature(
+            id: id, kind: kind,
+            footprint: OrientedBox(center: Vec2(x: x, z: z), width: width, depth: depth, yawDegrees: yaw),
+            height: 0.75, blocksFloor: kind.defaultBlocksFloor, elevation: kind == .wallCabinet ? 1.37 : nil)
+    }
+
+    /// A wall cabinet 0.3 m deep on the bottom wall.
+    private static func hung(_ id: String, x: Double, width: Double = 0.6) -> FixedFeature {
+        feature(id, .wallCabinet, x: x, z: 3.85, width: width, depth: 0.3, yaw: 180)
+    }
+
+    /// Base cabinets 0.6 m wide side by side on the bottom wall, the first centered at `x`.
+    private static func bases(_ ids: [String], from x: Double) -> [FixedFeature] {
+        ids.enumerated().map { feature($1, x: x + 0.6 * Double($0), z: 3.7, yaw: 180) }
+    }
+
+    private func find(_ features: [FixedFeature]) -> [CabinetRun] {
+        CabinetRuns.find(among: features, walls: Self.walls)
+    }
+
+    private func members(_ features: [FixedFeature]) -> [[String]] {
+        find(features).map(\.memberIDs)
+    }
+
+    private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
+
+    @Test func aStraightRunIsOneRun() throws {
+        let runs = find(Self.bases(["d", "b", "a", "c"], from: 1))
+        let run = try #require(runs.first)
+        #expect(runs.count == 1)
+        #expect(run.id == "run:d")
+        #expect(run.memberIDs == ["d", "b", "a", "c"])
+        #expect(run.wallIDs == ["bottom"])
+        #expect(close(run.length, 2.4))
+    }
+
+    @Test func anLShapedRunTurnsTheCorner() throws {
+        // Two on the left wall, the second in the corner, then two along the bottom wall.
+        let features = [
+            Self.feature("left-1", x: 0.3, z: 3.1, yaw: 90), Self.feature("left-2", x: 0.3, z: 3.7, yaw: 90),
+            Self.feature("bottom-1", x: 0.9, z: 3.7, yaw: 180), Self.feature("bottom-2", x: 1.5, z: 3.7, yaw: 180),
+        ]
+        let runs = find(features)
+        let run = try #require(runs.first)
+        #expect(runs.count == 1)
+        #expect(run.memberIDs == ["left-1", "left-2", "bottom-1", "bottom-2"])
+        #expect(run.wallIDs == ["left", "bottom"])
+        #expect(close(run.length, 2.4))
+    }
+
+    @Test func wallCabinetsOverPartOfARunJoinIt() throws {
+        let features = Self.bases(["base-1", "base-2", "base-3"], from: 1) + [Self.hung("hung-1", x: 1.6)]
+        let runs = find(features)
+        let run = try #require(runs.first)
+        #expect(runs.count == 1)
+        // Level with `base-2`, which stands on the floor and so comes first.
+        #expect(run.memberIDs == ["base-1", "base-2", "hung-1", "base-3"])
+        // Counted once where the two overlap along the wall.
+        #expect(close(run.length, 1.8))
+    }
+
+    @Test func wallCabinetsOverNothingChainTogether() {
+        #expect(
+            members([Self.hung("hung-1", x: 1), Self.hung("hung-2", x: 1.6), Self.hung("hung-3", x: 3)])
+                == [["hung-1", "hung-2"], ["hung-3"]])
+    }
+
+    @Test func aWallCabinetOverTwoRunsJoinsOneAndBridgesNeither() {
+        let first = Self.bases(["a"], from: 1)
+        let second = Self.bases(["b"], from: 2)
+        // The gap between the two is x 1.3 to 1.7.
+        #expect(members(first + second + [Self.hung("hung", x: 1.6, width: 0.8)]) == [["a"], ["hung", "b"]])
+        #expect(members(first + second + [Self.hung("hung", x: 1.5, width: 0.8)]) == [["a", "hung"], ["b"]])
+    }
+
+    @Test func aWallCabinetBesideOneThatJoinedARunDoesNotFollowIt() {
+        let features = Self.bases(["base"], from: 1) + [Self.hung("over", x: 1), Self.hung("beside", x: 1.6)]
+        #expect(members(features) == [["base", "over"], ["beside"]])
+    }
+
+    @Test func aWallCabinetWithNoHeightYetIsStillHung() {
+        var unplaced = Self.hung("hung", x: 1.6)
+        unplaced.elevation = nil
+        #expect(!unplaced.isOverhead)
+        #expect(
+            members(Self.bases(["a"], from: 1) + Self.bases(["b"], from: 2.2) + [unplaced]) == [["a"], ["b"], ["hung"]])
+    }
+
+    @Test func shelvingChainsOnTheFloorAndJoinsWhenItHangs() {
+        var shelves = Self.feature("shelves", .shelving, x: 1.6, z: 3.7, yaw: 180)
+        let ends = Self.bases(["a"], from: 1) + Self.bases(["b"], from: 2.2)
+        #expect(members(ends + [shelves]) == [["a", "shelves", "b"]])
+        shelves.blocksFloor = false
+        shelves.elevation = 1.4
+        #expect(members(ends + [shelves]) == [["a"], ["b"], ["shelves"]])
+    }
+
+    @Test func anIslandIsItsOwnRun() throws {
+        let island = Self.feature("island", .island, x: 1.3, z: 3.0, width: 1.5, depth: 0.8)
+        let runs = find(Self.bases(["a", "b"], from: 1) + [island, Self.hung("hung", x: 1)])
+        #expect(runs.map(\.memberIDs) == [["a", "hung", "b"], ["island"]])
+        let run = try #require(runs.last)
+        #expect(run.id == "run:island")
+        #expect(run.wallIDs.isEmpty)
+        #expect(close(run.length, 1.5))
+    }
+
+    @Test func boxesThreeCentimetersApartAreTwoRuns() {
+        func pair(gap: Double) -> [FixedFeature] {
+            Self.bases(["a"], from: 1) + Self.bases(["b"], from: 1.6 + gap)
+        }
+        #expect(members(pair(gap: 0.03)) == [["a"], ["b"]])
+        #expect(members(pair(gap: CabinetRuns.joinTolerance)) == [["a", "b"]])
+    }
+
+    @Test func overlappingBoxesAreOneRun() throws {
+        let runs = find(Self.bases(["a"], from: 1) + Self.bases(["b"], from: 1.4))
+        #expect(runs.map(\.memberIDs) == [["a", "b"]])
+        #expect(close(try #require(runs.first).length, 1.0))
+    }
+
+    @Test func aFireplaceIsInNoRun() {
+        let fireplace = Self.feature("fireplace", .fireplace, x: 1.6, z: 3.7, yaw: 180)
+        let features = Self.bases(["a"], from: 1) + [fireplace] + Self.bases(["b"], from: 2.2)
+        #expect(members(features) == [["a"], ["b"]])
+    }
+
+    @Test func aBackLiesOnAWallNearItAndParallelToIt() {
+        func walls(z: Double, yaw: Double) -> [String] {
+            find([Self.feature("a", x: 2, z: z, yaw: yaw)]).flatMap(\.wallIDs)
+        }
+        #expect(walls(z: 3.7 - CabinetRuns.wallTolerance, yaw: 180) == ["bottom"])
+        #expect(walls(z: 3.7 - 0.12, yaw: 180).isEmpty)
+        #expect(walls(z: 3.7, yaw: 183) == ["bottom"])
+        #expect(walls(z: 3.7, yaw: 190).isEmpty)
+        // Its side is on the wall, not its back.
+        #expect(walls(z: 3.7, yaw: 90).isEmpty)
+    }
+
+    @Test func aBackNearTwoWallsLiesOnTheNearerThenTheEarlier() {
+        let walls = [
+            Wall(id: "far", start: Vec2(x: 0, z: 0.05), end: Vec2(x: 4, z: 0.05), height: 2.5),
+            Wall(id: "near", start: Vec2(x: 0, z: 0), end: Vec2(x: 4, z: 0), height: 2.5),
+            Wall(id: "same", start: Vec2(x: 0, z: 0), end: Vec2(x: 4, z: 0), height: 2.5),
+        ]
+        let cabinet = Self.feature("a", x: 2, z: 0.3)
+        #expect(CabinetRuns.find(among: [cabinet], walls: walls).map(\.wallIDs) == [["near"]])
+    }
+
+    @Test func shufflingTheFeaturesChangesNothing() {
+        let features =
+            Self.bases(["c", "a", "b"], from: 1) + Self.bases(["e"], from: 4)
+            + [
+                Self.hung("h1", x: 1), Self.hung("h2", x: 1.6), Self.hung("h3", x: 3.4, width: 0.5),
+                Self.feature("left", x: 0.3, z: 3.7, yaw: 90), Self.feature("free-2", x: 2.5, z: 1.5),
+                Self.feature("free-1", x: 3.1, z: 1.5), Self.feature("island", .island, x: 2.5, z: 2.3),
+            ]
+        let expected = find(features)
+        #expect(expected.map(\.id) == expected.map(\.id).sorted())
+        #expect(expected.flatMap(\.memberIDs).sorted() == features.map(\.id).sorted())
+        var generator = SeededGenerator(seed: 7)
+        for _ in 0..<50 {
+            #expect(find(features.shuffled(using: &generator)) == expected)
+        }
+    }
+
+    @Test func aRoomWithoutCabinetryHasNoRuns() {
+        #expect(CabinetRuns.find(in: Samples.room).isEmpty)
+        #expect(CabinetRuns.run(of: "nothing", in: Samples.room) == nil)
+    }
+
+    @Test func aFeaturesRunIsFoundInItsRoom() {
+        var room = Samples.room
+        room.walls = Self.walls
+        room.fixedFeatures = Self.bases(["a", "b"], from: 1) + Self.bases(["c"], from: 4)
+        #expect(CabinetRuns.run(of: "b", in: room)?.id == "run:a")
+        #expect(CabinetRuns.run(of: "c", in: room)?.id == "run:c")
+        #expect(CabinetRuns.run(of: "d", in: room) == nil)
+    }
+}
