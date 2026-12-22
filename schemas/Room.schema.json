@@ -231,6 +231,17 @@
         "blocksFloor" : {
           "type" : "boolean"
         },
+        "bodyFinish" : {
+          "$ref" : "#/$defs/SurfaceFinish"
+        },
+        "counterFinish" : {
+          "$ref" : "#/$defs/SurfaceFinish"
+        },
+        "elevation" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
         "footprint" : {
           "$ref" : "#/$defs/OrientedBox"
         },
@@ -252,7 +263,12 @@
             "closet",
             "vent",
             "outlet",
-            "other"
+            "other",
+            "baseCabinet",
+            "wallCabinet",
+            "tallCabinet",
+            "island",
+            "shelving"
           ],
           "type" : "string"
         },
@@ -263,6 +279,11 @@
             "inferred",
             "annotated"
           ],
+          "type" : "string"
+        },
+        "sourceUID" : {
+          "description" : "The source's own ID for the feature.",
+          "pattern" : "\\S",
           "type" : "string"
         }
       },

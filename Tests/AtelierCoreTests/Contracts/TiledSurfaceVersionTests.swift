@@ -11,7 +11,7 @@ struct TiledSurfaceVersionTests {
     static let wallImage = RoomSurfaces(walls: SurfaceFinish(kind: .paint, source: .image, image: Samples.wallImage))
 
     @Test func aFloorImageRaisesTheRoomToNine() throws {
-        #expect(Room.currentSchemaVersion == 10)
+        #expect(Room.currentSchemaVersion == Room.cabinetrySchemaVersion)
         var room = Samples.room
         room.surfaces = Self.floorImage
         #expect(try room.validated().schemaVersion == 9)
@@ -76,14 +76,16 @@ struct TiledSurfaceVersionTests {
         #expect(HistoryEntry.schemaVersion(for: RoomAnswer.surfaces(nil)) == 5)
     }
 
-    @Test func aRoomNewerThanTenIsRefused() {
+    @Test func aRoomNewerThanThisBuildReadsIsRefused() {
         var room = Samples.room
         room.surfaces = Self.wallTile
-        room.schemaVersion = 11
+        room.schemaVersion = Room.currentSchemaVersion + 1
         #expect(
             room.normalized().issues.contains {
                 $0.path == "/schemaVersion"
-                    && $0.problem == "is 11, newer than version 10, the newest this build reads"
+                    && $0.problem
+                        == "is \(Room.currentSchemaVersion + 1), newer than version \(Room.currentSchemaVersion), the "
+                        + "newest this build reads"
             })
     }
 }

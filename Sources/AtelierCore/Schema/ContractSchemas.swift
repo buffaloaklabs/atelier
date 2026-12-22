@@ -225,8 +225,12 @@ extension FixedFeature: SchemaDescribed {
                 "height": .positiveMeters,
                 "blocksFloor": .boolean,
                 "origin": .origin,
+                "elevation": .nonNegativeMeters,
+                "bodyFinish": SurfaceFinish.reference,
+                "counterFinish": SurfaceFinish.reference,
+                "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the feature."),
             ],
-            optional: ["origin"])
+            optional: ["origin", "elevation", "bodyFinish", "counterFinish", "sourceUID"])
     }
 }
 

@@ -20,7 +20,7 @@ struct ClosetTests {
 
     @Test func aRoomWithClosetsIsVersionTenAndAnOlderReaderRefusesIt() throws {
         let room = ClosetSamples.hallWithCloset()
-        #expect(Room.currentSchemaVersion == 10)
+        #expect(Room.currentSchemaVersion == Room.cabinetrySchemaVersion)
         #expect(room.lowestSchemaVersion == 10 && room.schemaVersion == 10)
         var without = room
         without.closets = nil
@@ -31,9 +31,12 @@ struct ClosetTests {
             Room.schemaVersion(forPeak: nil, surfaces: nil, openings: [], closets: [ClosetSamples.hallCloset()]) == 10)
 
         var newer = room
-        newer.schemaVersion = 11
+        newer.schemaVersion = Room.currentSchemaVersion + 1
         let issues = newer.normalized().issues
-        #expect(issues.contains { $0.path == "/schemaVersion" && $0.problem.contains("newer than version 10") })
+        #expect(
+            issues.contains {
+                $0.path == "/schemaVersion" && $0.problem.contains("newer than version \(Room.currentSchemaVersion)")
+            })
         #expect(throws: ValidationError.self) { _ = try newer.validated() }
     }
 

@@ -20,10 +20,10 @@ public enum FeatureDefaults {
         switch kind {
         case .fireplace: fireplace
         case .radiator: radiator
-        case .builtIn: builtIn
-        case .column, .closet: ceiling
+        case .builtIn, .baseCabinet, .island: builtIn
+        case .column, .closet, .tallCabinet: ceiling
         case .vent, .outlet: small
-        case .other: other
+        case .other, .wallCabinet, .shelving: other
         }
     }
 }

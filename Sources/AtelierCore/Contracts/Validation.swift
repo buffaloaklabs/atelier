@@ -125,8 +125,8 @@ extension Room {
         // Each covering stays on the opening it names, in the openings' order (decision 881).
         room.coverings = coverings?.sorted(by: movedOpenings)
         room.fixedFeatures = features
-        // Written at the lowest version that holds it (decisions 364, 761, 860, 881 and 1311), once a too-new version
-        // has been reported.
+        // Written at the lowest version that holds it (decisions 364, 761, 860, 881, 1311 and 1361), once a
+        // too-new version has been reported.
         if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
             room.schemaVersion = room.lowestSchemaVersion
         }

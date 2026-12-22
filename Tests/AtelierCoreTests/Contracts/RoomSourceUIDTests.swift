@@ -19,7 +19,7 @@ struct RoomSourceUIDTests {
         var room = Samples.room
         room.sourceUID = "0a1b2c3d.00000007"
         let validated = try room.validated()
-        #expect(validated.schemaVersion == 8 && Room.currentSchemaVersion == 10)
+        #expect(validated.schemaVersion == 8 && Room.currentSchemaVersion == Room.cabinetrySchemaVersion)
         let data = try ContractCoding.encoder.encode(validated)
         #expect(try ContractCoding.decoder.decode(Room.self, from: data) == validated)
         #expect(

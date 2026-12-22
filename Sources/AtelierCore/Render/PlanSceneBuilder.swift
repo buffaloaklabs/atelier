@@ -1079,6 +1079,9 @@ struct SceneBuilder {
         case .vent: "VENT"
         case .outlet: "OUTLET"
         case .other: "FEATURE"
+        case .baseCabinet, .wallCabinet, .tallCabinet: "CABINET"
+        case .island: "ISLAND"
+        case .shelving: "SHELVING"
         }
     }
 

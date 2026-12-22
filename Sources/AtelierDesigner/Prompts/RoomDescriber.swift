@@ -176,6 +176,9 @@ public enum RoomDescriber {
     private static func words(_ kind: FixedFeature.Kind) -> String {
         switch kind {
         case .builtIn: "built-in"
+        case .baseCabinet: "base cabinet"
+        case .wallCabinet: "wall cabinet"
+        case .tallCabinet: "tall cabinet"
         case .other: "fixed feature"
         default: kind.rawValue
         }
