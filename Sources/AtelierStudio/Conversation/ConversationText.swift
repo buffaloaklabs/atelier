@@ -343,6 +343,27 @@ public enum ConversationText {
         "The layout already follows \(profileTitle)."
     }
 
+    /// The refusal of a request with no words.
+    public static let emptyRequest = "Type what to change in this layout."
+    /// What a request says when no model is chosen and the on-device one could not read it (decision 1212).
+    public static let chooseAModel = "Choose a model for the designer in Settings to read this request."
+    /// What a canceled request says.
+    public static let canceled = "Canceled."
+    /// What a request says when it was not read and no reason is known.
+    static let notRead = "No model could read this request."
+
+    /// "That request is 612 characters long; ask in 500 or fewer."
+    public static func requestTooLong(_ count: Int, most: Int) -> String {
+        "That request is \(count) characters long; ask in \(most) or fewer."
+    }
+
+    /// The note for an edit the parse dropped, naming the field at fault: "Left out part of the request: direction is
+    /// 'up', which is not a direction."
+    static func leftOut(_ issue: ValidationIssue) -> String {
+        let field = issue.path.split(separator: "/").last.map { "\($0) " } ?? ""
+        return "Left out part of the request: \(field)\(issue.problem)."
+    }
+
     /// "a", "a and b", "a, b and c".
     static func list(_ items: [String]) -> String {
         guard let last = items.last else { return "" }

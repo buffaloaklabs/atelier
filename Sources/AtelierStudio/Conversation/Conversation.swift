@@ -1,0 +1,93 @@
+import AtelierCore
+import Foundation
+
+/// One request of the owner's and what was answered.
+public struct ConversationTurn: Sendable, Identifiable, Equatable {
+    public enum Answer: Sendable, Equatable {
+        case proposals([EditProposal])
+        case question(String)
+        case refusal(String)
+        /// The request was not read, or was canceled (`ConversationText.canceled`), in words.
+        case failed(String)
+    }
+
+    public var id: UUID
+    /// The owner's words, whitespace folded.
+    public var words: String
+    public var answer: Answer
+    /// The model that read the request; `nil` when none did.
+    public var modelName: String?
+
+    public init(id: UUID = UUID(), words: String, answer: Answer, modelName: String?) {
+        self.id = id
+        self.words = words
+        self.answer = answer
+        self.modelName = modelName
+    }
+
+    /// The answer as one line, for a later prompt's earlier turns.
+    public var summary: String {
+        let text =
+            switch answer {
+            case .proposals(let proposals): "Proposed: \(proposals.map(\.title).joined(separator: "; "))."
+            case .question(let words), .refusal(let words): words
+            case .failed(let words): "Not answered: \(words)"
+            }
+        return EditRequestRecord.cleaned(text)
+    }
+}
+
+/// The designer conversation's transcript (decision 1213): it lasts for the launch and is never written to the house. It
+/// takes one request at a time and keeps the seed of each scope another arrangement was asked of.
+public struct Conversation: Sendable {
+    /// The most characters of a request, whitespace folded.
+    public static let maximumWords = EditRequestRecord.maximumWords
+    /// The most earlier turns a request sends: `EditParserPrompt.maximumTurns`, which this module cannot see; a test
+    /// holds the two equal.
+    public static let maximumRecentTurns = 6
+
+    public private(set) var turns: [ConversationTurn] = []
+    /// Whether a request is being answered.
+    public private(set) var isBusy = false
+    private var seeds: [AlternativeScope: UInt64] = [:]
+
+    public init() {}
+
+    /// Starts a request; `false`, changing nothing, while another is being answered.
+    public mutating func begin() -> Bool {
+        guard !isBusy else { return false }
+        isBusy = true
+        return true
+    }
+
+    /// Ends the request `begin` started with its turn.
+    public mutating func finish(_ turn: ConversationTurn) {
+        turns.append(turn)
+        isBusy = false
+    }
+
+    /// The seed for the next search of `scope`: 1, then one more each time, so asking again searches anew.
+    public mutating func seed(for scope: AlternativeScope) -> UInt64 {
+        let next = seeds[scope, default: 0] + 1
+        seeds[scope] = next
+        return next
+    }
+
+    /// The last `maximumRecentTurns` turns, oldest first.
+    public func recentTurns() -> [ConversationTurn] {
+        Array(turns.suffix(Self.maximumRecentTurns))
+    }
+
+    /// `words` with each run of whitespace one space, trimmed: what is counted, sent and shown.
+    static func folded(_ words: String) -> String {
+        words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Why `words` makes no call: it is empty, or over `maximumWords` characters. `nil` when it may be sent.
+    public static func refusalBeforeCall(_ words: String) -> String? {
+        let count = folded(words).count
+        if count == 0 { return ConversationText.emptyRequest }
+        if count > maximumWords { return ConversationText.requestTooLong(count, most: maximumWords) }
+        return nil
+    }
+}

@@ -60,7 +60,7 @@ public struct PieceAssignment: Codable, Sendable, Equatable {
 }
 
 /// What `tryAlternative` rearranges. Encodes as `{"type": "<case>", …fields}`.
-public enum AlternativeScope: Sendable, Equatable {
+public enum AlternativeScope: Sendable, Hashable {
     case item(id: String)
     case zone(id: String)
     case room
