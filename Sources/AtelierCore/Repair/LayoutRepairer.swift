@@ -1988,7 +1988,7 @@ struct ClosetRepair {
         for part in results {
             for var entry in part.result.log {
                 if let closetID = part.closetID, entry.action == .rejected {
-                    entry.note = "In \(closetID): \(entry.note)"
+                    entry.note = ClosetRegions.messagePrefix(closetID) + entry.note
                 }
                 entries[entry.itemID] = entry
             }
@@ -2020,7 +2020,9 @@ struct ClosetRepair {
 
         for part in results {
             guard var rejection = part.result.rejection else { continue }
-            if let closetID = part.closetID { rejection.message = "In \(closetID): \(rejection.message)" }
+            if let closetID = part.closetID {
+                rejection.message = ClosetRegions.messagePrefix(closetID) + rejection.message
+            }
             return rejected(rejection)
         }
 
@@ -2033,10 +2035,11 @@ struct ClosetRepair {
             return rejected(
                 RepairResult.Rejection(
                     reason: .softScoreFloor, ruleID: nil, itemIDs: [],
-                    message: String(
-                        format: "The room and its closets repaired together would lower the soft score from %.2f to "
-                            + "%.2f, under the floor of %.2f; the original is kept with its failure named.",
-                        inputReport.softScore, report.softScore, floor)))
+                    message: ClosetRegions.jointRepairOpening
+                        + String(
+                            format: " would lower the soft score from %.2f to "
+                                + "%.2f, under the floor of %.2f; the original is kept with its failure named.",
+                            inputReport.softScore, report.softScore, floor)))
         }
         return (
             RepairResult(

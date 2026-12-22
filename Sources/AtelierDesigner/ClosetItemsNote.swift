@@ -39,13 +39,20 @@ public enum ClosetItemsNote {
         ClosetRegions.closetID(of: item, in: room) != nil
     }
 
-    /// `report` for a plan drawn without its closet items: each closet finding keeps its rule, status and score and
-    /// loses the items, openings and overlays that would be drawn. The report's verdict and scores stay the whole
-    /// layout's.
-    public static func drawn(_ report: RuleReport, in room: Room) -> RuleReport {
+    /// `report` on `layout` for a plan drawn without its closet items: each closet finding, known by the items it names
+    /// or, when it names none, by its message (`namesCloset`), keeps its rule, status and
+    /// score and loses the items, openings and overlays that would be drawn. The report's verdict and scores stay the
+    /// whole layout's.
+    public static func drawn(_ report: RuleReport, of layout: Layout, in room: Room) -> RuleReport {
         guard room.closets?.isEmpty == false else { return report }
+        let closetIDs = Set(ClosetRegions.closetItems(of: layout, in: room).map(\.id))
         var report = report
-        for index in report.findings.indices where namesCloset(report.findings[index].message, in: room) {
+        for index in report.findings.indices {
+            let finding = report.findings[index]
+            let isAboutCloset =
+                finding.itemIDs.isEmpty
+                ? namesCloset(finding.message, in: room) : !closetIDs.isDisjoint(with: finding.itemIDs)
+            guard isAboutCloset else { continue }
             report.findings[index].itemIDs = []
             report.findings[index].openingIDs = []
             report.findings[index].overlays = []
@@ -53,10 +60,12 @@ public enum ClosetItemsNote {
         return report
     }
 
-    /// Whether `text`, a finding's message or repair's reason, is about a closet: Core starts those with
-    /// "In <closet-id>: " (decisions 1315 and 1316).
+    /// Whether `text`, a finding's message or repair's reason, is about a closet, by the words Core writes
+    /// (`ClosetRegions.messagePrefix(_:)` and `jointRepairOpening`).
     static func namesCloset(_ text: String, in room: Room) -> Bool {
-        (room.closets ?? []).contains { text.contains("In \($0.id): ") }
+        guard let closets = room.closets, !closets.isEmpty else { return false }
+        return text.contains(ClosetRegions.jointRepairOpening)
+            || closets.contains { text.contains(ClosetRegions.messagePrefix($0.id)) }
     }
 
     /// `shelvingUnit` → "shelving unit", `tvStand` → "TV stand".

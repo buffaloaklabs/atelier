@@ -21,7 +21,7 @@ extension SceneBuilder {
         let closetItemIDs = Set((layout.map { ClosetRegions.closetItems(of: $0, in: room) } ?? []).map(\.id))
         // A finding about a closet's door or its walkway names no item; its message starts with the closet
         // (decision 1315).
-        let prefixes = closets.map { "In \($0.id): " }
+        let prefixes = closets.map { ClosetRegions.messagePrefix($0.id) }
         var shown = report
         shown?.findings.removeAll { finding in
             (!finding.itemIDs.isEmpty && finding.itemIDs.allSatisfy(closetItemIDs.contains))

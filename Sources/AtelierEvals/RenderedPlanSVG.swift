@@ -17,6 +17,6 @@ public struct RenderedPlanSVG: PlanSVGProviding {
         SVGPlanWriter.svg(
             PlanSceneBuilder.build(
                 room: room, layout: ClosetItemsNote.shown(layout, in: room).layout,
-                report: ClosetItemsNote.drawn(report, in: room), options: options))
+                report: ClosetItemsNote.drawn(report, of: layout, in: room), options: options))
     }
 }

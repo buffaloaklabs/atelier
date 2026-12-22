@@ -99,7 +99,7 @@ enum ClosetEvaluation {
                 found = found.map { finding in
                     guard mode.buildsDetail else { return RuleCatalog.withoutDetail(finding) }
                     var finding = finding
-                    finding.message = "In \(closet.closetID): \(finding.message)"
+                    finding.message = ClosetRegions.messagePrefix(closet.closetID) + finding.message
                     return finding
                 }
                 if onlyNotApplicable.remove(index) != nil { run.findings[index] = [] }

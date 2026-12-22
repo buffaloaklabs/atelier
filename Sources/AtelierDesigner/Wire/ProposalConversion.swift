@@ -35,7 +35,8 @@ extension LayoutProposal {
     /// The brief's kept items come first, unmoved, locked and placed by `user`. A kept item repeating an earlier kept
     /// item's ID is left out with an issue, and a proposed item with a kept item's ID is dropped. A kept item the model
     /// was told of only by `ClosetItemsNote` comes last instead, at its pose and in no zone, and a focal point naming it
-    /// names an unknown item (decision 1317).
+    /// names an unknown item; a proposed item centered where such an item could stand is dropped as outside the room
+    /// (decision 1317).
     public func converted(for room: Room, brief: DesignBrief, provenance: LayoutProvenance) -> ConvertedLayout {
         var conversion = Conversion(proposal: self, room: room, brief: brief)
         return conversion.run(provenance: provenance)
@@ -192,6 +193,13 @@ private struct Conversion {
                 continue
             }
             guard var item = placedItem(from: proposed, at: path, zoneIDs: zoneIDs) else {
+                droppedItemIDs.append(proposed.id)
+                continue
+            }
+            // Past the walls, where the designer places nothing (decision 1317).
+            guard !ClosetItemsNote.isSetApart(item, in: room) else {
+                issue(
+                    path, "is centered at \(PromptFormat.point(item.position)), outside the room; the item was dropped")
                 droppedItemIDs.append(proposed.id)
                 continue
             }

@@ -201,6 +201,33 @@ struct ClosetItemsNoteTests {
         #expect(generated.report == RuleCatalog.standard.evaluate(room: room, layout: layout))
     }
 
+    /// The designer places nothing in a closet: an answer's item centered in one is dropped, and the rest is kept.
+    @Test(arguments: ["storage", "none"])
+    func aProposedItemInAClosetIsDropped(zoneID: String) async throws {
+        let room = try Self.hall()
+        let answer = """
+            {"zones": [{"id": "storage", "purpose": "storage", "focalKind": "none", "focalID": "", "focalOffset": 0}],
+             "items": [
+              {"id": "sideboard-1", "kind": "sideboard", "name": "Sideboard", "width": 1.4, "depth": 0.45,
+               "height": 0.8, "x": 3, "z": 2.775, "yawDegrees": 180, "elevation": 0, "mount": "floor",
+               "zoneID": "storage", "rationale": "Against the wall."},
+              {"id": "dresser-2", "kind": "dresser", "name": "Dresser", "width": 0.9, "depth": 0.45, "height": 0.8,
+               "x": 7.895, "z": 1.5, "yawDegrees": 270, "elevation": 0, "mount": "floor", "zoneID": "\(zoneID)",
+               "rationale": "Too far east."}],
+             "styleName": "", "palette": [], "materials": [], "lightingNotes": [], "rationale": "Simple."}
+            """
+        let generated = await DirectLayoutGenerator(
+            modelName: "scripted", model: ScriptedLanguageModel(responses: [answer]), attachPlanImage: false
+        ).generate(room: room, brief: Self.brief(keeping: []))
+        let layout = try #require(generated.layout, "\(String(describing: generated.record.failure))")
+        #expect(layout.items.map(\.id) == ["sideboard-1"])
+        #expect(generated.droppedItemIDs == ["dresser-2"])
+        let issue = try #require(generated.record.issues.first)
+        #expect(generated.record.issues.count == 1)
+        #expect(issue.path == "/items/1")
+        #expect(issue.problem.contains("outside the room") && !issue.problem.lowercased().contains("closet"))
+    }
+
     /// One bookshelf against a wall, and a relation that puts a plant by the closet's dresser.
     private static let intentAnswer = """
         {"zones": [{"id": "storage", "purpose": "storage", "focalKind": "none", "focalID": "", "focalOffset": 0}],
@@ -278,6 +305,31 @@ struct ClosetItemsNoteTests {
         #expect(second.contains("Revision 0 names 'dresser-9', which is not in the layout."))
     }
 
+    /// A closet finding is known by the closet item it names, whatever its message says, and one naming no item by
+    /// Core's prefix; the room's findings are left as they are.
+    @Test func aDrawnReportFindsClosetFindingsByTheirItems() throws {
+        let room = try Self.hall()
+        let layout = try Self.layout([Self.roomDresser, Self.closetDresser], in: room)
+        var report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+        let base = try #require(report.findings.first)
+        func finding(_ message: String, _ itemIDs: [String]) -> RuleFinding {
+            var finding = base
+            finding.message = message
+            finding.itemIDs = itemIDs
+            finding.openingIDs = ["door-9"]
+            return finding
+        }
+        report.findings = [
+            finding("Reworded.", ["dresser-9"]),
+            finding(ClosetRegions.messagePrefix("closet-1") + "the door is blocked.", []),
+            finding("Reworded.", ["dresser-1"]),
+            finding("The door is blocked.", []),
+        ]
+        let drawn = ClosetItemsNote.drawn(report, of: layout, in: room).findings
+        #expect(drawn.map(\.itemIDs) == [[], [], ["dresser-1"], []])
+        #expect(drawn.map(\.openingIDs) == [[], [], ["door-9"], ["door-9"]])
+    }
+
     /// Repair's reason about a closet the critic is not shown stays out of its next prompt.
     @Test func feedbackNamesNoCloset() throws {
         let room = try Self.hall()
@@ -291,6 +343,8 @@ struct ClosetItemsNoteTests {
                 report: report, revisions: [ProposedEdit(operation: "remove", itemID: "dresser-1")], room: room)
         }
         #expect(!lines("In closet-1: nothing clears dresser-9.").joined().contains("closet-1"))
+        let joint = "\(ClosetRegions.jointRepairOpening) would lower the soft score from 0.80 to 0.70."
+        #expect(!lines(joint).joined().contains("closets"))
         #expect(lines("Nothing clears dresser-1.").joined().contains(": Nothing clears dresser-1."))
     }
 }

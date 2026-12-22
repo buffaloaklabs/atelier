@@ -32,6 +32,16 @@ public enum ClosetRegions {
         }
     }
 
+    /// How a finding's message and repair's reason begin when they are about a closet's items: "In <closet-id>: "
+    /// (decisions 1315 and 1316). What writes one and what looks for one both read it here.
+    public static func messagePrefix(_ closetID: String) -> String {
+        "In \(closetID): "
+    }
+
+    /// How repair's reason begins when the room and its closets, each repaired, together fall under the soft floor
+    /// (decision 1316).
+    public static let jointRepairOpening = "The room and its closets repaired together"
+
     /// The closet the item stands in: the first whose polygon contains its footprint's center; nil in the room.
     public static func closetID(of item: PlacedItem, in room: Room) -> String? {
         guard let closets = room.closets, !closets.isEmpty else { return nil }
