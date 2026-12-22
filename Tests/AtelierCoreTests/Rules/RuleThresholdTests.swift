@@ -85,7 +85,7 @@ struct RuleThresholdTests {
     /// Every perturbation re-evaluates every layout, so by default it uses each room's `good` layout and the broken
     /// layouts that fail each hard rule and `windowBlocking`, since a good layout passes every hard rule without a
     /// measurement and cannot show a hard rule reading a constant (the M2 review's finding 11);
-    /// `ATELIER_PERTURB_ALL_FIXTURES=1` uses all 42.
+    /// `ATELIER_PERTURB_ALL_FIXTURES=1` uses every fixture layout.
     ///
     /// One test case per perturbation, so the cases run side by side within the test run's width like any other tests
     /// (`just test` leaves some cores free), where a task group inside one test would take every core.

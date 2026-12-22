@@ -101,6 +101,9 @@ public struct RuleCatalog: Sendable {
     /// Runs the rules `mode` asks for on `context`. A context built with `RuleContext.init(prepared:layout:)` builds
     /// messages and overlays; `.scores` removes them from the report. `profile` is as in
     /// `evaluate(prepared:layout:mode:profile:)`.
+    ///
+    /// A context checks every item against the room, so an item in a closet fails here as outside it. When one may
+    /// stand in a closet, call `evaluate(prepared:layout:mode:profile:)`, which checks it in its closet.
     public func evaluate(context: RuleContext, mode: EvaluationMode = .full, profile: DesignProfile? = nil)
         -> RuleReport
     {

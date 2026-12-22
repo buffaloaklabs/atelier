@@ -369,6 +369,37 @@ struct ClosetDrawingTests {
         }
     }
 
+    /// At Compare All's scale the walk-in is narrower than its door's label, which goes past the closet's far face; at
+    /// full size the label is clear of the door's swing.
+    @Test(arguments: [45.0, 100])
+    func aWalkInsDoorLabelIsClearOfItsClosetsOutlineAndSwing(pixelsPerMeter: Double) throws {
+        let room = try fixtureCatalog.room("bedroom-closets")
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "good")
+        let small = pixelsPerMeter < 100
+        let scene = Self.scene(
+            room, layout,
+            options: PlanOptions(
+                showDimensions: !small, showWallIDs: !small, showCoordinateTicks: !small,
+                pixelsPerMeter: pixelsPerMeter, margin: small ? 2.5 : PlanOptions().margin, look: .blueprint))
+        #expect(scene.unplacedLabels.isEmpty)
+        let frame = try #require(scene.frame)
+        let door = try #require(scene.elements.first { $0.subject == "closetDoor-2" && $0.shape.textLines != nil })
+        let box = ConvexShape(vertices: try #require(Self.textBox(door)).corners.map(frame.roomPoint))
+        let closet = try #require(room.closets?.first { $0.id == "closet-2" })
+        for edge in closet.polygon.edges {
+            #expect(!box.contains(edge.midpoint) && !box.edges.contains { $0.intersects(edge) })
+        }
+        // The square the leaf turns in, on the closet's side of the wall.
+        let opening = try #require(room.opening("closetDoor-2"))
+        let span = try #require(opening.segment(in: room))
+        let into = try #require(opening.inwardNormal(in: room)) * -opening.width
+        #expect(!ConvexShape(vertices: [span.a, span.b, span.b + into, span.a + into]).overlaps(box))
+        if small {
+            let far = try #require(closet.polygon.vertices.map(\.z).min())
+            #expect(box.vertices.allSatisfy { $0.z < far })
+        }
+    }
+
     // MARK: The themes
 
     @Test func theClosetStylesComeFromTheFloorAndTheWall() throws {

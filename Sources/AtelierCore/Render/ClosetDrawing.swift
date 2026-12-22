@@ -93,9 +93,12 @@ extension SceneBuilder {
     }
 
     /// Where a wall's label goes when it does not ride its line: how far its closet moves it, and the offsets to try
-    /// from there, none of which puts it in the room. With no closet to clear, the offsets are `offsets` themselves.
-    func wallLabelPlaces(_ lines: [String], beyond wall: Wall, offsets: [Double]) -> (reach: Double, offsets: [Double])
-    {
+    /// from there, none of which puts it in the room. With no closet behind the wall, or none it can go beyond, it is
+    /// placed from the wall, at `offsets` unchecked. `behind` is the closets to clear, every one when `nil`.
+    func wallLabelPlaces(
+        _ lines: [String], beyond wall: Wall, offsets: [Double], behind: [Closet]? = nil
+    ) -> (reach: Double, offsets: [Double]) {
+        let closets = behind ?? closets
         guard !closets.isEmpty, let size = labelSizes.first else { return (0, offsets) }
         let box = textBox(lines: lines, at: PlanScene.Point(x: 0, y: 0), anchor: .middle, fontSize: size)
         let isBesideWall = abs(wall.inwardNormal.x) > 0.5
@@ -110,15 +113,25 @@ extension SceneBuilder {
     }
 
     /// Where the label of an opening into a closet may sit, in meters outside its wall: `standard` past the closet's
-    /// near face, inside it, then `standard` past its far one, unless that is in the room; `nil` for an opening that
-    /// leads into no closet.
+    /// near face, inside it, then `standard` past its far one, and 0.1 m more for a small plan, whose text needs more
+    /// room; neither of those when it is in the room. `nil` for an opening that leads into no closet.
     func closetLabelOffsets(for opening: Opening, standard: Double) -> [Double]? {
         guard let closet = closets.first(where: { $0.openingIDs.contains(opening.id) }),
             let wall = room.wall(opening.wallID), let reach = reach(of: closet, beyond: wall)
         else { return nil }
-        let beyond = reach.far + standard
-        let isOutside = isOutsideRoom(beyond: wall, from: reach.far, to: beyond + standard)
-        return [reach.near + standard] + (isOutside ? [beyond] : [])
+        let beyond = [standard, standard + 0.1].filter {
+            isOutsideRoom(beyond: wall, from: reach.far, to: reach.far + $0 + standard)
+        }
+        return [reach.near + standard] + beyond.map { reach.far + $0 }
+    }
+
+    /// Where the label of an opening into a closet goes when none of `closetLabelOffsets`' places is clear: out
+    /// from that closet's far face; `nil` for an opening that leads into no closet.
+    func closetLabelPlaces(_ lines: [String], for opening: Opening) -> (reach: Double, offsets: [Double])? {
+        guard let closet = closets.first(where: { $0.openingIDs.contains(opening.id) }),
+            let wall = room.wall(opening.wallID)
+        else { return nil }
+        return wallLabelPlaces(lines, beyond: wall, offsets: SceneBuilder.outsideOffsets, behind: [closet])
     }
 
     // MARK: The label
@@ -153,9 +166,10 @@ extension SceneBuilder {
 
     /// Whether the leader `placeLeader` would draw from `start` crosses no label.
     private func leaderIsClear(_ lines: [String], subject: String, box: OrientedBox, start: Vec2) -> Bool {
+        let shared = sharedLeaderDirection(at: px(box.center))
         for size in labelSizes {
             let candidates = leaderCandidates(
-                lines, subject: subject, box: box, size: size, from: start, avoiding: nil
+                lines, subject: subject, box: box, size: size, from: start, avoiding: shared
             ).usable
             guard let chosen = placer.choose(candidates, owner: subject) else { continue }
             let leader = Segment(a: start, b: SceneBuilder.nearestPoint(on: chosen.box, to: start))

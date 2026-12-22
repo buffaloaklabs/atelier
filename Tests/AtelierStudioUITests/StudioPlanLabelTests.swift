@@ -24,10 +24,6 @@
             "compareOptions": [
                 "bedroom-bay/dresser-before-closet": ["dresser-1"],
                 "bedroom-bay/good": ["ceiling-light-1"],
-                // The walk-in is narrower than its door's label at this scale (decision 1319).
-                "bedroom-closets": ["closetDoor-2"],
-                "bedroom-closets/dresser-in-walk-in": ["closetDoor-2"],
-                "bedroom-closets/good": ["closetDoor-2"],
                 "bedroom-rect/bed-25-cm-from-wall": ["bed-1"],
                 "dining-french/good": ["built-in-1"],
                 "dining-rect/good": ["rug-1", "ceiling-light-1", "built-in-1"],

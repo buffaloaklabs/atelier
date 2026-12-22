@@ -27,7 +27,7 @@ struct PreparedRoomTests {
             let plain = RuleCatalog.standard.evaluate(room: room, layout: layout)
             let fromPrepared = RuleCatalog.standard.evaluate(prepared: preparedRoom, layout: layout)
             #expect(try Self.encoded(fromPrepared) == Self.encoded(plain), "\(name)")
-            // A context is the room alone, so it leaves out what stands in a closet (decision 1315).
+            // A context checks every item against the room, so one in a closet would fail (decision 1315).
             guard ClosetRegions.closetItems(of: layout, in: room).isEmpty else { continue }
             let fromContext = RuleCatalog.standard.evaluate(
                 context: RuleContext(prepared: preparedRoom, layout: layout))

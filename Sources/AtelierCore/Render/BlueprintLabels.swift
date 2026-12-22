@@ -60,8 +60,11 @@ extension SceneBuilder {
                 closetOffsets == nil
                 ? SceneBuilder.openingText(opening) : "\(opening.id) · \(Length.feetAndInches(opening.width))"
             let offsets = closetOffsets ?? [standard]
+            // Into a closet, clear of a door's swing first, then over one.
+            let passes = closetOffsets == nil ? [false] : [false, true]
+            let tries = passes.flatMap { hardOnly in offsets.map { (hardOnly: hardOnly, offset: $0) } }
             var placed = false
-            offsets: for offset in offsets {
+            tries: for (hardOnly, offset) in tries {
                 for size in labelSizes {
                     let candidates: [LabelPlacer.Candidate]
                     if orientation == .angled {
@@ -80,18 +83,22 @@ extension SceneBuilder {
                     if let chosen = candidates.first(where: {
                         placer.isFree($0.box)
                             && (closetOffsets == nil
-                                || placer.penalty(for: $0.box, ignoring: nil, hardOnly: true) == 0)
+                                || placer.penalty(for: $0.box, ignoring: nil, hardOnly: hardOnly) == 0)
                     }) {
                         addLabel(chosen, subject: opening.id, style: .dimension)
                         placed = true
-                        break offsets
+                        break tries
                     }
                 }
             }
             if !placed {
+                // Out from the closet's far face, or from the wall when there is no closet or the room is past it.
+                let places = closetLabelPlaces([text], for: opening) ?? (0, SceneBuilder.outsideOffsets)
                 placeOutside(
-                    [text], subject: opening.id, middle: span.midpoint, along: span.direction, outward: outward,
-                    slides: [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.2, -1.2], style: .dimension)
+                    [text], subject: opening.id, middle: span.midpoint + outward * places.reach,
+                    along: span.direction, outward: outward,
+                    slides: [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.2, -1.2], offsets: places.offsets,
+                    style: .dimension)
             }
         }
     }

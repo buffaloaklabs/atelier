@@ -1220,13 +1220,10 @@ struct SceneBuilder {
         let sizes = sizes ?? labelSizes
         let center = px(box.center)
         var anchor = start ?? center
-        var avoid: Vec2?
-        if let shared = leaderOrigins.first(where: { $0.center.distance(to: center) < 3 }) {
-            avoid = shared.direction
-            if start == nil {
-                let reach = isCircle ? min(box.width, box.depth) / 2 : min(box.width, box.depth) * 0.3
-                anchor = center - shared.direction * (reach * scale)
-            }
+        let avoid = sharedLeaderDirection(at: center)
+        if let avoid, start == nil {
+            let reach = isCircle ? min(box.width, box.depth) / 2 : min(box.width, box.depth) * 0.3
+            anchor = center - avoid * (reach * scale)
         }
         var fallback: LabelPlacer.Candidate?
         for size in sizes {
@@ -1241,6 +1238,11 @@ struct SceneBuilder {
         guard let fallback else { return }
         unplacedLabels.append(subject)
         addLeader(fallback, subject: subject, from: anchor, center: center, style: style, bold: bold)
+    }
+
+    /// The direction of a leader already drawn from within 3 scene units of `center`, which a second one avoids.
+    func sharedLeaderDirection(at center: Vec2) -> Vec2? {
+        leaderOrigins.first { $0.center.distance(to: center) < 3 }?.direction
     }
 
     mutating func addLeader(
