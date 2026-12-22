@@ -493,6 +493,62 @@ struct EditApplierTests {
                 == [.outsideRoom])
     }
 
+    /// A dresser before `door-6`, in the hall 0.17 m from the closet, with a lamp at its end that is its zone's focal
+    /// point. A quarter turn swings the lamp through the doorway, to x = 6.3, while the dresser's center stays.
+    private static func dresserWithAFocalLamp() throws -> (room: PreparedRoom, layout: Layout) {
+        let dresser = ClosetSamples.dresser(at: Vec2(x: 5.95, z: 2.2))
+        let lamp = PlacedItem(
+            id: "lamp-1", kind: .tableLamp, name: "Lamp", size: ItemSize(width: 0.2, depth: 0.2, height: 0.5),
+            position: Vec2(x: 5.95, z: 2.55), yawDegrees: 270, elevation: 0.8, mount: .surface, locked: false,
+            placedBy: .designer, zoneID: "storage", rationale: nil)
+        let room = try PreparedRoom(ClosetSamples.hallWithCloset())
+        let layout = makeLayout(
+            items: [dresser, lamp],
+            zones: [Zone(id: "storage", purpose: .storage, focalPoint: .item(id: "lamp-1"))], roomID: "hall")
+        return (room, try layout.validated(in: room.room))
+    }
+
+    /// A turn can swing a rider into a closet as a move can carry one there (decision 1433).
+    @Test(arguments: [true, false])
+    func turningAFocalRiderIntoAClosetIsRefusedInWords(turnsFreely: Bool) throws {
+        let (room, layout) = try Self.dresserWithAFocalLamp()
+        let result = EditApplier.apply(
+            [.rotate(itemID: "dresser-9", yawDegrees: 0)], to: layout, in: room, turnsFreely: turnsFreely,
+            placesInClosets: true)
+        #expect(result.layout == layout && result.applied.isEmpty && result.issues.isEmpty)
+        #expect(result.refused.map(\.reason) == [.focalPoint])
+        #expect(
+            result.refused.first?.message
+                == "lamp-1 is its zone's focal point, so dresser-9 can't turn it into a closet.")
+        // Turned the other way the lamp stays in the hall.
+        let away = EditApplier.apply(
+            [.rotate(itemID: "dresser-9", yawDegrees: 180)], to: layout, in: room, turnsFreely: turnsFreely,
+            placesInClosets: true)
+        #expect(away.refused.isEmpty)
+        #expect(isClose(try #require(away.layout?.item("lamp-1")).position, Vec2(x: 5.6, z: 2.2)))
+    }
+
+    /// A lamp that is no focal point goes into the closet with the turn, and leaves its zone.
+    @Test func turningAnotherRiderIntoAClosetTakesItOutOfItsZone() throws {
+        let (room, focal) = try Self.dresserWithAFocalLamp()
+        var layout = focal
+        layout.zones[0].focalPoint = nil
+        let result = EditApplier.apply(
+            [.rotate(itemID: "dresser-9", yawDegrees: 0)], to: layout, in: room, placesInClosets: true)
+        #expect(result.refused.isEmpty)
+        let lamp = try #require(result.layout?.item("lamp-1"))
+        #expect(isClose(lamp.position, Vec2(x: 6.3, z: 2.2)) && lamp.zoneID == nil)
+    }
+
+    /// For a critic the turn is applied and the layout does not validate, as before, in no words about a refusal.
+    @Test func withoutPlacesInClosetsATurnIsAsBefore() throws {
+        let (room, layout) = try Self.dresserWithAFocalLamp()
+        let result = EditApplier.apply([.rotate(itemID: "dresser-9", yawDegrees: 0)], to: layout, in: room)
+        #expect(result.refused.isEmpty && result.applied == [0])
+        #expect(result.layout == nil)
+        #expect(result.issues.map(\.path).contains("/zones/0/focalPoint"), "\(result.issues)")
+    }
+
     /// What rests on an item is judged by the same test as the item.
     @Test func aRiderGoesIntoAClosetWithItsSupport() throws {
         let room = try PreparedRoom(fixtureCatalog.room("bedroom-closets"))

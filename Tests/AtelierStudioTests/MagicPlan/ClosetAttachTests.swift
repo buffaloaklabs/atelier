@@ -318,6 +318,31 @@ struct ClosetAttachTests {
         #expect(stored.rooms[closetIndex].status == .pending)
     }
 
+    /// A layout of the house room still ignores a finding of a closet since removed, whose ID the new one must not take
+    /// (decision 1432).
+    @Test func attachingAfterARemovalSkipsTheIgnoredClosetsID() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try traps(in: setup)
+        let closetIndex = try index("Closet", in: record)
+        let hall = try addHall(record, in: setup, closets: [])
+        let store = try setup.house.store(forRoom: hall.slug)
+        let variant = try store.manifest().activeVariant
+        var layout = try store.layout(variant: variant)
+        let ignore = IgnoredFinding(
+            identity: FindingIdentity(
+                ruleID: "doorApproachClear", key: "", itemIDs: [], openingIDs: ["door-6"], featureIDs: [],
+                closetID: "closet-1"),
+            ignoredAt: date)
+        layout.ignoredFindings = [ignore]
+        try store.save(layout: layout, variant: variant)
+        let attachment = try setup.library.attach(closetIndex, of: record.id, toRoom: hall.slug, at: date)
+        #expect(attachment.closetID == "closet-2")
+        #expect(try store.room().closets?.map(\.id) == ["closet-2"])
+        #expect(try setup.library.record(record.id).rooms[closetIndex].attachments == [attachment])
+        #expect(try store.layout(variant: variant).ignoredFindings == [ignore])
+    }
+
     /// The hall was added from an earlier plan. The newer one makes it 0.5 m longer to the west, which moves its origin,
     /// and adds a door before the closet's, which renumbers them.
     @Test func attachingAfterReimportMapsTheDoorsByUID() throws {

@@ -111,6 +111,31 @@ struct ConversationClosetTests {
         #expect(removed.layout.item("dresser-2") == nil)
     }
 
+    /// `closet-1` lies beyond the hall's east wall, 3 m along it and 2 m deep, so its size along by across is not its
+    /// x by z (decision 1434).
+    @Test func aResizeRefusedInAClosetGivesItsSizeAlongByAcross() async throws {
+        let room = try PreparedRoom(ClosetSamples.hallWithCloset())
+        let dresser = PlacedItem(
+            id: "dresser-1", kind: .dresser, name: "Dresser", size: ItemSize(width: 0.9, depth: 0.45, height: 0.8),
+            position: Vec2(x: 7.8, z: 1.5), yawDegrees: 270, placedBy: .user)
+        let layout = try Layout(
+            id: "hall-main", roomID: "hall", name: "Hall", items: [dresser], zones: [],
+            provenance: LayoutProvenance(path: .handAuthored, createdAt: Date(timeIntervalSince1970: 1_800_000_000))
+        ).validated(in: room.room)
+        let context = EditResolverContext(
+            room: room, layout: layout, report: RuleCatalog.standard.evaluate(prepared: room, layout: layout),
+            roomSlug: "hall", variant: "main", profile: nil, profiles: [], pieces: [], alternativeSeed: 1,
+            solverOptions: SolverOptions(), now: Date(timeIntervalSince1970: 1_800_000_000))
+        for (request, words) in [
+            (ResizeRequest.size(width: 4, depth: nil, height: nil), "wide"),
+            (.size(width: nil, depth: 4, height: nil), "deep"),
+        ] {
+            #expect(
+                await EditResolver.resolve([.resize(itemID: "dresser-1", request: request)], in: context)
+                    == .refusal("closet-1 is 9′ 10″ × 6′ 6½″; a dresser 13′ 1½″ \(words) does not fit."))
+        }
+    }
+
     /// A swap's piece goes on the item where it stands.
     @Test func aClosetsItemIsSwappedInPlace() async throws {
         let piece = Piece(

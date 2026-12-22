@@ -140,6 +140,31 @@
             #expect(model.attachTargets(forFound: closet).isEmpty)
         }
 
+        /// The closet lies beyond the hall's east wall, so its own x by z would read the other way round (decision 1434).
+        @Test func aFoundClosetsOwnRowReadsItsSizeAsItsParentsLineDoes() async throws {
+            let model = try await importing()
+            let hall = try index(of: "Made-up Hall", in: model)
+            let closet = try index(of: "Closet", in: model)
+            func check(_ mark: String) throws {
+                let rooms = try #require(model.importReview?.record.rooms)
+                #expect(model.foundClosets.marks[closet] == mark)
+                let proposal = try #require(rooms[hall].proposedClosets.first)
+                #expect(ClosetText.foundRow(proposal, in: rooms[hall].room).hasPrefix("Closet · 9′ 10″ × 6′ 6½″ · "))
+                let row = FoundRoomRow.summary(rooms[closet], closetSize: model.foundClosets.sizes[closet])
+                #expect(row.hasPrefix("9′ 10″ × 6′ 6½″ · 4 walls"), "\(row)")
+                // A room that is no closet reads as before.
+                #expect(model.foundClosets.sizes[hall] == nil)
+            }
+            try check("Closet of Made-up Hall")
+            #expect(
+                FoundRoomRow.summary(try #require(model.importReview?.record.rooms[closet]))
+                    .hasPrefix("6′ 6½″ × 9′ 10″ · 4 walls"))
+            // Attached, and the import opened again.
+            try await addHall(model)
+            model.openImport(try #require(model.imports.first?.id))
+            try check("Closet of Upper Hall")
+        }
+
         /// What the import shows of closets comes from what the model holds: nothing is read from disk for a room.
         @Test func theFoundClosetsAreWorkedOutWithoutReadingTheDisk() async throws {
             let model = try await importing()

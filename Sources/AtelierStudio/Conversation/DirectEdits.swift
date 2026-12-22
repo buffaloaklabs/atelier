@@ -184,15 +184,18 @@ enum DirectEdits {
             resolved.title = ConversationText.resizeTitle(item.id, request: request, size: item.size)
             return .resolved(resolved)
         case .size(let width, let depth, let height):
-            let place = EditResolver.closet(of: item, in: room).map(ClosetText.title)
+            let closet = EditResolver.closet(of: item, in: room)
+            let place = closet.map(ClosetText.title)
+            let closetSize = closet.map { ClosetText.size($0, in: room.room) }
             let room = ItemFactory.region(at: item.footprint.center, in: room.room)
             let box = room.outlinePolygon.boundingBox
+            let floor = closetSize ?? "\(Length.feetAndInches(box.width)) × \(Length.feetAndInches(box.depth))"
             let longest = max(box.width, box.depth) + ConversationConstants.boundTolerance
             if let width, width > longest {
-                return .refused(ConversationText.tooLongForRoom(item.kind, width, "wide", room: box, closet: place))
+                return .refused(ConversationText.tooLongForRoom(item.kind, width, "wide", size: floor, closet: place))
             }
             if let depth, depth > longest {
-                return .refused(ConversationText.tooLongForRoom(item.kind, depth, "deep", room: box, closet: place))
+                return .refused(ConversationText.tooLongForRoom(item.kind, depth, "deep", size: floor, closet: place))
             }
             let ceiling = room.ceilingPeakHeight ?? room.ceilingHeight
             if let height, height > ceiling + ConversationConstants.boundTolerance {

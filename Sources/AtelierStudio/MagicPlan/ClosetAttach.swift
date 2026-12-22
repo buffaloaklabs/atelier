@@ -220,14 +220,16 @@ extension ImportLibrary {
     }
 
     /// Adds `closet` to `room`, as `store` holds it, and returns the ID it was given: one `addCloset` line on the
-    /// active variant.
+    /// active variant. The ID is none that an ignored finding of the room's layouts names (decision 1432).
     static func addCloset(
         _ closet: Closet, to room: Room, in store: ProjectStore, at date: Date
     ) throws(ImportLibraryError) -> String {
         let answer = RoomAnswer.addCloset(closet, door: nil)
+        // A store that cannot be read reserves nothing, and refuses the write below.
+        let reserved = (try? store.closetIDsNamedByIgnores()) ?? []
         let answered: Room
         do throws(RoomAnswerError) {
-            answered = try room.answering(answer)
+            answered = try room.answering(answer, reservingClosetIDs: reserved)
         } catch {
             throw .answer(error)
         }
@@ -239,7 +241,7 @@ extension ImportLibrary {
         } catch {
             throw .house(.store(error))
         }
-        return room.nextClosetID
+        return room.nextClosetID(reserving: reserved)
     }
 
     /// Whether any import's record says a found room is the closet `closetID` of the house room `slug`.

@@ -507,10 +507,20 @@ public struct ProjectStore: Sendable {
     /// is read too; a file that does not decode is left out. For the IDs an update must not reuse (decision 1054).
     public func rawLayouts() -> [Layout] {
         guard let manifest = try? manifest() else { return [] }
-        return manifest.variants.compactMap { info in
-            guard let file = try? checkedFile(info) else { return nil }
-            return try? read(Layout.self, from: file, supported: Layout.currentSchemaVersion)
-        }
+        return manifest.variants.compactMap(rawLayout)
+    }
+
+    /// The variant's layout read without validation; `nil` when its file does not decode.
+    private func rawLayout(_ info: VariantInfo) -> Layout? {
+        guard let file = try? checkedFile(info) else { return nil }
+        return try? read(Layout.self, from: file, supported: Layout.currentSchemaVersion)
+    }
+
+    /// The closet IDs the ignored findings of this room's layouts name, over every variant that can be read. A new closet
+    /// takes none of them, or an ignore of a closet since removed would cover it (decision 1432).
+    public func closetIDsNamedByIgnores() throws(ProjectStoreError) -> Set<String> {
+        let layouts = try manifest().variants.compactMap(rawLayout)
+        return Set(layouts.flatMap { $0.ignoredFindings ?? [] }.compactMap(\.identity.closetID))
     }
 
     /// Every earlier room an update kept, `room-before-*.json`, read without validation; for the IDs an update must not
