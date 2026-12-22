@@ -540,6 +540,8 @@
         var closetAttachRequest: ClosetAttachRequest?
         /// The room update under review, its sheet up (decision 1048).
         var roomUpdate: RoomUpdateSheetState?
+        /// Why each room has no stored plan to find built-ins in, by its slug (decision 1376).
+        var builtInsProblems: [String: String] = [:]
         /// The review being read off the main actor, which a newer choice cancels.
         @ObservationIgnored var roomUpdateTask: Task<Void, Never>?
         /// The house room whose checklist the import mode shows.
@@ -1101,6 +1103,7 @@
             unlistedRooms = house.unlistedRooms()
             refreshConflictCopies()
             refreshFloorGroups()
+            refreshBuiltInsProblems()
         }
 
         private static func entry(_ room: HouseRoom) -> RoomEntry {

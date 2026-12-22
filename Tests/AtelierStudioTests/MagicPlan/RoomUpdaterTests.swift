@@ -111,15 +111,15 @@ struct RoomUpdaterTests {
         let sections = RoomUpdateText.sections(review)
         #expect(
             sections.map(\.label) == [
-                "Walls", "Ceiling", "Openings", "Features", "Pieces", "Answers", "Finishes", "Layouts",
+                "Walls", "Ceiling", "Openings", "Fixed objects", "Pieces", "Answers", "Finishes", "Layouts",
             ])
         let text = Dictionary(uniqueKeysWithValues: sections.map { ($0.label, $0.parts.joined(separator: " · ")) })
         #expect(text["Walls"]?.contains("split into") == true && text["Walls"]?.contains("moved") == true)
         #expect(text["Ceiling"]?.contains("→") == true)
         #expect(text["Openings"]?.contains("door-2 added (needs its swing)") == true)
         #expect(text["Openings"]?.contains("removed") == true)
-        #expect(text["Features"]?.contains("+ Fireplace as fireplace-1 near wall-") == true)
-        #expect(text["Features"]?.contains("1 wall- or ceiling-mounted object not brought over") == true)
+        #expect(text["Fixed objects"]?.contains("+ Fireplace as fireplace-1 against wall-") == true)
+        #expect(text["Fixed objects"]?.contains("1 wall- or ceiling-mounted object not brought over") == true)
         #expect(text["Pieces"] == "2 new owned pieces for the catalog (Sofa and Armchair)")
         #expect(text["Layouts"]?.contains("good: still valid") == true)
         #expect(text["Layouts"]?.contains("→ repaired as reading-corner-updated") == true)

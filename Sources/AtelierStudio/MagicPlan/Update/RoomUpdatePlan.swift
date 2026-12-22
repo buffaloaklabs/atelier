@@ -173,6 +173,20 @@ public struct RoomUpdatePlan: Sendable {
     public var magicPlanProposals: MagicPlanProposals
     /// How the old room's openings compare with the new room's (decision 1041, as amended).
     public var openingAgreement: OpeningAgreement
+    /// Whether this is the room's own plan read again for its built-ins alone (decision 1376).
+    public var isRereading = false
+
+    /// The proposals a rereading offers: those that are not in the room yet, one the plan cannot place included, and
+    /// those that would make an earlier built-in the cabinet it is.
+    public var offered: [FeatureProposal] {
+        let uids = Set(before.fixedFeatures.compactMap(\.sourceUID))
+        return proposals.filter { proposal in
+            if let twin = matchedFeatures[proposal.id].flatMap({ before.fixedFeature($0) }) {
+                return FeatureUpdate.becomes(proposal.feature, twin)
+            }
+            return !(proposal.feature.sourceUID.map(uids.contains) ?? false)
+        }
+    }
 
     /// A center or wall moved less than this is unchanged on the review: half a centimeter.
     public static let unchanged = 0.005
@@ -401,15 +415,7 @@ public struct RoomUpdatePlan: Sendable {
         }
 
         var (normalized, issues) = room.normalized()
-        if correspondence.alignment == .none && !old.walls.isEmpty {
-            issues.insert(
-                ValidationIssue(
-                    path: "/update",
-                    problem: "No wall of the plan's room matches the house room's, and no opening the two share aligns "
-                        + "them: the room may have moved on its floor in MagicPlan. Choose the right room, or add the "
-                        + "plan's room as a new one."),
-                at: 0)
-        }
+        if correspondence.alignment == .none && !old.walls.isEmpty { issues.insert(unaligned, at: 0) }
         var seen = Set<UnconfirmedValue>()
         unconfirmed = unconfirmed.filter { seen.insert($0).inserted }
         return RoomUpdatePlan(
@@ -424,6 +430,42 @@ public struct RoomUpdatePlan: Sendable {
             magicPlanProposals: magicPlanProposals,
             openingAgreement: OpeningAgreement.of(old: old, correspondence: correspondence))
     }
+
+    /// `old` with the built-ins `choices` names from `reading`, its own plan's, and nothing else changed: `found`, the
+    /// room that plan made, only says how the plan's frame lies on the room's (decision 1376).
+    static func rereading(
+        old: Room, found: FoundRoom, reading: FeatureReading, match: RoomUpdateMatch, usedIDs: Set<String>,
+        pending: (proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]), choices: RoomUpdateChoices
+    ) -> RoomUpdatePlan {
+        let frame = RoomCorrespondence.make(old: old, new: found.room, usedIDs: usedIDs)
+        let features = FeatureUpdate.make(
+            old: old, room: old, reading: reading, shift: frame.shift, usedIDs: usedIDs, facing: [:], unread: [],
+            rereading: true, choices: choices)
+        var room = old
+        var issues: [ValidationIssue] = []
+        if features.features != old.fixedFeatures {
+            room.fixedFeatures = features.features
+            room.schemaVersion = room.lowestSchemaVersion
+            (room, issues) = room.normalized()
+        }
+        if frame.alignment == .none && !old.walls.isEmpty { issues.insert(unaligned, at: 0) }
+        let same = RoomCorrespondence.identity(of: old)
+        return RoomUpdatePlan(
+            match: match, correspondence: same, before: old, room: room, issues: issues, walls: [], ceiling: nil,
+            openings: [], proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
+            matchedFeatures: features.matches, finishesTaken: features.finishesTaken, movedWithWall: [:], slidIn: [:],
+            lowered: features.lowered, wallMounted: reading.wallMounted, otherObjects: reading.others, conflicts: [],
+            carried: [], dropped: [], closetsCarried: (old.closets ?? []).map(\.id), finishesCarried: [],
+            finishesDropped: [], unconfirmed: pending.unconfirmed, magicPlanProposals: pending.proposals,
+            openingAgreement: OpeningAgreement.of(old: old, correspondence: same), isRereading: true)
+    }
+
+    /// Why an update stops when nothing says how the plan's room lies on the house room's.
+    private static let unaligned = ValidationIssue(
+        path: "/update",
+        problem: "No wall of the plan's room matches the house room's, and no opening the two share aligns "
+            + "them: the room may have moved on its floor in MagicPlan. Choose the right room, or add the "
+            + "plan's room as a new one.")
 
     /// Puts each closet of `old` on `room`, the updated room with its openings settled, as it was and where it was, when
     /// every opening it names is still in the room and no window, and the room with it validates; a door into it is made

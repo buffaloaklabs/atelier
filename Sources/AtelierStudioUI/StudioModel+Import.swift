@@ -54,6 +54,7 @@
             imports = listing.records
             importProblems = listing.problems
             refreshFloorGroups()
+            refreshBuiltInsProblems()
         }
 
         /// Reads `url` (a `plan.xml`, its folder, or a capture) off the main actor into a new record and shows it.

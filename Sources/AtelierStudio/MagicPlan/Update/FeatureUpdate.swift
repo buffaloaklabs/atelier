@@ -28,9 +28,12 @@ struct FeatureUpdate {
     /// The features of `old` updated from `reading`, whose proposals `shift` moves into the old frame, for `room`, the
     /// updated room with its outline, walls and ceiling settled. `facing` holds the variants with a focal point on each
     /// feature, and `unread` the variants whose layout cannot be read.
+    ///
+    /// When `rereading` the room's own plan (decision 1376) a proposal comes in only when `choices` names it, a feature
+    /// already matched changes only to become the cabinet it is, and nothing is taken out.
     static func make(
         old: Room, room: Room, reading: FeatureReading, shift: Vec2, usedIDs: Set<String>,
-        facing: [String: [String]], unread: [String], choices: RoomUpdateChoices
+        facing: [String: [String]], unread: [String], rereading: Bool = false, choices: RoomUpdateChoices
     ) -> FeatureUpdate {
         var update = FeatureUpdate(features: old.fixedFeatures, proposals: reading.proposals)
         var fitted = Set<String>()
@@ -44,10 +47,16 @@ struct FeatureUpdate {
         let twins = twins(of: update.proposals, among: old.fixedFeatures, inPlan: reading.furnitureUIDs)
         update.bringIn(
             twins: twins, numbers: FeatureNumbers(room: old, usedIDs: usedIDs), inPlan: reading.furnitureUIDs,
-            choices: choices)
-        update.settleUnmatched(
-            of: old, claimed: Set(twins.values), reading: reading, facing: facing, unread: unread, choices: choices)
-        update.keepInside(room, old: old)
+            rereading: rereading, choices: choices)
+        if rereading {
+            for (index, feature) in old.fixedFeatures.enumerated() where !twins.values.contains(index) {
+                update.outcomes.append(.onlyInDrawingRoom(featureID: feature.id))
+            }
+        } else {
+            update.settleUnmatched(
+                of: old, claimed: Set(twins.values), reading: reading, facing: facing, unread: unread, choices: choices)
+            update.keepInside(room, old: old)
+        }
         update.takeRunFinishes(walls: room.walls)
         for index in update.features.indices { _ = fit(&update.features[index], under: room.openingLimit) }
         update.noteLowered(old: old, ceiling: room.ceilingHeight, fitted: fitted)
@@ -103,13 +112,17 @@ struct FeatureUpdate {
 
     /// Adds each accepted proposal or gives its place to the old feature it is.
     private mutating func bringIn(
-        twins: [Int: Int], numbers: FeatureNumbers, inPlan uids: Set<String>, choices: RoomUpdateChoices
+        twins: [Int: Int], numbers: FeatureNumbers, inPlan uids: Set<String>, rereading: Bool,
+        choices: RoomUpdateChoices
     ) {
         var numbers = numbers
         for (index, proposal) in proposals.enumerated() {
             let twin = twins[index]
             if let twin { matches[proposal.id] = features[twin].id }
-            guard proposal.placement == .placed, choices.features[proposal.id] ?? proposal.isCheckedByDefault else {
+            let isOffered = !rereading || twin.map { Self.becomes(proposal.feature, features[$0]) } ?? true
+            guard proposal.placement == .placed, isOffered,
+                choices.features[proposal.id] ?? (!rereading && proposal.isCheckedByDefault)
+            else {
                 outcomes.append(.notBroughtIn(proposal: proposal.id))
                 continue
             }
@@ -126,17 +139,18 @@ struct FeatureUpdate {
         }
     }
 
+    /// Whether `old`, a built-in from before cabinets had kinds, becomes the cabinet `proposal` is.
+    static func becomes(_ proposal: FixedFeature, _ old: FixedFeature) -> Bool {
+        old.kind == .builtIn && proposal.kind.isCabinetry && (old.counterFinish == nil || proposal.kind.takesCounter)
+    }
+
     /// `old` as `proposal` gives it, with its ID and finishes. One the owner confirmed keeps its place, size, level and
     /// origin (decision 1055).
     private static func updated(
         _ old: FixedFeature, from proposal: FixedFeature, inPlan uids: Set<String>
     ) -> FixedFeature {
         var feature = old
-        if feature.kind == .builtIn, proposal.kind.isCabinetry,
-            feature.counterFinish == nil || proposal.kind.takesCounter
-        {
-            feature.kind = proposal.kind
-        }
+        if becomes(proposal, feature) { feature.kind = proposal.kind }
         // A uid gone from the plan names nothing any more.
         if feature.sourceUID.map({ !uids.contains($0) }) ?? true {
             feature.sourceUID = proposal.sourceUID ?? feature.sourceUID

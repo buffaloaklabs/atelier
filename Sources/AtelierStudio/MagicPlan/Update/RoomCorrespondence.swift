@@ -212,6 +212,19 @@ public struct RoomCorrespondence: Sendable, Equatable {
             addedOpenings: added)
     }
 
+    /// `room` with itself: every wall and opening is its own partner.
+    static func identity(of room: Room) -> RoomCorrespondence {
+        let walls = room.walls.map(\.id)
+        let openings = room.openings.map(\.id)
+        let own = Dictionary(walls.map { ($0, [$0]) }, uniquingKeysWith: { first, _ in first })
+        return RoomCorrespondence(
+            shift: .zero, aligned: room,
+            wallIDs: Dictionary(walls.map { ($0, $0) }, uniquingKeysWith: { first, _ in first }), wallSources: own,
+            wallTargets: own,
+            openingIDs: Dictionary(openings.map { ($0, $0) }, uniquingKeysWith: { first, _ in first }),
+            matchedOpenings: openings, matchedByPosition: [], removedOpenings: [], addedOpenings: [])
+    }
+
     /// Where a point `offset` meters along the old wall `wallID` of `old` lies on `aligned`: on the corresponding wall
     /// nearest it, at its projection, kept on that wall. `nil` when the old wall has no partner.
     public func project(wallID: String, offset: Double, in old: Room) -> (wallID: String, offset: Double)? {

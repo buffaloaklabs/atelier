@@ -18,8 +18,10 @@
             var isChecking: Bool
             /// Why the review could not be made or applied, shown in the sheet.
             var problem: String?
+            /// The room's name when its own plan is read again for its built-ins (decision 1376); `nil` for an update.
+            var builtInsRoom: String?
 
-            var id: String { "\(recordID)/\(foundIndex)" }
+            var id: String { builtInsRoom == nil ? "\(recordID)/\(foundIndex)" : "built-ins/\(slug)" }
             var match: RoomUpdateMatch { RoomUpdateMatch(foundIndex: foundIndex, slug: slug, how: how) }
         }
 
@@ -57,11 +59,40 @@
             readRoomUpdate()
         }
 
-        /// Brings the proposed feature `id` in or leaves it out, and reads the review again.
-        func setRoomUpdateFeature(_ id: String, included: Bool) {
-            guard roomUpdate != nil else { return }
-            roomUpdate!.choices.features[id] = included
+        /// Reads again why each room has no stored plan to find built-ins in, by its slug, for its menu item.
+        func refreshBuiltInsProblems() {
+            builtInsProblems = Dictionary(
+                rooms.compactMap { room in
+                    let problem =
+                        room.problem
+                        ?? BuiltInsFinder.problem(
+                            forRoom: room.id, isMagicPlan: room.isMagicPlan, records: imports, house: house)?
+                        .description
+                    return problem.map { (room.id, $0) }
+                }, uniquingKeysWith: { first, _ in first })
+        }
+
+        /// Find Built-Ins in Its Plan…: opens the review of the house room `slug` over the plan it came from (decision
+        /// 1376).
+        func findBuiltIns(inRoom slug: String) {
+            guard let room = rooms.first(where: { $0.id == slug }), builtInsProblems[slug] == nil, !isAnswering,
+                !isPresentingSheet, let source = BuiltInsFinder.source(of: slug, house: house)
+            else { return }
+            roomUpdate = RoomUpdateSheetState(
+                recordID: source.record.id, foundIndex: source.foundIndex, slug: slug, how: .importRecord,
+                choices: .defaults, review: nil, isChecking: true, problem: nil, builtInsRoom: room.name)
             readRoomUpdate()
+        }
+
+        /// Brings the proposed features `ids` in or leaves them out, and reads the review again.
+        func setRoomUpdateFeatures(_ ids: [String], included: Bool) {
+            guard roomUpdate != nil else { return }
+            for id in ids { roomUpdate!.choices.features[id] = included }
+            readRoomUpdate()
+        }
+
+        func setRoomUpdateFeature(_ id: String, included: Bool) {
+            setRoomUpdateFeatures([id], included: included)
         }
 
         /// Takes the feature `id`, gone from the plan, out of the room or keeps it, and reads the review again.
@@ -87,7 +118,15 @@
             let library = importLibrary
             roomUpdateTask = Task { [weak self] in
                 let result = await Task.detached(priority: .userInitiated) {
-                    () -> Result<RoomUpdateReview, RoomUpdateError> in
+                    () -> Result<RoomUpdateReview, BuiltInsFinderError> in
+                    if state.builtInsRoom != nil {
+                        do throws(BuiltInsFinderError) {
+                            return .success(
+                                try BuiltInsFinder.review(forRoom: state.slug, house: house, choices: state.choices))
+                        } catch {
+                            return .failure(error)
+                        }
+                    }
                     do throws(RoomUpdateError) {
                         let record: ImportRecord
                         do throws(ImportLibraryError) {
@@ -99,7 +138,7 @@
                             try RoomUpdater.review(
                                 record: record, match: state.match, house: house, choices: state.choices))
                     } catch {
-                        return .failure(error)
+                        return .failure(.update(error))
                     }
                 }.value
                 guard let self, !Task.isCancelled, self.roomUpdate?.id == state.id else { return }
@@ -155,6 +194,11 @@
                 reloadPieces()
                 annotateRoom(outcome.slug)
                 var message = "Updated \(review.plan.before.name)."
+                if review.isRereading {
+                    let count = review.plan.accepted.count
+                    message =
+                        "Brought \(count) built-in\(count == 1 ? "" : "s") into \(review.plan.before.name) from its plan."
+                }
                 if !outcome.addedVariants.isEmpty {
                     message += " Saved \(outcome.addedVariants.joined(separator: ", ")) beside the earlier layouts."
                 }

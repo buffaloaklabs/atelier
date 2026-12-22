@@ -265,9 +265,9 @@ struct RoomUpdatePlanTests {
         let parts = RoomUpdateText.features(plan)
         let fireplace = try #require(parts.first { $0.hasPrefix("+ Fireplace") })
         let north = try wall(plan.room, z: 0)
-        #expect(fireplace.contains("near \(north.id), 0′ 0″ from it"))
+        #expect(fireplace.contains("against \(north.id), "))
         let radiator = try #require(parts.first { $0.hasPrefix("+ Radiator") })
-        #expect(radiator.contains("near wall-1"))
+        #expect(radiator.contains("against wall-1, "))
     }
 
     @Test func aConfirmedFeatureKeepsItsFootprintAndHeight() throws {

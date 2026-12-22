@@ -76,7 +76,7 @@ struct CaptureMagicPlanFeaturesCommandTests {
             let lines = features.lines(for: 0)
             #expect(lines[0] == "  Fixed objects:")
             #expect(lines[1].hasPrefix("    Base cabinets along wall-") && lines[1].hasSuffix("with 3 wall cabinets"))
-            #expect(lines[2...9].allSatisfy { $0.hasPrefix("      ") && $0.contains(" near wall-") })
+            #expect(lines[2...9].allSatisfy { $0.hasPrefix("      ") && $0.contains(" against wall-") })
             #expect(lines[10].hasPrefix("    ") && lines[10].contains("sland near wall-"))
             #expect(lines[11] == "    1 other object not brought over" && lines.count == 12)
             #expect(!lines.contains { $0.contains("not brought in") })

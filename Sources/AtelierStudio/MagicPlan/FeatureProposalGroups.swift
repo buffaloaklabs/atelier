@@ -22,7 +22,12 @@ public enum FeatureProposalGroups {
     /// The placed proposals by run (`CabinetRuns`), then each other placed one alone, then the unplaced ones, each part
     /// in the plan's order; a run stands where its first member in the plan does.
     public static func groups(of reading: FeatureReading, in room: Room) -> [FeatureProposalGroup] {
-        let placed = reading.proposals.filter { $0.placement == .placed }
+        groups(of: reading.proposals, in: room)
+    }
+
+    /// The same for some of a plan's `proposals`.
+    public static func groups(of proposals: [FeatureProposal], in room: Room) -> [FeatureProposalGroup] {
+        let placed = proposals.filter { $0.placement == .placed }
         let byID = Dictionary(placed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let order = Dictionary(placed.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         let features = placed.map { proposal in
@@ -34,7 +39,7 @@ public enum FeatureProposalGroups {
         let runs = CabinetRuns.find(among: features, walls: room.walls).sorted { first($0) < first($1) }
         let inRuns = Set(runs.flatMap(\.memberIDs))
         let alone =
-            placed.filter { !inRuns.contains($0.id) } + reading.proposals.filter { $0.placement != .placed }
+            placed.filter { !inRuns.contains($0.id) } + proposals.filter { $0.placement != .placed }
         return runs.map { run in
             FeatureProposalGroup(
                 id: run.id, title: title(of: run, members: run.memberIDs.compactMap { byID[$0] }),

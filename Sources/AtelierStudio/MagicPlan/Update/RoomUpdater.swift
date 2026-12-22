@@ -26,8 +26,11 @@ public struct RoomUpdateReview: Sendable {
 
     public var slug: String { plan.match.slug }
 
-    /// Whether Update may be pressed: the updated room validates.
-    public var canApply: Bool { plan.issues.isEmpty }
+    /// Whether Update may be pressed: the updated room validates, and a rereading adds something.
+    public var canApply: Bool { plan.issues.isEmpty && (!isRereading || plan.room != plan.before) }
+
+    /// Whether this reads the room's own plan again for its built-ins (`BuiltInsFinder`; decision 1376).
+    public var isRereading: Bool { plan.isRereading }
 
     /// The new variants the update would save, in manifest order of the variants they copy.
     public var newVariants: [RoomUpdateWrite.NewVariant] {
@@ -88,9 +91,12 @@ public enum RoomUpdater {
     /// owner's `choices`; the layouts are checked when `checkingLayouts`, which reads and repairs every variant and is
     /// best done off the main actor. The plan's furniture and fixed objects are read from the record's kept
     /// `plan.xml`, or from `planXML` when given, for a record not yet stored (a dry run).
+    ///
+    /// When `rereading`, `record` is the plan the room came from: only its built-ins, and the layouts they touch, can
+    /// change, and no furniture is read (decision 1376).
     public static func review(
         record: ImportRecord, match: RoomUpdateMatch, house: House, choices: RoomUpdateChoices = .defaults,
-        checkingLayouts: Bool = true, planXML: Data? = nil
+        checkingLayouts: Bool = true, planXML: Data? = nil, rereading: Bool = false
     ) throws(RoomUpdateError) -> RoomUpdateReview {
         guard record.rooms.indices.contains(match.foundIndex) else { throw .unknownFoundRoom(match.foundIndex) }
         let found = record.rooms[match.foundIndex]
@@ -121,15 +127,23 @@ public enum RoomUpdater {
                     planXML: $0, floor: found.floor ?? "", room: found.name, found: found.room,
                     names: SymbolNames(house: house))
             } ?? .none
-        let plan = RoomUpdatePlan.make(
-            old: old, oldUnconfirmed: pending.unconfirmed,
-            previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,
-            reading: reading, match: match, usedIDs: usedIDs(store),
-            closetItems: closetItems(store, in: old), facing: facing, unread: unread, choices: choices)
-        let layouts = checkingLayouts ? RoomUpdateLayouts.check(store: store, plan: plan) : []
+        let plan =
+            rereading
+            ? RoomUpdatePlan.rereading(
+                old: old, found: found, reading: reading, match: match, usedIDs: usedIDs(store),
+                pending: (pending.proposals, pending.unconfirmed), choices: choices)
+            : RoomUpdatePlan.make(
+                old: old, oldUnconfirmed: pending.unconfirmed,
+                previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,
+                reading: reading, match: match, usedIDs: usedIDs(store),
+                closetItems: closetItems(store, in: old), facing: facing, unread: unread, choices: choices)
+        // Nothing chosen yet changes no layout.
+        let layouts =
+            checkingLayouts && !(rereading && plan.room == old) ? RoomUpdateLayouts.check(store: store, plan: plan) : []
         var review = RoomUpdateReview(
             recordID: record.id, importedAt: record.importedAt, found: found, plan: plan, layouts: layouts,
-            furniture: furniture(planXML: data, found: found, house: house), activeVariant: manifest.activeVariant)
+            furniture: furniture(planXML: rereading ? nil : data, found: found, house: house),
+            activeVariant: manifest.activeVariant)
         review.variantNames = manifest.variants.map(\.name)
         review.facing = facing
         review.unread = unread
@@ -221,7 +235,7 @@ public enum RoomUpdater {
     /// Applies `review`: the room and the new variants in one store operation (`ProjectStore.updateRoom`), then the
     /// import record's found room marked `updated` with the room's remaining values to measure and MagicPlan's
     /// proposals, then the furniture added to the catalog. A failure after the room's write is a warning: the room
-    /// stays updated (decision 1050).
+    /// stays updated (decision 1050). A rereading leaves the import record as it was.
     public static func apply(
         _ review: RoomUpdateReview, house: House, at date: Date = Date()
     ) throws(RoomUpdateError) -> RoomUpdateOutcome {
@@ -258,7 +272,7 @@ public enum RoomUpdater {
         let library = ImportLibrary(house: house)
         do throws(ImportLibraryError) {
             var record = try library.record(review.recordID)
-            if record.rooms.indices.contains(review.plan.match.foundIndex) {
+            if !review.isRereading, record.rooms.indices.contains(review.plan.match.foundIndex) {
                 var found = record.rooms[review.plan.match.foundIndex]
                 // The found room stays as MagicPlan gave it, so the next update can tell what MagicPlan changed
                 // (decision 1052); the values to measure and the proposals are by the house room's IDs.

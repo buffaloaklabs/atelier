@@ -105,6 +105,53 @@
             #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.map(\.id) == ["baseCabinet-1"])
         }
 
+        /// A house whose "Made-up Living" was added from a plan with a run of three cabinets, with none brought in.
+        private func addedWithoutCabinets() throws -> (model: StudioModel, slug: String, recordID: String) {
+            let folder = try temporaryDirectory()
+            try SyntheticMagicPlanUpdate.pair(of: try fixtureCatalog.room("living-rect").validated(), cabinets: true)
+                .after.write(to: folder.appending(path: "plan"))
+            let library = ImportLibrary(house: house)
+            let record = try library.create(from: folder.appending(path: "plan"))
+            let slug = try library.add(
+                0, of: record.id, name: "Made-up Living", ceilingHeight: 2.44, roomType: .livingRoom
+            ).slug
+            return (StudioModel(house: house, playbook: nil), slug, record.id)
+        }
+
+        @Test func theSidebarItemIsOffForACaptureRoom() throws {
+            let (model, slug, recordID) = try addedWithoutCabinets()
+            #expect(model.builtInsProblems[slug] == nil)
+            #expect(model.builtInsProblems["living-rect"] == "This room did not come from a MagicPlan plan.")
+            model.findBuiltIns(inRoom: "living-rect")
+            #expect(model.roomUpdate == nil)
+            // Off too once the stored plan is gone.
+            try FileManager.default.removeItem(
+                at: ImportLibrary(house: house).url.appending(path: recordID).appending(path: "plan.xml"))
+            model.reloadImports()
+            #expect(
+                model.builtInsProblems[slug] == "The plan this room came from is not in the house's imports folder.")
+        }
+
+        @Test func findBuiltInsOpensTheReviewOverTheStoredPlan() async throws {
+            let (model, slug, _) = try addedWithoutCabinets()
+            model.findBuiltIns(inRoom: slug)
+            #expect(model.roomUpdate?.builtInsRoom == "Made-up Living" && model.isPresentingSheet)
+            await model.waitForRoomUpdate()
+            let review = try #require(model.roomUpdate?.review)
+            #expect(review.isRereading && review.plan.accepted.isEmpty && !review.canApply)
+            #expect(review.plan.offered.filter { $0.feature.kind == .baseCabinet }.count == 3)
+            // A group's box chooses all of it at once.
+            let group = try #require(RoomUpdateText.featureGroups(review.plan).first { $0.proposalIDs.count > 1 })
+            model.setRoomUpdateFeatures(group.proposalIDs, included: true)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.review?.plan.accepted == Set(group.proposalIDs))
+            await model.applyRoomUpdate()
+            #expect(model.roomUpdate == nil && model.annotation?.slug == slug)
+            let count = group.proposalIDs.count
+            #expect(model.notice?.message == "Brought \(count) built-ins into Made-up Living from its plan.")
+            #expect(try house.store(forRoom: slug).room().fixedFeatures.count == count)
+        }
+
         @Test func aRoomChangedMeanwhileKeepsTheSheetAndSaysSo() async throws {
             let (model, slug) = try await importing()
             model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)

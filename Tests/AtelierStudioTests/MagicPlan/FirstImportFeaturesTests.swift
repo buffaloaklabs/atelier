@@ -64,7 +64,7 @@ struct FirstImportFeaturesTests {
             #expect(groups[1].proposalIDs == ["mu-cab-9"] && groups[1].title == reading.proposals[8].words)
 
             let lines = reading.proposals.map { FeatureProposalGroups.line(for: $0, in: room) }
-            #expect(lines[0].hasPrefix("Base cabinet near \(wall), 0′ 0″ from it, "))
+            #expect(lines[0].hasPrefix("Base cabinet against \(wall), "))
             #expect(lines[1].contains(" · slid 0′ 1″ back inside"))
             #expect(lines.indices.filter { lines[$0].contains("slid") } == [1])
             #expect(lines.indices.filter { lines[$0].contains(" · height assumed") } == [3])
