@@ -83,6 +83,8 @@ public struct PlacementArc: Sendable, Equatable {
 public struct PlacementGuidance: Sendable, Equatable {
     public var itemID: String
     public var name: String
+    /// The drawing hides a floor piece's covered part behind the real furniture, and no other's (decision 1304).
+    public var placementClass: PlacementClass
     public var grade: PlacementGrade?
     public var color: PlacementColor
     /// The measured footprint or face, its front-left or top-left corner first; the center alone for one pinch, and
@@ -115,9 +117,9 @@ public struct PlacementGuidance: Sendable, Equatable {
         let grade = session.grades[itemID]
         let measured = Measured(session, target: target)
         var guidance = PlacementGuidance(
-            itemID: itemID, name: target.name, grade: grade, color: session.color(of: itemID), measuredOutline: [],
-            covered: [], fill: nil, arrow: nil, arc: nil, lines: [], notes: [],
-            sourceLine: PlacementText.source(session.readings[itemID], now: now),
+            itemID: itemID, name: target.name, placementClass: target.placementClass, grade: grade,
+            color: session.color(of: itemID), measuredOutline: [], covered: [], fill: nil, arrow: nil, arc: nil,
+            lines: [], notes: [], sourceLine: PlacementText.source(session.readings[itemID], now: now),
             confirmTitle: grade == .placed ? "Placed" : "Place Here Anyway",
             offersRound: CornerRegistration.mayBeRound(target))
         if let measured {

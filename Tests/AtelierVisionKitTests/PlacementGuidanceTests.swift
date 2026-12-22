@@ -92,6 +92,7 @@ struct PlacementGuidanceTests {
         #expect(made.lines.isEmpty && made.sourceLine == "Not measured" && made.color == .far)
         #expect(made.measuredOutline.isEmpty && made.covered.isEmpty && made.fill == nil)
         #expect(made.arrow == nil && made.arc == nil && !made.offersRound)
+        #expect(try made.placementClass == .floor && guidance(session([art()])).placementClass == .wall)
     }
 
     @Test func noActivePieceHasNoGuidance() throws {
@@ -283,7 +284,7 @@ struct PlacementGuidanceTests {
         var second = try self.session([stand, tv], active: "tv-1")
         try measure(&second, offset: Vec2(x: 0.1, z: 0), turn: 8)
         let turned = try guidance(second)
-        #expect(turned.covered.count >= 3 && turned.measuredOutline.count == 4)
+        #expect(turned.covered.count >= 3 && turned.measuredOutline.count == 4 && turned.placementClass == .surface)
         #expect((turned.covered + turned.measuredOutline).allSatisfy { abs($0.y - 0.51) < 1e-9 })
         #expect(abs(try #require(turned.arc).corner.y - 0.51) < 1e-9)
         // What it stands on is drawn on the floor.

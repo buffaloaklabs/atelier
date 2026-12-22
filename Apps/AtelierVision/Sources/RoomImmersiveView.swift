@@ -211,20 +211,19 @@ struct RoomImmersiveView: View {
         return simd_float4x4(AnchorPose.matrix(transform, floorHeight: tracking.floorHeight))
     }
 
-    /// The scene's outline and pieces, built apart and swapped in at once, only if this scene is still the one shown
-    /// when they are ready, so two rebuilds that overlap leave no stray pieces (decision 533).
+    /// The scene's outline at once, since it waits for nothing, and its pieces, built apart and swapped in only if this
+    /// scene is still the one shown when their models have loaded, so two rebuilds that overlap leave no stray pieces
+    /// (decision 533).
     private func rebuild() async {
         let state = piecesState
-        let newOutline = Entity()
+        outline.children.removeAll()
+        if let room = model.scene?.message.room { outline.addChild(FloorOutline.make(room)) }
         let newPieces = Entity()
-        if let scene = model.scene {
-            newOutline.addChild(FloorOutline.make(scene.message.room))
+        if model.scene != nil {
             newPieces.addChild(await PieceEntities.make(state.pieces, painted: state.paintedRugs))
         }
         guard !Task.isCancelled, piecesState == state else { return }
-        outline.children.removeAll()
         pieces.children.removeAll()
-        outline.addChild(newOutline)
         pieces.addChild(newPieces)
     }
 

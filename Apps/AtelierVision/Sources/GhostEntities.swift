@@ -104,8 +104,7 @@ enum GhostEntities {
         return item
     }
 
-    /// An active floor piece's fill, which the real furniture hides as it covers it, as the paint is hidden (decision
-    /// 847), and the triangle pointing out of its front edge, which nothing hides.
+    /// An active floor piece's fill, which the real furniture hides as it covers it, and the triangle pointing out of its front edge, which nothing hides.
     private static func addFootprint(of ghost: PlacementGhost, color: UIColor, to item: Entity) {
         let width = Float(ghost.size.width)
         let depth = Float(ghost.size.depth)
@@ -114,10 +113,7 @@ enum GhostEntities {
             mesh: .generatePlane(width: width, depth: depth),
             materials: [GuideShapes.material(color, opacity: fillOpacity)])
         fill.position.y = height
-        let hidden = Entity()
-        hidden.components.set(EnvironmentBlendingComponent(preferredBlendingMode: .occluded(by: .surroundings)))
-        hidden.addChild(fill)
-        item.addChild(hidden)
+        item.addChild(GuideShapes.hiddenBySurroundings(fill))
 
         guard ghost.hasFront else { return }
         let length = min(frontMarkerLength, min(width, depth) * frontMarkerShare)
@@ -264,6 +260,14 @@ enum GuideShapes {
         var material = UnlitMaterial(color: color)
         if opacity < 1 { material.blending = .transparent(opacity: .init(floatLiteral: opacity)) }
         return material
+    }
+
+    /// `entity` under a parent that the real furniture hides, as the paint is hidden (decision 847).
+    static func hiddenBySurroundings(_ entity: Entity) -> Entity {
+        let hidden = Entity()
+        hidden.components.set(EnvironmentBlendingComponent(preferredBlendingMode: .occluded(by: .surroundings)))
+        hidden.addChild(entity)
+        return hidden
     }
 
     /// A straight line, square in section, half its thickness past each end so that lines meeting at a corner join.

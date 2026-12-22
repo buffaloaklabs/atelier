@@ -4,8 +4,9 @@ import RealityKit
 import UIKit
 
 /// The active piece's guidance as entities in the room's frame (decision 1304): where it was measured, how much of its
-/// place it covers, and the way and the turn still to make, each where the guidance's points say, on the floor or on
-/// a wall piece's front.
+/// place it covers, and the way and the turn still to make, each where the guidance's points say, on the floor, on what
+/// a surface piece stands on or on a wall piece's front. Nothing hides them but the covered part of a floor piece, which
+/// the real furniture hides as it does the ghost's fill.
 @MainActor
 enum GuidanceEntities {
     static let outlineThickness: Float = 0.003
@@ -26,7 +27,7 @@ enum GuidanceEntities {
         let outline = guidance.measuredOutline.map { SIMD3<Float>($0) }
         addOutline(outline, to: root)
         if let covered = GuideShapes.polygon(guidance.covered.map { SIMD3<Float>($0) }, material: material) {
-            root.addChild(covered)
+            root.addChild(guidance.placementClass == .floor ? GuideShapes.hiddenBySurroundings(covered) : covered)
         }
         if let arrow = guidance.arrow {
             addArrow(from: SIMD3<Float>(arrow.from), to: SIMD3<Float>(arrow.to), material: material, to: root)
