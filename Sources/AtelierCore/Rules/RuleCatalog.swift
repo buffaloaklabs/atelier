@@ -176,6 +176,7 @@ public struct RuleCatalog: Sendable {
     func run(_ context: RuleContext, mode: EvaluationMode, ignored: [IgnoredFinding]) -> RuleRun {
         var run: [any DesignRule] = []
         var findings: [[RuleFinding]] = []
+        let parts = ClosetParts(undivided: context.layout, in: context.prepared)
         for rule in rules where mode.runsSoftRules || rule.severity == .hard {
             var found = rule.evaluate(context)
             if found.isEmpty { found = [rule.notApplicable("Nothing to check.")] }
@@ -183,7 +184,7 @@ public struct RuleCatalog: Sendable {
             run.append(rule)
             if mode == .firstHardFailure,
                 let failure = IgnoredFindings.firstUncoveredFailure(
-                    in: found, ignores: ignored, parts: ClosetParts(undivided: context.layout, in: context.prepared))
+                    in: found, ignores: ignored, parts: parts)
             {
                 findings.append(Array(found[...failure]))
                 return RuleRun(rules: run, findings: findings, stopped: true)
