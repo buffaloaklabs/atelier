@@ -93,9 +93,12 @@ struct AlignmentPanel: View {
             }
         case .anchored:
             HStack {
-                Button("Adjust") { adjust() }
+                Button("Place Pieces") { model.startPlacing() }.disabled(!model.canPlacePieces)
+                Button("Adjust") { tracking.adjustAlignment(of: model) }
                 alignAgain
             }
+            // The mode's last save may have failed as it ended.
+            if let problem = model.placementProblem { Text(problem) }
         case .trackingLost:
             Text(AlignmentText.trackingLost)
             alignAgain
@@ -166,14 +169,6 @@ struct AlignmentPanel: View {
         failure = nil
         model.alignment.accept()
         if let old, old != id { await tracking.removeAnchor(old) }
-    }
-
-    /// Adjust from where the room's anchor is in the world.
-    private func adjust() {
-        let current = model.rememberedAnchorID.flatMap { tracking.anchors[$0] }.map {
-            AnchorPose.transform(of: simd_double4x4($0.transform)).transform
-        }
-        model.alignment.adjust(from: current)
     }
 }
 

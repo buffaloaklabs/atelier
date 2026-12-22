@@ -44,6 +44,7 @@ targets:
         CFBundleShortVersionString: "0.1"
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSWorldSensingUsageDescription: Drawing Room finds your room's floor and walls to line your design up with them.
+        NSHandsTrackingUsageDescription: Drawing Room reads where you pinch a piece's corners to measure where it stands.
         NSLocalNetworkUsageDescription: Drawing Room receives rooms from Drawing Room on your Mac over this network.
         NSBonjourServices:
           - _drawingroom._tcp
