@@ -226,8 +226,8 @@
         /// `--listing-own-photo`: with an offer, add a made-up photo of the owner's, drawn at launch, as Your Photo…
         /// would (decision 1280).
         var listingOwnPhoto = false
-        /// `--listing-instruction <text>`: with `--listing-stop offer` or `prepared`, these words in the chosen photo's
-        /// box, as the owner would type them, in place of the script's reading (decision 1336).
+        /// `--listing-instruction <text>`: with `--listing-stop offer`, `prepared` or `edited`, these words in the chosen
+        /// photo's box, as the owner would type them, in place of the script's reading (decision 1336).
         var listingInstruction: String?
         /// `--finish-off <upholstery|legs>`: in the placing step, turn that part's finish off (decision 547).
         var finishOff: AppliedFinish.Part?
@@ -303,6 +303,8 @@
             case offer
             /// The offer's chosen photo prepared from the words in its box, Generate offered again (decision 1336).
             case prepared
+            /// The offer's chosen photo edited by the script's stand-in editor, Generate offered again (decision 1339).
+            case edited
             case generating
             case placing
             /// The placing step's Retexture with Tripo…, its price asked (decision 568).
@@ -642,8 +644,8 @@
             }
             if listingInstruction != nil {
                 if listingScript == nil { throw .conflicting("--listing-instruction", "without --listing-script") }
-                if listingStop != .offer && listingStop != .prepared {
-                    throw .conflicting("--listing-instruction", "without --listing-stop offer or prepared")
+                if listingStop != .offer && listingStop != .prepared && listingStop != .edited {
+                    throw .conflicting("--listing-instruction", "without --listing-stop offer, prepared or edited")
                 }
             }
             if finishOff != nil

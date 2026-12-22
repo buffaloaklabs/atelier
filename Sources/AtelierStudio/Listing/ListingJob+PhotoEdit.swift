@@ -39,6 +39,13 @@ extension ListingJob {
         return PhotoEditConsent(photo: offer.photos[index], instruction: words, estimate: estimate)
     }
 
+    /// The month's spend read again, as after an edit, and kept with the last offer; `nil` when it cannot be read.
+    public func refreshedMonthToDate() async -> Money? {
+        guard let spending = services.spending, let spent = try? await spending.monthToDate() else { return nil }
+        lastOffer?.monthToDate = spent
+        return spent
+    }
+
     /// Edits the photo the owner consented to and returns the result as a prepared photo: `PaidPhotoEdit` reserves the
     /// price, sends the original with the owner's words, waits and accounts for every way out. Unlike a generation, an
     /// edit leaves no pending record, so it never stops a later offer and is never fetched again. A consent is used

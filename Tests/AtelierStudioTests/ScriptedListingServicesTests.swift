@@ -22,7 +22,8 @@ final class ScriptedListingServicesTests {
         var assets = ScriptedListingServices.Assets(
             model: try file("model.usdz"), generatedModel: try file("generated.usdz"),
             productPhoto: try file("product.png"), roomPhoto: try file("room.png"))
-        assets.busy = .init(photo: try file("busy.png"), cutOut: try file("cut-out.png"))
+        assets.busy = .init(
+            photo: try file("busy.png"), cutOut: try file("cut-out.png"), edited: try file("edited.png"))
         return try ScriptedListingServices(
             scriptAt: fixtureCatalog.root.appending(path: "studio/\(name)"), assets: assets,
             catalogURL: folder.appending(path: "catalog")
@@ -34,6 +35,7 @@ final class ScriptedListingServicesTests {
         let finder = try #require(services.subjects as? StandInSubjectFinder)
         let instructor = try #require(services.instructor as? StandInPhotoInstructor)
         #expect(instructor.modelNames == ["stand-in"])
+        #expect(services.editor == nil)
 
         // The page's first photo is the busy one, served as the made-up busy photo; the others have no parts.
         let served = folder.appending(path: "served")
@@ -58,16 +60,28 @@ final class ScriptedListingServicesTests {
         #expect(try String(contentsOf: cutOut, encoding: .utf8) == "cut-out.png")
     }
 
+    /// Only the script that asks for an editor has one, and its every edit is the made-up image (decision 1339).
+    @Test func aScriptWithAnEditorBindsTheStandIn() async throws {
+        let services = try services("listing-script-offer-edit.json")
+        #expect(services.subjects != nil && services.instructor != nil)
+        let editor = try #require(services.editor as? StandInPhotoEditor)
+        let task = try await editor.submit(photo: folder.appending(path: "0-1.jpg"), instruction: "Made up.")
+        let edited = try await editor.waitForEdit(task, into: folder.appending(path: "edited"))
+        #expect(try String(contentsOf: edited.file, encoding: .utf8) == "edited.png")
+    }
+
     /// Every other script names no parts, so its sheet shows no box and its screenshots do not change.
     @Test func aScriptWithoutThemLeavesTheBoxHidden() throws {
         let studio = fixtureCatalog.root.appending(path: "studio")
         let names = try FileManager.default.contentsOfDirectory(atPath: studio.path)
-            .filter { $0.hasPrefix("listing-script") && $0 != "listing-script-offer-busy.json" }
+            .filter { $0.hasPrefix("listing-script") }
+            .filter { !["listing-script-offer-busy.json", "listing-script-offer-edit.json"].contains($0) }
         #expect(names.count >= 11)
         for name in names {
             let services = try services(name)
             #expect(services.subjects == nil, "\(name)")
             #expect(services.instructor == nil, "\(name)")
+            #expect(services.editor == nil, "\(name)")
         }
     }
 }

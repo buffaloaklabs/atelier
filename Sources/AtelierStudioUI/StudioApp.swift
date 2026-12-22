@@ -897,6 +897,15 @@
                     return
                 }
                 await prepareListingPhoto(model)
+            case .edited:
+                model.openListingRow(id)
+                await fillListingBox(row: id, words: options.listingInstruction, model: model)
+                guard model.canEditListingPhoto else {
+                    model.notice = .init(message: "The listing script offers no edit of the photo, so none was made.")
+                    return
+                }
+                model.editListingPhoto()
+                await waitForPreparedListingPhoto(model)
             case .generating:
                 model.openListingRow(id)
                 await fillListingBox(row: id, words: nil, model: model)
@@ -961,6 +970,11 @@
         @MainActor private static func prepareListingPhoto(_ model: StudioModel) async {
             guard case .prepare = model.listingOfferButton else { return }
             model.prepareListingPhoto()
+            await waitForPreparedListingPhoto(model)
+        }
+
+        /// Waits until the prepared or edited image can be generated from, or its failure shows.
+        @MainActor private static func waitForPreparedListingPhoto(_ model: StudioModel) async {
             for _ in 0..<1000 {
                 if case .failed = model.listingPreparation { return }
                 if case .generate = model.listingOfferButton { return }

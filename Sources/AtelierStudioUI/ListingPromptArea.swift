@@ -4,7 +4,8 @@
     import SwiftUI
 
     /// The instructions for an offer's chosen photo, under the photo picker (decision 1335): the box, and once the
-    /// photo is prepared, the original with its parts beside the image that will be sent.
+    /// photo is prepared, the original with its parts beside the image that will be sent. Where an editor is available,
+    /// the paid edit's button is there whenever the box holds words (decision 1339).
     struct ListingPromptArea: View {
         @Environment(\.studioColors) private var colors
         let model: StudioModel
@@ -32,7 +33,15 @@
                     .lineLimit(1...3)
                     .disabled(!isPhotoChosen)
                 }
-                if let preparation = model.currentListingPreparation { result(preparation) }
+                if let preparation = model.currentListingPreparation {
+                    result(preparation)
+                } else if hasEditButton {
+                    HStack {
+                        Spacer()
+                        editButton
+                    }
+                }
+                if let note = model.listingEditLine { line(note).textSelection(.enabled) }
             }
             .onAppear { draft = words }
             .onChange(of: words) { if draft != words { draft = words } }
@@ -57,9 +66,14 @@
                         MarkedListingPhoto(
                             photo: prepared.source, subjects: subjects, kept: preparation.kept,
                             toggleAt: { model.toggleListingPart(atX: $0, y: $1) },
-                            toggle: { model.toggleListingPart($0) })
+                            toggle: { model.toggleListingPart($0) }
+                        )
+                        .disabled(preparation.state == .editing)
+                    } else {
+                        // An edit redraws the whole photo, so the original has no parts to choose.
+                        OriginalListingPhoto(photo: prepared.source)
                     }
-                    PreparedListingImage(file: prepared.file) { file, isDrawn in
+                    PreparedListingImage(file: prepared.file, serial: preparation.serial) { file, isDrawn in
                         if isDrawn {
                             model.listingPreparedPhotoShown(file)
                         } else {
@@ -68,26 +82,37 @@
                     }
                 }
                 HStack(spacing: 8) {
-                    line(
-                        PhotoInstructionText.keptLine(
-                            kept: preparation.kept.count, of: prepared.subjects?.subjects.count ?? 0))
-                    if preparation.state == .preparing { ProgressView().controlSize(.small) }
+                    if preparation.state == .editing {
+                        progress(PhotoInstructionText.editingLine)
+                    } else {
+                        if let subjects = prepared.subjects {
+                            line(
+                                PhotoInstructionText.keptLine(
+                                    kept: preparation.kept.count, of: subjects.subjects.count))
+                        }
+                        if preparation.state == .preparing { ProgressView().controlSize(.small) }
+                    }
                     Spacer()
+                    editButton
                     useOriginal
                 }
                 if let problem = preparation.problem { line(problem, color: colors.hard) }
                 ForEach(prepared.notes, id: \.self) { line($0) }
             } else {
                 switch preparation.state {
-                case .preparing:
+                case .preparing: progress("Preparing the photo…")
+                case .editing:
                     HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Preparing the photo…").font(.callout).foregroundStyle(.secondary)
+                        progress(PhotoInstructionText.editingLine)
+                        Spacer()
+                        editButton
+                        useOriginal
                     }
                 case .failed(let reason):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         line(reason, color: colors.hard)
                         Spacer()
+                        editButton
                         useOriginal
                     }
                 case .idle, .ready: EmptyView()
@@ -96,7 +121,32 @@
         }
 
         private var useOriginal: some View {
-            Button("Use the Original") { model.useOriginalListingPhoto() }.controlSize(.small)
+            Button("Use the Original") { model.useOriginalListingPhoto() }.controlSize(.small).fixedSize()
+        }
+
+        private var hasEditButton: Bool {
+            model.listingEditEstimate != nil && !PhotoInstructionText.cleaned(words).isEmpty
+        }
+
+        /// Edit with Tripo at its price, the owner's consent to that one charge. It has no key of its own, so Return
+        /// never presses it, and it is prominent when the words ask for what a cut-out cannot do.
+        @ViewBuilder private var editButton: some View {
+            if hasEditButton, let price = model.listingEditEstimate {
+                let edit = Button(PhotoInstructionText.editButton(price)) { model.editListingPhoto() }
+                    .controlSize(.small).fixedSize().disabled(!model.canEditListingPhoto)
+                if model.isListingEditProminent {
+                    edit.buttonStyle(.borderedProminent)
+                } else {
+                    edit
+                }
+            }
+        }
+
+        private func progress(_ text: String) -> some View {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(text).font(.callout).foregroundStyle(.secondary)
+            }
         }
 
         private func line(_ text: String, color: Color? = nil) -> some View {
@@ -118,8 +168,8 @@
                 case .generate(let price):
                     let generate = Button("Generate for \(price.words)") { model.confirmGeneration() }
                         .disabled(!hasPhoto || row.addingOwnPhotos > 0)
-                    // Without Return it keeps the default button's look.
-                    if model.listingOfferTakesReturn(for: row) {
+                    // Without Return it keeps the default button's look, unless the edit is the prominent one.
+                    if model.listingOfferTakesReturn(for: row) || model.isListingEditProminent {
                         generate
                     } else {
                         generate.buttonStyle(.borderedProminent)
@@ -200,15 +250,32 @@
         }
     }
 
+    /// The chosen photo as it is, beside an edit of it.
+    private struct OriginalListingPhoto: View {
+        @Environment(\.studioColors) private var colors
+        let photo: URL
+
+        var body: some View {
+            DecodedListingImage(file: photo) { image in
+                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                    .border(colors.border)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("The original photo")
+        }
+    }
+
     /// The prepared image on white, as it is sent.
     private struct PreparedListingImage: View {
         @Environment(\.studioColors) private var colors
         let file: URL
+        /// The preparation's, so an image shown again by a later one is reported again.
+        let serial: Int
         /// Told the file once it is drawn, or `false` when it cannot be decoded.
         let report: (URL, Bool) -> Void
 
         var body: some View {
-            DecodedListingImage(file: file, report: report) { image in
+            DecodedListingImage(file: file, serial: serial, report: report) { image in
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
                     .background(.white)
                     .border(colors.border)
@@ -221,7 +288,13 @@
     /// An image file decoded upright off the main actor and drawn at most `previewHeight` tall; the last one stays
     /// until the next is decoded.
     private struct DecodedListingImage<Content: View>: View {
+        private struct Drawing: Equatable {
+            var file: URL
+            var serial: Int
+        }
+
         let file: URL
+        var serial = 0
         var report: (URL, Bool) -> Void = { _, _ in }
         @ViewBuilder let content: (CGImage) -> Content
         @State private var image: CGImage?
@@ -238,7 +311,7 @@
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: previewHeight)
-            .task(id: file) {
+            .task(id: Drawing(file: file, serial: serial)) {
                 let file = file
                 let decoded = await Task.detached(priority: .userInitiated) {
                     StylePhotoImages.decode(file, maximumPixels: Self.maximumPixels)

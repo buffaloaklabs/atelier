@@ -256,7 +256,7 @@
         /// `--listing-instruction` puts words in the box, so it needs a scripted offer (decision 1336).
         @Test func listingInstructionNeedsAScriptAndAnOfferStop() throws {
             let words = ["--listing-instruction", "Isolate the lounge chair."]
-            for stop in ["offer", "prepared"] {
+            for stop in ["offer", "prepared", "edited"] {
                 let options = try StudioLaunchOptions.parse(
                     ["app"] + house + script + url + ["--listing-stop", stop] + words)
                 #expect(options.listingInstruction == "Isolate the lounge chair.")
@@ -268,7 +268,7 @@
                 try StudioLaunchOptions.parse(["app"] + house + words)
             }
             let stopError = StudioLaunchOptions.ParseError.conflicting(
-                "--listing-instruction", "without --listing-stop offer or prepared")
+                "--listing-instruction", "without --listing-stop offer, prepared or edited")
             #expect(throws: stopError) {
                 try StudioLaunchOptions.parse(["app"] + house + script + url + words)
             }
@@ -285,6 +285,21 @@
             let options = try StudioLaunchOptions.parse(
                 ["app"] + house + script + url + ["--listing-stop", "prepared"])
             #expect(options.listingStop == .prepared)
+        }
+
+        /// `edited`: the photo edited by the stand-in editor, which only this script asks for (decision 1339). It holds
+        /// the busy photo's parts, so its boxes are the shapes drawn too.
+        @Test func editedIsAListingStop() throws {
+            let options = try StudioLaunchOptions.parse(["app"] + house + script + url + ["--listing-stop", "edited"])
+            #expect(options.listingStop == .edited)
+            let root = try FixtureCatalog().root
+            func decoded(_ name: String) throws -> ListingScript {
+                try ContractCoding.decoder.decode(
+                    ListingScript.self, from: Data(contentsOf: root.appending(path: "studio/\(name).json")))
+            }
+            let edited = try decoded("listing-script-offer-edit")
+            #expect(edited.editor == true && edited.reading?.needsEdit == true)
+            #expect(edited.subjects == (try decoded("listing-script-offer-busy")).subjects)
         }
 
         /// The busy script's boxes are the shapes the launch draws: outside them the made-up photo is white, and each

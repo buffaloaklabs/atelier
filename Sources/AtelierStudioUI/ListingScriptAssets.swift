@@ -71,9 +71,9 @@
             return assets
         }
 
-        /// A made-up photo with a chair, a plant and a side table on white, and the chair cut out of it with the
-        /// margin a real cut-out has (decision 1336). The three shapes fill the boxes `listing-script-offer-busy.json`
-        /// gives as its parts, which `theBusyPhotoMatchesItsScript` holds.
+        /// A made-up photo with a chair, a plant and a side table on white, the chair cut out of it with the margin a
+        /// real cut-out has, and the photo edited to the chair alone (decisions 1336 and 1339). The three shapes fill the boxes
+        /// `listing-script-offer-busy.json` gives as its parts, which `theBusyPhotoMatchesItsScript` holds.
         private static func busy(into folder: URL) throws -> ScriptedListingServices.Assets.Busy {
             let photo = folder.appending(path: "busy.png")
             try png(width: 1200, height: 1200, to: photo) { size in
@@ -89,7 +89,14 @@
                 NSRect(origin: .zero, size: size).fill()
                 busyChair(in: NSRect(x: 48, y: 48, width: 480, height: 600))
             }
-            return .init(photo: photo, cutOut: cutOut)
+            // The whole photo drawn again with the chair alone, as an edit returns it (decision 1339).
+            let edited = folder.appending(path: "busy-edited.png")
+            try png(width: 1200, height: 1200, to: edited) { size in
+                NSColor.white.setFill()
+                NSRect(origin: .zero, size: size).fill()
+                busyChair(in: NSRect(x: 360, y: 300, width: 480, height: 600))
+            }
+            return .init(photo: photo, cutOut: cutOut, edited: edited)
         }
 
         /// A rounded shape in the frame's own coordinates, from its bottom left corner.

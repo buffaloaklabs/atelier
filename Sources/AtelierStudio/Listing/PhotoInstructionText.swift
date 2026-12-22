@@ -36,6 +36,30 @@ public enum PhotoInstructionText {
     public static let editUnreadableLine =
         "The edit is counted as charged, but the image Tripo sent could not be read."
 
+    /// The edit's button, which names its price (decision 1339): "Edit with Tripo for $0.05".
+    public static func editButton(_ price: Money) -> String { "Edit with Tripo for \(price.words)" }
+    /// Shown while an edit of the chosen photo from the words in its box runs.
+    public static let editingLine = "Tripo is editing the photo…"
+    /// Shown while an edit runs whose photo or words were changed since.
+    public static let editingOtherLine =
+        "Tripo is still editing the photo for the words you had before. The edit is charged all the same, and kept "
+        + "when it is done."
+    /// Shown when the photo or the price moved between the press and the consent.
+    public static let editNotStartedLine =
+        "Nothing was charged: the photo or the price changed before the edit was sent. Press the button again."
+    /// Shown when an edit finished for an import that had ended.
+    public static let editUnusedLine =
+        "The photo's edit finished after its import ended. It was paid for and not used."
+
+    /// Shown when an edit finishes after its photo or its words were changed (decision 1339): how to get it back.
+    /// `words` are the edit's, when its photo's box no longer holds them; `otherPhoto` says another photo is chosen.
+    public static func editKeptLine(words: String?, otherPhoto: Bool) -> String {
+        let steps = [otherPhoto ? "choose its photo again" : nil, words.map { "put these words back: \($0)" }]
+        return "The edit you paid for is done, but not shown. To use it, "
+            + steps.compactMap(\.self).joined(separator: " and ")
+            + (words == nil ? "." : "")
+    }
+
     /// Whether the photo needs an instruction: Vision finds two or more objects, decision 544's check calls it busy,
     /// or it is not clean by decision 445's measure. What is unknown counts against none of them.
     public static func needsInstruction(stats: PhotoStats?, content: PhotoContent?, subjects: PhotoSubjects?) -> Bool {

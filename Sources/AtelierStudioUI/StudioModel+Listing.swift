@@ -150,7 +150,9 @@
                 return .working(review.isWallArt ? "Finding the artwork…" : "Looking for a model…")
             case .review(let review, let search?):
                 return .needsYou(ImportDecision(search.result, isWallArt: review.isWallArt))
-            case .offer: return .needsYou(.choosePhoto)
+            case .offer:
+                return listingPrompts[row.id]?.edit == nil
+                    ? .needsYou(.choosePhoto) : .working(PhotoInstructionText.editingLine)
             case .waitingToGenerate: return .waitingToGenerate
             case .waitingForOther: return .working("Waiting for another import of this product…")
             case .generating(let progress):
@@ -464,6 +466,8 @@
             guard let row = listingRow(id), !isAnySheetOpen else { return }
             switch row.phase {
             case .placing: return
+            // Stopped, and waiting for its paid edit to say what was charged (decision 1339).
+            case .offer where listingStopping.contains(id): return
             case .retextured: reopenRetexture(id)
             default:
                 openListingRowID = id
@@ -498,6 +502,11 @@
                     listingStopping.insert(id)
                     return
                 }
+            case .offer where listingPrompts[id]?.edit != nil:
+                // The paid edit's own task ends the row, once it has accounted for the charge (decision 1339).
+                listingPromptWork[id]?.edit?.cancel()
+                listingStopping.insert(id)
+                return
             default: break
             }
             endListingRow(id)

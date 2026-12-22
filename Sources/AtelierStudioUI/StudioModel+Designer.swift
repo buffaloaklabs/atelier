@@ -603,6 +603,10 @@
                     "A model is being generated. Tripo finishes it and charges for it; Drawing Room downloads it the "
                     + "next time you add this product, within 7 days. Quit anyway?"
             }
+            if isEditingAnyListingPhoto {
+                return
+                    "Tripo is editing a photo and charges for it; Drawing Room does not download it later. Quit anyway?"
+            }
             if !listingTasks.isEmpty { return "A product page is being read. Stop it and quit?" }
             // Judge Styles of All Pieces…, or a piece from its sheet or on add (decision 1396).
             if isJudgingStyles { return "Piece styles are being judged. Stop and quit?" }
@@ -618,7 +622,8 @@
             extraction?.cancel()
             let capture = captureTask
             capture?.cancel()
-            let listings = Array(listingTasks.values)
+            // A paid edit is canceled and waited for as a generation is, so its charge is counted (decision 1339).
+            let listings = Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
             for task in listings { task.cancel() }
             let judging = stopStyleJudging()
             // Whichever comes first: the tasks end, or the bound passes. Not a task group, which would wait for the
