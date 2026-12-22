@@ -52,6 +52,8 @@
             var productKeys: Set<String> = []
             /// The phase the row returns to when placing ends without a piece saved.
             var readyPhase: Phase?
+            /// The offer whose generation the owner confirmed, which a busy service brings back (decision 1341).
+            var confirmedOffer: Phase?
             /// The placing step and the retexture, set aside while Tripo retextures (decision 615).
             var stashedCapture: CaptureSheetState?
             var stashedRetexture: RetextureState?
@@ -153,7 +155,10 @@
                 return .working(review.isWallArt ? "Finding the artwork…" : "Looking for a model…")
             case .review(let review, let search?):
                 return .needsYou(ImportDecision(search.result, isWallArt: review.isWallArt))
-            case .offer: return .needsYou(.choosePhoto)
+            case .offer:
+                if isEditWaiting(in: row.id) { return .waitingToEdit }
+                return listingPrompts[row.id]?.edit == nil
+                    ? .needsYou(.choosePhoto) : .working(PhotoInstructionText.editingLine)
             case .waitingToGenerate: return .waitingToGenerate
             case .waitingForOther: return .working("Waiting for another import of this product…")
             case .generating(let progress):
@@ -341,7 +346,7 @@
                 // Stopped while it downloaded an earlier generation: the row ends and the pending record stays, to be
                 // downloaded by the next import of the product (decision 641).
                 if case .pendingGeneration = search.result {
-                    notice = Notice(message: ListingFailure.canceledAfterCharge.description)
+                    showChargeNotice(ListingFailure.canceledAfterCharge.description, in: id)
                 }
                 endListingRow(id)
                 return
@@ -434,6 +439,7 @@
                     row.phase = .review(review, search)
                 }
             }
+            listingPhotoChosen(in: id)
         }
 
         /// The notes under the model line: the page's reading and the search's, each once, since both may say the
@@ -481,8 +487,12 @@
             guard let row = listingRow(id), !isAnySheetOpen else { return }
             switch row.phase {
             case .placing: return
+            // Stopped, and waiting for its paid edit to say what was charged (decision 1339).
+            case .offer where listingStopping.contains(id): return
             case .retextured: reopenRetexture(id)
-            default: openListingRowID = id
+            default:
+                openListingRowID = id
+                listingPhotoChosen(in: id)
             }
         }
 
@@ -504,6 +514,7 @@
             guard let row = listingRow(id) else { return }
             if case .placing = row.phase { return }
             if openListingRowID == id { openListingRowID = nil }
+            if withdrawWaitingEdit(in: id) { showChargeNotice(PhotoInstructionText.editNotSentLine, in: id) }
             let task = listingTasks[id]
             task?.cancel()
             switch row.phase {
@@ -513,6 +524,11 @@
                     listingStopping.insert(id)
                     return
                 }
+            case .offer where listingPrompts[id]?.edit != nil:
+                // The paid edit's own task ends the row, once it has accounted for the charge (decision 1339).
+                listingPromptWork[id]?.edit?.cancel()
+                listingStopping.insert(id)
+                return
             default: break
             }
             endListingRow(id)
@@ -529,6 +545,7 @@
             listingConsents[id] = nil
             listingRowServices[id] = nil
             listingStopping.remove(id)
+            endListingPrompt(id)
             for next in generationLine.finish(id) { startGeneration(next) }
             leavePageReadLine(id)
             if row.phase != .placing, FileManager.default.fileExists(atPath: row.workFolder.path) {
@@ -676,6 +693,7 @@
                 offer.photos.indices.contains(index)
             else { return }
             updateListingRow(sheet.id) { $0.phase = .offer(offer, selected: index) }
+            listingPhotoChosen(in: sheet.id)
         }
 
         /// The owner's own photos, dropped anywhere on the sheet: wall art's go to its crop (decision 1199), any other
@@ -696,9 +714,12 @@
         func confirmGeneration() {
             // Generate waits for an addition of the owner's photos under way (decision 1280).
             guard let sheet = listingSheet, sheet.addingOwnPhotos == 0, let job = listingJobs[sheet.id],
-                case .offer(_, let selected?) = sheet.phase
+                case .offer(_, let selected?) = sheet.phase,
+                // Words in the box are carried out and shown before anything is paid for (decision 1335).
+                case .generate = listingOfferButton
             else { return }
             let id = sheet.id
+            let prepared = preparedListingPhoto(in: id)
             let offerPhase = sheet.phase
             importSheetWentDown(.continued, row: sheet.id)
             openListingRowID = nil
@@ -707,14 +728,18 @@
                 updateListingRow(id) { $0.phase = .waitingForOther }
                 return
             }
-            updateListingRow(id) { $0.phase = .waitingToGenerate }
+            updateListingRow(id) {
+                $0.phase = .waitingToGenerate
+                $0.confirmedOffer = offerPhase
+                $0.problem = nil
+            }
             runListing(id) { studio in
-                guard let consent = await job.confirm(photo: selected) else {
+                guard let consent = await job.confirm(photo: selected, prepared: prepared) else {
                     // The offer no longer holds the photo: back to the offer, so the row is never left waiting.
                     studio.updateListingRow(id) { $0.phase = offerPhase }
                     return
                 }
-                guard studio.listingRow(id) != nil else { return }
+                guard studio.listingRow(id) != nil, !studio.isStoppingToQuit else { return }
                 if studio.productBusyElsewhere(id) {
                     studio.updateListingRow(id) { $0.phase = .waitingForOther }
                     return
@@ -724,8 +749,9 @@
             }
         }
 
-        /// Starts row `id`'s consented generation, which has a place in the line.
+        /// Starts row `id`'s consented generation, which has a place in the line; nothing once the app is quitting.
         func startGeneration(_ id: UUID) {
+            guard !isStoppingToQuit else { return }
             guard let job = listingJobs[id], let consent = listingConsents[id], let row = listingRow(id) else {
                 for next in generationLine.finish(id) { startGeneration(next) }
                 return
@@ -743,6 +769,8 @@
                     studio.listingConsents[id] = nil
                     for next in studio.generationLine.finish(id) { studio.startGeneration(next) }
                 }
+                // The quit may have begun since this task was made.
+                guard !studio.isStoppingToQuit else { return }
                 do throws(ListingFailure) {
                     let entry = try await job.generate(consent) { [weak studio] progress in
                         Task { @MainActor in studio?.showGenerationProgress(progress, in: id) }
@@ -764,9 +792,11 @@
                     switch error {
                     case .canceledAfterCharge:
                         studio.endListingRow(id)
-                        studio.notice = Notice(message: error.description)
+                        studio.showChargeNotice(error.description, in: id)
                     case .canceled:
                         studio.endListingRow(id)
+                    case .generation(.busy):
+                        await studio.returnToOffer(id, after: error, job: job)
                     case .alreadyGenerating:
                         // Another row paid first: give up the place in line, then wait for its model (decisions 611,
                         // 612 and 643).
@@ -778,6 +808,21 @@
                     }
                 }
             }
+        }
+
+        /// Brings row `id` back to the offer it was confirmed from, its photo, words and prepared image as they were, so
+        /// Generate can be pressed again after a busy service started and charged nothing (decision 1341).
+        private func returnToOffer(_ id: UUID, after failure: ListingFailure, job: ListingJob) async {
+            let month = await job.refreshedMonthToDate()
+            guard let row = listingRow(id) else { return }
+            if listingStopping.contains(id) { return endListingRow(id) }
+            guard let offer = row.confirmedOffer else { return fail(id, failure) }
+            updateListingRow(id) {
+                $0.phase = month.map(offer.withMonthToDate) ?? offer
+                $0.problem = failure.description
+            }
+            showChargeNotice(failure.description, in: id)
+            rowLeftWork(id)
         }
 
         /// Downloads the library's model the owner accepted, in the background.

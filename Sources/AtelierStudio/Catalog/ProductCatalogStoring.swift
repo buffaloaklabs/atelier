@@ -32,6 +32,12 @@ public protocol ProductCatalogStoring: Sendable {
     /// Every pending generation and retexture that reads and has not expired by `now`, which a launch resumes
     /// (decision 613).
     func pendingGenerations(now: Date) -> [PendingGeneration]
+    /// Keeps a prepared photo, `file`, whose bytes' SHA-256 is `sha256`, until the last pending record naming it is
+    /// removed: `catalog/pending/inputs/<sha256>.png` (decision 1331). Refuses a digest that is not 64 lowercase
+    /// hexadecimal characters, so the name cannot leave `inputs/`.
+    func keepInput(_ file: URL, sha256: String) throws(CatalogError)
+    /// The kept prepared photo whose SHA-256 is `sha256`; `nil` when none is kept.
+    func input(sha256: String) -> URL?
 }
 
 /// What a new catalog entry is made from; the store assigns the ID, the files and the dates.
@@ -51,12 +57,15 @@ public struct CatalogEntryDraft: Sendable, Equatable {
     public var selection: ProductSelection?
     /// The hand the model shows, when the photo it was generated from named one (decision 543).
     public var modelHand: Handedness?
+    /// How the photo the model was generated from was prepared, when it was; the store copies the kept image named by
+    /// its `preparedSHA256` into the entry (decision 1331).
+    public var generationInput: GenerationInput?
 
     public init(
         identifiers: [ProductIdentifier], name: String, maker: String? = nil, dimensions: ItemSize? = nil,
         price: PriceSighting? = nil, productURL: String, photoURLs: [String] = [], provenance: CatalogProvenance,
         frontTurnDegrees: Double = 0, planOutline: [Vec2]? = nil, outlineBounds: OutlineBounds? = nil,
-        selection: ProductSelection? = nil, modelHand: Handedness? = nil
+        selection: ProductSelection? = nil, modelHand: Handedness? = nil, generationInput: GenerationInput? = nil
     ) {
         self.identifiers = identifiers
         self.name = name
@@ -71,6 +80,7 @@ public struct CatalogEntryDraft: Sendable, Equatable {
         self.outlineBounds = outlineBounds
         self.selection = selection
         self.modelHand = modelHand
+        self.generationInput = generationInput
     }
 }
 

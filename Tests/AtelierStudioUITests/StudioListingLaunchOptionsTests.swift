@@ -1,9 +1,10 @@
 #if os(macOS)
+    import AppKit
     import AtelierCore
-    import AtelierStudio
     import Foundation
     import Testing
 
+    @testable import AtelierStudio
     @testable import AtelierStudioUI
 
     /// `--listing-script`, `--listing-url`, `--listing-stop` and `--listing-photo` (decision 451).
@@ -278,6 +279,92 @@
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-url", "--compare-all")) {
                 try StudioLaunchOptions.parse(["app"] + house + script + url + ["--compare-all"])
+            }
+        }
+
+        /// `--listing-instruction` puts words in the box, so it needs a scripted offer (decision 1336).
+        @Test func listingInstructionNeedsAScriptAndAnOfferStop() throws {
+            let words = ["--listing-instruction", "Isolate the lounge chair."]
+            for stop in ["offer", "prepared", "edited"] {
+                let options = try StudioLaunchOptions.parse(
+                    ["app"] + house + script + url + ["--listing-stop", stop] + words)
+                #expect(options.listingInstruction == "Isolate the lounge chair.")
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting(
+                    "--listing-instruction", "without --listing-script")
+            ) {
+                try StudioLaunchOptions.parse(["app"] + house + words)
+            }
+            let stopError = StudioLaunchOptions.ParseError.conflicting(
+                "--listing-instruction", "without --listing-stop offer, prepared or edited")
+            #expect(throws: stopError) {
+                try StudioLaunchOptions.parse(["app"] + house + script + url + words)
+            }
+            #expect(throws: stopError) {
+                try StudioLaunchOptions.parse(
+                    ["app"] + house + script + url + ["--listing-stop", "generating"] + words)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.missingValue("--listing-instruction")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + url + ["--listing-instruction"])
+            }
+        }
+
+        @Test func preparedIsAListingStop() throws {
+            let options = try StudioLaunchOptions.parse(
+                ["app"] + house + script + url + ["--listing-stop", "prepared"])
+            #expect(options.listingStop == .prepared)
+        }
+
+        /// `edited`: the photo edited by the stand-in editor, which only this script asks for (decision 1339). It holds
+        /// the busy photo's parts, so its boxes are the shapes drawn too.
+        @Test func editedIsAListingStop() throws {
+            let options = try StudioLaunchOptions.parse(["app"] + house + script + url + ["--listing-stop", "edited"])
+            #expect(options.listingStop == .edited)
+            let root = try FixtureCatalog().root
+            func decoded(_ name: String) throws -> ListingScript {
+                try ContractCoding.decoder.decode(
+                    ListingScript.self, from: Data(contentsOf: root.appending(path: "studio/\(name).json")))
+            }
+            let edited = try decoded("listing-script-offer-edit")
+            #expect(edited.editor == true && edited.reading?.needsEdit == true)
+            #expect(edited.subjects == (try decoded("listing-script-offer-busy")).subjects)
+        }
+
+        /// The busy script's boxes are the shapes the launch draws: outside them the made-up photo is white, and each
+        /// box is as tight as its shape.
+        @Test func theBusyPhotoMatchesItsScript() throws {
+            let folder = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let busy = try #require(try ListingScriptAssets.write(into: folder).busy)
+            let decoded = try ContractCoding.decoder.decode(
+                ListingScript.self,
+                from: Data(
+                    contentsOf: try FixtureCatalog().root.appending(path: "studio/listing-script-offer-busy.json")))
+            let parts = try #require(decoded.subjects?.first)
+            let bitmap = try #require(NSBitmapImageRep(data: Data(contentsOf: busy.photo)))
+            let (width, height) = (Double(bitmap.pixelsWide), Double(bitmap.pixelsHigh))
+            #expect(width == Double(decoded.photoStats[0].pixelWidth))
+            var bounds: [Int: (left: Int, top: Int, right: Int, bottom: Int)] = [:]
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
+                for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+                    let color = try #require(bitmap.colorAt(x: x, y: y))
+                    guard min(color.redComponent, color.greenComponent, color.blueComponent) < 0.98 else { continue }
+                    let part = parts.first { $0.holds((Double(x) + 0.5) / width, (Double(y) + 0.5) / height) }
+                    guard let number = part?.number else {
+                        Issue.record("a mark outside every box at \(x), \(y)")
+                        return
+                    }
+                    let old = bounds[number] ?? (x, y, x, y)
+                    bounds[number] = (min(old.left, x), min(old.top, y), max(old.right, x), max(old.bottom, y))
+                }
+            }
+            for part in parts {
+                let drawn = try #require(bounds[part.number])
+                #expect(abs(Double(drawn.left) - part.x * width) <= 8)
+                #expect(abs(Double(drawn.top) - part.y * height) <= 8)
+                #expect(abs(Double(drawn.right) - (part.x + part.width) * width) <= 8)
+                #expect(abs(Double(drawn.bottom) - (part.y + part.height) * height) <= 8)
             }
         }
 

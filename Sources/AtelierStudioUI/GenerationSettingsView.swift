@@ -86,7 +86,7 @@
     }
 
     /// Settings > Generation: the month's cap and this month's spend, the Tripo key in the Keychain, and the models chosen
-    /// for the style judge and the designer conversation.
+    /// for the style judge, the photo instructions and the designer conversation.
     struct GenerationSettingsView: View {
         let dataDirectory: URL
         var spending: (any GenerationSpending)?
@@ -108,6 +108,13 @@
         let styleJudgeSetting: PieceStyleJudgeSetting
         @State private var styleJudgeModel = ""
 
+        /// The models that can read photo instructions, and where the owner's choice is kept (decision 1335); with no
+        /// such model the section is left out. Without a setting given it is `none`, so no pane reads or writes the
+        /// owner's choice by omission (decision 1336).
+        let instructionModels: [String]
+        let instructionSetting: PhotoInstructionSetting
+        /// The model used, `PhotoInstructionSetting.offValue`, or empty for a stored model no longer offered.
+        @State private var instructionModel = ""
         /// The models the designer conversation offers, and where the owner's choice is kept (decisions 1212 and 1214).
         let editParserModels: [String]
         let editParserSetting: EditParserSetting
@@ -118,9 +125,15 @@
             boardLocation: HouseBoardLocation = HouseBoardLocation(defaults: .standard),
             styleJudgeModels: [String] = [],
             styleJudgeSetting: PieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard),
+            instructionModels: [String] = [],
+            instructionSetting: PhotoInstructionSetting = .none,
             editParserModels: [String] = [],
             editParserSetting: EditParserSetting = EditParserSetting(defaults: .standard)
         ) {
+            self.instructionModels = instructionModels
+            self.instructionSetting = instructionSetting
+            _instructionModel = State(
+                initialValue: Self.shownInstructionModel(instructionSetting, among: instructionModels))
             self.editParserModels = editParserModels
             self.editParserSetting = editParserSetting
             _editParserModel = State(initialValue: editParserSetting.chosenModel(among: editParserModels) ?? "")
@@ -173,6 +186,7 @@
                             .keyboardShortcut(.defaultAction)
                     }
                 }
+                if !instructionModels.isEmpty { instructionSection }
                 Section("Style judge") {
                     Picker("Model", selection: $styleJudgeModel) {
                         Text("None chosen").tag("")
@@ -268,6 +282,42 @@
             .onChange(of: draft) { saved = false }
         }
 
+        /// The picker's value for `setting`: Off, the model used, or empty when the stored one is no longer offered.
+        static func shownInstructionModel(_ setting: PhotoInstructionSetting, among models: [String]) -> String {
+            setting.isOff ? PhotoInstructionSetting.offValue : setting.chosenModel(among: models) ?? ""
+        }
+
+        /// The model that reads a generation's photo instructions (decision 1335).
+        private var instructionSection: some View {
+            Section("Photo instructions") {
+                Picker("Read photo instructions with:", selection: $instructionModel) {
+                    if instructionModel.isEmpty { Text("None chosen").tag("") }
+                    ForEach(instructionModels, id: \.self) { Text($0).tag($0) }
+                    Text("Off").tag(PhotoInstructionSetting.offValue)
+                }
+                .onChange(of: instructionModel) {
+                    // Only a choice is stored: the model shown because none was chosen is not.
+                    guard
+                        instructionModel != Self.shownInstructionModel(instructionSetting, among: instructionModels)
+                    else { return }
+                    if instructionModel == PhotoInstructionSetting.offValue {
+                        instructionSetting.turnOff()
+                    } else if !instructionModel.isEmpty {
+                        instructionSetting.choose(instructionModel)
+                    }
+                }
+                if let unusable = instructionSetting.unusableChoice(among: instructionModels) {
+                    Text(unusable).font(.callout).foregroundStyle(colors.hard)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(
+                    "Suggests instructions for a photo that shows more than the product, and reads yours to choose the "
+                        + "parts to keep. Each reading is one call, counted in the ledger."
+                )
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
         private func chooseBoardFolder() {
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
@@ -299,7 +349,7 @@
                     // A screenshot never shows the owner's chosen folder: a throwaway suite holds none.
                     boardLocation: HouseBoardLocation(
                         defaults: UserDefaults(suiteName: "atelier-settings-shot-\(UUID().uuidString)") ?? .standard),
-                    styleJudgeSetting: .none,
+                    styleJudgeSetting: .none, instructionSetting: .none,
                     // Only a script's made-up model, since no other screenshot launch has a parser.
                     editParserModels: model.editParser?.choices ?? [], editParserSetting: .none)
                 HStack {

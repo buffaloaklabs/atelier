@@ -34,6 +34,7 @@ public enum ContractSchemas {
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self, LearnedTargets.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
+            GenerationInput.self, GenerationInput.Edit.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self, SurfaceTile.self,
@@ -1167,14 +1168,48 @@ extension CatalogEntry: SchemaDescribed {
                 "outlineBounds": OutlineBounds.reference,
                 "selection": ProductSelection.reference,
                 "modelHand": .cases(of: Handedness.self),
+                "generationInput": GenerationInput.reference,
                 "createdAt": .date,
                 "updatedAt": .date,
             ],
             optional: [
                 "maker", "dimensions", "modelFile", "fullModelFile", "planOutline", "outlineBounds", "selection",
-                "modelHand",
+                "modelHand", "generationInput",
             ],
             description: "catalog/<id>/entry.json in the data directory: one product in the local model catalog.")
+    }
+}
+
+extension GenerationInput: SchemaDescribed {
+    public static let schemaName = "GenerationInput"
+    public static var jsonSchema: JSONSchema {
+        let digest = JSONSchema.string(enum: nil, pattern: "^[0-9a-f]{64}$", description: "A SHA-256 in lowercase hex.")
+        return .record(
+            [
+                "instruction": .string(
+                    enum: nil, pattern: nil,
+                    description: "The owner's words, at most \(GenerationInput.maximumInstructionLength) characters."),
+                "method": .cases(of: Method.self),
+                "sourceSHA256": digest,
+                "sourceURL": .text,
+                "ownPhoto": .boolean,
+                "preparedSHA256": digest,
+                "preparedFile": .const(GenerationInput.preparedFileName),
+                "instructionModel": .text,
+                "edit": Edit.reference,
+            ],
+            optional: ["instruction", "sourceURL", "ownPhoto", "preparedFile", "instructionModel", "edit"],
+            description: "How a generation's photo was prepared before it was sent: the owner's instruction, a cut-out "
+                + "or an edit, the photo it started from and the image sent.")
+    }
+}
+
+extension GenerationInput.Edit: SchemaDescribed {
+    public static let schemaName = "GenerationEdit"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["service": .text, "model": .text, "requestID": .text, "cost": Money.reference],
+            description: "A paid edit of a generation's photo: the service, its model, its task and its cost.")
     }
 }
 

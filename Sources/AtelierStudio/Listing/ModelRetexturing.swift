@@ -104,6 +104,8 @@ public final class StandInRetexturer: ModelRetexturing {
         case running
         /// The service refuses every request.
         case rejecting
+        /// The service is busy with another task and refuses every request (decision 1341).
+        case busy
         /// Every create request's answer is lost (decision 453).
         case losingAnswer
         /// Every task is accepted and waiting for it times out, so it stays pending.
@@ -138,6 +140,7 @@ public final class StandInRetexturer: ModelRetexturing {
             $0.requests.append(request)
         }
         if case .rejecting = mode { throw .rejected(code: 2010, message: "made-up refusal") }
+        if case .busy = mode { throw .busy }
         if case .losingAnswer = mode { throw .outcomeUnknown("made-up dropped connection") }
         return SubmittedGeneration(
             taskID: "made-up-texture-\(UUID().uuidString.prefix(8).lowercased())", submittedAt: Date())
@@ -164,6 +167,7 @@ public final class StandInRetexturer: ModelRetexturing {
             progress(GenerationProgress(fraction: 0.5, status: "running"))
             while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
             throw .canceled
+        case .busy: throw .busy
         case .rejecting, .tooLarge: throw .rejected(code: 2010, message: "made-up refusal")
         case .losingAnswer: throw .outcomeUnknown("made-up dropped connection")
         case .timingOut: throw .timedOut

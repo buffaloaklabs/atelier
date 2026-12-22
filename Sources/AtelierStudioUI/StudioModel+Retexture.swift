@@ -179,8 +179,9 @@
         /// The owner's consent to the price shown: the retexture paid for (or the earlier one downloaded), mirrored as
         /// the Mac's finish is, and both drawn side by side. From an import's placing step it runs in the background:
         /// the placing step is set aside on the import's row, which shows the progress and asks for the comparison
-        /// when it is back (decision 615).
+        /// when it is back (decision 615). Nothing starts once the app is quitting (decision 1341).
         func confirmRetexture() {
+            guard !isStoppingToQuit else { return }
             guard let state = retexture, case .offering(let offer) = state.phase, let job = retextureJob else { return }
             if RetextureText.overCap(offer) || RetextureText.mustDiscard(offer) { return }
             if state.target == .placing, let rowID = captureSheet?.returnTo?.listingRowID, listingRow(rowID) != nil {

@@ -44,25 +44,7 @@
                 "input": modelToken, "texture_prompt": prompt, "texture_quality": request.quality.rawValue,
                 "pbr": true,
             ]
-            let encoded: Data
-            do {
-                encoded = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-            } catch {
-                throw .rejected(code: -1, message: "The request could not be written.")
-            }
-            if Task.isCancelled { throw .canceled }
-            // Once the create request is sent, only Tripo's own refusal is certain (decision 453).
-            let created = try await send(
-                HTTPRequest(
-                    url: Self.baseURL.appending(path: "models/texture"), method: "POST",
-                    headers: ["Content-Type": "application/json"], body: encoded),
-                key: key, answerMayBeLost: true)
-            guard let taskID = (created["data"] as? [String: Any])?["task_id"] as? String,
-                PendingGeneration.isValidTaskID(taskID)
-            else {
-                throw .outcomeUnknown("Tripo accepted the request but named no task")
-            }
-            return SubmittedGeneration(taskID: taskID, submittedAt: clock())
+            return try await createTask("models/texture", request: body, key: key)
         }
 
         public func waitForRetexture(

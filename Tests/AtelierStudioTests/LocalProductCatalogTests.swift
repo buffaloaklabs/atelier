@@ -254,4 +254,125 @@ struct LocalProductCatalogTests {
         #expect(try catalog.freeID(for: "pending") == "pending-2")
         #expect(try catalog.freeID(for: "made-up-chair-0123456789") == "made-up-chair-0123456789")
     }
+
+    // MARK: A generation's prepared photo (decision 1331)
+
+    /// Made-up image bytes and their digest.
+    private func preparedImage(in folder: URL, _ text: String = "made-up prepared image") throws -> (URL, String) {
+        let file = folder.appending(path: "prepared-\(UUID().uuidString).png")
+        let data = Data(text.utf8)
+        try data.write(to: file)
+        return (file, SHA256Digest.hex(of: data))
+    }
+
+    private func pending(_ taskID: String, input digest: String?) -> PendingGeneration {
+        var record = PendingGeneration(
+            taskID: taskID, service: "tripo", identifiers: [url], name: "Made-Up Lounge Chair", maker: nil,
+            productURL: "https://shop.example.com/p/made-up-lounge-chair", photoURL: "https://images.example.com/1.jpg",
+            estimate: Money(amount: Decimal(string: "0.3")!, currency: "USD"), ledgerReservationID: nil,
+            submittedAt: LocalProductCatalogTests.date)
+        record.input = digest.map { input(prepared: $0) }
+        return record
+    }
+
+    private func input(prepared digest: String) -> GenerationInput {
+        GenerationInput(
+            instruction: "Keep only the chair.", method: .cutOut, sourceSHA256: String(repeating: "c", count: 64),
+            sourceURL: "https://images.example.com/1.jpg", preparedSHA256: digest)
+    }
+
+    @Test func aKeptInputOutlivesTheWorkFolder() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = LocalProductCatalog(url: root.appending(path: "catalog"))
+        let work = root.appending(path: "work")
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+        let (file, digest) = try preparedImage(in: work)
+        #expect(catalog.input(sha256: digest) == nil)
+        try catalog.keepInput(file, sha256: digest)
+        try FileManager.default.removeItem(at: work)
+        let kept = try #require(catalog.input(sha256: digest))
+        #expect(kept.path.hasSuffix("catalog/pending/inputs/\(digest).png"))
+        #expect(try Data(contentsOf: kept) == Data("made-up prepared image".utf8))
+        // Keeping it again is harmless, and leaves no temporary file behind.
+        let (again, _) = try preparedImage(in: root)
+        try catalog.keepInput(again, sha256: digest)
+        let names = try FileManager.default.contentsOfDirectory(atPath: kept.deletingLastPathComponent().path)
+        #expect(names == ["\(digest).png"])
+        // The pending listing never reads `inputs/` as a record.
+        #expect(catalog.pendingGenerations(now: LocalProductCatalogTests.date).isEmpty)
+    }
+
+    @Test func keepInputRefusesADigestThatIsNotHex() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = LocalProductCatalog(url: root.appending(path: "catalog"))
+        let (file, digest) = try preparedImage(in: root)
+        for bad in [
+            "../" + String(digest.dropFirst(3)), digest.uppercased(), String(digest.dropLast()), digest + "0",
+            String(repeating: "g", count: 64),
+        ] {
+            #expect(throws: CatalogError.self, "\(bad)") { try catalog.keepInput(file, sha256: bad) }
+            #expect(catalog.input(sha256: bad) == nil)
+        }
+        #expect(catalog.input(sha256: digest) == nil)
+    }
+
+    @Test func addCopiesTheKeptInputIntoTheEntry() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = LocalProductCatalog(url: root.appending(path: "catalog"), now: { LocalProductCatalogTests.date })
+        let (file, digest) = try preparedImage(in: root)
+        try catalog.keepInput(file, sha256: digest)
+        var kept = draft([gtin, url])
+        kept.generationInput = input(prepared: digest)
+        let entry = try catalog.add(kept, workingModel: try fakeModel(in: root), fullModel: nil, photos: [])
+        #expect(entry.generationInput?.preparedFile == GenerationInput.preparedFileName)
+        let copied = catalog.url.appending(path: entry.id).appending(path: GenerationInput.preparedFileName)
+        #expect(try Data(contentsOf: copied) == Data("made-up prepared image".utf8))
+        #expect(try catalog.entry(id: entry.id) == entry)
+        // The pending copy stays until its pending record is removed.
+        #expect(catalog.input(sha256: digest) != nil)
+
+        // A kept image that is gone: the entry is cataloged with the record and no file.
+        var gone = draft([ProductIdentifier.gtin(Self.otherGTIN)!])
+        gone.generationInput = input(prepared: String(repeating: "e", count: 64))
+        let without = try catalog.add(gone, workingModel: try fakeModel(in: root), fullModel: nil, photos: [])
+        #expect(without.generationInput != nil)
+        #expect(without.generationInput?.preparedFile == nil)
+        #expect(
+            FileManager.default.fileExists(
+                atPath: catalog.url.appending(path: without.id).appending(path: GenerationInput.preparedFileName).path)
+                == false)
+    }
+
+    @Test func removingThePendingRecordRemovesItsInput() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = LocalProductCatalog(url: root.appending(path: "catalog"))
+        let (file, digest) = try preparedImage(in: root)
+        try catalog.keepInput(file, sha256: digest)
+        try catalog.addPending(pending("made-up-task-a", input: digest))
+        try catalog.addPending(pending("made-up-task-b", input: digest))
+        #expect(
+            catalog.pendingGenerations(now: LocalProductCatalogTests.date).map(\.taskID) == [
+                "made-up-task-a", "made-up-task-b",
+            ])
+        try catalog.removePending(taskID: "made-up-task-a")
+        #expect(catalog.input(sha256: digest) != nil)
+        try catalog.removePending(taskID: "made-up-task-b")
+        #expect(catalog.input(sha256: digest) == nil)
+    }
+
+    @Test func anExpiredPendingRecordTakesItsInputWithIt() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = LocalProductCatalog(url: root.appending(path: "catalog"))
+        let (file, digest) = try preparedImage(in: root)
+        try catalog.keepInput(file, sha256: digest)
+        try catalog.addPending(pending("made-up-task-c", input: digest))
+        let eightDays = LocalProductCatalogTests.date.addingTimeInterval(8 * 86_400)
+        #expect(try catalog.pending(matching: [url], now: eightDays) == nil)
+        #expect(catalog.input(sha256: digest) == nil)
+    }
 }

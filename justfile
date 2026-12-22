@@ -345,6 +345,16 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-catalog-hit --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-cataloged.json" --listing-url "$product"
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-own-photo --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop offer --listing-own-photo
+        # A made-up photo of a chair, a side table and a plant, its parts and its reading the script's own (no Vision and
+        # no model call): the box holding the made-up suggestion, then the photo prepared from it (decision 1336).
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-instruction --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-busy.json" --listing-url "$product" --listing-stop offer
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-prepared --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-busy.json" --listing-url "$product" --listing-stop prepared
+        # The same photo edited by a stand-in editor, which only this script has, so the other shots show no edit button
+        # (decision 1339); then other words typed, so the edit is offered back.
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edited --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edited
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edit-kept --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edit-kept
+        # The edit waiting its turn behind a made-up one, in the sheet and in its row (decision 1341).
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edit-waiting --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edit-waiting
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-hand --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-stop offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-generating --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop generating
         # The page's fabric and walnut legs baked in the placing step, painted a made-up flat tint by the stand-in

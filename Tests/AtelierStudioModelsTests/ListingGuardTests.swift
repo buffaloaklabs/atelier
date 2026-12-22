@@ -154,6 +154,28 @@ struct ListingGuardTests {
         #expect(found.isEmpty, "\(found)")
     }
 
+    /// `atelier listing edit-photo` pays Tripo for an edit unless an editor is bound or no key is saved (decision
+    /// 1338).
+    @Test func noTestEditsAPhotoForReal() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() where Self.editsAPhotoForReal(text) {
+            found.append("\(name): runs listing edit-photo without binding the editor")
+        }
+        #expect(found.isEmpty, "\(found)")
+        // The guard sees both ways of running the command, and lets a bound one through.
+        let parsed = "ListingCommand.EditPhoto" + ".parse(arguments)"
+        #expect(Self.editsAPhotoForReal(parsed))
+        #expect(Self.editsAPhotoForReal("[\"listing\", " + "\"edit-photo\", photo]"))
+        #expect(!Self.editsAPhotoForReal("ListingCommand.$editor" + ".withValue(editor) { \(parsed) }"))
+    }
+
+    private static func editsAPhotoForReal(_ text: String) -> Bool {
+        let runs = text.contains("\"edit-photo" + "\"") || text.contains("EditPhoto" + ".parse")
+        let bound =
+            text.contains("$editor" + ".withValue") || text.contains("$secrets" + ".withValue(InMemorySecretStore())")
+        return runs && !bound
+    }
+
     /// `atelier listing read` looks a product up in the data directory's dataset index unless a lookup is bound, so
     /// every test that runs it binds one, and no test logs to the owner's data directory (decision 452).
     @Test func noTestLooksUpTheOwnersDatasets() throws {
