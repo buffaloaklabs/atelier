@@ -22,7 +22,7 @@
             floorGroupExpanded[title] ?? true
         }
 
-        /// The sidebar's piece groups by kind, filtered by `piecesFilter`.
+        /// The sidebar's piece groups by kind, filtered by `piecesFilter` and the search field.
         var pieceGroups: [SidebarGroups.KindGroup] {
             let visible: [Piece] =
                 switch piecesFilter {
@@ -31,12 +31,20 @@
                 case .chosen:
                     pieces.filter { $0.status == .owned || $0.status == .chosen }
                 }
-            return SidebarGroups.kinds(visible)
+            return SidebarGroups.kinds(visible.filter { PieceSearch.matches($0, pieceSearch) })
         }
 
-        /// Whether the piece kind group for `kind` is expanded; expanded by default.
+        var isSearchingPieces: Bool { !PieceSearch.words(pieceSearch).isEmpty }
+
+        /// Whether the piece kind group for `kind` is expanded; expanded by default, and always during a search, so no
+        /// match is hidden in a closed group (decision 1416).
         func isKindGroupExpanded(_ kind: FurnitureKind) -> Bool {
-            kindGroupExpanded[kind] ?? true
+            isSearchingPieces || kindGroupExpanded[kind] ?? true
+        }
+
+        /// Opens or closes a kind's group, which stays as it was before a search once the search is cleared.
+        func setKindGroup(_ kind: FurnitureKind, expanded: Bool) {
+            if !isSearchingPieces { kindGroupExpanded[kind] = expanded }
         }
     }
 #endif
