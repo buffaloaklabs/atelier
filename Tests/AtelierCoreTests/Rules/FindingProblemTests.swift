@@ -213,6 +213,21 @@ struct FindingProblemTests {
             "closedShare under door-1 media"
         ),
         ("furnitureScale", "share of wall-1 it spans", "sofaToWall under wall-1"),
+        (
+            "doorwayUncrowded", "clear along wall-4 from door-1 to tv-stand-1",
+            "clearBeside under door-1 tv-stand-1 wall-4"
+        ),
+        ("conversationDistance", "distance between seat centers", "distance under"),
+        ("tvViewingDistance", "distance in screen diagonals", "diagonals under"),
+        ("seatingFacesFocal", "sideways offset from the focal point", "offset under"),
+        ("seatFacesRoom", "angle to the focal point of zone 'reading'", "focalAngle under reading"),
+        ("rugSizing", "past the left end of sofa-1", "pastSofaEnd under left sofa-1"),
+        ("deskChairAtDesk", "turn from facing sofa-1", "chairAngle under sofa-1"),
+        ("diningClearance", "clear behind the diners on the left side", "clearBehindDiners under left"),
+        (
+            "ceilingLightCentered", "offset from the middle of zone 'media' as a share of its extent",
+            "groupShare under media"
+        ),
     ])
     func aMeasurementIsNamedByItsKeyAndIDs(rule: String, name: String, words: String) throws {
         let (room, layout) = try IgnoredReportTests.livingRect("good")
