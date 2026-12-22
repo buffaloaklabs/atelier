@@ -28,6 +28,8 @@ enum DirectEdits {
     ///   else `ConversationConstants.defaultMoveStep` with a note that says so, cut in every direction so the footprint
     ///   stops at the first wall whose segment it meets (`WallSweep`), touching its inner face, with a note naming that
     ///   wall. An item in a closet meets the closet's own walls, and one in the room the room's, so none crosses between.
+    ///   A floor item that would end on a cabinet standing on the floor stops at the first one it meets, and is refused
+    ///   when it would still stand on one (decision 1368); one that ends past it, or under a hung one, is not stopped.
     /// - `rotate`: facing an item, an opening's middle or a wall's nearest point, the yaw `RoomDirections.facing` gives;
     ///   a quarter left adds 90°, a quarter right takes 90° away, a half turn adds 180°. `EditApplier` then takes the
     ///   nearest yaw the item may take, or refuses (decision 229).
@@ -91,6 +93,7 @@ enum DirectEdits {
         case .back: unit = -box.forward
         }
         var moved = asked
+        var stoppedAt: String?
         var notes = distance == nil ? [ConversationText.defaultStep(item.id)] : []
         // An item in a closet is held by the closet's own walls (decision 1219).
         let closet = EditResolver.closet(of: item, in: room)
@@ -104,9 +107,30 @@ enum DirectEdits {
                 return .refused(ConversationText.alreadyAgainst(item.id, wallID: wall))
             }
             moved = stop.distance
+            stoppedAt = wall
+        }
+        let cabinets =
+            item.occupiesFloor ? room.room.fixedFeatures.filter { $0.blocksFloor && $0.kind.isCabinetry } : []
+        func cabinet(under distance: Double) -> FixedFeature? {
+            var landed = box
+            landed.center = box.center + unit * distance
+            return cabinets.first { $0.footprint.shape.overlaps(landed.shape) }
+        }
+        if let under = cabinet(under: moved) {
+            guard
+                let stop = WallSweep.contact(
+                    of: box, along: unit, features: cabinets, tolerance: room.constants.containmentTolerance),
+                stop.distance < moved, cabinet(under: stop.distance) == nil
+            else { return .refused(ConversationText.wouldStandOn(item.id, featureID: under.id)) }
+            guard stop.distance > ConversationConstants.boundTolerance else {
+                return .refused(ConversationText.alreadyAgainst(item.id, wallID: stop.wallID))
+            }
+            moved = stop.distance
+            stoppedAt = stop.wallID
+        }
+        if let stoppedAt {
             notes.append(
-                ConversationText.stoppedAtWall(
-                    wall, short: asked - stop.distance, ofDefaultStep: distance == nil))
+                ConversationText.stoppedAtWall(stoppedAt, short: asked - moved, ofDefaultStep: distance == nil))
         }
         return .resolved(
             Resolved(

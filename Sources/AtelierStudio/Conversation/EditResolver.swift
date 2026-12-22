@@ -9,6 +9,9 @@ import Foundation
 /// and size, and a swap in place, whose repair may move what stands in the same closet. No search takes an item into a
 /// closet or out of one, and no move crosses a closet's wall (`crossesAClosetsWall`). So `EditApplier` is always given `placesInClosets`, as `EditSession` gives it for a step with a
 /// request (decision 1219).
+///
+/// A built-in cabinet is a fixed feature of the room, not an item: an edit of one is refused in words that name it, and
+/// a move stops at one standing on the floor (decision 1368).
 public enum EditResolver {
     /// Off the main actor. The direct edits (move, rotate, resize, remove, lock, unlock) become one proposal, applied in
     /// order. A request may hold at most one edit resolved by search, and each of its proposals carries the direct
@@ -31,9 +34,16 @@ public enum EditResolver {
         solve: @escaping AlternativeResolution.Solve
     ) async -> EditResolution {
         guard !edits.isEmpty else { return .question("What should change in this layout?") }
+        var cabinets: [String] = []
+        for id in edits.flatMap({ cabinetry(changedBy: $0, in: context) }) where !cabinets.contains(id) {
+            cabinets.append(id)
+        }
+        let edits = edits.filter { cabinetry(changedBy: $0, in: context).isEmpty }
+        guard !edits.isEmpty else { return .refusal(ConversationText.builtIn(cabinets)) }
         let searches = edits.filter(\.isResolvedBySearch)
         let dropped = searches.dropFirst().map(ConversationText.oneRequestAtATime)
-        let direct = directPart(edits.filter { !$0.isResolvedBySearch }, in: context)
+        var direct = directPart(edits.filter { !$0.isResolvedBySearch }, in: context)
+        if !cabinets.isEmpty { direct.notes.insert(ConversationText.builtIn(cabinets), at: 0) }
 
         guard let search = searches.first else {
             return directResolution(direct, extraNotes: dropped, in: context)
@@ -43,6 +53,20 @@ public enum EditResolver {
             search, base: direct.layout, holding: direct.placedItemIDs, in: context, shouldStop: shouldStop,
             solve: solve)
         return finish(resolution, of: search, direct: direct, dropped: dropped, in: context)
+    }
+
+    /// The IDs of the room's cabinetry `edit` asks to change, which it names by ID or in words; none when it changes an
+    /// item of the layout or anything else (decision 1368).
+    static func cabinetry(changedBy edit: RequestedEdit, in context: EditResolverContext) -> [String] {
+        let name: String
+        switch edit {
+        case .move(let itemID, _, _), .rotate(let itemID, _), .resize(let itemID, _), .remove(let itemID),
+            .lock(let itemID), .unlock(let itemID), .swap(let itemID, _), .tryAlternative(.item(let itemID)):
+            name = itemID
+        case .add, .restyle, .changeZoneIntent, .tryAlternative: return []
+        }
+        guard context.layout.item(name) == nil else { return [] }
+        return context.room.room.cabinetry(named: name).map(\.id)
     }
 
     /// A search's result with the request's direct edits: its question as it is; its refusal as a note on the direct
