@@ -174,7 +174,8 @@ public enum ClosetAdjacency {
 
     /// How far behind `opening`'s wall the nearest edge of `edges` it faces is, straight out from the opening's center;
     /// `nil` when none is parallel to the wall and within `reach`. An edge up to `containmentTolerance` in front of the
-    /// wall counts as on it, as `Room.validated()` allows a closet's to be.
+    /// wall counts as on it, as `Room.validated()` allows a closet's to be. Only the center must meet the edge, so every
+    /// opening `Room.facingEdge` accepts, whose ends may reach past the edge's corners by the same tolerance, is found.
     private static func distance(from opening: Opening, of room: Room, to edges: [Segment], reach: Double) -> Double? {
         guard let span = opening.segment(in: room), let inward = opening.inwardNormal(in: room) else { return nil }
         let outward = inward * -1

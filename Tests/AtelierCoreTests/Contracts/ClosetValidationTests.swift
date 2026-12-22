@@ -120,6 +120,23 @@ struct ClosetValidationTests {
             ])
     }
 
+    /// An importer rounds outlines to 0.1 mm, so a door as wide as its closet may end a hair past the corner: up to the
+    /// containment tolerance is allowed, and the closet still reads as a room with its door cut to the edge.
+    @Test(arguments: [(0.0, true), (0.0001, true), (0.02, false)])
+    func aDoorAsWideAsTheClosetMayEndAHairPastItsCorner(past: Double, isAccepted: Bool) throws {
+        // door-6 runs from z = 1.6 to 2.8.
+        for ends in [(top: 1.6, bottom: 2.8 - past), (top: 1.6 + past, bottom: 2.8)] {
+            let room = hall([closet(box(top: ends.top, bottom: ends.bottom), openingIDs: ["door-6"])])
+            #expect(closetPaths(room) == (isAccepted ? [] : ["/closets/0/openingIDs/0"]), "\(ends)")
+            guard isAccepted else { continue }
+            let valid = try room.validated()
+            let inside = try #require(valid.closets?.first?.asRoom(in: valid), "\(ends)")
+            let door = try #require(inside.opening("door-6"))
+            #expect(abs(door.width - (1.2 - past)) < 1e-9)
+            #expect(try PreparedRoom(valid).closets.map(\.closetID) == ["closet-1"])
+        }
+    }
+
     @Test func aClosetReachingIntoTheRoomIsReported() {
         // A five-sided closet through door-6 whose corner at z = 0.5 pokes through wall-2 into the hall.
         func poking(by depth: Double) -> Room {

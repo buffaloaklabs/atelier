@@ -105,7 +105,8 @@ extension Closet {
     ///
     /// The facing edge runs against the room's wall, as two neighboring counterclockwise outlines do, so the hinge's
     /// end is read from where it physically is: the same end of the doorway, named from the closet's side. The
-    /// opening is centered where its center meets the edge, straight out through the wall (decision 1314).
+    /// opening is centered where its center meets the edge, straight out through the wall (decision 1314). One that
+    /// reaches past a corner of the closet, by the tolerance validation allows, is cut to the edge (decision 1311).
     public func asRoom(in room: Room) -> Room? {
         let polygon = self.polygon.normalized()
         guard polygon.vertices.count >= 3, !openingIDs.isEmpty else { return nil }
@@ -124,9 +125,13 @@ extension Closet {
             let edge = edges[edgeIndex]
             let direction = edge.direction
             let along = { (point: Vec2) in (point - edge.a).dot(direction) }
+            let center = along(span.midpoint)
+            let near = max(center - opening.width / 2, 0)
+            let width = min(center + opening.width / 2, edge.length) - near
+            let isWhole = abs(width - opening.width) <= 1e-9
             var placed = Opening(
                 id: opening.id, kind: opening.kind == .passage ? .passage : .door, wallID: walls[edgeIndex].id,
-                offset: along(span.midpoint) - opening.width / 2, width: opening.width,
+                offset: near, width: isWhole ? opening.width : width,
                 sillHeight: opening.sillHeight, height: opening.height)
             if var swing = opening.swing {
                 swing.direction = swing.direction.map { $0 == .inward ? .outward : .inward }

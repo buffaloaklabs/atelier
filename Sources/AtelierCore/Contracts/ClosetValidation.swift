@@ -11,7 +11,8 @@ extension Room {
     /// among the room's closets, openings, walls and fixed features. Each opening it names must exist, be a closet door
     /// or a passage, be named by no other closet, and face the closet: an edge of the closet parallel to the opening's
     /// wall within `Closet.parallelTolerance`, which both ends of the opening, moved straight out through the wall,
-    /// meet from `containmentTolerance` in front of the wall line to `Closet.maximumWallGap` behind it.
+    /// meet, or miss by at most `containmentTolerance` past its corner, from `containmentTolerance` in front of the wall
+    /// line to `Closet.maximumWallGap` behind it.
     func validatedClosets(
         outline: Polygon?, openings movedOpenings: [Opening], walls rebuiltWalls: [Wall],
         into issues: inout IssueList
@@ -172,7 +173,9 @@ extension Room {
     }
 
     /// The index in `polygon.edges` of the first edge `opening`, on `wall`, faces (decision 1311), or `nil` when it
-    /// faces none. `Closet.asRoom(in:)` places the opening on it (decision 1314).
+    /// faces none. `Closet.asRoom(in:)` places the opening on it (decision 1314). `tolerance`, in meters, is how far in
+    /// front of the wall the edge may lie and how far past the edge's corners an end of the opening may reach, since an
+    /// importer rounds the closet's outline and the opening apart.
     static func facingEdge(of opening: Opening, on wall: Wall, in polygon: Polygon, tolerance: Double) -> Int? {
         let direction = wall.segment.direction
         let outward = -wall.inwardNormal
@@ -188,7 +191,7 @@ extension Room {
                 let offset = edge.a - end
                 let distance = offset.cross(d) / denominator
                 let along = offset.cross(outward) / denominator
-                let slack = 1e-6 / edge.length
+                let slack = tolerance / edge.length + 1e-9
                 return distance >= -tolerance && distance <= Closet.maximumWallGap + 1e-9
                     && along >= -slack && along <= 1 + slack
             }

@@ -194,6 +194,24 @@ struct ClosetAdjacencyTests {
             ])
     }
 
+    /// A reach-in whose doors span its full width, drawn exactly as wide as its door and 0.1 mm narrower, as rounding may
+    /// leave it (decision 1311).
+    @Test(arguments: [0.0, 0.0001])
+    func aClosetAsWideAsItsDoorIsProposed(narrower: Double) throws {
+        // The door is 0.8 m wide, from z = 1.1 to 1.9 on the bedroom's east wall.
+        var closet = room("Closet", x: 3.12, width: 0.6)
+        let (top, bottom) = (1.1, 1.9 - narrower)
+        closet.points = [
+            Vec2(x: 0, z: top), Vec2(x: 0.6, z: top), Vec2(x: 0.6, z: bottom), Vec2(x: 0, z: bottom),
+        ]
+        let result = try run(plan([room("Bedroom", x: 0, items: [door(wall: 1)]), closet]))
+        let proposal = try #require(
+            result.rooms[0].adjoining.first, "\(closetNotes(result.rooms[1]).map(\.message))")
+        #expect(proposal.recognized && proposal.closet.openingIDs.count == 1)
+        let attached = try result.rooms[0].extracted.room.answering(.addCloset(proposal.closet, door: nil))
+        #expect(try PreparedRoom(attached).closets.map(\.closetID) == ["closet-1"])
+    }
+
     /// An opening over a counter leads nowhere a person walks (decision 631), so it ties no closet.
     @Test func aPassThroughTiesNoCloset() throws {
         let passThrough = Export.ItemSpec(
