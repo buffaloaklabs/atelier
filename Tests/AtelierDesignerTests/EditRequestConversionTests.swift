@@ -232,6 +232,70 @@ struct EditRequestConversionTests {
         #expect(parsed == .question("Which style? Made-up bold or Made-up calm?"))
     }
 
+    /// Every optional string of the wire, with an edit that reads it: `LenientSchema` fills one
+    /// a CLI's model left out with an empty string.
+    private static let optionalFields:
+        [(name: String, edit: EditWire, field: WritableKeyPath<EditWire, String?> & Sendable)] = [
+            ("itemID", EditWire(type: "lock"), \.itemID),
+            ("direction", EditWire(type: "move", itemID: "sofa-1"), \.direction),
+            ("targetID", EditWire(type: "add", kind: "plant"), \.targetID),
+            ("distance", EditWire(type: "move", itemID: "sofa-1", direction: "left"), \.distance),
+            ("turn", EditWire(type: "rotate", itemID: "sofa-1"), \.turn),
+            ("resize", EditWire(type: "resize", itemID: "sofa-1"), \.resize),
+            ("width", EditWire(type: "resize", itemID: "sofa-1", resize: "size", depth: "a foot"), \.width),
+            ("depth", EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "a foot"), \.depth),
+            ("height", EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "a foot"), \.height),
+            ("priceCeiling", EditWire(type: "swap", itemID: "sofa-1"), \.priceCeiling),
+            ("kind", EditWire(type: "add"), \.kind),
+            ("zoneID", EditWire(type: "add", kind: "plant"), \.zoneID),
+            ("pieceID", EditWire(type: "add", kind: "plant"), \.pieceID),
+            ("profileID", EditWire(type: "swap", itemID: "sofa-1"), \.profileID),
+            ("purpose", EditWire(type: "changeZoneIntent", zoneID: "reading"), \.purpose),
+            ("scope", EditWire(type: "tryAlternative"), \.scope),
+            ("scopeID", EditWire(type: "tryAlternative", scope: "zone"), \.scopeID),
+        ]
+
+    @Test(arguments: optionalFields.indices)
+    func aBlankFieldReadsAsOneLeftOut(index: Int) {
+        let (name, edit, field) = Self.optionalFields[index]
+        for blank in ["", " \n"] {
+            var wire = edit
+            wire[keyPath: field] = blank
+            #expect(convert([wire]) == convert([edit]), "\(name)")
+            // The issue too, seen beside an edit that is read.
+            let lock = EditWire(type: "lock", itemID: "sofa-1")
+            #expect(convert([wire, lock]) == convert([edit, lock]), "\(name)")
+        }
+    }
+
+    /// A field added to the wire joins the table above.
+    @Test func theBlankFieldTableHoldsEveryOptionalString() {
+        let optional = Mirror(reflecting: EditWire(type: "lock")).children
+            .filter { type(of: $0.value) == String?.self }.compactMap(\.label)
+        #expect(Set(optional) == Set(Self.optionalFields.map(\.name)))
+    }
+
+    /// The answer of a model that fills every field it does not use with an empty string.
+    @Test func anAnswerWithEveryUnusedFieldBlankIsRead() {
+        func filled(_ edit: EditWire) -> EditWire {
+            var edit = edit
+            for (_, _, field) in Self.optionalFields where edit[keyPath: field] == nil { edit[keyPath: field] = "" }
+            edit.sizeWords = edit.sizeWords ?? [""]
+            edit.otherWords = edit.otherWords ?? [""]
+            return edit
+        }
+        let edits = [
+            EditWire(type: "swap", itemID: "sofa-1", sizeWords: ["smaller"]), EditWire(type: "add", kind: "plant"),
+        ]
+        let read = convert(edits.map(filled))
+        #expect(read == convert(edits))
+        guard case .edits(let two, let dropped) = read else {
+            Issue.record("Expected edits, got \(read)")
+            return
+        }
+        #expect(two.count == 2 && dropped.isEmpty)
+    }
+
     @Test func swapKeepsTheOwnersWords() {
         let words = "Swap the made-up coffee table for something narrower in walnut"
         let parsed = convert(

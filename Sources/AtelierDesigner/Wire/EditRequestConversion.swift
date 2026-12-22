@@ -90,7 +90,8 @@ public enum EditRequestConversion {
         let profileTitles: [String: String]
         let pieceIDs: Set<String>
 
-        func read(_ edit: EditWire) throws(Drop) -> RequestedEdit {
+        func read(_ wire: EditWire) throws(Drop) -> RequestedEdit {
+            let edit = Self.withoutBlanks(wire)
             switch edit.type {
             case "move":
                 let itemID = try item(edit.itemID, field: "itemID")
@@ -322,6 +323,25 @@ public enum EditRequestConversion {
         }
 
         // MARK: - Words
+
+        /// Every optional string of the wire; a test holds this list complete.
+        private static var optionalFields: [WritableKeyPath<EditWire, String?>] {
+            [
+                \.itemID, \.direction, \.targetID, \.distance, \.turn, \.resize, \.width, \.depth, \.height,
+                \.priceCeiling, \.kind, \.zoneID, \.pieceID, \.profileID, \.purpose, \.scope, \.scopeID,
+            ]
+        }
+
+        /// `edit` with each blank field left out: `LenientSchema` fills a field a CLI's model left out with an empty
+        /// string.
+        static func withoutBlanks(_ edit: EditWire) -> EditWire {
+            var edit = edit
+            for field in optionalFields
+            where edit[keyPath: field]?.allSatisfy(\.isWhitespace) == true {
+                edit[keyPath: field] = nil
+            }
+            return edit
+        }
 
         /// "The Floor Lamp" → `floor-lamp`.
         static func normalized(_ text: String) -> String {
