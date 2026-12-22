@@ -15,6 +15,7 @@ struct SolverIgnoreTests {
                 identity.flatMap { IgnoredFinding(finding, identity: $0, note: nil, at: SolverFixtures.date) }
             }.first)
         layout.ignoredFindings = [ignore]
+        // `SolverInput` takes items, not a layout, so only the kept items reach the solver.
         input.keptItems = layout.items
         let output = SolverRun(input: input).run()
         #expect(!output.layouts.isEmpty)

@@ -272,8 +272,8 @@ struct HillClimb {
     /// an item whose wiggle moves the score by more than `wiggleTolerance` is stepped, with what rests on it, to the
     /// best-scoring pose within `steadyReach` (1 cm steps along the axes and the diagonals, the nearer on a tie) that
     /// passes the hill-climb's screens, keeps the layout valid, pushes no saturated finding further out
-    /// (`worsensSaturated`) and itself survives the wiggle; it stays where it is when none does. When any was stepped and none is
-    /// left unsteady, every item of `recheck` is wiggled once more. What cannot be made steady, or was left unchecked when the
+    /// (`worsensSaturated`), makes no ignored finding worse and itself survives the wiggle; it stays where it is
+    /// when none does. When any was stepped and none is left unsteady, every item of `recheck` is wiggled once more. What cannot be made steady, or was left unchecked when the
     /// evaluations ran out, is listed in `unsteady`.
     func steady(
         _ start: Layout, report startReport: RuleReport, items: [String], recheck: [String], evaluationLimit: Int
@@ -303,8 +303,8 @@ struct HillClimb {
             guard shaky else { continue }
             let supports = Resting.supports(of: layout.items, tolerance: room.constants.restingTolerance)
             // Every offset within reach is judged at once, as far as the evaluations allow, nearest first; of those
-            // that keep the layout valid, pass the climb's screens, push no saturated finding further out and survive
-            // the wiggle, the best-scoring is taken, the nearer on a tie.
+            // that keep the layout valid, pass the climb's screens, push no saturated finding further out, make no
+            // ignored finding worse and survive the wiggle, the best-scoring is taken, the nearer on a tie.
             let affordable = min(offsets.count, max(budgetLeft(), 0) / (1 + Self.wiggles.count))
             let base = layout
             let baseReport = report
@@ -315,7 +315,9 @@ struct HillClimb {
                 else { return nil }
                 let next = search.evaluate(trial, mode: .scores)
                 let nextScore = search.objective(next, of: trial)
-                guard next.isValid, !Self.worsensSaturated(before: baseReport, after: next) else {
+                guard next.isValid, !Self.worsensSaturated(before: baseReport, after: next),
+                    IgnoredFindings.worsened(before: baseReport.ignores, after: next.ignores) == nil
+                else {
                     return (trial, next, nextScore, false, 1)
                 }
                 let (still, more) = fragile(trial, score: nextScore, items: [id])
@@ -402,13 +404,14 @@ struct HillClimb {
     }
 
     /// Whether `next`, whose objective is `nextScore`, is a move worth keeping over `current`, whose objective is
-    /// `currentScore`, before the wiggle: valid, an objective more than `minimumGain` higher, and pushing no saturated
-    /// finding further out.
+    /// `currentScore`, before the wiggle: valid, an objective more than `minimumGain` higher, pushing no saturated
+    /// finding further out and making no ignored finding worse (`IgnoredFindings.worsened`).
     func qualifies(_ next: RuleReport, score nextScore: Double, over current: RuleReport, score currentScore: Double)
         -> Bool
     {
         next.isValid && nextScore > currentScore + Self.minimumGain
             && !Self.worsensSaturated(before: current, after: next)
+            && IgnoredFindings.worsened(before: current.ignores, after: next.ignores) == nil
     }
 
     /// Every move open to `item`.
