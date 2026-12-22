@@ -61,14 +61,17 @@ struct TasteGuardTests {
     // MARK: - What measures reads no taste
 
     /// `FinishGuardTests.guardedFolders` (AtelierCoreTests), repeated since that target's tests are out of reach here;
-    /// `theGuardedFoldersAreTheFinishGuards` keeps the two the same.
+    /// `theGuardedFoldersAreTheFinishGuards` keeps the two the same, but for `tasteFolder`.
     private static let guardedFolders = [
         "Sources/AtelierCore/Rules", "Sources/AtelierCore/Solver", "Sources/AtelierCore/Repair",
         "Sources/AtelierCore/Improve", "Sources/AtelierCore/Placement", "Sources/AtelierCore/Render",
         "Sources/AtelierDesigner", "Sources/AtelierCore/Critique", "Sources/AtelierCore/Profiles",
         "Sources/AtelierEvals",
-        "Sources/AtelierStudio/Designer",
+        "Sources/AtelierStudio/Designer", "Sources/AtelierStudio/Suggestions", "Sources/AtelierStudio/PieceStyles",
     ]
+
+    /// The taste log's own folder, which the finish guard covers and this one cannot (decision 1365).
+    private static let tasteFolder = "Sources/AtelierStudio/Taste"
 
     /// The taste names that `text`, a file in `folder`, may not hold. `Profiles` holds the learned targets and their
     /// fit, since an accepted target reaches the personal profile by design; no other folder names them.
@@ -90,7 +93,7 @@ struct TasteGuardTests {
         // Between quotation marks: every second part.
         let folders = list.split(separator: "\"", omittingEmptySubsequences: false).enumerated()
             .filter { !$0.offset.isMultiple(of: 2) }.map { String($0.element) }
-        #expect(folders.sorted() == Self.guardedFolders.sorted())
+        #expect(folders.sorted() == (Self.guardedFolders + [Self.tasteFolder]).sorted())
     }
 
     @Test func nothingThatMeasuresNamesTheLog() throws {
