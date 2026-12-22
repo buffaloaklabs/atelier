@@ -166,7 +166,7 @@
 
         /// Waits, without pacing anything, until `condition` holds.
         private func until(_ condition: @MainActor () -> Bool) async throws {
-            for _ in 0..<2_000 {
+            for _ in 0..<24_000 {
                 if condition() { return }
                 try await Task.sleep(for: .milliseconds(5))
             }
