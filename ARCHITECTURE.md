@@ -990,6 +990,65 @@ owner's device check is `docs/anchored-viewer.md`.
   carries `EnvironmentBlendingComponent(.occluded(by: .surroundings))`, so real furniture in front hides it. A wall
   with no real wall found near it keeps its plan line, and the panel names it.
 
+#### Placing pieces
+
+Place Pieces, in the headset's panel once a room is anchored, guides the owner in moving the real furniture to match
+the layout (decisions 1290 to 1305). Core measures (`Sources/AtelierCore/Placement/`), `AtelierVisionKit` holds the
+mode and every word, and the app reads the hands and draws. The Mac, the link and the layout take no part: what the
+headset measures never changes the design. The owner's check is steps 23 to 37 of `docs/anchored-viewer.md`.
+
+- **Classes and targets** (`PlacementTargets`, decisions 1293 and 1294). Every item with a real size is a target, in one
+  of four classes (`PlacementClass`): a `ceilingLight` is ceiling whatever its mount, and any other item floor, surface
+  or wall by its mount. Its ghost is the design's pose, moved with the real wall (`WallSnap`) for a wall piece and for a
+  floor piece whose back is within 5 cm of a plan wall; a surface piece's moves with its support's. Footprints are
+  rectangles. Items naming the same piece, or with no piece and the same kind, class and size, are twins.
+- **Order** (`PlacementOrder`, decision 1295). Ceiling pieces, rugs, floor pieces against a wall, the other floor
+  pieces, surface pieces after their supports, then wall pieces along each wall; floor pieces go largest first, and
+  twins together. It is a suggestion: the owner may choose any piece. After Placed or Skip, the first piece still to
+  place from the top becomes active (decision 1300).
+- **Measuring** (`CornerRegistration`, `WallRegistration`, decisions 1296, 1297 and 1299). A pinch is the thumb tip
+  within 1.5 cm of the index fingertip for 0.3 s (`TouchRegistration`), read by hand tracking in an ARKit session of its
+  own (`PieceTracking`), with a permission asked at the first Place Pieces; refused, the owner places by eye.
+
+  | Piece | Pinches | Gives |
+  |---|---|---|
+  | Floor or surface | Two adjacent corners, the pair farthest from walls and other pieces | Position and turn |
+  | The same, said to be round (width and depth within 1 cm) | Two sides at its widest | Position |
+  | Floor lamp, table lamp or plant | One, at its base | Position |
+  | Wall | Top-left corner, then bottom-right | Position along the wall, height and tilt |
+  | Ceiling | One, on the floor under the fixture | Position |
+
+  A new reading of a twin goes to the twin's target that makes the total slide least (`TwinAssignment`). A pinched
+  length more than 2″ from the piece's own, or corners that look swapped, asks the owner to check.
+- **Tolerances** (`PlacementGrade`, decisions 1291 and 1292). A piece's grade is the worst of its parts': placed, near
+  or else far. A placed grade holds until a part passes the last column. The values are `PlacementConstants`', which is
+  the source when this table and the code differ.
+
+  | Part | Graded for | Placed within | Near within | No longer placed past |
+  |---|---|---|---|---|
+  | Slide (along the wall for a wall piece) | Every class | 2″ | 6″ | 3″ |
+  | Turn | Floor, surface | 2° | 10° | 3° |
+  | Height | Wall | 1″ | 4″ | 1½″ |
+  | Tilt | Wall, when two pinches resolve 1° (a diagonal past about 5′ 4″) | 1° | 5° | 1.5° |
+
+  Blue is far, warming toward amber as the piece nears; amber is near and green placed (`PlacementColor`, decision
+  1302). `PlacementGuidance` gives the outline, the covered part, the arrow, the arc and the words, which are
+  `PlacementText`'s alone.
+- **The record** (`PlacementMemory`, decisions 1298 and 1300). A reading never places a piece; the owner does, with
+  Placed, or Place Here Anyway with no reading or one outside tolerance. Each `PlacementRecord` holds the status (placed
+  or skipped), the measured pose and its source, the design's pose at the time and whether it was placed anyway, in
+  `placements.json` on the headset, keyed by room and layout, so a relaunch keeps what was placed.
+- **Edits from the Mac** (`PlacementSession`, decisions 1301 and 1303). When an edit moves a placed item's design, its
+  measured pose is graded against the new target under the "no longer placed" tolerances: still placed, the record
+  stays; else the piece goes back to be placed with its old reading, and says that the design moved. A record with no
+  measurement, or placed anyway, goes when the design itself moved past them. A resized or removed item loses its
+  record. The real walls seen changing never removes one. The mode ends on Done, Adjust, Align Again or another room.
+- **At the ceiling** the headset measures only the floor point pinched. It does not measure whether that point is
+  straight under the fixture, the fixture's height, its drop or its turn, or anything on the ceiling.
+- **Drawing** (`GhostEntities`, `GuidanceEntities`, `PlacementPanel`, decision 1304). Every ghost is a box drawn as its
+  edges; only an active floor piece's fill is hidden by the real furniture. The active ghost adds its numbered marks,
+  its card and its model while far. The viewer's own pieces are hidden, not taken down, until Done.
+
 ## Key design decisions
 
 - **One coordinate frame.** Core, the model-facing types and RealityKit share one frame, so there is no conversion layer to get wrong.
