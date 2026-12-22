@@ -308,4 +308,56 @@ struct CheckCommandTests {
         #expect(brief.contains("\nIgnored:\n  \(finding.ruleID) (\(name)): "), "\(brief)")
         #expect(brief.hasSuffix("ignored 1969-12-31\n"), "\(brief)")
     }
+
+    /// The whole report of a fixture layout with nothing ignored, as text.
+    @Test func aReportWithoutIgnoresIsPinned() throws {
+        let expected = """
+            VALID · soft score 0.98 · Bed on the long wall (bedroom-rect-good) in Bedroom, rectangular (bedroom-rect)
+
+            Hard rules:
+              Every hard rule passes.
+
+            Soft rules that lost score, most first:
+              balance  Visual balance: score 0.64 × weight 1, lost 0.36
+                pass (0.64) The furniture's center is 2′ 8½″ from the room's center, 0.15 (ideal at most 0.10) of its diagonal.
+                    offset of the furniture's center: 0.15; ideal 0.00 to 0.10; acceptable 0.00 to 0.25
+              frontIsOpen  Open in front: score 0.84 × weight 2, lost 0.31
+                pass (0.81) Six-drawer dresser has 3′ 0″ (ideal at least 3′ 6″, 3′ 0″ scores 0.80) clear in front.
+                    clear in front of dresser-1: 3′ 0″ (0.92 m); ideal at least 3′ 6″ (1.07 m); 0.8 at \
+            3′ 0″ (0.91 m); acceptable at least 1′ 6″ (0.46 m)
+
+            """
+        #expect(try check(["bedroom-rect", "good"]).output == expected)
+    }
+
+    /// A floating sofa's `wallAnchoring`, deferred to the profile, came back worse: it stays deferred, and the block
+    /// says how.
+    @Test func aWorseDeferredFindingIsListedAndDoesNotFail() throws {
+        let catalog = FixtureCatalog(root: fixturesRoot)
+        let room = try catalog.room("living-rect")
+        var layout = try catalog.layout(room: "living-rect", variant: "sofa-floating-awkward-gap")
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+        let index = try #require(
+            report.findings.firstIndex { $0.ruleID == "wallAnchoring" && $0.itemIDs == ["sofa-1"] && $0.canBeIgnored })
+        let identity = try #require(report.findingIdentities[index])
+        var ignore = try #require(
+            IgnoredFinding(
+                report.findings[index], identity: identity, note: nil, at: Date(timeIntervalSince1970: 0)))
+        // Ignored when it scored in full, so it scores worse now.
+        ignore.score = 1
+        layout.ignoredFindings = [ignore]
+        let result = try checkUnderPlaybook([
+            "living-rect", try write(layout), "--profile", "classical-symmetry",
+        ])
+        #expect(result.status == 0)
+        #expect(result.output.contains("DEFERRED wallAnchoring → floated (sofa-1)"), "\(result.output)")
+        #expect(!result.output.contains("FAIL (0.00) \(report.findings[index].message)"), "\(result.output)")
+        #expect(result.output.contains(" without deferrals · 0 ignored, soft score "), "\(result.output)")
+        let name = RuleCatalog.displayName(of: "wallAnchoring")
+        #expect(
+            result.output.contains(
+                "\nIgnored:\n  Worse than when ignored: wallAnchoring (\(name)): sofa-1 — it scored 1.00 and now scores "
+            ),
+            "\(result.output)")
+    }
 }

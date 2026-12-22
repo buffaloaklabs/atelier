@@ -274,12 +274,13 @@ public struct CritiqueLoop: Sendable {
                             revisionKept: false, failure: state.records.last?.failure))
                     continue
                 }
-                let record = state.revise(index, with: answer)
+                let (record, rejection) = state.revise(index, with: answer)
                 reviews.append(record)
                 state.rationales[id] = answer.rationale
                 if record.proposed > 0 {
                     next.append(id)
-                    feedback[id] = Self.feedback(on: record, report: state.reports[index], revisions: answer.revisions)
+                    feedback[id] = Self.feedback(
+                        on: record, rejection: rejection, report: state.reports[index], revisions: answer.revisions)
                 }
             }
             state.rounds.append(CritiqueRound(number: number, reviews: reviews))
@@ -336,9 +337,10 @@ public struct CritiqueLoop: Sendable {
             render: { PromptSection.render(PlaybookSection.sections($0, constants: .standard, catalog: .standard)) })
     }
 
-    /// What became of a review's revisions, one line each, for the candidate's next review.
+    /// What became of a review's revisions, one line each, for the candidate's next review. `rejection` is repair's
+    /// rejection in words a critic may read (`rejectionText`), which can differ from the record's, written for a person.
     static func feedback(
-        on record: CandidateReviewRecord, report: RuleReport, revisions: [ProposedEdit]
+        on record: CandidateReviewRecord, rejection: String?, report: RuleReport, revisions: [ProposedEdit]
     ) -> [String] {
         var lines: [String] = []
         for (index, revision) in revisions.enumerated() {
@@ -357,7 +359,7 @@ public struct CritiqueLoop: Sendable {
             lines.append(
                 "The edited layout is invalid, so the candidate stays as it was: "
                     + edited.map(\.description).joined(separator: "; "))
-        } else if let rejection = record.repairRejection {
+        } else if let rejection {
             lines.append(
                 "Repair could not make the edited layout valid, so the candidate stays as it was: \(rejection)")
         } else if let after = record.softScoreAfter {
@@ -378,6 +380,31 @@ public struct CritiqueLoop: Sendable {
             lines.append("No revision applied, so the candidate stays as it was.")
         }
         return lines
+    }
+
+    /// Repair's `rejection` of an edited `layout`, for the critic: its message; but when the layout holds ignored
+    /// findings, a clause made of its reason, rule and items alone. The message may then say what an ignored finding
+    /// was when the owner ignored it, and a model is told what the owner accepted by name alone (decision 1410).
+    static func rejectionText(_ rejection: RepairResult.Rejection, of layout: Layout) -> String {
+        guard layout.ignoredFindings != nil else { return rejection.message }
+        let items = rejection.itemIDs.joined(separator: ", ")
+        let rule = rejection.ruleID?.rawValue
+        let why =
+            switch rejection.reason {
+            case .doorlessRoom: "the room has no door or passage"
+            case .lockedItem:
+                "\(items.isEmpty ? "the item in the way" : items) is locked, and repair never moves a locked item"
+            case .noMoveWithinLimit: "no move within repair's reach clears it without breaking another hard rule"
+            case .softScoreFloor: "repairing it would lower the soft score too far"
+            case .zeroedSoftFinding:
+                "the nearest move that clears it takes a soft finding to 0 or makes a finding the owner accepted worse"
+            case .passesExhausted: "it still fails after every move repair may make"
+            case .evaluationBudget: "repair ran out of evaluations"
+            }
+        guard let rule else { return "\(why)." }
+        // A locked item is named by the reason; the failure may be about others.
+        let subject = items.isEmpty || rejection.reason == .lockedItem ? "" : " for \(items)"
+        return "\(rule) fails\(subject), and \(why)."
     }
 
     /// One call: counted, timed and recorded in `state`; the decoded answer, or `nil` when the call failed, the
@@ -476,7 +503,9 @@ private struct State {
     /// Applies a review's revisions to the candidate at `index` through the validator and repair, keeps the result
     /// when it is valid and keeps the floor, measured from the candidate's plain score before its first review, and
     /// records what happened.
-    mutating func revise(_ index: Int, with review: CandidateReview) -> CandidateReviewRecord {
+    mutating func revise(
+        _ index: Int, with review: CandidateReview
+    ) -> (record: CandidateReviewRecord, rejection: String?) {
         let candidate = candidates[index]
         let before = plainScore(index)
         var record = CandidateReviewRecord(
@@ -484,7 +513,7 @@ private struct State {
             proposed: review.keep ? 0 : review.revisions.count, applied: [], refused: [], issues: [],
             softScoreBefore: before, softScoreAfter: nil, revisionKept: false,
             ignoredRevisions: review.keep ? review.revisions.count : 0, softScoreAtStart: startingScores[index])
-        guard !review.keep, !review.revisions.isEmpty else { return record }
+        guard !review.keep, !review.revisions.isEmpty else { return (record, nil) }
 
         // Each converted operation's index among the revisions, so refusals are reported against what the critic wrote.
         var operations: [EditOperation] = []
@@ -509,10 +538,10 @@ private struct State {
                 ? "Revision \(revision) " + refusal.message.dropFirst(prefix.count) : refusal.message
             return RefusedEdit(index: revision, reason: refusal.reason, message: message)
         }
-        guard !edited.applied.isEmpty else { return record }
+        guard !edited.applied.isEmpty else { return (record, nil) }
         guard let layout = edited.layout else {
             record.issues += edited.issues
-            return record
+            return (record, nil)
         }
 
         var options = RepairOptions.standard
@@ -522,22 +551,23 @@ private struct State {
         }
         let repaired = LayoutRepairer.repair(layout, in: room, options: options, profile: candidate.profile)
         guard let fixed = repaired.layout else {
-            record.repairRejection = repaired.rejection?.message ?? "Repair rejected the edited layout."
-            return record
+            let none = "Repair rejected the edited layout."
+            record.repairRejection = repaired.rejection?.message ?? none
+            return (record, repaired.rejection.map { CritiqueLoop.rejectionText($0, of: layout) } ?? none)
         }
         let report = RuleCatalog.standard.evaluate(
             prepared: room, layout: fixed, mode: .full, profile: candidate.profile)
         let after = report.softScoreWithoutDeferrals ?? report.softScore
         record.softScoreAfter = after
         record.revisedLayout = fixed
-        guard report.isValid, CritiqueLoop.keepsFloor(after, start: startingScores[index]) else { return record }
+        guard report.isValid, CritiqueLoop.keepsFloor(after, start: startingScores[index]) else { return (record, nil) }
 
         record.revisionKept = true
         candidates[index].layout = fixed
         reports[index] = report
         fits[index] = ProfileFit.measure(fixed, in: room, profile: candidate.profile)
         revised.insert(candidate.id)
-        return record
+        return (record, nil)
     }
 }
 

@@ -131,4 +131,121 @@ struct IgnoredFindingPromptTests {
         #expect(kept.ignoredFindings == layout.ignoredFindings)
         #expect(outcome.chosen?.ignoredFindings == layout.ignoredFindings)
     }
+
+    // MARK: - Rejected revisions
+
+    /// `living-rect` with a sofa and an armchair at (`x`, `z`) facing it, and a locked side table when `table` is true.
+    private func seats(_ room: PreparedRoom, x: Double, z: Double, table: Bool = false) -> Layout {
+        func item(
+            _ id: String, _ kind: FurnitureKind, _ size: ItemSize, _ position: Vec2, yaw: Double = 0,
+            locked: Bool = false, zoneID: String? = nil
+        ) -> PlacedItem {
+            PlacedItem(
+                id: id, kind: kind, name: id, size: size, position: position, yawDegrees: yaw, elevation: 0,
+                mount: .floor, locked: locked, placedBy: locked ? .user : .designer, zoneID: zoneID)
+        }
+        var items = [
+            item(
+                "sofa-1", .sofa, ItemSize(width: 2.2, depth: 0.95, height: 0.85), Vec2(x: 1.8, z: 4.405), yaw: 180,
+                locked: true, zoneID: "seating"),
+            item(
+                "armchair-1", .armchair, ItemSize(width: 0.85, depth: 0.85, height: 0.85), Vec2(x: x, z: z),
+                zoneID: "seating"),
+        ]
+        if table {
+            items.append(
+                item(
+                    "side-table-1", .sideTable, ItemSize(width: 0.45, depth: 0.45, height: 0.55),
+                    Vec2(x: 1.225, z: 2.905), locked: true))
+        }
+        return Layout(
+            id: "seats", roomID: room.room.id, name: "Seats", items: items,
+            zones: [Zone(id: "seating", purpose: .conversation)],
+            provenance: LayoutProvenance(path: .direct, model: nil, createdAt: Date(timeIntervalSince1970: 0)))
+    }
+
+    /// The ignore of the one finding of `rule` in `layout`, with the note.
+    private func ignore(_ rule: RuleID, in room: PreparedRoom, _ layout: Layout) throws -> IgnoredFinding {
+        let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout)
+        let index = try #require(report.findings.firstIndex { $0.ruleID == rule && $0.canBeIgnored }, "no \(rule)")
+        let identity = try #require(report.findingIdentities[index])
+        return try #require(
+            IgnoredFinding(
+                report.findings[index], identity: identity, note: Self.note,
+                at: Date(timeIntervalSince1970: 1_800_000_000)))
+    }
+
+    /// Two rounds over `layout`, the first moving the chair to (`x`, `z`), which repair rejects: the first review's
+    /// record and the second review's prompt.
+    private func secondReview(
+        _ room: PreparedRoom, _ layout: Layout, movingTo x: Double, _ z: Double
+    ) async throws -> (record: CandidateReviewRecord, prompt: String) {
+        let model = ScriptedLanguageModel(responses: [
+            ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move("armchair-1", x, z)),
+            ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("a"),
+        ])
+        let outcome = await CritiqueLoop.scripted(model).run(
+            room: room, brief: brief, candidates: [CritiqueCandidate(id: "a", layout: layout, profile: nil)],
+            playbook: nil)
+        #expect(outcome.rounds.count == 2)
+        let record = try #require(outcome.rounds.first?.reviews.first)
+        #expect(record.applied == [0])
+        #expect(!record.revisionKept)
+        let prompts = model.requests.map(\.prompt)
+        try #require(prompts.count == 3)
+        for prompt in prompts {
+            for hidden in [Self.note, "ignored it", "it was ", "makes the ignored", "2027-01-15"] {
+                #expect(!prompt.contains(hidden), "\(hidden)")
+            }
+        }
+        return (record, prompts[1])
+    }
+
+    /// An ignored overlap the critic makes far worse comes back as a hard failure repair cannot clear. The person's
+    /// record says how it got worse; the critic is told the rule and the items alone.
+    @Test func aRejectionForAWorseHardFindingTellsTheCriticNoValue() async throws {
+        let room = try PreparedRoom(FixtureCatalog(root: fixturesRoot).room("living-rect"))
+        // The chair stands about 0.09 m into the sofa's front, at its end, where both can still be reached.
+        var layout = seats(room, x: 2.9, z: 3.6)
+        let ignore = try ignore("noOverlap", in: room, layout)
+        layout.ignoredFindings = [ignore]
+        #expect(RuleCatalog.standard.evaluate(prepared: room, layout: layout).isValid)
+
+        let (record, prompt) = try await secondReview(room, layout, movingTo: 1.8, 4.405)
+        let stored = Length.feetAndInches(try #require(ignore.value))
+        let rejection = try #require(record.repairRejection)
+        #expect(rejection.contains("Worse than when you ignored it: it was \(stored)"), "\(rejection)")
+        #expect(!prompt.contains(stored))
+        #expect(prompt.contains("- Repair could not make the edited layout valid, so the candidate stays as it was: "))
+        #expect(prompt.contains("stays as it was: noOverlap fails for "), "\(prompt.suffix(5000))")
+    }
+
+    /// The one move that clears the chair off the locked table would make the ignored distance worse, so repair
+    /// rejects the revision. The person's message gives the distances; the critic's does not.
+    @Test func aRejectionForAWorseSoftFindingTellsTheCriticNoValue() async throws {
+        let room = try PreparedRoom(FixtureCatalog(root: fixturesRoot).room("living-rect"))
+        let ignore = try ignore("conversationDistance", in: room, seats(room, x: 1.8, z: 4.405 - 2.12))
+        var layout = seats(room, x: 1.9, z: 4.405 - 2.12, table: true)
+        layout.ignoredFindings = [ignore]
+        #expect(RuleCatalog.standard.evaluate(prepared: room, layout: layout).isValid)
+
+        let (record, prompt) = try await secondReview(room, layout, movingTo: 1.8, 4.405 - 2.12)
+        let stored = Length.feetAndInches(try #require(ignore.value))
+        let rejection = try #require(record.repairRejection)
+        #expect(rejection.contains("makes the ignored conversationDistance (armchair-1, sofa-1) worse"), "\(rejection)")
+        #expect(rejection.contains(stored), "\(rejection)")
+        #expect(!prompt.contains(stored))
+        #expect(prompt.contains("stays as it was: noOverlap fails for "), "\(prompt.suffix(5000))")
+        #expect(prompt.contains("a finding the owner accepted worse"))
+    }
+
+    /// A layout with nothing ignored gives the critic repair's own message.
+    @Test func aRejectionWithoutIgnoresIsRepairsOwnMessage() async throws {
+        let room = try PreparedRoom(FixtureCatalog(root: fixturesRoot).room("living-rect"))
+        let (record, prompt) = try await secondReview(room, seats(room, x: 1.3, z: 3.2), movingTo: 1.8, 4.405)
+        let rejection = try #require(record.repairRejection)
+        #expect(
+            prompt.contains(
+                "- Repair could not make the edited layout valid, so the candidate stays as it was: \(rejection)\n"))
+    }
 }

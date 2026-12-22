@@ -59,9 +59,9 @@ public enum ReportFormatter {
         let hardSummaries = report.summaries.filter { $0.severity == .hard }
         let hardFailures = report.findings.filter { $0.severity == .hard && $0.status == .fail }
         if hardFailures.isEmpty && !verbose {
-            let ignored = report.findings.contains { $0.severity == .hard && $0.status == .ignored }
+            let setsAside = report.findings.contains { $0.severity == .hard && $0.status == .ignored }
             let aside = units == .meters ? "what the owner accepted" : "what is ignored"
-            lines.append("  Every hard rule passes\(ignored ? " but for \(aside)" : "").")
+            lines.append("  Every hard rule passes\(setsAside ? " but for \(aside)" : "").")
         }
         for summary in hardSummaries {
             let findings = report.findings.filter {
