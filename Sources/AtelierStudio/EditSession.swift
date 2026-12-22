@@ -46,7 +46,7 @@ public struct EditSession: Sendable {
     public let variant: String
     public private(set) var room: PreparedRoom
     /// The profiles a layout's style may name: the playbook's, for the studio.
-    public let profiles: [DesignProfile]
+    public private(set) var profiles: [DesignProfile]
     /// The one of `profiles` the layout names; `nil` when it names none, or one not in `profiles`.
     public private(set) var profile: DesignProfile?
     public private(set) var layout: Layout
@@ -339,6 +339,16 @@ public struct EditSession: Sendable {
             throw .store(.invalid(file: "designs/\(variant).json", reason: error.description))
         }
         room = next
+        report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .full, profile: profile)
+    }
+
+    /// Takes the profiles of a playbook read again (decision 1250): the layout is rescored when the profile it names
+    /// changed, with nothing saved and no step pushed, so undo and redo go on as they were.
+    public mutating func adoptProfiles(_ next: [DesignProfile]) {
+        profiles = next
+        let nextProfile = EditSession.profile(for: layout, in: next)
+        guard nextProfile != profile else { return }
+        profile = nextProfile
         report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .full, profile: profile)
     }
 

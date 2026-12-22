@@ -383,4 +383,201 @@ struct PlaybookLoaderTests {
         #expect(findings.count == 1)
         #expect(findings.first?.path.hasSuffix("/override/profiles/style.md") == true, "\(findings)")
     }
+
+    // MARK: - Learned targets
+
+    /// Writes a made-up `learned.json` holding `tendencies` as accepted targets to a new temporary directory.
+    private func writeLearned(
+        _ tendencies: [Tendency], declined: [Tendency] = [], version: Int = 1
+    ) throws -> URL {
+        let date = Date(timeIntervalSince1970: 1_790_000_000)
+        var learned = LearnedTargets()
+        learned.schemaVersion = version
+        learned.targets = tendencies.map {
+            LearnedTargets.Target(tendency: $0, acceptedAt: date, liked: 6, disliked: 4, roomTypes: [.livingRoom])
+        }
+        learned.declined = declined.map {
+            LearnedTargets.Declined(proposed: $0, sampleCount: 9, declinedAt: date)
+        }
+        let url = try Support.temporaryDirectory().appendingPathComponent("learned.json")
+        try ContractCoding.encoder.encode(learned).write(to: url)
+        return url
+    }
+
+    private static let lowness = Tendency(measure: .lowness, minimum: 0.6, maximum: nil)
+
+    @Test func noLearnedFileLoadsByteForByteAsBefore() throws {
+        let personal = Support.extra.appendingPathComponent("personal.md")
+        let missing = Support.extra.appendingPathComponent("no-such-learned.json")
+        let before = try Playbook.load(from: Support.shipped, personalProfile: personal)
+        let playbook = try Playbook.load(from: Support.shipped, personalProfile: personal, learnedTargets: missing)
+        #expect(
+            try ContractCoding.encoder.encode(playbook.personal) == ContractCoding.encoder.encode(before.personal))
+        #expect(playbook.learned == nil)
+        #expect(playbook.handWrittenPersonal == before.personal)
+        #expect(playbook.warnings == before.warnings)
+        #expect(playbook.personalPath == personal.path)
+    }
+
+    @Test func aHandWrittenTargetWins() throws {
+        let file = Support.supportRoot.appendingPathComponent("taste/personal-floated.md")
+        // Out of the measures' order, which the merge restores.
+        let learned = try writeLearned([
+            Tendency(measure: .plants, minimum: 1, maximum: nil), Self.lowness,
+            Tendency(measure: .floated, minimum: 0.7, maximum: 0.9),
+        ])
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        let playbook = try Playbook.load(from: Support.shipped, personalProfile: file, learnedTargets: learned)
+        let personal = try #require(playbook.personal)
+        #expect(personal.id == "owner")
+        #expect(personal.target(.floated) == Tendency(measure: .floated, minimum: 0.5, maximum: nil))
+        #expect(personal.target(.lowness)?.minimum == 0.6)
+        #expect(personal.tendencies.map(\.measure) == [.floated, .lowness, .plants])
+        #expect(playbook.handWrittenPersonal?.tendencies.count == 1)
+        #expect(playbook.learned?.targets.count == 3)
+        #expect(playbook.personalPath == file.path)
+    }
+
+    @Test func learnedTargetsAloneMakeAPersonalProfile() throws {
+        let learned = try writeLearned([Self.lowness])
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        let missing = Support.extra.appendingPathComponent("no-such-profile.md")
+        let playbook = try Playbook.load(from: Support.shipped, personalProfile: missing, learnedTargets: learned)
+        #expect(playbook.personal?.id == "learned-taste")
+        #expect(playbook.personal?.kind == .personal)
+        #expect(playbook.personal?.title == "Your learned taste")
+        #expect(playbook.personal?.tendencies == [Self.lowness])
+        #expect(playbook.handWrittenPersonal == nil)
+        // What the lint or a warning says of the profile names the file its targets came from.
+        #expect(playbook.personalPath == learned.path)
+        #expect(PlaybookLint.check(playbook, catalog: .standard, constants: .standard) == [])
+    }
+
+    @Test func noTargetsAndNoFileMakeNoPersonalProfile() throws {
+        let learned = try writeLearned([], declined: [Self.lowness])
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        let playbook = try Playbook.load(from: Support.shipped, learnedTargets: learned)
+        #expect(playbook.personal == nil)
+        #expect(playbook.personalPath == nil)
+        #expect(playbook.learned?.declined.count == 1)
+    }
+
+    /// What is left of `learned.json` once the owner deletes everything: the date alone, and no profile from it.
+    @Test func aFileHoldingOnlyADeletionDateMakesNoPersonalProfile() throws {
+        var learned = LearnedTargets()
+        learned.historyDeletedAt = Date(timeIntervalSince1970: 1_790_000_000)
+        let url = try Support.temporaryDirectory().appendingPathComponent("learned.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try ContractCoding.encoder.encode(learned).write(to: url)
+        let before = try Playbook.load(from: Support.shipped)
+        let playbook = try Playbook.load(from: Support.shipped, learnedTargets: url)
+        #expect(playbook.personal == nil)
+        #expect(playbook.learned == learned)
+        #expect(playbook.warnings == before.warnings)
+    }
+
+    /// A learned target that asks for what a rule marks down is left out, and the others are merged (decision 1242).
+    @Test func aConflictingLearnedTargetIsSkipped() throws {
+        let learned = try writeLearned([
+            Tendency(measure: .ceilingLightShare, minimum: nil, maximum: 0), Self.lowness,
+        ])
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        let playbook = try Playbook.load(from: Support.shipped, learnedTargets: learned)
+        #expect(playbook.personal?.tendencies == [Self.lowness])
+        #expect(playbook.learned?.targets.count == 2)
+        let skipped = playbook.warnings.compactMap { warning -> (path: String, measure: TendencyMeasure)? in
+            guard case .learnedTargetSkipped(let path, let measure, _) = warning else { return nil }
+            return (path, measure)
+        }
+        #expect(skipped.count == 1)
+        #expect(skipped.first?.path == learned.path)
+        #expect(skipped.first?.measure == .ceilingLightShare)
+    }
+
+    /// With every target skipped there is no personal profile, as with no targets.
+    @Test func aConflictingTargetAloneMakesNoPersonalProfile() throws {
+        // The bound a fit over readings that are all 0 would give.
+        let learned = try writeLearned([Tendency(measure: .ceilingLightShare, minimum: nil, maximum: 1e-9)])
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        let playbook = try Playbook.load(from: Support.shipped, learnedTargets: learned)
+        #expect(playbook.personal == nil)
+        #expect(playbook.personalPath == nil)
+    }
+
+    /// A conflicting target for a measure `profile.md` targets would not be merged anyway, so nothing is said of it.
+    @Test func aConflictUnderAHandWrittenTargetIsNotWarnedOf() throws {
+        let learned = try writeLearned([Tendency(measure: .ceilingLightShare, minimum: nil, maximum: 0)])
+        let folder = learned.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = try String(
+            contentsOf: Support.supportRoot.appendingPathComponent("taste/personal-floated.md"), encoding: .utf8
+        ).replacingOccurrences(of: "measure: floated", with: "measure: ceilingLightShare")
+        let file = folder.appendingPathComponent("profile.md")
+        try text.write(to: file, atomically: true, encoding: .utf8)
+
+        let before = try Playbook.load(from: Support.shipped, personalProfile: file)
+        let playbook = try Playbook.load(from: Support.shipped, personalProfile: file, learnedTargets: learned)
+        #expect(playbook.personal?.target(.ceilingLightShare)?.minimum == 0.5)
+        #expect(playbook.personal == before.personal)
+        #expect(playbook.learned?.targets.count == 1)
+        #expect(playbook.warnings == before.warnings)
+    }
+
+    enum BadLearnedFile: CaseIterable {
+        case notJSON, newerVersion, minimumAboveMaximum, repeatedMeasure
+    }
+
+    @Test(arguments: BadLearnedFile.allCases)
+    func aBadLearnedFileIsIgnoredWithAWarning(_ bad: BadLearnedFile) throws {
+        let learned =
+            switch bad {
+            case .notJSON: try writeLearned([])
+            case .newerVersion: try writeLearned([Self.lowness], version: 2)
+            case .minimumAboveMaximum: try writeLearned([Tendency(measure: .lowness, minimum: 0.9, maximum: 0.6)])
+            case .repeatedMeasure: try writeLearned([Self.lowness, Self.lowness])
+            }
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        if bad == .notJSON { try Data("not JSON".utf8).write(to: learned) }
+
+        let personal = Support.extra.appendingPathComponent("personal.md")
+        let before = try Playbook.load(from: Support.shipped, personalProfile: personal)
+        let playbook = try Playbook.load(from: Support.shipped, personalProfile: personal, learnedTargets: learned)
+        #expect(playbook.personal == before.personal)
+        #expect(playbook.learned == nil)
+        let ignored = playbook.warnings.compactMap { warning -> (path: String, reason: String)? in
+            guard case .learnedTargetsIgnored(let path, let reason) = warning else { return nil }
+            return (path, reason)
+        }
+        #expect(ignored.map(\.path) == [learned.path])
+        #expect(ignored.first?.reason.isEmpty == false)
+        if bad == .newerVersion { #expect(ignored.first?.reason.contains("newer") == true) }
+        #expect(playbook.warnings.count == before.warnings.count + 1)
+    }
+
+    /// Decision 304's rule, that a design profile stands for a shared ID, is the studio's; the loader keeps both.
+    @Test func aDesignProfileNamedLikeTheLearnedOneStillWins() throws {
+        let learned = try writeLearned([Self.lowness])
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        let override = try Support.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: override) }
+        let text = try String(
+            contentsOf: Support.shipped.appendingPathComponent("profiles/made-up-style.md"), encoding: .utf8
+        ).replacingOccurrences(of: "id: made-up-style", with: "id: learned-taste")
+        try FileManager.default.createDirectory(
+            at: override.appendingPathComponent("profiles"), withIntermediateDirectories: true)
+        try text.write(
+            to: override.appendingPathComponent("profiles/learned-taste.md"), atomically: true, encoding: .utf8)
+
+        let playbook = try Playbook.load(from: Support.shipped, override: override, learnedTargets: learned)
+        let named = try #require(playbook.profile(id: "learned-taste"))
+        #expect(named.kind == .style)
+        #expect(named.title != DesignProfile.learnedOnlyTitle)
+        #expect(playbook.personal?.id == "learned-taste")
+    }
+
+    @Test func theStandardLearnedTargetsLiveInTheDataDirectory() {
+        #expect(
+            Playbook.standardLearnedTargets(environment: ["ATELIER_DATA_DIR": "/tmp/atelier-data"]).path
+                == "/tmp/atelier-data/taste/learned.json")
+    }
 }

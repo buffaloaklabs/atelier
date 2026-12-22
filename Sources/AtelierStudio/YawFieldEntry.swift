@@ -3,6 +3,9 @@ import Foundation
 /// The inspector's yaw field's bookkeeping (decision 1398): the item a typed yaw is for, set when the text is first
 /// edited away from what the field was filled with, so Return, leaving the field, selecting another item and the
 /// section disappearing all send it to that item, never to the one selected by then, and only once.
+///
+/// The score card's note field keeps its text the same way (decision 1247). Its `item` is the layout's
+/// `StudioModel.key`, and what is typed is the rating's note.
 public struct YawFieldEntry: Sendable, Equatable {
     /// A typed yaw and the item it was typed for.
     public struct Submission: Sendable, Equatable {

@@ -29,11 +29,13 @@
             var layouts: [String: Layout]
         }
 
-        /// What a cached cell was computed from (the plan review's I9): served only while all three are unchanged.
+        /// What a cached cell was computed from (the plan review's I9): served only while all four are unchanged. The
+        /// profile changes under a layout when the playbook is read again (decision 1250).
         struct CachedCell {
             var layout: Layout
             var piece: Piece
             var room: Room
+            var profile: DesignProfile?
             var cell: PieceFitCell
             var scene: PlanScene
         }
@@ -90,10 +92,11 @@
             var pending: [(CellKey, Piece, Layout)] = []
             for name in names {
                 guard let layout = layouts[name] else { continue }
+                let profile = self.profile(for: layout)
                 for piece in candidates {
                     let key = CellKey(variant: name, pieceID: piece.id)
                     if let cached = pieceFitCache[cacheKey(openRoom.slug, key)], cached.layout == layout,
-                        cached.piece == piece, cached.room == openRoom.room.room
+                        cached.piece == piece, cached.room == openRoom.room.room, cached.profile == profile
                     {
                         cells[key] = cached.cell
                         scenes[key] = cached.scene
@@ -121,24 +124,34 @@
                     let scene = StudioModel.thumbnail(
                         room: room.room, layout: cell.layout, report: cell.report, outlines: outlines)
                     await self?.receive(
-                        cell, scene: scene, for: key, layout: layout, piece: piece, room: room, slug: slug,
-                        generation: generation)
+                        cell, scene: scene, for: key, layout: layout, piece: piece, room: room, profile: profile,
+                        slug: slug, generation: generation)
                 }
                 await self?.finishChecking(generation: generation)
             }
         }
 
+        /// The playbook was read again and the profiles named in `changed` are others now: an open picker with a layout
+        /// under one of them is opened again, which checks those layouts again.
+        func recheckPiecePicker(profilesChanged changed: Set<String>) {
+            guard let state = piecePicker,
+                state.layouts.values.contains(where: { $0.provenance.profileID.map(changed.contains) == true })
+            else { return }
+            closePiecePicker()
+            openPiecePicker()
+        }
+
         /// Keeps a cell that lands for the picker still open, whose row's layout and column's piece are those it was
-        /// computed for; drops it otherwise.
+        /// computed for; drops it otherwise, and when its profile is no longer the layout's.
         private func receive(
             _ cell: PieceFitCell, scene: PlanScene, for key: CellKey, layout: Layout, piece: Piece, room: PreparedRoom,
-            slug: String,
-            generation: Int
+            profile: DesignProfile?, slug: String, generation: Int
         ) {
+            guard self.profile(for: layout) == profile else { return }
             if pieceFitCache.count >= StudioModel.maximumCachedCells { pieceFitCache = [:] }
             if currentLayout(of: key.variant, in: slug) == layout {
                 pieceFitCache[cacheKey(slug, key)] = CachedCell(
-                    layout: layout, piece: piece, room: room.room, cell: cell, scene: scene)
+                    layout: layout, piece: piece, room: room.room, profile: profile, cell: cell, scene: scene)
             }
             guard pickerGeneration == generation, var state = piecePicker else { return }
             guard currentLayout(of: key.variant, in: slug) == layout,

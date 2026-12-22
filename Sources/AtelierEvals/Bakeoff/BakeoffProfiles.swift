@@ -6,9 +6,11 @@ import Foundation
 /// override's, sorted by title, then the personal profile. The page's choices, the judge's prompt and verdicts, the
 /// metrics and the report all read this one list; nothing in the bake-off names a profile by count.
 public enum BakeoffProfiles {
-    /// The profiles of `playbook`, styles by title (case folded, then by ID), then the personal profile.
+    /// The profiles of `playbook`, styles by title (case folded, then by ID), then the personal profile. A personal
+    /// profile of learned targets alone is left out (`DesignProfile.isLearnedOnly`): it describes no style, and with it
+    /// in the judge's prompt every stored judgment would read as stale (decision 1240).
     public static func vocabulary(_ playbook: Playbook) -> [DesignProfile] {
-        sorted(playbook.profiles) + (playbook.personal.map { [$0] } ?? [])
+        sorted(playbook.profiles) + [playbook.personal].compactMap { $0 }.filter { !$0.isLearnedOnly }
     }
 
     /// `profiles` by title, case folded, then by ID.

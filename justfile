@@ -179,6 +179,9 @@ mac-app-shots:
     swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
     # A made-up before and after plan of one room, for the room update's review (decision 1048).
     swift run atelier capture synthesize-magicplan --room living-rect --output "$PWD/build/import-shot/update-before" --after "$PWD/build/import-shot/update-after" >&2
+    # The taste shots' data directory, always empty: a launch with `--taste-script` keeps its made-up log elsewhere.
+    rm -r -f "${PWD:?}/build/taste-shot"
+    mkdir -p build/taste-shot
     # A made-up object capture: placeholder files that are not photos and a made-up chair of boxes as the phone's model,
     # turned and off center; a stand-in processor builds from it, so no launch runs photogrammetry (decision 428).
     rm -rf build/capture-shot
@@ -375,6 +378,16 @@ mac-app-shots:
         # Judge Styles of All Pieces… over a stand-in judge whose calls never answer, no model call (decision 1396).
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judge-all-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --piece-model reading-lounge-chair --judge-all-styles ask
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judging-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --piece-model reading-lounge-chair --judge-all-styles judging
+        # The stars and Settings' Taste tab over a made-up taste log, which each launch installs in a temporary folder of
+        # its own (decision 1251): a rating of the layout as it is, one of a layout edited since, the Stars row of Compare
+        # All, and the tab from its top, from its end, and from its end with Not proposed unfolded.
+        taste="$PWD/Fixtures/studio/taste-script.json"
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" shot living-rect-rated --fixture-house "$house" --room living-rect --layout good --taste-script "$taste"
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" shot living-rect-rated-stale --fixture-house "$house" --room living-rect --layout no-lamps --taste-script "$taste"
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" shot living-rect-compare-stars --fixture-house "$house" --room living-rect --layout no-lamps --taste-script "$taste" --compare-all
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" TZ=America/Los_Angeles shot living-rect-taste --fixture-house "$house" --room living-rect --layout good --taste-script "$taste" --taste-pane
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" TZ=America/Los_Angeles shot living-rect-taste-accepted --fixture-house "$house" --room living-rect --layout good --taste-script "$taste" --taste-pane --taste-pane-section accepted
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" TZ=America/Los_Angeles shot living-rect-taste-not-proposed --fixture-house "$house" --room living-rect --layout good --taste-script "$taste" --taste-pane --taste-pane-section not-proposed
         # Designer runs and critiques replay a made-up script: no model call, no ledger entry (decision 377). The data
         # directory is under `build/`, so no personal profile of the owner's reaches the style list, and the time zone
         # is fixed, so the names read `…-1432`.

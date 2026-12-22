@@ -1017,5 +1017,58 @@
                 try StudioLaunchOptions.parse(["app", "--import-capture", "/tmp/c", "--capture-processor", "done"])
             }
         }
+
+        /// Made-up stars are only ever shown over a made-up house (decision 1251).
+        @Test func tasteScriptNeedsTheFixtureHouse() throws {
+            let options = try StudioLaunchOptions.parse(["app", "--fixture-house", "/h", "--taste-script", "/t.json"])
+            #expect(options.tasteScript?.path == "/t.json" && !options.tastePane)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--taste-script", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/h", "--taste-script", "/t.json"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--taste-script", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app", "--taste-script", "/t.json"])
+            }
+        }
+
+        @Test func tastePaneNeedsTheScript() throws {
+            let house = ["app", "--fixture-house", "/h"]
+            let script = house + ["--taste-script", "/t.json"]
+            #expect(try StudioLaunchOptions.parse(script + ["--taste-pane"]).tastePane)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--taste-pane", "without --taste-script")) {
+                try StudioLaunchOptions.parse(house + ["--taste-pane"])
+            }
+            let scrolled = try StudioLaunchOptions.parse(
+                script + ["--taste-pane", "--taste-pane-section", "not-proposed"])
+            #expect(scrolled.tastePaneSection == .notProposed)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--taste-pane-section", "without --taste-pane"))
+            {
+                try StudioLaunchOptions.parse(script + ["--taste-pane-section", "accepted"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--taste-pane-section", "middle")) {
+                try StudioLaunchOptions.parse(script + ["--taste-pane", "--taste-pane-section", "middle"])
+            }
+        }
+
+        /// Only a launch on the owner's own house, with nothing done in the owner's place, records in the taste log
+        /// (decision 1246).
+        @Test func screenshotAndFixtureLaunchesDropTheStore() {
+            let services = StudioServices(taste: StandInTasteLog())
+            func keeps(_ arguments: [String]) -> Bool {
+                StudioApp.servicesForLaunch(services, arguments: ["app"] + arguments).taste != nil
+            }
+            #expect(keeps([]))
+            #expect(keeps(["--house", "/h"]))
+            #expect(keeps(["--house", "/h", "--room", "den", "--layout", "good", "--appearance", "dark"]))
+            #expect(keeps(["-NSDocumentRevisionsDebugMode", "YES"]))
+            for dropped in [
+                ["--screenshot", "/a.png"], ["--house", "/h", "--screenshot", "/a.png"], ["--fixture-house", "/h"],
+                ["--fixture-house", "/h", "--listing-script", "/s.json"], ["--listing-script", "/s.json"],
+                ["--catalogs-demo"], ["--suggestion-script", "/s.json"], ["--design-script", "/s.json"],
+                ["--house", "/h", "--move", "sofa-1@1,1"], ["--made-up-later-option"],
+                ["--fixture-house", "/h", "--taste-script", "/t.json"], ["--taste-script", "/t.json"],
+            ] {
+                #expect(!keeps(dropped), "\(dropped)")
+            }
+        }
     }
 #endif

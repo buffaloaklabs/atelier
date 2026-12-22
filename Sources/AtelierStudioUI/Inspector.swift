@@ -194,6 +194,7 @@
                         }
                         Spacer(minLength: 0)
                     }
+                    if model.keepsRatings { RatingRow(model: model) }
                     if let banner = InspectorText.invalidBanner(report) {
                         HStack(alignment: .center, spacing: 8) {
                             Text(banner)
