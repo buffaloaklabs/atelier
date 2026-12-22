@@ -110,6 +110,24 @@
             #expect(stripHeight() == LayoutStrip.height + LayoutStrip.productsLineHeight)
             layOut(LayoutStrip(model: model))
             layOut(RunCard(model: model, card: run.cards[1], run: run, width: 124, showsStop: false))
+            // The canvas does not move under an item being dragged: the strip changes when the drag ends.
+            let armchair = try #require(model.session?.layout.item("armchair-1"))
+            let lines = run.cards.map(\.products)
+            func show(_ products: [String?]) {
+                for index in run.cards.indices { run.cards[index].products = products[index] }
+                model.designRun = run
+            }
+            for (before, during) in [([nil, nil], lines), (lines, [nil, nil])] {
+                show(before)
+                let height = stripHeight()
+                model.beginDrag(itemID: "armchair-1", at: armchair.position)
+                #expect(model.isDragging)
+                show(during)
+                #expect(stripHeight() == height)
+                model.cancelDrag()
+                #expect(stripHeight() != height)
+            }
+            show(lines)
             run.kind = .critique
             model.designRun = run
             #expect(stripHeight() == LayoutStrip.height)

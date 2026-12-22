@@ -40,7 +40,7 @@
                         .lineLimit(2)
                         .truncationMode(.tail)
                 }
-                if let products = card.products {
+                if model.stripHoldsProducts, let products = card.products {
                     CardProductsLine(text: products) { model.openCardProducts(card.id) }
                 }
             }

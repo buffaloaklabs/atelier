@@ -112,7 +112,17 @@
         /// The latest live check during a drag; `nil` outside one.
         var liveCheck: LiveChecker.Check?
         /// The item grabbed by the drag; `nil` outside a drag.
-        var draggedItemID: String?
+        var draggedItemID: String? {
+            didSet {
+                if draggedItemID == nil {
+                    stripHeldProducts = nil
+                } else if oldValue == nil {
+                    stripHeldProducts = showsCardProducts
+                }
+            }
+        }
+        /// Whether the strip was taller for its cards' products when the drag under way began (`stripHoldsProducts`).
+        private(set) var stripHeldProducts: Bool?
         /// The items the drag moves (decision 621); empty outside a drag.
         var draggedItemIDs: [String] = []
         /// The drag's last accepted preview, drawn in place of the session's layout until the drag's commit lands.
@@ -770,6 +780,9 @@
         @ObservationIgnored var cardProductsTask: Task<Void, Never>?
         /// The saved cards whose products are still to be built, in the order saved.
         @ObservationIgnored var cardProductsQueue: [(cardID: Int, variant: String)] = []
+        /// The card whose products are being built; `nil` once a change to its layout or its deletion made that build
+        /// out of date.
+        @ObservationIgnored var cardProductsBuilding: Int?
         var designerSheet: DesignerSheetState?
         var critiqueSheet: CritiqueSheetState?
         var showsCritiqueResult = false
@@ -1072,6 +1085,7 @@
             let remembered = lastVariant[slug]
             forgetRoom(slug)
             lastVariant[slug] = remembered
+            cardLayoutChanged(room: slug)
         }
 
         /// Drops the session `key` and any commit of it still running, so the variant is read again when next opened.
@@ -1157,6 +1171,7 @@
             lastDelta = nil
             notice = nil
             if let session = sessions[key] { updateEntry(from: session, room: openRoom.slug) }
+            cardLayoutChanged(room: openRoom.slug, variant: activeVariant)
             // Products' plan is of the layout read, not of the one it replaced (decision 1231).
             productsLayoutChanged()
         }
@@ -1417,6 +1432,7 @@
             sessionGenerations[key, default: 0] += 1
             pendingReleases.removeAll { $0.key == key }
             if lastVariant[openRoom.slug] == name { lastVariant[openRoom.slug] = nil }
+            cardLayoutDeleted(room: openRoom.slug, variant: name)
             guard selectedRoom == openRoom.slug else { return }
             variants.removeAll { $0.id == name }
             thumbnails[name] = nil
@@ -1973,6 +1989,10 @@
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
+                // A design run's card speaks of the layout as it now is (decision 1234).
+                if session.layout != updated.layout {
+                    self.cardLayoutChanged(room: selectedRoom, variant: activeVariant)
+                }
                 // The selection never names an item the layout shown no longer holds (decision 620).
                 if self.selectedRoom == selectedRoom && self.activeVariant == activeVariant {
                     self.selection.keep(in: updated.layout)
@@ -2072,6 +2092,7 @@
             comparison = nil
             dismissRepair()
             dismissImprovement()
+            cardLayoutChanged(room: slug)
             if selectedRoom == slug, let openRoom {
                 // Variants not open are scored again from disk against the new room.
                 let closed = variants.map(\.id).filter { sessions[StudioModel.key(slug, $0)] == nil }

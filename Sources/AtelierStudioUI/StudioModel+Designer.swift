@@ -21,6 +21,10 @@
             /// What the saved layout's product plan comes to, "Products: 9 of 14 items, $6,240", once built; `nil` with
             /// no suggestion index (decision 1234).
             var products: String?
+            /// Whether `products` is being built again for a changed layout, so the strip keeps the line's place.
+            var awaitsProducts = false
+            /// The layout `products` was built from, when the run built it.
+            var productsLayout: Layout?
         }
 
         enum Stage: Equatable {
@@ -471,8 +475,10 @@
 
         /// Sums up a saved layout's products for its card, off the main actor and from the index alone. One layout at a
         /// time, since a run may save many at once and each build checks many products. The run does not wait for it.
+        /// It takes the place of a build of the same card that is waiting or under way.
         private func queueCardProducts(_ cardID: Int, variant: String) {
             guard suggestionStore != nil, let run = designRun, run.kind == .design else { return }
+            dropCardProducts(of: cardID)
             cardProductsQueue.append((cardID, variant))
             guard cardProductsTask == nil else { return }
             let slug = run.roomSlug
@@ -483,46 +489,123 @@
                         return
                     }
                     let next = self.cardProductsQueue.removeFirst()
-                    let plan = await self.productPlanSummary(room: slug, variant: next.variant)
+                    self.cardProductsBuilding = next.cardID
+                    // Products open on the layout is building the same plan, and its landing writes the line.
+                    if let state = self.products, state.isBuilding, state.roomSlug == slug,
+                        state.variant == next.variant
+                    {
+                        await self.waitForProductPlan()
+                    }
+                    var built: (plan: ProductPlan, layout: Layout)?
+                    if !Task.isCancelled, self.card(next.cardID)?.products == nil {
+                        built = await self.productPlan(room: slug, variant: next.variant)
+                    }
                     // Canceled when its run is dismissed or replaced (`dropCardProducts`).
                     guard !Task.isCancelled else { return }
-                    // A plan Products has landed meanwhile is the newer one.
-                    if let plan, self.designRun?.cards.first(where: { $0.id == next.cardID })?.products == nil {
-                        self.showProducts(plan, onCardOf: next.variant, room: slug)
+                    // The layout changed again or was deleted meanwhile (`dropCardProducts(of:)`).
+                    guard self.cardProductsBuilding == next.cardID else { continue }
+                    self.cardProductsBuilding = nil
+                    // A plan Products has landed meanwhile is the newer one; one of an older layout is never shown.
+                    if let built, self.card(next.cardID)?.products == nil,
+                        self.sessions[StudioModel.key(slug, next.variant)].map({ $0.layout == built.layout }) ?? true
+                    {
+                        self.showProducts(
+                            built.plan, onCardOf: next.variant, room: slug, builtFrom: built.layout)
                     }
+                    self.changeCard(next.cardID) { $0.awaitsProducts = false }
                 }
             }
+        }
+
+        private func card(_ cardID: Int) -> DesignRunState.Card? {
+            designRun?.cards.first { $0.id == cardID }
+        }
+
+        private func changeCard(_ cardID: Int, _ change: (inout DesignRunState.Card) -> Void) {
+            guard var run = designRun, let index = run.cards.firstIndex(where: { $0.id == cardID }) else { return }
+            change(&run.cards[index])
+            if run.cards[index] != designRun?.cards[index] { designRun = run }
         }
 
         /// Drops every card's products still to be built; `designRun`'s observer calls it when the run goes.
         func dropCardProducts() {
             cardProductsQueue = []
+            cardProductsBuilding = nil
             cardProductsTask?.cancel()
             cardProductsTask = nil
         }
 
+        /// Drops one card's build, waiting or under way.
+        private func dropCardProducts(of cardID: Int) {
+            cardProductsQueue.removeAll { $0.cardID == cardID }
+            if cardProductsBuilding == cardID { cardProductsBuilding = nil }
+        }
+
+        /// The layout `variant` of the room `slug` changed, or, with none named, the room and so every layout of it: its
+        /// card's line goes, since it speaks of the layout as it was, and is built again, unless it was built from `layout`,
+        /// what the file now holds. Quick changes cost one build
+        /// at a time, since each takes the last one's place.
+        func cardLayoutChanged(room slug: String, variant: String? = nil, to layout: Layout? = nil) {
+            guard let run = designRun, run.kind == .design, run.roomSlug == slug else { return }
+            for card in run.cards {
+                guard let saved = card.variant, variant == nil || saved == variant,
+                    layout == nil || card.products == nil || card.productsLayout != layout
+                else { continue }
+                changeCard(card.id) {
+                    $0.awaitsProducts = suggestionStore != nil && ($0.products != nil || $0.awaitsProducts)
+                    $0.products = nil
+                }
+                queueCardProducts(card.id, variant: saved)
+            }
+        }
+
+        /// The layout `variant` was deleted: its card, which the strip shows again, has no products to open.
+        func cardLayoutDeleted(room slug: String, variant: String) {
+            guard let run = designRun, run.kind == .design, run.roomSlug == slug else { return }
+            for card in run.cards where card.variant == variant {
+                dropCardProducts(of: card.id)
+                changeCard(card.id) {
+                    $0.products = nil
+                    $0.awaitsProducts = false
+                }
+            }
+        }
+
         /// Writes `plan`'s summary on the run's card saved as `variant`, if there is one. Products calls it too, each
         /// time its plan lands, so the line follows the layout, its pins and its sizes.
-        func showProducts(_ plan: ProductPlan, onCardOf variant: String, room slug: String) {
+        func showProducts(
+            _ plan: ProductPlan, onCardOf variant: String, room slug: String, builtFrom layout: Layout? = nil
+        ) {
             guard suggestionStore?.hasIndex == true, let run = designRun, run.kind == .design, run.roomSlug == slug,
-                let index = run.cards.firstIndex(where: { $0.variant == variant })
+                let card = run.cards.first(where: { $0.variant == variant })
             else { return }
-            let line = ProductPlanText.summary(plan)
-            if run.cards[index].products != line { designRun?.cards[index].products = line }
+            changeCard(card.id) {
+                $0.products = ProductPlanText.summary(plan)
+                $0.productsLayout = layout
+                $0.awaitsProducts = false
+            }
+        }
+
+        /// The design run whose cards' products the strip shows: the selected room's; a critique's cards have none.
+        private var productsRun: DesignRunState? {
+            guard let run = designRun, run.kind == .design, run.roomSlug == selectedRoom else { return nil }
+            return run
         }
 
         /// The run's card whose products the layout `variant`'s own card carries in the strip, since a saved run card
         /// gives way to its layout's; `nil` with none, and in another room.
         func productsCard(forVariant variant: String) -> DesignRunState.Card? {
-            guard let run = designRun, run.kind == .design, run.roomSlug == selectedRoom else { return nil }
-            return run.cards.first { $0.variant == variant && $0.products != nil }
+            productsRun?.cards.first { $0.variant == variant && $0.products != nil }
         }
 
-        /// Whether a card in the strip carries its products, so the strip makes room for the line.
+        /// Whether a card in the strip carries its products, or did and is having them built again.
         var showsCardProducts: Bool {
-            guard let run = designRun, run.kind == .design, run.roomSlug == selectedRoom else { return false }
-            return run.cards.contains { $0.products != nil }
+            productsRun?.cards.contains { $0.products != nil || $0.awaitsProducts } ?? false
         }
+
+        /// Whether the strip is taller for the cards' products. During a drag it stays as it was when the drag began,
+        /// so the item does not move under the pointer.
+        var stripHoldsProducts: Bool { stripHeldProducts ?? showsCardProducts }
 
         /// A click on a card's products: its room and layout chosen, then Products over it. Nothing changes while
         /// something else holds the window, and Products opens on no other layout when the card's cannot be opened.

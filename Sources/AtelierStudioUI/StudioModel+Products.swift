@@ -394,8 +394,14 @@
 
         /// The plan of any room's layout, read and built off the main actor from the index alone, for a design run's
         /// card; the session's layout when the variant is open, else the stored one. Deletes no pin. `nil` with no index
-        /// written, when the room or layout cannot be read, or when its task was canceled.
+        /// written, when its task was canceled, or when the room, the layout or the index cannot be read: a failure shows
+        /// as no line, since the card has no place for its words, and Products says what is wrong when it is opened.
         func productPlanSummary(room slug: String, variant: String) async -> ProductPlan? {
+            await productPlan(room: slug, variant: variant)?.plan
+        }
+
+        /// `productPlanSummary`'s plan with the layout it was built from, which may have changed since.
+        func productPlan(room slug: String, variant: String) async -> (plan: ProductPlan, layout: Layout)? {
             guard let store = suggestionStore, store.hasIndex else { return nil }
             let openedRoom = openRoom?.slug == slug ? openRoom?.room : nil
             let openedLayout = sessions[StudioModel.key(slug, variant)]?.layout
@@ -413,11 +419,12 @@
             let context = productPlanContext(
                 room: read.room, slug: slug, variant: variant, layout: read.layout, store: store, thumbnails: false)
             let building = Task.detached(priority: .utility) { try? StudioModel.buildProductPlan(context)?.plan }
-            return await withTaskCancellationHandler {
+            let plan = await withTaskCancellationHandler {
                 await building.value
             } onCancel: {
                 building.cancel()
             }
+            return plan.map { ($0, read.layout) }
         }
 
         // MARK: Acting on rows

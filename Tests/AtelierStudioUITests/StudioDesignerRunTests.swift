@@ -555,7 +555,8 @@
             model.openCardProducts(0)
             #expect(model.activeVariant == "good" && model.mode == .edit && model.products == nil)
             model.showsStyleGallery = false
-            await model.deleteVariant(Self.japandi)
+            // Deleted by another Mac, the layout is still listed here.
+            try house.store(forRoom: "living-rect").removeVariant(named: Self.japandi)
             model.openCardProducts(0)
             #expect(model.activeVariant == "good" && model.mode == .edit && model.products == nil)
             #expect(model.notice != nil)
@@ -600,6 +601,89 @@
             let plan = try #require(model.products?.plan)
             #expect(ProductPlanText.summary(plan) != before)
             #expect(model.designRun?.cards.first?.products == ProductPlanText.summary(plan))
+        }
+
+        /// The products of the card's layout as it is now, in the line's words.
+        private func currentLine(_ model: StudioModel) async throws -> String {
+            ProductPlanText.summary(
+                try #require(await model.productPlanSummary(room: "living-rect", variant: Self.japandi)))
+        }
+
+        private func waitForChecks(_ gate: StudioProductsTests.FitGate) async throws {
+            for _ in 0..<6_000 where gate.calls == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(gate.calls == 1)
+        }
+
+        /// The line follows a layout edited with Products closed: an edit, an undo, and the file read again.
+        @Test func theLineFollowsEditsMadeOutsideProducts() async throws {
+            let model = try await savedRun()
+            let before = try #require(model.designRun?.cards.first?.products)
+            model.selectVariant(Self.japandi)
+            await model.apply(.remove(itemID: "sofa-1"))
+            // The strip keeps the line's place while the line is built again.
+            #expect(model.showsCardProducts)
+            await model.waitForCardProducts()
+            let edited = try await currentLine(model)
+            #expect(edited != before)
+            #expect(model.designRun?.cards.first?.products == edited)
+            await model.undo()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products == before)
+
+            let store = try house.store(forRoom: "living-rect")
+            var written = try store.layout(variant: Self.japandi)
+            written.items.removeAll { $0.id == "sofa-1" }
+            try store.save(layout: written, variant: Self.japandi)
+            model.reloadActiveVariant()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products == edited)
+
+            var room = try #require(model.openRoom?.room.room)
+            room.ceilingHeight += 0.25
+            await model.roomChanged(to: try PreparedRoom(room), slug: "living-rect")
+            #expect(model.cardProductsTask != nil)
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+        }
+
+        /// A summary of the layout as it was before an edit is never shown, and quick edits wait as one build.
+        @Test func anEditDuringTheBuildDropsItsLine() async throws {
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            let gate = StudioProductsTests.FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            try await waitForChecks(gate)
+            model.selectVariant(Self.japandi)
+            await model.apply(.remove(itemID: "sofa-1"))
+            await model.apply(.remove(itemID: "rug-1"))
+            #expect(model.cardProductsQueue.count == 1)
+            #expect(model.designRun?.cards.first?.products == nil)
+            gate.open()
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+        }
+
+        /// A deleted layout's run card comes back to the strip with no products, those still being built included.
+        @Test func aDeletedLayoutsCardHasNoProducts() async throws {
+            let model = try await savedRun()
+            #expect(model.showsCardProducts)
+            await model.deleteVariant(Self.japandi)
+            #expect(model.runCards.map(\.id) == [0])
+            #expect(model.designRun?.cards.first?.products == nil && !model.showsCardProducts)
+
+            let gate = StudioProductsTests.FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            try await waitForChecks(gate)
+            let variant = try #require(model.designRun?.cards.first?.variant)
+            await model.deleteVariant(variant)
+            gate.open()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products == nil && !model.showsCardProducts)
         }
 
         /// Waits until `condition` holds, a turn of the main actor at a time, for at most two seconds.
