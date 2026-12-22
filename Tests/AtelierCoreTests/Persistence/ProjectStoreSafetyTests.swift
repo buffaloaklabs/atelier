@@ -113,9 +113,13 @@ struct ProjectStoreSafetyTests {
         let url = package.appendingPathComponent("history.jsonl")
         let text = try String(contentsOf: url, encoding: .utf8)
         #expect(text.contains("\"schemaVersion\":1"))
-        try Data((text + text.replacingOccurrences(of: "\"schemaVersion\":1", with: "\"schemaVersion\":17")).utf8)
-            .write(to: url)
-        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 17, supported: 16)) {
+        let newer = "\"schemaVersion\":\(HistoryEntry.currentSchemaVersion + 1)"
+        try Data((text + text.replacingOccurrences(of: "\"schemaVersion\":1", with: newer)).utf8).write(to: url)
+        #expect(
+            throws: ProjectStoreError.newerSchemaVersion(
+                file: "history.jsonl line 2", found: HistoryEntry.currentSchemaVersion + 1,
+                supported: HistoryEntry.currentSchemaVersion)
+        ) {
             try store.history()
         }
     }

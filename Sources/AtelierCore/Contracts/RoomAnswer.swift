@@ -53,6 +53,10 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     case setCloset(Closet)
     /// Removes a closet (decision 1312). Its doors stay closet doors. Not a gap.
     case removeCloset(closetID: String)
+    /// Finishes every named fixed feature at once (decision 1364): `body` changes each `bodyFinish`, `counter` each
+    /// `counterFinish`. Every ID must name a feature, `counter` may set a finish only when each named kind takes one, and
+    /// the two may not both be `keep`; otherwise no feature changes. A feature's `origin` stays as it was. Not a gap. No ⌘Z: a finish is undone by answering again.
+    case featureFinishes(featureIDs: [String], body: FinishChange, counter: FinishChange)
 
     /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).
     public static let standardDoorHeight = 2.032
@@ -61,12 +65,13 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight, surfaces, coverings
-        case glazed, sourceUIDs, closet, door, closetID
+        case glazed, sourceUIDs, closet, door, closetID, featureIDs, body, counter
     }
 
     enum Tag: String, Codable, CaseIterable {
         case mainEntry, door, addWayIn, confirmWall, confirmOpening, confirmFixedFeature, measurement, ceilingHeight
         case ceilingPeak, surfaces, coverings, glazed, sourceUIDs, addCloset, setCloset, removeCloset
+        case featureFinishes
     }
 
     public init(from decoder: any Decoder) throws {
@@ -112,6 +117,11 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
                 door: try container.decodeIfPresent(NewClosetDoor.self, forKey: .door))
         case .setCloset: self = .setCloset(try container.decode(Closet.self, forKey: .closet))
         case .removeCloset: self = .removeCloset(closetID: try string(.closetID))
+        case .featureFinishes:
+            self = .featureFinishes(
+                featureIDs: try container.decode([String].self, forKey: .featureIDs),
+                body: try container.decode(FinishChange.self, forKey: .body),
+                counter: try container.decode(FinishChange.self, forKey: .counter))
         }
     }
 
@@ -178,6 +188,11 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
         case .removeCloset(let closetID):
             try container.encode(Tag.removeCloset, forKey: .type)
             try container.encode(closetID, forKey: .closetID)
+        case .featureFinishes(let featureIDs, let body, let counter):
+            try container.encode(Tag.featureFinishes, forKey: .type)
+            try container.encode(featureIDs, forKey: .featureIDs)
+            try container.encode(body, forKey: .body)
+            try container.encode(counter, forKey: .counter)
         }
     }
 }
@@ -192,7 +207,8 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     case peakOutOfRange(height: Double, lowestAllowed: Double, highestAllowed: Double)
     /// `door` names a window, or gives a kind other than `door`, `closetDoor` or `passage`; `addWayIn` gives a kind
     /// other than `door` or `passage`; `mainEntry` names a window, a closet door, a pass-through (a door or passage
-    /// set above `RuleConstants.walkableSillMaximum`; decision 631) or a passage into a closet (decision 1313).
+    /// set above `RuleConstants.walkableSillMaximum`; decision 631) or a passage into a closet (decision 1313);
+    /// `featureFinishes` sets a counter's finish on a kind that takes none (decision 1364).
     case wrongKind(id: String, kind: String)
     case hingedNeedsHingeAndDirection(openingID: String)
     /// `door` makes an opening a door or closet door without saying how it moves (decision 862).
@@ -211,6 +227,10 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     case badSourceUID(String)
     /// `addCloset` gives a closet the source's ID of a closet the room already has (decision 1312).
     case closetAlreadyAttached(sourceUID: String, closetID: String)
+    /// `featureFinishes` names no feature (decision 1364).
+    case emptyFeatureSet
+    /// `featureFinishes` keeps both finishes (decision 1364).
+    case noChange
     /// The answered room does not validate (an added or corrected opening runs past its wall or overlaps another).
     case invalid([ValidationIssue])
 
@@ -244,6 +264,10 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
             "The \(what) must be a length greater than zero."
         case .closetAlreadyAttached(_, let closetID):
             "This closet is already attached to the room as \(closetID)."
+        case .emptyFeatureSet:
+            "Choose at least one fixed feature to finish."
+        case .noChange:
+            "The answer changes neither the body's finish nor the counter's."
         case .invalid(let issues):
             "The answer leaves the room invalid: "
                 + issues.map(\.description).joined(separator: "; ")
@@ -256,7 +280,8 @@ extension Room {
     /// `kind` and `swing` (clearing the swing of a passage) and keeps its ID; `confirm…` sets `origin` and, for an opening, a given offset and width; `measurement` sets a
     /// given sill and height; `addWayIn` appends an opening from the floor (`sillHeight` 0); each of those makes the
     /// element `annotated`. `mainEntry` sets the room's field; `ceilingHeight` sets the room's height and its walls'
-    /// heights and nothing else. No vertex, wall end or other element changes.
+    /// heights and nothing else. `featureFinishes` sets the named features' finishes and leaves their `origin`.
+    /// No vertex, wall end or other element changes.
     public func answering(_ answer: RoomAnswer) throws(RoomAnswerError) -> Room {
         let applied = try applying(answer)
         do {
@@ -437,6 +462,23 @@ extension Room {
             room.closets?.remove(at: index)
             if room.closets?.isEmpty == true { room.closets = nil }
             room.schemaVersion = room.lowestSchemaVersion
+        case .featureFinishes(let featureIDs, let body, let counter):
+            guard !featureIDs.isEmpty else { throw .emptyFeatureSet }
+            guard body != .keep || counter != .keep else { throw .noChange }
+            var indices: [Int] = []
+            for id in featureIDs {
+                guard let index = fixedFeatures.firstIndex(where: { $0.id == id }) else { throw .unknownElement(id) }
+                indices.append(index)
+            }
+            for index in indices {
+                let feature = fixedFeatures[index]
+                if case .set = counter, !feature.kind.takesCounter {
+                    throw .wrongKind(id: feature.id, kind: feature.kind.rawValue)
+                }
+                room.fixedFeatures[index].bodyFinish = body.applied(to: feature.bodyFinish)
+                room.fixedFeatures[index].counterFinish = counter.applied(to: feature.counterFinish)
+            }
+            room.schemaVersion = room.lowestSchemaVersion
         }
         return room
     }
@@ -499,6 +541,47 @@ public struct NewClosetDoor: Codable, Sendable, Equatable {
         self.offset = offset
         self.width = width
         self.height = height
+    }
+}
+
+/// What `RoomAnswer.featureFinishes` does to one finish of each feature it names (decision 1364): leaves it, sets it or
+/// removes it. Encoded `{"type": "<case>"}`, a `set` with its `finish`.
+public enum FinishChange: Codable, Sendable, Equatable {
+    case keep
+    case set(SurfaceFinish)
+    case clear
+
+    private enum CodingKeys: String, CodingKey { case type, finish }
+
+    enum Tag: String, Codable, CaseIterable { case keep, set, clear }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Tag.self, forKey: .type) {
+        case .keep: self = .keep
+        case .set: self = .set(try container.decode(SurfaceFinish.self, forKey: .finish))
+        case .clear: self = .clear
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .keep: try container.encode(Tag.keep, forKey: .type)
+        case .set(let finish):
+            try container.encode(Tag.set, forKey: .type)
+            try container.encode(finish, forKey: .finish)
+        case .clear: try container.encode(Tag.clear, forKey: .type)
+        }
+    }
+
+    /// The finish a feature that has `finish` is left with.
+    func applied(to finish: SurfaceFinish?) -> SurfaceFinish? {
+        switch self {
+        case .keep: finish
+        case .set(let new): new
+        case .clear: nil
+        }
     }
 }
 

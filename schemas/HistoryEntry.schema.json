@@ -546,6 +546,50 @@
         }
       ]
     },
+    "FinishChange" : {
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "type" : {
+              "const" : "keep"
+            }
+          },
+          "required" : [
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "finish" : {
+              "$ref" : "#/$defs/SurfaceFinish"
+            },
+            "type" : {
+              "const" : "set"
+            }
+          },
+          "required" : [
+            "finish",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "type" : {
+              "const" : "clear"
+            }
+          },
+          "required" : [
+            "type"
+          ],
+          "type" : "object"
+        }
+      ]
+    },
     "ItemIntent" : {
       "additionalProperties" : false,
       "properties" : {
@@ -1299,6 +1343,35 @@
           },
           "required" : [
             "closetID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "body" : {
+              "$ref" : "#/$defs/FinishChange"
+            },
+            "counter" : {
+              "$ref" : "#/$defs/FinishChange"
+            },
+            "featureIDs" : {
+              "items" : {
+                "pattern" : "^\\S+$",
+                "type" : "string"
+              },
+              "minItems" : 1,
+              "type" : "array"
+            },
+            "type" : {
+              "const" : "featureFinishes"
+            }
+          },
+          "required" : [
+            "body",
+            "counter",
+            "featureIDs",
             "type"
           ],
           "type" : "object"
