@@ -76,17 +76,21 @@ public enum ProductPlanBuilder {
             dormantPins: dormantPins, total: total(of: rows, budget: input.roomBudget))
     }
 
-    /// The sum of the current US dollar prices, and what it leaves out (decision 1226).
+    /// The sum of the current US dollar prices, and what it leaves out, the pieces the owner has already among it
+    /// (decisions 1226 and 1420).
     static func total(of rows: [ProductPlanRow], budget: Money?) -> ProductPlanTotal {
         var proposed = Decimal(0)
         var pieces = Decimal(0)
         var unpriced = 0
         var withoutProposal = 0
         var expired = 0
+        var owned = 0
         for row in rows {
             switch row.content {
             case .piece(_, let piece):
-                if let price = piece?.price, price.currency == "USD" {
+                if piece?.status == .owned {
+                    owned += row.count
+                } else if let price = piece?.price, price.currency == "USD" {
                     pieces += price.amount * Decimal(row.count)
                 } else {
                     unpriced += row.count
@@ -112,7 +116,8 @@ public enum ProductPlanBuilder {
         return ProductPlanTotal(
             amount: Money(amount: amount, currency: "USD"), proposed: Money(amount: proposed, currency: "USD"),
             pieces: Money(amount: pieces, currency: "USD"), unpricedItems: unpriced,
-            itemsWithoutProposal: withoutProposal, expiredProposals: expired, budget: budget, excess: excess)
+            itemsWithoutProposal: withoutProposal, expiredProposals: expired, ownedItems: owned, budget: budget,
+            excess: excess)
     }
 }
 
