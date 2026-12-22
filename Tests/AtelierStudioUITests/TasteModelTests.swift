@@ -312,7 +312,7 @@
             let scale = TasteMarksGeometry(span: 0...1, width: 110)
             #expect(scale.x(0) == 5 && scale.x(1) == 105 && scale.x(0.5) == 55)
             let marks = scale.marks([0.5, 0, 0.5, 0.5])
-            #expect(marks.map(\.x) == [5, 55, 55, 55] && marks.map(\.lift) == [0, 0, 4, 8])
+            #expect(marks.map(\.x) == [5, 55, 55, 55] && marks.map(\.lift) == [0, 0, 8, 16])
             let many = scale.marks(Array(repeating: 0.5, count: 33))
             #expect(Set(many.map(\.lift)).count == 33 && many.last?.lift == TasteMarksGeometry.highest)
             #expect(scale.range(of: Tendency(measure: .floated, minimum: 0.5, maximum: nil)) == 55...110)

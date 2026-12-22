@@ -133,8 +133,9 @@
     struct TasteMarksGeometry {
         /// A mark's radius, in points.
         static let radius = 4.0
-        /// How far a mark is lifted off the one before it at the same place, in points.
-        static let step = 4.0
+        /// How far a mark is lifted off the one before it at the same place, in points: its own height, so none hides
+        /// another until a stack is higher than `highest`.
+        static let step = 8.0
         /// The most a mark is lifted, in points: marks beyond it stand closer together, so all of them fit.
         static let highest = 16.0
 

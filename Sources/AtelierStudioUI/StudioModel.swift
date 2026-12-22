@@ -771,6 +771,10 @@
         var showsGenerationSettings = false
         /// Settings' Accounts pane shown as a sheet, for `--account-settings` (decision 1181).
         var showsAccountSettings = false
+        /// Settings' Taste tab shown as a sheet, for `--taste-pane` (decision 1251).
+        var showsTaste = false
+        /// The Taste tab's state, the one Settings shows; `nil` until the app sets it.
+        @ObservationIgnored var tasteProvider: (@MainActor () -> TasteModel)?
         /// Settings' Catalogs pane shown as a sheet, for `--catalogs-pane` (decision 954).
         var showsCatalogs = false
         /// Makes the Catalogs pane's state over this launch's data directory and live parts, once, when first needed

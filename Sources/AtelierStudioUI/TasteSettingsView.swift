@@ -10,6 +10,9 @@
         /// The launch's options, which may force Increase Contrast.
         var options = StudioLaunchOptions()
 
+        /// Whether Not proposed is unfolded; `nil` until the owner folds or unfolds it.
+        @State private var unfoldsNotProposed: Bool?
+
         // Settings is a scene of its own, which the window's palette does not reach.
         @Environment(\.colorScheme) private var colorScheme
         @Environment(\.colorSchemeContrast) private var contrast
@@ -31,6 +34,7 @@
                 }
             }
             .formStyle(.grouped)
+            .defaultScrollAnchor(options.tastePaneSection == nil ? nil : .bottom)
             .frame(width: 560, height: 620)
             .environment(\.studioColors, colors)
             .environment(\.studioAppearance, appearance)
@@ -105,16 +109,25 @@
 
         private var notProposed: some View {
             Section {
-                DisclosureGroup("Not proposed") {
+                DisclosureGroup("Not proposed", isExpanded: notProposedIsUnfolded) {
                     ForEach(model.result.map(TasteText.notProposed) ?? [], id: \.measure) { row in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.measure.displayName)
                             Text(row.reason).font(.callout).foregroundStyle(colors.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        // A disclosure group centers its rows, each at its own width.
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 3)
                     }
                 }
             }
+        }
+
+        private var notProposedIsUnfolded: Binding<Bool> {
+            Binding(
+                get: { unfoldsNotProposed ?? (options.tastePaneSection == .notProposed) },
+                set: { unfoldsNotProposed = $0 })
         }
 
         private var deletion: some View {
