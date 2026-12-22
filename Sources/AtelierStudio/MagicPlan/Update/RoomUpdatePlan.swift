@@ -470,8 +470,9 @@ public struct RoomUpdatePlan: Sendable {
             }
             candidate.closets = (room.closets ?? []) + [closet]
             // Only what is wrong with the closets: the room's other problems are the review's to show.
-            guard !candidate.normalized().issues.contains(where: { $0.path.hasPrefix("/closets") }) else {
-                drop("it no longer fits behind its wall")
+            let issues = candidate.normalized().issues.filter { $0.path.hasPrefix("/closets") }
+            guard issues.isEmpty else {
+                drop(closetReason(issues))
                 continue
             }
             room = candidate
@@ -484,6 +485,27 @@ public struct RoomUpdatePlan: Sendable {
             }
         }
         return carried
+    }
+
+    /// Why a closet with `issues`, validation's under `/closets`, is dropped: "it no longer fits behind its wall" when it
+    /// reaches into the room or no longer faces its door, else what validation says of the part at fault.
+    static func closetReason(_ issues: [ValidationIssue]) -> String {
+        let isPlacement = { (issue: ValidationIssue) in
+            issue.problem.hasPrefix("reaches into the room")
+                || issue.path.contains("/openingIDs/") && issue.problem.contains("does not face the closet")
+        }
+        guard let issue = issues.first, !issues.contains(where: isPlacement) else {
+            return "it no longer fits behind its wall"
+        }
+        let parts = issue.path.split(separator: "/")
+        let part =
+            switch parts.count > 2 ? parts[2] : "" {
+            case "id": "its ID"
+            case "ceilingHeight": "its ceiling"
+            case "openingIDs": "it"
+            default: "its outline"
+            }
+        return "\(part) \(issue.problem)"
     }
 
     /// The walls' changes, old walls first in the old room's order, then the walls added.

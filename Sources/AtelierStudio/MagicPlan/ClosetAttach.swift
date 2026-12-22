@@ -113,6 +113,9 @@ extension ImportLibrary {
     /// recorded on the room's active variant, then records the attachment. When the house room is no longer the
     /// parent's found room as it stands, the closet is moved into its frame and its doors matched to the house room's,
     /// as an update matches them; a door with no match refuses. The found room keeps its status.
+    ///
+    /// A closet the room already holds is refused when any import's record says so. When none does, an earlier attach
+    /// wrote the room and then failed to save the record, so the attachment is recorded and returned.
     @discardableResult
     public func attach(
         _ index: Int, of id: String, toRoom slug: String, at date: Date = Date()
@@ -122,22 +125,28 @@ extension ImportLibrary {
         }
         var record = try record(id)
         let (store, room) = try house.closetParent(slug)
-        // Settled by the source's ID whatever has become of the room's doors since.
-        if let uid = target.proposal.closet.sourceUID,
-            let existing = room.closets?.first(where: { $0.sourceUID == uid })
-        {
-            let recorded = record.rooms[index].attachments ?? []
-            guard !recorded.contains(where: { $0.slug == slug && $0.closetID == existing.id }) else {
-                throw .answer(.closetAlreadyAttached(sourceUID: uid, closetID: existing.id))
+        let uid = target.proposal.closet.sourceUID
+        let parent = record.rooms[target.parentIndex].room
+        // Settled by the source's ID whatever has become of the room's doors since; without one, by the outline.
+        let existing: Closet?
+        if let uid {
+            existing = room.closets?.first { $0.sourceUID == uid }
+        } else {
+            let closet = try Self.closet(of: target.proposal, from: parent, in: room)
+            existing = room.closets?.first { HouseClosetAttach.sameOutline($0, closet) }
+        }
+        if let existing {
+            // Another import may have attached it, and its ceiling been confirmed there.
+            guard !isRecorded(existing.id, ofRoom: slug) else {
+                throw .answer(.closetAlreadyAttached(sourceUID: uid ?? "", closetID: existing.id))
             }
-            // An earlier attach wrote the room and then failed to save the record.
             let attachment = ClosetAttachment(
                 slug: slug, closetID: existing.id, ceilingUnconfirmed: target.proposal.ceilingUnconfirmed)
             record.rooms[index].attach(attachment)
             try save(record)
             return attachment
         }
-        let closet = try Self.closet(of: target.proposal, from: record.rooms[target.parentIndex].room, in: room)
+        let closet = try Self.closet(of: target.proposal, from: parent, in: room)
         let attachment = ClosetAttachment(
             slug: slug, closetID: try Self.addCloset(closet, to: room, in: store, at: date),
             ceilingUnconfirmed: target.proposal.ceilingUnconfirmed)
@@ -212,6 +221,12 @@ extension ImportLibrary {
             throw .house(.store(error))
         }
         return room.nextClosetID
+    }
+
+    /// Whether any import's record says a found room is the closet `closetID` of the house room `slug`.
+    func isRecorded(_ closetID: String, ofRoom slug: String) -> Bool {
+        records().records.flatMap(\.rooms).flatMap { $0.attachments ?? [] }
+            .contains { $0.slug == slug && $0.closetID == closetID }
     }
 
     /// The ceilings still to measure of the closets attached to the house room `slug`, in any record.
@@ -341,19 +356,18 @@ public enum HouseClosetAttach {
                     let houseRoom = listed.first(where: { $0.slug == parentSlug }),
                     var parent = magicPlanRoom(parentSlug, in: house)
                 else { continue }
-                let recorded = record.rooms[index].attachments?.first { $0.slug == parentSlug }
-                let held = parent.closets ?? []
-                parent.closets?.removeAll {
-                    $0.sourceUID == room.sourceUID && ($0.sourceUID != nil || $0.id == recorded?.closetID)
+                // The parent without the closet this room already is: by the source's ID, else by the outline. Any
+                // other closet stands in the way.
+                if let uid = room.sourceUID {
+                    parent.closets?.removeAll { $0.sourceUID == uid }
+                } else if parent.closets?.isEmpty == false {
+                    var bare = parent
+                    bare.closets = nil
+                    if let closet = ClosetAdjacency.closet(of: room, behind: bare, reach: reach).closet {
+                        parent.closets?.removeAll { sameOutline($0, closet) }
+                    }
                 }
-                var found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach)
-                // Without a source's ID, a recorded closet of another shape is another closet, which stands in the way.
-                if room.sourceUID == nil, let closet = found.closet, let recorded,
-                    let own = held.first(where: { $0.id == recorded.closetID }), !sameOutline(own, closet)
-                {
-                    parent.closets = held
-                    found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach)
-                }
+                let found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach)
                 guard var closet = found.closet else { continue }
                 if isTypeAlone(room.name, type: sourceType(ofRoom: index, planXML: plan)) { closet.name = nil }
                 candidates.append(
@@ -402,7 +416,7 @@ public enum HouseClosetAttach {
             origin.record.rooms[origin.index].attachments?.first { $0.slug == candidate.parentSlug }
         }
         let closetID: String
-        let existing = attached(candidate.closet, recorded: recorded, in: parent)
+        let existing = attached(candidate.closet, in: parent)
         if let existing {
             closetID = existing.id
         } else {
@@ -439,11 +453,12 @@ public enum HouseClosetAttach {
         return Outcome(closetID: closetID, removed: true, warnings: warnings)
     }
 
-    /// The closet of `parent` that `closet` already is: by the source's ID, or for a room without one by the recorded
-    /// attachment, when the closet of that ID has the same outline: an ID is taken again after its closet is removed.
-    private static func attached(_ closet: Closet, recorded: ClosetAttachment?, in parent: Room) -> Closet? {
+    /// The closet of `parent` that `closet` already is: by the source's ID, or for a room without one by its outline
+    /// alone, recorded or not, so an attach whose record failed can be finished. Its ID does not say, since an ID is
+    /// taken again after its closet is removed.
+    private static func attached(_ closet: Closet, in parent: Room) -> Closet? {
         if let uid = closet.sourceUID { return parent.closets?.first { $0.sourceUID == uid } }
-        return recorded.flatMap { parent.closet($0.closetID) }.flatMap { sameOutline($0, closet) ? $0 : nil }
+        return parent.closets?.first { sameOutline($0, closet) }
     }
 
     /// How far apart, in meters, the corners of one closet read twice may be. An outline is stored to 0.1 mm, and two

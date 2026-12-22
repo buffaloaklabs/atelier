@@ -232,13 +232,21 @@ public enum RoomUpdater {
                 record.rooms[review.plan.match.foundIndex] = found
                 try library.save(record)
             }
-            // A closet the update dropped is attached to nothing any more (decision 1324).
-            let dropped = (review.plan.before.closets ?? []).map(\.id).filter {
-                !review.plan.closetsCarried.contains($0)
-            }
-            if !dropped.isEmpty { try library.detach(Set(dropped), fromRoom: review.slug) }
         } catch {
             warnings.append("The import record could not be marked: \(error.description)")
+        }
+        // A closet the update dropped is attached to nothing any more (decision 1324), whether or not the record above
+        // was written: the room no longer has it, so no later update would drop its attachments.
+        let dropped = (review.plan.before.closets ?? []).map(\.id).filter {
+            !review.plan.closetsCarried.contains($0)
+        }
+        if !dropped.isEmpty {
+            do throws(ImportLibraryError) {
+                try library.detach(Set(dropped), fromRoom: review.slug)
+            } catch {
+                warnings.append(
+                    "\(RoomUpdateText.list(dropped)) could not be taken off the import records: \(error.description)")
+            }
         }
         var piecesAdded = 0
         if !review.furniture.additions.isEmpty {

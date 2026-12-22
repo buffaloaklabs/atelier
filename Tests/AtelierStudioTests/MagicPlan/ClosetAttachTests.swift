@@ -318,6 +318,51 @@ struct ClosetAttachTests {
         }
     }
 
+    /// A closet attached through one import is not recorded again through the next, whose ceiling to measure would be
+    /// asked for though it was confirmed.
+    @Test func aClosetAttachedThroughAnotherImportIsRefused() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let first = try create(ClosetSamples.hallPlan(neighborCeiling: nil), in: setup)
+        let hall = try addHall(first, in: setup, closets: [])
+        try setup.library.attach(1, of: first.id, toRoom: hall.slug, at: date)
+        let value = UnconfirmedValue.closetCeiling(closetID: "closet-1")
+        try setup.library.confirm(value, forRoom: hall.slug)
+        let second = try create(
+            ClosetSamples.hallPlan(neighborCeiling: nil), in: setup, at: date.addingTimeInterval(60))
+        #expect(try setup.library.attachTargets(for: 1, of: second.id).map(\.slug) == [hall.slug])
+        #expect {
+            try setup.library.attach(1, of: second.id, toRoom: hall.slug, at: date)
+        } throws: { error in
+            guard case ImportLibraryError.answer(.closetAlreadyAttached(_, "closet-1")) = error else { return false }
+            return true
+        }
+        #expect(try setup.library.record(second.id).rooms[1].attachments == nil)
+        #expect(!setup.library.pending(forRoom: hall.slug).unconfirmed.contains(value))
+    }
+
+    /// Without a source's ID the closet is known by its outline, so a record that failed can still be written.
+    @Test func attachingAgainWithoutASourceIDRecordsAMissingAttachment() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        var record = try create(ClosetSamples.hallPlan(), in: setup)
+        record.rooms[0].adjoining?[0].closet.sourceUID = nil
+        try setup.library.save(record)
+        let hall = try addHall(record, in: setup, closets: [])
+        let attachment = try setup.library.attach(1, of: record.id, toRoom: hall.slug, at: date)
+        var unsaved = try setup.library.record(record.id)
+        unsaved.rooms[1].attachments = nil
+        try setup.library.save(unsaved)
+        #expect(try setup.library.attach(1, of: record.id, toRoom: hall.slug, at: date) == attachment)
+        #expect(try setup.library.record(record.id).rooms[1].attachments == [attachment])
+        let store = try setup.house.store(forRoom: hall.slug)
+        #expect(try store.room().closets?.map(\.sourceUID) == [nil])
+        #expect(try store.history().count == 1)
+        #expect(throws: ImportLibraryError.self) {
+            try setup.library.attach(1, of: record.id, toRoom: hall.slug, at: date)
+        }
+    }
+
     @Test func anUnrecognizedNeighborCanBeAttached() throws {
         let setup = try setUp()
         defer { setup.remove() }
@@ -686,6 +731,33 @@ struct ClosetAttachTests {
                 == [ClosetAttachment(slug: hall, closetID: "closet-1", ceilingUnconfirmed: true)])
         #expect(
             setup.library.pending(forRoom: hall).unconfirmed.contains(.closetCeiling(closetID: "closet-1")))
+    }
+
+    /// The same for a room without a source's ID: nothing recorded names the closet, and its outline does.
+    @Test func aFailedRecordCanBeRetriedWithoutASourceID() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (record, hall, closet) = try closetAsARoom(in: setup)
+        try dropSourceUID(ofRoom: closet, in: setup)
+        let candidate = try #require(candidates(closet, in: setup).first)
+        func attach() throws -> HouseClosetAttach.Outcome {
+            try HouseClosetAttach.attach(
+                closet, to: candidate, removingRoom: true, house: setup.house, imports: setup.library,
+                trash: trash(in: setup), at: date)
+        }
+        let folder = setup.library.url.appending(path: record.id).path
+        chmod(folder, 0o555)
+        defer { chmod(folder, 0o755) }
+        let failed = try attach()
+        #expect(!failed.removed && failed.warnings.count == 1)
+        chmod(folder, 0o755)
+        #expect(candidates(closet, in: setup) == [candidate])
+        #expect(try attach() == .init(closetID: "closet-1", removed: true, warnings: []))
+        let found = try setup.library.record(record.id).rooms[try index("Closet", in: record)]
+        #expect(found.attachments?.map(\.closetID) == ["closet-1"])
+        let store = try setup.house.store(forRoom: hall)
+        #expect(try store.room().closets?.count == 1)
+        #expect(try store.history().count == 1)
     }
 
     @Test func aFailedTrashIsAWarning() throws {

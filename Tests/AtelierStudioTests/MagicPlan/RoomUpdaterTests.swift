@@ -305,4 +305,20 @@ struct RoomUpdaterTests {
         // Its ID is not given to a feature a later update brings in.
         #expect(RoomUpdater.usedIDs(try fixture.store).contains("closet-1"))
     }
+
+    /// The newer import's record cannot be written; the older one's attachment to the dropped closet still goes.
+    @Test func aFailedRecordStillDetachesADroppedCloset() throws {
+        let fixture = try ClosetUpdateHouse.make(
+            after: ClosetSamples.hallPlan(eastDoors: [ClosetSamples.eastDoors[0]]))
+        defer { fixture.remove() }
+        let review = try fixture.review()
+        let folder = fixture.library.url.appending(path: fixture.afterRecord.id).path
+        chmod(folder, 0o555)
+        defer { chmod(folder, 0o755) }
+        let outcome = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(outcome.warnings.count == 1)
+        #expect(outcome.warnings.first?.hasPrefix("The import record could not be marked: ") == true)
+        #expect(try fixture.store.room().closets == nil)
+        #expect(fixture.library.records().records.flatMap(\.rooms).allSatisfy { $0.attachments == nil })
+    }
 }

@@ -496,6 +496,24 @@ struct RoomUpdatePlanTests {
             plan.dropped.map(\.sentence) == ["closet-1 was not carried: it no longer fits behind its wall."])
     }
 
+    /// A closet refused for anything but its place says what is wrong with it.
+    @Test func aClosetWhoseIDIsTakenIsDroppedForThat() throws {
+        var old = try houseHall()
+        old.closets?[0].id = "door-1"
+        let plan = closetPlan(old, from: try foundHall())
+        #expect(plan.room.closets == nil)
+        #expect(
+            plan.dropped.map(\.sentence) == [
+                "door-1 was not carried: its ID is 'door-1', already the ID of an opening, wall or fixed feature of "
+                    + "the room."
+            ])
+        let overlap = ValidationIssue(
+            path: "/closets/1/outline", problem: "reaches into closet 'closet-1' by more than 0.02 m")
+        #expect(
+            RoomUpdatePlan.closetReason([overlap])
+                == "its outline reaches into closet 'closet-1' by more than 0.02 m")
+    }
+
     @Test func updateNeverSilentlyLosesACloset() throws {
         // Two closets, one behind each door.
         var near = ClosetSamples.hallCloset()
