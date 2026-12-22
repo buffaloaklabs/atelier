@@ -213,7 +213,7 @@
         }
 
         /// The photo's size once turned upright by its EXIF orientation, read without decoding it.
-        static func uprightSize(_ photo: URL) -> (width: Int, height: Int)? {
+        public static func uprightSize(_ photo: URL) -> (width: Int, height: Int)? {
             guard let source = CGImageSourceCreateWithURL(photo as CFURL, nil),
                 let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                 let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,

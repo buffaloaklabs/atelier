@@ -8,14 +8,23 @@ public struct EditedPhoto: Sendable, Equatable {
     public var file: URL
     public var taskID: String
     public var cost: Money
-    /// Whether the service named no cost, so `cost` is its estimate.
-    public var costIsEstimate: Bool
+    public var costSource: CostSource
 
-    public init(file: URL, taskID: String, cost: Money, costIsEstimate: Bool = false) {
+    /// Where an edit's cost comes from.
+    public enum CostSource: Sendable, Equatable {
+        /// The service named the amount.
+        case amount
+        /// The service named only the credits it used, turned into dollars at its published rate.
+        case credits
+        /// The service named neither, so the cost is its estimate.
+        case estimate
+    }
+
+    public init(file: URL, taskID: String, cost: Money, costSource: CostSource = .amount) {
         self.file = file
         self.taskID = taskID
         self.cost = cost
-        self.costIsEstimate = costIsEstimate
+        self.costSource = costSource
     }
 }
 

@@ -87,7 +87,14 @@
 
         @Test(arguments: [
             ("seedream_v5", "$0.05", #""cost_amount": "0.05","#, "Tripo's cost_amount: $0.05, settled."),
-            ("chat_image_2.5_sunburst", "$0.10", "", "Tripo gave no cost_amount, so the estimate, $0.10, was settled."),
+            (
+                "chat_image_2.5_flare", "$0.10", #""credits_consumed": 10.00,"#,
+                "Tripo gave no cost_amount; its credits_consumed at $0.01 each, $0.10, was settled."
+            ),
+            (
+                "chat_image_2.5_sunburst", "$0.10", "",
+                "Tripo gave no cost_amount or credits_consumed, so the estimate, $0.10, was settled."
+            ),
         ])
         func anEditIsWrittenPricedAndReported(model: String, price: String, cost: String, says: String) async throws {
             let (transport, make) = tripo(cost: cost)
@@ -99,13 +106,14 @@
             #expect(try FileManager.default.contentsOfDirectory(atPath: output.path) == [file.lastPathComponent])
             #expect(spending.settled.map(\.words) == [price] && spending.released == 0)
             let lines = console.outputText.split(separator: "\n").map(String.init)
-            try #require(lines.count == 6, "\(lines)")
+            try #require(lines.count == 7, "\(lines)")
             #expect(lines[0] == "This edit costs \(price); this month's come to $0.30 of the $10.00 cap.")
             #expect(lines[1] == "Submitted task made-up-edit-0001.")
-            #expect(lines[2] == "Edited photo: \(file.path), 8 × 8 pixels")
-            #expect(lines[3] == "Model: \(model)")
-            #expect(lines[4].hasPrefix("Time: ") && lines[4].hasSuffix(" seconds"))
-            #expect(lines[5] == says)
+            #expect(lines[2] == "Original: \(photo.path), 4 × 4 pixels")
+            #expect(lines[3] == "Edited photo: \(file.path), 8 × 8 pixels")
+            #expect(lines[4] == "Model: \(model)")
+            #expect(lines[5].hasPrefix("Time: ") && lines[5].hasSuffix(" seconds"))
+            #expect(lines[6] == says)
             let create = try #require(transport.requests.first { $0.url.path.hasSuffix("image-to-image") })
             let body = try JSONSerialization.jsonObject(with: create.body ?? Data()) as? [String: String]
             #expect(body?["model"] == model)
@@ -158,11 +166,14 @@
             ]
             for (mode, released, settled, spent) in cases {
                 let spending = StandInSpending()
+                let console = CapturedConsole()
                 await #expect(throws: ExitCode(1)) {
-                    try await edit(arguments(), editor: { _ in StandInPhotoEditor(mode) }, spending: spending)
+                    try await edit(
+                        arguments(), editor: { _ in StandInPhotoEditor(mode) }, spending: spending, console: console)
                 }
                 #expect(spending.released == released && spending.settled.map(\.words) == settled)
                 #expect(try await spending.monthToDate().words == spent)
+                if case .endsWithoutAnImage = mode { #expect(console.errorText.contains("(status: failed)")) }
             }
         }
 

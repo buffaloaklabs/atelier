@@ -88,18 +88,19 @@
             #expect(
                 try body(transport) as? [String: String] == [
                     "input": "file_made-up-0001", "prompt": "Remove the books.", "model": "seedream_v5",
+                    "size": "2048x2048",
                 ])
         }
 
-        /// Every model has the documented price at 1K or less, and only `banana` needs a size for it: its default size
-        /// is one Tripo's page gives no price for.
+        /// Every model has its documented price at the size and quality sent: `medium` costs what `low` does, and
+        /// `seedream_v5` refuses the field.
         @Test func eachModelIsSentAtItsDocumentedPrice() async throws {
             let prices = Dictionary(
                 uniqueKeysWithValues: TripoClient.EditModel.allCases.map { ($0.rawValue, $0.price.words) })
             #expect(
                 prices == [
-                    "seedream_v5": "$0.05", "banana": "$0.05", "banana2": "$0.10", "banana_pro": "$0.15",
-                    "chat_image_2": "$0.10", "chat_image_2.5_flare": "$0.10", "chat_image_2.5_sunburst": "$0.10",
+                    "seedream_v5": "$0.05", "chat_image_2": "$0.10", "chat_image_2.5_flare": "$0.10",
+                    "chat_image_2.5_sunburst": "$0.10",
                 ])
             #expect(TripoClient.EditModel(rawValue: "chat_image_1.5") == nil)
             for model in TripoClient.EditModel.allCases {
@@ -111,8 +112,63 @@
                 _ = try await client.submit(photo: try photo(), instruction: "Remove the books.")
                 let body = try body(transport)
                 #expect(body["model"] as? String == model.rawValue)
-                #expect(body["size"] as? String == (model == .banana ? "1024x1024" : nil))
+                #expect(body["quality"] as? String == (model == .seedreamV5 ? nil : "medium"))
             }
+        }
+
+        /// A wide, a tall, a square and two extreme photos: the size asked for keeps the photo's shape, or the longest
+        /// the model makes, inside every limit Tripo documents.
+        @Test(arguments: [
+            (3000, 2000, "2508x1672", "2048x1376"), (2000, 3000, "1672x2508", "1376x2048"),
+            (1200, 1200, "2048x2048", "2048x2048"), (1920, 1080, "2730x1536", "2048x1152"),
+            (20000, 100, "8192x512", "2048x688"), (100, 20000, "512x8192", "688x2048"),
+        ])
+        func theSizeKeepsThePhotosShape(width: Int, height: Int, seedream: String, chatImage: String) {
+            for model in TripoClient.EditModel.allCases {
+                let size = model.size(forWidth: width, height: height)
+                let long = max(size.width, size.height)
+                let short = min(size.width, size.height)
+                #expect("\(size.width)x\(size.height)" == (model == .seedreamV5 ? seedream : chatImage))
+                if model == .seedreamV5 {
+                    #expect((3_690_000...10_400_000).contains(long * short) && long <= 16 * short)
+                } else {
+                    #expect(long <= 2048 && long.isMultiple(of: 16) && short.isMultiple(of: 16))
+                    #expect(long <= 3 * short && (655_360...8_294_400).contains(long * short))
+                }
+            }
+        }
+
+        /// The limits hold for every shape, not only the ones above.
+        @Test func noShapeLeavesTheLimits() {
+            for height in stride(from: 40, through: 4000, by: 7) {
+                let seedream = TripoClient.EditModel.seedreamV5.size(forWidth: 1000, height: height)
+                let area = seedream.width * seedream.height
+                #expect((3_690_000...10_400_000).contains(area), "\(height): \(seedream)")
+                #expect(max(seedream.width, seedream.height) <= 16 * min(seedream.width, seedream.height))
+                let chat = TripoClient.EditModel.chatImage25Sunburst.size(forWidth: 1000, height: height)
+                #expect(chat.width.isMultiple(of: 16) && chat.height.isMultiple(of: 16))
+                #expect(max(chat.width, chat.height) <= min(2048, 3 * min(chat.width, chat.height)))
+                #expect((655_360...8_294_400).contains(chat.width * chat.height))
+            }
+        }
+
+        /// A photo stored on its side and turned by its EXIF orientation is asked for as it is shown.
+        @Test func theSizeIsTheShownPhotosNotTheStoredOnes() async throws {
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 30, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            let turned = folder.appending(path: "turned.jpg")
+            let destination = try #require(
+                CGImageDestinationCreateWithURL(turned as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(
+                destination, try #require(context.makeImage()), [kCGImagePropertyOrientation: 6] as CFDictionary)
+            #expect(CGImageDestinationFinalize(destination))
+            let transport = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: Self.response("edit-create"),
+            ])
+            _ = try await client(transport).submit(photo: turned, instruction: "Remove the books.")
+            #expect(try body(transport)["size"] as? String == "1672x2508")
         }
 
         @Test func theKeyIsSentOnlyToTripoAndNeverWithTheImagesAddress() async throws {
@@ -226,20 +282,27 @@
         }
 
         @Test(arguments: [
-            (#""cost_amount": "0.04", "currency": "USD","#, "$0.04", false),
-            (#""cost_amount": "0.00", "currency": "USD","#, "$0.00", false),
-            (#""cost_amount": 0.04,"#, "$0.04", false),
-            (#""cost_amount": "-0.04","#, "$0.10", true),
-            (#""credits_consumed": 4.0,"#, "$0.10", true),
+            (
+                #""cost_amount": "0.04", "currency": "USD", "credits_consumed": 9.0,"#, "$0.04",
+                EditedPhoto.CostSource.amount
+            ),
+            (#""cost_amount": "0.00", "currency": "USD","#, "$0.00", EditedPhoto.CostSource.amount),
+            (#""cost_amount": 0.04,"#, "$0.04", EditedPhoto.CostSource.amount),
+            (#""cost_amount": "-0.04","#, "$0.10", EditedPhoto.CostSource.estimate),
+            (#""credits_consumed": 4.0,"#, "$0.04", EditedPhoto.CostSource.credits),
+            (#""credits_consumed": 0,"#, "$0.00", EditedPhoto.CostSource.credits),
+            ("", "$0.10", EditedPhoto.CostSource.estimate),
         ])
-        func theTasksCostAmountSettlesElseTheEstimate(fields: String, cost: String, estimated: Bool) async throws {
+        func theTasksCostAmountSettlesElseTheEstimate(
+            fields: String, cost: String, source: EditedPhoto.CostSource
+        ) async throws {
             let transport = StandInTransport([
                 Self.task: Self.finished(#"\#(fields) "output": {"generated_image_url": "\#(Self.image)"}"#),
                 Self.image: .body(Self.png()),
             ])
             let edited = try await client(transport, model: .chatImage25Sunburst)
                 .waitForEdit(Self.submitted, into: folder)
-            #expect(edited.cost.words == cost && edited.costIsEstimate == estimated)
+            #expect(edited.cost.words == cost && edited.costSource == source)
         }
 
         /// A result that is not an image at an https address under 20 MB is refused with a sentence that names what is

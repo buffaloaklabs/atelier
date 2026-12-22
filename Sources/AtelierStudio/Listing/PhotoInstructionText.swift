@@ -90,7 +90,8 @@ public enum PhotoInstructionText {
         let counted = "It is counted as charged."
         let unfinished = "The edit is counted as charged, but Drawing Room could not follow it to its end:"
         switch error {
-        case .ended: return "The edit ended without an image. Nothing was charged for it."
+        case .ended(let status):
+            return "The edit ended without an image (status: \(status)). Nothing was charged for it."
         case .outcomeUnknown(let reason):
             return "Tripo may have accepted the edit, but its answer was lost (\(reason)). \(counted)"
         case .canceled: return "Tripo finishes this edit, but Drawing Room no longer waits for it. \(counted)"
