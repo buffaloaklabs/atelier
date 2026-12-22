@@ -19,7 +19,12 @@
                             PaneTitle(title: active, caption: "Editing").padding(14)
                         }
                 }
-                if let reference = model.referenceVariant {
+                if let products = model.products {
+                    // Products stands where the reference does; the plan beside it stays the edited one (decision 1233).
+                    Rectangle().fill(colors.border).frame(width: 1)
+                    ProductsView(model: model, state: products)
+                        .frame(minWidth: ProductsView.width.minimum, maxWidth: ProductsView.width.maximum)
+                } else if let reference = model.referenceVariant {
                     Rectangle().fill(colors.border).frame(width: 1)
                     Group {
                         if let scene = model.planScene(for: reference) {

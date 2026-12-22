@@ -2065,10 +2065,20 @@
             reloadRooms()
         }
 
-        /// Whether the Edit menu's Undo and Redo and the layout's edits are off: in Compare All, the import mode, or
-        /// while the piece picker or the Send sheet is up (decision 398), or a room is being deleted (decision 724).
+        /// Whether the layout's edits are off: in Compare All, Products or the import mode, or while the piece picker or
+        /// the Send sheet is up (decision 398), or a room is being deleted (decision 724).
         var editsAreOff: Bool {
-            mode != .edit || piecePicker != nil || sendState != nil || isDeletingRoom || isMovingHouse
+            mode != .edit || undoIsBlocked
+        }
+
+        /// Whether the Edit menu's Undo and Redo are off for the layout: as `editsAreOff`, but on in Products, whose
+        /// Resize to Fit It and Use for… are steps to undo (decision 1233).
+        var undoIsOff: Bool {
+            (mode != .edit && mode != .products) || undoIsBlocked
+        }
+
+        private var undoIsBlocked: Bool {
+            piecePicker != nil || sendState != nil || isDeletingRoom || isMovingHouse
         }
 
         private func roomTypeChanged(

@@ -476,6 +476,74 @@
             #expect(loader.loads == 0 && extractor.calls == 0)
         }
 
+        // MARK: What the rows may do while a plan is out of date (decision 1233)
+
+        /// Another layout's rows would act on the layout now shown, so they go at once.
+        @Test func anotherVariantClearsTheRowsUntilItsPlanLands() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            model.setProductsRoomBudget("100")
+            await model.waitForProductPlan()
+            model.selectProductRow("sofa-1")
+            let gate = FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            model.selectVariant("no-lamps")
+            let state = try #require(model.products)
+            #expect(state.plan == nil && state.isBuilding && state.awaitsPlan)
+            #expect(state.thumbnails.isEmpty && state.credits.isEmpty && state.selectedRowID == nil)
+            // The budget typed is the other layout's.
+            #expect(state.roomBudgetText.isEmpty)
+            gate.open()
+            await model.waitForProductPlan()
+            #expect(model.products?.plan?.variant == "no-lamps")
+        }
+
+        /// After an edit the rows stay, but act on nothing until the plan of the edited layout lands.
+        @Test func rowsDoNothingWhileThePlanAwaitsAnEdit() async throws {
+            let (model, store, _) = try await openGood()
+            _ = try await enter(model)
+            let sofa = try #require(proposal(model, "sofa-1"))
+            let alternate = try #require(sofa.alternates.first)
+            let gate = FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await model.apply(.remove(itemID: "armchair-1"))
+            #expect(model.products?.awaitsPlan == true)
+            #expect(row(model, "armchair-1") != nil)
+            model.pinProduct(alternate.product.id, row: "sofa-1")
+            model.dismissProduct(sofa.chosen.product.id)
+            model.importProduct(sofa.chosen.product.id, row: "sofa-1")
+            #expect(try store.pins(for: layoutKey).isEmpty)
+            #expect(try !store.dismissed(profileID: nil).contains(sofa.chosen.product.id))
+            #expect(model.listingRows.isEmpty)
+            // Selecting still works, over the items still there.
+            model.selectProductRow("armchair-1")
+            #expect(model.selection.itemIDs == ["reading-chair-1"])
+            gate.open()
+            await model.waitForProductPlan()
+            model.pinProduct(alternate.product.id, row: "sofa-1")
+            #expect(try store.pins(for: layoutKey) == ["sofa-1": alternate.product.id])
+            await model.waitForProductPlan()
+        }
+
+        /// Resize to Fit It is one undoable step, so Undo and Redo work in Products, and nothing else `editsAreOff`
+        /// guards does.
+        @Test func undoAndRedoWorkInProducts() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            #expect(!model.menuUndoIsOn && !model.menuRedoIsOn)
+            await model.apply(.remove(itemID: "rug-1"))
+            #expect(model.menuUndoIsOn && !model.menuRedoIsOn)
+            #expect(model.editsAreOff)
+            await model.undo()
+            #expect(model.session?.layout.item("rug-1") != nil)
+            #expect(!model.menuUndoIsOn && model.menuRedoIsOn)
+            await model.redo()
+            #expect(model.session?.layout.item("rug-1") == nil)
+            await model.waitForProductPlan()
+        }
+
         // MARK: Reading sizes on their own across the plan (decision 1232)
 
         /// A loader over `StudioAutoSizeReadTests.PermitPageLoader` that records, at each load, whether the page's host's
@@ -893,6 +961,18 @@
             #expect(model.sizeReads["made-up-unsized-armchair-1"]?.target.itemIDs == ["reading-chair-1"])
             gate.open()
             await settleReads(model)
+        }
+
+        /// A room change drops the session for a moment, and with it what a read would be for.
+        @Test func noReadStartsWithoutASession() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let transport = Self.readNetwork()
+            let (model, _) = try await openForReads(loader, transport: transport, automatic: false)
+            _ = try await enter(model)
+            model.sessions[StudioModel.key("living-rect", "good")] = nil
+            model.setAutoReadsSizes(true)
+            #expect(!model.isAutoReadingSizes)
+            #expect(transport.requests.isEmpty && loader.asked.isEmpty)
         }
     }
 #endif

@@ -130,9 +130,7 @@ extension SuggestionsCommand {
             console.output("")
             console.output(ProductPlanText.summary(plan) + ".")
             for note in ProductPlanText.totalNotes(plan.total) { console.output(note) }
-            if !plan.notCovered.isEmpty {
-                console.output("Not covered by any catalog: \(plan.notCovered.joined(separator: ", ")).")
-            }
+            if let words = ProductPlanText.notCovered(plan) { console.output(words) }
 
             if let output {
                 let markdown = URL(fileURLWithPath: output)

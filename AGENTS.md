@@ -288,7 +288,7 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           `StudioModel+Suggestions`, `SuggestionSheet` and `SavedSuggestionRow` (Suggest…, its budgets
                           and dismissals, Import with the item remembered, and Use for…; decisions 872 and 873, the
                           size-unknown section, decision 980, and the saved row's thumbnail, decision 1032), `StudioModel+SizeFromPage` (Read Size from Page;
-                          decisions 981 and 982), `StudioModel+AutoSizeRead` (the open sheet's sizes read on their own; decision 1130), `SuggestionThumbnail`, `SuggestionThumbnailCache` with `SuggestionThumbnailSlot` and
+                          decisions 981 and 982), `StudioModel+AutoSizeRead` (the open sheet's sizes read on their own; decision 1130), `StudioModel+Products`, `ProductsView`, `ProductRow` and `SuggestionProductRow` (Products: the layout's real products, their total and shopping list beside the plan; decisions 1231 and 1233; the last also draws Suggest…'s rows), `SuggestionThumbnail`, `SuggestionThumbnailCache` with `SuggestionThumbnailSlot` and
                           `SuggestionThumbnailBinding` (each row's photo, loaded while the row is on screen, its header
                           checked, decoded off the main actor and kept in memory only; decisions 1012, 1013, 1016, 1017,
                           1021 and 1022) and `SampleThumbnailImages` (the made-up photos `--suggestion-script` draws;

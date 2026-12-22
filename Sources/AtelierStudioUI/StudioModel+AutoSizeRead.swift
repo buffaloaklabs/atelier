@@ -76,7 +76,9 @@
                 queue = SuggestionAutoSizeRead.plan(
                     sizeUnknown: state.sizeUnknown, readable: state.autoReadable, skipping: skipping)
             case .products(let roomSlug, let variant):
-                guard let state = products, state.roomSlug == roomSlug, state.variant == variant, !state.isBuilding,
+                // With no session, as for a moment while the room changes, there is no item to read for.
+                guard session != nil, let state = products, state.roomSlug == roomSlug, state.variant == variant,
+                    !state.isBuilding,
                     state.problem == nil, state.pageSizesProblem == nil, let plan = state.plan
                 else { return }
                 queue = SuggestionAutoSizeRead.plan(across: plan, readable: state.autoReadable, skipping: skipping)

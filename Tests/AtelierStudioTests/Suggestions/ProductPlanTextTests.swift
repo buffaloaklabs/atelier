@@ -107,4 +107,46 @@ struct ProductPlanTextTests {
             words(.filteredOut(SuggestionHiddenCounts(), expired: 2))
                 == "Every product of this kind is hidden: 2 expired.")
     }
+
+    /// A refusal may read "Fits after moving …", which alone would seem an offer.
+    @Test func aRefusedResizeSaysItIsNotOffered() {
+        #expect(
+            ProductPlanText.resizeRefused("Fits after moving side-table-1 · 0.84")
+                == "Not offered: Fits after moving side-table-1 · 0.84")
+    }
+
+    @Test func anOfferedResizeSaysItsSizeAndTheScore() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let report = RuleCatalog.standard.evaluate(
+            prepared: room, layout: try fixtureCatalog.layout(room: "living-rect", variant: "good"))
+        var delta = ReportDelta(before: report, after: report)
+        let size = ItemSize(width: 2.1336, depth: 0.9144, height: 0.8128)
+        delta.scoreBefore = 0.81
+        delta.scoreAfter = 0.77
+        #expect(
+            ProductPlanText.resizeOffer(size: size, delta: delta)
+                == "Resizes to 7′ 0″ × 3′ 0″ × 2′ 8″; the score goes from 0.81 to 0.77.")
+        delta.scoreAfter = 0.812
+        #expect(ProductPlanText.resizeOffer(size: size, delta: delta).hasSuffix("; the score stays 0.81."))
+    }
+
+    @Test func importAllAsksWithItsCount() {
+        #expect(ProductPlanText.importAllQuestion(9) == "Start 9 imports?")
+        #expect(
+            ProductPlanText.importAllMessage(9)
+                == "Each reads its product's page. A model to be generated is priced and asked for before any payment.")
+        #expect(ProductPlanText.importAllQuestion(1) == "Start 1 import?")
+        #expect(ProductPlanText.importAllMessage(1).hasPrefix("It reads its product's page."))
+    }
+
+    /// With reads on their own off, the words do not say sizes are being read.
+    @Test func unknownSizesSayHowToReadThemWhenNothingDoes() {
+        let row = Self.gapRow(.sizesUnknown(count: 3))
+        #expect(
+            ProductPlanText.gap(.sizesUnknown(count: 3), row: row, readsSizes: false)
+                == "3 products of this kind have no size yet. Read Size from Page reads one at a time.")
+        #expect(
+            ProductPlanText.gap(.sizesUnknown(count: 1), row: row, readsSizes: false)
+                == "1 product of this kind has no size yet. Read Size from Page reads it.")
+    }
 }

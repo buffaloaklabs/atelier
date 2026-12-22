@@ -7,7 +7,12 @@ public enum ProductPlanText {
     /// "Products: 9 of 14 items, $6,240": the items with a piece or a proposal, of the items the plan's rows hold; an
     /// item of a kind no catalog sells (`ProductPlan.notCovered`) is in neither number.
     public static func summary(_ plan: ProductPlan) -> String {
-        "Products: \(plan.coveredItemCount) of \(plan.itemCount) items, \(total(plan.total))"
+        "Products: \(coverage(plan)), \(total(plan.total))"
+    }
+
+    /// "9 of 14 items", the summary's count, which the Products view shows beside its total.
+    public static func coverage(_ plan: ProductPlan) -> String {
+        "\(plan.coveredItemCount) of \(plan.itemCount) \(plan.itemCount == 1 ? "item" : "items")"
     }
 
     /// The total, in whole dollars when it is whole: "$6,240", "$1,899.50".
@@ -45,8 +50,9 @@ public enum ProductPlanText {
         return "At \(of)"
     }
 
-    /// Why `row` has no proposal.
-    public static func gap(_ gap: ProductPlanGap, row: ProductPlanRow) -> String {
+    /// Why `row` has no proposal. `readsSizes` says whether unknown sizes are being read on their own; without it the
+    /// words say how to read one.
+    public static func gap(_ gap: ProductPlanGap, row: ProductPlanRow, readsSizes: Bool = true) -> String {
         switch gap {
         case .noneOfKind:
             let kind = SuggestionText.plural(ItemFactory.words(row.kind).lowercased())
@@ -58,6 +64,10 @@ public enum ProductPlanText {
         case .noneWithinTolerance(let nearest):
             let difference = SuggestionText.difference(nearest, item: row.itemSize)
             return "No product is close to this size. The nearest is \(nearest.product.name), \(difference)."
+        case .sizesUnknown(let count) where !readsSizes:
+            return count == 1
+                ? "1 product of this kind has no size yet. Read Size from Page reads it."
+                : "\(count) products of this kind have no size yet. Read Size from Page reads one at a time."
         case .sizesUnknown(let count):
             return count == 1
                 ? "1 product of this kind has no size yet. Its size is read while this view is open."
@@ -75,6 +85,42 @@ public enum ProductPlanText {
     }
 
     public static let resizeButton = "Resize to Fit It"
+
+    /// Why Resize to Fit It is not offered, before the check's own reason, which may read "Fits after moving
+    /// side-table-1 · 0.84" and would seem an offer alone (decision 1228).
+    public static func resizeRefused(_ reason: String) -> String { "Not offered: \(reason)" }
+
+    /// What Resize to Fit It would do: "Resizes to 7′ 2½″ × 3′ 1½″ × 2′ 8½″; the score goes from 0.81 to 0.77.", or "the score
+    /// stays 0.81" when it moves by no more than `ReportDelta.scoreTolerance`.
+    public static func resizeOffer(size: ItemSize, delta: ReportDelta) -> String {
+        func words(_ score: Double) -> String { String(format: "%.2f", score) }
+        let change =
+            abs(delta.scoreAfter - delta.scoreBefore) <= ReportDelta.scoreTolerance
+            ? "stays \(words(delta.scoreAfter))"
+            : "goes from \(words(delta.scoreBefore)) to \(words(delta.scoreAfter))"
+        return "Resizes to \(SuggestionText.size(size)); the score \(change)."
+    }
+
+    /// Import All's question: "Start 9 imports?".
+    public static func importAllQuestion(_ count: Int) -> String {
+        "Start \(count) \(count == 1 ? "import" : "imports")?"
+    }
+
+    /// Under the question: what each import does, and that no model is paid for without another question.
+    public static func importAllMessage(_ count: Int) -> String {
+        "\(count == 1 ? "It" : "Each") reads its product's page. A model to be generated is priced and asked for before "
+            + "any payment."
+    }
+
+    /// The items of kinds no catalog sells; nil when there are none.
+    public static func notCovered(_ plan: ProductPlan) -> String? {
+        plan.notCovered.isEmpty ? nil : "Not covered by any catalog: \(plan.notCovered.joined(separator: ", "))."
+    }
+
+    /// Why a row's buttons are off while the plan is built again for a change.
+    public static let awaitsPlan = "Wait for the products to be found again after the last change"
+    /// In place of the rows of a layout with nothing a catalog sells.
+    public static let empty = "This layout has no item a catalog sells."
     public static let catalogsHint = "Settings › Catalogs"
 
     /// An amount as `Money.words` writes it, without its cents when they are zero: "$6,240", "$899.99".

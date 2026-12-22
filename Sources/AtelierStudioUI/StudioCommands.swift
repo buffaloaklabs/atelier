@@ -155,7 +155,7 @@
                 NSApp.sendAction(Selector(undo ? "undo:" : "redo:"), to: nil, from: nil)
                 return
             }
-            guard let model = launch.model, !model.editsAreOff else { return }
+            guard let model = launch.model, !model.undoIsOff else { return }
             // Asked for now, not in a task, so a room-type step's layout is shown before the next press (decision 330).
             if undo { model.requestUndo() } else { model.requestRedo() }
         }
@@ -163,7 +163,7 @@
 
     /// The Layout menu: Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
     /// room's layouts with the chosen one checked; Style, the edited layout's style with the style gallery (decisions
-    /// 285 and 289); Repair… and Improve… (decision 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit
+    /// 285 and 289); Products (⇧⌘P) and Export Shopping List… (decision 1233); Repair… and Improve… (decision 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit
     /// the strip's neighbors.
     struct LayoutMenu: View {
         @Bindable var model: StudioModel
@@ -201,6 +201,13 @@
             // The layout's proposed window coverings, by MagicPlan uid, for the house project (decision 898).
             Button("Export Proposed Coverings") { Task { await model.exportProposedCoverings() } }
                 .disabled(!model.canExportCoverings)
+            // The layout's real products, their total and the list to buy them from (decision 1233).
+            Toggle("Products", isOn: StudioToolbar.showsProducts(model))
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(model.mode != .products && !model.canShowProducts)
+            Button("Export Shopping List…") { ShoppingListPanel.run(model) }
+                .disabled(!model.canExportShoppingList)
+                .help(model.mode == .products ? "" : "Open Products first")
             Divider()
             Button("Send to Vision Pro") { Task { await model.sendToVisionPro() } }
                 .disabled(!model.canSend)

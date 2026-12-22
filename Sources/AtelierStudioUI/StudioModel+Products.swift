@@ -12,16 +12,27 @@
             var plan: ProductPlan?
             /// Whether a build is under way, for the view's words; what may be acted on is `awaitsPlan`'s.
             var isBuilding = true
-            /// Whether the plan shown is older than the layout or the owner's last choice, so Import All and Resize to
-            /// Fit It wait for the next one. A build after a size read alone leaves it off: the plan shown still holds
+            /// Whether the plan shown is older than the layout or the owner's last choice, so Import All, the shopping list
+            /// and every row's Import, Pin, Dismiss and Resize to Fit It wait for the next one (decision 1233). A build after a size read alone leaves it off: the plan shown still holds
             /// (decision 1232).
             var awaitsPlan = true
             /// A size was kept while a build was under way: one more build follows it (decision 1232).
             var rebuildsForSizes = false
             var problem: String?
             var selectedRowID: String?
-            /// The rows whose alternates are shown.
+            /// The alternates shown in full, by `alternateKey(row:product:)`; the rest are one line each.
             var expanded: Set<String> = []
+            /// The rows whose size-unknown products are shown.
+            var shownSizeUnknown: Set<String> = []
+            /// What Import All asks about while its question is up: what it starts on a yes (decision 1233).
+            var importAllAsked: [ImportAllItem]?
+            /// The profile the plan was ranked under, and the pieces' closest one when the layout names none.
+            var profile: DesignProfile?
+            var piecesProfile: DesignProfile?
+            /// The products shown as expired (decision 952).
+            var expired: Set<String> = []
+            /// The footer: every credit the products shown require, once; `nil` with none shown.
+            var footer: String?
             /// The thumbnail each product shown may load, by product ID, under `SuggestionThumbnailPolicy`.
             var thumbnails: [String: SuggestionThumbnailRequest] = [:]
             /// The size-unknown products a read on its own may load (decision 1232).
@@ -36,6 +47,14 @@
             /// The credit each product shown requires, by product ID (decision 951): the plan's proposals' credits, and
             /// those of the nearest products and the size-unknown ones, which the plan does not credit.
             var credits: [String: [String]] = [:]
+
+            static func alternateKey(row: String, product: String) -> String { "\(row)/\(product)" }
+
+            /// What a product's row reads besides the candidate.
+            func rowContext(_ productID: String, isExpired: Bool) -> SuggestionRowContext {
+                SuggestionRowContext(
+                    profile: profile, isExpired: isExpired, now: now, credits: credits[productID] ?? [])
+            }
         }
 
         /// One import Import All asks about: the product proposed for a row's items when the question was asked.
@@ -64,6 +83,10 @@
             /// The size-unknown products a read on its own may load.
             var autoReadable: Set<String> = []
             var pageSizesProblem: String?
+            var expired: Set<String> = []
+            var footer: String?
+            var profile: DesignProfile?
+            var piecesProfile: DesignProfile?
             var now: Date
         }
 
@@ -85,12 +108,8 @@
             if mode == .compareAll { leaveCompareAll() }
             cancelDrag()
             cancelAdding()
-            var state = ProductsState(roomSlug: openRoom.slug, variant: activeVariant)
-            if let budget = try? store.roomBudget(for: productsLayoutKey(room: openRoom.slug, variant: activeVariant)) {
-                state.roomBudgetText = SuggestionSheetText.budget(budget)
-            }
             mode = .products
-            products = state
+            products = openingProductsState(room: openRoom.slug, variant: activeVariant, store: store)
             // Products' own opening of reads on their own (decision 1232); Suggest… is off meanwhile.
             stopAutoSizeReads()
             autoSizeRead.reset(scope: .products(roomSlug: openRoom.slug, variant: activeVariant))
@@ -98,6 +117,15 @@
             suggestionThumbnails.forgetFailures()
             suggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
             rebuildProductPlan()
+        }
+
+        /// Products as it opens on a layout: no plan yet, and the layout's own budget in the field.
+        private func openingProductsState(room: String, variant: String, store: SuggestionStore) -> ProductsState {
+            var state = ProductsState(roomSlug: room, variant: variant)
+            if let budget = try? store.roomBudget(for: productsLayoutKey(room: room, variant: variant)) {
+                state.roomBudgetText = SuggestionSheetText.budget(budget)
+            }
+            return state
         }
 
         /// Returns to editing; a build under way is dropped.
@@ -122,13 +150,17 @@
         }
 
         /// The active layout or its room changed (a committed edit, an undo or a redo, another variant chosen, the
-        /// layout read again from disk, or the room answered or read again): the plan is built again for it. With no
-        /// session left to build from, Products is left.
+        /// layout read again from disk, or the room answered or read again): the plan is built again for it. Another
+        /// layout's rows go at once, since they would act on the one now shown; the same layout's stay, acting on
+        /// nothing until its plan lands (decision 1233). With no session left to build from, Products is left.
         func productsLayoutChanged() {
             guard mode == .products, products != nil else { return }
-            guard let openRoom, let activeVariant, session != nil else { return leaveProducts() }
-            products?.roomSlug = openRoom.slug
-            products?.variant = activeVariant
+            guard let openRoom, let activeVariant, let store = suggestionStore, session != nil else {
+                return leaveProducts()
+            }
+            if products?.roomSlug != openRoom.slug || products?.variant != activeVariant {
+                products = openingProductsState(room: openRoom.slug, variant: activeVariant, store: store)
+            }
             // Another layout is another opening: its reads start when its plan lands (decision 1232).
             let scope = SizeReadScope.products(roomSlug: openRoom.slug, variant: activeVariant)
             if autoSizeRead.scope != scope {
@@ -189,6 +221,10 @@
                 state.plan = build.plan
                 state.thumbnails = build.thumbnails
                 state.credits = build.credits
+                state.expired = build.expired
+                state.footer = build.footer
+                state.profile = build.profile
+                state.piecesProfile = build.piecesProfile
                 state.autoReadable = build.autoReadable
                 state.pageSizesProblem = build.pageSizesProblem
                 state.now = build.now
@@ -213,6 +249,8 @@
                 state.plan = nil
                 state.thumbnails = [:]
                 state.credits = [:]
+                state.expired = []
+                state.footer = nil
                 state.autoReadable = []
                 state.problem = error.description
             }
@@ -298,7 +336,9 @@
                     registry: registry, now: now),
                 fitCheck: context.fitCheck)
             guard !Task.isCancelled else { return nil }
-            var build = ProductPlanBuild(plan: plan, pageSizesProblem: pageSizesProblem, now: now)
+            var build = ProductPlanBuild(
+                plan: plan, pageSizesProblem: pageSizesProblem, profile: context.profile,
+                piecesProfile: context.piecesProfile, now: now)
             var shown: [SuggestionProduct] = []
             var seen: Set<String> = []
             for row in plan.rows {
@@ -319,6 +359,15 @@
             for product in shown where build.credits[product.id] == nil {
                 build.credits[product.id] = SuggestionAttribution.credits(
                     for: product, registry: registry, now: now, includeExpired: true)
+            }
+            build.expired = Set(
+                shown.filter { SuggestionAttribution.isExpired($0, now: now, registry: registry) }.map(\.id))
+            if !shown.isEmpty {
+                build.footer = SuggestionSheetText.footer(
+                    sources: shown.flatMap { $0.sources.map(\.source) },
+                    credits: SuggestionAttribution.footerCredits(
+                        for: shown, registry: registry, now: now, includeExpired: true),
+                    uncredited: SuggestionAttribution.uncreditedSources(in: shown, registry: registry))
             }
             build.autoReadable = SuggestionAutoSizeRead.readable(
                 plan.rows.flatMap { $0.sizeUnknown.map(\.product) }, registry: registry, now: now)
@@ -368,22 +417,46 @@
             products?.plan?.rows.first { $0.id == rowID }
         }
 
+        /// The row a button acts on, its items those still in the layout; `nil` while the plan awaits a change, since the
+        /// row may no longer hold, or with no item left (decision 1233).
+        private func actionableRow(_ rowID: String) -> ProductPlanRow? {
+            guard products?.awaitsPlan == false else { return nil }
+            return presentRow(rowID)
+        }
+
+        /// The row with its items still in the layout; `nil` with none left.
+        private func presentRow(_ rowID: String) -> ProductPlanRow? {
+            guard var row = productRow(rowID), let layout = session?.layout else { return nil }
+            row.itemIDs.removeAll { layout.item($0) == nil }
+            return row.itemIDs.isEmpty ? nil : row
+        }
+
         /// Selects the row and its items on the plan (the design's call, decision 1231).
         func selectProductRow(_ rowID: String) {
-            guard let row = productRow(rowID) else { return }
+            guard let row = presentRow(rowID) else { return }
             products?.selectedRowID = rowID
             selection = ItemSelection(row.itemIDs)
         }
 
+        /// Opens an alternate's one line into its details, or closes it.
+        func toggleProductAlternate(_ productID: String, row rowID: String) {
+            products?.expanded.formSymmetricDifference([ProductsState.alternateKey(row: rowID, product: productID)])
+        }
+
+        /// Shows or hides the row's products whose size is unknown.
+        func toggleProductSizeUnknown(row rowID: String) {
+            products?.shownSizeUnknown.formSymmetricDifference([rowID])
+        }
+
         /// Pins `productID` to the row's items, on its first item, the others' pins cleared, and builds again.
         func pinProduct(_ productID: String, row rowID: String) {
-            guard let row = productRow(rowID) else { return }
+            guard let row = actionableRow(rowID) else { return }
             setPins(row.itemIDs.enumerated().map { ($1, $0 == 0 ? productID : nil) })
         }
 
         /// Clears the pins of the row's items and builds again.
         func unpinProduct(row rowID: String) {
-            guard let row = productRow(rowID) else { return }
+            guard let row = actionableRow(rowID) else { return }
             setPins(row.itemIDs.map { ($0, nil) })
         }
 
@@ -407,7 +480,8 @@
         /// Not Interested: the product hidden under the layout's profile, as Suggest… dismisses, and the plan built
         /// again without it.
         func dismissProduct(_ productID: String) {
-            guard products != nil, let store = suggestionStore, let layout = session?.layout else { return }
+            guard let state = products, !state.awaitsPlan, let store = suggestionStore, let layout = session?.layout
+            else { return }
             cancelSizeRead(productID)
             do throws(SuggestionStoreError) {
                 try store.dismiss(productID: productID, profileID: StudioModel.profile(for: layout, in: playbook)?.id)
@@ -430,7 +504,7 @@
         /// Import: the product's page started as an import row that remembers the row's items, as Suggest…'s Import
         /// does; Use for… then puts the saved piece on every one of them. The mode stays open.
         func importProduct(_ productID: String, row rowID: String) {
-            guard let state = products, let row = productRow(rowID),
+            guard let state = products, let row = actionableRow(rowID),
                 let candidate = StudioModel.candidates(of: row).first(where: { $0.product.id == productID })
             else { return }
             startImport(
@@ -488,6 +562,23 @@
 
         var importAllCount: Int { importAllRows.count }
 
+        /// Import All: asks once, about the rows it would start then; nothing starts until the answer.
+        func askToImportAll() {
+            let rows = importAllRows
+            guard !rows.isEmpty else { return }
+            products?.importAllAsked = rows
+        }
+
+        func cancelImportAll() {
+            products?.importAllAsked = nil
+        }
+
+        /// The question answered yes: starts exactly the rows it counted.
+        func confirmImportAll(_ asked: [ImportAllItem]) {
+            products?.importAllAsked = nil
+            importAllProducts(asked)
+        }
+
         /// Import All, called only after the view's one question, with the rows it asked about (`importAllRows` then):
         /// one import per product asked about, whatever the plan proposes since, for the items still in the layout with
         /// no piece, and none already importing (decision 1231). Each paid generation inside it is still confirmed with
@@ -517,7 +608,7 @@
         /// named for the product; a single item's keeps `EditSession`'s own name for one operation (decision 622). It
         /// waits for the plan of a changed layout, not for a build after a size read.
         func resizeToProduct(row rowID: String) async {
-            guard let state = products, !state.awaitsPlan, let row = productRow(rowID),
+            guard let row = actionableRow(rowID),
                 case .offered(let operations, _, _)? = row.resize,
                 case .gap(.noneWithinTolerance(let nearest)) = row.content
             else { return }
@@ -552,6 +643,9 @@
             products = state
             rebuildProductPlan()
         }
+
+        /// Whether the shopping list may be exported: Products shows the layout's own plan.
+        var canExportShoppingList: Bool { products.map { $0.plan != nil && !$0.awaitsPlan } ?? false }
 
         /// Writes the plan's shopping list to `ATELIER_DATA_DIR/exports/shopping/<room>-<variant>.md` and `.csv`, and,
         /// given a file the save panel chose, there too with its `.csv` beside it (decision 1229). Off the main actor.

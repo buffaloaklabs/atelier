@@ -190,7 +190,12 @@
             if designer == nil { return "No models are connected." }
             if let run = designRun, !run.isFinished { return "A run is under way; stop it or wait for it to end." }
             if session == nil { return "Open a layout first." }
-            if mode != .edit { return "Leave \(mode == .compareAll ? "Compare All" : "the import") first." }
+            switch mode {
+            case .edit: break
+            case .compareAll: return "Leave Compare All first."
+            case .products: return "Leave Products first."
+            case .importing: return "Leave the import first."
+            }
             return sheetBlock(besides: own)
         }
 

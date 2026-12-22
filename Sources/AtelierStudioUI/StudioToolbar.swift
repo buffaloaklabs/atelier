@@ -2,7 +2,7 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The window's toolbar: the sidebar's button; then Undo and Redo, Compare All, Repair, Designer… (decision 376) and
+    /// The window's toolbar: the sidebar's button; then Undo and Redo, Compare All, Products (decision 1233), Repair, Designer… (decision 376) and
     /// the 3D view's toggle (decision 834), whose view holds Send to Vision Pro (decision 392). The sidebar picks the
     /// room and the Layout menu the layouts edited and drawn beside it (decision 270).
     struct StudioToolbar: ToolbarContent {
@@ -32,6 +32,12 @@
                 .toggleStyle(.button)
                 .disabled(model.selectedRoom == nil || model.isDragging)
                 .help("Every layout of the room over one table of the rules")
+                Toggle(isOn: StudioToolbar.showsProducts(model)) {
+                    Label("Products", systemImage: "tag")
+                }
+                .toggleStyle(.button)
+                .disabled(model.mode != .products && !model.canShowProducts)
+                .help(StudioToolbar.productsHelp(model))
             }
             // Repair is an item of its own, since a group's buttons take the toolbar's style and not their own.
             ToolbarItem(placement: .primaryAction) {
@@ -97,6 +103,21 @@
         /// The 3D toggle's help: what pressing it does.
         static func room3DHelp(showing: Bool) -> String {
             showing ? "Back to the plan" : "Show the room in 3D"
+        }
+
+        /// Whether Products shows, for its toolbar and menu toggles.
+        static func showsProducts(_ model: StudioModel) -> Binding<Bool> {
+            Binding(
+                get: { model.mode == .products },
+                set: { on in
+                    if on { model.enterProducts() } else { model.leaveProducts() }
+                })
+        }
+
+        static func productsHelp(_ model: StudioModel) -> String {
+            if model.mode == .products { return "Back to editing" }
+            if model.suggestionStore == nil { return "Not available in this build" }
+            return "Real products for the layout, with their total"
         }
 
         private var room3D: Binding<Bool> {
