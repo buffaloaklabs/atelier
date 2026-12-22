@@ -404,6 +404,7 @@
                     await model.waitForPlacements()
                 }
             }
+            if let text = options.pieceSearch { model.pieceSearch = text }
             if let pieceID = options.pieceModel {
                 let previous = pendingEdit
                 pendingEdit = Task {
