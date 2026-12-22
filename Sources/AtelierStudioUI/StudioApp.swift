@@ -427,7 +427,7 @@
             model.showsIgnoredFindings = options.showIgnored
             // Ignored before `--move`, so a move can bring one back (decision 1415).
             if !options.ignoreFindings.isEmpty {
-                pendingEdit = Task { await model.ignoreAtLaunch(options.ignoreFindings) }
+                pendingEdit = Task { await model.ignoreAtLaunch(options.ignoreFindings, at: options.now ?? Date()) }
             }
             if let move = options.move {
                 model.selectedItemID = move.itemID

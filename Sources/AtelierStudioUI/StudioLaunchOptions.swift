@@ -175,7 +175,7 @@
         var designStyles: [String?]?
         /// `--design-method <intent|direct>`
         var designMethod: DesignPath?
-        /// `--now <ISO 8601>`: the clock a run names its layouts by.
+        /// `--now <ISO 8601>`: the clock a run names its layouts by, and the date of `--ignore-finding`'s ignores.
         var now: Date?
         /// `--critique <variant,variant,…>`: start a critique of these layouts at launch.
         var critique: [String]?
@@ -504,8 +504,8 @@
             }
             if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
             if critiqueResult && critique == nil { throw .conflicting("--critique-result", "without --critique") }
-            if now != nil && designScript == nil && listingInbox == nil && importPath == nil {
-                throw .conflicting("--now", "without --design-script, --listing-inbox or --import")
+            if now != nil && designScript == nil && listingInbox == nil && importPath == nil && ignoreFindings.isEmpty {
+                throw .conflicting("--now", "without --design-script, --listing-inbox, --import or --ignore-finding")
             }
         }
 
@@ -1043,7 +1043,8 @@
     extension StudioLaunchOptions {
         /// The ignored findings' options (decision 1415). `--ignore-finding` saves an ignore in the layout, so each needs
         /// `--fixture-house`, never `--house`, and `--layout`, the layout it is about; the popover and the group are the
-        /// inspector's, which Compare All replaces. A finding ignored has no popover, so `--ignore-popover` does not go
+        /// inspector's, which Compare All replaces. `--drag` holds an item mid-drag, when nothing can be ignored and the
+        /// group shows the layout before the drag. A finding ignored has no popover, so `--ignore-popover` does not go
         /// with `--ignore-finding` of its rule.
         func checkIgnoreOptions() throws(ParseError) {
             let flags = [
@@ -1057,6 +1058,7 @@
                 if layout == nil { throw .conflicting(name, "without --layout") }
                 if importPath != nil { throw .conflicting(name, "--import") }
                 if annotate != nil { throw .conflicting(name, "--annotate") }
+                if drag != nil { throw .conflicting(name, "--drag") }
             }
             if compareAll {
                 if ignorePopover != nil { throw .conflicting("--ignore-popover", "--compare-all") }

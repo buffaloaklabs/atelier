@@ -46,10 +46,9 @@
         }
 
         /// Ignores the finding `identity` names with `note` as one undoable step, at the value it has when the commit
-        /// runs. Nothing is written when the finding is gone by then, and the notice says so.
-        func ignoreFinding(_ identity: FindingIdentity, note: String) async {
+        /// runs, dated `date`. Nothing is written when the finding is gone by then, and the notice says so.
+        func ignoreFinding(_ identity: FindingIdentity, note: String, at date: Date = Date()) async {
             guard canIgnoreFindings, let target = activeTarget else { return }
-            let date = Date()
             let outcome = await apply(computing: { session in
                 session.ignoreOperation(for: identity, note: note, at: date)
             })
@@ -69,9 +68,9 @@
             })
         }
 
-        /// `--ignore-finding`'s findings, each the first of its rule that can be ignored, ignored in turn. A rule with
-        /// none is said on standard error.
-        func ignoreAtLaunch(_ findings: [IgnoreFindingLaunch]) async {
+        /// `--ignore-finding`'s findings, each the first of its rule that can be ignored, ignored in turn and dated
+        /// `date`. A rule with none is said on standard error.
+        func ignoreAtLaunch(_ findings: [IgnoreFindingLaunch], at date: Date) async {
             for launch in findings {
                 guard
                     let identity = firstFinding(where: {
@@ -81,7 +80,7 @@
                     Self.noFindingAtLaunch("--ignore-finding", rule: launch.ruleID)
                     continue
                 }
-                await ignoreFinding(identity, note: launch.note)
+                await ignoreFinding(identity, note: launch.note, at: date)
             }
         }
 

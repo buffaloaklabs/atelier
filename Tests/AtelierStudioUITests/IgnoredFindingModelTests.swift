@@ -192,6 +192,15 @@
             }
         }
 
+        /// `--now` dates `--ignore-finding`'s ignores, so a screenshot does not change with the day.
+        @Test func anIgnoreAtLaunchHasTheDateGiven() async throws {
+            let (model, swing) = try await openBroken()
+            let date = Date(timeIntervalSince1970: 1_796_000_000)
+            await model.ignoreAtLaunch([IgnoreFindingLaunch(ruleID: "doorSwingClear", note: "Never used.")], at: date)
+            #expect(model.ignoredRows.map(\.id) == [swing])
+            #expect(model.ignoredRows.first?.ignore.ignoredAt == date)
+        }
+
         @Test func aNoteIsCutWhereTheOwnerSeesIt() {
             let long = String(repeating: "a", count: IgnoredFinding.maximumNoteLength + 5)
             #expect(IgnorePopover.capped(long).count == IgnoredFinding.maximumNoteLength)

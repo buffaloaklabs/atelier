@@ -795,7 +795,7 @@
             }
             #expect(
                 throws: StudioLaunchOptions.ParseError.conflicting(
-                    "--now", "without --design-script, --listing-inbox or --import")
+                    "--now", "without --design-script, --listing-inbox, --import or --ignore-finding")
             ) {
                 try StudioLaunchOptions.parse(["app", "--now", "2026-12-05T22:32:00Z"])
             }
@@ -1006,6 +1006,20 @@
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "without --layout")) {
                 try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--room", "living-rect"] + flag)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "--drag")) {
+                try StudioLaunchOptions.parse(
+                    ["app", "--fixture-house", "/tmp/h"] + layout + flag + ["--drag", "armchair-1@3.35,0.75"])
+            }
+        }
+
+        @Test func nowDatesAnIgnoreMadeAtLaunch() throws {
+            let layout = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            let now = ["--now", "2026-12-21T20:00:00Z"]
+            let options = try StudioLaunchOptions.parse(layout + ["--ignore-finding", "doorSwingClear"] + now)
+            #expect(options.now != nil)
+            #expect(throws: StudioLaunchOptions.ParseError.self) {
+                try StudioLaunchOptions.parse(layout + ["--show-ignored"] + now)
             }
         }
 
