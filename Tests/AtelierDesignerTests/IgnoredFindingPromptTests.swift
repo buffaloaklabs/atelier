@@ -161,6 +161,74 @@ struct IgnoredFindingPromptTests {
             "\(prompt.suffix(5000))")
     }
 
+    // MARK: - The critic's add
+
+    /// One critique of `living-rect/ceiling-light-off-center` with its light's finding ignored: `answers`, then a
+    /// review that keeps it and the choice, with a placer that answers `placed`. The ignores the placer was given are
+    /// `given`.
+    private func critiqueWithAdds(
+        _ revision: String..., placing placed: PlacedItem?
+    ) async throws -> (outcome: CritiqueOutcome, layout: Layout, given: [IgnoredFinding]?, prompt: String) {
+        let fixtures = FixtureCatalog(root: fixturesRoot)
+        let room = try PreparedRoom(fixtures.room("living-rect"))
+        var layout = try fixtures.layout(room: "living-rect", variant: "ceiling-light-off-center")
+        layout.ignoredFindings = [try ignore("ceilingLightCentered", in: room, layout)]
+        let model = ScriptedLanguageModel(responses: [
+            #"{"keep": false, "rationale": "Made up.", "revisions": [\#(revision.joined(separator: ", "))]}"#,
+            ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("a"),
+        ])
+        let given = Locked<[IgnoredFinding]?>(nil)
+        var loop = CritiqueLoop.scripted(model)
+        loop.addPlacer = ClosureCriticAddPlacer { _, _, layout, _, _ in
+            given.withLock { $0 = layout.ignoredFindings }
+            return placed
+        }
+        let outcome = await loop.run(
+            room: room, brief: brief, candidates: [CritiqueCandidate(id: "a", layout: layout, profile: nil)],
+            playbook: nil)
+        let prompts = model.requests.map(\.prompt)
+        try #require(prompts.count == 3)
+        for prompt in prompts {
+            for hidden in [Self.note, "ignored it", "it was "] { #expect(!prompt.contains(hidden), "\(hidden)") }
+        }
+        return (outcome, layout, given.withLock { $0 }, prompts[1])
+    }
+
+    private static let lamp = PlacedItem(
+        id: "table-lamp-2", kind: .tableLamp, name: "Table lamp", size: ItemSize(width: 0.3, depth: 0.3, height: 0.5),
+        position: Vec2(x: 1.8, z: 3.2), yawDegrees: 180, elevation: 0.43, mount: .surface, locked: false,
+        placedBy: .designer, zoneID: "media")
+
+    /// A revision with an add is refused for an accepted finding it makes worse, as one without is, add and all.
+    @Test func aRevisionWithAnAddThatWorsensAnAcceptedFindingIsNotKept() async throws {
+        let light = try #require(
+            FixtureCatalog(root: fixturesRoot).layout(room: "living-rect", variant: "ceiling-light-off-center")
+                .item("ceiling-light-1")
+        ).position
+        let (outcome, layout, given, prompt) = try await critiqueWithAdds(
+            ScriptedCritiqueAnswers.move("ceiling-light-1", light.x + 0.3, light.z),
+            ScriptedCritiqueAnswers.add("tableLamp", zone: "media"), placing: Self.lamp)
+        let record = try #require(outcome.rounds.first?.reviews.first)
+        #expect(record.applied == [0, 1])
+        #expect(!record.revisionKept)
+        #expect(record.worsenedIgnore?.identity.ruleID == "ceilingLightCentered")
+        #expect(given == layout.ignoredFindings)
+        #expect(outcome.chosen?.items == layout.items)
+        #expect(outcome.chosen?.ignoredFindings == layout.ignoredFindings)
+        #expect(
+            prompt.contains("it makes a finding the owner accepted worse, ceilingLightCentered for "),
+            "\(prompt.suffix(3000))")
+    }
+
+    /// An add nowhere takes is reported in the words it always was, which say nothing of what is accepted.
+    @Test func anAddWithNoPlaceSaysNothingOfTheIgnores() async throws {
+        let (outcome, _, _, prompt) = try await critiqueWithAdds(
+            ScriptedCritiqueAnswers.add("bed", zone: "media"), placing: nil)
+        let issue = try #require(outcome.rounds.first?.reviews.first?.issues.first)
+        #expect(issue.problem == "is 'bed', and nowhere takes one without failing a hard rule")
+        #expect(prompt.contains(issue.problem))
+    }
+
     // MARK: - Rejected revisions
 
     /// `living-rect` with a sofa and an armchair at (`x`, `z`) facing it, and a locked side table when `table` is true.

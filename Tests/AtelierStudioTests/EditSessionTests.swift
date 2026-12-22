@@ -630,6 +630,41 @@ final class EditSessionTests {
         return (session, try #require(session.report.findingIdentities[index]))
     }
 
+    /// One step holding a request's edit and an ignore undoes and redoes whole, each line at the version that first
+    /// holds what it says (decisions 1202 and 1404).
+    @Test(arguments: [true, false])
+    func anEditAndAnIgnoreAreOneStep(requested: Bool) throws {
+        var (session, identity) = try openChairInSwing()
+        let original = session.layout
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let ignore = try #require(session.ignoreOperation(for: identity, note: nil, at: date))
+        let table = try #require(session.layout.item("coffee-table-1")).position
+        let move = EditOperation.move(itemID: "coffee-table-1", position: Vec2(x: table.x - 0.05, z: table.z))
+        let request = requested ? EditRequestRecord(words: "Made-up words", requested: move) : nil
+        _ = try requireApplied(try session.apply([move, ignore], named: "Made-up Step", at: date, request: request))
+        #expect(session.undoName == "Made-up Step")
+        #expect(session.report.isValid)
+        let edited = session.layout
+        #expect(edited.ignoredFindings?.count == 1)
+
+        #expect(try session.undo())
+        #expect(session.layout == original)
+        #expect(session.undoName == nil)
+        #expect(try session.redo())
+        #expect(session.layout == edited)
+
+        let lines = try store().history()
+        #expect(lines.count == 6)
+        #expect(lines.prefix(2).map(\.operation) == [move, ignore])
+        #expect(lines.prefix(2).allSatisfy { $0.request == request })
+        let plain = HistoryEntry(timestamp: date, variant: "made-up", operation: move, actor: .user).schemaVersion
+        #expect(
+            lines.map(\.schemaVersion) == [
+                requested ? HistoryEntry.conversationSchemaVersion : plain, HistoryEntry.ignoredFindingsSchemaVersion,
+                plain, HistoryEntry.ignoredFindingsSchemaVersion, plain, HistoryEntry.ignoredFindingsSchemaVersion,
+            ])
+    }
+
     @Test func ignoringIsOneUndoableStep() throws {
         var (session, identity) = try openChairInSwing()
         let original = session.layout

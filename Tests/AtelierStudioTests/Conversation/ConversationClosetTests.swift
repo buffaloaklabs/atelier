@@ -179,4 +179,35 @@ struct ConversationClosetTests {
             await EditResolver.resolve([.tryAlternative(scope: .room)], in: context)
                 == .refusal("The room holds no items outside its closets."))
     }
+
+    // MARK: Ignored findings
+
+    /// A closet's ignore survives a request about its item, and the proposal reads it (decisions 1404 and 1410).
+    @Test func aClosetsIgnoreSurvivesARequest() async throws {
+        // The dresser's back stands 5 cm into the closet's far wall.
+        func pushedBack(_ layout: inout Layout) {
+            guard let index = layout.items.firstIndex(where: { $0.id == "dresser-2" }) else { return }
+            layout.items[index].position.x += 0.05
+        }
+        let plain = try context { pushedBack(&$0) }
+        let index = try #require(
+            plain.report.findings.firstIndex { $0.closetID == "closet-2" && $0.canBeIgnored })
+        let identity = try #require(plain.report.findingIdentities[index])
+        let ignore = try #require(
+            IgnoredFinding(
+                plain.report.findings[index], identity: identity,
+                problems: FindingProblems.problems(
+                    of: plain.report.findings[index], identity: identity, in: plain.room, layout: plain.layout),
+                note: nil, at: IgnoredFixture.date))
+        let context = try context {
+            pushedBack(&$0)
+            $0.ignoredFindings = [ignore]
+        }
+        #expect(context.report.finding(identity)?.status == .ignored)
+        let moved = try await onlyProposal(
+            [.move(itemID: "dresser-2", direction: .right, distance: 0.02)], in: context)
+        #expect(moved.layout.ignoredFindings == [ignore])
+        #expect(moved.report == RuleCatalog.standard.evaluate(prepared: context.room, layout: moved.layout))
+        #expect(moved.report.ignores?.count == 1)
+    }
 }

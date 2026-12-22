@@ -35,6 +35,26 @@ struct LayoutDiffTests {
         #expect(operations.first == .setProfile(profileID: "japandi"))
     }
 
+    /// Zones' purposes, then what is no longer ignored, then what is, whatever else differs (decisions 1201 and 1404).
+    @Test func ignoresComeAfterTheZonesPurposes() throws {
+        let (room, plain) = try IgnoredFixture.livingRect("chair-in-door-swing")
+        let swing = try IgnoredFixture.ignore("doorSwingClear", in: room, plain)
+        var other = swing
+        other.identity.openingIDs = ["made-up-door"]
+        var before = plain
+        before.ignoredFindings = [other]
+        var after = edit(plain, "plant-1") { $0.position = Vec2(x: 1.2, z: 1) }
+        after.ignoredFindings = [swing]
+        after.provenance.profileID = "japandi"
+        for index in after.zones.indices { after.zones[index].purpose = .storage }
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [
+                .move(itemID: "plant-1", position: Vec2(x: 1.2, z: 1)), .setProfile(profileID: "japandi"),
+            ] + after.zones.map { .setZonePurpose(zoneID: $0.id, purpose: .storage) } + [
+                .restoreFinding(other.identity), .ignoreFinding(swing),
+            ])
+    }
+
     @Test func zonesStyleAndProvenanceAreNotCompared() throws {
         let before = try good()
         var after = before
