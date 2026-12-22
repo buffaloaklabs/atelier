@@ -166,6 +166,21 @@ struct ClosetValidationTests {
         }
     }
 
+    @Test func aMainEntryIntoAClosetIsReported() {
+        var room = hall([ClosetSamples.hallCloset()], closetDoors: ["door-7"])
+        for index in room.openings.indices where room.openings[index].id != "door-7" {
+            room.openings[index].kind = .passage
+        }
+        #expect(room.normalized().issues == [])
+        room.mainEntryID = "door-6"
+        let issues = room.normalized().issues
+        #expect(issues.map(\.path) == ["/mainEntryID"])
+        #expect(issues.first?.problem.contains("closet-1") == true)
+        // The other passage leads out of the room.
+        room.mainEntryID = "door-1"
+        #expect(room.normalized().issues == [])
+    }
+
     @Test func anEmptyClosetListBecomesNil() throws {
         let room = try hall([]).validated()
         #expect(room.closets == nil)

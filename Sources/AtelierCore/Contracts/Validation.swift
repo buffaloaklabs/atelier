@@ -89,6 +89,10 @@ extension Room {
             !openings.contains(where: { $0.id == mainEntryID && ($0.kind == .door || $0.kind == .passage) })
         {
             issues.add("/mainEntryID", "names unknown door or passage '\(mainEntryID)'")
+        } else if let mainEntryID, opening(mainEntryID)?.kind == .passage, let closet = closet(behind: mainEntryID) {
+            // A passage into a closet leads only into the closet (decisions 1311 and 1313).
+            issues.add(
+                "/mainEntryID", "names passage '\(mainEntryID)', which leads only into closet '\(closet.id)'")
         }
 
         surfaces?.check(at: "/surfaces", walls: walls, into: &issues)
