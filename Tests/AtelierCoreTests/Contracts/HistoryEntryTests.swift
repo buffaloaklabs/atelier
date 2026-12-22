@@ -108,7 +108,7 @@ struct HistoryEntryTests {
             HistoryEntry.currentSchemaVersion
                 == [
                     HistoryEntry.conversationSchemaVersion, HistoryEntry.closetSchemaVersion,
-                    HistoryEntry.ignoredFindingsSchemaVersion,
+                    HistoryEntry.ignoredFindingsSchemaVersion, HistoryEntry.designerFinishSchemaVersion,
                 ].max())
         let request = EditRequestRecord(words: "Leave the chair", requested: .move(itemID: "chair", position: .zero))
         for operation in [

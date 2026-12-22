@@ -262,7 +262,7 @@ struct EditApplierIgnoreTests {
     }
 
     @Test func bothOperationsRoundTripAtTheirHistoryVersion() throws {
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.ignoredFindingsSchemaVersion)
+        #expect(HistoryEntry.ignoredFindingsSchemaVersion < HistoryEntry.currentSchemaVersion)
         for operation in [
             EditOperation.ignoreFinding(Samples.ignoredSwing), .restoreFinding(Samples.ignoredSwing.identity),
         ] {

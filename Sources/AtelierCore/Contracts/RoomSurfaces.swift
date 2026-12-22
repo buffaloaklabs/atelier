@@ -61,6 +61,13 @@ public struct RoomSurfaces: Codable, Sendable, Equatable {
         floor?.image != nil || walls?.image?.tile != nil || wallFinishes.contains { $0.finish.image?.tile != nil }
     }
 
+    /// Whether any finish here is the designer's (`FinishSource.designer`), which only a layout's proposal may hold:
+    /// what raises a layout to version 9 and a `setSurfaces` history line to 19 (decision 1263).
+    public var hasDesignerFinish: Bool {
+        floor?.source == .designer || walls?.source == .designer
+            || wallFinishes.contains { $0.finish.source == .designer }
+    }
+
     /// `nil` when empty, else these surfaces: how an answer or an edit stores them.
     var nonEmpty: RoomSurfaces? { isEmpty ? nil : self }
 
@@ -71,16 +78,17 @@ public struct RoomSurfaces: Codable, Sendable, Equatable {
 
     /// Problems with these surfaces against `walls`, each with its JSON Pointer path under `path`: an entry naming
     /// no wall, a wall listed twice, entries out of wall order, nothing in it, a tiled floor image turned by quarters, a
-    /// wall's tile with a direction (decision 1183), and each finish's own problems.
-    func check(at path: String, walls: [Wall], into issues: inout IssueList) {
+    /// wall's tile with a direction (decision 1183), and each finish's own problems. `proposal` says these are a
+    /// layout's, whose finishes may be the designer's; a room's may not (decision 1263).
+    func check(at path: String, walls: [Wall], proposal: Bool, into issues: inout IssueList) {
         if isEmpty { issues.add(path, "is empty; leave it out instead") }
-        floor?.check(at: "\(path)/floor", into: &issues)
+        floor?.check(at: "\(path)/floor", allowsDesigner: proposal, into: &issues)
         if let image = floor?.image, image.tile != nil, image.quarterTurns != 0 {
             issues.add(
                 "\(path)/floor/image/quarterTurns",
                 "is \(image.quarterTurns); a tiled floor image is turned by its tile's directionDegrees")
         }
-        self.walls?.check(at: "\(path)/walls", into: &issues)
+        self.walls?.check(at: "\(path)/walls", allowsDesigner: proposal, into: &issues)
         Self.checkWallTile(self.walls, at: "\(path)/walls", into: &issues)
         let order = Dictionary(walls.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()
@@ -98,7 +106,7 @@ public struct RoomSurfaces: Codable, Sendable, Equatable {
             } else {
                 issues.add("\(entryPath)/wallID", "names unknown wall '\(entry.wallID)'")
             }
-            entry.finish.check(at: "\(entryPath)/finish", into: &issues)
+            entry.finish.check(at: "\(entryPath)/finish", allowsDesigner: proposal, into: &issues)
             Self.checkWallTile(entry.finish, at: "\(entryPath)/finish", into: &issues)
         }
         if !inOrder { issues.add("\(path)/wallFinishes", "is not in wall order") }

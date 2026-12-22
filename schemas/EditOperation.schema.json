@@ -552,7 +552,7 @@
     },
     "SurfaceFinish" : {
       "additionalProperties" : false,
-      "description" : "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means the kind's default), a light reflectance value, a label, where the color came from, and on a wall an image stretched over it.",
+      "description" : "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means the kind's default), a light reflectance value, a label, where the color came from, and on a wall an image stretched over it. The source `designer` is only for a finish a layout proposes, never a room's.",
       "properties" : {
         "color" : {
           "$ref" : "#/$defs/LabColor"
@@ -625,6 +625,18 @@
               "properties" : {
                 "type" : {
                   "const" : "image"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "designer"
                 }
               },
               "required" : [

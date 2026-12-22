@@ -53,8 +53,8 @@ public enum FinishSource: Sendable, Equatable {
     /// Entered as an image with no color yet (decision 820): the finish is drawn as its image, and its kind's
     /// default color where the image is not drawn.
     case image
-    /// Proposed by the designer (decision 880): a window covering a model suggested in plain words. Never a surface
-    /// finish's.
+    /// Proposed by the designer: a window covering's (decision 880), or a layout's proposed finish (decision 1263).
+    /// Never a finish of a room's, which records what is there.
     case designer
 }
 
@@ -145,8 +145,9 @@ public struct SurfaceFinish: Codable, Sendable, Equatable {
     /// color would be the kind's made-up default; the headset paints only a proposal that does (decision 844).
     public var isPainted: Bool { color != nil || image != nil }
 
-    /// Problems with the finish, each with its JSON Pointer path under `path`.
-    func check(at path: String, into issues: inout IssueList) {
+    /// Problems with the finish, each with its JSON Pointer path under `path`. `allowsDesigner` is true only for a
+    /// layout's proposed finish, which may be the designer's (decision 1263).
+    func check(at path: String, allowsDesigner: Bool = false, into issues: inout IssueList) {
         color?.check(at: "\(path)/color", into: &issues)
         if let lrv, !(lrv.isFinite && (0...100).contains(lrv)) {
             issues.add("\(path)/lrv", "is \(lrv), not from 0 to 100")
@@ -157,9 +158,10 @@ public struct SurfaceFinish: Codable, Sendable, Equatable {
         if source == .image && image == nil {
             issues.add("\(path)/source", "is image, but the finish has no image")
         }
-        // The designer and the house project give coverings, never surface finishes (decision 880).
+        // The house project gives coverings, never surface finishes (decision 880), and the designer only proposes one.
         switch source {
-        case .designer: issues.add("\(path)/source", "is designer; a surface finish is never a designer's")
+        case .designer where !allowsDesigner:
+            issues.add("\(path)/source", "is designer; the room records what is there")
         case .imported(.houseProject, _):
             issues.add("\(path)/source/from", "is houseProject; a surface finish is never imported from it")
         default: break

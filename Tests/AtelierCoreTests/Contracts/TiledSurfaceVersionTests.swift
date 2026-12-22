@@ -32,7 +32,7 @@ struct TiledSurfaceVersionTests {
     }
 
     @Test func aProposedFloorImageOrTileRaisesTheLayoutToSeven() throws {
-        #expect(Layout.currentSchemaVersion == Layout.ignoredFindingsSchemaVersion)
+        #expect(Layout.currentSchemaVersion == Layout.designerFinishSchemaVersion)
         for proposed in [Self.floorImage, Self.wallTile] {
             var layout = Samples.layout
             layout.proposedSurfaces = proposed

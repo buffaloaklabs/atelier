@@ -139,6 +139,76 @@ struct HeadsetSurfacesTests {
         #expect(!text.contains("Made-up note."))
     }
 
+    // MARK: A designer's finish (decision 1264)
+
+    static let sage = LabColor(l: 60, a: -8, b: 10)
+
+    /// `living-rect/good` proposing the designer's paint on every wall and `wall-3`, and nothing with an image.
+    static func designedLayout() throws -> (Room, Layout) {
+        let room = try linkFixtures.room("living-rect")
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good")
+        layout.proposedSurfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, color: oak, source: .designer),
+            walls: SurfaceFinish(kind: .paint, color: sage, lrv: 28, name: "Made-up Sage", source: .designer),
+            wallFinishes: [
+                WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .paint, color: beige, source: .designer))
+            ])
+        return (room, try layout.validated(in: room))
+    }
+
+    @Test func theHeadsetCopyCarriesADesignerFinishAsHex() throws {
+        let (room, layout) = try Self.designedLayout()
+        #expect(layout.schemaVersion == Layout.designerFinishSchemaVersion)
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.changed)
+        #expect(stripped.layout.schemaVersion <= 7)
+        #expect(stripped.room == room)
+        // Everything but the source is as it was.
+        var expected = try #require(layout.proposedSurfaces)
+        expected.floor?.source = .hex
+        expected.walls?.source = .hex
+        expected.wallFinishes[0].finish.source = .hex
+        #expect(stripped.layout.proposedSurfaces == expected)
+    }
+
+    @Test func aDesignerFinishAloneAddsNoTiledNote() async throws {
+        let (room, layout) = try Self.designedLayout()
+        let made = try await SceneMessage.make(
+            room: room, layout: layout, layoutName: "living-rect – good", invalidSummary: nil, pieceModels: [:],
+            digests: ModelDigests())
+        #expect(made.notes.isEmpty)
+        let data = try ContractCoding.encoder.encode(made.scene)
+        // The source, not an item's `placedBy`.
+        #expect(!String(decoding: data, as: UTF8.self).contains("\"type\" : \"designer\""))
+        let checked = try ContractCoding.decoder.decode(SceneMessage.self, from: data).checked()
+        #expect(checked.layout.proposedSurfaces?.finish(ofWall: "wall-1")?.color == Self.sage)
+    }
+
+    @Test func aDesignerFinishBesideATiledImageAndAnIgnoreKeepsTheNote() async throws {
+        let (room, designed) = try Self.designedLayout()
+        var layout = designed
+        layout.proposedSurfaces?.walls?.image = Self.image("c", tiled: true)
+        layout.ignoredFindings = try Self.ignoringLayout().1.ignoredFindings
+        layout = try layout.validated(in: room)
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.layout.schemaVersion == 2)
+        #expect(stripped.layout.proposedSurfaces?.walls?.source == .hex)
+        #expect(stripped.layout.proposedSurfaces?.walls?.image == nil)
+        #expect(stripped.layout.proposedSurfaces?.walls?.color == Self.sage)
+        let made = try await SceneMessage.make(
+            room: room, layout: layout, layoutName: "living-rect – good", invalidSummary: nil, pieceModels: [:],
+            digests: ModelDigests())
+        #expect(made.notes == [SceneMessage.tiledFinishesNote])
+    }
+
+    /// The copy never makes a room's refused source look typed.
+    @Test func aRoomsDesignerFinishIsNotTurnedIntoHex() throws {
+        var (room, layout) = try Self.designedLayout()
+        room.surfaces = RoomSurfaces(walls: SurfaceFinish(kind: .paint, color: Self.sage, source: .designer))
+        layout.proposedSurfaces?.walls = nil
+        #expect(throws: ValidationError.self) { try HeadsetSurfaces.stripped(room: room, layout: layout) }
+    }
+
     @Test func aStrippedSceneDecodesAndValidatesAtTheOlderVersions() async throws {
         let (room, layout) = try Self.tiledRoomAndLayout()
         let made = try await SceneMessage.make(
