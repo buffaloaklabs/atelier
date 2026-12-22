@@ -731,7 +731,7 @@
         /// Compare All.
         var canRemoveSelection: Bool {
             if isPresentingSheet { return false }
-            guard !selection.isEmpty, mode == .edit, !isEditingText, !isDragging, repairProposal == nil,
+            guard !selection.isEmpty, mode == .edit, !isEditingText, !isEditingNote, !isDragging, repairProposal == nil,
                 improvementProposal == nil, sendState == nil, let layout = session?.layout
             else { return false }
             return selection.itemIDs.contains { layout.item($0) != nil }
@@ -756,7 +756,7 @@
         /// Settings), no sheet is up and no inspector text field has focus. Otherwise they go to the text that has
         /// focus, through the responder chain (decision 670).
         var editMenuReachesLayout: Bool {
-            studioWindowIsKey && !isPresentingSheet && !isEditingText
+            studioWindowIsKey && !isPresentingSheet && !isEditingText && !isEditingNote
         }
 
         /// Whether the Edit menu's Delete is on: only when it removes the selection, so the key otherwise reaches the

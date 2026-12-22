@@ -4,7 +4,7 @@
     import Foundation
 
     /// Recording the owner's choices in the taste log (decision 1246): a designer or critique result kept, discarded or
-    /// edited by hand, a suggested product used or dismissed, and a style chosen for a piece.
+    /// edited by hand, a layout rated, a suggested product used or dismissed, and a style chosen for a piece.
     ///
     /// Everything is written through `taste`, which is `nil` in tests and in every launch that is not the owner's own
     /// (`StudioApp.servicesForLaunch`), and then nothing is recorded. Every write goes through one chain, in the order
@@ -60,6 +60,13 @@
             /// The layouts edited by hand this launch, by `StudioModel.key`. Their first edit records them as kept, so
             /// the sweep passes them over.
             var editedByHand: Set<String> = []
+            /// The rating changes asked for and not yet written.
+            var ratingsInFlight = 0
+            /// The ratings as last read from the store, which the stars go back to when a change is not written.
+            var storedRatings = TasteRatings()
+            /// The digest of each layout with a rating shown, by `StudioModel.key`, with the layout it is of, so a view
+            /// update hashes nothing.
+            var digests: [String: (layout: Layout, digest: String)] = [:]
             /// Goes up when a quit begins, which stops the sweeps queued before it.
             var sweepGeneration = 0
         }
@@ -116,13 +123,13 @@
         }
 
         /// Goes on from `other`, the model of the house this window showed before: its writes end first, and a failure
-        /// it told is not told again.
+        /// it told is not told again. Then the ratings are read. `other` is `nil` for the first house of a launch.
         func continueTaste(from other: StudioModel?) {
-            guard let other else { return }
-            tasteState.toldProblem = other.tasteState.toldProblem
-            guard other.tasteState.pendingWrites > 0 else { return }
-            tasteState.writes = other.tasteState.writes
-            writeTaste { _ in }
+            if let other {
+                tasteState.toldProblem = other.tasteState.toldProblem
+                if other.tasteState.pendingWrites > 0 { tasteState.writes = other.tasteState.writes }
+            }
+            readRatings()
         }
 
         // MARK: Kept and discarded results
@@ -374,6 +381,179 @@
             for await _ in ended { break }
             deadline.cancel()
             signal.finish()
+        }
+
+        // MARK: Ratings (decision 1247)
+
+        /// Whether layouts have ratings to show: with no store, neither the stars nor Layout > Rate are there.
+        var keepsRatings: Bool { taste != nil }
+
+        /// Whether the active layout may be rated: not during a drag, in Compare All or the import mode, or behind a
+        /// sheet.
+        var canRate: Bool {
+            keepsRatings && session != nil && mode == .edit && !isDragging && !isPresentingSheet
+        }
+
+        /// The key in `ratings.json` of the layout `StudioModel.key` names `layout`. A room's slug has no slash.
+        private func ratingKey(ofLayout layout: String) -> String {
+            let parts = layout.split(separator: "/", maxSplits: 1).map(String.init)
+            return TasteRatings.key(
+                house: TasteHouseKey.of(houseName: houseName), room: parts.first ?? "",
+                variant: parts.count > 1 ? parts[1] : "")
+        }
+
+        /// The rating of `variant` in the room selected: `stale` when the layout is not the one rated. `none` without a
+        /// rating, and for a layout neither open nor in Compare All's table.
+        func ratingState(variant: String) -> TasteRatingState {
+            guard keepsRatings, let selectedRoom else { return .none }
+            let key = StudioModel.key(selectedRoom, variant)
+            guard let entry = ratings.ratings[ratingKey(ofLayout: key)],
+                let layout = sessions[key]?.layout ?? comparisonLayouts[variant]
+            else { return .none }
+            return tasteDigest(of: layout, key: key) == entry.digest
+                ? .current(stars: entry.stars, note: entry.note) : .stale(stars: entry.stars, note: entry.note)
+        }
+
+        private func tasteDigest(of layout: Layout, key: String) -> String {
+            if let known = tasteState.digests[key], known.layout == layout { return known.digest }
+            let digest = TasteSnapshot.digest(of: layout)
+            tasteState.digests[key] = (layout, digest)
+            return digest
+        }
+
+        /// Whether Compare All shows its Stars row: a layout in the table has a rating.
+        var comparesRatings: Bool {
+            comparison?.columns.contains { ratingState(variant: $0.id) != .none } == true
+        }
+
+        /// Rates the active layout as it is once the commits queued have landed, `nil` clearing its rating, and returns
+        /// once that is written: `ratings.json`, then the log. Without a `note` the rating keeps the one it has. The
+        /// stars shown change at once. The same rating again writes nothing.
+        func rate(_ stars: Int?, note: String? = nil) async {
+            guard canRate, let target = activeTarget, let session,
+                stars.map(TasteRatings.Entry.starRange.contains) != false
+            else { return }
+            let key = StudioModel.key(target.room, target.variant)
+            let rated = ratingKey(ofLayout: key)
+            let shown = ratings.ratings[rated]
+            guard stars != nil || shown != nil else { return }
+            let note = note.map(TasteRatings.Entry.note(from:))
+            let place = tastePlace(room: target.room, type: session.room.room.roomType)
+            ratings.ratings[rated] = stars.map {
+                TasteRatings.Entry(
+                    stars: $0, note: note ?? shown?.note ?? "", digest: tasteDigest(of: session.layout, key: key),
+                    ratedAt: place.date)
+            }
+            // The layout is taken when the commits queued now have landed, however long the writes before this one
+            // take, so an edit made later is not the layout rated.
+            let queued = commits
+            let landed = Task { () -> (layout: Layout, room: Room) in
+                await queued?.value
+                let landed = sessions[key] ?? session
+                let digest = tasteDigest(of: landed.layout, key: key)
+                if stars != nil, ratings.ratings[rated]?.digest != digest { ratings.ratings[rated]?.digest = digest }
+                return (landed.layout, landed.room.room)
+            }
+            changeRating { taste in
+                let (layout, room) = await landed.value
+                var place = place
+                place.roomType = room.roomType
+                let before = try taste.ratings().ratings[rated]
+                let digest = TasteSnapshot.digest(of: layout)
+                let entry = stars.map {
+                    TasteRatings.Entry(
+                        stars: $0, note: note ?? before?.note ?? "", digest: digest, ratedAt: place.date)
+                }
+                let snapshot: TasteSnapshot
+                if let entry {
+                    if let before, entry.isSameRating(as: before) { return }
+                    snapshot = try TasteSnapshot.make(room: room, layout: layout)
+                } else {
+                    guard let before else { return }
+                    // The rating cleared is the one of the layout as it was rated, which the fit finds by its digest.
+                    snapshot =
+                        try Self.lastRating(of: before.digest, in: taste.events().events)?.rating.snapshot
+                        ?? TasteSnapshot.make(room: room, layout: layout)
+                }
+                try taste.setRating(entry, forKey: rated)
+                try taste.append(
+                    place.event(.rated(TasteEvent.Rating(stars: stars, note: entry?.note ?? "", snapshot: snapshot))))
+            }
+            await waitForTasteWrites()
+        }
+
+        /// The note shown for the layout `StudioModel.key` names `layout`; empty without a rating.
+        func ratingNote(ofLayout layout: String) -> String {
+            ratings.ratings[ratingKey(ofLayout: layout)]?.note ?? ""
+        }
+
+        /// Queues `text` as the note of the rating of `layout`, a `StudioModel.key`, whichever layout is shown by now.
+        /// Its stars and the layout they are of stay as they are, so a rating from before the edits stays one. Nothing
+        /// without a rating or with the note it has.
+        func saveRatingNote(_ text: String, ofLayout layout: String) {
+            let rated = ratingKey(ofLayout: layout)
+            let note = TasteRatings.Entry.note(from: text)
+            guard keepsRatings, let shown = ratings.ratings[rated], shown.note != note else { return }
+            ratings.ratings[rated]?.note = note
+            let date = Date()
+            changeRating { taste in
+                guard var entry = try taste.ratings().ratings[rated], entry.note != note else { return }
+                entry.note = note
+                try taste.setRating(entry, forKey: rated)
+                // The event repeats the measurements of the rating it changes. Without that one in the log, the note is
+                // in `ratings.json` alone.
+                guard let (event, rating) = Self.lastRating(of: entry.digest, in: try taste.events().events) else {
+                    return
+                }
+                try taste.append(
+                    TasteEvent(
+                        date: date, house: event.house, room: event.room, roomType: event.roomType,
+                        kind: .rated(TasteEvent.Rating(stars: entry.stars, note: note, snapshot: rating.snapshot))))
+            }
+        }
+
+        /// The latest rating set in the studio of the layout whose digest is `digest`.
+        private nonisolated static func lastRating(
+            of digest: String, in events: [TasteEvent]
+        ) -> (event: TasteEvent, rating: TasteEvent.Rating)? {
+            for event in events.reversed() {
+                if case .rated(let rating) = event.kind, rating.evalRun == nil, rating.snapshot.digest == digest {
+                    return (event, rating)
+                }
+            }
+            return nil
+        }
+
+        /// Queues a change of a rating, and reads the ratings again after it, written or not.
+        private func changeRating(_ change: @escaping @Sendable (any TasteRecording) async throws -> Void) {
+            tasteState.ratingsInFlight += 1
+            // Holds the model, so a rating asked for as the window goes to another house is still written.
+            writeTaste { taste in
+                let result: Result<Void, any Error>
+                do {
+                    result = .success(try await change(taste))
+                } catch {
+                    result = .failure(error)
+                }
+                await self.ratingsRead(try? taste.ratings(), endsChange: true)
+                try result.get()
+            }
+        }
+
+        /// Queues a reading of the ratings. A file that cannot be read shows none, and is told when a rating is set.
+        func readRatings() {
+            writeTaste { [weak self] taste in
+                await self?.ratingsRead(try? taste.ratings(), endsChange: false)
+            }
+        }
+
+        /// The ratings shown are the store's once no change is on its way; `read` is `nil` when they could not be read.
+        private func ratingsRead(_ read: TasteRatings?, endsChange: Bool) {
+            if endsChange { tasteState.ratingsInFlight -= 1 }
+            if let read { tasteState.storedRatings = read }
+            if tasteState.ratingsInFlight == 0, ratings != tasteState.storedRatings {
+                ratings = tasteState.storedRatings
+            }
         }
 
         // MARK: Products and pieces

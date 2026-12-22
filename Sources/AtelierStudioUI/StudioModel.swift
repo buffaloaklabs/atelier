@@ -294,7 +294,7 @@
         }
         private var variantsTask: Task<Void, Never>?
         /// The last commit queued; the next waits for it.
-        private var commits: Task<Void, Never>?
+        private(set) var commits: Task<Void, Never>?
         /// The commits queued and not yet landed.
         @ObservationIgnored private(set) var queuedCommitCount = 0
         /// The undos and redos queued whose room-type plan waits for their turn (decision 330).
@@ -743,6 +743,12 @@
         /// Why the last write that failed did.
         var tasteProblem: String?
         @ObservationIgnored var tasteState = TasteState()
+        /// Each layout's rating as shown (decision 1247): read when the house opens and after every change, and holding
+        /// a change being written meanwhile.
+        var ratings = TasteRatings()
+        /// Whether the rating's note has focus. It is apart from `isEditingText`, which the selected item's fields
+        /// clear as focus leaves them, so moving between the two never reads as no text being edited.
+        var isEditingNote = false
 
         // MARK: Designer runs (`StudioModel+Designer`)
 

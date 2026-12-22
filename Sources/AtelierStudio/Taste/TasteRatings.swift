@@ -9,6 +9,20 @@ public struct TasteRatings: Codable, Sendable, Equatable {
         /// The stars a rating may have.
         public static let starRange = 1...5
 
+        /// The longest note kept, in characters. The number is an interpretation of "a note, one line".
+        public static let noteLimit = 500
+
+        /// `text` as a note is kept: on one line, without the spaces around it, cut to `noteLimit`.
+        public static func note(from text: String) -> String {
+            let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+            return String(line.trimmingCharacters(in: .whitespaces).prefix(noteLimit))
+        }
+
+        /// Whether `other` is the same rating of the same layout, whenever each was made.
+        public func isSameRating(as other: Entry) -> Bool {
+            stars == other.stars && note == other.note && digest == other.digest
+        }
+
         /// Why a rating of `stars` is refused; `nil` for 1 to 5.
         static func refusal(ofStars stars: Int) -> String? {
             starRange.contains(stars) ? nil : "a rating has 1 to 5 stars, not \(stars)"

@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import Foundation
+    import SwiftUI
     import Synchronization
     import Testing
 
@@ -373,6 +374,276 @@
             #expect(log.appended.isEmpty)
         }
 
+        // MARK: Ratings
+
+        private func key(_ variant: String, in model: StudioModel) -> String {
+            TasteRatings.key(
+                house: TasteHouseKey.of(houseName: model.houseName), room: "living-rect", variant: variant)
+        }
+
+        private var rated: [TasteEvent.Rating] {
+            log.appended.compactMap { if case .rated(let rating) = $0.kind { rating } else { nil } }
+        }
+
+        @Test func ratingWritesTheFileAndTheLog() async throws {
+            let model = await open("good", taste: log)
+            #expect(model.keepsRatings && model.canRate)
+            #expect(model.ratingState(variant: "good") == .none)
+            await model.rate(4, note: "Made-up note")
+            let digest = TasteSnapshot.digest(of: try #require(model.session?.layout))
+            #expect(model.ratings.ratings[key("good", in: model)]?.stars == 4)
+            #expect(try model.ratings == log.ratings())
+            #expect(model.ratingState(variant: "good") == .current(stars: 4, note: "Made-up note"))
+            #expect(names(log.appended) == ["rated"])
+            #expect(rated.first?.stars == 4 && rated.first?.note == "Made-up note")
+            #expect(rated.first?.snapshot.digest == digest)
+            let event = try #require(log.appended.first)
+            #expect(event.variant == nil && event.room == "living-rect" && event.roomType == .livingRoom)
+        }
+
+        /// The same stars again write nothing, and other stars keep the note.
+        @Test func theSameRatingAgainWritesNothing() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(4, note: "Made-up note")
+            let first = model.ratings
+            await model.rate(4)
+            model.saveRatingNote(" Made-up note ", ofLayout: "living-rect/good")
+            await model.waitForTasteWrites()
+            #expect(rated.count == 1 && model.ratings == first)
+            await model.rate(2)
+            #expect(model.ratingState(variant: "good") == .current(stars: 2, note: "Made-up note"))
+            await model.rate(6)
+            #expect(rated.map(\.stars) == [4, 2])
+        }
+
+        @Test func anEditedLayoutShowsItsRatingStale() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(4)
+            await model.apply(.move(itemID: "armchair-1", position: Self.openSpot))
+            #expect(model.ratingState(variant: "good") == .stale(stars: 4, note: ""))
+            await model.undo()
+            #expect(model.ratingState(variant: "good") == .current(stars: 4, note: ""))
+            await model.redo()
+            // The same stars again are a rating of the layout as it is now.
+            await model.rate(4)
+            #expect(model.ratingState(variant: "good") == .current(stars: 4, note: ""))
+            #expect(rated.count == 2 && rated.first?.snapshot.digest != rated.last?.snapshot.digest)
+        }
+
+        @Test func aRemadeVariantShowsItsRatingDimmed() async throws {
+            let model = await open("no-lamps", taste: log)
+            await model.rate(4)
+            model.selectVariant("good")
+            await model.deleteVariant("no-lamps")
+            try store().addVariant(named: "no-lamps", layout: try store().layout(variant: "good"))
+            model.selectVariant("no-lamps")
+            #expect(model.ratingState(variant: "no-lamps") == .stale(stars: 4, note: ""))
+        }
+
+        @Test func clearingRemovesTheKeyAndLogsACleared() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(nil)
+            #expect(log.appended.isEmpty)
+            await model.rate(4, note: "Made-up note")
+            await model.rate(nil)
+            #expect(try model.ratings.ratings.isEmpty && log.ratings().ratings.isEmpty)
+            #expect(model.ratingState(variant: "good") == .none)
+            #expect(rated.map(\.stars) == [4, nil])
+            #expect(rated.last?.note == "")
+        }
+
+        /// Clearing a rating from before the edits clears the layout rated, so the fit no longer counts it.
+        @Test func clearingAStaleRatingClearsTheLayoutRated() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(5)
+            await model.apply(.move(itemID: "armchair-1", position: Self.openSpot))
+            await model.rate(nil)
+            #expect(rated.count == 2 && rated.last?.stars == nil)
+            #expect(rated.last?.snapshot == rated.first?.snapshot)
+            #expect(TasteEvidence.counts(from: log.appended) == TasteCounts(rated: 0, kept: 0, discarded: 0))
+        }
+
+        @Test func aRatingForAMissingVariantIsIgnored() async throws {
+            let model = await open("good", taste: log)
+            try log.setRating(
+                TasteRatings.Entry(stars: 5, note: "", digest: "made-up", ratedAt: Date()),
+                forKey: key("no-such-layout", in: model))
+            model.readRatings()
+            await model.waitForTasteWrites()
+            #expect(model.ratings.ratings.count == 1)
+            await model.enterCompareAll()
+            let columns = try #require(model.comparison?.columns)
+            #expect(!columns.isEmpty)
+            #expect((columns.map(\.id) + ["no-such-layout"]).allSatisfy { model.ratingState(variant: $0) == .none })
+            #expect(!model.comparesRatings)
+        }
+
+        /// Compare All reads the stars of layouts that are not open.
+        @Test func compareAllShowsARatingOfALayoutNotOpen() async throws {
+            let first = await open("no-lamps", taste: log)
+            await first.rate(2)
+            let model = StudioModel(house: house, playbook: nil)
+            model.taste = log
+            model.continueTaste(from: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            await model.waitForTasteWrites()
+            #expect(model.sessions["living-rect/no-lamps"] == nil)
+            await model.enterCompareAll()
+            #expect(model.comparesRatings)
+            #expect(model.ratingState(variant: "no-lamps") == .current(stars: 2, note: ""))
+            #expect(!model.canRate)
+        }
+
+        @Test func rateIsOffDuringADrag() async throws {
+            let model = await open("good", taste: log)
+            model.draggedItemID = "armchair-1"
+            #expect(!model.canRate)
+            await model.rate(4)
+            #expect(model.ratings.ratings.isEmpty && log.appended.isEmpty)
+            model.draggedItemID = nil
+            #expect(model.canRate)
+        }
+
+        @Test func withNoStoreThereIsNoRating() async throws {
+            let model = await open("good", taste: nil)
+            #expect(!model.keepsRatings && !model.canRate)
+            await model.rate(4)
+            #expect(model.ratings.ratings.isEmpty)
+        }
+
+        @Test func aLongNoteIsCut() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(3, note: String(repeating: "a", count: 600))
+            #expect(try log.ratings().ratings[key("good", in: model)]?.note.count == 500)
+            #expect(rated.first?.note.count == 500)
+        }
+
+        /// A note typed for one layout and saved once another is shown is the first one's.
+        @Test func aNoteIsSavedToTheLayoutItWasTypedFor() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(4)
+            model.selectVariant("no-lamps")
+            await model.rate(2)
+            model.saveRatingNote("Made-up note", ofLayout: "living-rect/good")
+            await model.waitForTasteWrites()
+            #expect(model.ratingNote(ofLayout: "living-rect/good") == "Made-up note")
+            #expect(model.ratingNote(ofLayout: "living-rect/no-lamps") == "")
+            #expect(rated.map(\.stars) == [4, 2, 4])
+            #expect(rated.last?.note == "Made-up note" && rated.last?.snapshot == rated.first?.snapshot)
+            // A layout without stars has no note.
+            model.saveRatingNote("Made-up note", ofLayout: "living-rect/chair-in-door-swing")
+            await model.waitForTasteWrites()
+            #expect(rated.count == 3)
+        }
+
+        /// A note changed after an edit leaves the rating one from before the edits.
+        @Test func aNoteDoesNotRateTheEditedLayout() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(4)
+            await model.apply(.move(itemID: "armchair-1", position: Self.openSpot))
+            model.saveRatingNote("Made-up note", ofLayout: "living-rect/good")
+            await model.waitForTasteWrites()
+            #expect(model.ratingState(variant: "good") == .stale(stars: 4, note: "Made-up note"))
+            #expect(rated.last?.snapshot == rated.first?.snapshot)
+        }
+
+        /// The rating is of the layout with the edits asked for before it, and without those asked for after it.
+        @Test func aRatingWaitsForTheEditsBeforeItAlone() async throws {
+            let gate = Gate()
+            defer { gate.open() }
+            let model = await open("good", taste: SlowTaste(log: log, gate: gate))
+            // Holds the rating's own turn back until the second edit has landed.
+            model.setPieceStyleChoice(typical: ["japandi"], compatible: [], of: "harbor-sofa")
+            let move = Task { await model.apply(.move(itemID: "armchair-1", position: Self.openSpot)) }
+            while model.queuedCommitCount == 0 { await Task.yield() }
+            let rating = Task { await model.rate(4) }
+            _ = await move.value
+            let moved = TasteSnapshot.digest(of: try #require(model.session?.layout))
+            for _ in 0..<1000 where model.ratingState(variant: "good") != .current(stars: 4, note: "") {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            // On screen at once, before anything is written.
+            #expect(model.ratingState(variant: "good") == .current(stars: 4, note: ""))
+            #expect(log.appended.isEmpty)
+            await model.apply(.lock(itemID: "sofa-1"))
+            gate.open()
+            await rating.value
+            #expect(rated.map(\.snapshot.digest) == [moved])
+            #expect(model.ratingState(variant: "good") == .stale(stars: 4, note: ""))
+        }
+
+        /// Stars that could not be written go back, with the one notice.
+        @Test func starsThatAreNotWrittenGoBack() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(2)
+            model.taste = SlowTaste(log: log, failsRatings: true)
+            await model.rate(5)
+            #expect(model.ratingState(variant: "good") == .current(stars: 2, note: ""))
+            #expect(model.notice?.message.contains("the disk is full") == true)
+            #expect(rated.map(\.stars) == [2])
+            model.notice = nil
+            await model.rate(nil)
+            #expect(model.ratingState(variant: "good") == .current(stars: 2, note: ""))
+            #expect(model.notice == nil)
+        }
+
+        /// While the note has focus, the Edit menu goes to its text.
+        @Test func theEditMenuGoesToTheNote() async throws {
+            let model = await open("good", taste: log)
+            model.studioWindowIsKey = true
+            model.selectedItemID = "armchair-1"
+            #expect(model.editMenuReachesLayout && model.canRemoveSelection)
+            model.isEditingNote = true
+            #expect(!model.editMenuReachesLayout && !model.canRemoveSelection)
+        }
+
+        /// No menu command has the rating's keys, ⌥⌘0 to ⌥⌘5, but the rating.
+        @Test func theRatingsKeysAreFree() throws {
+            let folder = repoRoot.appending(path: "Sources/AtelierStudioUI")
+            let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            #expect(files.contains("StudioCommands.swift"))
+            let shortcut = try Regex(#"keyboardShortcut\("[0-5]", modifiers: \[[^\]]*option"#)
+            for file in files where file.hasSuffix(".swift") {
+                let text = try String(contentsOf: folder.appending(path: file), encoding: .utf8)
+                #expect(text.firstMatch(of: shortcut) == nil, "\(file)")
+            }
+        }
+
+        /// The stars are drawn in the palette's colors, and a rating from before the edits without the accent.
+        @Test(arguments: [false, true], [false, true])
+        func theStarsUseThePalette(isDark: Bool, increasedContrast: Bool) throws {
+            let colors = StudioColors.resolve(
+                colorScheme: isDark ? .dark : .light,
+                appearance: StudioAppearance(increasedContrast: increasedContrast, reduceTransparency: false))
+            func accentPixels(_ state: TasteRatingState) throws -> Int {
+                let renderer = ImageRenderer(
+                    content: RatingStars(state: state) { _ in }.background(colors.card)
+                        .environment(\.studioColors, colors))
+                renderer.scale = 2
+                let image = try #require(renderer.cgImage)
+                var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+                let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+                bytes.withUnsafeMutableBytes { buffer in
+                    CGContext(
+                        data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                        bytesPerRow: image.width * 4, space: space,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                        .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                }
+                let accent = colors.palette.accent
+                return stride(from: 0, to: bytes.count, by: 4).filter { offset in
+                    abs(Int(bytes[offset]) - accent.red) + abs(Int(bytes[offset + 1]) - accent.green)
+                        + abs(Int(bytes[offset + 2]) - accent.blue) <= 6
+                }.count
+            }
+            let two = try accentPixels(.current(stars: 2, note: ""))
+            let four = try accentPixels(.current(stars: 4, note: ""))
+            #expect(two > 50 && four > two)
+            #expect(try accentPixels(.stale(stars: 4, note: "")) == 0)
+            #expect(try accentPixels(.none) == 0)
+        }
+
         // MARK: Products and pieces
 
         @Test func aDismissalAndAUseAreRecordedWithoutNames() async throws {
@@ -449,6 +720,7 @@
             var log: StandInTasteLog
             var gate: Gate?
             var fails = false
+            var failsRatings = false
 
             func append(_ event: TasteEvent) throws(TasteStoreError) {
                 if fails { throw .unwritable(path: "/made-up/choices.jsonl", reason: "the disk is full") }
@@ -458,6 +730,7 @@
             func events() throws(TasteStoreError) -> TasteEventsRead { try log.events() }
             func ratings() throws(TasteStoreError) -> TasteRatings { try log.ratings() }
             func setRating(_ entry: TasteRatings.Entry?, forKey key: String) throws(TasteStoreError) {
+                if failsRatings { throw .unwritable(path: "/made-up/ratings.json", reason: "the disk is full") }
                 try log.setRating(entry, forKey: key)
             }
             func learned() throws(TasteStoreError) -> LearnedTargets { try log.learned() }
