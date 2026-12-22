@@ -174,11 +174,15 @@
             .commands { StudioCommands(launch: StudioLaunch.shared) }
             Settings {
                 TabView {
+                    let instructionSetting = StudioLaunch.shared.photoInstructionSetting
                     GenerationSettingsView(
                         dataDirectory: DataDirectory.url(), spending: StudioLaunch.services.listing?.spending,
                         secrets: StudioLaunch.secrets,
                         styleJudgeModels: StudioLaunch.services.pieceStyleJudge?.modelNames ?? [],
-                        instructionModels: StudioLaunch.services.listing?.instructor?.modelNames ?? []
+                        // Where no choice would be kept, none is offered.
+                        instructionModels: instructionSetting.keepsChoice
+                            ? StudioLaunch.services.listing?.instructor?.modelNames ?? [] : [],
+                        instructionSetting: instructionSetting
                     )
                     .tabItem { Label("Generation", systemImage: "wand.and.stars") }
                     CatalogsView(model: StudioLaunch.shared.model?.catalogs() ?? StudioLaunch.catalogs())
@@ -260,6 +264,18 @@
             } catch {
                 failure = "The house could not be opened: \(error)"
             }
+        }
+
+        /// Where a launch keeps the model that reads photo instructions: the owner's choice on a plain launch only, so
+        /// no launch from the command line reads or writes it (decisions 1335 and 1336).
+        static func photoInstructionSetting(for options: StudioLaunchOptions) -> PhotoInstructionSetting {
+            options.readsHouseLocation ? PhotoInstructionSetting(defaults: .standard) : .none
+        }
+
+        /// This launch's setting, which the Settings window shows and writes: the model's, a listing script's in-memory
+        /// one included, and before a house is open what the launch would give it.
+        var photoInstructionSetting: PhotoInstructionSetting {
+            model?.photoInstructionSetting ?? Self.photoInstructionSetting(for: options)
         }
 
         /// Whether the house in the chosen folder is being downloaded from iCloud before the window opens over it.
@@ -871,6 +887,10 @@
                     return
                 }
                 await fillListingBox(row: id, words: options.listingInstruction, model: model)
+                guard case .prepare = model.listingOfferButton else {
+                    model.notice = .init(message: "The box holds no instructions, so no photo was prepared.")
+                    return
+                }
                 await prepareListingPhoto(model)
             case .generating:
                 model.openListingRow(id)
@@ -1114,7 +1134,7 @@
                 model.pieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
                 // The model that reads a generation's photo instructions, the first that can see until the owner
                 // chooses one or Off (decisions 1333 and 1335).
-                model.photoInstructionSetting = PhotoInstructionSetting(defaults: .standard)
+                model.photoInstructionSetting = StudioLaunch.photoInstructionSetting(for: options)
                 // Reading sizes from pages on its own, on unless the owner turned it off (decision 1130).
                 let autoSizeRead = SuggestionAutoSizeReadSetting(defaults: .standard)
                 model.autoSizeReadSetting = autoSizeRead
@@ -1144,10 +1164,13 @@
                     StudioLaunch.scriptedListing = scriptedListing
                     let scripted = scriptedListing.services
                     model.listingServices = scripted
-                    // A scripted reading's stand-in is the model chosen, in memory, never the owner's choice; the
-                    // registration domain is never written to disk (decision 1336).
+                    // A scripted reading's stand-in is the model chosen, never the owner's choice; the registration
+                    // domain is never written to disk, and a choice an earlier scripted launch's Settings window left
+                    // in this suite is cleared (decision 1336).
                     if scripted.instructor != nil {
-                        let defaults = UserDefaults(suiteName: "atelier-screenshot-photo-instruction")
+                        let suite = "atelier-screenshot-photo-instruction"
+                        let defaults = UserDefaults(suiteName: suite)
+                        defaults?.removePersistentDomain(forName: suite)
                         defaults?.register(defaults: [
                             PhotoInstructionSetting.key: ScriptedListingServices.modelName
                         ])

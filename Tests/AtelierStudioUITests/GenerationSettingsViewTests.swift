@@ -63,6 +63,25 @@
             #expect(GenerationSettingsView.shownInstructionModel(setting, among: models).isEmpty)
         }
 
+        /// Only a plain launch's Settings reads or writes the owner's choice of model for photo instructions; a pane
+        /// given no setting keeps none (decision 1336).
+        @MainActor @Test func onlyAPlainLaunchKeepsTheOwnersInstructionModel() throws {
+            func keeps(_ arguments: [String]) throws -> Bool {
+                StudioLaunch.photoInstructionSetting(for: try StudioLaunchOptions.parse(["app"] + arguments))
+                    .keepsChoice
+            }
+            let fixtures = ["--fixture-house", "build/studio-house"]
+            #expect(try keeps([]))
+            #expect(try !keeps(["--house", "/made-up/house"]))
+            #expect(try !keeps(["--screenshot", "/made-up/a.png"]))
+            #expect(try !keeps(fixtures + ["--listing-script", "/made-up/script.json"]))
+            #expect(try !keeps(fixtures + ["--generation-settings"]))
+            let pane = GenerationSettingsView(
+                dataDirectory: URL(fileURLWithPath: "/made-up/data"), spending: nil, secrets: InMemorySecretStore(),
+                styleJudgeSetting: .none, instructionModels: ["made-up-a"])
+            #expect(!pane.instructionSetting.keepsChoice)
+        }
+
         @Test func aSavedKeyIsSeenWhenSettingsOpens() throws {
             let store = InMemorySecretStore.withMadeUpKey()
             let key = SecretKeyDraft(account: .tripo, store: store)

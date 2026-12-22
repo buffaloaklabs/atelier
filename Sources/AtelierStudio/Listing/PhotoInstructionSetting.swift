@@ -20,6 +20,9 @@ public struct PhotoInstructionSetting: @unchecked Sendable {
     /// No defaults: never a model.
     public static let none = PhotoInstructionSetting(defaults: nil)
 
+    /// Whether a choice made here is kept; `false` for `none`, whose picker would keep nothing.
+    public var keepsChoice: Bool { defaults != nil }
+
     /// The model to read with: `nil` with no defaults, when Off, when the stored choice is not one of `available`, or
     /// when `available` is empty; else the stored choice, or the first of `available` when none was stored.
     public func chosenModel(among available: [String]) -> String? {

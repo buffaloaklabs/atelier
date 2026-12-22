@@ -108,7 +108,8 @@
         @State private var styleJudgeModel = ""
 
         /// The models that can read photo instructions, and where the owner's choice is kept (decision 1335); with no
-        /// such model the section is left out.
+        /// such model the section is left out. Without a setting given it is `none`, so no pane reads or writes the
+        /// owner's choice by omission (decision 1336).
         let instructionModels: [String]
         let instructionSetting: PhotoInstructionSetting
         /// The model used, `PhotoInstructionSetting.offValue`, or empty for a stored model no longer offered.
@@ -120,7 +121,7 @@
             styleJudgeModels: [String] = [],
             styleJudgeSetting: PieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard),
             instructionModels: [String] = [],
-            instructionSetting: PhotoInstructionSetting = PhotoInstructionSetting(defaults: .standard)
+            instructionSetting: PhotoInstructionSetting = .none
         ) {
             self.instructionModels = instructionModels
             self.instructionSetting = instructionSetting
@@ -313,7 +314,7 @@
                     // A screenshot never shows the owner's chosen folder: a throwaway suite holds none.
                     boardLocation: HouseBoardLocation(
                         defaults: UserDefaults(suiteName: "atelier-settings-shot-\(UUID().uuidString)") ?? .standard),
-                    styleJudgeSetting: .none)
+                    styleJudgeSetting: .none, instructionSetting: .none)
                 HStack {
                     Spacer()
                     Button("Done") { model.showsGenerationSettings = false }
