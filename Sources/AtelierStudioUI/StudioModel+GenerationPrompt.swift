@@ -45,8 +45,12 @@
             var cutOuts: [ListingEdit: PreparedPhoto] = [:]
             /// The photos an edit was asked of that hold something to cut out.
             var cuttable: Set<URL> = []
-            /// An edit has just ended: its button stays off for `listingSeenDelay`, so a doubled press pays once.
+            /// An edit has just ended or been canceled in line: its button stays off for `listingSeenDelay`, so a
+            /// doubled press pays once, and a doubled Cancel the Edit nothing.
             var editRests = false
+            /// Use the Original was just pressed: Generate stays off for `listingSeenDelay`, since it can come up under
+            /// the pointer as the sheet shrinks.
+            var generateRests = false
         }
 
         /// What one paid edit is made from: the photo and the words, cleaned.
@@ -126,6 +130,7 @@
 
         func listingOfferButton(for row: ListingRow) -> ListingOfferButton {
             guard case .offer(let offer, _) = row.phase else { return .preparing }
+            if listingPrompts[row.id]?.generateRests == true { return .preparing }
             let generate = ListingOfferButton.generate(offer.estimate)
             guard listingRowServices[row.id]?.subjects != nil,
                 !PhotoInstructionText.cleaned(listingInstruction(for: row.id)).isEmpty
@@ -196,6 +201,16 @@
             listingPrompts[id, default: ListingPrompt()].texts[chosen.photo] = ""
             listingPrompts[id]?.settled.insert(chosen.photo)
             listingPrompts[id]?.preparation = nil
+            rest(\.generateRests, in: id)
+        }
+
+        /// Keeps a button that pays off for `listingSeenDelay`, so the second click of a double click never presses it.
+        private func rest(_ button: WritableKeyPath<ListingPrompt, Bool> & Sendable, in id: UUID) {
+            listingPrompts[id]?[keyPath: button] = true
+            runListingPrompt(id) { studio in
+                try? await Task.sleep(for: studio.listingSeenDelay)
+                studio.listingPrompts[id]?[keyPath: button] = false
+            }
         }
 
         /// Called when a photo becomes the open import's chosen one, by a click, an addition or the sheet opening: a
@@ -575,7 +590,7 @@
 
         /// Cancel the Edit: takes the open import's waiting edit out of line, for nothing. One already sent goes on.
         func cancelWaitingListingEdit() {
-            if let id = openListingRowID { withdrawWaitingEdit(in: id) }
+            if let id = openListingRowID, withdrawWaitingEdit(in: id) { rest(\.editRests, in: id) }
         }
 
         /// Takes row `id`'s edit out of line when it is only waiting, for nothing, and brings back the image it was

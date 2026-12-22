@@ -653,7 +653,7 @@
             #expect(setup.model.listingPreparation == .failed(PhotoInstructionText.tooSmallLine(180)))
             #expect(setup.model.listingOfferButton == .prepare)
             // The original is a way on.
-            setup.model.useOriginalListingPhoto()
+            try await useTheOriginal(setup)
             #expect(isGenerate(setup.model.listingOfferButton))
         }
 
@@ -662,7 +662,7 @@
             await chooseBusy(setup)
             setup.model.prepareListingPhoto()
             await setup.model.waitForListingPrompt(setup.id)
-            setup.model.useOriginalListingPhoto()
+            try await useTheOriginal(setup)
             #expect(setup.model.listingInstruction(for: setup.id).isEmpty)
             #expect(setup.model.listingPreparation == .idle)
             #expect(isGenerate(setup.model.listingOfferButton))
@@ -707,6 +707,12 @@
                 try await see(setup)
             }
             return setup
+        }
+
+        /// Use the Original, and the rest its press leaves Generate in.
+        private func useTheOriginal(_ setup: Setup) async throws {
+            setup.model.useOriginalListingPhoto()
+            try await waitUntil { self.isGenerate(setup.model.listingOfferButton) }
         }
 
         /// The month's spend the footer shows.
@@ -957,7 +963,7 @@
             let setup = try await readyToEdit(finishing())
             setup.model.editListingPhoto()
             await setup.model.waitForListingPrompt(setup.id)
-            setup.model.useOriginalListingPhoto()
+            try await useTheOriginal(setup)
             #expect(setup.model.listingInstruction(for: setup.id).isEmpty)
             #expect(setup.model.listingPreparation == .idle)
             #expect(isGenerate(setup.model.listingOfferButton))
@@ -1162,7 +1168,7 @@
             let setup = try await readyToEdit(editor)
             setup.model.editListingPhoto()
             try await waitUntil { editor.inner.submissions.count == 1 }
-            setup.model.useOriginalListingPhoto()
+            try await useTheOriginal(setup)
             setup.model.confirmGeneration()
             await setup.model.waitForListing()
             editor.open()
@@ -1197,7 +1203,7 @@
             await chooseBusy(setup)
             setup.model.editListingPhoto()
             try await waitUntil { editor.inner.submissions.count == 1 }
-            setup.model.useOriginalListingPhoto()
+            try await useTheOriginal(setup)
             setup.model.confirmGeneration()
             try await waitUntil {
                 if case .generating(let progress)? = setup.model.listingRow(setup.id)?.phase {
@@ -1450,7 +1456,9 @@
             #expect(setup.model.isListingEditWaiting && !setup.model.canEditListingPhoto)
             setup.model.cancelWaitingListingEdit()
             #expect(!setup.model.isListingEditWaiting && setup.model.photoEditLine.waiting.isEmpty)
-            #expect(setup.model.listingEditLine == nil && setup.model.canEditListingPhoto)
+            #expect(setup.model.listingEditLine == nil)
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.canEditListingPhoto)
             setup.model.leaveEditLine(other)
             #expect(editor.inner.submissions.isEmpty && setup.spending.reservations == 0)
             setup.model.editListingPhoto()
@@ -1459,6 +1467,41 @@
             #expect(setup.model.listingPreparation == .editing && setup.model.photoEditLine.running == [setup.id])
             editor.open()
             await setup.model.waitForListingPrompt(setup.id)
+        }
+
+        /// The edit's button takes Cancel's place in the sheet, so it rests after the press: the second click of a
+        /// double click buys nothing.
+        @Test(arguments: [false, true])
+        func aDoubledCancelNeverPays(isReworded: Bool) async throws {
+            let editor = finishing()
+            let setup = try await readyToEdit(editor, seenDelay: .milliseconds(200))
+            let other = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            if isReworded { setup.model.setListingInstruction("Remove the plant") }
+            setup.model.cancelWaitingListingEdit()
+            #expect(!setup.model.canEditListingPhoto)
+            setup.model.editListingPhoto()
+            #expect(!setup.model.isListingEditWaiting && setup.model.photoEditLine.waiting.isEmpty)
+            setup.model.leaveEditLine(other)
+            try await waitUntil { setup.model.canEditListingPhoto }
+            #expect(editor.submissions.isEmpty && setup.spending.reservations == 0)
+        }
+
+        /// Generate can come up under Use the Original as the sheet shrinks, so it rests after the press too.
+        @Test(arguments: [false, true])
+        func aDoubledUseTheOriginalNeverPays(isWaiting: Bool) async throws {
+            let editor = finishing()
+            let setup = try await readyToEdit(editor, isPrepared: true, seenDelay: .milliseconds(200))
+            try await waitUntil { setup.model.canEditListingPhoto }
+            let other = takeThePlace(setup)
+            if isWaiting { setup.model.editListingPhoto() }
+            setup.model.useOriginalListingPhoto()
+            #expect(setup.model.listingOfferButton == .preparing && !setup.model.isListingEditWaiting)
+            setup.model.confirmGeneration()
+            #expect(setup.model.listingSheet?.id == setup.id)
+            try await waitUntil { self.isGenerate(setup.model.listingOfferButton) }
+            setup.model.leaveEditLine(other)
+            #expect(editor.submissions.isEmpty && setup.spending.reservations == 0)
         }
 
         /// The import generated from the original before its edit's turn: the edit is never sent.
@@ -1482,7 +1525,7 @@
             let setup = try await readyToEdit(editor)
             let other = takeThePlace(setup)
             setup.model.editListingPhoto()
-            setup.model.useOriginalListingPhoto()
+            try await useTheOriginal(setup)
             #expect(setup.model.photoEditLine.waiting.isEmpty && setup.model.listingEditLine == nil)
             #expect(isGenerate(setup.model.listingOfferButton))
             #expect(editor.submissions.isEmpty && setup.spending.reservations == 0)
