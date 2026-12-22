@@ -1,0 +1,9 @@
+{
+  "catalogs": [
+    "suggestions/made-up-loft-sofas.catalog.jsonl"
+  ],
+  "feed": "suggestions/made-up-feed.csv",
+  "judgments": [],
+  "schemaVersion": 1,
+  "seenAt": "2026-12-12T18:00:00.000Z"
+}

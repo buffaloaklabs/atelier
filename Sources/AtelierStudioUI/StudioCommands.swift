@@ -286,6 +286,9 @@
             Button("Critique Layouts…") { model.openCritique() }
                 .keyboardShortcut("c", modifiers: [.option, .command])
                 .disabled(!model.canCritique)
+            Button("Ask the Designer") { model.focusRequest() }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(!model.canAsk)
             Divider()
             Button("Stop Run") { model.stopRun() }
                 .keyboardShortcut(".", modifiers: .command)

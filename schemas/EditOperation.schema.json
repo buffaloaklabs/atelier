@@ -1278,6 +1278,37 @@
         "type"
       ],
       "type" : "object"
+    },
+    {
+      "additionalProperties" : false,
+      "properties" : {
+        "purpose" : {
+          "enum" : [
+            "conversation",
+            "media",
+            "sleeping",
+            "work",
+            "dining",
+            "reading",
+            "storage",
+            "entry"
+          ],
+          "type" : "string"
+        },
+        "type" : {
+          "const" : "setZonePurpose"
+        },
+        "zoneID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "purpose",
+        "type",
+        "zoneID"
+      ],
+      "type" : "object"
     }
   ]
 }

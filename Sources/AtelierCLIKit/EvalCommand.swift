@@ -17,7 +17,8 @@ public struct EvalCommand: AsyncParsableCommand {
             """,
         subcommands: [
             Run.self, Report.self, Compare.self, ImportRatings.self, Summary.self, Repair.self, Critique.self,
-            Judge.self, Steering.self, Solve.self, Resolve.self, RecordManual.self, Ledger.self,
+            Judge.self, Steering.self, Solve.self, Resolve.self, Edits.self, RecordManual.self,
+            Ledger.self,
         ]
     )
 
@@ -596,7 +597,9 @@ public struct EvalCommand: AsyncParsableCommand {
                 proposed revisions, up to --rounds rounds, and chooses one. Each case is recorded on the path \
                 critiqued with the chosen layout, scored under its profile, the choice's rationale and every round; \
                 a case with fewer than two valid candidates is recorded as not critiqued, with the reason. Every \
-                call is counted in the budget ledger. Writes a new run directory under ATELIER_DATA_DIR/evals; the \
+                call is counted in the budget ledger. With --critic-adds a revision may also add an item, naming its \
+                kind and zone, and run.json records criticAdds. Writes a new run directory under \
+                ATELIER_DATA_DIR/evals; the \
                 source run is not changed.
 
                 Exits 0 when every case has a result, 2 on a usage or load error, 3 when the budget stopped the run, \
@@ -625,6 +628,9 @@ public struct EvalCommand: AsyncParsableCommand {
 
         @Flag(help: "Do not attach each candidate's plan image to its review.")
         var noImage = false
+
+        @Flag(help: "Let the critic also add an item by kind and zone, placed where the design rules find room.")
+        var criticAdds = false
 
         @Option(help: "The subscription call cap; defaults to ATELIER_EVAL_CALL_CAP, else 100.")
         var cap: Int?
@@ -671,7 +677,8 @@ public struct EvalCommand: AsyncParsableCommand {
             do {
                 _ = try await CritiquedRun.make(
                     from: source, into: destination, fixtures: fixtures, playbook: loadedPlaybook, critic: critic,
-                    ledger: ledger, cases: selected, rounds: rounds, planSVG: RenderedPlanSVG(),
+                    ledger: ledger, cases: selected, rounds: rounds,
+                    addPlacer: criticAdds ? CritiqueCommand.addPlacer : nil, planSVG: RenderedPlanSVG(),
                     planImages: noImage ? nil : RenderedPlanImages(), commit: SourceCommit.current(), name: runName
                 ) { outcome in
                     var line = Run.line(outcome)

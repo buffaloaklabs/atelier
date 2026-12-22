@@ -16,7 +16,7 @@
     /// only, every name resolved to one in `run`, so no test runs a real CLI or reaches a network; a temporary data
     /// directory, and throttle waits that return at once.
     struct SuggestionsJudgeFallbackCommandTests {
-        static let claude = SuggestionsCommand.otherVendorKindFallback
+        static let claude = ModelFallbacks.otherVendor
         static let quota = PrivateCloudComputeLanguageModel.Error.quotaLimitReached(
             .init(debugDescription: "Usage quota reached (userDeviceRateLimit)"))
 
@@ -170,11 +170,11 @@
         }
 
         @Test func theDefaultChainIsClaudeListedOnceAndNeverTheJudge() {
-            #expect(SuggestionsCommand.judgeFallbackChain(named: [], judge: "pcc") == [Self.claude])
-            #expect(SuggestionsCommand.judgeFallbackChain(named: [], judge: Self.claude).isEmpty)
-            #expect(SuggestionsCommand.judgeFallbackChain(named: [], judge: "stand-in").isEmpty)
+            #expect(ModelFallbacks.chain(after: "pcc", named: []) == [Self.claude])
+            #expect(ModelFallbacks.chain(after: Self.claude, named: []).isEmpty)
+            #expect(ModelFallbacks.chain(after: "stand-in", named: []).isEmpty)
             #expect(
-                SuggestionsCommand.judgeFallbackChain(named: ["a", "pcc", "b", "a"], judge: "pcc") == ["a", "b"])
+                ModelFallbacks.chain(after: "pcc", named: ["a", "pcc", "b", "a"]) == ["a", "b"])
         }
     }
 #endif

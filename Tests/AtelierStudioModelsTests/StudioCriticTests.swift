@@ -102,6 +102,39 @@
             #expect(review.refused.count == 1)
         }
 
+        /// The studio's critic may add an item by kind and zone, which Add to Room's placer places (decision 1217).
+        @Test func theStudiosCriticMayAdd() async throws {
+            let model = ScriptedLanguageModel(responses: [
+                ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.add("floorLamp", zone: "reading")),
+                ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("no-lamps"),
+            ])
+            let summary = await critic(model).critique(try call(["no-lamps"])) { _ in }
+            let review = try #require(summary.rounds.first?.reviews.first)
+            #expect(review.applied == 1 && review.refused.isEmpty)
+            #expect(review.revisionKept)
+            let lamp = try #require(summary.chosenLayout?.items.first { $0.kind == .floorLamp })
+            #expect(lamp.zoneID == "reading")
+            #expect(lamp.placedBy == .user)
+        }
+
+        /// An add nowhere takes, or that names no kind, is said in Core's words, on one capped line.
+        @Test func anAddThatWasNotPlacedSaysWhy() async throws {
+            let model = ScriptedLanguageModel(responses: [
+                ScriptedCritiqueAnswers.revise(
+                    ScriptedCritiqueAnswers.add("bed", zone: "media"),
+                    ScriptedCritiqueAnswers.add("made-up-kind", zone: "media")),
+                ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("no-lamps"),
+            ])
+            let summary = await critic(model).critique(try call(["no-lamps"])) { _ in }
+            let review = try #require(summary.rounds.first?.reviews.first)
+            #expect(review.applied == 0)
+            #expect(
+                review.notApplied == [
+                    "Revision 0: the kind is 'bed', and nowhere takes one without failing a hard rule.",
+                    "Revision 1: the kind is 'made-up-kind', which is not a kind of furniture.",
+                ])
+        }
+
         @Test func theBudgetStopsTheLoop() async throws {
             let model = ScriptedLanguageModel(responses: [
                 ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("good"),

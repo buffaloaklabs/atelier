@@ -36,18 +36,22 @@ public struct ModelDescriptor: Sendable {
     /// The kind of a failure this provider's own error types report, for errors the general rules cannot place; nil
     /// leaves every error to `DirectLayoutGenerator.failure(for:)`.
     public var classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)?
+    /// Whether the model can be asked now, read without a call; true for a model that can only tell by being asked.
+    public var isAvailable: @Sendable () -> Bool
 
     public init(
         name: String,
         billing: Billing,
         concurrency: Int,
         make: @escaping @Sendable () throws -> any LanguageModel,
-        classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)? = nil
+        classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)? = nil,
+        isAvailable: @escaping @Sendable () -> Bool = { true }
     ) {
         self.name = name
         self.billing = billing
         self.concurrency = concurrency
         self.make = make
         self.classifyFailure = classifyFailure
+        self.isAvailable = isAvailable
     }
 }

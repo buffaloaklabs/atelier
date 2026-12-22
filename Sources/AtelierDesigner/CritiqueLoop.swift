@@ -159,6 +159,9 @@ public enum CritiqueStopReason: String, Sendable, Equatable {
 /// `keep` true has its revisions ignored, counted in `CandidateReviewRecord.ignoredRevisions`, and is not reviewed
 /// again.
 ///
+/// With an `addPlacer`, a review may also add an item by its kind and zone (`CandidateReviewWithAdds`); the item is
+/// placed in the layout the revisions before it left, and kept or not with them under the same rule (decision 1217).
+///
 /// The critic is shown each candidate as `ClosetItemsNote.shown` leaves it (decision 1317): its placement, its rule
 /// report, measured on the items shown, and the table's item count. A revision naming an item the note names is refused
 /// as `unknownItem`. Revisions apply to the full layout, and the table's scores, the floor and validity are the full
@@ -188,6 +191,9 @@ public struct CritiqueLoop: Sendable {
     public var accounting: CallAccounting
     /// By kept item ID, its piece's style in words, which every review and the choice list (decision 1065).
     public var keptPieces: [String: KeptPieceStyle] = [:]
+    /// Places an item the critic adds (decision 1217). `nil`, the default, is a critic that may not add, and then every
+    /// prompt and schema is byte for byte what it was before a critic could.
+    public var addPlacer: (any CriticAddPlacing)?
 
     public init(
         modelName: String,
@@ -266,12 +272,9 @@ public struct CritiqueLoop: Sendable {
                         feedback: feedback[id] ?? []),
                     comparison: comparison,
                     selection: Self.selection(brief: brief, profile: candidate.profile, playbook: playbook),
-                    keptPieces: keptPieces)
+                    keptPieces: keptPieces, allowAdds: addPlacer != nil)
                 let image = planImage(room: room.room, layout: candidate.layout)
-                let answer = await call(
-                    CandidateReview.self, prompt: prompt, image: image, imageNote: CritiquePrompt.imageNote,
-                    path: "critique-review", state: &state)
-                guard let answer else {
+                guard let answer = await review(prompt: prompt, image: image, state: &state) else {
                     if let stop = state.halt {
                         state.rounds.append(CritiqueRound(number: number, reviews: reviews))
                         return state.outcome(stopped: stop)
@@ -301,7 +304,8 @@ public struct CritiqueLoop: Sendable {
         let rationales = state.candidates.map { (id: $0.id, rationale: state.rationales[$0.id] ?? "") }
         let prompt = CritiquePrompt.choice(
             room: room.room, brief: brief, comparison: comparison, rationales: rationales,
-            selection: Self.selection(brief: brief, profile: nil, playbook: playbook), keptPieces: keptPieces)
+            selection: Self.selection(brief: brief, profile: nil, playbook: playbook), keptPieces: keptPieces,
+            allowAdds: addPlacer != nil)
         let ids = state.candidates.map(\.id)
         guard
             let choice = await call(
@@ -348,17 +352,18 @@ public struct CritiqueLoop: Sendable {
 
     /// What became of a review's revisions, one line each, for the candidate's next review.
     static func feedback(
-        on record: CandidateReviewRecord, report: RuleReport, revisions: [ProposedEdit], room: Room
+        on record: CandidateReviewRecord, report: RuleReport, revisions: [ReviewRevision], room: Room
     ) -> [String] {
         var lines: [String] = []
         for (index, revision) in revisions.enumerated() {
-            let name = "Revision \(index) (\(revision.operation) \(revision.itemID))"
+            let name = "Revision \(index) (\(revision.name))"
             if record.applied.contains(index) {
                 lines.append("\(name) was applied.")
             } else if let refused = record.refused.first(where: { $0.index == index }) {
                 lines.append("\(name) was refused (\(refused.reason.rawValue)): \(refused.message)")
             } else if let issue = record.issues.first(where: { $0.path.hasPrefix("/revisions/\(index)/") }) {
-                lines.append("\(name) was not understood: \(issue.path) \(issue.problem).")
+                let verdict = revision.isAdd ? "not applied" : "not understood"
+                lines.append("\(name) was \(verdict): \(issue.path) \(issue.problem).")
             }
         }
         let plain = String(format: "%.2f", record.softScoreBefore)
@@ -389,6 +394,27 @@ public struct CritiqueLoop: Sendable {
             lines.append("No revision applied, so the candidate stays as it was.")
         }
         return lines
+    }
+
+    /// One review call: a `CandidateReview`, or a `CandidateReviewWithAdds` with an `addPlacer`; `nil` when `call`
+    /// gives no answer.
+    private func review(
+        prompt: (instructions: String, prompt: String), image: CGImage?, state: inout State
+    ) async -> Review? {
+        guard let addPlacer else {
+            return await call(
+                CandidateReview.self, prompt: prompt, image: image, imageNote: CritiquePrompt.imageNote,
+                path: "critique-review", state: &state
+            ).map { Review(keep: $0.keep, rationale: $0.rationale, revisions: $0.revisions.map(ReviewRevision.edit)) }
+        }
+        return await call(
+            CandidateReviewWithAdds.self, prompt: prompt, image: image, imageNote: CritiquePrompt.imageNote,
+            path: "critique-review", state: &state
+        ).map {
+            Review(
+                keep: $0.keep, rationale: $0.rationale,
+                revisions: $0.revisions.map { .editOrAdd($0, placer: addPlacer) })
+        }
     }
 
     /// One call: counted, timed and recorded in `state`; the decoded answer, or `nil` when the call failed, the
@@ -423,6 +449,54 @@ public struct CritiqueLoop: Sendable {
             let source = CGImageSourceCreateWithData(data as CFData, nil)
         else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+}
+
+/// A critic's review, read from whichever wire type the call asked for.
+private struct Review {
+    var keep: Bool
+    var rationale: String
+    var revisions: [ReviewRevision]
+}
+
+/// One revision of a review: one of a critic that may not add, or one of a critic that may, with what places its adds.
+enum ReviewRevision {
+    case edit(ProposedEdit)
+    case editOrAdd(ProposedEditWithAdds, placer: any CriticAddPlacing)
+
+    var isAdd: Bool {
+        if case .editOrAdd(let revision, _) = self { return revision.operation == "add" }
+        return false
+    }
+
+    /// The item a move, turn or removal names; `nil` for an add, which names none.
+    var itemID: String? {
+        switch self {
+        case .edit(let revision): revision.itemID
+        case .editOrAdd(let revision, _): isAdd ? nil : revision.itemID
+        }
+    }
+
+    /// The revision in the critic's own words, for its next review: "move sofa-1", "add floorLamp to reading".
+    var name: String {
+        switch self {
+        case .edit(let revision): "\(revision.operation) \(revision.itemID)"
+        case .editOrAdd(let revision, _) where isAdd:
+            "add \(revision.kind ?? "") to \(revision.zoneID ?? "")"
+        case .editOrAdd(let revision, _): "\(revision.operation) \(revision.itemID ?? "")"
+        }
+    }
+
+    /// The operation this revision states, or why it states none; only an add reads `layout`, the candidate as the
+    /// revisions before it left it.
+    func converted(
+        in room: PreparedRoom, layout: Layout, profile: DesignProfile?
+    ) -> (EditOperation?, ValidationIssue?) {
+        switch self {
+        case .edit(let revision): revision.converted()
+        case .editOrAdd(let revision, let placer):
+            revision.converted(placer: placer, layout: layout, room: room, profile: profile)
+        }
     }
 }
 
@@ -496,7 +570,7 @@ private struct State {
     /// Applies a review's revisions to the candidate at `index` through the validator and repair, keeps the result
     /// when it is valid and keeps the floor, measured from the candidate's plain score before its first review, and
     /// records what happened.
-    mutating func revise(_ index: Int, with review: CandidateReview) -> CandidateReviewRecord {
+    mutating func revise(_ index: Int, with review: Review) -> CandidateReviewRecord {
         let candidate = candidates[index]
         let before = plainScore(index)
         var record = CandidateReviewRecord(
@@ -513,12 +587,17 @@ private struct State {
         let unshown = Set(unshownItems.map(\.id))
         var unknown: [RefusedEdit] = []
         for (position, revision) in review.revisions.enumerated() {
-            let (operation, issue) = revision.converted()
-            if operation != nil, unshown.contains(revision.itemID) {
+            // An add is placed in the layout the revisions so far leave, or in the candidate when that is not valid.
+            let soFar =
+                revision.isAdd
+                ? EditApplier.apply(operations, to: candidate.layout, in: room, profile: candidate.profile).layout : nil
+            let (operation, issue) = revision.converted(
+                in: room, layout: soFar ?? candidate.layout, profile: candidate.profile)
+            if operation != nil, let itemID = revision.itemID, unshown.contains(itemID) {
                 unknown.append(
                     RefusedEdit(
                         index: position, reason: .unknownItem,
-                        message: "Revision \(position) names '\(revision.itemID)', which is not in the layout."))
+                        message: "Revision \(position) names '\(itemID)', which is not in the layout."))
             } else if let operation {
                 operations.append(operation)
                 revisionIndex.append(position)

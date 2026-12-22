@@ -87,6 +87,8 @@
         /// The variant drawn beside the active one; its session is opened when it is set.
         var referenceVariant: String? {
             didSet {
+                // A reference chosen, or cleared with the room, takes the proposal's place (decision 1214).
+                if shownProposal != nil { shownProposal = nil }
                 guard let referenceVariant, referenceVariant != oldValue else { return }
                 openReference(referenceVariant)
             }
@@ -100,6 +102,8 @@
                 if mode != .edit, showsRoom3D { hideRoom3D() }
                 // Products' state lives exactly as long as its mode (decision 1231).
                 if mode != .products { dropProducts() }
+                // Products stands where a proposal is drawn; its card stays, to show again (decision 1214).
+                if mode == .products { shownProposal = nil }
             }
         }
         /// The items selected on the edited plan, in the order selected (decision 620).
@@ -147,8 +151,17 @@
         var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         var isEditingText = false
-        /// Whether any text field beside the plan has focus: the inspector's, or Products' room budget.
-        var isTyping: Bool { isEditingText || isEditingNote || products?.isEditingBudget == true }
+        /// Whether the designer conversation's field has the focus, as the view last said; its own flag, since the
+        /// inspector's fields clear `isEditingText` as they go (decision 1214).
+        var requestFieldHasFocus = false
+        /// Whether typing goes to the request's field: it has the focus and takes words now. Counted by
+        /// `isTyping`. The field is off while a request is read, so the keys are the plan's then, whenever SwiftUI reports the
+        /// lost focus.
+        var isEditingRequest: Bool { requestFieldHasFocus && canAsk }
+        /// Whether any text field beside the plan has focus: the inspector's, the request's or Products' room budget.
+        var isTyping: Bool {
+            isEditingText || isEditingRequest || isEditingNote || products?.isEditingBudget == true
+        }
         /// Whether the inspector scrolls to the selected item's section when it appears: `--show-selected`, for a
         /// screenshot of its fields (decision 1398).
         var inspectorShowsSelection = false
@@ -300,7 +313,10 @@
         /// The last reading of the playbook asked for; the next waits for it.
         @ObservationIgnored var playbookReload: Task<Void, Never>?
         /// Every session opened in this window, by `slug/variant`.
-        var sessions: [String: EditSession] = [:]
+        var sessions: [String: EditSession] = [:] {
+            // A proposal drawn over a layout that has changed would compare it with one no longer there.
+            didSet { hideStaleProposal() }
+        }
         /// Bumped when a variant's session is replaced by reading it again, or deleted. A commit reads it when it
         /// starts to run, after the commits queued before it, and drops its result when it changed meanwhile: so a
         /// commit already running on the old session is dropped rather than written over the new one, while one still
@@ -572,6 +588,37 @@
         /// Each piece's plan outline, by piece ID, which the canvas, Compare All and the strip draw in the blueprint
         /// look (decision 426); read with the catalog.
         var pieceOutlines: [String: PieceOutline] = [:]
+
+        // MARK: The designer conversation (`StudioModel+Conversation`, decision 1214)
+
+        /// What reads a request; `nil` (tests, a launch from the command line with no `--conversation-script`) leaves the
+        /// window without the pane.
+        @ObservationIgnored var editParser: (any EditParsing)?
+        /// The model the owner chose in Settings, in the app's defaults on a plain launch; none otherwise.
+        @ObservationIgnored var editParserSetting = EditParserSetting.none
+        /// The transcript, for this launch and house (decision 1213).
+        var conversation = Conversation()
+        /// The field's text, sent only by Return or Send.
+        var requestDraft = ""
+        /// Bumped by Designer > Ask the Designer, on which the field takes the focus.
+        var requestFocusCount = 0
+        /// Whether the field had the focus when the request being read was sent, so it gets it back with the answer.
+        @ObservationIgnored var requestHadFocus = false
+        /// The request being read, as typed, and its task.
+        var askingWords: String?
+        var askTask: Task<Void, Never>?
+        /// Whether the transcript is drawn above the field; a new answer turns it back on.
+        var showsTranscript = true
+        /// The room and layout each turn was asked about, by the turn's ID.
+        var conversationTargets: [UUID: CommitTarget] = [:]
+        /// The room as it was when each turn's proposals were made, by the turn's ID.
+        var conversationRooms: [UUID: Room] = [:]
+        /// The proposals kept, discarded or being imported, by ID.
+        var settledProposals: [UUID: ProposalState] = [:]
+        /// The proposal drawn in the reference's place. `referenceVariant` keeps its value meanwhile, so it is back once
+        /// this is `nil`.
+        var shownProposal: EditProposal?
+        @ObservationIgnored private var proposalSceneCache: (id: UUID, scene: CachedScene)?
 
         // MARK: Pieces' styles (`StudioModel+PieceStyles`, decisions 1060 to 1069)
 
@@ -1169,6 +1216,7 @@
                 }
             }
             activeVariant = name
+            shownProposal = nil
             lastVariant[openRoom.slug] = name
             selectedItemID = nil
             lastDelta = nil
@@ -1250,8 +1298,21 @@
         /// The reference while its plan is drawn: not in Products, which stands in its place (decision 1233).
         var visibleReferenceVariant: String? { products == nil ? referenceVariant : nil }
 
-        /// The layouts whose plans are drawn: the one edited, then the reference.
-        var shownVariants: [String] { [activeVariant, visibleReferenceVariant].compactMap { $0 } }
+        /// The plans the canvas compares: the edited layout, then the proposal shown or else the reference.
+        var shownPlans: [(room: Room, layout: Layout, report: RuleReport)] {
+            var plans = [activeVariant, shownProposal == nil ? visibleReferenceVariant : nil].compactMap { $0 }
+                .compactMap(openedSession).map { (room: $0.room.room, layout: $0.layout, report: $0.report) }
+            if let shownProposal, let session {
+                plans.append((session.room.room, shownProposal.layout, shownProposal.report))
+            }
+            return plans
+        }
+
+        /// The names the plans' regions are kept under. Every proposal shares one, since a region is measured again when
+        /// its layouts differ; no variant's name holds a `~`.
+        private var shownPlanNames: [String] {
+            [activeVariant, shownProposal == nil ? visibleReferenceVariant : "~proposal"].compactMap { $0 }
+        }
 
         /// The part of the plans the canvas and the reference pane fit to their panes (decisions 298 and 303): the
         /// room's own drawing (walls, openings and their labels, dimensions), grown to hold every item and every hard
@@ -1262,12 +1323,12 @@
         /// Measured at the canvas's text scale (decision 420), so the room's wall and opening labels, drawn larger than
         /// usual beside a small room, stay in the panes.
         var canvasRegion: PlanScene.Rect? {
-            let shown = shownVariants
+            let shown = shownPlanNames
             return fittedRegion(
                 options: canvasPlanOptions,
                 key: "canvas|\(canvasTextScale.current)|" + shown.joined(separator: "|"),
-                layouts: shown.compactMap { openedSession($0)?.layout },
-                scenes: { shown.compactMap(self.planScene(for:)) })
+                layouts: shownPlans.map(\.layout),
+                scenes: { [self.activeVariant.flatMap(self.planScene(for:)), self.referenceScene].compactMap { $0 } })
         }
 
         /// Forgets the fitted regions measured at `textScale`, once the canvas no longer draws at it, so the caches hold
@@ -1290,19 +1351,17 @@
         var baseCanvasRegion: PlanScene.Rect? {
             guard canvasTextScale.current != 1 else { return canvasRegion }
             _ = baseCanvasRegionVersion
-            let shown = shownVariants
-            let sessions = shown.compactMap(openedSession)
-            let key = "canvas|base|" + shown.joined(separator: "|")
-            let layouts = sessions.map(\.layout)
+            let plans = shownPlans
+            let key = "canvas|base|" + shownPlanNames.joined(separator: "|")
+            let layouts = plans.map(\.layout)
             guard let room = roomRegion(options: StudioModel.planOptions) else { return nil }
             if let cached = layoutRegions[key] {
                 if cached.layouts != layouts { measureBaseCanvasRegion(key: key, layouts: layouts, room: room) }
                 return cached.region
             }
-            let scenes = sessions.map { session in
+            let scenes = plans.map { plan in
                 PlanSceneBuilder.build(
-                    room: session.room.room, layout: session.layout, report: session.report,
-                    options: StudioModel.planOptions)
+                    room: plan.room, layout: plan.layout, report: plan.report, options: StudioModel.planOptions)
             }
             let region = StudioModel.grownRegion(
                 room: room, scenes: scenes, pixelsPerMeter: StudioModel.planOptions.pixelsPerMeter)
@@ -1317,10 +1376,7 @@
         ) {
             if let measuring = baseRegionMeasure, measuring.key == key, measuring.layouts == layouts { return }
             baseRegionMeasure?.task.cancel()
-            let shown = shownVariants
-            let plans = shown.compactMap(openedSession).map {
-                (room: $0.room.room, layout: $0.layout, report: $0.report)
-            }
+            let plans = shownPlans
             let work = Task.detached(priority: .userInitiated) { () -> PlanScene.Rect? in
                 var scenes: [PlanScene] = []
                 for plan in plans {
@@ -1453,6 +1509,28 @@
                 options: canvasPlanOptions)
             scenes[key] = CachedScene(
                 layout: session.layout, report: session.report, scene: scene, outlines: pieceOutlines)
+            return scene
+        }
+
+        /// The plan drawn beside the edited one: the proposal shown, else the reference variant's.
+        var referenceScene: PlanScene? {
+            shownProposal == nil ? referenceVariant.flatMap(planScene(for:)) : proposalScene
+        }
+
+        /// The shown proposal's plan with its report, built once per proposal, text scale and outlines.
+        var proposalScene: PlanScene? {
+            guard let proposal = shownProposal, let session else { return nil }
+            if let cached = proposalSceneCache, cached.id == proposal.id,
+                cached.scene.scene.textScale == canvasTextScale.current, cached.scene.outlines == pieceOutlines
+            {
+                return cached.scene.scene
+            }
+            let scene = PlanSceneBuilder.build(
+                room: session.room.room, layout: proposal.layout, report: proposal.report, options: canvasPlanOptions)
+            proposalSceneCache = (
+                proposal.id,
+                CachedScene(layout: proposal.layout, report: proposal.report, scene: scene, outlines: pieceOutlines)
+            )
             return scene
         }
 

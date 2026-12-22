@@ -26,6 +26,22 @@ public enum MountedPlacement {
         .sideboard,
     ]
 
+    /// The kinds Add to Room and the conversation stand a table lamp on (decision 492 as amended): tables, dressers and
+    /// desks. Never a TV or another lamp, nor a TV stand or shelves. A lamp a person sets by hand goes on any of
+    /// `surfaceKinds`.
+    public static let lampSurfaceKinds: Set<FurnitureKind> = [
+        .coffeeTable, .sideTable, .consoleTable, .nightstand, .dresser, .desk, .diningTable, .sideboard,
+    ]
+
+    /// Whether a table lamp set at `point` would stand on one of `lampSurfaceKinds` that carries no TV.
+    public static func takesLamp(at point: Vec2, among items: [PlacedItem], tolerance: Double) -> Bool {
+        guard let support = support(at: point, among: items), lampSurfaceKinds.contains(support.kind) else {
+            return false
+        }
+        let supports = Resting.supports(of: items, tolerance: tolerance)
+        return !items.contains { $0.kind == .tv && supports[$0.id] == support.id }
+    }
+
     /// A wall-mounted item's elevation: its center `wallMountCenterHeight` up, never below the floor.
     public static func wallElevation(height: Double, constants: RuleConstants) -> Double {
         max(0, constants.wallMountCenterHeight - height / 2)
