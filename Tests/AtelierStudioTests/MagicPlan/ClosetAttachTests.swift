@@ -794,6 +794,6 @@ struct ClosetAttachTests {
             ClosetText.itemsStay == "Its furniture stays in that room's layouts. Place it in the closet by hand.")
         #expect(
             ClosetText.noAdjoiningRoom
-                == "No room in the house adjoins this one through a door. Draw the closet on its room by hand.")
+                == "No room in the house adjoins this one through a door, so it stays a room of its own.")
     }
 }

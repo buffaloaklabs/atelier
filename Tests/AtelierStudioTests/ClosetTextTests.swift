@@ -60,7 +60,10 @@ struct ClosetTextTests {
         #expect(ClosetText.separateRoomNote == "It will be a separate room, not part of another room's plan.")
         #expect(
             ClosetText.unconnectedNote
-                == "No door to another room was found. Add it as a room, or draw it on its room by hand.")
+                == "No door to another room was found. Add it as a room.")
+        #expect(
+            ClosetText.removeNote
+                == "Its doors stay in the room. You can't undo this here, but you can attach it again.")
     }
 
     @Test func aClosetAnUpdateLeavesBehindIsNamed() {

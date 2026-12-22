@@ -118,7 +118,7 @@ struct ClosetAdjacencyTests {
         #expect(result.rooms[0].adjoining.isEmpty)
         #expect(
             closetNotes(result.rooms[1]).map(\.message) == [
-                "No door to another room was found. Add it as a room, or draw it on its room by hand."
+                "No door to another room was found. Add it as a room."
             ])
         #expect(closetNotes(result.rooms[0]).isEmpty)
     }
@@ -190,7 +190,7 @@ struct ClosetAdjacencyTests {
                 "Closet cannot be a closet of Bedroom: it names opening '\(past.id)' on wall '\(past.wallID)', which does "
                     + "not face the closet: no edge of the closet parallel to the wall lies behind the whole opening, at "
                     + "most 0.60 m from it.",
-                "Add it as a room, or draw it on its room by hand.",
+                "Add it as a room.",
             ])
     }
 

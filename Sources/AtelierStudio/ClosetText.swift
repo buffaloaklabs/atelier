@@ -64,7 +64,7 @@ public enum ClosetText {
         "Remove \(title(closet)) from the room?"
     }
 
-    public static let removeNote = "Its doors stay in the room. You can't undo this here; attach or draw it again."
+    public static let removeNote = "Its doors stay in the room. You can't undo this here, but you can attach it again."
 
     /// How many of a layout's items stand in a closet: "No items", "1 item", "2 items".
     public static func itemCount(_ count: Int) -> String {
@@ -97,7 +97,7 @@ public enum ClosetText {
         "With these closets attached the room has no door or passage left. Add the way in after adding the room."
     public static let separateRoomNote = "It will be a separate room, not part of another room's plan."
     /// What to do with a closet no room takes.
-    static let unattachedAdvice = "Add it as a room, or draw it on its room by hand."
+    static let unattachedAdvice = "Add it as a room."
     public static let unconnectedNote = "No door to another room was found. \(unattachedAdvice)"
 
     /// "Already attached to Made-up Hall as closet-1."
@@ -148,5 +148,5 @@ public enum ClosetText {
 
     public static let itemsStay = "Its furniture stays in that room's layouts. Place it in the closet by hand."
     public static let noAdjoiningRoom =
-        "No room in the house adjoins this one through a door. Draw the closet on its room by hand."
+        "No room in the house adjoins this one through a door, so it stays a room of its own."
 }
