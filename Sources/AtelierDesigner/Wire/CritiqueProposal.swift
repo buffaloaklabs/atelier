@@ -77,6 +77,116 @@ public struct ProposedEdit: Sendable, Equatable {
     }
 }
 
+/// A critic's review of one candidate layout when the critic may add an item (`CritiqueLoop.addPlacer`; decision 1217):
+/// `CandidateReview` with `ProposedEditWithAdds` revisions. It is a type of its own so that `CandidateReview`'s schema,
+/// which a critic that may not add is sent, stays byte for byte.
+@Generable(description: "A review of one candidate layout")
+public struct CandidateReviewWithAdds: Sendable, Equatable {
+    @Guide(description: "true to keep the candidate as it is, and then any revisions are ignored; false to revise it")
+    public var keep: Bool
+    @Guide(description: "Two or three sentences on what works and what the revisions fix")
+    public var rationale: String
+    @Guide(description: "The revisions, applied in order when keep is false; empty when keep is true")
+    public var revisions: [ProposedEditWithAdds]
+
+    public init(keep: Bool, rationale: String, revisions: [ProposedEditWithAdds]) {
+        self.keep = keep
+        self.rationale = rationale
+        self.revisions = revisions
+    }
+}
+
+/// One revision to a candidate: move, turn or remove one item, or add one by its kind and zone. An add has no size
+/// and no position: Core chooses both, and `itemID`, `x`, `z` and `yawDegrees` given with one are ignored.
+@Generable(description: "One revision: move, rotate or remove one item, or add one")
+public struct ProposedEditWithAdds: Sendable, Equatable {
+    @Guide(description: "What to do", .anyOf(ProposedEditWithAdds.operations))
+    public var operation: String
+    @Guide(
+        description: "For move, rotate and remove: the ID of the item, as the candidate's placement names it; "
+            + "otherwise omit")
+    public var itemID: String?
+    @Guide(description: "For move: the new footprint center x in meters; otherwise omit")
+    public var x: Double?
+    @Guide(description: "For move: the new footprint center z in meters; otherwise omit")
+    public var z: Double?
+    @Guide(description: "For rotate: the new yaw in degrees counterclockwise seen from above; otherwise omit")
+    public var yawDegrees: Double?
+    @Guide(
+        description: "For add: the kind of furniture; otherwise omit", .anyOf(FurnitureKind.allCases.map(\.rawValue)))
+    public var kind: String?
+    @Guide(
+        description: "For add: the ID of the zone the item joins, as the candidate's placement names it; "
+            + "otherwise omit")
+    public var zoneID: String?
+
+    /// The values `operation` may take.
+    public static let operations = ProposedEdit.operations + ["add"]
+
+    public init(
+        operation: String, itemID: String? = nil, x: Double? = nil, z: Double? = nil, yawDegrees: Double? = nil,
+        kind: String? = nil, zoneID: String? = nil
+    ) {
+        self.operation = operation
+        self.itemID = itemID
+        self.x = x
+        self.z = z
+        self.yawDegrees = yawDegrees
+        self.kind = kind
+        self.zoneID = zoneID
+    }
+
+    /// The edit operation this revision states in `layout`, the candidate as the revisions before it left it, or why it
+    /// states none. An `add` becomes a `place` of the item `placer` finds a place for; it is an issue when it names no
+    /// kind or no zone of the layout, or when nowhere takes the item. Every other operation converts as `ProposedEdit`
+    /// does.
+    public func converted(
+        placer: any CriticAddPlacing, layout: Layout, room: PreparedRoom, profile: DesignProfile?
+    ) -> (EditOperation?, ValidationIssue?) {
+        guard Self.operations.contains(operation) else {
+            return (
+                nil,
+                ValidationIssue(
+                    path: "/operation",
+                    problem: "is '\(operation)'; a revision may only move, rotate, remove or add an item")
+            )
+        }
+        guard operation == "add" else {
+            return ProposedEdit(operation: operation, itemID: itemID ?? "", x: x, z: z, yawDegrees: yawDegrees)
+                .converted()
+        }
+        guard let kind = kind.flatMap(FurnitureKind.init(rawValue:)) else {
+            return (
+                nil,
+                ValidationIssue(
+                    path: "/kind",
+                    problem: kind.flatMap { $0.isEmpty ? nil : "is '\($0)', which is not a kind of furniture" }
+                        ?? "is missing; an add names a kind of furniture and a zone")
+            )
+        }
+        guard let zoneID, !zoneID.isEmpty else {
+            return (
+                nil,
+                ValidationIssue(path: "/zoneID", problem: "is missing; an add names a kind of furniture and a zone")
+            )
+        }
+        guard layout.zone(zoneID) != nil else {
+            return (
+                nil, ValidationIssue(path: "/zoneID", problem: "is '\(zoneID)', which is not a zone of the layout")
+            )
+        }
+        guard let item = placer.place(kind: kind, zoneID: zoneID, in: layout, room: room, profile: profile) else {
+            return (
+                nil,
+                ValidationIssue(
+                    path: "/kind",
+                    problem: "is '\(kind.rawValue)', and nowhere takes one without failing a hard rule")
+            )
+        }
+        return (.place(item: item), nil)
+    }
+}
+
 /// The critic's choice among the candidates.
 @Generable(description: "The candidate chosen")
 public struct CandidateChoice: Sendable, Equatable {

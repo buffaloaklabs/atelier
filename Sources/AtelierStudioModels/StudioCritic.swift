@@ -69,6 +69,10 @@
                 return CritiqueSummary(stopped: "The model \(call.modelName) cannot be made: \(error)")
             }
             loop.keptPieces = call.keptPieces
+            // The studio's critic may add an item (decision 1217).
+            loop.addPlacer = ClosureCriticAddPlacer {
+                CriticAddPlacer().place(kind: $0, zoneID: $1, in: $2, room: $3, profile: $4)
+            }
             let outcome = await loop.run(
                 room: call.room, brief: call.brief,
                 candidates: call.candidates.map {

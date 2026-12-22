@@ -33,7 +33,7 @@ enum AddResolution {
             return .refusal(ConversationText.notAZone(zoneID))
         }
         let zoneID = request.zoneID ?? beside?.zoneID ?? base.zones.first?.id ?? ""
-        let size = piece?.size ?? ItemFactory.item(kind: kind, at: .zero, in: base).size
+        let size = piece?.size ?? typicalSize(of: kind, in: base)
 
         let near = beside.map { [$0.id] } ?? request.zoneID.map { floorItems(ofZone: $0, in: base) } ?? []
 
@@ -71,8 +71,13 @@ enum AddResolution {
         }
     }
 
+    /// The size of an added item no piece gives one: the middle of its kind's `typicalSize`.
+    static func typicalSize(of kind: FurnitureKind, in layout: Layout) -> ItemSize {
+        ItemFactory.item(kind: kind, at: .zero, in: layout).size
+    }
+
     /// The zone's items a new item is placed near: those on the floor, rugs excluded, in layout order.
-    private static func floorItems(ofZone zoneID: String, in layout: Layout) -> [String] {
+    static func floorItems(ofZone zoneID: String, in layout: Layout) -> [String] {
         layout.items.filter { $0.zoneID == zoneID && $0.mount == .floor && $0.kind != .rug }.map(\.id)
     }
 
