@@ -158,13 +158,14 @@ public struct EditSession: Sendable {
     /// Applies several operations as one undoable step named `name`, all or nothing (decision 622): when any is
     /// refused the first refusal is returned and nothing is written, and when the result does not validate, its
     /// issues. On success it saves the layout, appends one `HistoryEntry` per operation, all with one timestamp, as
-    /// `replace` records a repair, and pushes one step, so one undo restores every item. One operation is `apply`'s.
+    /// `replace` records a repair, and pushes one step, so one undo restores every item. One operation is `apply`'s,
+    /// unless a `request` came with it: its step keeps `name`, as "Swap sofa-1" for one `setPiece` (decision 1214).
     /// A `request` is carried on every line of the step (decision 1202).
     public mutating func apply(
         _ operations: [EditOperation], named name: String, actor: HistoryEntry.Actor = .user, at date: Date = Date(),
         request: EditRequestRecord? = nil
     ) throws(EditSessionError) -> EditOutcome {
-        if operations.count == 1 { return try apply(operations[0], actor: actor, at: date, request: request) }
+        if operations.count == 1, request == nil { return try apply(operations[0], actor: actor, at: date) }
         let result = applying(operations, request: request)
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }

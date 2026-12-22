@@ -1,0 +1,427 @@
+#if os(macOS)
+    import AppKit
+    import AtelierCore
+    import Foundation
+    import SwiftUI
+    import Synchronization
+    import Testing
+
+    @testable import AtelierStudio
+    @testable import AtelierStudioUI
+
+    /// The designer conversation's pane (decision 1214) over a fixture house in a temporary folder: made-up requests read
+    /// by a script or a stand-in, never a model.
+    @MainActor
+    struct StudioConversationTests {
+        /// A parser that answers every request with one result and records what it was asked; `holds` waits until its
+        /// task is canceled.
+        private final class StandInParser: EditParsing {
+            let result: EditParseResult
+            let holds: Bool
+            private let asked = Mutex<[EditParseRequest]>([])
+
+            init(_ result: EditParseResult, holds: Bool = false) {
+                self.result = result
+                self.holds = holds
+            }
+
+            convenience init(_ parsed: ParsedRequest, holds: Bool = false) {
+                self.init(
+                    EditParseResult(parsed: parsed, modelName: "made-up-model", attempts: [], failure: nil),
+                    holds: holds)
+            }
+
+            var requests: [EditParseRequest] { asked.withLock { $0 } }
+            var choices: [String] { ["made-up-model"] }
+            func chain(chosen: String?) -> [String] { choices }
+
+            func parse(_ request: EditParseRequest, chosen: String?) async -> EditParseResult {
+                asked.withLock { $0.append(request) }
+                if holds { try? await Task.sleep(for: .seconds(600)) }
+                return result
+            }
+        }
+
+        private static let nudge = "Slide the coffee table a little to its left"
+        private static let crowd = "Push the armchair up against the coffee table"
+        private static let swap = "Find another chair for armchair-1"
+        private static let again = "Try the made-up zone another way"
+
+        private static let script = ConversationScript(entries: [
+            .init(
+                words: nudge,
+                parsed: .edits([.move(itemID: "coffee-table-1", direction: .left, distance: 0.1)], dropped: [])),
+            .init(
+                words: crowd,
+                parsed: .edits(
+                    [.move(itemID: "armchair-1", direction: .towardItem(itemID: "coffee-table-1"), distance: 1)],
+                    dropped: [])),
+            .init(
+                words: swap,
+                parsed: .edits(
+                    [
+                        .swap(
+                            itemID: "armchair-1",
+                            constraint: SwapConstraint(
+                                sizeWords: [], priceCeiling: nil, profileID: nil, otherWords: [],
+                                words: "another chair"))
+                    ], dropped: [])),
+            .init(
+                words: again, parsed: .edits([.tryAlternative(scope: .zone(id: "made-up"))], dropped: [])),
+        ])
+
+        private let house: House
+
+        init() throws {
+            house = try smallFixtureHouse()
+        }
+
+        private func open(
+            parser: (any EditParsing)? = ScriptedEditParser(script: script), room: String = "living-rect"
+        ) async -> StudioModel {
+            let model = StudioModel(house: house, playbook: nil)
+            model.editParser = parser
+            model.selectRoom(room)
+            await model.waitForVariants()
+            model.selectVariant("good")
+            return model
+        }
+
+        /// Asks `words` and returns the turn's proposals.
+        private func proposals(_ words: String, of model: StudioModel) async throws -> [EditProposal] {
+            model.ask(words)
+            await model.waitForAsking()
+            let turn = try #require(model.conversation.turns.last)
+            guard case .proposals(let proposals) = turn.answer else {
+                Issue.record("Expected proposals, got \(turn.answer)")
+                return []
+            }
+            return proposals
+        }
+
+        private func history() throws -> [HistoryEntry] {
+            try house.store(forRoom: "living-rect").history()
+        }
+
+        // MARK: Showing
+
+        @Test func askingMakesOneProposalShownInTheReferencePane() async throws {
+            let model = await open()
+            model.referenceVariant = "no-lamps"
+            let before = try #require(model.session?.layout)
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            #expect(model.conversation.turns.count == 1)
+            #expect(model.shownProposal == proposal)
+            #expect(model.canvasReference == .proposal(proposal))
+            #expect(model.proposalScene != nil)
+            #expect(model.canvasRegion != nil)
+            // Nothing is applied until Keep.
+            #expect(model.session?.layout == before)
+            #expect(model.session?.undoName == nil)
+            #expect(try history().isEmpty)
+        }
+
+        @Test func discardRestoresTheReferenceVariant() async throws {
+            let model = await open()
+            model.referenceVariant = "no-lamps"
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            model.discard(proposal)
+            #expect(model.shownProposal == nil)
+            #expect(model.canvasReference == .variant("no-lamps"))
+            #expect(model.proposalState(proposal) == .discarded)
+            // A discarded proposal is neither shown nor kept.
+            model.show(proposal)
+            await model.keep(proposal)
+            #expect(model.shownProposal == nil)
+            #expect(try history().isEmpty)
+        }
+
+        @Test func switchingLayoutsOrChoosingAReferencePutsTheReferenceBack() async throws {
+            let model = await open()
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            model.referenceVariant = "no-lamps"
+            #expect(model.canvasReference == .variant("no-lamps"))
+            model.show(proposal)
+            #expect(model.shownProposal == proposal)
+            model.selectVariant("no-lamps")
+            #expect(model.shownProposal == nil)
+            // The proposal is another layout's, so it is neither shown nor kept here.
+            #expect(model.proposalState(proposal) == .elsewhere("living-rect / good"))
+            model.show(proposal)
+            await model.keep(proposal)
+            #expect(model.shownProposal == nil)
+            #expect(try history().isEmpty)
+        }
+
+        // MARK: Keeping
+
+        @Test func keepIsOneUndoStepNamedForTheRequest() async throws {
+            let model = await open()
+            let original = try #require(model.session?.layout)
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            await model.keep(proposal)
+            #expect(model.session?.layout.items == proposal.layout.items)
+            #expect(model.session?.undoName == proposal.stepName)
+            #expect(model.shownProposal == nil)
+            #expect(model.proposalState(proposal) == .kept)
+            let lines = try history()
+            #expect(!lines.isEmpty)
+            #expect(
+                lines.allSatisfy {
+                    $0.request == EditRequestRecord(words: Self.nudge, requested: proposal.requested)
+                })
+            await model.undo()
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout == original)
+            #expect(model.session?.undoName == nil)
+        }
+
+        /// A swap for a house piece is one `setPiece`, and its step is still named for the request.
+        @Test func aSwapsStepIsNamedForTheRequest() async throws {
+            let model = await open()
+            let proposals = try await proposals(Self.swap, of: model)
+            let proposal = try #require(proposals.first)
+            guard case .apply = proposal.action else {
+                Issue.record("Expected a house piece, got \(proposal.action)")
+                return
+            }
+            await model.keep(proposal)
+            #expect(model.session?.undoName == "Swap armchair-1")
+            #expect(model.session?.layout.items == proposal.layout.items)
+        }
+
+        @Test func aFailedApplyLeavesTheLayoutUntouched() async throws {
+            let model = await open()
+            let before = try #require(model.session?.layout)
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            // Another program saves the layout meanwhile, so the commit is refused.
+            var other = before
+            other.rationale = "Made-up words another program saved."
+            let store = try house.store(forRoom: "living-rect")
+            try store.save(layout: other, variant: "good")
+            await model.keep(proposal)
+            #expect(model.session?.layout == before)
+            #expect(model.session?.undoName == nil)
+            #expect(try store.layout(variant: "good").rationale == other.rationale)
+            #expect(try history().isEmpty)
+            #expect(model.notice?.offersReload == true)
+            #expect(model.proposalState(proposal) == .open)
+        }
+
+        @Test func keepingAStaleProposalWritesNothing() async throws {
+            let model = await open()
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            await model.apply(.lock(itemID: "plant-1"))
+            let edited = try #require(model.session?.layout)
+            let lines = try history().count
+            #expect(model.proposalState(proposal) == .stale)
+            await model.keep(proposal)
+            #expect(model.session?.layout == edited)
+            #expect(model.session?.undoName == "Lock plant-1")
+            #expect(try history().count == lines)
+            #expect(model.notice?.message == "The layout has changed since this was proposed. Ask again.")
+        }
+
+        /// An edit queued before Keep lands first, and the proposal is then stale.
+        @Test func anEditQueuedBeforeKeepMakesItStale() async throws {
+            let model = await open()
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            let locking = Task { await model.apply(.lock(itemID: "plant-1")) }
+            while model.queuedCommitCount == 0, model.session?.undoName == nil { await Task.yield() }
+            await model.keep(proposal)
+            _ = await locking.value
+            #expect(model.proposalState(proposal) == .stale)
+            #expect(model.session?.undoName == "Lock plant-1")
+            #expect(try history().allSatisfy { $0.request == nil })
+        }
+
+        @Test func keepingOneMakesTheTurnsOthersStale() async throws {
+            let model = await open()
+            let first = try #require(try await proposals(Self.nudge, of: model).first)
+            let second = try #require(try await proposals(Self.crowd, of: model).first)
+            #expect(model.proposalState(second) == .open)
+            await model.keep(first)
+            #expect(model.proposalState(second) == .stale)
+        }
+
+        @Test func anInvalidProposalCanBeKept() async throws {
+            let model = await open()
+            let proposal = try #require(try await proposals(Self.crowd, of: model).first)
+            #expect(!proposal.isValid)
+            #expect(ConversationPaneText.invalid(proposal) != nil)
+            await model.keep(proposal)
+            #expect(model.session?.report.isValid == false)
+            #expect(model.session?.undoName == "Move armchair-1")
+            #expect(model.proposalState(proposal) == .kept)
+        }
+
+        // MARK: Asking
+
+        @Test func thePaneIsHeldWhileASheetIsUp() async throws {
+            let parser = StandInParser(.question("Which made-up chair?"))
+            let model = await open(parser: parser)
+            #expect(model.canAsk)
+            model.openNewPiece()
+            #expect(!model.canAsk)
+            model.ask("Move the made-up chair")
+            #expect(!model.conversation.isBusy)
+            #expect(parser.requests.isEmpty)
+        }
+
+        @Test func noCallWhileTyping() async throws {
+            let parser = StandInParser(.question("Which made-up chair?"))
+            let model = await open(parser: parser)
+            for text in ["M", "Mo", "Move the made-up chair"] { model.requestDraft = text }
+            await model.waitForAsking()
+            #expect(parser.requests.isEmpty)
+            model.sendRequest()
+            await model.waitForAsking()
+            #expect(parser.requests.map(\.words) == ["Move the made-up chair"])
+            #expect(model.requestDraft.isEmpty)
+            #expect(model.conversation.turns.last?.answer == .question("Which made-up chair?"))
+        }
+
+        @Test func oneRequestAtATimeAndCancelEndsIt() async throws {
+            let parser = StandInParser(.question("Never read"), holds: true)
+            let model = await open(parser: parser)
+            model.requestDraft = "Move the made-up chair"
+            model.sendRequest()
+            #expect(model.conversation.isBusy)
+            #expect(!model.canAsk)
+            for _ in 0..<500 where parser.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            model.ask("Another made-up request")
+            model.cancelAsking()
+            await model.waitForAsking()
+            #expect(parser.requests.count == 1)
+            #expect(model.conversation.turns.map(\.answer) == [.failed(ConversationText.canceled)])
+            #expect(!model.conversation.isBusy)
+            // The words are kept to send again.
+            #expect(model.requestDraft == "Move the made-up chair")
+        }
+
+        @Test func eachArrangementOfAScopeTakesTheNextSeed() async throws {
+            let model = await open()
+            for _ in 0..<2 {
+                model.ask(Self.again)
+                await model.waitForAsking()
+            }
+            #expect(model.conversation.turns.count == 2)
+            var conversation = model.conversation
+            #expect(conversation.seed(for: .zone(id: "made-up")) == 3)
+        }
+
+        @Test func aTurnReadWithNoModelChosenOffersTheChoice() async throws {
+            let parser = StandInParser(
+                EditParseResult(
+                    parsed: .question("Which made-up chair?"), modelName: "on-device", attempts: [], failure: nil,
+                    offersModelChoice: true))
+            let model = await open(parser: parser)
+            model.ask("Move the made-up chair")
+            await model.waitForAsking()
+            let turn = try #require(model.conversation.turns.last)
+            #expect(turn.answer == .question("Which made-up chair?"))
+            #expect(turn.offersModelChoice)
+        }
+
+        @Test func quittingWhileARequestIsReadAsksAndStopsIt() async throws {
+            let parser = StandInParser(.question("Never read"), holds: true)
+            let model = await open(parser: parser)
+            #expect(model.quitQuestion == nil)
+            model.ask("Move the made-up chair")
+            #expect(model.quitQuestion == "A request to the designer is being read. Stop it and quit?")
+            #expect(!model.canSwitchHouse)
+            await model.stopEverything(endChildProcesses: {})
+            #expect(!model.conversation.isBusy)
+            #expect(model.quitQuestion == nil)
+        }
+
+        /// While the request's field has focus, ⌘Z and Delete reach its text, never the plan (decision 670).
+        @Test func theFieldTakesUndoAndDelete() async throws {
+            let model = await open()
+            model.studioWindowIsKey = true
+            model.selectedItemID = "armchair-1"
+            #expect(model.menuDeleteIsOn)
+            model.isEditingRequest = true
+            #expect(!model.editMenuReachesLayout)
+            #expect(!model.canRemoveSelection)
+            #expect(model.menuUndoIsOn)
+            #expect(!model.menuDeleteIsOn)
+        }
+
+        @Test func noParserMeansNoPane() async throws {
+            let model = await open(parser: nil)
+            #expect(!model.showsConversation)
+            #expect(!model.canAsk)
+            model.ask(Self.nudge)
+            #expect(model.conversation.turns.isEmpty)
+            #expect(!model.conversation.isBusy)
+        }
+
+        // MARK: Importing
+
+        @Test func anImportProposalStartsAnImportRowWithTheTarget() async throws {
+            let model = await open()
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = store
+            // No house armchair, so the swap reaches the index.
+            model.pieces.removeAll { $0.kind == .armchair }
+            let before = try #require(model.session?.layout)
+            let proposal = try #require(try await proposals(Self.swap, of: model).first)
+            let candidate = try #require(proposal.suggestion)
+            // Without the listing services nothing starts, and the notice says why.
+            await model.keep(proposal)
+            #expect(model.listingRows.isEmpty)
+            #expect(model.notice != nil)
+            #expect(model.proposalState(proposal) == .open)
+
+            let assets = try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets"))
+            model.listingServices = try ScriptedListingServices(
+                script: ListingScript(page: "listings/pages/jsonld-product-3dmodel.page.json"),
+                fixtures: try FixtureCatalog(), assets: assets,
+                catalogURL: try temporaryDirectory().appending(path: "catalog")
+            ).services
+            await model.keep(proposal)
+            let row = try #require(model.listingRows.first)
+            #expect(row.target == SuggestionTarget(roomSlug: "living-rect", variant: "good", itemID: "armchair-1"))
+            #expect(row.origin?.source == "made-up")
+            #expect(row.url.absoluteString == candidate.product.pageURL)
+            #expect(
+                model.proposalState(proposal)
+                    == .importing("Importing \(candidate.product.name); Use for armchair-1 when it is saved."))
+            // An import applies nothing.
+            #expect(model.session?.layout == before)
+            #expect(try history().isEmpty)
+            await model.waitForListing()
+        }
+
+        // MARK: The views
+
+        /// The pane and the inspector's Proposal section lay out over each kind of answer.
+        @Test func thePaneLaysOutOverEachAnswer() async throws {
+            let model = await open()
+            _ = try await proposals(Self.nudge, of: model)
+            _ = try await proposals(Self.crowd, of: model)
+            model.ask("Something the script does not hold")
+            await model.waitForAsking()
+            model.ask(Self.again)
+            await model.waitForAsking()
+            #expect(model.conversation.turns.count == 4)
+            for scheme in [ColorScheme.light, .dark] {
+                let colors = StudioColors.resolve(
+                    colorScheme: scheme,
+                    appearance: StudioAppearance(increasedContrast: true, reduceTransparency: false))
+                let pane = NSHostingView(
+                    rootView: ConversationPane(model: model, maximumTranscriptHeight: 200)
+                        .environment(\.studioColors, colors).frame(width: 700))
+                pane.layoutSubtreeIfNeeded()
+                #expect(pane.fittingSize.height > 40 && pane.fittingSize.height < 320)
+                let inspector = NSHostingView(
+                    rootView: Inspector(model: model).environment(\.studioColors, colors)
+                        .frame(width: 300, height: 800))
+                inspector.layoutSubtreeIfNeeded()
+            }
+        }
+    }
+#endif

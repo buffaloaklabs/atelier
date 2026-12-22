@@ -84,6 +84,13 @@ final class EditSessionTests {
             try session.apply(
                 .move(itemID: "plant-1", position: plant.position + Vec2(x: 0.05, z: 0)), at: date, request: request))
         #expect(try store().history().last?.request == request)
+        #expect(session.undoName == "Move plant-1")
+        // Named, a step of one operation keeps the name its request gave it (decision 1214).
+        _ = try requireApplied(
+            try session.apply([.remove(itemID: "plant-1")], named: "Swap plant-1", at: date, request: request))
+        #expect(session.undoName == "Swap plant-1")
+        #expect(try store().history().last?.request == request)
+        #expect(try session.undo())
         // Without one, a line is written as before.
         _ = try requireApplied(try session.apply(.lock(itemID: "plant-1"), at: date))
         let last = try #require(try store().history().last)

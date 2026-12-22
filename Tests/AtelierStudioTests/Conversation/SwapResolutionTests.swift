@@ -103,6 +103,22 @@ struct SwapResolutionTests {
         #expect(proposal.notes.contains("Moves \(moved.joined(separator: ", ")) to make room."))
     }
 
+    /// A budget set for one item limits that item's swap and no other's.
+    @Test func anItemsOwnBudgetLimitsItsSwap() async throws {
+        var snapshot = try snapshot()
+        let cent = Money(amount: 0.01, currency: "USD")
+        let edits = [Self.swap("armchair-1", words: "another chair")]
+        snapshot.itemBudgets = ["sofa-1": cent]
+        let others = try context(pieces: try noArmchairs(), suggestions: snapshot)
+        #expect(try await !proposals(edits, in: others).isEmpty)
+        snapshot.itemBudgets = ["armchair-1": cent]
+        let own = try context(pieces: try noArmchairs(), suggestions: snapshot)
+        guard case .refusal = await EditResolver.resolve(edits, in: own) else {
+            Issue.record("Expected nothing within a cent")
+            return
+        }
+    }
+
     @Test func anIndexProductIsAnImportWithTheItemRemembered() async throws {
         let snapshot = try snapshot()
         let context = try context(pieces: try noArmchairs(), suggestions: snapshot)
@@ -118,6 +134,8 @@ struct SwapResolutionTests {
             let product = try #require(snapshot.products.first { $0.id == productID })
             #expect(product.kind == .armchair)
             #expect(proposal.title == "Import \(product.name) for armchair-1")
+            // The candidate goes along, so its import records the entry and size it was checked at.
+            #expect(proposal.suggestion?.product.id == productID)
             #expect(proposal.layout == context.layout)
             #expect(proposal.baseLayout == context.layout)
         }

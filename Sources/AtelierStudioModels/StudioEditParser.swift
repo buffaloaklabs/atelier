@@ -56,7 +56,9 @@
             return EditParseResult(
                 parsed: outcome.parsed, modelName: outcome.modelName,
                 attempts: outcome.attempts.map { EditParseAttempt(modelName: $0.modelName, outcome: $0.outcome) },
-                failure: outcome.parsed == nil ? failure(outcome, chosen: chosen) : nil)
+                failure: outcome.parsed == nil ? failure(outcome, chosen: chosen) : nil,
+                offersModelChoice: usable(chosen) == nil && !outcome.isCanceled && outcome.refusal == nil
+                    && (outcome.parsed == nil || outcome.isFallbackQuestion))
         }
 
         private func failure(_ outcome: EditParserChain.Outcome, chosen: String?) -> String {

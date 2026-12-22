@@ -58,7 +58,7 @@ public struct SuggestionQuery: Sendable {
 }
 
 /// One suggested product, and why it ranks where it does.
-public struct SuggestionCandidate: Sendable, Identifiable {
+public struct SuggestionCandidate: Sendable, Equatable, Identifiable {
     public var product: SuggestionProduct
     public var judgment: StyleJudgment?
     /// 1 at the item's size, falling linearly to 0 at the tolerance; 0 when the size is unknown.

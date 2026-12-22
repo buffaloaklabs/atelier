@@ -17,12 +17,17 @@ public struct ConversationTurn: Sendable, Identifiable, Equatable {
     public var answer: Answer
     /// The model that read the request; `nil` when none did.
     public var modelName: String?
+    /// Whether the turn offers Settings, where a model can be chosen (decision 1214).
+    public var offersModelChoice: Bool
 
-    public init(id: UUID = UUID(), words: String, answer: Answer, modelName: String?) {
+    public init(
+        id: UUID = UUID(), words: String, answer: Answer, modelName: String?, offersModelChoice: Bool = false
+    ) {
         self.id = id
         self.words = words
         self.answer = answer
         self.modelName = modelName
+        self.offersModelChoice = offersModelChoice
     }
 
     /// The answer as one line, for a later prompt's earlier turns.

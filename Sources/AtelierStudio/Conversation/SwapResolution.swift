@@ -15,7 +15,7 @@ enum SwapResolution {
     /// ceiling, or a floor for "larger", from `constrainedItem`, at least 1 cm past the item's own size) and by the price
     /// ceiling when the piece records a US dollar price; each is checked with `PieceFit.check`, and one that fits, as it
     /// is or after repair moved others, becomes a `setPiece` with the moves. Index products follow, matched for the
-    /// constrained item with the ceiling (else the room's budget) as the budget and checked one by one on the item with
+    /// constrained item with the ceiling (else the item's budget) as the budget and checked one by one on the item with
     /// `SuggestionFitCheck.check`, at most `SuggestionConstants.shortlist` of them; one that fits becomes an import.
     /// Within each group the request's other words rank whole-word matches in a name first; when they tell the
     /// proposals apart nowhere, the first carries "Nothing else told these apart."
@@ -53,7 +53,8 @@ enum SwapResolution {
             let profile = constraint.profileID.flatMap { id in context.profiles.first { $0.id == id } } ?? fitProfile
             let list = SuggestionMatcher.candidates(
                 SuggestionQuery(
-                    item: constrained, profile: profile, budget: ceiling ?? snapshot.budget,
+                    item: constrained, profile: profile,
+                    budget: ceiling ?? snapshot.itemBudgets[itemID] ?? snapshot.budget,
                     dismissed: snapshot.dismissed, tastePieces: context.pieces),
                 products: snapshot.products, judgments: snapshot.judgments, pageSizes: snapshot.pageSizes)
             let ranked = rankedByName(list.candidates, words: constraint.otherWords) { $0.product.name }
@@ -66,7 +67,7 @@ enum SwapResolution {
                 guard SuggestionFitCheck.fits(cell) else { continue }
                 made.append(
                     (
-                        importProposal(candidate.product, target: target, requested: requested, in: context),
+                        importProposal(candidate, target: target, requested: requested, in: context),
                         nameMatches(candidate.product.name, constraint.otherWords)
                     ))
             }
@@ -202,14 +203,15 @@ enum SwapResolution {
     /// An index product's proposal: an import with the item remembered, which applies nothing, so its layouts are the
     /// session's (the lane coordinator's ruling).
     private static func importProposal(
-        _ product: SuggestionProduct, target: SuggestionTarget, requested: EditOperation,
+        _ candidate: SuggestionCandidate, target: SuggestionTarget, requested: EditOperation,
         in context: EditResolverContext
     ) -> EditProposal {
         EditProposal(
-            title: ConversationText.importTitle(product.name, itemID: target.itemID),
+            title: ConversationText.importTitle(candidate.product.name, itemID: target.itemID),
             stepName: EditSession.stepName(requested), notes: [], baseLayout: context.layout, layout: context.layout,
             report: context.report, delta: ReportDelta(before: context.report, after: context.report),
-            action: .importSuggestion(productID: product.id, target: target), requested: requested)
+            action: .importSuggestion(productID: candidate.product.id, target: target), requested: requested,
+            suggestion: candidate)
     }
 
     /// How many of `words` are whole words of `name`, case ignored.

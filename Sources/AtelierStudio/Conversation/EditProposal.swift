@@ -30,12 +30,16 @@ public struct EditProposal: Sendable, Identifiable, Equatable {
     public var action: Action
     /// The edit asked for, in the contract's terms, for the step's `EditRequestRecord`.
     public var requested: EditOperation
+    /// For an import, the index product as it was matched, at the size chosen, so the import records that entry
+    /// (decision 1142); `nil` otherwise.
+    public var suggestion: SuggestionCandidate?
 
     public var isValid: Bool { report.isValid }
 
     public init(
         id: UUID = UUID(), title: String, stepName: String, notes: [String], baseLayout: Layout, layout: Layout,
-        report: RuleReport, delta: ReportDelta, action: Action, requested: EditOperation
+        report: RuleReport, delta: ReportDelta, action: Action, requested: EditOperation,
+        suggestion: SuggestionCandidate? = nil
     ) {
         self.id = id
         self.title = title
@@ -47,6 +51,7 @@ public struct EditProposal: Sendable, Identifiable, Equatable {
         self.delta = delta
         self.action = action
         self.requested = requested
+        self.suggestion = suggestion
     }
 }
 

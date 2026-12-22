@@ -18,6 +18,8 @@ public enum EditParserChain {
     public struct Outcome: Sendable, Equatable {
         /// The request as the first model that could read it did, else the first fallback question; `nil` with neither.
         public var parsed: ParsedRequest?
+        /// Whether `parsed` is a question Core fell back to, which another model might not have needed.
+        public var isFallbackQuestion = false
         /// The model whose answer `parsed` is.
         public var modelName: String?
         /// Every model asked, in order; one the accounting refused was not asked.
@@ -66,6 +68,7 @@ public enum EditParserChain {
         outcome.isCanceled = Task.isCancelled
         if !outcome.isCanceled, let fallback {
             outcome.parsed = fallback.question
+            outcome.isFallbackQuestion = true
             outcome.modelName = fallback.modelName
         }
         return outcome

@@ -34,11 +34,16 @@ public enum ConversationJob {
         shouldStop: @Sendable () -> Bool, resolve: @escaping Resolve
     ) async -> ConversationTurn {
         let words = Conversation.folded(words)
-        func turn(_ answer: ConversationTurn.Answer, by modelName: String? = nil) -> ConversationTurn {
-            ConversationTurn(words: words, answer: answer, modelName: modelName)
+        func turn(
+            _ answer: ConversationTurn.Answer, by modelName: String? = nil, offersModelChoice: Bool = false
+        ) -> ConversationTurn {
+            ConversationTurn(
+                words: words, answer: answer, modelName: modelName, offersModelChoice: offersModelChoice)
         }
         if let refusal = Conversation.refusalBeforeCall(words) { return turn(.refusal(refusal)) }
-        guard !parser.chain(chosen: chosen).isEmpty else { return turn(.failed(ConversationText.chooseAModel)) }
+        guard !parser.chain(chosen: chosen).isEmpty else {
+            return turn(.failed(ConversationText.chooseAModel), offersModelChoice: true)
+        }
         if shouldStop() || Task.isCancelled { return turn(.failed(ConversationText.canceled)) }
 
         var request = request
@@ -48,9 +53,11 @@ public enum ConversationJob {
 
         switch result.parsed {
         case nil:
-            return turn(.failed(result.failure ?? ConversationText.notRead))
+            return turn(
+                .failed(result.failure ?? ConversationText.notRead), offersModelChoice: result.offersModelChoice)
         case .question(let question):
-            return turn(.question(question), by: result.modelName)
+            return turn(
+                .question(question), by: result.modelName, offersModelChoice: result.offersModelChoice)
         case .edits(let edits, let dropped):
             // The resolver runs only the first search (decision 1206).
             let search = edits.first(where: \.isResolvedBySearch)

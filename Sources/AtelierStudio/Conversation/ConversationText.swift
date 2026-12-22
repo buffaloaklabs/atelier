@@ -300,6 +300,14 @@ public enum ConversationText {
         "Swap \(itemID) for \(pieceName)"
     }
 
+    /// Why Keep wrote nothing (decision 1214).
+    public static let stale = "The layout has changed since this was proposed. Ask again."
+
+    /// "Importing Shell Lounge Chair; Use for armchair-1 when it is saved." (decision 1214).
+    public static func importing(_ productName: String, itemID: String) -> String {
+        "Importing \(productName); Use for \(itemID) when it is saved."
+    }
+
     /// "Import Shell Lounge Chair for armchair-1" (decision 1207).
     public static func importTitle(_ productName: String, itemID: String) -> String {
         "Import \(productName) for \(itemID)"

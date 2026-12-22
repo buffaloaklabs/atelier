@@ -67,6 +67,19 @@ struct ConversationJobTests {
         #expect(parser.requests.map(\.words) == ["Move the chair"])
     }
 
+    /// The offer to choose a model reaches the turn with the answer it came with (decision 1214).
+    @Test func theOfferToChooseAModelReachesTheTurn() async throws {
+        for offers in [true, false] {
+            let parser = StandInParser(
+                result: EditParseResult(
+                    parsed: .question("Which made-up chair?"), modelName: "on-device", attempts: [], failure: nil,
+                    offersModelChoice: offers))
+            let turn = try await parser.run("Move the chair")
+            #expect(turn.answer == .question("Which made-up chair?"))
+            #expect(turn.offersModelChoice == offers)
+        }
+    }
+
     @Test func editsAreResolvedIntoProposals() async throws {
         let parser = StandInParser(
             .edits(
@@ -96,6 +109,7 @@ struct ConversationJobTests {
         let parser = StandInParser(.question("Never asked"), models: [])
         let turn = try await parser.run("Move the sofa")
         #expect(turn.answer == .failed("Choose a model for the designer in Settings to read this request."))
+        #expect(turn.offersModelChoice)
         #expect(parser.requests.isEmpty)
     }
 

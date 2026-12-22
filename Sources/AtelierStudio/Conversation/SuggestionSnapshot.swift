@@ -10,6 +10,8 @@ public struct SuggestionSnapshot: Sendable {
     public var pageSizes: SuggestionPageSizes
     public var dismissed: Set<String>
     public var budget: Money?
+    /// The budget set for an item in Suggest…, by the item's ID, which comes before `budget`.
+    public var itemBudgets: [String: Money] = [:]
 
     public init(
         products: [SuggestionProduct], judgments: [String: SuggestionJudgmentLine], pageSizes: SuggestionPageSizes,

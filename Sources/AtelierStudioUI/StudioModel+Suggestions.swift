@@ -327,24 +327,35 @@
         /// Page…'s steps; the sheet goes down.
         func importSuggestion(_ productID: String) {
             guard let state = suggestionSheet,
-                let candidate = (state.candidates + state.sizeUnknown).first(where: { $0.product.id == productID }),
-                let url = URL(string: candidate.product.pageURL)
+                let candidate = (state.candidates + state.sizeUnknown).first(where: { $0.product.id == productID })
             else { return }
+            importSuggestion(
+                candidate: candidate, target: state.target, now: state.now, thumbnail: state.thumbnails[productID])
+        }
+
+        /// `candidate`'s page started as an import row that remembers `target`, for Suggest… and for a proposal of the
+        /// designer conversation (decision 1214). `false`, with a notice when there is a reason to give, when none starts.
+        @discardableResult
+        func importSuggestion(
+            candidate: SuggestionCandidate, target: SuggestionTarget, now: Date,
+            thumbnail: SuggestionThumbnailRequest? = nil
+        ) -> Bool {
+            guard let url = URL(string: candidate.product.pageURL) else { return false }
             guard listingServices != nil else {
                 notice = Notice(message: "Importing a product needs Drawing Room's listing services.")
-                return
+                return false
             }
             // The source and terms the suggestion carried, kept for the piece the import saves (decision 953).
             // The chosen size's entry and size too, for a product sold in several (decision 1142).
-            let origin = SuggestionOrigin.make(from: candidate, registry: sourceRegistry(), now: state.now)
-            let thumbnail = state.thumbnails[productID]
-            closeSuggestions()
-            guard let row = startListing(url: url, name: candidate.product.name) else { return }
+            let origin = SuggestionOrigin.make(from: candidate, registry: sourceRegistry(), now: now)
+            if suggestionSheet != nil { closeSuggestions() }
+            guard let row = startListing(url: url, name: candidate.product.name) else { return false }
             updateListingRow(row) {
-                $0.target = state.target
+                $0.target = target
                 $0.origin = origin
                 $0.thumbnail = thumbnail
             }
+            return true
         }
 
         /// A targeted import's piece is saved: kept for Use for…, with the thumbnail Suggest… showed for it (decision

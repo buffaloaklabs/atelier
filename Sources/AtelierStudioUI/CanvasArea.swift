@@ -4,9 +4,10 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The edited plan, and the reference plan beside it when one is chosen. Both are the same room drawn with the same
-    /// options in panes of the same size, each fitted to the part of the plan both draw (`StudioModel.canvasRegion`,
-    /// decision 298), so they share a scale. The edited plan takes clicks, drags and keys.
+    /// The edited plan, and beside it the designer conversation's proposal shown (decision 1214), else the reference
+    /// plan when one is chosen. Both are the same room drawn with the same options in panes of the same size, each
+    /// fitted to the part of the plan both draw (`StudioModel.canvasRegion`, decision 298), so they share a scale. The
+    /// edited plan takes clicks, drags and keys.
     struct CanvasArea: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -19,10 +20,10 @@
                             PaneTitle(title: active, caption: "Editing").padding(14)
                         }
                 }
-                if let reference = model.referenceVariant {
+                if let reference = model.canvasReference {
                     Rectangle().fill(colors.border).frame(width: 1)
                     Group {
-                        if let scene = model.planScene(for: reference) {
+                        if let scene = model.referenceScene {
                             GeometryReader { geometry in
                                 PlanCanvas(scene: scene, region: model.canvasRegion)
                                     .overlay(alignment: .bottomTrailing) {
@@ -34,7 +35,11 @@
                         }
                     }
                     .overlay(alignment: .topLeading) {
-                        PaneTitle(title: reference, caption: "Reference").padding(14)
+                        switch reference {
+                        case .variant(let name): PaneTitle(title: name, caption: "Reference").padding(14)
+                        case .proposal(let proposal):
+                            PaneTitle(title: proposal.title, caption: "Proposal").padding(14)
+                        }
                     }
                 }
             }

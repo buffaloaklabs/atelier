@@ -50,12 +50,19 @@ public struct EditParseResult: Sendable, Equatable {
     public var attempts: [EditParseAttempt]
     /// Why nothing was read, a sentence for the owner; `nil` when `parsed` is set.
     public var failure: String?
+    /// Whether choosing a model in Settings may read what this could not: none was chosen, and `parsed` is only Core's
+    /// fallback question or nothing (decision 1214).
+    public var offersModelChoice: Bool
 
-    public init(parsed: ParsedRequest?, modelName: String?, attempts: [EditParseAttempt], failure: String?) {
+    public init(
+        parsed: ParsedRequest?, modelName: String?, attempts: [EditParseAttempt], failure: String?,
+        offersModelChoice: Bool = false
+    ) {
         self.parsed = parsed
         self.modelName = modelName
         self.attempts = attempts
         self.failure = failure
+        self.offersModelChoice = offersModelChoice
     }
 }
 

@@ -140,6 +140,8 @@
                 #expect(result.parsed == question)
                 #expect(result.modelName == "on-device")
                 #expect(result.failure == nil)
+                // Core's fallback question with no model chosen offers the choice (decision 1214).
+                #expect(result.offersModelChoice == (item.chosen == nil))
             }
         }
 
@@ -149,6 +151,10 @@
             #"{"edits": [{"type": "move", "itemID": "sofa-1", "direction": "left", "distance": "made-up"}]}"#,
         ])
         func aRealQuestionStopsTheChain(answer: String) async throws {
+            // With no model chosen it offers no choice either: another model would not answer it (decision 1214).
+            let unchosen = await parser(onDevice: ScriptedLanguageModel(responses: [answer]))
+                .parse(try request(), chosen: nil)
+            #expect(unchosen.parsed != nil && !unchosen.offersModelChoice)
             let chosen = ScriptedLanguageModel(responses: [Self.answer])
             let parser = parser(onDevice: ScriptedLanguageModel(responses: [answer]), chosen: chosen)
             let result = await parser.parse(try request(), chosen: Self.chosen)
@@ -208,6 +214,7 @@
             let result = await parser.parse(try request(), chosen: nil)
             #expect(result.parsed == nil)
             #expect(result.failure == "Choose a model for the designer in Settings to read this request.")
+            #expect(result.offersModelChoice)
         }
 
         @Test func aFailedChainNamesEachModel() async throws {

@@ -53,6 +53,9 @@
         /// What reads the Claude account the app's Claude calls bill to, for Settings' Accounts pane (decision 1181):
         /// `claude auth status --json`, from `AtelierStudioModels`; `nil` says no reader is linked.
         public var claudeAccount: (any ClaudeAccountReading)?
+        /// What reads a request to the designer (decision 1212): the on-device model, then the owner's chosen one, over
+        /// the launch's budget, from `AtelierStudioModels`; `nil` leaves the window without the conversation's pane.
+        public var editParser: (any EditParsing)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -66,8 +69,9 @@
             makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
             appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
             plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil,
-            claudeAccount: (any ClaudeAccountReading)? = nil
+            claudeAccount: (any ClaudeAccountReading)? = nil, editParser: (any EditParsing)? = nil
         ) {
+            self.editParser = editParser
             self.claudeAccount = claudeAccount
             self.pieceStyleJudge = pieceStyleJudge
             self.plugins = plugins
@@ -177,7 +181,8 @@
                     GenerationSettingsView(
                         dataDirectory: DataDirectory.url(), spending: StudioLaunch.services.listing?.spending,
                         secrets: StudioLaunch.secrets,
-                        styleJudgeModels: StudioLaunch.services.pieceStyleJudge?.modelNames ?? []
+                        styleJudgeModels: StudioLaunch.services.pieceStyleJudge?.modelNames ?? [],
+                        editParserModels: StudioLaunch.services.editParser?.choices ?? []
                     )
                     .tabItem { Label("Generation", systemImage: "wand.and.stars") }
                     CatalogsView(model: StudioLaunch.shared.model?.catalogs() ?? StudioLaunch.catalogs())
@@ -1031,6 +1036,7 @@
                 services.calls = scripted
                 services.pieceExtractor = nil
                 services.pieceStyleJudge = nil
+                services.editParser = nil
                 StudioLaunch.services = services
             }
             // A listing script that names its page's kind reads it through a made-up extraction, under the one model
@@ -1074,6 +1080,9 @@
             if options.readsHouseLocation {
                 model.pieceStyleJudge = services.pieceStyleJudge
                 model.pieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
+                // The designer conversation, on a plain launch only for the same reason (decision 1214).
+                model.editParser = services.editParser
+                model.editParserSetting = EditParserSetting(defaults: .standard)
                 // Reading sizes from pages on its own, on unless the owner turned it off (decision 1130).
                 let autoSizeRead = SuggestionAutoSizeReadSetting(defaults: .standard)
                 model.autoSizeReadSetting = autoSizeRead
