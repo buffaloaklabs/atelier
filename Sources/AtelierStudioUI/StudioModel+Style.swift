@@ -61,11 +61,11 @@
         /// 286).
         var styleFit: ProfileFit? {
             guard let session, let profile = fitProfile else { return nil }
-            if let cached = fitCache, cached.profileID == profile.id, cached.layout == session.layout {
+            if let cached = fitCache, cached.profile == profile, cached.layout == session.layout {
                 return cached.fit
             }
             let fit = ProfileFit.measure(session.layout, in: session.room, profile: profile)
-            fitCache = (session.layout, profile.id, fit)
+            fitCache = (session.layout, profile, fit)
             return fit
         }
 
@@ -120,14 +120,15 @@
         /// met, mean miss 0.12"); "measuring…" until the fits of the layout shown are measured.
         func galleryFitLine(for profileID: String) -> String {
             guard let session, let fits = galleryFits, fits.layout == session.layout,
-                let fit = fits.fits[profileID]
+                fits.profiles == styleChoices, let fit = fits.fits[profileID]
             else { return "measuring…" }
             return StyleFitText.summary(fit)
         }
 
-        /// The fits to every style, for one layout.
+        /// The fits to every style, for one layout and the styles as the playbook then held them.
         struct GalleryFits: Equatable, Sendable {
             var layout: Layout
+            var profiles: [DesignProfile]
             var fits: [String: ProfileFit]
         }
 
@@ -147,7 +148,7 @@
             let previous = galleryTask
             galleryTask = Task { [weak self] in
                 await previous?.value
-                if self?.galleryFits?.layout != layout {
+                if self?.galleryFits?.layout != layout || self?.galleryFits?.profiles != profiles {
                     let fits = await Task.detached(priority: .userInitiated) {
                         let readings = TendencyReadings.measure(layout, in: room)
                         var fits: [String: ProfileFit] = [:]
@@ -156,7 +157,7 @@
                         }
                         return fits
                     }.value
-                    self?.galleryFits = GalleryFits(layout: layout, fits: fits)
+                    self?.galleryFits = GalleryFits(layout: layout, profiles: profiles, fits: fits)
                 }
                 guard let images = self?.photoImages else { return }
                 await withTaskGroup(of: Void.self) { group in

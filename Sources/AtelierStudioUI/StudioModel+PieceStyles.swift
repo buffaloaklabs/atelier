@@ -10,8 +10,9 @@
         // MARK: The room's style from its pieces
 
         /// The profiles a piece's style is read against: the playbook's with the personal profile, in the style
-        /// choices' order.
-        var pieceStyleProfiles: [DesignProfile] { styleChoices }
+        /// choices' order. A personal profile of learned targets alone is a style choice but not one of these, since it
+        /// says nothing about a piece's style (decision 1240).
+        var pieceStyleProfiles: [DesignProfile] { styleChoices.filter { !$0.isLearnedOnly } }
 
         /// The active layout's placed pieces' blend; `nil` with no layout open.
         var piecesStyle: PieceStyleBlend? {
@@ -69,6 +70,7 @@
             do {
                 try pieceCatalog.setStyleChoice(choice, of: id)
                 pieceStyleNotes[id] = nil
+                recordStyleChoice(choice, of: id)
             } catch {
                 pieceStyleNotes[id] = error.description
             }
