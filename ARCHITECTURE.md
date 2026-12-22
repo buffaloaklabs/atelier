@@ -535,7 +535,7 @@ In `deskChairClearance`, `diningClearance` and `pendantHeadClearance` only the f
 
 **The report** (decision 1405). A covered finding has the status `ignored`. It keeps its measurements, score and message, is not a failure, and leaves its rule's score, `softScore` and `softScoreWithoutDeferrals`. A finding that got worse is judged as written, with " Worse than when you ignored it: <reason>." after its message. A layout with ignores adds three fields to its report, absent otherwise: `ignores` (a `RuleIgnore` for each ignore that matched, `ignored` or `worse`), `softScoreWithoutIgnores` and `isValidWithoutIgnores`. Deferrals apply first, and a finding that would be both reads `ignored`, so changing the style never undoes an ignore. Ignores are applied once, to the findings of the room and its closets joined, and each finding is judged in its own region: the room with its items, or the closet as a small room with its items (`ClosetParts`). The scores and verdict without ignores count the closets too.
 
-**Who reads them.** Every evaluation reads the layout's ignores unless it is passed `ignores: .none` (decision 1407). `atelier check` lists them with the score and verdict without them, and `--no-ignores` checks as if there were none, as `atelier render --report --no-ignores` draws (decision 1411).
+**Who reads them.** Every evaluation reads the layout's ignores unless it is passed `ignores: .none` (decision 1407). `atelier check` lists them with the score and verdict without them, and `--no-ignores` checks as if there were none, as `atelier render --report --no-ignores` draws (decision 1411). `atelier edit` gives the same count, score and verdict on each proposal's score line.
 
 ## The design playbook
 

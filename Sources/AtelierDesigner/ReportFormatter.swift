@@ -23,6 +23,16 @@ public enum ReportFormatter {
         case meters
     }
 
+    /// How many findings are ignored, and the score and verdict without them: "1 ignored, soft score 0.82 and INVALID
+    /// without them"; `nil` for a report whose layout ignores nothing. For a person, never a model.
+    public static func ignoredSummary(_ report: RuleReport) -> String? {
+        guard let ignores = report.ignores, let score = report.softScoreWithoutIgnores,
+            let isValid = report.isValidWithoutIgnores
+        else { return nil }
+        return "\(ignores.filter { $0.outcome == .ignored }.count) ignored, soft score "
+            + "\(String(format: "%.2f", score)) and \(isValid ? "VALID" : "INVALID") without them"
+    }
+
     /// With `verbose`, every rule and every finding is listed, including passes and rules that do not apply. The day a
     /// finding was ignored is printed in `timeZone`.
     public static func text(
@@ -36,14 +46,7 @@ public enum ReportFormatter {
             let without = report.softScoreWithoutDeferrals.map { String(format: "%.2f", $0) } ?? "n/a"
             profile = " · profile \(id), \(without) without deferrals"
         }
-        var ignored = ""
-        if units == .feetAndInches, let ignores = report.ignores, let score = report.softScoreWithoutIgnores,
-            let isValid = report.isValidWithoutIgnores
-        {
-            ignored =
-                " · \(ignores.filter { $0.outcome == .ignored }.count) ignored, soft score "
-                + "\(String(format: "%.2f", score)) and \(isValid ? "VALID" : "INVALID") without them"
-        }
+        let ignored = units == .feetAndInches ? ignoredSummary(report).map { " · \($0)" } ?? "" : ""
         lines.append(
             "\(verdict) · soft score \(String(format: "%.2f", report.softScore))\(profile)\(ignored) · \(layout.name) "
                 + "(\(layout.id)) in \(room.name) (\(room.id))")
