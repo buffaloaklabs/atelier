@@ -183,7 +183,7 @@ enum AlternativeResolution {
             let operations = PoseOperations.operations(
                 from: layout, to: target, itemIDs: order, room: room, profile: over.profile)
             let result = EditApplier.apply(
-                operations, to: layout, in: room, profile: over.profile, placesInClosets: true)
+                operations, to: layout, in: room, profile: over.profile, placesInClosets: true, placesAgain: true)
             guard let applied = result.layout, result.refused.isEmpty,
                 PoseOperations.matches(applied, target, itemIDs: derived.scopedItemIDs),
                 applied.items.filter({ !scoped.contains($0.id) }) == layout.items.filter({ !scoped.contains($0.id) }),

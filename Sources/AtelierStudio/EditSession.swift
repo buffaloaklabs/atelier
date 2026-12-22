@@ -152,7 +152,8 @@ public struct EditSession: Sendable {
     /// a request's edit of a closet's item is the owner's.
     private func applying(_ operations: [EditOperation], request: EditRequestRecord?) -> EditResult {
         EditApplier.apply(
-            operations, to: layout, in: room, profile: profile, turnsFreely: request == nil, placesInClosets: true)
+            operations, to: layout, in: room, profile: profile, turnsFreely: request == nil, placesInClosets: true,
+            placesAgain: request != nil)
     }
 
     /// Applies one operation; on success saves the layout, appends one `HistoryEntry` holding `operation` (and

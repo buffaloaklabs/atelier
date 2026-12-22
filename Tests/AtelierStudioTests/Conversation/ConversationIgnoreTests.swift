@@ -44,6 +44,27 @@ struct ConversationIgnoreTests {
         }
     }
 
+    /// An item placed again by its own arrangement keeps its ignores: an elevation change is a `remove` and a `place`
+    /// (decision 1206).
+    @Test func anItemRaisedKeepsItsIgnores() throws {
+        let (room, _, ignored) = try IgnoredFixture.ignoredSwing()
+        var target = ignored
+        let index = try #require(target.items.firstIndex { $0.id == "armchair-1" })
+        target.items[index].elevation = 0.02
+        let operations = PoseOperations.operations(from: ignored, to: target, itemIDs: ["armchair-1"], room: room)
+        #expect(operations.count == 2)
+        let proposal = try EditResolver.proposal(
+            operations, title: "Made-up title", stepName: "Made-up Step", notes: [],
+            requested: .tryAlternative(scope: .room), in: context(room, ignored)
+        ).get()
+        #expect(proposal.layout.ignoredFindings == ignored.ignoredFindings)
+        var session = EditSession(layout: ignored, variant: "chair-in-door-swing", room: room, profiles: [])
+        _ = try session.apply(
+            operations, named: proposal.stepName,
+            request: EditRequestRecord(words: "Made-up words", requested: proposal.requested))
+        #expect(session.layout == proposal.layout)
+    }
+
     /// With no arrangement to offer, the words say the layout fails a hard rule only when a failure is not ignored.
     @Test func anIgnoredFailureIsNotTheReasonNothingWasFound() async throws {
         let (room, plain, ignored) = try IgnoredFixture.ignoredSwing()

@@ -41,7 +41,8 @@ import Foundation
 /// - `place` appends a hand-placed item at the end of `items`, `placedBy` `user`, its yaw turned to the nearest allowed
 ///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center. With `placesInClosets`, an item
 ///   placed in a closet may take the closet's own directions too. It treats the ignored findings naming the item's ID,
-///   left over from another item, as `remove` does, so no old ignore covers the new one (decision 1404).
+///   left over from another item, as `remove` does, so no old ignore covers the new one (decision 1404). With
+///   `placesAgain`, an item the batch removed and places again is not a new one.
 /// - `setPiece` puts a catalog piece on an item of the piece's kind: its `pieceID` and its size, keeping its
 ///   `position`, `yawDegrees` and `mount`, with `resize`'s refusals (a `resize` or `setPiece` of the item earlier in
 ///   the batch is `sameItemTwice`), and `pieceMismatch` for a piece of another kind or an ID no piece can have. Unlike
@@ -82,12 +83,17 @@ public enum EditApplier {
     /// the room's closets, or in the wall between a closet and the room, where the rules report what it runs into
     /// (decision 1325). An item that lands in a closet leaves its zone (decision 1314). Models do not see
     /// closets (decision 1317), so for a critic a closet is outside the room.
+    ///
+    /// With `placesAgain`, a request's operations only, a `place` of an item an earlier operation of the batch removed,
+    /// the same in everything but its pose, places that item again: its ignored findings come back as they were, since
+    /// `PoseOperations` changes an elevation or a mount that way (decisions 1206 and 1404).
     public static func apply(
         _ operations: [EditOperation], to layout: Layout, in room: PreparedRoom, profile: DesignProfile? = nil,
-        turnsFreely: Bool = false, placesInClosets: Bool = false
+        turnsFreely: Bool = false, placesInClosets: Bool = false, placesAgain: Bool = false
     ) -> EditResult {
         var editing = Editing(
-            layout: layout, room: room, profile: profile, turnsFreely: turnsFreely, placesInClosets: placesInClosets)
+            layout: layout, room: room, profile: profile, turnsFreely: turnsFreely, placesInClosets: placesInClosets,
+            placesAgain: placesAgain)
         for (index, operation) in operations.enumerated() {
             editing.apply(operation, at: index)
         }
@@ -189,6 +195,8 @@ private struct Editing {
     let turnsFreely: Bool
     /// Whether a center may stand in a closet (a person's edit; decision 1325).
     let placesInClosets: Bool
+    /// Whether an item removed and placed again is the same item (a request's operations; decision 1404).
+    let placesAgain: Bool
     var applied: [Int] = []
     var refused: [RefusedEdit] = []
     /// Each item an operation removed (riders included), with the operation's index.
@@ -202,11 +210,23 @@ private struct Editing {
     var carriedBy: [String: String] = [:]
     /// The profile the layout names, as the `setProfile` operations so far left it.
     var profileID: String?
+    /// The ignores as the last `ignoreFinding` or `restoreFinding` left them, else the input's, and the items forgotten
+    /// in them since: the layout's ignores are always `ignores` less `forgotten` (`forgetInIgnores`).
+    var ignores: [IgnoredFinding]
+    var forgotten: Set<String> = []
+    /// Each item an operation removed, as it stood, and the IDs a `place` gave to a new item.
+    var removedItems: [String: PlacedItem] = [:]
+    var newItemIDs: Set<String> = []
 
-    init(layout: Layout, room: PreparedRoom, profile: DesignProfile?, turnsFreely: Bool, placesInClosets: Bool) {
+    init(
+        layout: Layout, room: PreparedRoom, profile: DesignProfile?, turnsFreely: Bool, placesInClosets: Bool,
+        placesAgain: Bool
+    ) {
+        self.placesAgain = placesAgain
         self.turnsFreely = turnsFreely
         self.placesInClosets = placesInClosets
         self.layout = layout
+        ignores = layout.ignoredFindings ?? []
         profileID = layout.provenance.profileID
         self.room = room
         self.profile = profile
@@ -258,9 +278,13 @@ private struct Editing {
         case .remove(let itemID):
             guard target(itemID, at: index, earlier: [:], verb: "removed") != nil else { return }
             let gone = Set([itemID] + carriedRiders(of: itemID))
+            for item in layout.items where gone.contains(item.id) && !newItemIDs.contains(item.id) {
+                removedItems[item.id] = item
+            }
             layout.items.removeAll { gone.contains($0.id) }
             for id in gone { removed[id] = index }
-            forgetInIgnores(gone)
+            forgotten.formUnion(gone)
+            forgetInIgnores()
         case .lock(let itemID):
             guard let position = editable(itemID, at: index) else { return }
             layout.items[position].locked = true
@@ -329,7 +353,14 @@ private struct Editing {
                 self[keyPath: record][item.id] = nil
             }
             carriedBy[item.id] = nil
-            forgetInIgnores([item.id])
+            if placesAgain, let gone = removedItems[item.id], !newItemIDs.contains(item.id), isSameItem(item, as: gone)
+            {
+                forgotten.remove(item.id)
+            } else {
+                newItemIDs.insert(item.id)
+                forgotten.insert(item.id)
+            }
+            forgetInIgnores()
         case .setProfile(let id):
             if let id, !DesignProfile.isValidID(id) {
                 return refuse(index, .invalidProfileID, "names the profile '\(id)', an ID no design profile can have")
@@ -360,7 +391,7 @@ private struct Editing {
             } else {
                 ignores.append(ignore)
             }
-            layout.ignoredFindings = ignores
+            setIgnores(ignores)
         case .restoreFinding(let identity):
             let ignores = layout.ignoredFindings ?? []
             guard ignores.contains(where: { $0.identity == identity }) else {
@@ -383,13 +414,26 @@ private struct Editing {
         applied.append(index)
     }
 
-    /// Drops every ignored finding whose subject names one of `itemIDs`, and takes them out of the others' accepted
+    /// Whether `item`, placed, is `gone`, which an earlier operation of the batch removed, standing elsewhere: the same
+    /// in everything but its pose and who placed it. A change of elevation or mount is a `remove` and a `place`
+    /// (decision 1206), and the item keeps its ignores through it.
+    private func isSameItem(_ item: PlacedItem, as gone: PlacedItem) -> Bool {
+        var posed = item
+        posed.position = gone.position
+        posed.yawDegrees = gone.yawDegrees
+        posed.elevation = gone.elevation
+        posed.mount = gone.mount
+        posed.placedBy = gone.placedBy
+        return posed == gone
+    }
+
+    /// Drops every ignored finding whose subject names one of `forgotten`, and takes them out of the others' accepted
     /// items: an ignore still accepting another item stays, since something leaving the way makes a finding no worse
     /// (decision 1406), and one left accepting none is dropped. A problem naming one of them goes too, so a new item with
     /// its ID is not taken for the one accepted.
-    private mutating func forgetInIgnores(_ itemIDs: Set<String>) {
-        guard let ignores = layout.ignoredFindings else { return }
-        setIgnores(
+    private mutating func forgetInIgnores() {
+        let itemIDs = forgotten
+        let left: [IgnoredFinding] =
             ignores.compactMap { ignore in
                 guard itemIDs.isDisjoint(with: ignore.identity.itemIDs) else { return nil }
                 var shorter = ignore
@@ -397,11 +441,14 @@ private struct Editing {
                 guard !itemIDs.isDisjoint(with: ignore.acceptedItemIDs) else { return shorter }
                 shorter.acceptedItemIDs.removeAll { itemIDs.contains($0) }
                 return shorter.acceptedItemIDs.isEmpty ? nil : shorter
-            })
+            }
+        layout.ignoredFindings = left.isEmpty ? nil : left
     }
 
-    /// Stores `ignores`, as `nil` rather than an empty list.
+    /// Stores `ignores`, as `nil` rather than an empty list, and starts the forgetting again from them.
     private mutating func setIgnores(_ ignores: [IgnoredFinding]) {
+        self.ignores = ignores
+        forgotten = []
         layout.ignoredFindings = ignores.isEmpty ? nil : ignores
     }
 

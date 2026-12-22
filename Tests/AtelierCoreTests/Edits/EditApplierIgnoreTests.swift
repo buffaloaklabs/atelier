@@ -121,6 +121,49 @@ struct EditApplierIgnoreTests {
             ])
     }
 
+    /// With `placesAgain`, the same item placed again in the batch stands elsewhere and keeps its ignores; one that differs in more
+    /// than its pose is new, and so is whatever follows it under that ID.
+    @Test func anItemPlacedAgainKeepsItsIgnores() throws {
+        let (room, layout, ignore) = try chairInSwing()
+        let lamp = IgnoredFinding(
+            identity: FindingIdentity(
+                ruleID: "surfaceSupported", key: "", itemIDs: ["table-lamp-1"], openingIDs: [], featureIDs: []),
+            ignoredAt: Samples.date)
+        var ignored = layout
+        ignored.ignoredFindings = [lamp, ignore]
+        let chair = try #require(layout.item("armchair-1"))
+        let raised = with(chair) { $0.elevation = 0.02 }
+        func ignores(after operations: [EditOperation]) throws -> [IgnoredFinding]? {
+            let result = EditApplier.apply(operations, to: ignored, in: room, placesAgain: true)
+            #expect(result.refused.isEmpty, "\(result.refused)")
+            return try #require(result.layout).ignoredFindings
+        }
+        let remove = EditOperation.remove(itemID: "armchair-1")
+        #expect(try ignores(after: [remove, .place(item: raised)]) == [lamp, ignore])
+        #expect(try ignores(after: [remove, .place(item: raised), remove, .place(item: chair)]) == [lamp, ignore])
+        #expect(try ignores(after: [remove, .place(item: raised), remove]) == [lamp])
+
+        // Another item under the ID, and then the first one again.
+        let other = with(chair) { $0.name = "Made-up other chair" }
+        #expect(try ignores(after: [remove, .place(item: other)]) == [lamp])
+        #expect(try ignores(after: [remove, .place(item: other), remove, .place(item: other)]) == [lamp])
+        #expect(try ignores(after: [remove, .place(item: other), remove, .place(item: chair)]) == [lamp])
+
+        // A rider goes and comes back with its support.
+        let table = try #require(layout.item("side-table-1"))
+        let light = try #require(layout.item("table-lamp-1"))
+        #expect(try ignores(after: [.remove(itemID: "side-table-1"), .place(item: table)]) == [ignore])
+        #expect(
+            try ignores(after: [.remove(itemID: "side-table-1"), .place(item: table), .place(item: light)])
+                == [lamp, ignore])
+    }
+
+    private func with(_ item: PlacedItem, _ change: (inout PlacedItem) -> Void) -> PlacedItem {
+        var item = item
+        change(&item)
+        return item
+    }
+
     /// The chair is named only in the hit set, and the lamp rides on the table removed.
     @Test func removingAnItemDropsItsIgnores() throws {
         let (room, layout, swing) = try chairInSwing()
