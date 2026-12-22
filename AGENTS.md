@@ -120,7 +120,8 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `SystemHouseWatcher` and `StandInHouseWatcher`), `StylePhotoLibrary` (the owner's style photos in `ATELIER_DATA_DIR/style-photos/`,
                           read from `index.json`), `MagicPlan/` (`MagicPlanPlanFile`, MagicPlan's `plan.xml` read;
                           `MagicPlanDefaults`; `MagicPlanImporter`, its rooms found with proposals and unconfirmed
-                          values; `SyntheticMagicPlanExport`, made-up plans for tests and screenshots; `MagicPlanFurniture`,
+                          values; `ClosetAdjacency`, `ClosetProposal` and `MagicPlanClosetTypes`, the rooms a room's doors open
+                          into, as closets of it; decision 1321; `SyntheticMagicPlanExport`, made-up plans for tests and screenshots; `MagicPlanFurniture`,
                           `MagicPlanFurnitureKinds` and `FurnitureImportPlan`, a plan's furniture as owned pieces,
                           decisions 570 to 578; `Update/`, a house room updated from a newer plan, decisions 1040 to
                           1050: `RoomUpdateMatcher` and `RoomUpdateMatch` (a found room to the house room it updates),
