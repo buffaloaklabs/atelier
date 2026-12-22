@@ -7,6 +7,7 @@ import Observation
 /// alignment. The app's views read it and RealityKit draws `pieces` at `alignment.outlineTransform`; everything a test
 /// can check is here, over the memory network. It also holds the scene's paint (decision 845): what is painted, where
 /// each painted wall's panel stands on the real wall the headset sees, the Finishes switch and the paint depth.
+/// The placement mode (decision 1303) is in `HeadsetModel+Placement.swift`; only its state is kept here.
 @Observable @MainActor
 public final class HeadsetModel {
     /// What the window says when nothing is paired.
@@ -27,9 +28,22 @@ public final class HeadsetModel {
     /// What the scene paints, whatever the switch says.
     @ObservationIgnored private var scenePaint = ScenePaint.none
     /// Each wall slid onto the real wall seen, for the scene's room.
-    @ObservationIgnored private var snaps: [SnappedWall] = []
-    /// The room's anchor's place in the world, once tracked (decision 845).
-    @ObservationIgnored private var anchorTransform: AlignmentTransform?
+    @ObservationIgnored private(set) var snaps: [SnappedWall] = []
+    /// The room's anchor's place in the world, once tracked (decision 845). Observed, with its floor height, since
+    /// `canPlacePieces` turns on them.
+    private(set) var anchorTransform: AlignmentTransform?
+    /// The anchor's height in the world, where the room's floor is (decision 1303).
+    private(set) var anchorFloorHeight: Double?
+    /// The layout `placement` was made from, so another layout of the same room is told from an edit.
+    @ObservationIgnored var placementLayoutID: String?
+    /// The room's anchor `placement` began under, which its records are saved with: the room may have another by the
+    /// time a save is tried again.
+    @ObservationIgnored var placementAnchorID: UUID?
+    /// Whether the last save of `placement`'s records failed.
+    @ObservationIgnored var placementIsUnsaved = false
+    @ObservationIgnored let placementMemory: PlacementMemory
+    /// Reads the held pinches while measuring.
+    @ObservationIgnored var touch = TouchRegistration()
     /// Why each image the headset dropped from the scene is not shown (decision 843, as amended).
     @ObservationIgnored private var imageProblems: [String] = []
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
@@ -47,6 +61,8 @@ public final class HeadsetModel {
         didSet {
             // Another room's line holds until that room is anchored (decision 533).
             if case .anchored = alignment.phase { anotherRoomLine = nil }
+            // Before the paint, which would move the ghosts of a mode that is over.
+            if !Self.standsOnAnchor(alignment.phase) { stopPlacing() }
             if alignment.outlineTransform != oldValue.outlineTransform
                 || alignment.detectedWalls != oldValue.detectedWalls || alignment.phase != oldValue.phase
             {
@@ -70,6 +86,11 @@ public final class HeadsetModel {
     public private(set) var networkLine: String?
     /// Said when a send brings another room than the one shown, until it is aligned.
     public private(set) var anotherRoomLine: String?
+    /// The placement mode, while the owner places the real pieces (decision 1303).
+    public internal(set) var placement: PlacementSession?
+    /// Why placements were not saved, for the panel; nil once a save succeeds or the mode starts. It outlasts the mode,
+    /// or the layout, whose records were lost.
+    public internal(set) var placementProblem: String?
     /// Whether a Mac is connected now.
     public private(set) var isConnected = false
 
@@ -88,6 +109,7 @@ public final class HeadsetModel {
         imageCache = ModelCache(folder: imageCacheFolder, capacity: ModelCache.imageCapacity)
         sceneStore = SceneStore(folder: supportFolder)
         anchors = AnchorMemory(folder: supportFolder)
+        placementMemory = PlacementMemory(folder: supportFolder)
         server = HeadsetLinkServer(
             identity: identity, sessionListener: sessionListener, pairingListener: pairingListener, keys: keys,
             cache: cache, imageCache: imageCache,
@@ -236,6 +258,7 @@ public final class HeadsetModel {
     /// Everything a scene changes on screen, at once, so no view sees half of it; the caller pins its models after.
     private func apply(_ complete: CompleteScene) {
         let previousRoomID = scene?.message.room.id
+        if previousRoomID != complete.message.room.id { stopPlacing() }
         scene = complete
         pieces = ScenePlacement.pieces(of: complete.message, modelFiles: complete.modelFiles)
         missingModelsLine = nil
@@ -244,6 +267,7 @@ public final class HeadsetModel {
         if previousRoomID != complete.message.room.id {
             snaps = []
             anchorTransform = nil
+            anchorFloorHeight = nil
         }
         let room = complete.message.room
         // The same room keeps the alignment's step; another aligns again, or waits for its remembered anchor.
@@ -274,9 +298,12 @@ public final class HeadsetModel {
         placePaint()
     }
 
-    /// Where the room's remembered anchor is in the world, once tracked; the app reports it so the paint is snapped
-    /// to the walls seen while the room stands on its anchor (decision 845).
-    public func roomAnchorPlaced(_ transform: AlignmentTransform?) {
+    /// Where the room's remembered anchor is in the world and its floor's height there, nil while it is not tracked, so
+    /// the paint and the placement ghosts are snapped to the walls seen while the room stands on its anchor (decision
+    /// 845) and a pinch in the world is put in the room's frame (decision 1303). The app reports a place before it
+    /// tells the alignment that the anchor is tracked.
+    public func roomAnchorPlaced(_ transform: AlignmentTransform?, floorHeight: Double?) {
+        if floorHeight != anchorFloorHeight { anchorFloorHeight = floorHeight }
         guard transform != anchorTransform else { return }
         anchorTransform = transform
         placePaint()
@@ -295,21 +322,32 @@ public final class HeadsetModel {
         }
     }
 
+    /// Slides the scene's walls onto the walls seen. While placing, a lost room keeps the slides it has, whatever place
+    /// was last reported for its anchor, so losing it moves no ghost and changes no grade or record (decision 1303). A
+    /// room on its anchor whose place is not known keeps them too, painting or placing, so the paint is not drawn on
+    /// the plan's lines for a moment when the anchor comes back.
+    func snapWalls() {
+        guard let room = scene?.message.room else { return }
+        if placement != nil, case .trackingLost = alignment.phase { return }
+        if let transform = paintTransform {
+            snaps = WallSnap.snap(
+                room: room, transform: transform, detected: alignment.detectedWalls, previous: snaps)
+        } else if !Self.standsOnAnchor(alignment.phase) {
+            snaps = []
+        }
+    }
+
     /// The paint, its panels on the walls seen and its words, from the scene, the switch, the depth, the alignment and
-    /// the walls detected.
+    /// the walls detected; and the placement mode's ghosts, which ride the same walls.
     private func placePaint() {
         hasProposals = scenePaint.hasProposals
         paint = showsFinishes ? scenePaint : .none
+        if placement != nil || !paint.walls.isEmpty { snapWalls() }
+        updatePlacement()
         guard let room = scene?.message.room, !paint.walls.isEmpty else {
             panels = []
             paintLines = paintWords(unsnapped: [])
             return
-        }
-        if let transform = paintTransform {
-            snaps = WallSnap.snap(
-                room: room, transform: transform, detected: alignment.detectedWalls, previous: snaps)
-        } else {
-            snaps = []
         }
         let painted = Set(paint.walls.map(\.wallID))
         let placed = WallSnap.panels(snaps, room: room, depth: paintDepth).filter { painted.contains($0.wallID) }

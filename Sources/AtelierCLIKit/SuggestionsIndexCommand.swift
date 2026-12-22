@@ -39,7 +39,7 @@ extension SuggestionsCommand {
     }
 
     /// The other vendor's model the default chain asks after the judge's (decision 1120).
-    static let otherVendorKindFallback = "claude-code:claude-sonnet-5-5"
+    static let otherVendorKindFallback = "claude-code:claude-sonnet-5-6"
 
     /// The fallback kind models in the order asked: those `named`, else the judge's model then
     /// `otherVendorKindFallback`; a stand-in judge's default chain is the stand-in alone, so a stand-in pass reaches no
@@ -74,11 +74,11 @@ extension SuggestionsCommand {
                 --feed), normalizes it into suggestions/products.json, asks the kind model for each product whose \
                 category the source's table does not map, and judges each piece of furniture's style once with \
                 --model, downloading its photo first, one at a time. A product the kind model refuses is asked of \
-                each --kind-fallback-model in turn (by default the judge's model, then claude-code:claude-sonnet-5-5; \
+                each --kind-fallback-model in turn (by default the judge's model, then claude-code:claude-sonnet-5-6; \
                 --no-kind-fallback asks none), and when the last refuses too, its kind is read from whole words of \
                 its name and category, or left unmapped. When the judge reaches its usage limit (Private Cloud \
                 Compute's daily quota), the rest of the pass is judged by each --judge-fallback-model in turn (by \
-                default claude-code:claude-sonnet-5-5; --no-judge-fallback asks none), and a product a judge refuses \
+                default claude-code:claude-sonnet-5-6; --no-judge-fallback asks none), and a product a judge refuses \
                 is asked of the next; a judgment by any of them counts as current. Reads the made-up feed and any catalog (.catalog.jsonl) installed under its own source folder. Each \
                 call is a line in suggestions/passes/<date>-<source>/calls.jsonl; the ledger gets one entry per \
                 model per pass. A throttle waits 60 s, doubling to 960 s, and the third in a row at 960 s stops the \
@@ -126,6 +126,9 @@ extension SuggestionsCommand {
             help:
                 "Ask no fallback judge: when the judge reaches its usage limit, the pass backs off and ends throttled.")
         var noJudgeFallback = false
+
+        @Flag(help: "Judge again each product judged on its text alone, when its photo downloads now.")
+        var retryPhotos = false
 
         @Option(help: ArgumentHelp("The judge's prompt version: 1 or 2.", valueName: "version"))
         var promptVersion: Int = SuggestionsCommand.defaultPromptVersion
@@ -276,11 +279,15 @@ extension SuggestionsCommand {
                 }
             }
             let log = try SuggestionPassLog.create(in: store, source: source, date: Date())
+            // Held until its calls are in the ledger, so a pass started meanwhile does not count them too.
+            let hold = try log.hold()
+            defer { hold.release() }
             let pass = SuggestionIndexPass(
                 store: store, source: reader, records: read.records, problems: read.problems,
                 complete: complete, stamp: stamp, judge: judge, judgeFallbacks: judgeFallbacks, kindProposer: proposer,
                 kindFallbacks: fallbacks,
-                transport: photoTransport, limit: limit, photoPause: SuggestionsCommand.photoPause,
+                transport: photoTransport, retriesPhotos: retryPhotos, limit: limit,
+                photoPause: SuggestionsCommand.photoPause,
                 sleep: SuggestionsCommand.throttleSleep, now: clock)
             let summary = try await pass.run(log: log)
             try await SuggestionsCommand.summarize(

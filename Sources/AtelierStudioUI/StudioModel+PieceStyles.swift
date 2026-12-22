@@ -10,8 +10,9 @@
         // MARK: The room's style from its pieces
 
         /// The profiles a piece's style is read against: the playbook's with the personal profile, in the style
-        /// choices' order.
-        var pieceStyleProfiles: [DesignProfile] { styleChoices }
+        /// choices' order. A personal profile of learned targets alone is a style choice but not one of these, since it
+        /// says nothing about a piece's style (decision 1240).
+        var pieceStyleProfiles: [DesignProfile] { styleChoices.filter { !$0.isLearnedOnly } }
 
         /// The active layout's placed pieces' blend; `nil` with no layout open.
         var piecesStyle: PieceStyleBlend? {
@@ -34,9 +35,12 @@
         /// The runner-up, when close behind.
         var runnerUpStyleID: String? { piecesStyle?.runnerUp?.profileID }
 
-        /// Each style's title, by ID.
+        /// Each style's title inside a sentence about the pieces, by ID: the personal profile's is "your taste"
+        /// (decision 1399).
         var styleTitles: [String: String] {
-            Dictionary(pieceStyleProfiles.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+            Dictionary(
+                pieceStyleProfiles.map { ($0.id, PieceStyleText.title(of: $0, starts: false)) },
+                uniquingKeysWith: { first, _ in first })
         }
 
         /// "Closest to your pieces: Mid-Century Modern, then Retro · from 3 of 4 placed pieces"; `nil` when nothing is
@@ -58,14 +62,15 @@
         // MARK: The owner's choice
 
         /// Sets the owner's choice for piece `id`: `typical` and `compatible` profile IDs, either may be empty, so the
-        /// owner can say a piece is compatible only or typical of nothing (decision 1074). Clear My Choice is the only
-        /// way to remove a choice. A catalog edit with no undo.
+        /// owner can say a piece is compatible only or typical of nothing (decision 1074). Only
+        /// `clearPieceStyleChoice(of:)` removes a choice. A catalog edit with no undo.
         func setPieceStyleChoice(typical: [String], compatible: [String], of id: String) {
             let choice = PieceStyle.Choice(
                 typical: typical, compatible: compatible.filter { !typical.contains($0) }, date: Date())
             do {
                 try pieceCatalog.setStyleChoice(choice, of: id)
                 pieceStyleNotes[id] = nil
+                recordStyleChoice(choice, of: id)
             } catch {
                 pieceStyleNotes[id] = error.description
             }

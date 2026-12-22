@@ -9,15 +9,17 @@ public struct PlaybookCommand: ParsableCommand {
         abstract: "Check the design playbook, or show the selection a prompt carries.",
         discussion: """
             The shipped playbook is ATELIER_PLAYBOOK_DIR, else the first Playbook/ directory found by walking up from \
-            the current directory. The owner's override is ATELIER_DATA_DIR/playbook and the personal profile \
-            ATELIER_DATA_DIR/profile.md, each read when it exists.
+            the current directory. The owner's override is ATELIER_DATA_DIR/playbook, the personal profile \
+            ATELIER_DATA_DIR/profile.md and the learned targets that fill what it leaves out \
+            ATELIER_DATA_DIR/taste/learned.json, each read when it exists.
             """,
         subcommands: [Check.self, Select.self]
     )
 
     public init() {}
 
-    /// The shipped playbook with the owner's override and personal profile, as the environment names them.
+    /// The shipped playbook with the owner's override, personal profile and learned targets, as the environment names
+    /// them.
     static func load(_ variables: [String: String]) throws(PlaybookError) -> Playbook {
         guard let shipped = Playbook.locateShipped(environment: variables) else {
             throw .unreadable(
@@ -25,7 +27,8 @@ public struct PlaybookCommand: ParsableCommand {
         }
         return try Playbook.load(
             from: shipped, override: Playbook.standardOverride(environment: variables),
-            personalProfile: Playbook.standardPersonalProfile(environment: variables))
+            personalProfile: Playbook.standardPersonalProfile(environment: variables),
+            learnedTargets: Playbook.standardLearnedTargets(environment: variables))
     }
 
     /// `atelier playbook check`.

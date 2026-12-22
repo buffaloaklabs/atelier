@@ -1320,6 +1320,30 @@
             return (setup, second)
         }
 
+        /// Imports read in line, as Import All starts them, ask no model about their photos until the owner opens
+        /// one, and each keeps its own words (decisions 1231 and 1335).
+        @Test func importsInLineAskNothingUntilOpened() async throws {
+            let setup = try await offered()
+            setup.model.closeListingSheet()
+            let calls = setup.instructor.calls
+            var rows: [UUID] = []
+            for _ in 0..<5 {
+                rows.append(try #require(setup.model.startListing(url: Self.url, inLine: true)))
+            }
+            #expect(setup.model.pageReadLine.waiting.count == 2)
+            await setup.model.waitForListing()
+            try await waitUntil { setup.model.pageReadLine.running.isEmpty }
+            for id in rows { await setup.model.waitForListing(id) }
+            #expect(rows.allSatisfy { self.status(setup, $0) == .needsYou(.choosePhoto) })
+            #expect(setup.instructor.calls == calls && setup.spending.reservations == 0)
+            setup.model.openListingRow(rows[0])
+            setup.model.selectListingPhoto(Self.busyPhoto)
+            await setup.model.waitForListingPrompt(rows[0])
+            #expect(setup.instructor.calls == calls + 1)
+            #expect(setup.model.listingInstruction(for: rows[0]) == Self.suggestion)
+            #expect(setup.model.listingInstruction(for: rows[1]).isEmpty)
+        }
+
         @Test func editsRunOneAfterAnother() async throws {
             let editor = HeldEditor(inner: finishing())
             let (setup, second) = try await oneBehind(editor)

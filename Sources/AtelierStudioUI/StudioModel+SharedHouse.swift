@@ -131,6 +131,7 @@
             let key = StudioModel.key(slug, variant)
             guard slug == selectedRoom, let openRoom else {
                 forgetSession(key)
+                cardLayoutChanged(room: slug, variant: variant)
                 return false
             }
             let onDisk = try? openRoom.store.layout(variant: variant)
@@ -140,6 +141,7 @@
                 reloadActiveVariant()
                 return true
             }
+            defer { cardLayoutChanged(room: slug, variant: variant) }
             guard let fresh = try? openSession(variant, in: openRoom) else {
                 forgetSession(key)
                 return false
@@ -200,8 +202,10 @@
         }
 
         /// What a window let go for another house stops (decision 755): its watcher, the waiting list's inbox watcher
-        /// and the app's observers for it, and the files of a surface page the finish sheet read (decision 1190).
+        /// and the app's observers for it, and the files of a surface page the finish sheet read (decision 1190). Its
+        /// session of hand edits ends (decision 1246).
         func tearDownForSwitch() {
+            closeHandEdits()
             stopWatchingHouse()
             discardSurfaceRead()
             inboxWatcher?.stop()

@@ -128,6 +128,8 @@
         /// `--piece-model <piece-id>`: attach a made-up textured chair, scaled to the piece's size, to a piece of the
         /// catalog at launch, so the piece sheet's screenshot draws a textured model (decision 682).
         var pieceModel: String?
+        /// `--piece-search <text>`: type `text` in the search field over the pieces (decision 1416).
+        var pieceSearch: String?
         /// `--delete-piece <piece-id>`: ask to delete a piece of the catalog, as its row's Delete Piece… does, so a
         /// screenshot shows the confirmation; nothing is deleted (decision 665).
         var deletePiece: String?
@@ -251,6 +253,22 @@
         /// stand-in judge whose model is `stand-in`, then Judge Styles of All Pieces…'s question (`ask`) or its run held
         /// on its first call (`judging`), so no model is called (decision 1396).
         var judgeAllStyles: JudgeAllStylesShot?
+        /// `--taste-script <file.json>`: a made-up taste log, ratings and accepted targets installed in a temporary
+        /// folder, which the launch also reads the owner's playbook files from, so it neither reads nor writes the
+        /// owner's (decision 1251); needs `--fixture-house`.
+        var tasteScript: URL?
+        /// `--taste-pane`: with `--taste-script`, show Settings' Taste tab as a sheet over the window.
+        var tastePane = false
+        /// `--taste-pane-section <accepted|not-proposed>`: with `--taste-pane`, open the tab scrolled to its end, with
+        /// the Not proposed group folded (`accepted`) or unfolded (`not-proposed`), since the tab is taller than its
+        /// sheet.
+        var tastePaneSection: TastePaneSection?
+
+        /// What `--taste-pane-section` shows.
+        enum TastePaneSection: String {
+            case accepted
+            case notProposed = "not-proposed"
+        }
 
         /// What `--judge-all-styles` shows.
         enum JudgeAllStylesShot: String, Sendable, Equatable {
@@ -288,6 +306,9 @@
         /// `--catalogs-update <id>`: with `--catalogs-pane`, publish a made-up new version of that demo plugin where it
         /// was installed from and review updating it, so the shot shows Update…'s summary (decision 1033).
         var catalogsUpdate: String?
+
+        /// The Products flags (`ProductsLaunch.Flag`, decision 1235).
+        var products = ProductsLaunch()
 
         struct SuggestSaved: Sendable, Equatable {
             var itemID: String
@@ -560,8 +581,16 @@
 
         /// The suggestion options (decision 873): `--suggestion-script` needs `--fixture-house`, never `--house`, so its
         /// made-up index and its budgets and dismissals sit in a temporary folder beside a made-up house;
-        /// `--suggest` and `--suggest-saved` need it and `--room`, and exclude each other.
+        /// `--suggest` and `--suggest-saved` need it and `--room`, and exclude each other. The other options that write
+        /// made-up data, `--piece-styles`, `--taste-script` and `--catalogs-demo`, need a made-up house too.
         func checkSuggestionOptions() throws(ParseError) {
+            if tasteScript != nil && (house != nil || fixtureHouse == nil) {
+                throw .conflicting("--taste-script", house != nil ? "--house" : "without --fixture-house")
+            }
+            if tastePane && tasteScript == nil { throw .conflicting("--taste-pane", "without --taste-script") }
+            if tastePaneSection != nil && !tastePane {
+                throw .conflicting("--taste-pane-section", "without --taste-pane")
+            }
             if pieceStyles != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--piece-styles", house != nil ? "--house" : "without --fixture-house")
             }
@@ -792,6 +821,7 @@
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
                 case "--piece-model": options.pieceModel = try value(for: argument)
+                case "--piece-search": options.pieceSearch = try value(for: argument)
                 case "--delete-piece": options.deletePiece = try value(for: argument)
                 case "--delete-room": options.deleteRoom = try value(for: argument)
                 case "--add":
@@ -908,6 +938,12 @@
                     let text = try value(for: argument)
                     guard let shot = JudgeAllStylesShot(rawValue: text) else { throw .invalidValue(argument, text) }
                     options.judgeAllStyles = shot
+                case "--taste-script": options.tasteScript = try fileURL(for: argument)
+                case "--taste-pane": options.tastePane = true
+                case "--taste-pane-section":
+                    let text = try value(for: argument)
+                    guard let section = TastePaneSection(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.tastePaneSection = section
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
@@ -924,6 +960,9 @@
                         throw .invalidValue(argument, text)
                     }
                     options.suggestSaved = SuggestSaved(itemID: parts[0], pieceID: parts[1])
+                case _ where ProductsLaunch.Flag(rawValue: argument) != nil:
+                    let flag = ProductsLaunch.Flag(rawValue: argument)!
+                    try options.products.read(flag, value: flag.takesValue ? try value(for: argument) : nil)
                 case "--listing-url":
                     let text = try value(for: argument)
                     guard let url = URL(string: text), url.scheme == "https" || url.scheme == "http", url.host() != nil
@@ -1006,6 +1045,7 @@
             try options.checkSendOptions()
             try options.checkCaptureOptions()
             try options.checkListingOptions()
+            try options.checkProductsOptions()
             try options.checkSuggestionOptions()
             return options
         }

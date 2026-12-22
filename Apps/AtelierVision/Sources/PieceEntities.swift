@@ -42,7 +42,8 @@ enum PieceEntities {
     }
 
     /// The model, scaled and moved inside its item's frame; nil when it cannot be loaded or has no size, so a box shows.
-    private static func model(_ file: URL, size: ItemSize) async -> Entity? {
+    /// The placement ghosts load theirs through it too (decision 1304).
+    static func model(_ file: URL, size: ItemSize) async -> Entity? {
         guard let model = try? await Entity(contentsOf: file) else { return nil }
         let fitted = Entity()
         fitted.addChild(model)

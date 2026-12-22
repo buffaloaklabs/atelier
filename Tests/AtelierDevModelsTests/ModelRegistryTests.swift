@@ -33,7 +33,10 @@
             #expect(medium.concurrency == 2)
             #expect((try medium.make() as? AntigravityLanguageModel)?.model == "gemini-4-neon-medium")
 
-            for id in ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-haiku-5-5"] {
+            for id in [
+                "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2",
+                "claude-haiku-5-5",
+            ] {
                 let api = try ModelRegistry.descriptor(named: "claude-api:\(id)", environment: withKey)
                 #expect(api.name == "claude-api:\(id)")
                 #expect(api.billing == .api)
@@ -47,6 +50,12 @@
             }
             #expect(ModelRegistry.knownNames.contains("pcc"))
             #expect(ModelRegistry.knownNames.contains("codex:gpt-6-astra"))
+            // The newest Claude models are listed first, and 5.5 stays for a saved choice (decision 1391).
+            #expect(
+                ModelRegistry.knownNames.filter { $0.hasPrefix("claude-code:") } == [
+                    "claude-code:claude-opus-5-6", "claude-code:claude-sonnet-5-6", "claude-code:claude-fable-5-2",
+                    "claude-code:claude-opus-5-5", "claude-code:claude-sonnet-5-5",
+                ])
             for family in ["neon", "carbon", "hydrogen"] {
                 for effort in ["high", "medium"] {
                     #expect(ModelRegistry.knownNames.contains("antigravity:gemini-4-\(family)-\(effort)"))

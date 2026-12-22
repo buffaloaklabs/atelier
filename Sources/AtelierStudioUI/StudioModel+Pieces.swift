@@ -76,6 +76,7 @@
 
         /// Reads the catalog again and checks its models off the main actor; the placements are read off it too.
         func reloadPieces(readingPlacements: Bool = true) {
+            let before = pieces
             do {
                 pieces = try pieceCatalog.pieces()
             } catch {
@@ -90,6 +91,11 @@
             refreshModelChecks()
             pieceThumbnails.invalidate(keeping: Set(pieces.map(\.id)))
             if readingPlacements { readPlacements() }
+            // A piece's price is in the products' total and its maker in their ranking (decision 1231).
+            if pieces != before {
+                rebuildProductPlan()
+                rebuildCardProducts()
+            }
         }
 
         /// Every room's placements, read off the main actor (the plan review's M10).
@@ -463,6 +469,8 @@
             clearPieceSheetArtImages()
             closePiecePicker()
             reloadPieces(readingPlacements: false)
+            // A piece just saved is never hidden by an earlier search (decision 1416).
+            if !PieceSearch.matches(saved, pieceSearch) { pieceSearch = "" }
             // A rug piece's image changed in the sheet is sent to the headset again (decision 846).
             anchoredPiecesChanged()
             if let queued = state.queuedListingID { removeWaitingListing(queued) }
@@ -591,7 +599,8 @@
                 }
                 let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
                 guard parts.count == 2 else { continue }
-                await commit(to: CommitTarget(room: parts[0], variant: parts[1])) { session throws(EditSessionError) in
+                await commit(to: CommitTarget(room: parts[0], variant: parts[1]), source: .other) {
+                    session throws(EditSessionError) in
                     try session.replace(
                         with: PieceDeletion.clearing(id, from: session.layout), named: name, actor: .user)
                 }

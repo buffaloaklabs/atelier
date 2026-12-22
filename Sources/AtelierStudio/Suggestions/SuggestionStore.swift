@@ -32,6 +32,8 @@ public struct SuggestionStore: Sendable {
     public var judgmentsFile: URL { root.appending(path: "judgments.jsonl") }
     public var feedbackFile: URL { root.appending(path: "feedback.jsonl") }
     public var budgetsFile: URL { root.appending(path: "budgets.json") }
+    /// The products pinned to layouts' items (decision 1221).
+    public var pinsFile: URL { root.appending(path: "plans.json") }
     public var photos: URL { root.appending(path: "photos", directoryHint: .isDirectory) }
     public var passes: URL { root.appending(path: "passes", directoryHint: .isDirectory) }
 
@@ -120,7 +122,8 @@ public struct SuggestionStore: Sendable {
         try readJudgments().latest
     }
 
-    /// The latest judgment of each product, and how many complete lines were skipped because they were not a
+    /// The latest judgment of each product, one made with its photo kept over a later one made on its text alone under
+    /// the same prompt (`SuggestionJudgmentLine.outweighs(_:)`, decision 1417), and how many complete lines were skipped because they were not a
     /// judgment: a line torn by two writers before appends were locked (decision 1350). A skipped product has no
     /// judgment, so the next pass judges it again. A line of a newer version is refused.
     public func readJudgments() throws(SuggestionStoreError)
@@ -128,7 +131,10 @@ public struct SuggestionStore: Sendable {
     {
         let reading = try JSONLines.reading(SuggestionJudgmentLine.self, from: judgmentsFile)
         var latest: [String: SuggestionJudgmentLine] = [:]
-        for line in reading.lines { latest[line.productID] = line }
+        for line in reading.lines {
+            if let kept = latest[line.productID], kept.outweighs(line) { continue }
+            latest[line.productID] = line
+        }
         return (latest, reading.skippedLines)
     }
 

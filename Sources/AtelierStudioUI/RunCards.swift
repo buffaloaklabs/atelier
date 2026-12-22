@@ -40,6 +40,9 @@
                         .lineLimit(2)
                         .truncationMode(.tail)
                 }
+                if model.stripHoldsProducts, let products = card.products {
+                    CardProductsLine(text: products) { model.openCardProducts(card.id) }
+                }
             }
             .frame(width: width)
             .padding(LayoutStrip.cardPadding)
@@ -100,6 +103,28 @@
             case .canceled: .secondary
             default: colors.soft
             }
+        }
+    }
+
+    /// "Products: 9 of 14 items, $6,240" on a saved result's card, which opens Products over its layout (decision
+    /// 1234).
+    struct CardProductsLine: View {
+        let text: String
+        let open: () -> Void
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            Button(action: open) {
+                Text(text)
+                    .font(.system(size: 11))
+                    .foregroundStyle(colors.accent)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("\(text). Open Products for this layout")
         }
     }
 #endif

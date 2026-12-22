@@ -22,7 +22,8 @@ struct SchemaCommandTests {
                 "DesignIntent.schema.json",
                 "DesignProfile.schema.json",
                 "EditOperation.schema.json", "GroundTruth.schema.json", "HistoryEntry.schema.json",
-                "HouseManifest.schema.json", "Layout.schema.json", "PieceList.schema.json",
+                "HouseManifest.schema.json", "Layout.schema.json", "LearnedTargets.schema.json",
+                "PieceList.schema.json",
                 "PluginManifest.schema.json", "ProjectManifest.schema.json",
                 "Room.schema.json",
             ])

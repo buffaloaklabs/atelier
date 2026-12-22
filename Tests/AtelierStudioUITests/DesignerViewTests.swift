@@ -90,6 +90,49 @@
                 DesignerText.stage(.saved(isValid: false, score: 0.4), model: "m", now: Date()) == "Saved · INVALID")
         }
 
+        /// The strip is a line taller while a layout's card carries its products (decision 1234).
+        @Test func theStripMakesRoomForTheProductsLine() async throws {
+            let model = await model()
+            func stripHeight() -> CGFloat {
+                NSHostingView(rootView: LayoutStrip(model: model).frame(width: 900)).fittingSize.height
+            }
+            var run = DesignRunState(
+                kind: .design, roomSlug: "living-rect", modelName: "made-up:model",
+                cards: [
+                    .init(id: 0, title: "Japandi", stage: .saved(isValid: true, score: 0.8), variant: "no-lamps"),
+                    .init(id: 1, title: "Retro", stage: .saved(isValid: true, score: 0.8), variant: "not-listed"),
+                ])
+            model.designRun = run
+            #expect(stripHeight() == LayoutStrip.height)
+            run.cards[0].products = "Products: 9 of 14 items, $6,240"
+            run.cards[1].products = "Products: 12 of 14 items, $11,899.50"
+            model.designRun = run
+            #expect(stripHeight() == LayoutStrip.height + LayoutStrip.productsLineHeight)
+            layOut(LayoutStrip(model: model))
+            layOut(RunCard(model: model, card: run.cards[1], run: run, width: 124, showsStop: false))
+            // The canvas does not move under an item being dragged: the strip changes when the drag ends.
+            let armchair = try #require(model.session?.layout.item("armchair-1"))
+            let lines = run.cards.map(\.products)
+            func show(_ products: [String?]) {
+                for index in run.cards.indices { run.cards[index].products = products[index] }
+                model.designRun = run
+            }
+            for (before, during) in [([nil, nil], lines), (lines, [nil, nil])] {
+                show(before)
+                let height = stripHeight()
+                model.beginDrag(itemID: "armchair-1", at: armchair.position)
+                #expect(model.isDragging)
+                show(during)
+                #expect(stripHeight() == height)
+                model.cancelDrag()
+                #expect(stripHeight() != height)
+            }
+            show(lines)
+            run.kind = .critique
+            model.designRun = run
+            #expect(stripHeight() == LayoutStrip.height)
+        }
+
         @Test func theModelCallsViewInEachState() async throws {
             let tally = CallTally(subscription: 37, privateCloudCompute: 2, api: 0, sinceLaunch: 4, launchCap: 100)
             #expect(

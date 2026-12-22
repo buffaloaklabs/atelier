@@ -1,0 +1,58 @@
+{
+  "events": [
+    {"date": "2026-12-01T10:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "fa4c31bf10f3db493f498aeb582cc4952185c2f2dfa8617432deb4f81733c206", "plainScore": 0.94, "readings": {"ceilingLightShare": 0, "floated": 0.5, "lowness": 0.3, "plants": 1}, "ruleScores": {"balance": 0.97, "lightingLayers": 0.84}}, "stars": 5, "type": "rated"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-02T11:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "b91fe7324494dbbfc9bfa545d9ee132e94c567f1c49fcba789a80937f5eea297", "plainScore": 0.9, "readings": {"ceilingLightShare": 0, "floated": 0.55, "lowness": 0.32, "plants": 1}, "ruleScores": {"balance": 0.93, "lightingLayers": 0.8}}, "stars": 4, "type": "rated"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-03T12:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "265d015483fdc820d456bd27ba7f376f2c189038c99b86b65c85bdd7b6b365f6", "plainScore": 0.97, "readings": {"ceilingLightShare": 0, "floated": 0.6, "lowness": 0.35, "plants": 1}, "ruleScores": {"balance": 1, "lightingLayers": 0.87}}, "stars": 5, "type": "rated"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-04T13:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "e2f0debb01063d37117cf5c6e6ff5a56e93aa6004072f21233f753c21aa2610d", "plainScore": 0.88, "readings": {"ceilingLightShare": 0, "floated": 0.6, "lowness": 0.35, "plants": 2}, "ruleScores": {"balance": 0.91, "lightingLayers": 0.78}}, "stars": 4, "type": "rated"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-05T14:15:00.000Z", "house": "made-up", "kind": {"run": "design-20261209-1432", "snapshot": {"digest": "fbfd90b4c2d547707c426d3128a27e4221ec5554c105a1cf34a4a9840d58e5a0", "plainScore": 0.92, "profileID": "japandi", "readings": {"ceilingLightShare": 0, "floated": 0.65, "lowness": 0.38, "plants": 2}, "ruleScores": {"balance": 0.95, "lightingLayers": 0.82}}, "type": "kept"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1, "variant": "japandi-20261209-1432"},
+    {"date": "2026-12-06T15:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "54a7447c62782bec244177c2be9c4b2200009f058c7a3672a2fbedf28f1d98a1", "plainScore": 0.95, "readings": {"ceilingLightShare": 0, "floated": 0.7, "lowness": 0.4, "plants": 3}, "ruleScores": {"balance": 0.98, "lightingLayers": 0.85}}, "stars": 5, "type": "rated"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-07T16:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "e3e902f7d09ebdb2567849856e15e0f3976c0b3196f29b6cae02cd66058b2ae9", "plainScore": 0.86, "readings": {"ceilingLightShare": 0, "floated": 0.75, "lowness": 0.42, "plants": 4}, "ruleScores": {"balance": 0.89, "lightingLayers": 0.76}}, "stars": 4, "type": "rated"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-08T17:15:00.000Z", "house": "made-up", "kind": {"run": "design-20261212-1432", "snapshot": {"digest": "770a7a8bae191ee7da144e46a5ad95d366944277f28044d32fb3fc46e043a49e", "plainScore": 0.96, "profileID": "japandi", "readings": {"ceilingLightShare": 0, "floated": 0.8, "lowness": 0.45, "plants": 4}, "ruleScores": {"balance": 0.99, "lightingLayers": 0.86}}, "type": "kept"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1, "variant": "japandi-20261212-1432"},
+    {"date": "2026-12-09T10:15:00.000Z", "house": "made-up", "kind": {"run": "design-20261213-1432", "snapshot": {"digest": "9c63a394b659ff26828aba5fc4caff8e36cdde75743c6468c9c7e7cb86b04c96", "plainScore": 0.93, "profileID": "japandi", "readings": {"ceilingLightShare": 0, "floated": 0.9, "lowness": 0.5, "plants": 5}, "ruleScores": {"balance": 0.96, "lightingLayers": 0.83}}, "type": "kept"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1, "variant": "japandi-20261213-1432"},
+    {"date": "2026-12-10T11:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "be56e463407b22fc8e5ae448257032fdb9bea318ccf676a57b5c7fe0df34f2ea", "plainScore": 0.91, "readings": {"floated": 0.6, "plants": 1}, "ruleScores": {"balance": 0.94, "lightingLayers": 0.81}}, "stars": 4, "type": "rated"}, "room": "made-up-bedroom", "roomType": "bedroom", "schemaVersion": 1},
+    {"date": "2026-12-11T12:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "75340820e667f8d9f1a5f7ddac1831d830910c56d7f2725240dafbac16c8ed19", "plainScore": 0.89, "readings": {"floated": 0.7, "plants": 3}, "ruleScores": {"balance": 0.92, "lightingLayers": 0.79}}, "stars": 5, "type": "rated"}, "room": "made-up-bedroom", "roomType": "bedroom", "schemaVersion": 1},
+    {"date": "2026-12-12T13:15:00.000Z", "house": "made-up", "kind": {"run": "design-20261216-1432", "snapshot": {"digest": "eac2308bfdc19c41458bdf605313c6f980d9f7889dee987fd360e4e8e410adc3", "plainScore": 0.95, "profileID": "japandi", "readings": {"floated": 0.8, "plants": 4}, "ruleScores": {"balance": 0.98, "lightingLayers": 0.85}}, "type": "kept"}, "room": "made-up-bedroom", "roomType": "bedroom", "schemaVersion": 1, "variant": "japandi-20261216-1432"},
+    {"date": "2026-12-13T14:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "3a916ee6979fdd341f82e8a85526e2aab39f1b3436cce5d17da46cbf2c9cafdf", "plainScore": 0.82, "readings": {"ceilingLightShare": 0.5, "floated": 0, "lowness": 0.05, "plants": 0}, "ruleScores": {"balance": 0.85, "lightingLayers": 0.72}}, "stars": 1, "type": "rated"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-14T15:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "7528f90c1a224232ade576c61aacc2a0f37e102e82e046d32f951d348f072686", "plainScore": 0.9, "readings": {"ceilingLightShare": 1, "floated": 0.1, "lowness": 0.8, "plants": 1}, "ruleScores": {"balance": 0.93, "lightingLayers": 0.8}}, "stars": 2, "type": "rated"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-15T16:15:00.000Z", "house": "made-up", "kind": {"run": "design-20261207-0915", "snapshot": {"digest": "86180f2a7652bed3c7202167fd8208df2a857eec7c74db5a01a891e8ae051176", "plainScore": 0.87, "profileID": "eclectic-bohemian", "readings": {"ceilingLightShare": 0.5, "floated": 0.7, "lowness": 0.95, "plants": 0}, "ruleScores": {"balance": 0.9, "lightingLayers": 0.77}}, "type": "discarded"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1, "variant": "eclectic-bohemian-20261207-0915"},
+    {"date": "2026-12-16T17:15:00.000Z", "house": "made-up", "kind": {"note": "", "snapshot": {"digest": "fb4f7499b25913b9b86e5d215745ef050837af558dae99494820f6b199d25a54", "plainScore": 0.79, "readings": {"floated": 0, "plants": 0}, "ruleScores": {"balance": 0.82, "lightingLayers": 0.69}}, "stars": 2, "type": "rated"}, "room": "made-up-bedroom", "roomType": "bedroom", "schemaVersion": 1},
+    {"date": "2026-12-17T10:15:00.000Z", "house": "made-up", "kind": {"run": "design-20261209-0915", "snapshot": {"digest": "140ef3b28ab80f248728564ac1951a0c648f92093a68c46bee88859e4f27c13b", "plainScore": 0.91, "profileID": "eclectic-bohemian", "readings": {"floated": 0.2, "plants": 2}, "ruleScores": {"balance": 0.94, "lightingLayers": 0.81}}, "type": "discarded"}, "room": "made-up-bedroom", "roomType": "bedroom", "schemaVersion": 1, "variant": "eclectic-bohemian-20261209-0915"},
+    {"date": "2026-12-18T11:15:00.000Z", "house": "made-up", "kind": {"run": "design-20261210-0915", "snapshot": {"digest": "79d7e57cf9d29a016aa68f696d69257a50642d0167cbc5e41a27a1d96cb17474", "plainScore": 0.84, "profileID": "eclectic-bohemian", "readings": {"floated": 0.25, "plants": 1}, "ruleScores": {"balance": 0.87, "lightingLayers": 0.74}}, "type": "discarded"}, "room": "made-up-bedroom", "roomType": "bedroom", "schemaVersion": 1, "variant": "eclectic-bohemian-20261210-0915"},
+    {"date": "2026-12-16T12:15:00.000Z", "house": "made-up", "kind": {"after": {"floated": 0.6}, "before": {"floated": 0.2}, "itemKinds": ["sofa"], "operations": ["move", "rotate"], "run": "design-20261205-1432", "type": "handEdited"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-17T13:15:00.000Z", "house": "made-up", "kind": {"after": {"floated": 0.67}, "before": {"floated": 0.33}, "itemKinds": ["armchair"], "operations": ["move", "rotate"], "run": "design-20261206-1432", "type": "handEdited"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1},
+    {"date": "2026-12-18T14:15:00.000Z", "house": "made-up", "kind": {"after": {"floated": 0.5}, "before": {"floated": 0}, "itemKinds": ["armchair"], "operations": ["move", "rotate"], "run": "design-20261207-1432", "type": "handEdited"}, "room": "made-up-den", "roomType": "livingRoom", "schemaVersion": 1}
+  ],
+  "learned": {
+    "declined": [],
+    "history": [
+      {
+        "action": "accepted",
+        "date": "2026-12-08T18:00:00.000Z",
+        "tendency": {
+          "measure": "plants",
+          "minimum": 1
+        }
+      }
+    ],
+    "schemaVersion": 1,
+    "targets": [
+      {
+        "acceptedAt": "2026-12-08T18:00:00.000Z",
+        "disliked": 5,
+        "liked": 8,
+        "roomTypes": [
+          "bedroom",
+          "livingRoom"
+        ],
+        "tendency": {
+          "measure": "plants",
+          "minimum": 1
+        }
+      }
+    ]
+  },
+  "ratings": [
+    {"current": true, "note": "Easy to walk through.", "stars": 4, "variant": "good"},
+    {"current": false, "note": "Too dark in the evening.", "stars": 2, "variant": "no-lamps"}
+  ]
+}

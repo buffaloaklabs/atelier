@@ -475,8 +475,9 @@
             }
         }
     }
-    /// The piece sheet's STYLE section (decisions 1060, 1066 and 1069): the reading in force in words and where it came
-    /// from, the owner's marks per style, and Judge Style, which asks for the judge's model first when none is chosen.
+    /// The piece sheet's STYLE section (decisions 1060, 1066, 1069 and 1399): the reading in force as a settled result,
+    /// where it came from and what it does, then controls named for the state: the owner's marks per style, the way back
+    /// to the judge's reading, and the judge, which asks for its model first when none is chosen.
     struct PieceStyleArea: View {
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
@@ -485,28 +486,24 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeading("STYLE")
-                if let style = piece.style {
-                    Text(PieceStyleText.verdicts(style, profiles: model.pieceStyleProfiles))
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(PieceStyleText.origin(style))
-                        .font(.caption)
-                        .foregroundStyle(colors.secondaryText)
-                } else {
-                    Text("No style reading yet.")
-                        .font(.callout)
-                        .foregroundStyle(colors.secondaryText)
-                }
-                HStack(spacing: 8) {
-                    choiceMenu
-                    if piece.style?.choice != nil {
-                        Button("Clear My Choice") { model.clearPieceStyleChoice(of: piece.id) }
-                            .controlSize(.small)
-                            .help("Remove your choice; the judge's reading, if any, shows again")
+                VStack(alignment: .leading, spacing: 3) {
+                    if let style = piece.style {
+                        Text(PieceStyleText.headline(style, profiles: model.pieceStyleProfiles))
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(colors.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let also = PieceStyleText.alsoLine(style, profiles: model.pieceStyleProfiles) {
+                            caption(also)
+                        }
+                        caption(PieceStyleText.origin(style))
+                    } else {
+                        Text(PieceStyleText.noStyle)
+                            .font(.callout)
+                            .foregroundStyle(colors.secondaryText)
                     }
-                    Spacer(minLength: 0)
-                    judgeControl
+                    caption(PieceStyleText.effect).help(PieceStyleText.effectHelp)
                 }
+                controls
                 if model.judgingPieceIDs.contains(piece.id) {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
@@ -533,13 +530,61 @@
             }
         }
 
+        private func caption(_ words: String) -> some View {
+            Text(words)
+                .font(.caption)
+                .foregroundStyle(colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        /// With no reading the judge comes first, the main control; over a reading nothing needs doing, so every
+        /// control is quiet (decision 1399).
+        @ViewBuilder
+        private var controls: some View {
+            if piece.style == nil {
+                HStack(spacing: 8) {
+                    judgeControl.buttonStyle(.borderedProminent)
+                    choiceMenu
+                }
+            } else {
+                // One row when it fits, else the way back to the judge's reading on a row of its own.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        choiceMenu
+                        clearButton
+                        Spacer(minLength: 0)
+                        judgeControl
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 10) {
+                            choiceMenu
+                            Spacer(minLength: 0)
+                            judgeControl
+                        }
+                        clearButton
+                    }
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+
+        @ViewBuilder
+        private var clearButton: some View {
+            if let clear = PieceStyleText.clearLabel(piece.style) {
+                Button(clear) { model.clearPieceStyleChoice(of: piece.id) }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("Remove your choice; the judge's reading, if any, shows again")
+            }
+        }
+
         /// One submenu per style, marking it typical, compatible or neither; the owner's choice wins over the judge's.
         private var choiceMenu: some View {
-            Menu("Choose Style") {
+            Menu(PieceStyleText.changeLabel(piece.style)) {
                 ForEach(model.pieceStyleProfiles, id: \.id) { profile in
                     let verdict = piece.style?.verdict(for: profile.id)
                     Menu(
-                        profile.title
+                        PieceStyleText.title(of: profile, starts: true)
                             + (verdict == .typical ? " — typical" : verdict == .compatible ? " — compatible" : "")
                     ) {
                         Button("Typical") { model.markPieceStyle(profile.id, as: .typical, of: piece.id) }
@@ -557,16 +602,23 @@
         private var judgeControl: some View {
             let block = model.judgeStyleBlock(for: piece.id)
             if let chosen = model.chosenStyleJudgeModel {
-                Button("Judge Style") { model.judgePieceStyle(piece.id) }
-                    .controlSize(.small)
-                    .disabled(block != nil)
-                    .help(block ?? "Ask \(chosen) for this piece's style: one model call, counted in the ledger.")
+                Button(PieceStyleText.judgeLabel(piece.style, asksForModel: false)) {
+                    model.judgePieceStyle(piece.id)
+                }
+                .controlSize(.small)
+                .disabled(block != nil)
+                .help(
+                    block
+                        ?? "Ask \(ModelNameText.readable(chosen)) for this piece's style: one model call, counted "
+                        + "in the ledger.")
             } else {
-                // No model chosen yet: Judge Style asks for one first, and the choice is kept (decision 1069).
-                Menu("Judge Style…") {
+                // No model chosen yet: the judge's control asks for one first, and the choice is kept (decision 1069).
+                Menu(PieceStyleText.judgeLabel(piece.style, asksForModel: true)) {
                     Section("Judge with") {
                         ForEach(model.styleJudgeModelNames, id: \.self) { name in
-                            Button(name) { model.judgePieceStyle(piece.id, modelName: name) }
+                            Button(ModelNameText.readable(name)) {
+                                model.judgePieceStyle(piece.id, modelName: name)
+                            }
                         }
                     }
                 }

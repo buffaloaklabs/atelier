@@ -74,6 +74,8 @@
 
         @ViewBuilder private var content: some View {
             switch state.phase {
+            case .waitingToRead:
+                Label(ListingSheetText.waitingToRead, systemImage: "clock").foregroundStyle(.secondary)
             case .reading:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -180,7 +182,8 @@
             HStack {
                 Spacer()
                 switch state.phase {
-                case .reading, .findingModel, .waitingToGenerate, .waitingForOther, .retextured, .placing:
+                case .waitingToRead, .reading, .findingModel, .waitingToGenerate, .waitingForOther, .retextured,
+                    .placing:
                     Button("Stop Importing", role: .destructive) { model.cancelListing() }
                     Button("Close") { model.closeListingSheet() }.keyboardShortcut(.cancelAction)
                 case .review(_, let search):
@@ -354,6 +357,7 @@
             "This month: \(offer.monthToDate.words) of \(offer.cap.words)"
         }
 
+        static let waitingToRead = "Waiting while other pages are read; it is read by itself."
         static let waitingToGenerate =
             "Confirmed. It starts when one of the generations under way ends; at most three run at once."
         static let waitingForOther =

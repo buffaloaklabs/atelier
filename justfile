@@ -179,6 +179,9 @@ mac-app-shots:
     swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
     # A made-up before and after plan of one room, for the room update's review (decision 1048).
     swift run atelier capture synthesize-magicplan --room living-rect --output "$PWD/build/import-shot/update-before" --after "$PWD/build/import-shot/update-after" >&2
+    # The taste shots' data directory, always empty: a launch with `--taste-script` keeps its made-up log elsewhere.
+    rm -r -f "${PWD:?}/build/taste-shot"
+    mkdir -p build/taste-shot
     # A made-up object capture: placeholder files that are not photos and a made-up chair of boxes as the phone's model,
     # turned and off center; a stand-in processor builds from it, so no launch runs photogrammetry (decision 428).
     rm -rf build/capture-shot
@@ -248,6 +251,8 @@ mac-app-shots:
         # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call). The section's
         # thumbnails show a made-up textured chair drawn and a made-up rug image (decision 1395).
         shot living-rect-pieces --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --rug-image rug-1
+        # The search field over the pieces (decision 1416).
+        shot living-rect-piece-search --fixture-house "$house" --room living-rect --layout good --piece-search "harbor sofa"
         # The piece sheet draws the piece's model with its textures: a made-up textured chair attached at launch
         # (decision 682); the sheet without a model draws its placeholder.
         shot living-rect-piece-sheet --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --edit-piece reading-lounge-chair
@@ -270,6 +275,30 @@ mac-app-shots:
         # script's made-up robots.txt allowed it, the page never loading, and the line and setting under the section;
         # the ranked list ends in the row counting the products still to find (decision 1144).
         shot living-rect-suggest-auto-read --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script-auto-read.json" --suggest sofa-1 --suggest-auto-read
+        # Products over the same index: every item of the layout with its product, the total and the credits, then the
+        # total over a room budget with `example-furniture`'s credited chair EF-4 pinned to the two armchairs, and
+        # Import All…'s question over scripted listing services that start nothing
+        # (decision 1235). The data directory is under `build/`, where the shopping list goes.
+        products_shot() {
+            local name="$1"
+            shift
+            ATELIER_DATA_DIR="$PWD/build/products-shot-data" shot "$name" --fixture-house "$house" --room living-rect --layout good --products "$@"
+        }
+        rm -rf build/products-shot-data
+        mkdir -p build/products-shot-data
+        auto_read="$PWD/Fixtures/studio/listing-script-auto-read.json"
+        products_shot living-rect-products --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json"
+        products_shot living-rect-products-budget --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --catalogs-demo --pin-product armchair-1=example-furniture-ce148fd94c --room-budget 4000 --products-select armchair-1
+        products_shot living-rect-products-import-all --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$auto_read" --products-import-all
+        # With the made-up products of `products-script.json`: a table lamp whose resize is offered, a tree whose resize is
+        # refused, and pendants with no size, the first being read over the script's page, which never loads.
+        gaps="$PWD/Fixtures/studio/products-script.json"
+        products_shot living-rect-products-resize --suggestion-script "$gaps" --products-select table-lamp-1
+        products_shot living-rect-products-resize-refused --suggestion-script "$gaps" --products-select plant-1
+        products_shot living-rect-products-size-unknown --suggestion-script "$gaps" --listing-script "$auto_read" --products-auto-read
+        # Beside the two made-up plugins: `example-home`'s expired sofa EH-1 pinned to the sofa, and
+        # `example-furniture`'s credited chair EF-4 to the two armchairs; and the shopping list written.
+        products_shot living-rect-products-pinned --suggestion-script "$gaps" --catalogs-demo --pin-product sofa-1=example-home-54ef0b304d --pin-product armchair-1=example-furniture-ce148fd94c --products-select sofa-1 --export-shopping-list
         # Settings' Catalogs pane over two made-up plugins installed in a temporary data directory (decision 954): the
         # installed plugins with their terms and what they still need, the install review of the sample plugin, the
         # removal question, and Suggest… crediting a source and marking the expired products it was asked to show
@@ -383,6 +412,16 @@ mac-app-shots:
         # Judge Styles of All Pieces… over a stand-in judge whose calls never answer, no model call (decision 1396).
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judge-all-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --piece-model reading-lounge-chair --judge-all-styles ask
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judging-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --piece-model reading-lounge-chair --judge-all-styles judging
+        # The stars and Settings' Taste tab over a made-up taste log, which each launch installs in a temporary folder of
+        # its own (decision 1251): a rating of the layout as it is, one of a layout edited since, the Stars row of Compare
+        # All, and the tab from its top, from its end, and from its end with Not proposed unfolded.
+        taste="$PWD/Fixtures/studio/taste-script.json"
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" shot living-rect-rated --fixture-house "$house" --room living-rect --layout good --taste-script "$taste"
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" shot living-rect-rated-stale --fixture-house "$house" --room living-rect --layout no-lamps --taste-script "$taste"
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" shot living-rect-compare-stars --fixture-house "$house" --room living-rect --layout no-lamps --taste-script "$taste" --compare-all
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" TZ=America/Los_Angeles shot living-rect-taste --fixture-house "$house" --room living-rect --layout good --taste-script "$taste" --taste-pane
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" TZ=America/Los_Angeles shot living-rect-taste-accepted --fixture-house "$house" --room living-rect --layout good --taste-script "$taste" --taste-pane --taste-pane-section accepted
+        ATELIER_DATA_DIR="$PWD/build/taste-shot" TZ=America/Los_Angeles shot living-rect-taste-not-proposed --fixture-house "$house" --room living-rect --layout good --taste-script "$taste" --taste-pane --taste-pane-section not-proposed
         # Designer runs and critiques replay a made-up script: no model call, no ledger entry (decision 377). The data
         # directory is under `build/`, so no personal profile of the owner's reaches the style list, and the time zone
         # is fixed, so the names read `…-1432`.
@@ -392,6 +431,8 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designer-empty --fixture-house "$house" --room living-rect --layout style-japandi --design-script "$script" --designer-sheet --design-styles japandi,mid-century-modern,none
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designing --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,mid-century-modern,classical-symmetry,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
+        # The same over the made-up suggestion index: each saved card's products and their total (decision 1234).
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed-products --fixture-house "$house" --room living-rect --layout good --design-script "$script" --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z
         # The room in 3D in the canvas's place, Send to Vision Pro in its corner (decision 834).
         shot living-rect-3d --fixture-house "$house" --room living-rect --layout good --show-3d

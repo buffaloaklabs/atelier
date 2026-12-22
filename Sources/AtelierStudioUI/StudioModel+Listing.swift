@@ -9,6 +9,8 @@
         /// or made, each step running in the background, and the sheet opened only for the owner's decisions.
         struct ListingRow: Identifiable, Equatable {
             enum Phase: Equatable {
+                /// Started by Import All, and waiting for a place among the pages being read (decision 1231).
+                case waitingToRead
                 case reading
                 /// The page read, and the model search's result once it is done.
                 case review(ListingReview, ModelSearch?)
@@ -146,6 +148,7 @@
         /// What row `id` is doing, for its icon and hint (decision 610).
         func importStatus(_ row: ListingRow) -> ImportRowStatus {
             switch row.phase {
+            case .waitingToRead: return .waitingToRead
             case .reading: return .working("Reading the page…")
             case .findingModel(let step): return .working(step)
             case .review(let review, nil):
@@ -209,11 +212,12 @@
         /// Adds a row for `url` and reads the page in the background; given a `pageLoader` for a page captured in
         /// Safari (`SnapshotPageLoader`), reads that page and never loads it again, keeping the waiting product's
         /// `queuedID` (decision 506). A waiting product already started is not started twice. `services` stands in for
-        /// the model's own, for a scripted launch's rows (decision 616).
+        /// the model's own, for a scripted launch's rows (decision 616). `inLine`, Import All's, waits for a place in
+        /// `pageReadLine` before the page is read (decision 1231).
         @discardableResult
         func startListing(
             url: URL, pageLoader: (any ProductPageLoading)? = nil, queuedID: UUID? = nil, name: String? = nil,
-            services given: ListingServices? = nil
+            services given: ListingServices? = nil, inLine: Bool = false
         ) -> UUID? {
             guard var services = given ?? listingServices else { return nil }
             if let pageLoader { services.pageLoader = pageLoader }
@@ -223,18 +227,28 @@
             }
             if let queuedID, let existing = listingRows.first(where: { $0.queuedID == queuedID }) { return existing.id }
             let folder = Self.newListingFolder()
-            let row = ListingRow(
+            var row = ListingRow(
                 url: url, name: name ?? url.host() ?? url.absoluteString, phase: .reading, workFolder: folder,
                 queuedID: queuedID)
+            let reads = !inLine || pageReadLine.request(row.id)
+            if !reads { row.phase = .waitingToRead }
             listingRows.insert(row, at: 0)
             listingRowServices[row.id] = services
-            let job = ListingJob(url: url, services: services, workFolder: folder)
-            listingJobs[row.id] = job
-            let id = row.id
+            listingJobs[row.id] = ListingJob(url: url, services: services, workFolder: folder)
+            if reads { readListingPage(row.id) }
+            return row.id
+        }
+
+        /// Reads row `id`'s page, then looks for its model. Its place in `pageReadLine`, if it had one, goes to the
+        /// next row in line once the page is read.
+        private func readListingPage(_ id: UUID) {
+            guard let job = listingJobs[id], let url = listingRow(id)?.url else { return }
+            updateListingRow(id) { $0.phase = .reading }
             let model = pieceExtractor?.modelNames.first
             runListing(id) { studio in
                 do throws(ListingFailure) {
                     let review = try await job.read(extractionModel: model)
+                    studio.leavePageReadLine(id)
                     guard studio.listingRow(id) != nil else { return }
                     studio.updateListingRow(id) {
                         $0.review = review
@@ -243,10 +257,14 @@
                     }
                     await studio.searchListing(id)
                 } catch {
+                    studio.leavePageReadLine(id)
                     studio.fail(id, error)
                 }
             }
-            return id
+        }
+
+        private func leavePageReadLine(_ id: UUID) {
+            for next in pageReadLine.finish(id) { readListingPage(next) }
         }
 
         nonisolated static func newListingFolder() -> URL {
@@ -529,6 +547,7 @@
             listingStopping.remove(id)
             endListingPrompt(id)
             for next in generationLine.finish(id) { startGeneration(next) }
+            leavePageReadLine(id)
             if row.phase != .placing, FileManager.default.fileExists(atPath: row.workFolder.path) {
                 try? FileManager.default.removeItem(at: row.workFolder)
             }
