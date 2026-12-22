@@ -528,6 +528,19 @@ struct ClosetAttachTests {
         )
     }
 
+    @Test func aRoomWithItsOwnClosetIsKeptByDefault() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let hall = try addHall(try traps(in: setup), in: setup)
+        let contents = HouseClosetAttach.contents(of: hall.slug, house: setup.house)
+        #expect(contents == .init(layouts: 1, items: 0, closets: 1))
+        #expect(!HouseClosetAttach.removesByDefault(contents))
+        #expect(ClosetText.contents(contents) == "1 layout, 0 items, 1 closet")
+        #expect(
+            ClosetText.contents(.init(layouts: 1, items: 0, unreadable: 1, closets: 2))
+                == "1 layout, 0 items, 2 closets, 1 that can't be read")
+    }
+
     @Test func repeatingTheAttachIsSafe() throws {
         let setup = try setUp()
         defer { setup.remove() }
@@ -550,6 +563,129 @@ struct ClosetAttachTests {
         #expect(try setup.house.rooms().map(\.slug) == [hall])
         let found = try setup.library.record(record.id).rooms[try index("Closet", in: record)]
         #expect(found.attachments?.count == 1)
+    }
+
+    /// The closet's room as one added before decision 1040, with no `sourceUID`.
+    private func dropSourceUID(ofRoom slug: String, in setup: Setup) throws {
+        let store = try setup.house.store(forRoom: slug)
+        let room = try store.room()
+        var older = room
+        older.sourceUID = nil
+        try store.replaceRoom(
+            with: older, expecting: room,
+            recording: HistoryEntry(
+                timestamp: date, variant: try store.manifest().activeVariant,
+                roomAnswer: .ceilingHeight(room.ceilingHeight), actor: .user))
+    }
+
+    @Test func aRoomWithoutASourceIDCanBeAttachedAgain() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (_, hall, closet) = try closetAsARoom(in: setup)
+        try dropSourceUID(ofRoom: closet, in: setup)
+        let candidate = try #require(candidates(closet, in: setup).first)
+        #expect(candidate.closet.sourceUID == nil)
+        for removing in [false, true] {
+            // Still offered while the room is there.
+            #expect(candidates(closet, in: setup) == [candidate])
+            let outcome = try HouseClosetAttach.attach(
+                closet, to: candidate, removingRoom: removing, house: setup.house, imports: setup.library,
+                trash: trash(in: setup), at: date)
+            #expect(outcome == .init(closetID: "closet-1", removed: removing, warnings: []))
+        }
+        let store = try setup.house.store(forRoom: hall)
+        #expect(try store.room().closets?.count == 1)
+        #expect(try store.history().count == 1)
+    }
+
+    /// The closet was removed and another took its ID: the attach is made, not taken for done, and the room is not
+    /// thrown away for a closet that is not there.
+    @Test func aReusedIDIsNotTheClosetWithoutASourceID() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (record, hall, closet) = try closetAsARoom(in: setup)
+        try dropSourceUID(ofRoom: closet, in: setup)
+        let candidate = try #require(candidates(closet, in: setup).first)
+        func attach() throws -> HouseClosetAttach.Outcome {
+            try HouseClosetAttach.attach(
+                closet, to: candidate, removingRoom: true, house: setup.house, imports: setup.library,
+                trash: trash(in: setup), at: date)
+        }
+        let index = try index("Closet", in: record)
+        var stored = try setup.library.record(record.id)
+        stored.rooms[index].attach(ClosetAttachment(slug: hall, closetID: "closet-1", ceilingUnconfirmed: true))
+        try setup.library.save(stored)
+        // Another closet, over part of this one, has the ID, so this one is refused and its room kept.
+        let store = try setup.house.store(forRoom: hall)
+        let before = try store.room()
+        var other = candidate.closet
+        let far = try #require(other.outline.map(\.x).max())
+        other.outline = other.outline.map { $0.x == far ? Vec2(x: far - 1, z: $0.z) : $0 }
+        _ = try ImportLibrary.addCloset(other, to: before, in: store, at: date)
+        #expect(candidates(closet, in: setup).isEmpty)
+        #expect(throws: ImportLibraryError.self) { try attach() }
+        #expect(try setup.house.rooms().map(\.slug) == [hall, closet])
+        // With the ID free again, the closet takes it, and its own ceiling replaces what was recorded.
+        let with = try store.room()
+        try store.replaceRoom(
+            with: try with.answering(.removeCloset(closetID: "closet-1")), expecting: with,
+            recording: HistoryEntry(
+                timestamp: date, variant: try store.manifest().activeVariant,
+                roomAnswer: .removeCloset(closetID: "closet-1"), actor: .user))
+        #expect(try attach() == .init(closetID: "closet-1", removed: true, warnings: []))
+        #expect(try store.room().closets?.first.map { isHallCloset($0) } == true)
+        #expect(
+            try setup.library.record(record.id).rooms[index].attachments
+                == [ClosetAttachment(slug: hall, closetID: "closet-1", ceilingUnconfirmed: false)])
+    }
+
+    @Test func aCandidateOfAnotherRoomIsRefused() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (_, hall, closet) = try closetAsARoom(in: setup)
+        let candidate = try #require(candidates(closet, in: setup).first)
+        #expect(candidate.slug == closet)
+        #expect(throws: ImportLibraryError.closetOfAnotherRoom(closet)) {
+            try HouseClosetAttach.attach(
+                hall, to: candidate, removingRoom: true, house: setup.house, imports: setup.library,
+                trash: trash(in: setup), at: date)
+        }
+        #expect(try setup.house.store(forRoom: hall).room().closets == nil)
+        #expect(try setup.house.rooms().map(\.slug) == [hall, closet])
+    }
+
+    /// The room stays until its attachment is recorded, and its ceiling to measure is carried to the closet.
+    @Test func aFailedRecordKeepsTheRoom() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.hallPlan(neighborCeiling: nil), in: setup)
+        let hall = try addHall(record, in: setup, closets: []).slug
+        let closet = try addCloset(record, in: setup)
+        var stored = try setup.library.record(record.id)
+        // As it is while nobody has measured the room's ceiling.
+        stored.rooms[1].houseUnconfirmed = [.ceiling]
+        try setup.library.save(stored)
+        let candidate = try #require(candidates(closet, in: setup).first)
+        func attach() throws -> HouseClosetAttach.Outcome {
+            try HouseClosetAttach.attach(
+                closet, to: candidate, removingRoom: true, house: setup.house, imports: setup.library,
+                trash: trash(in: setup), at: date)
+        }
+        let folder = setup.library.url.appending(path: record.id).path
+        chmod(folder, 0o555)
+        defer { chmod(folder, 0o755) }
+        let failed = try attach()
+        #expect(failed.closetID == "closet-1" && !failed.removed)
+        #expect(failed.warnings.count == 1)
+        #expect(failed.warnings.first?.hasPrefix("The import record could not be marked: ") == true)
+        #expect(try setup.house.rooms().map(\.slug) == [hall, closet])
+        chmod(folder, 0o755)
+        #expect(try attach() == .init(closetID: "closet-1", removed: true, warnings: []))
+        #expect(
+            try setup.library.record(record.id).rooms[1].attachments
+                == [ClosetAttachment(slug: hall, closetID: "closet-1", ceilingUnconfirmed: true)])
+        #expect(
+            setup.library.pending(forRoom: hall).unconfirmed.contains(.closetCeiling(closetID: "closet-1")))
     }
 
     @Test func aFailedTrashIsAWarning() throws {

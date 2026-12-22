@@ -100,12 +100,16 @@ public enum ClosetText {
         "Also remove the room \(name)"
     }
 
-    /// What the room holds: "2 layouts, 5 items", and how many of its layouts cannot be read, when any.
+    /// What the room holds: "2 layouts, 5 items", then its own closets and how many of its layouts cannot be read,
+    /// when any.
     public static func contents(_ contents: HouseClosetAttach.Contents) -> String {
         var parts = [
             "\(contents.layouts) layout\(contents.layouts == 1 ? "" : "s")",
             "\(contents.items) item\(contents.items == 1 ? "" : "s")",
         ]
+        if contents.closets > 0 {
+            parts.append("\(contents.closets) closet\(contents.closets == 1 ? "" : "s")")
+        }
         if contents.unreadable > 0 { parts.append("\(contents.unreadable) that can't be read") }
         return parts.joined(separator: ", ")
     }

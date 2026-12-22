@@ -275,13 +275,16 @@ extension House {
 public enum HouseClosetAttach {
     /// A house room the closet can be attached to, and the closet in that room's frame.
     public struct Candidate: Sendable, Equatable {
+        /// The house room the closet was read from.
+        public var slug: String
         public var parentSlug: String
         public var parentName: String
         public var closet: Closet
         /// The measured thickness of the wall between them, in meters.
         public var gap: Double
 
-        public init(parentSlug: String, parentName: String, closet: Closet, gap: Double) {
+        public init(slug: String, parentSlug: String, parentName: String, closet: Closet, gap: Double) {
+            self.slug = slug
             self.parentSlug = parentSlug
             self.parentName = parentName
             self.closet = closet
@@ -296,11 +299,14 @@ public enum HouseClosetAttach {
         public var items: Int
         /// The layouts that could not be read, whose items are not counted; 1 when the room itself could not be.
         public var unreadable: Int
+        /// The closets the room has of its own, which go with it: a closet has none.
+        public var closets: Int
 
-        public init(layouts: Int, items: Int, unreadable: Int = 0) {
+        public init(layouts: Int, items: Int, unreadable: Int = 0, closets: Int = 0) {
             self.layouts = layouts
             self.items = items
             self.unreadable = unreadable
+            self.closets = closets
         }
     }
 
@@ -335,56 +341,75 @@ public enum HouseClosetAttach {
                     let houseRoom = listed.first(where: { $0.slug == parentSlug }),
                     var parent = magicPlanRoom(parentSlug, in: house)
                 else { continue }
-                if let uid = room.sourceUID { parent.closets?.removeAll { $0.sourceUID == uid } }
-                let found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach)
+                let recorded = record.rooms[index].attachments?.first { $0.slug == parentSlug }
+                let held = parent.closets ?? []
+                parent.closets?.removeAll {
+                    $0.sourceUID == room.sourceUID && ($0.sourceUID != nil || $0.id == recorded?.closetID)
+                }
+                var found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach)
+                // Without a source's ID, a recorded closet of another shape is another closet, which stands in the way.
+                if room.sourceUID == nil, let closet = found.closet, let recorded,
+                    let own = held.first(where: { $0.id == recorded.closetID }), !sameOutline(own, closet)
+                {
+                    parent.closets = held
+                    found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach)
+                }
                 guard var closet = found.closet else { continue }
                 if isTypeAlone(room.name, type: sourceType(ofRoom: index, planXML: plan)) { closet.name = nil }
                 candidates.append(
-                    Candidate(parentSlug: parentSlug, parentName: houseRoom.name, closet: closet, gap: found.gap))
+                    Candidate(
+                        slug: slug, parentSlug: parentSlug, parentName: houseRoom.name, closet: closet, gap: found.gap))
             }
         }
         return candidates
     }
 
-    /// The room's layouts and the items in them.
+    /// The room's layouts, the items in them and the room's own closets.
     public static func contents(of slug: String, house: House) -> Contents {
-        guard let store = try? house.store(forRoom: slug), let variants = try? store.manifest().variants else {
+        guard let store = try? house.store(forRoom: slug), let variants = try? store.manifest().variants,
+            let room = try? store.room()
+        else {
             return Contents(layouts: 0, items: 0, unreadable: 1)
         }
         // Read without validation: a layout that no longer validates still holds its items.
         let layouts = store.rawLayouts()
         return Contents(
             layouts: variants.count, items: layouts.map(\.items.count).reduce(0, +),
-            unreadable: variants.count - layouts.count)
+            unreadable: variants.count - layouts.count, closets: room.closets?.count ?? 0)
     }
 
-    /// Whether the room is removed unless the owner says otherwise: no layout holds an item, and every one was read.
+    /// Whether the room is removed unless the owner says otherwise: no layout holds an item, every one was read, and the
+    /// room has no closet of its own.
     public static func removesByDefault(_ contents: Contents) -> Bool {
-        contents.items == 0 && contents.unreadable == 0
+        contents.items == 0 && contents.unreadable == 0 && contents.closets == 0
     }
 
     /// Attaches the house room `slug` to `candidate`'s room: (1) one `addCloset` answer on the parent, skipped when it
     /// already holds this closet; (2) the attachment on the found room that added `slug`, when it lacks it; (3) with
     /// `removingRoom`, the room to the Trash and its found room offered again, as Delete Room does (decision 725). Only
-    /// the first can fail the call: a failure after it is a warning, and calling again finishes the rest. The room's
-    /// layouts, items, finishes, coverings and answers are not carried.
+    /// the first can fail the call: a failure after it is a warning, and calling again finishes the rest. When the second
+    /// fails the room is kept, since its found room is what the next call records on. The room's layouts, items,
+    /// finishes, coverings, closets and answers are not carried. A candidate read from another room is refused before
+    /// anything is written.
     public static func attach(
         _ slug: String, to candidate: Candidate, removingRoom: Bool, house: House, imports: ImportLibrary,
         trash: any Trashing, at date: Date = Date()
     ) throws(ImportLibraryError) -> Outcome {
+        guard candidate.slug == slug else { throw .closetOfAnotherRoom(candidate.slug) }
         let (store, parent) = try house.closetParent(candidate.parentSlug)
         let origin = imports.adding(slug)
-        let recorded = origin?.record.rooms[origin?.index ?? 0].attachments?.first {
-            $0.slug == candidate.parentSlug
+        let recorded = origin.flatMap { origin in
+            origin.record.rooms[origin.index].attachments?.first { $0.slug == candidate.parentSlug }
         }
         let closetID: String
-        if let existing = attached(candidate.closet, recorded: recorded, in: parent) {
+        let existing = attached(candidate.closet, recorded: recorded, in: parent)
+        if let existing {
             closetID = existing.id
         } else {
             closetID = try ImportLibrary.addCloset(candidate.closet, to: parent, in: store, at: date)
         }
-        var warnings: [String] = []
-        if let origin, recorded?.closetID != closetID {
+        // A closet just added is recorded even under an ID already there, which was another closet's.
+        if let origin, existing == nil || recorded?.closetID != closetID {
             var record = origin.record
             let index = origin.index
             let unconfirmed = ImportLibrary.pending(of: record.rooms[index]).unconfirmed.contains(.ceiling)
@@ -393,16 +418,19 @@ public enum HouseClosetAttach {
             do throws(ImportLibraryError) {
                 try imports.save(record)
             } catch {
-                warnings.append("The import record could not be marked: \(error.description)")
+                return Outcome(
+                    closetID: closetID, removed: false,
+                    warnings: ["The import record could not be marked: \(error.description)"])
             }
         }
-        guard removingRoom else { return Outcome(closetID: closetID, removed: false, warnings: warnings) }
+        guard removingRoom else { return Outcome(closetID: closetID, removed: false, warnings: []) }
         do throws(HouseError) {
             // Already gone when an earlier attach removed it.
             if try house.manifest().rooms.contains(slug) { try house.removeRoom(slug, trash: trash) }
         } catch {
-            return Outcome(closetID: closetID, removed: false, warnings: warnings + [error.description])
+            return Outcome(closetID: closetID, removed: false, warnings: [error.description])
         }
+        var warnings: [String] = []
         do throws(ImportLibraryError) {
             try imports.release(slug)
         } catch {
@@ -412,10 +440,23 @@ public enum HouseClosetAttach {
     }
 
     /// The closet of `parent` that `closet` already is: by the source's ID, or for a room without one by the recorded
-    /// attachment.
+    /// attachment, when the closet of that ID has the same outline: an ID is taken again after its closet is removed.
     private static func attached(_ closet: Closet, recorded: ClosetAttachment?, in parent: Room) -> Closet? {
         if let uid = closet.sourceUID { return parent.closets?.first { $0.sourceUID == uid } }
-        return recorded.flatMap { parent.closet($0.closetID) }
+        return recorded.flatMap { parent.closet($0.closetID) }.flatMap { sameOutline($0, closet) ? $0 : nil }
+    }
+
+    /// How far apart, in meters, the corners of one closet read twice may be. An outline is stored to 0.1 mm, and two
+    /// closets of one room never share one, since they may not overlap.
+    static let sameOutlineTolerance = 0.01
+
+    /// Whether the two outlines have the same corners within `sameOutlineTolerance`, wherever each starts.
+    static func sameOutline(_ one: Closet, _ other: Closet) -> Bool {
+        func holds(_ outline: [Vec2], _ corners: [Vec2]) -> Bool {
+            corners.allSatisfy { corner in outline.contains { $0.distance(to: corner) <= sameOutlineTolerance } }
+        }
+        return one.outline.count == other.outline.count && holds(one.outline, other.outline)
+            && holds(other.outline, one.outline)
     }
 
     private static func magicPlanRoom(_ slug: String, in house: House) -> Room? {

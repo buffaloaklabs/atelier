@@ -400,6 +400,8 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
     case notAdjoining(Int)
     /// A door of the plan's room that leads into the closet has no match in the house room (decision 1322).
     case closetDoorNotInHouseRoom(String, room: String)
+    /// The closet to attach was read from another house room than the one named (decision 1323).
+    case closetOfAnotherRoom(String)
 
     public var description: String {
         switch self {
@@ -415,6 +417,7 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
         case .notAdjoining: "That room does not adjoin a room through a door."
         case .closetDoorNotInHouseRoom(let door, let room):
             "\(door) is not in \(room) as it is in the house. Update the room from this plan first."
+        case .closetOfAnotherRoom(let slug): "That closet was read from another room, \(slug)."
         }
     }
 }
