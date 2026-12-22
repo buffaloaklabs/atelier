@@ -10,7 +10,10 @@ import Foundation
 /// items, openings and features it is about instead, so the only numbers are its score and measurements.
 ///
 /// A finding the owner ignored is neither a failure nor score lost. For a model, one line each names them after the
-/// deferral lines (`acceptedLines(_:)`), with no measurement, note or date (decision 1410).
+/// deferral lines (`acceptedLines(_:)`), with no measurement, note or date (decision 1410). For a person, the header
+/// adds how many are ignored and the score and verdict without ignores, and an "Ignored:" block ends the report, with
+/// each one's value now, the day it was ignored and the owner's note, and each that came back because it got worse
+/// (decision 1411).
 public enum ReportFormatter {
     /// How lengths are written.
     public enum Units: Sendable {
@@ -20,9 +23,11 @@ public enum ReportFormatter {
         case meters
     }
 
-    /// With `verbose`, every rule and every finding is listed, including passes and rules that do not apply.
+    /// With `verbose`, every rule and every finding is listed, including passes and rules that do not apply. The day a
+    /// finding was ignored is printed in `timeZone`.
     public static func text(
-        _ report: RuleReport, room: Room, layout: Layout, verbose: Bool, units: Units = .feetAndInches
+        _ report: RuleReport, room: Room, layout: Layout, verbose: Bool, units: Units = .feetAndInches,
+        timeZone: TimeZone = .current
     ) -> String {
         var lines: [String] = []
         let verdict = report.isValid ? "VALID" : "INVALID"
@@ -31,8 +36,16 @@ public enum ReportFormatter {
             let without = report.softScoreWithoutDeferrals.map { String(format: "%.2f", $0) } ?? "n/a"
             profile = " · profile \(id), \(without) without deferrals"
         }
+        var ignored = ""
+        if units == .feetAndInches, let ignores = report.ignores, let score = report.softScoreWithoutIgnores,
+            let isValid = report.isValidWithoutIgnores
+        {
+            ignored =
+                " · \(ignores.filter { $0.outcome == .ignored }.count) ignored, soft score "
+                + "\(String(format: "%.2f", score)) and \(isValid ? "VALID" : "INVALID") without them"
+        }
         lines.append(
-            "\(verdict) · soft score \(String(format: "%.2f", report.softScore))\(profile) · \(layout.name) "
+            "\(verdict) · soft score \(String(format: "%.2f", report.softScore))\(profile)\(ignored) · \(layout.name) "
                 + "(\(layout.id)) in \(room.name) (\(room.id))")
         for deferral in report.deferrals ?? [] {
             lines.append(deferralLine(deferral))
@@ -118,7 +131,54 @@ public enum ReportFormatter {
                 lines += finding.measurements.map { "        \(describe($0, units))" }
             }
         }
+        if units == .feetAndInches { lines += ignoredBlock(report, layout: layout, timeZone: timeZone) }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The "Ignored:" block after a blank line, one entry per record of `report.ignores` in its order; empty with none.
+    /// A finding still ignored gives what it is about, its value now, the day it was ignored and, on a line of its own,
+    /// the owner's note; one that got worse gives how.
+    private static func ignoredBlock(_ report: RuleReport, layout: Layout, timeZone: TimeZone) -> [String] {
+        guard let ignores = report.ignores, !ignores.isEmpty else { return [] }
+        let identities = report.findingIdentities
+        var lines = ["", "Ignored:"]
+        for record in ignores {
+            let identity = record.identity
+            let stored = layout.ignoredFindings?.first { $0.identity == identity }
+            let finding = identities.firstIndex(of: identity).map { report.findings[$0] }
+            // The finding read as an ignore made now would read it: its hit set and the value under the ignore's key.
+            let now = finding.flatMap { finding in
+                stored.flatMap { IgnoredFinding(finding, identity: identity, note: nil, at: $0.ignoredAt) }
+            }
+            let subject = identity.subjectIDs.isEmpty ? "the layout" : identity.subjectIDs.joined(separator: ", ")
+            let hits = (now?.acceptedItemIDs ?? []) + (now?.acceptedOpeningIDs ?? [])
+            let about =
+                "\(identity.ruleID) (\(RuleCatalog.displayName(of: identity.ruleID))): \(subject)"
+                + (hits.isEmpty ? "" : " · \(hits.joined(separator: ", "))")
+            if record.outcome == .worse {
+                lines.append("  Worse than when ignored: \(about)" + (record.reason.map { " — \($0)" } ?? ""))
+                continue
+            }
+            var details: [String] = []
+            if let now, let value = now.value,
+                let measurement = finding?.measurements.first(where: { $0.key == identity.key && $0.value == value })
+            {
+                let shown =
+                    measurement.unit == .meters ? Length.feetAndInches(value) : self.value(value, measurement.unit)
+                details.append("\(shown) \(measurement.name)")
+            }
+            if let stored { details.append("ignored \(day(stored.ignoredAt, in: timeZone))") }
+            lines.append("  \(about)" + (details.isEmpty ? "" : " — \(details.joined(separator: ", "))"))
+            if let note = stored?.note?.split(whereSeparator: \.isNewline).joined(separator: " ") {
+                lines.append("      \"\(note)\"")
+            }
+        }
+        return lines
+    }
+
+    /// The calendar day of `date` in `timeZone`, `2026-12-21`.
+    private static func day(_ date: Date, in timeZone: TimeZone) -> String {
+        date.formatted(Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day())
     }
 
     /// The studio's `StyleFitText.deferralLine` writes the same text; keep the two alike.
