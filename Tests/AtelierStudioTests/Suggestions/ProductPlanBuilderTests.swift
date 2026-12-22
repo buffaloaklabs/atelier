@@ -479,6 +479,25 @@ struct ProductPlanBuilderTests {
         #expect(plan.rows.count == 11)
     }
 
+    /// Money already spent is not in the total or the room's budget, priced or not (decision 1420).
+    @Test(arguments: [Decimal(1200), nil]) func anOwnedPieceIsLeftOutOfTheTotalAndTheBudget(price: Decimal?) throws {
+        let setting = try Self.setting()
+        var layout = setting.layout
+        let index = try #require(layout.items.firstIndex { $0.id == "sofa-1" })
+        layout.items[index].pieceID = "harbor-sofa"
+        let piece = Piece(
+            id: "harbor-sofa", name: "Harbor Sofa", kind: .sofa, size: layout.items[index].size, status: .owned,
+            price: price.map(Self.usd))
+        let plan = ProductPlanBuilder.build(
+            setting.input([], layout: layout, pieces: [piece]), fitCheck: setting.stub().check)
+        let total = ProductPlanBuilder.total(of: plan.rows, budget: Self.usd(1000))
+        #expect(total.ownedItems == 1)
+        #expect(total.amount == Self.usd(0) && total.pieces == Self.usd(0))
+        #expect(total.excess == nil)
+        #expect(total.unpricedItems == 0)
+        #expect(plan.coveredItemCount == 1)
+    }
+
     @Test func aMissingPieceIsListedUnpriced() throws {
         let setting = try Self.setting()
         var layout = setting.layout
