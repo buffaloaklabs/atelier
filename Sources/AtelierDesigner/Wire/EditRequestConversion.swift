@@ -19,8 +19,8 @@ public struct EditRequestHistory: Sendable, Equatable {
 }
 
 /// An `EditRequestWire` read into Core's terms (decision 1203): every ID checked against the layout and the room, every
-/// length read by `LengthWords`, every kind, purpose and style checked against Core's lists. An edit of the room's
-/// cabinetry is read too, by the name given, so `EditResolver` can say it is built in (decision 1368).
+/// length read by `LengthWords`, every kind, purpose and style checked against Core's lists. An edit of what is
+/// built into the room is read too, by the name given, so `EditResolver` can say it is built in (decision 1368).
 public enum EditRequestConversion {
     /// The question when a request names no edit and asks nothing.
     public static let whatShouldChange = "What should change in this layout?"
@@ -131,7 +131,7 @@ public enum EditRequestConversion {
 
         func read(_ wire: EditWire) throws(Drop) -> RequestedEdit {
             let edit = Self.withoutBlanks(wire)
-            if let cabinets = cabinetryEdit(edit) { return cabinets }
+            if let builtIn = builtInEdit(edit) { return builtIn }
             switch edit.type {
             case "move":
                 let itemID = try item(edit.itemID, field: "itemID")
@@ -169,13 +169,13 @@ public enum EditRequestConversion {
             }
         }
 
-        /// `edit` when what it changes is no item of the layout but cabinetry of the room, under the name the model gave,
-        /// for the resolver to refuse in words (decision 1368); `nil` for any other. Its lengths and other words are not
+        /// `edit` when what it changes is no item of the layout but built into the room, under the name the model gave,
+        /// for the resolver to refuse in words or to ask about (decision 1368); `nil` for any other. Its lengths and other words are not
         /// read and what is missing takes a default, since none of it is used.
-        private func cabinetryEdit(_ edit: EditWire) -> RequestedEdit? {
+        private func builtInEdit(_ edit: EditWire) -> RequestedEdit? {
             let named = edit.type == "tryAlternative" && edit.scope == "item" ? edit.scopeID : edit.itemID
             guard let named, !layout.items.contains(where: { $0.id == named || $0.id == Self.normalized(named) }),
-                !room.cabinetry(named: named).isEmpty
+                !room.builtIns(named: named).isEmpty
             else { return nil }
             switch edit.type {
             case "move":
@@ -452,7 +452,7 @@ public enum EditRequestConversion {
         /// another edit's: a move's or a resize's beside it.
         func leavesOutALength(_ edit: RequestedEdit) -> Bool {
             switch edit {
-            // A cabinet's swap is refused whole.
+            // A built-in's swap is refused whole.
             case .swap(let itemID, _) where layout.item(itemID) == nil: return false
             case .swap, .add: break
             default: return false

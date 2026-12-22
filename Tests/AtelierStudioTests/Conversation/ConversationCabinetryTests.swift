@@ -98,6 +98,81 @@ struct ConversationCabinetryTests {
         #expect(search.title.hasPrefix("Add floor-lamp") && search.notes == [note])
     }
 
+    /// `plant-1` made an item that looks like a built-in: the owner is asked which was meant, and an answer that names
+    /// either by its ID is read.
+    private static let lookAlikes: [(String, FurnitureKind, String, String?)] = [
+        ("Kitchen island", FurnitureKind.sideboard, "the island", "island-1"),
+        ("China cabinet", .sideboard, "the pantry and the cabinet", nil),
+        ("China cabinet", .sideboard, "cabinet", "baseCabinet-1, baseCabinet-2, baseCabinet-3 and 5 more cabinets"),
+        ("TV stand", .tvStand, "the island", nil), ("Kitchen island cart", .other, "the island", nil),
+        ("Made-up bookshelf", .bookshelf, "the shelves", "shelving-1"),
+        ("Made-up shelving unit", .shelvingUnit, "shelf", "shelving-1"),
+    ]
+
+    @Test(arguments: lookAlikes)
+    func aLookAlikeIsAskedAbout(name: String, kind: FurnitureKind, text: String, builtIn: String?) async throws {
+        let context = try context { room, layout in
+            room.fixedFeatures.append(
+                FixedFeature(
+                    id: "shelving-1", kind: .shelving,
+                    footprint: OrientedBox(center: Vec2(x: 0.2, z: 3.4), width: 0.6, depth: 0.4, yawDegrees: 90),
+                    height: 2, blocksFloor: true))
+            let index = layout.items.firstIndex { $0.id == "plant-1" }!
+            layout.items[index].name = name
+            layout.items[index].kind = kind
+        }
+        let asked = await EditResolver.resolve([.remove(itemID: "rug-9"), .remove(itemID: text)], in: context)
+        if let builtIn {
+            #expect(asked == .question("Did you mean plant-1 or the built-in \(builtIn)?"))
+        } else {
+            guard case .refusal(let words) = asked else {
+                Issue.record("\(asked)")
+                return
+            }
+            #expect(words.contains("built in"))
+        }
+        #expect(try await onlyProposal([.remove(itemID: "plant-1")], in: context).title == "Remove plant-1")
+        #expect(try await refusal([.remove(itemID: "island-1")], in: context).hasPrefix("island-1 is built in"))
+    }
+
+    /// A fireplace and an earlier `builtIn` are refused in the same words.
+    @Test func anEarlierKindSaysItIsBuiltIn() async throws {
+        let context = try context { room, _ in
+            for (id, kind) in [("fireplace-1", FixedFeature.Kind.fireplace), ("builtIn-1", .builtIn)] {
+                room.fixedFeatures.append(
+                    FixedFeature(
+                        id: id, kind: kind,
+                        footprint: OrientedBox(center: Vec2(x: 0.2, z: 3.4), width: 0.6, depth: 0.4, yawDegrees: 90),
+                        height: 1, blocksFloor: false))
+            }
+        }
+        #expect(
+            try await refusal([.move(itemID: "the fireplace", direction: .left, distance: 0.3)], in: context)
+                == "fireplace-1 is built in, so it stays as it is. I can change only the furniture.")
+        #expect(
+            try await refusal([.remove(itemID: "builtIn-1")], in: context)
+                == "builtIn-1 is built in, so it stays as it is. I can change only the furniture.")
+    }
+
+    /// When no proposal of the search can be made, the answer still says what is built in.
+    @Test func theNoteIsKeptWhenEveryProposalFails() throws {
+        let context = try context()
+        let island = try #require(context.room.room.fixedFeature("island-1"))
+        let direct = EditResolver.DirectPart(notes: [ConversationText.builtIn([island])], layout: context.layout)
+        var clash = try EditResolver.proposal(
+            [.remove(itemID: "plant-1")], title: "Made-up", stepName: "Made-up", notes: [],
+            requested: .remove(itemID: "plant-1"), in: context
+        ).get()
+        clash.action = .apply([.remove(itemID: "made-up-9")])
+        let answer = EditResolver.finish(
+            .proposals([clash]), of: .tryAlternative(scope: .room), direct: direct, dropped: [], in: context)
+        guard case .refusal(let words) = answer else {
+            Issue.record("\(answer)")
+            return
+        }
+        #expect(words.hasPrefix(ConversationText.builtIn([island]) + " ") && words.contains("made-up-9"))
+    }
+
     @Test func anItemWithACabinetsNameIsStillAnItem() async throws {
         let context = try context { _, layout in
             let index = layout.items.firstIndex { $0.id == "plant-1" }!
@@ -165,14 +240,48 @@ struct ConversationCabinetryTests {
         #expect(abs(try #require(along.layout.item("plant-1")).position.z - 1.4) < 1e-9 && along.notes.isEmpty)
     }
 
-    /// One already standing on a cabinet may leave it, and a move that leaves it there is refused.
+    /// One already standing on a cabinet may move off it or stay on it: the rules judge where it ends.
     @Test func aMoveOffACabinetIsNotStopped() async throws {
         let context = try withPlant(at: Vec2(x: 1.8, z: 1.5))
         let off = try await onlyProposal([.move(itemID: "plant-1", direction: .left, distance: 0.5)], in: context)
         #expect(try stoodOn(by: "plant-1", in: off.layout, context).isEmpty && off.notes.isEmpty)
+        for direction in [MoveDirection.left, .right, .forward] {
+            let on = try await onlyProposal(
+                [.move(itemID: "plant-1", direction: direction, distance: 0.1)], in: context)
+            #expect(on.notes.isEmpty && !on.report.isValid)
+            #expect(try stoodOn(by: "plant-1", in: on.layout, context) == ["island-1"])
+        }
+    }
+
+    /// An overlap the owner ignored stays ignored after a small move that makes it no worse, and another cabinet still
+    /// stops the item.
+    @Test func anIgnoredOverlapMovesAndAnotherCabinetStopsIt() async throws {
+        let start = try withPlant(at: Vec2(x: 1.8, z: 1.5))
+        var layout = start.layout
+        layout.ignoredFindings = [try IgnoredFixture.ignore("fixedFeatureClear", in: start.room, layout)]
+        let context = try context { _, changed in changed = layout }
+        #expect(context.report.isValid)
+        let nudged = try await onlyProposal([.move(itemID: "plant-1", direction: .left, distance: 0.1)], in: context)
+        #expect(nudged.notes.isEmpty && nudged.report.isValid)
+        #expect(try stoodOn(by: "plant-1", in: nudged.layout, context) == ["island-1"])
+        let across = try await onlyProposal([.move(itemID: "plant-1", direction: .left, distance: 1.2)], in: context)
+        #expect(abs(try #require(across.layout.item("plant-1")).position.x - 0.86) < 1e-9)
+        #expect(across.notes.count == 1 && across.notes[0].hasPrefix("Stopped at baseCabinet-"), "\(across.notes)")
+    }
+
+    /// Up to 1 cm into a cabinet an item stands against it, as against a wall: it goes no further in, and slides along the
+    /// run and away.
+    @Test func anItemALittleIntoARunStandsAgainstIt() async throws {
+        let context = try withPlant(at: Vec2(x: 0.855, z: 0.6))
         #expect(
-            try await refusal([.move(itemID: "plant-1", direction: .left, distance: 0.1)], in: context)
-                == "That would put plant-1 on island-1, which is built in.")
+            try await refusal([.move(itemID: "plant-1", direction: .left, distance: 0.3)], in: context)
+                .hasPrefix("plant-1 already stands against baseCabinet-"))
+        let along = try await onlyProposal([.move(itemID: "plant-1", direction: .forward, distance: 1)], in: context)
+        #expect(abs(try #require(along.layout.item("plant-1")).position.z - 1.6) < 1e-9 && along.notes.isEmpty)
+        let away = try await onlyProposal([.move(itemID: "plant-1", direction: .right, distance: 0.2)], in: context)
+        #expect(
+            away.notes.isEmpty
+                && away.report.findings.allSatisfy { $0.ruleID != "fixedFeatureClear" || $0.status == .pass })
     }
 
     /// Under a wall cabinet with no base cabinet below, the floor is free up to the wall; a light over an island hangs.

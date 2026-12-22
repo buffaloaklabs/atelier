@@ -61,7 +61,7 @@ public enum ConversationJob {
         case .edits(let edits, let dropped):
             // The resolver runs only the first search (decision 1206).
             let search = edits.first {
-                $0.isResolvedBySearch && EditResolver.cabinetry(changedBy: $0, in: context).isEmpty
+                $0.isResolvedBySearch && EditResolver.builtIns(changedBy: $0, in: context).isEmpty
             }
             var context = context
             if let seed, let scope = search.flatMap(scope(of:)) { context.alternativeSeed = await seed(scope) }
