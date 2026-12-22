@@ -325,23 +325,42 @@ public struct FeatureReading: Sendable, Equatable {
     /// `box` turned so its back is to a wall near it, and moved so its back lies on it: the first of
     /// `walls(behind:in:)` that the turned back reaches, from up to `wallSnap` in front of the wall or up to `slideLimit`
     /// past it, with the footprint then fitting the room (`slidIn(_:in:)`). Unchanged when there is none, as for a
-    /// peninsula, or when it runs along a wall and is farther than that through it.
+    /// peninsula, or when it runs along a wall and is farther than that through it. One whose back reaches the wall it
+    /// runs along is never turned to a side wall it passes by more than `slideLimit`, so it is outside.
     private static func backed(_ box: OrientedBox, in room: Room) -> Fit {
-        for (wall, turn) in walls(behind: box, in: room) {
-            let inward = wall.inwardNormal
-            var fit = Fit(box: box)
-            fit.box.yawDegrees = yaw(facing: inward)
-            let gap = (fit.box.backEdge.midpoint - wall.start).dot(inward)
+        let near = walls(behind: box, in: room).map { (wall: $0.wall, turn: $0.turn, turned: turned(box, to: $0.wall)) }
+        let own = near.first {
+            $0.turn < 45 && -$0.turned.behind <= FeatureDefaults.slideLimit + roundingSlack
+                && $0.turned.behind <= FeatureDefaults.wallSnap + roundingSlack
+        }
+        for (wall, turn, (turnedBox, gap)) in near {
             guard -gap <= FeatureDefaults.slideLimit + roundingSlack else {
                 if turn < 45 { break }
                 continue
             }
             guard gap <= FeatureDefaults.wallSnap + roundingSlack else { continue }
+            if turn >= 45, let own, distance(own.turned.box, past: wall) > FeatureDefaults.slideLimit + roundingSlack {
+                continue
+            }
+            let inward = wall.inwardNormal
+            var fit = Fit(box: turnedBox)
             fit.box.center = fit.box.center - inward * gap
             if -gap > outlineTolerance { fit.moved = inward * -gap }
             if slidIn(fit, in: room) != nil { return fit }
         }
         return Fit(box: box)
+    }
+
+    /// `box` turned about its center to face away from `wall`, and how far its back is then in front of it.
+    private static func turned(_ box: OrientedBox, to wall: Wall) -> (box: OrientedBox, behind: Double) {
+        var box = box
+        box.yawDegrees = yaw(facing: wall.inwardNormal)
+        return (box, (box.backEdge.midpoint - wall.start).dot(wall.inwardNormal))
+    }
+
+    /// How far the corner of `box` farthest through `wall` is behind it; negative when they are all in front.
+    private static func distance(_ box: OrientedBox, past wall: Wall) -> Double {
+        box.corners.map { -($0 - wall.start).dot(wall.inwardNormal) }.max() ?? 0
     }
 
     /// The walls within `wallSnap` of a cabinet's footprint, in the order it is tried against them, each with how far
@@ -372,11 +391,10 @@ public struct FeatureReading: Sendable, Equatable {
     private static func slidIn(_ fit: Fit, in room: Room) -> Fit? {
         let outline = room.outlinePolygon
         if outline.contains(fit.box.shape, tolerance: outlineTolerance) { return fit }
-        let corners = fit.box.corners
         /// How far the footprint passes each wall it passes by at most `slideLimit`, by the wall's index.
         var past: [Int: Double] = [:]
         for (index, wall) in room.walls.enumerated() {
-            let distance = corners.map { -($0 - wall.start).dot(wall.inwardNormal) }.max() ?? 0
+            let distance = Self.distance(fit.box, past: wall)
             if distance > 0, distance <= FeatureDefaults.slideLimit + roundingSlack { past[index] = distance }
         }
         let single = past.map { (index: $0.key, by: room.walls[$0.key].inwardNormal * $0.value) }

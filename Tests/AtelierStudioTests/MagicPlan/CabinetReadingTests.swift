@@ -232,6 +232,33 @@ struct CabinetReadingTests {
         #expect(proposal.feature.footprint.yawDegrees == 0)
     }
 
+    /// Its back is on its own wall and it runs too far through the side wall, whichever of the two is nearer: it is not
+    /// turned a quarter turn to fit against the side wall.
+    @Test(arguments: [
+        OrientedBox(center: Vec2(x: 0.28, z: 0.3), width: 0.68, depth: 0.6, yawDegrees: 0),
+        OrientedBox(center: Vec2(x: 0.28, z: 0.35), width: 0.68, depth: 0.6, yawDegrees: 0),
+        OrientedBox(center: Vec2(x: 0.28, z: 0.27), width: 0.68, depth: 0.6, yawDegrees: 0),
+        OrientedBox(center: Vec2(x: 4.7, z: 3.72), width: 0.68, depth: 0.6, yawDegrees: 270),
+        OrientedBox(center: Vec2(x: 4.7, z: 0.28), width: 0.68, depth: 0.6, yawDegrees: 270),
+    ])
+    func aCabinetThroughTheSideWallIsOutside(box: OrientedBox) throws {
+        let cabinet = Furniture.plain(
+            "basecabinet15.us", width: box.width, depth: box.depth, height: 0.9, at: box.center,
+            angle: -box.yawDegrees * .pi / 180)
+        let proposal = try #require(try reading([cabinet]).reading.proposals.first)
+        #expect(proposal.placement == .outsideRoom && proposal.slid == nil && !proposal.isRecommended)
+        #expect(zip(proposal.feature.footprint.corners, box.corners).allSatisfy { isClose($0, $1, 1e-3) })
+    }
+
+    /// The same cabinet 5 cm through is slid in along its own wall.
+    @Test func aCabinetFiveCentimetersThroughTheSideWallKeepsItsWall() throws {
+        let proposal = try #require(
+            try reading([base(at: Vec2(x: 0.29, z: 0.3), width: 0.68)]).reading.proposals.first)
+        #expect(proposal.placement == .placed)
+        let expected = OrientedBox(center: Vec2(x: 0.34, z: 0.3), width: 0.68, depth: 0.6, yawDegrees: 0)
+        #expect(zip(proposal.feature.footprint.corners, expected.corners).allSatisfy { isClose($0, $1) })
+    }
+
     // MARK: Heights
 
     @Test func aMissingHeightTakesTheKindsDefaultAndIsInferred() throws {
