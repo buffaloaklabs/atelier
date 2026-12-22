@@ -41,8 +41,8 @@ public enum LayoutRepairer {
     ///
     /// A layout with items standing in closets (`ClosetRegions`) is repaired in parts (decision 1316): the room's items
     /// as today, and each closet whose items fail a hard rule as the small room `Closet.asRoom(in:)` builds, under the
-    /// rules its items answer to; a part's rejection rejects the whole (`ClosetRepair`). No clearing move takes an item
-    /// from one region to another, so none puts a room item in an empty closet either.
+    /// rules its items answer to; a part's rejection rejects the whole (`ClosetRepair`). No snap or clearing move takes
+    /// an item from one region to another, so none puts a room item in an empty closet either.
     public static func repair(
         _ layout: Layout, in room: PreparedRoom, options: RepairOptions = .standard, profile: DesignProfile? = nil
     ) -> RepairResult {
@@ -51,7 +51,8 @@ public enum LayoutRepairer {
         }
         var session = RepairSession(
             layout: layout, prepared: room, options: options, budgets: .standard, probe: nil, profile: profile,
-            accepting: ClosetRepair.keepingRegions(of: layout, in: room.room, accepting: nil))
+            accepting: ClosetRepair.keepingRegions(of: layout, in: room.room, accepting: nil),
+            keepsRegions: ClosetRepair.keepingRegions(of: layout, in: room.room, accepting: nil))
         return session.run()
     }
 
@@ -74,7 +75,8 @@ public enum LayoutRepairer {
         var session = RepairSession(
             layout: layout, prepared: room, options: options, budgets: .standard, probe: nil,
             evaluationCap: evaluationCap, profile: profile,
-            accepting: ClosetRepair.keepingRegions(of: layout, in: room.room, accepting: accepting))
+            accepting: ClosetRepair.keepingRegions(of: layout, in: room.room, accepting: accepting),
+            keepsRegions: ClosetRepair.keepingRegions(of: layout, in: room.room, accepting: nil))
         let result = session.run()
         return (result, session.evaluations.value)
     }
@@ -253,18 +255,22 @@ struct RepairSession {
     /// The caller's predicate on a layout a clearing or resizing candidate makes (`LayoutRepairer.repairCounting`);
     /// `nil` accepts every one.
     let accepting: (@Sendable (Layout) -> Bool)?
+    /// Whether every item of a layout stands in the region it started in (`ClosetRepair.keepingRegions`), which a snap
+    /// must keep too; `nil` in a room without closets. The caller's predicate is not asked of a snap.
+    let keepsRegions: (@Sendable (Layout) -> Bool)?
     /// Clearing candidates the predicate refused for the failure being cleared, for the message.
     var refusedByPredicate = 0
 
     init(
         layout: Layout, prepared: PreparedRoom, options: RepairOptions, budgets: RepairBudgets,
         probe: (([PlacedItem]) -> Void)?, evaluationCap: Int? = nil, profile: DesignProfile? = nil,
-        accepting: (@Sendable (Layout) -> Bool)? = nil, catalog: RuleCatalog = .standard,
-        geometric: RuleCatalog = RepairSession.geometricRules
+        accepting: (@Sendable (Layout) -> Bool)? = nil, keepsRegions: (@Sendable (Layout) -> Bool)? = nil,
+        catalog: RuleCatalog = .standard, geometric: RuleCatalog = RepairSession.geometricRules
     ) {
         self.catalog = catalog
         self.geometric = geometric
         self.accepting = accepting
+        self.keepsRegions = keepsRegions
         self.profile = profile
         self.evaluationCap = evaluationCap
         self.budgets = budgets
@@ -534,8 +540,9 @@ struct RepairSession {
     /// snap together: a coffee table with the sofa it serves (`RuleContext.sofa(facing:)`), so that its gap is judged
     /// after both have turned. A snap is kept when it adds no hard failure and the layout's soft score stays at or above
     /// the floor, `softScoreFloor` × the input's, the same floor a move has (ruling of 2026-09-29 on the M2 chunk B
-    /// review's finding 5); what rests on a turned item turns with it.
-    private mutating func snap() {
+    /// review's finding 5); what rests on a turned item turns with it. In a room with closets, a snap that would take an
+    /// item's center from the room into a closet, or out of one, is not made (decision 1316). Internal for its test.
+    mutating func snap() {
         guard affords(1) else { return }
         var before = catalog.evaluate(
             prepared: prepared, layout: current, mode: .scores, profile: profile, counting: evaluations)
@@ -593,6 +600,7 @@ struct RepairSession {
                 turnedAny.append(turned)
             }
             guard !turnedAny.isEmpty else { continue }
+            if let keepsRegions, !keepsRegions(layout) { continue }
             guard affords(1) else { return }
             let after = catalog.evaluate(
                 prepared: prepared, layout: layout, mode: .scores, profile: profile, counting: evaluations)
@@ -1883,11 +1891,11 @@ extension RuleCatalog {
 /// The room's items are repaired as a layout without closet items is, in the room. Each closet whose items the input
 /// report fails on a hard rule is repaired by the same session over the closet as a small room (`PreparedRoom.closets`,
 /// built by `Closet.asRoom(in:)`), its items alone, no zones, under the rules its items answer to (a walk-in's or a
-/// reach-in's, `ClosetEvaluation`) and no profile, since no closet finding defers. Every clearing candidate of a part
-/// must keep each of its items in the region it stood in, and the caller's predicate judges the whole layout the
-/// candidate makes. The parts are joined in the input's item order and judged once more in the room; the first part
-/// rejected, the room's then each closet's in the room's order, rejects the whole, a closet's reason starting
-/// "In <closet-id>: ".
+/// reach-in's, `ClosetEvaluation`) and no profile, since no closet finding defers. Every snap and clearing candidate
+/// of a part must keep each of its items in the region it stood in, and the caller's predicate judges the whole layout
+/// a clearing candidate makes. The parts are joined in the input's item order and judged once more in the room, where a
+/// hard failure rejects them (`jointRejection`); the first part rejected, the room's then each closet's in the room's
+/// order, rejects the whole, a closet's reason starting "In <closet-id>: ".
 struct ClosetRepair {
     let layout: Layout
     let prepared: PreparedRoom
@@ -1956,11 +1964,13 @@ struct ClosetRepair {
         // A part's candidate is judged as the whole layout it makes.
         let acceptsWhole = Self.keepingRegions(of: layout, in: prepared.room, accepting: accepting)
         let acceptsPart: @Sendable (Layout) -> Bool = { acceptsWhole?(whole($0.items)) != false }
+        let keepsWhole = Self.keepingRegions(of: layout, in: prepared.room, accepting: nil)
+        let keepsPart: @Sendable (Layout) -> Bool = { keepsWhole?(whole($0.items)) != false }
 
         var results: [(closetID: String?, result: RepairResult)] = []
         var room = RepairSession(
             layout: roomLayout, prepared: prepared, options: options, budgets: .standard, probe: nil,
-            evaluationCap: capLeft(), profile: profile, accepting: acceptsPart)
+            evaluationCap: capLeft(), profile: profile, accepting: acceptsPart, keepsRegions: keepsPart)
         results.append((nil, room.run()))
         evaluations += room.evaluations.value
 
@@ -1977,8 +1987,8 @@ struct ClosetRepair {
                     ? ClosetEvaluation.walkInRules(of: catalog) : ClosetEvaluation.reachInRules(of: catalog))
             var session = RepairSession(
                 layout: closetLayout, prepared: closet.room, options: options, budgets: .standard, probe: nil,
-                evaluationCap: capLeft(), profile: nil, accepting: acceptsPart, catalog: closetCatalog,
-                geometric: RepairSession.geometricRules(of: closetCatalog))
+                evaluationCap: capLeft(), profile: nil, accepting: acceptsPart, keepsRegions: keepsPart,
+                catalog: closetCatalog, geometric: RepairSession.geometricRules(of: closetCatalog))
             results.append((closet.closetID, session.run()))
             evaluations += session.evaluations.value
         }
@@ -2002,12 +2012,18 @@ struct ClosetRepair {
         let snapsRefused = results.reduce(0) { $0 + $1.result.snapsRefusedForScore }
 
         func rejected(_ rejection: RepairResult.Rejection) -> (result: RepairResult, evaluations: Int) {
-            let kept = log.map { entry in
-                rejection.itemIDs.contains(entry.itemID)
-                    ? entry
-                    : RepairEntry(
+            let kept = log.map { entry -> RepairEntry in
+                guard rejection.itemIDs.contains(entry.itemID) else {
+                    return RepairEntry(
                         itemID: entry.itemID, action: .kept, ruleID: nil, displacement: 0, rotation: 0,
                         note: "Left where it was.")
+                }
+                // Its part may have moved it, when only the joined layout is rejected.
+                return entry.action == .rejected
+                    ? entry
+                    : RepairEntry(
+                        itemID: entry.itemID, action: .rejected, ruleID: rejection.ruleID, displacement: 0,
+                        rotation: 0, note: rejection.message)
             }
             return (
                 RepairResult(
@@ -2031,15 +2047,8 @@ struct ClosetRepair {
         evaluations += 1
         // Each part kept the floor on its own score; the whole layout's is what a caller reads.
         let floor = options.softScoreFloor * inputReport.softScore
-        guard report.softScore >= floor - 1e-9 else {
-            return rejected(
-                RepairResult.Rejection(
-                    reason: .softScoreFloor, ruleID: nil, itemIDs: [],
-                    message: ClosetRegions.jointRepairOpening
-                        + String(
-                            format: " would lower the soft score from %.2f to "
-                                + "%.2f, under the floor of %.2f; the original is kept with its failure named.",
-                            inputReport.softScore, report.softScore, floor)))
+        if let rejection = Self.jointRejection(of: report, from: inputReport.softScore, floor: floor) {
+            return rejected(rejection)
         }
         return (
             RepairResult(
@@ -2051,5 +2060,30 @@ struct ClosetRepair {
                 snapsRefusedForScore: snapsRefused, softLosses: results.flatMap(\.result.softLosses)),
             evaluations
         )
+    }
+
+    /// Why the joined parts are no repair: `report`, the joined layout's in the room, still has a hard failure, or its
+    /// soft score is under `floor`; `nil` when they are one. No part leaves a hard failure of its own, so a first
+    /// rejection means the parts and the whole were judged differently.
+    static func jointRejection(
+        of report: RuleReport, from before: Double, floor: Double
+    ) -> RepairResult.Rejection? {
+        guard report.isValid else {
+            let failure = RepairFailure.all(in: report).first
+            return RepairResult.Rejection(
+                reason: .noMoveWithinLimit, ruleID: failure?.ruleID, itemIDs: failure?.itemIDs ?? [],
+                message: ClosetRegions.jointRepairOpening + " still break a hard rule: "
+                    + (failure?.finding.message ?? "the original is kept."))
+        }
+        guard report.softScore >= floor - 1e-9 else {
+            return RepairResult.Rejection(
+                reason: .softScoreFloor, ruleID: nil, itemIDs: [],
+                message: ClosetRegions.jointRepairOpening
+                    + String(
+                        format: " would lower the soft score from %.2f to "
+                            + "%.2f, under the floor of %.2f; the original is kept with its failure named.",
+                        before, report.softScore, floor))
+        }
+        return nil
     }
 }

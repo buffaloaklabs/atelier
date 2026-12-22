@@ -39,7 +39,7 @@ public enum ClosetRegions {
     }
 
     /// How repair's reason begins when the room and its closets, each repaired, together fall under the soft floor
-    /// (decision 1316).
+    /// or still break a hard rule (decision 1316).
     public static let jointRepairOpening = "The room and its closets repaired together"
 
     /// The closet the item stands in: the first whose polygon contains its footprint's center; nil in the room.

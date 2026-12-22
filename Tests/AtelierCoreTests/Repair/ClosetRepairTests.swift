@@ -104,4 +104,57 @@ struct ClosetRepairTests {
         }
         #expect(LayoutRepairer.repairCounting(layout, in: prepared, evaluationCap: 4).result.layout == nil)
     }
+
+    /// A sofa turned 5° off square, its table's center in the wall strip before the closet: turned square together, the
+    /// table's center would pass the closet's near wall, so the pair stays as it stands.
+    @Test func aSnapTakesNoItemAcrossIntoACloset() throws {
+        let room = ClosetSamples.hallWithCloset()
+        let prepared = try PreparedRoom(room)
+        let turned = Vec2(x: 0, z: 1).rotated(byDegrees: 85)
+        let sofa = RepairFixtures.item("sofa-1", .sofa, width: 1.8, depth: 0.9, x: 4.6, z: 1.37, yaw: 85)
+        let center = sofa.position + turned * 1.5208
+        let table = RepairFixtures.item(
+            "coffee-table-1", .coffeeTable, width: 0.4, depth: 0.3, height: 0.4, x: center.x, z: center.z, yaw: 85)
+        let layout = ClosetSolving.layout(room, [sofa, table])
+        #expect(ClosetRegions.closetID(of: table, in: room) == nil)
+
+        var unguarded = RepairSession(
+            layout: layout, prepared: prepared, options: .standard, budgets: .standard, probe: nil)
+        unguarded.snap()
+        let crossed = try #require(unguarded.current.item("coffee-table-1"))
+        #expect(ClosetRegions.closetID(of: crossed, in: room) == "closet-1")
+
+        var guarded = RepairSession(
+            layout: layout, prepared: prepared, options: .standard, budgets: .standard, probe: nil,
+            keepsRegions: ClosetRepair.keepingRegions(of: layout, in: room, accepting: nil))
+        guarded.snap()
+        #expect(guarded.current == layout)
+
+        let result = LayoutRepairer.repair(layout, in: prepared)
+        if let repaired = result.layout {
+            #expect(repaired.items.allSatisfy { ClosetRegions.closetID(of: $0, in: room) == nil })
+            #expect(result.report.isValid)
+        }
+        // A room without closets has no region to keep.
+        #expect(ClosetRepair.keepingRegions(of: layout, in: ClosetSamples.hall(), accepting: nil) == nil)
+    }
+
+    /// The joined layout is judged once more, and one that breaks a hard rule is never handed back as repaired.
+    @Test func anInvalidJoinedLayoutIsNoRepair() throws {
+        let room = ClosetSamples.hallWithCloset()
+        let prepared = try PreparedRoom(room)
+        let good = ClosetSolving.layout(room, [Self.closetDresser("dresser-9", z: 1.0)])
+        let bad = ClosetSolving.layout(
+            room, [Self.closetDresser("dresser-9", z: 1.0), Self.closetDresser("dresser-10", z: 1.6)])
+        let valid = RuleCatalog.standard.evaluate(prepared: prepared, layout: good)
+        let invalid = RuleCatalog.standard.evaluate(prepared: prepared, layout: bad)
+        #expect(valid.isValid && !invalid.isValid)
+        #expect(ClosetRepair.jointRejection(of: valid, from: valid.softScore, floor: 0) == nil)
+        let rejection = try #require(ClosetRepair.jointRejection(of: invalid, from: 1, floor: 0))
+        #expect(rejection.reason == .noMoveWithinLimit && rejection.ruleID == "noOverlap")
+        #expect(Set(rejection.itemIDs) == ["dresser-9", "dresser-10"])
+        #expect(rejection.message.hasPrefix("\(ClosetRegions.jointRepairOpening) still break a hard rule: "))
+        let under = ClosetRepair.jointRejection(of: valid, from: 1, floor: valid.softScore + 0.1)
+        #expect(under?.reason == .softScoreFloor)
+    }
 }
