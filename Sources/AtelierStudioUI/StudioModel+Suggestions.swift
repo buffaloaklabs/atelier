@@ -102,13 +102,8 @@
                 let layout = session?.layout, let item = layout.item(itemID), let store = suggestionStore
             else { return }
             let target = SuggestionTarget(roomSlug: openRoom.slug, variant: activeVariant, itemID: itemID)
-            let layoutProfile = StudioModel.profile(for: layout, in: playbook)
-            var state = SuggestionSheetState(
-                target: target, item: item, profile: layoutProfile?.isLearnedOnly == true ? nil : layoutProfile,
-                fitProfile: layoutProfile)
-            if state.profile == nil, let closest = closestStyleID {
-                state.piecesProfile = pieceStyleProfiles.first { $0.id == closest }
-            }
+            var state = SuggestionSheetState(target: target, item: item)
+            setProfiles(of: &state, for: layout)
             if let budget = try? store.budget(for: suggestionItemKey(target)) {
                 state.budget = budget
                 state.budgetText = SuggestionSheetText.budget(budget)
@@ -122,6 +117,30 @@
             // A failure is remembered while a sheet is up and asked for again when one opens (decision 1013).
             suggestionThumbnails.forgetFailures()
             suggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
+            refreshSuggestions()
+        }
+
+        /// The profiles `state`'s products are ranked and checked under, from the layout's.
+        private func setProfiles(of state: inout SuggestionSheetState, for layout: Layout) {
+            let layoutProfile = profile(for: layout)
+            state.profile = layoutProfile?.isLearnedOnly == true ? nil : layoutProfile
+            state.fitProfile = layoutProfile
+            state.piecesProfile = nil
+            if state.profile == nil, let closest = closestStyleID {
+                state.piecesProfile = pieceStyleProfiles.first { $0.id == closest }
+            }
+        }
+
+        /// The playbook was read again and the profiles named in `changed` are others now: an open sheet over a layout
+        /// under one of them loses its checks and is matched and checked again (decision 1250).
+        func recheckSuggestions(profilesChanged changed: Set<String>) {
+            guard var state = suggestionSheet, let layout = session?.layout,
+                layout.provenance.profileID.map(changed.contains) == true
+            else { return }
+            setProfiles(of: &state, for: layout)
+            for index in state.candidates.indices { state.candidates[index].fit = nil }
+            state.isChecking = !state.candidates.isEmpty
+            suggestionSheet = state
             refreshSuggestions()
         }
 

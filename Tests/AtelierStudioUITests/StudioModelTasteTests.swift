@@ -847,6 +847,196 @@
             #expect(!defersBalance(before.report) && defersBalance(column.report))
         }
 
+        /// Reads a playbook with `measure` as the learned target, in place of the one the model has.
+        @discardableResult
+        private func reload(_ model: StudioModel, learned measure: TendencyMeasure) async throws -> DesignProfile? {
+            let after = try playbook(learned: measure)
+            model.playbookLoader = { .success(after) }
+            await model.reloadPlaybook()
+            return after.personal
+        }
+
+        /// The findings list after an edit is the last change's; once the playbook is read again it is the report's.
+        @Test func theFindingsListedAfterAReadingAreTheNewOnes() async throws {
+            let model = try await openUnderLearnedTaste()
+            await model.apply(.move(itemID: "armchair-1", position: Self.openSpot))
+            #expect(model.lastDelta != nil)
+            try await reload(model, learned: .symmetry)
+            let report = try #require(model.session?.report)
+            #expect(defersBalance(report))
+            let lines = InspectorText.findings(report, delta: model.lastDelta)
+            let shown = (lines.attention + lines.passing).compactMap(\.change.after)
+            #expect(shown.contains { $0.ruleID == "balance" && $0.status == .deferred })
+        }
+
+        /// The profiles a stand-in checker was called with, by layout.
+        private final class CheckedProfiles: Sendable {
+            let seen = Mutex<[(variant: String, profile: DesignProfile?)]>([])
+            func take() -> [(variant: String, profile: DesignProfile?)] {
+                seen.withLock { calls in
+                    defer { calls = [] }
+                    return calls
+                }
+            }
+            var checker: PieceFitChecker {
+                { piece, layout, variant, room, profile, preferred in
+                    self.seen.withLock { $0.append((variant, profile)) }
+                    return PieceFitCell(
+                        variant: variant, pieceID: piece.id, itemID: preferred, verdict: .fits(plainScore: 0.9),
+                        layout: layout,
+                        report: RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .hardOnly))
+                }
+            }
+        }
+
+        @Test func thePiecePickerChecksAgainUnderTheNewProfile() async throws {
+            let model = try await openUnderLearnedTaste()
+            let checked = CheckedProfiles()
+            model.pieceFitChecker = checked.checker
+            model.selectedItemID = "sofa-1"
+            model.openPiecePicker()
+            await model.waitForPiecePicker()
+            #expect(!checked.take().isEmpty)
+            model.closePiecePicker()
+            // Unchanged, every cell comes from the cache.
+            model.openPiecePicker()
+            await model.waitForPiecePicker()
+            #expect(checked.take().isEmpty)
+            model.closePiecePicker()
+
+            let next = try await reload(model, learned: .symmetry)
+            model.openPiecePicker()
+            await model.waitForPiecePicker()
+            let again = checked.take()
+            #expect(Set(again.map(\.variant)) == ["good", "no-lamps"] && again.allSatisfy { $0.profile == next })
+
+            // One left open is checked again where it stands.
+            let last = try await reload(model, learned: .floated)
+            await model.waitForPiecePicker()
+            let open = checked.take()
+            #expect(model.piecePicker?.isChecking == false && model.piecePicker?.itemID == "sofa-1")
+            #expect(Set(open.map(\.variant)) == ["good", "no-lamps"] && open.allSatisfy { $0.profile == last })
+        }
+
+        @Test func anOpenSuggestSheetIsCheckedAgainUnderTheNewProfile() async throws {
+            let model = try await openUnderLearnedTaste()
+            let suggestions = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: suggestions, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = suggestions
+            let checked = CheckedProfiles()
+            model.pieceFitChecker = checked.checker
+            model.selectedItemID = "sofa-1"
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            #expect(!checked.take().isEmpty)
+            let next = try await reload(model, learned: .symmetry)
+            await model.waitForSuggestions()
+            let again = checked.take()
+            #expect(!again.isEmpty && again.allSatisfy { $0.profile == next })
+            #expect(model.suggestionSheet?.fitProfile == next && model.suggestionSheet?.isChecking == false)
+            #expect(model.suggestionSheet?.candidates.contains { $0.fit != nil } == true)
+        }
+
+        /// A reading of the playbook writes nothing, so it does not wait for a move of the house, which may fail.
+        @Test func aPlaybookIsAdoptedWhileTheHouseMoves() async throws {
+            let model = try await openUnderLearnedTaste()
+            model.isMovingHouse = true
+            let next = try await reload(model, learned: .symmetry)
+            #expect(model.session?.profile == next && defersBalance(model.session?.report))
+            model.isMovingHouse = false
+        }
+
+        /// The room's answer copies each open session and stores it later: the copy takes the profiles read meanwhile.
+        @Test func aRoomAnsweredWhileThePlaybookIsReadKeepsTheNewProfiles() async throws {
+            let model = try await openUnderLearnedTaste()
+            model.selectVariant("no-lamps")
+            model.selectVariant("good")
+            var room = try #require(model.session?.room.room)
+            room.ceilingHeight += 0.1
+            let answered = try PreparedRoom(room)
+            let after = try playbook(learned: .symmetry)
+            let change = Task { await model.roomChanged(to: answered, slug: "living-rect") }
+            // The copy of the first session is under way once the room is the new one.
+            while model.openRoom?.room.room != room { await Task.yield() }
+            model.playbook = after
+            await change.value
+            #expect(model.sessions.count == 2)
+            #expect(model.sessions.values.allSatisfy { $0.profile == after.personal && $0.room.room == room })
+        }
+
+        /// A designer result saved while the strip is judged again stays in it, and has the new playbook's score.
+        @Test func aResultSavedDuringAReadingStaysAndIsJudgedByIt() async throws {
+            let model = try await openUnderLearnedTaste()
+            var layout = try #require(model.session?.layout)
+            layout.id = "living-rect-made"
+            layout.name = "Made"
+            _ = try store().addVariant(named: "made", layout: layout)
+            let after = try playbook(learned: .symmetry)
+            model.playbookLoader = { .success(after) }
+            let adding = Task { await model.addSavedVariant("made", room: "living-rect") }
+            let reading = Task { await model.reloadPlaybook() }
+            await adding.value
+            await reading.value
+            await model.waitForVariants()
+            let expected = RuleCatalog.standard.evaluate(
+                prepared: try PreparedRoom(try store().room()), layout: layout, mode: .scores, profile: after.personal)
+            #expect(model.variants.first { $0.id == "made" }?.softScore == expected.softScore)
+
+            // And one saved behind a reading of the whole strip is not dropped when that reading ends.
+            layout.id = "living-rect-later"
+            _ = try store().addVariant(named: "later", layout: layout)
+            let later = Task { await model.addSavedVariant("later", room: "living-rect") }
+            await Task.yield()
+            model.refreshThumbnails()
+            await later.value
+            await model.waitForVariants()
+            #expect(model.variants.contains { $0.id == "later" } && model.variants.contains { $0.id == "made" })
+        }
+
+        @Test func aRepairUnderTheOldTargetsSaysTheTargetsChanged() async throws {
+            let model = try await openUnderLearnedTaste()
+            let after = try playbook(learned: .symmetry)
+            let repair = Task { await model.proposeRepair() }
+            while !model.isRepairing { await Task.yield() }
+            model.playbookLoader = { .success(after) }
+            // The session takes the profile while the repair's result is on its way.
+            model.sessions["living-rect/good"]?.adoptProfiles(StudioModel.profiles(in: after))
+            await repair.value
+            #expect(model.repairProposal == nil)
+            #expect(model.notice?.message.hasPrefix("Your taste targets changed while repair ran") == true)
+        }
+
+        /// Delete Taste History… takes its turn in the window's line of writes: what was queued before it goes, and
+        /// what is queued after it stays.
+        @Test func aDeletionTakesItsTurnAmongTheWindowsWrites() async throws {
+            let gate = Gate()
+            defer { gate.open() }
+            let slow = SlowTaste(log: log, gate: gate)
+            let model = await open("good", taste: slow)
+            var asked = false
+            let tab = TasteModel(
+                store: slow, loadPlaybook: { nil }, onChange: {},
+                inTasteTurn: { work in
+                    asked = true
+                    await model.inTasteTurn(work)
+                })
+            model.setPieceStyleChoice(typical: ["japandi"], compatible: [], of: "harbor-sofa")
+            let deletion = Task { await tab.deleteHistory(includingLearned: false) }
+            while !asked { await Task.yield() }
+            model.setPieceStyleChoice(typical: ["mid-century-modern"], compatible: [], of: "harbor-sofa")
+            gate.open()
+            await deletion.value
+            await model.waitForTasteWrites()
+            let events = try log.events().events
+            #expect(events.count == 1)
+            guard case .pieceStyleChosen(let choice) = events.first?.kind else {
+                Issue.record("the later choice is not in the log")
+                return
+            }
+            #expect(choice.typical == ["mid-century-modern"])
+        }
+
         // MARK: Products and pieces
 
         @Test func aDismissalAndAUseAreRecordedWithoutNames() async throws {

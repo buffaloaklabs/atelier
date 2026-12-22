@@ -233,8 +233,12 @@ extension TasteText {
         "Your ratings or targets changed after this proposal was shown, so nothing was accepted or declined. Look at it "
         + "again."
     public static let noPlaybook =
-        "The design playbook, or your own profile, could not be read, so a target cannot be checked against yours and "
-        + "none can be accepted."
+        "No design playbook was found, so a target cannot be checked against yours and none can be accepted."
+
+    /// The playbook or the owner's profile cannot be read. `problem` names the file and what is wrong with it.
+    public static func playbookUnreadable(_ problem: String) -> String {
+        "\(sentence(problem)) Until it can be read, a target cannot be checked against yours and none can be accepted."
+    }
 
     /// What a deletion that failed did and did not delete. The log goes first and then the ratings.
     public static func deletionFailed(_ error: String, choicesGone: Bool, ratingsGone: Bool) -> String {

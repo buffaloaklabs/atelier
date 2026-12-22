@@ -3,6 +3,7 @@
     import AtelierStudio
     import Foundation
     import Observation
+    import Synchronization
 
     /// Settings' Taste tab (decision 1250): what the taste log holds, the targets it points to, and the owner's answer to
     /// each. The personal profile changes only by `accept(_:)` and `remove(_:)`, and by a deletion that takes the
@@ -42,9 +43,10 @@
         var alsoRemovesTargets = false
 
         @ObservationIgnored private let store: (any TasteRecording)?
-        @ObservationIgnored private let loadPlaybook: @Sendable () -> Playbook?
+        @ObservationIgnored private let loadPlaybook: @Sendable () -> Result<Playbook, PlaybookError>?
         @ObservationIgnored private let onChange: () -> Void
         @ObservationIgnored private let settleWrites: @MainActor () async -> Void
+        @ObservationIgnored private let inTasteTurn: @MainActor (@escaping @Sendable () async -> Void) async -> Void
         @ObservationIgnored private let onHistoryDeleted: () -> Void
         @ObservationIgnored private let defaults: UserDefaults?
         @ObservationIgnored private let now: @Sendable () -> Date
@@ -52,14 +54,18 @@
 
         /// - Parameters:
         ///   - store: where the window records too; `nil` for a launch that keeps no taste history.
-        ///   - loadPlaybook: reads the playbook with the learned targets as they are on disk; run off the main actor.
+        ///   - loadPlaybook: reads the playbook with the learned targets as they are on disk, `nil` when none is found;
+        ///     run off the main actor.
         ///   - onChange: called after the accepted targets changed, for the window to read its playbook again.
         ///   - settleWrites: returns once what the window is writing to `store` is written.
+        ///   - inTasteTurn: runs a deletion in its turn among the window's writes to `store`, so none lands in the middle.
         ///   - onHistoryDeleted: called after a deletion, whole or in part, for the window to read its stars again.
         ///   - defaults: where `noticeKey` is kept; `nil` keeps nothing, and the note then shows every time.
         init(
-            store: (any TasteRecording)?, loadPlaybook: @escaping @Sendable () -> Playbook?,
+            store: (any TasteRecording)?,
+            loadPlaybook: @escaping @Sendable () -> Result<Playbook, PlaybookError>?,
             onChange: @escaping () -> Void, settleWrites: @escaping @MainActor () async -> Void = {},
+            inTasteTurn: @escaping @MainActor (@escaping @Sendable () async -> Void) async -> Void = { await $0() },
             onHistoryDeleted: @escaping () -> Void = {}, defaults: UserDefaults? = nil,
             now: @escaping @Sendable () -> Date = { Date() }
         ) {
@@ -67,6 +73,7 @@
             self.loadPlaybook = loadPlaybook
             self.onChange = onChange
             self.settleWrites = settleWrites
+            self.inTasteTurn = inTasteTurn
             self.onHistoryDeleted = onHistoryDeleted
             self.defaults = defaults
             self.now = now
@@ -136,24 +143,32 @@
             asksToDelete = false
             let date = now()
             await act { [self] in
-                // What the window was still writing goes with the rest.
-                await settleWrites()
-                let failure = await Task.detached(priority: .userInitiated) { () -> String? in
-                    do {
-                        try store.deleteHistory(includingLearned: includingLearned, at: date)
-                        return nil
-                    } catch {
-                        let choices = try? store.events()
-                        return TasteText.deletionFailed(
-                            String(describing: error),
-                            choicesGone: choices.map { $0.events.isEmpty && $0.skipped == 0 } ?? false,
-                            ratingsGone: (try? store.ratings())?.ratings.isEmpty ?? false)
-                    }
-                }.value
-                show(await read(store), problem: failure)
+                // What the window was still writing goes with the rest, and nothing it writes lands in the middle.
+                let failure = DeletionFailure()
+                await inTasteTurn {
+                    await Task.detached(priority: .userInitiated) {
+                        do {
+                            try store.deleteHistory(includingLearned: includingLearned, at: date)
+                        } catch {
+                            let choices = try? store.events()
+                            failure.text.withLock {
+                                $0 = TasteText.deletionFailed(
+                                    String(describing: error),
+                                    choicesGone: choices.map { $0.events.isEmpty && $0.skipped == 0 } ?? false,
+                                    ratingsGone: (try? store.ratings())?.ratings.isEmpty ?? false)
+                            }
+                        }
+                    }.value
+                }
+                show(await read(store), problem: failure.text.withLock { $0 })
                 onHistoryDeleted()
                 if includingLearned { onChange() }
             }
+        }
+
+        /// Why a deletion failed, which its turn in the window's line of writes cannot return.
+        private final class DeletionFailure: Sendable {
+            let text = Mutex<String?>(nil)
         }
 
         /// The tab closed: the note has been seen.
@@ -235,10 +250,16 @@
             var learnedProblem: String?
             var skippedTargets: [TendencyMeasure: String] = [:]
             var handWritten: DesignProfile?
-            var hasPlaybook: Bool
+            /// Why the playbook or the owner's profile cannot be read; `nil` when it can.
+            var playbookProblem: String?
 
-            init(store: any TasteRecording, playbook: Playbook?) {
-                hasPlaybook = playbook != nil
+            init(store: any TasteRecording, playbook loaded: Result<Playbook, PlaybookError>?) {
+                let playbook = try? loaded?.get()
+                switch loaded {
+                case .success?: break
+                case .failure(let error)?: playbookProblem = TasteText.playbookUnreadable(error.description)
+                case nil: playbookProblem = TasteText.noPlaybook
+                }
                 handWritten = playbook?.handWrittenPersonal
                 do {
                     learned = try store.learned()
@@ -290,9 +311,8 @@
             handWritten = Dictionary(
                 (reading.handWritten?.tendencies ?? []).map { ($0.measure, $0) },
                 uniquingKeysWith: { first, _ in first })
-            hasPlaybook = reading.hasPlaybook
-            let problems = [actionProblem, reading.logProblem, reading.hasPlaybook ? nil : TasteText.noPlaybook]
-                .compactMap(\.self)
+            hasPlaybook = reading.playbookProblem == nil
+            let problems = [actionProblem, reading.logProblem, reading.playbookProblem].compactMap(\.self)
             problem = problems.isEmpty ? nil : problems.joined(separator: " ")
             showNoticeOnce()
         }

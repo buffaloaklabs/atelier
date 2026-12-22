@@ -37,10 +37,14 @@
         }
 
         /// The shipped test playbook with the store's targets, and with a hand-written profile when named.
-        private nonisolated static func playbook(personal: URL? = nil, learned: URL? = nil) -> Playbook? {
-            try? Playbook.load(
-                from: repoRoot.appending(path: "Tests/Support/Playbook/shipped"), personalProfile: personal,
-                learnedTargets: learned)
+        private nonisolated static func playbook(
+            personal: URL? = nil, learned: URL? = nil
+        ) -> Result<Playbook, PlaybookError>? {
+            Result { () throws(PlaybookError) in
+                try Playbook.load(
+                    from: repoRoot.appending(path: "Tests/Support/Playbook/shipped"), personalProfile: personal,
+                    learnedTargets: learned)
+            }
         }
 
         private nonisolated static var handWritten: URL {
@@ -54,7 +58,7 @@
 
         private func model(
             _ store: (any TasteRecording)?, _ changes: Changes = Changes(), defaults: UserDefaults? = nil,
-            loadPlaybook: @escaping @Sendable () -> Playbook? = { TasteModelTests.playbook() }
+            loadPlaybook: @escaping @Sendable () -> Result<Playbook, PlaybookError>? = { TasteModelTests.playbook() }
         ) -> TasteModel {
             TasteModel(
                 store: store, loadPlaybook: loadPlaybook, onChange: { changes.playbook += 1 },
@@ -109,7 +113,7 @@
             defer { try? FileManager.default.removeItem(at: folder) }
             let log = TasteLog(directory: folder)
             try fill(log)
-            let load: @Sendable () -> Playbook? = {
+            let load: @Sendable () -> Result<Playbook, PlaybookError>? = {
                 Self.playbook(personal: Self.handWritten, learned: folder.appending(path: "learned.json"))
             }
             let model = model(log, loadPlaybook: load)
@@ -118,7 +122,7 @@
             #expect(proposal.currentIsHandWritten && proposal.current?.minimum == 0.5)
             await model.accept(.floated)
             #expect(try log.learned().target(.floated) != nil)
-            let written = load()?.personal?.target(.floated)
+            let written = (try load()?.get())?.personal?.target(.floated)
             #expect(written?.minimum == 0.5 && written?.maximum == nil)
             #expect(model.accepted.count == 1 && model.handWritten[.floated] == written)
         }
@@ -265,6 +269,19 @@
             #expect(floated(model) != nil && !model.canAccept && model.problem == TasteText.noPlaybook)
             await model.accept(.floated)
             #expect(try log.learned().targets.isEmpty)
+        }
+
+        /// A profile that cannot be read is named, with what is wrong with it.
+        @Test func anUnreadableProfileIsNamed() async throws {
+            let log = StandInTasteLog()
+            try fill(log)
+            let model = model(
+                log, loadPlaybook: { .failure(.frontMatter(path: "/made-up/profile.md", line: 3, message: "not YAML")) }
+            )
+            await model.refresh()
+            let problem = try #require(model.problem)
+            #expect(problem.hasPrefix("/made-up/profile.md:3: not YAML. Until it can be read"))
+            #expect(floated(model) != nil && !model.canAccept)
         }
 
         @Test func theNoteOnPromptsShowsOnce() async throws {

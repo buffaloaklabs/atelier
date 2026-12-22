@@ -239,9 +239,12 @@
         static func taste() -> TasteModel {
             if let tasteModel { return tasteModel }
             let made = TasteModel(
-                store: services.taste, loadPlaybook: { try? StudioPlaybook.load()?.get() },
+                store: services.taste, loadPlaybook: { StudioPlaybook.load() },
                 onChange: { Task { await shared.model?.reloadPlaybook() } },
                 settleWrites: { await shared.model?.waitForTasteWrites() },
+                inTasteTurn: { work in
+                    if let model = shared.model { await model.inTasteTurn(work) } else { await work() }
+                },
                 onHistoryDeleted: { shared.model?.readRatings() },
                 defaults: services.taste == nil ? nil : .standard)
             tasteModel = made

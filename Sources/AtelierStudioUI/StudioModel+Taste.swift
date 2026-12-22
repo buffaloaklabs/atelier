@@ -21,6 +21,8 @@
             case other
             case undo
             case redo
+            /// The profiles of a playbook read again (decision 1250): it changes no layout and writes nothing.
+            case playbook
         }
 
         /// Where an event happened, as every line of the log names it.
@@ -102,6 +104,14 @@
                 }.value
                 self?.tasteWriteEnded(problem)
             }
+        }
+
+        /// Runs `work` in its turn in the line of writes and returns once it has ended, so nothing the window records
+        /// lands in the middle of it. With no store there is no line, and it runs at once.
+        func inTasteTurn(_ work: @escaping @Sendable () async -> Void) async {
+            guard taste != nil else { return await work() }
+            writeTaste { _ in await work() }
+            await tasteState.writes?.value
         }
 
         private func tasteWriteEnded(_ problem: String?) {
@@ -248,6 +258,7 @@
                 isByHand = false
             case .undo: isByHand = before.undoName.map(tasteState.otherSteps.contains) != true
             case .redo: isByHand = before.redoName.map(tasteState.otherSteps.contains) != true
+            case .playbook: return
             }
             if var edits = tasteState.handEdits, edits.slug == slug, edits.variant == variant {
                 if isByHand, edits.latest == before.layout {
@@ -613,12 +624,14 @@
             playbook = next
             if showsStyleGallery { prepareGallery() }
             guard !changed.isEmpty else { return }
+            recheckPiecePicker(profilesChanged: changed)
+            recheckSuggestions(profilesChanged: changed)
 
             // Each session takes the profiles as a commit does, behind the edits queued before it, so none is lost.
             for key in sessions.keys.sorted() {
                 let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
                 guard parts.count == 2 else { continue }
-                await commit(to: CommitTarget(room: parts[0], variant: parts[1]), source: .other) { session in
+                await commit(to: CommitTarget(room: parts[0], variant: parts[1]), source: .playbook) { session in
                     session.adoptProfiles(profiles)
                     return nil
                 }

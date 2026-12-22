@@ -1419,14 +1419,20 @@
             else { return }
             let store = openRoom.store
             let room = openRoom.room
-            let playbook = playbook
             let outlines = pieceOutlines
-            let (entry, thumbnail) = await Task.detached(priority: .userInitiated) {
-                StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook, outlines: outlines)
-            }.value
+            var evaluated: (VariantEntry, PlanScene?)
+            var judgedUnder: DesignProfile?
+            // Again when the playbook was read again meanwhile and the layout's profile changed (decision 1250).
+            repeat {
+                let playbook = self.playbook
+                evaluated = await Task.detached(priority: .userInitiated) {
+                    StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook, outlines: outlines)
+                }.value
+                judgedUnder = StudioModel.profile(evaluated.0.profileID, in: playbook)
+            } while judgedUnder != StudioModel.profile(evaluated.0.profileID, in: self.playbook)
             guard selectedRoom == slug, !variants.contains(where: { $0.id == name }) else { return }
-            variants.append(entry)
-            thumbnails[name] = thumbnail
+            variants.append(evaluated.0)
+            thumbnails[name] = evaluated.1
         }
 
         /// The active variant's key, `slug/variant`.
@@ -1448,7 +1454,11 @@
         }
 
         nonisolated static func profile(for layout: Layout, in playbook: Playbook?) -> DesignProfile? {
-            guard let id = layout.provenance.profileID, let playbook else { return nil }
+            profile(layout.provenance.profileID, in: playbook)
+        }
+
+        nonisolated static func profile(_ id: String?, in playbook: Playbook?) -> DesignProfile? {
+            guard let id, let playbook else { return nil }
             return profiles(in: playbook).first { $0.id == id }
         }
 
@@ -1481,8 +1491,10 @@
         }
 
         /// Evaluates every variant with `.scores` off the main actor and publishes the list when the room is still the
-        /// one selected.
+        /// one selected. An entry it was not asked for, such as a designer result saved meanwhile, stays, and a layout
+        /// deleted meanwhile does not come back.
         private func evaluateVariants(_ names: [String], store: ProjectStore, room: PreparedRoom, slug: String) {
+            let listed = Set(variants.map(\.id))
             let playbook = playbook
             let outlines = pieceOutlines
             variantsTask = Task { [weak self] in
@@ -1501,8 +1513,16 @@
                     scoring.cancel()
                 }
                 guard let self, !Task.isCancelled, self.selectedRoom == slug else { return }
-                self.variants = evaluated.map(\.0)
-                for (entry, thumbnail) in evaluated { self.thumbnails[entry.id] = thumbnail }
+                for (entry, thumbnail) in evaluated {
+                    if let index = self.variants.firstIndex(where: { $0.id == entry.id }) {
+                        self.variants[index] = entry
+                    } else if !listed.contains(entry.id) {
+                        self.variants.append(entry)
+                    } else {
+                        continue
+                    }
+                    self.thumbnails[entry.id] = thumbnail
+                }
                 // A commit may have finished while the list was evaluated; its session's report is newer.
                 for name in names {
                     if let session = self.sessions[StudioModel.key(slug, name)] {
@@ -1800,8 +1820,9 @@
             isRepairing = false
             guard StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key else { return }
             guard self.session?.layout == layout, self.session?.profile == profile else {
+                let changed = self.session?.layout == layout ? "Your taste targets" : "The layout"
                 notice = Notice(
-                    message: "The layout changed while repair ran, so its result was dropped; repair it again.")
+                    message: "\(changed) changed while repair ran, so its result was dropped; repair it again.")
                 return
             }
             repairBasis = (key, layout)
@@ -1869,8 +1890,9 @@
                 return
             }
             guard self.session?.layout == layout, self.session?.profile == profile else {
+                let changed = self.session?.layout == layout ? "Your taste targets" : "The layout"
                 notice = Notice(
-                    message: "The layout changed while Improve ran, so its result was dropped; improve it again.")
+                    message: "\(changed) changed while Improve ran, so its result was dropped; improve it again.")
                 return
             }
             guard let result else {
@@ -1944,8 +1966,10 @@
                 await previous?.value
                 defer { self?.queuedCommitCount -= 1 }
                 // Nothing is written while the house is moved, so no edit is left behind in its old folder
-                // (decision 755).
-                guard let self, !self.isMovingHouse, let resolved = resolve() else { return nil }
+                // (decision 755). A playbook read again writes nothing, so it is let through.
+                guard let self, source == .playbook || !self.isMovingHouse, let resolved = resolve() else {
+                    return nil
+                }
                 let (target, plan) = resolved
                 let selectedRoom = target.room
                 let activeVariant = target.variant
@@ -2036,7 +2060,7 @@
             let keys = sessions.keys.filter { $0.hasPrefix("\(slug)/") }
             for key in keys {
                 guard let session = sessions[key] else { continue }
-                let adopted = await Task.detached(priority: .userInitiated) {
+                var adopted = await Task.detached(priority: .userInitiated) {
                     var copy = session
                     do throws(EditSessionError) {
                         try copy.adoptRoom(room)
@@ -2045,8 +2069,12 @@
                         return nil
                     }
                 }.value
+                // The playbook may have been read again meanwhile, and the copy still have the profiles before it
+                // (decision 1250).
+                adopted?.adoptProfiles(StudioModel.profiles(in: playbook))
                 if let adopted {
                     sessions[key] = adopted
+                    if adopted.profile != session.profile, key == activeKey { lastDelta = nil }
                     if let variant = key.split(separator: "/").last {
                         anchoredLayoutChanged(room: slug, variant: String(variant))
                     }
@@ -2120,7 +2148,11 @@
                 guard
                     StudioModel.scoredPart(of: before.layout)
                         != StudioModel.scoredPart(of: after.layout, like: before.layout)
-                else { return }
+                else {
+                    // The playbook read again: the last change was judged under the profile before it (decision 1250).
+                    if before.profile != after.profile { lastDelta = nil }
+                    return
+                }
                 lastDelta = ReportDelta(before: before.report, after: after.report)
                 notice = nil
             case .failure(let error):
