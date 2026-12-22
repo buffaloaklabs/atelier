@@ -173,6 +173,8 @@ public enum PlacementText {
 
     public static let sentBack = "The design moved since you placed this."
 
+    public static let alignedAgain = "The room was aligned again since you placed this. Measure it again."
+
     // MARK: The panel
 
     public static let entry =

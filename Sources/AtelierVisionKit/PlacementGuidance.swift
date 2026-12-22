@@ -136,6 +136,7 @@ public struct PlacementGuidance: Sendable, Equatable {
         case .floor, .surface: break
         }
         if session.sentBack.contains(itemID) { guidance.notes.append(PlacementText.sentBack) }
+        if session.alignedAgain.contains(itemID) { guidance.notes.append(PlacementText.alignedAgain) }
         return guidance
     }
 
@@ -311,8 +312,8 @@ public struct PlacementRow: Sendable, Equatable, Identifiable {
     public var isActive: Bool
     /// The piece choosing the row makes active: its first to place, or its first once all are settled.
     public var nextItemID: String
-    /// Why the row has pieces to place that the owner has dealt with before: sent back by an edit, or skipped. The active
-    /// row leaves out the first, which its guidance says.
+    /// Why the row has pieces to place that the owner has dealt with before: sent back by an edit or by a new alignment,
+    /// or skipped. The active row leaves out the first two, which its guidance says.
     public var note: String?
 
     public var isPlaced: Bool { placed == itemIDs.count }
@@ -361,7 +362,13 @@ extension PlacementSession {
             let skipped = group.count { state(of: $0.itemID) == .skipped }
             let isActive = group.contains { $0.itemID == activeItemID }
             var note = skipped > 0 ? PlacementText.skipped(skipped, of: group.count) : nil
-            if !isActive, group.contains(where: { sentBack.contains($0.itemID) }) { note = PlacementText.sentBack }
+            if !isActive {
+                if group.contains(where: { sentBack.contains($0.itemID) }) {
+                    note = PlacementText.sentBack
+                } else if group.contains(where: { alignedAgain.contains($0.itemID) }) {
+                    note = PlacementText.alignedAgain
+                }
+            }
             return PlacementRow(
                 id: group[0].groupID,
                 title: PlacementText.rowTitle(name: group[0].name, placed: placed, of: group.count),

@@ -322,6 +322,50 @@ struct PlacementSessionTests {
         #expect(session.touchError == nil && session.pinches.isEmpty && session.isMeasuring)
     }
 
+    // MARK: Checking a placed piece again
+
+    @Test func checkingAPlacedPieceWithinTheLeaveToleranceRefreshesItsRecord() throws {
+        var session = try goodSession()
+        try read(&session, "sofa-1")
+        session.confirm(at: now)
+        let first = try #require(session.records["sofa-1"])
+        session.activate("sofa-1")
+        session.measure()
+        let target = try #require(session.target("sofa-1"))
+        var pose = target.pose
+        // 2½″: past the placed tolerance, inside the leave one.
+        pose.center = pose.center + Vec2(x: 0.0635, z: 0)
+        let later = now.addingTimeInterval(60)
+        try pinch(&session, pose: pose, of: target, at: later)
+        let record = try #require(session.records["sofa-1"])
+        #expect(record.measured == session.readings["sofa-1"]?.geometry.pose && record.measured != first.measured)
+        #expect(record.at == later && record.status == .placed && !record.anyway)
+        #expect(record.designed == first.designed && record.source == .touch)
+        #expect(session.grades["sofa-1"] == .placed && session.activeItemID == "sofa-1")
+    }
+
+    @Test func checkingAPlacedPiecePastTheLeaveToleranceTakesItsRecordBack() throws {
+        var session = try goodSession()
+        try read(&session, "sofa-1")
+        session.confirm(at: now)
+        // 3½″.
+        try read(&session, "sofa-1", offset: Vec2(x: 0.0889, z: 0))
+        #expect(session.records["sofa-1"] == nil && session.state(of: "sofa-1") == .toPlace)
+        #expect(session.activeItemID == "sofa-1" && session.readings["sofa-1"] != nil)
+        #expect(session.grades["sofa-1"] == .near && session.sentBack.isEmpty)
+    }
+
+    @Test func checkingAPiecePlacedAnywayLeavesItsRecord() throws {
+        var session = try goodSession()
+        session.activate("sofa-1")
+        session.confirm(at: now)
+        let record = try #require(session.records["sofa-1"])
+        for offset in [0.4, 0] {
+            try read(&session, "sofa-1", offset: Vec2(x: offset, z: 0))
+            #expect(session.records["sofa-1"] == record && session.readings["sofa-1"] != nil)
+        }
+    }
+
     // MARK: Twins
 
     @Test func aTwinReadingGoesToTheNearerTarget() throws {
@@ -442,7 +486,8 @@ struct PlacementSessionTests {
     @Test func aPieceSentBackKeepsAReadingTakenSinceItsRecord() throws {
         let (room, layout) = try goodRoomAndLayout()
         var session = PlacementSession(layout: layout, room: room, snaps: [], records: [])
-        try read(&session, "sofa-1")
+        // Placed anyway: a reading taken since leaves such a record as it is.
+        session.activate("sofa-1")
         session.confirm(at: now)
         session.activate("sofa-1")
         session.measure()

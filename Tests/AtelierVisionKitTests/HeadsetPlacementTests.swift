@@ -389,6 +389,81 @@ final class HeadsetPlacementTests {
         #expect(saved(layout: other.id).map(\.itemID) == ["rug-1"])
     }
 
+    // MARK: Aligned again
+
+    /// A new anchor moves the room's frame, so every pose measured under the old one says nothing now.
+    @Test func aRoomAlignedAgainSendsItsMeasuredPiecesBack() async throws {
+        let (model, _) = try await placing()
+        try placeSofa(model)
+        model.placementActivate("rug-1")
+        model.placementConfirm(at: now)
+        model.placementActivate("coffee-table-1")
+        try measureActive(model, offset: Vec2(x: 0.3, z: 0))
+        model.placementConfirm(at: now)
+        model.placementActivate("armchair-1")
+        model.placementSkip(at: now)
+        let all = ["armchair-1", "coffee-table-1", "rug-1", "sofa-1"]
+        #expect(saved().map(\.itemID) == all)
+
+        model.realign()
+        try await anchor(model)
+        // Stopped and started again with nothing changed, it says the same.
+        for _ in 0..<2 {
+            model.startPlacing()
+            #expect(model.placement?.state(of: "sofa-1") == .toPlace && model.placement?.sentBack.isEmpty == true)
+            #expect(model.placement?.readings.isEmpty == true)
+            #expect(model.placement?.state(of: "rug-1") == .placed)
+            #expect(model.placement?.state(of: "coffee-table-1") == .placed)
+            #expect(model.placement?.state(of: "armchair-1") == .skipped)
+            model.placementActivate("sofa-1")
+            #expect(model.placementGuidance(facingWorld: nil, now: now)?.notes == [PlacementText.alignedAgain])
+            #expect(saved().map(\.itemID) == all)
+            model.stopPlacing()
+        }
+
+        model.startPlacing()
+        model.placementActivate("sofa-1")
+        try measureActive(model)
+        #expect(model.placementGuidance(facingWorld: nil, now: now)?.notes == [])
+        model.placementConfirm(at: now)
+        model.stopPlacing()
+        // Saved under the new anchor, with no pose of the old frame left to come back.
+        let memory = PlacementMemory(folder: rig.supportFolder)
+        #expect(memory.anchorID(forRoom: "living-rect", layout: "living-rect-good") == model.rememberedAnchorID)
+        model.startPlacing()
+        #expect(model.placement?.state(of: "sofa-1") == .placed)
+        #expect(model.placement.map { Set($0.readings.keys) } == ["sofa-1"])
+        #expect(model.placement?.state(of: "coffee-table-1") == .placed)
+    }
+
+    @Test func recordsSavedLateAreStillTheOldAnchors() async throws {
+        let (model, _) = try await placing()
+        let folder = rig.supportFolder
+        try FileManager.default.removeItem(at: folder)
+        try Data("not a folder".utf8).write(to: folder)
+        try placeSofa(model)
+        #expect(model.placementProblem == PlacementText.notSaved)
+        try FileManager.default.removeItem(at: folder)
+        // Ending the mode tries the save again.
+        model.realign()
+        #expect(saved().map(\.itemID) == ["sofa-1"])
+        try await anchor(model)
+        model.startPlacing()
+        #expect(model.placement?.state(of: "sofa-1") == .toPlace)
+    }
+
+    @Test func recordsWithNoAnchorNamedAreKept() async throws {
+        let (model, _) = try await placing()
+        try placeSofa(model)
+        let records = saved()
+        model.realign()
+        try PlacementMemory(folder: rig.supportFolder).save(
+            records, forRoom: "living-rect", layout: "living-rect-good", at: now)
+        try await anchor(model)
+        model.startPlacing()
+        #expect(model.placement?.state(of: "sofa-1") == .placed)
+    }
+
     // MARK: Ending
 
     @Test func alignAgainEndsPlacingAndKeepsTheRecords() async throws {

@@ -27,6 +27,7 @@ extension HeadsetModel {
         retrySaving()
         placement = nil
         placementLayoutID = nil
+        placementAnchorID = nil
         placementIsUnsaved = false
     }
 
@@ -126,14 +127,19 @@ extension HeadsetModel {
     }
 
     /// A session for the scene's layout from its saved records. A record it sends back stays in the file until the
-    /// next change is saved, so a mode started and left alone loses nothing.
+    /// next change is saved, so a mode started and left alone loses nothing. Records measured under another anchor than
+    /// the room's own now are in a frame that has moved (decision 1301).
     private func makePlacement() {
         guard let message = scene?.message else { return }
         placementLayoutID = message.layout.id
         placementIsUnsaved = false
+        let current = rememberedAnchorID
+        let stored = placementMemory.anchorID(forRoom: message.room.id, layout: message.layout.id)
+        placementAnchorID = current ?? stored
         placement = PlacementSession(
             layout: message.layout, room: message.room, snaps: snaps,
-            records: placementMemory.records(forRoom: message.room.id, layout: message.layout.id))
+            records: placementMemory.records(forRoom: message.room.id, layout: message.layout.id),
+            alignedAgain: current != nil && stored != nil && current != stored)
     }
 
     /// Applies `change`, and saves the records when it changed them.
@@ -158,7 +164,8 @@ extension HeadsetModel {
         guard let placement, let roomID = scene?.message.room.id, let layoutID = placementLayoutID else { return }
         do {
             let records = placement.records.values.sorted { $0.itemID < $1.itemID }
-            try placementMemory.save(records, forRoom: roomID, layout: layoutID, at: time)
+            try placementMemory.save(
+                records, forRoom: roomID, layout: layoutID, at: time, anchorID: placementAnchorID)
             placementIsUnsaved = false
             placementProblem = nil
         } catch {

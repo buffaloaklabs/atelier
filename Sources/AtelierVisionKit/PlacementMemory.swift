@@ -67,9 +67,18 @@ public struct PlacementMemory: Sendable {
         return layouts[Self.key(roomID, layoutID)]?.records ?? []
     }
 
-    /// Replaces the layout's records; an empty list removes its entry. Past `maximumLayouts` the entries saved
-    /// longest ago are dropped. Throws `newerFile` when the file's version is above `version`.
-    public func save(_ records: [PlacementRecord], forRoom roomID: String, layout layoutID: String, at: Date) throws {
+    /// The room's anchor the layout's records were measured under; nil when the entry does not say.
+    public func anchorID(forRoom roomID: String, layout layoutID: String) -> UUID? {
+        guard case .current(let layouts) = read() else { return nil }
+        return layouts[Self.key(roomID, layoutID)]?.anchorID
+    }
+
+    /// Replaces the layout's records, measured while the room stood on `anchorID`; an empty list removes its entry.
+    /// Past `maximumLayouts` the entries saved longest ago are dropped. Throws `newerFile` when the file's version is
+    /// above `version`.
+    public func save(
+        _ records: [PlacementRecord], forRoom roomID: String, layout layoutID: String, at: Date, anchorID: UUID? = nil
+    ) throws {
         var layouts: [String: LayoutEntry]
         switch read() {
         case .newer: throw PlacementMemoryError.newerFile
@@ -79,7 +88,7 @@ public struct PlacementMemory: Sendable {
         if records.isEmpty {
             layouts.removeValue(forKey: key)
         } else {
-            layouts[key] = LayoutEntry(savedAt: at, records: records)
+            layouts[key] = LayoutEntry(savedAt: at, anchorID: anchorID, records: records)
         }
         if layouts.count > Self.maximumLayouts {
             let oldest = layouts.sorted { ($0.value.savedAt, $0.key) < ($1.value.savedAt, $1.key) }
@@ -153,19 +162,22 @@ private struct LossyEntry: Decodable {
 
 private struct LayoutEntry: Codable {
     var savedAt: Date
+    var anchorID: UUID?
     var records: [PlacementRecord]
 
-    init(savedAt: Date, records: [PlacementRecord]) {
+    init(savedAt: Date, anchorID: UUID?, records: [PlacementRecord]) {
         self.savedAt = savedAt
+        self.anchorID = anchorID
         self.records = records
     }
 
-    private enum CodingKeys: String, CodingKey { case savedAt, records }
+    private enum CodingKeys: String, CodingKey { case savedAt, anchorID, records }
 
-    /// Each record decodes on its own; one that does not is dropped.
+    /// Each record decodes on its own; one that does not is dropped. An anchor that does not decode is not known.
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         savedAt = try container.decode(Date.self, forKey: .savedAt)
+        anchorID = try? container.decodeIfPresent(UUID.self, forKey: .anchorID)
         records = try container.decode([LossyRecord].self, forKey: .records).compactMap(\.record)
     }
 }

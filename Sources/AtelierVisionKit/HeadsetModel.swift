@@ -36,6 +36,9 @@ public final class HeadsetModel {
     private(set) var anchorFloorHeight: Double?
     /// The layout `placement` was made from, so another layout of the same room is told from an edit.
     @ObservationIgnored var placementLayoutID: String?
+    /// The room's anchor `placement` began under, which its records are saved with: the room may have another by the time
+    /// a save is tried again.
+    @ObservationIgnored var placementAnchorID: UUID?
     /// Whether the last save of `placement`'s records failed.
     @ObservationIgnored var placementIsUnsaved = false
     @ObservationIgnored let placementMemory: PlacementMemory

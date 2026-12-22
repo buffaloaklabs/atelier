@@ -36,6 +36,9 @@ public struct PlacementSession: Sendable, Equatable {
     public private(set) var grades: [String: PlacementGrade]
     /// Pieces that were placed and that an edit from the Mac made to place again, until the owner settles them.
     public private(set) var sentBack: Set<String>
+    /// Pieces that were placed by a measurement taken before the room was aligned again, until they are measured again
+    /// or the owner settles them (decision 1301).
+    public private(set) var alignedAgain: Set<String>
     public private(set) var isMeasuring: Bool
     /// The points taken so far while measuring.
     public private(set) var pinches: [SIMD3<Double>]
@@ -51,21 +54,37 @@ public struct PlacementSession: Sendable, Equatable {
 
     /// Records of items that are not targets, or that hang on a wall now and did not then (or the reverse), are
     /// dropped. A measured record gives its reading back, and each is held against the layout as `update` holds it.
-    public init(layout: Layout, room: Room, snaps: [SnappedWall], records: [PlacementRecord]) {
+    ///
+    /// `alignedAgain` says that the room was aligned again since `records` were made. Their measured poses are then in
+    /// a frame that has moved in the world: a piece placed by one goes back to be placed, and a piece placed anyway or
+    /// skipped keeps its record without the pose.
+    public init(
+        layout: Layout, room: Room, snaps: [SnappedWall], records: [PlacementRecord], alignedAgain: Bool = false
+    ) {
         self.room = room
         targets = Self.orderedTargets(layout: layout, room: room, snaps: snaps)
         self.records = [:]
         readings = [:]
         grades = [:]
         sentBack = []
+        self.alignedAgain = []
         isMeasuring = false
         pinches = []
         method = .twoCorners
         roundItemIDs = []
-        for record in records {
+        for var record in records {
             guard let target = target(record.itemID),
                 (record.designed.tiltDegrees == nil) == (target.designed.tiltDegrees == nil)
             else { continue }
+            if alignedAgain {
+                if record.status == .placed, !record.anyway {
+                    self.alignedAgain.insert(record.itemID)
+                    continue
+                }
+                record.measured = nil
+                record.source = .none
+                record.precision = 0
+            }
             self.records[record.itemID] = record
             restoreReading(from: record, target: target)
         }
@@ -236,6 +255,7 @@ public struct PlacementSession: Sendable, Equatable {
             precision: reading == nil ? 0 : PlacementConstants.touchPrecision, at: time, designed: target.designed,
             anyway: grades[active] != .placed)
         sentBack.remove(active)
+        alignedAgain.remove(active)
         stopMeasuring()
         activateNext()
     }
@@ -296,9 +316,25 @@ public struct PlacementSession: Sendable, Equatable {
         if let landed = assigned.first ?? nil { setActive(landed) }
     }
 
+    /// A piece placed by a measurement is checked by the new one, under the leave tolerances: still placed, its record
+    /// takes the new pose; else the record goes, and the piece is to place again. One placed anyway keeps its record.
     private mutating func give(_ reading: TouchReading, to itemID: String) {
         readings[itemID] = reading
+        alignedAgain.remove(itemID)
+        guard var record = records[itemID], record.status == .placed, !record.anyway else {
+            grade(itemID)
+            return
+        }
+        // The walls seen may have moved the ghost and its grade since; the record still says placed.
+        grades[itemID] = .placed
         grade(itemID)
+        guard grades[itemID] == .placed else {
+            records[itemID] = nil
+            return
+        }
+        record.measured = reading.geometry.pose
+        record.at = reading.at
+        records[itemID] = record
     }
 
     /// Grades an item's reading, holding a placed grade by the leave tolerances.
@@ -319,6 +355,7 @@ public struct PlacementSession: Sendable, Equatable {
         grades[itemID] = nil
         records[itemID] = nil
         sentBack.remove(itemID)
+        alignedAgain.remove(itemID)
         roundItemIDs.remove(itemID)
         if itemID == activeItemID { stopMeasuring() }
     }
