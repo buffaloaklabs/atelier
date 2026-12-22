@@ -8,6 +8,9 @@ import Foundation
 /// identity repair uses (`ARCHITECTURE.md`, "What a repair may cost a soft rule"); findings with the same identity pair
 /// up in report order. A finding present on one side only counts as passing (or absent) on the other.
 ///
+/// Ignoring a failing finding is not a fix and restoring one is not a new failure, so both are `unchanged`. An ignored
+/// finding that an edit made worse is a new failure when it fails (decision 1412).
+///
 /// Both reports must have run the soft rules: a `.hardOnly` or `.firstHardFailure` report has a soft score of 0 that is
 /// not a score, so the caller does not build a delta from it, and `init` stops on one (`precondition`).
 public struct ReportDelta: Sendable, Equatable {
@@ -79,6 +82,8 @@ public struct ReportDelta: Sendable, Equatable {
         for (index, finding) in before.findings.enumerated() {
             waiting[Identity(finding), default: []].append((index, finding))
         }
+        let identities = after.findingIdentities
+        let worsened = Set((after.ignores ?? []).filter { $0.outcome == .worse }.map(\.identity))
         var paired: [(change: FindingChange, rule: Int, index: Int)] = []
         for (index, finding) in after.findings.enumerated() {
             let identity = Identity(finding)
@@ -88,13 +93,16 @@ public struct ReportDelta: Sendable, Equatable {
                 waiting[identity] = queue
             }
             let change = FindingChange(
-                change: ReportDelta.change(before: earlier, after: finding), before: earlier, after: finding)
+                change: ReportDelta.change(
+                    before: earlier, after: finding, gotWorse: identities[index].map(worsened.contains) ?? false),
+                before: earlier, after: finding)
             paired.append((change, ruleOrder[finding.ruleID] ?? Int.max, index))
         }
         for (identity, queue) in waiting {
             for (index, finding) in queue {
                 let change = FindingChange(
-                    change: ReportDelta.change(before: finding, after: nil), before: finding, after: nil)
+                    change: ReportDelta.change(before: finding, after: nil, gotWorse: false), before: finding,
+                    after: nil)
                 paired.append((change, ruleOrder[identity.ruleID] ?? Int.max, index))
             }
         }
@@ -116,9 +124,12 @@ public struct ReportDelta: Sendable, Equatable {
         findings.filter { $0.change != .unchanged }
     }
 
-    private static func change(before: RuleFinding?, after: RuleFinding?) -> Change {
+    /// `gotWorse` says the later report holds the finding's ignore as `worse`: it came back, rather than being restored.
+    private static func change(before: RuleFinding?, after: RuleFinding?, gotWorse: Bool) -> Change {
         let failedBefore = before?.status == .fail
         let failsAfter = after?.status == .fail
+        if failedBefore && after?.status == .ignored { return .unchanged }
+        if failsAfter && before?.status == .ignored && !gotWorse { return .unchanged }
         let isHard = (after ?? before)?.severity == .hard
         if failsAfter && !failedBefore { return isHard ? .newHardFailure : .newSoftFailure }
         if failedBefore && !failsAfter { return .fixed }

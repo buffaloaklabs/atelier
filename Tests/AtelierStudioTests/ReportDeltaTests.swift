@@ -69,4 +69,29 @@ struct ReportDeltaTests {
         let delta = ReportDelta(before: before, after: good)
         #expect(delta.findings.contains { $0.change == .fixed && $0.after == nil && $0.before == removed })
     }
+
+    // MARK: Ignored findings (decision 1412)
+
+    @Test func ignoringIsNotAFix() throws {
+        let (room, plain, ignored) = try IgnoredFixture.ignoredSwing()
+        let failing = IgnoredFixture.report(room, plain)
+        let accepted = IgnoredFixture.report(room, ignored)
+        let ignoring = ReportDelta(before: failing, after: accepted)
+        #expect(ignoring.changed.isEmpty)
+        #expect(!ignoring.validBefore && ignoring.validAfter)
+        let restoring = ReportDelta(before: accepted, after: failing)
+        #expect(restoring.changed.isEmpty)
+        #expect(restoring.validBefore && !restoring.validAfter)
+    }
+
+    /// An edit that makes an ignored finding worse brings back a failure, unlike restoring it.
+    @Test func anIgnoredFindingThatGotWorseIsANewFailure() throws {
+        let (room, _, ignored) = try IgnoredFixture.ignoredSwing()
+        let moved = try IgnoredFixture.movingChair(ignored, z: -0.08)
+        let delta = ReportDelta(
+            before: IgnoredFixture.report(room, ignored), after: IgnoredFixture.report(room, moved))
+        let first = try #require(delta.findings.first)
+        #expect(first.change == .newHardFailure)
+        #expect(first.after?.ruleID == "doorSwingClear" && first.before?.status == .ignored)
+    }
 }

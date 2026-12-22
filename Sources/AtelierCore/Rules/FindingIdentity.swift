@@ -35,7 +35,7 @@ public struct FindingIdentity: Codable, Sendable, Hashable {
     public var subjectIDs: [String] { itemIDs + openingIDs + featureIDs }
 
     /// The identity of `finding` at occurrence 0: `nil` when it is not applicable or its rule has no policy.
-    init?(subjectOf finding: RuleFinding) {
+    public init?(subjectOf finding: RuleFinding) {
         guard finding.status != .notApplicable else { return nil }
         let key = finding.tellingMeasurement?.key ?? ""
         guard let policy = FindingIdentityPolicy.policy(for: finding.ruleID, key: key) else { return nil }
