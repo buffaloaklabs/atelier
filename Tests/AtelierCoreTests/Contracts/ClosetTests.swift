@@ -5,7 +5,7 @@ import Testing
 
 /// A room's closets behind its walls, `Room` version 10 (decision 1310).
 struct ClosetTests {
-    @Test(arguments: FixtureCatalog(root: fixturesRoot).rooms())
+    @Test(arguments: fixtureRoomsWithoutClosets)
     func aRoomWithoutClosetsEncodesAsBefore(name: String) throws {
         let data = try Data(contentsOf: FixtureCatalog(root: fixturesRoot).roomURL(name))
         let room = try ContractCoding.decoder.decode(Room.self, from: data)

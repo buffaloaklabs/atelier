@@ -39,6 +39,12 @@ struct ClosetRegionsTests {
             for variant in catalog.layouts(forRoom: roomName) {
                 let layout = try catalog.layout(room: roomName, variant: variant)
                 let split = ClosetRegions.split(layout, in: room)
+                // The one fixture layout with an item in a closet (decision 1319).
+                if (roomName, variant) == ("bedroom-closets", "dresser-in-walk-in") {
+                    #expect(split.closets.map(\.closetID) == ["closet-2"])
+                    #expect(split.closets.flatMap(\.items).map(\.id) == ["dresser-2"])
+                    continue
+                }
                 #expect(split.room == layout, "\(roomName)/\(variant)")
                 #expect(split.closets.isEmpty, "\(roomName)/\(variant)")
                 #expect(ClosetRegions.closetItems(of: layout, in: room).isEmpty)

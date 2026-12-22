@@ -143,7 +143,10 @@ struct DeferralTests {
                     mode: mode, profile: nil)
                 let expected = try Self.encoded(plain)
                 #expect(try Self.encoded(prepared) == expected, "\(name)/\(variant) in \(mode)")
-                #expect(try Self.encoded(context) == expected, "\(name)/\(variant) in \(mode)")
+                // A context is the room alone, so it leaves out what stands in a closet (decision 1315).
+                if ClosetRegions.closetItems(of: layout, in: validRoom).isEmpty {
+                    #expect(try Self.encoded(context) == expected, "\(name)/\(variant) in \(mode)")
+                }
                 #expect(plain.profileID == nil && plain.deferrals == nil && plain.softScoreWithoutDeferrals == nil)
                 let text = String(decoding: expected, as: UTF8.self)
                 #expect(!text.contains("deferr") && !text.contains("profileID"))

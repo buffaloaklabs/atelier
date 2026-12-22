@@ -344,6 +344,31 @@ struct ClosetDrawingTests {
         #expect(!texts.contains { $0.contains("closet-1") })
     }
 
+    // MARK: The fixture (decision 1319)
+
+    @Test func theClassicPlanOfTheFixtureShowsNeitherClosetNorDresser() throws {
+        let room = try fixtureCatalog.room("bedroom-closets")
+        func svg(_ variant: String, _ look: PlanOptions.Look) throws -> String {
+            let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: variant)
+            return SVGPlanWriter.svg(Self.scene(room, layout, options: PlanOptions(look: look)))
+        }
+        // The title names the layout, and the line under it scores the whole of it (decision 1317).
+        func drawing(_ svg: String) -> [String] {
+            svg.components(separatedBy: "\n").filter {
+                !$0.contains("bedroom-closets — ") && !$0.contains("soft score")
+            }
+        }
+        let classic = try svg("dresser-in-walk-in", .classic)
+        let good = try svg("good", .classic)
+        #expect(drawing(classic) == drawing(good))
+        #expect(drawing(good).count == good.components(separatedBy: "\n").count - 2)
+        #expect(!classic.contains("dresser-2") && !classic.contains("Walk-in"))
+        let blueprint = try svg("dresser-in-walk-in", .blueprint)
+        for text in ["closet-1 ·", "Walk-in ·", "dresser-2"] {
+            #expect(blueprint.contains(text), "\(text)")
+        }
+    }
+
     // MARK: The themes
 
     @Test func theClosetStylesComeFromTheFloorAndTheWall() throws {

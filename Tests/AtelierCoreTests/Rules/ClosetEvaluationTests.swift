@@ -207,6 +207,24 @@ struct ClosetEvaluationTests {
         #expect(roomFindings == without.findings.filter { $0.status != .notApplicable })
     }
 
+    // MARK: - The fixture (decision 1319)
+
+    @Test func theFixturesDresserIsCheckedInItsCloset() throws {
+        let with = try fixtureReport("bedroom-closets", "dresser-in-walk-in")
+        let good = try fixtureReport("bedroom-closets", "good")
+        #expect(with.isValid && good.isValid)
+        for rule in ["containment", "frontIsOpen"] as [RuleID] {
+            let finding = try #require(with.findings(rule).first { $0.itemIDs.contains("dresser-2") }, "\(rule)")
+            #expect(finding.status == .pass, "\(finding.message)")
+            #expect(finding.message.hasPrefix("In closet-2: "))
+        }
+        // The dresser moves the score through the walk-in's soft rules alone.
+        for (one, other) in zip(with.summaries, good.summaries)
+        where one.severity != .hard && !ClosetEvaluation.walkInSoftRuleIDs.contains(one.ruleID) {
+            #expect(one == other)
+        }
+    }
+
     // MARK: - Modes and determinism
 
     @Test func everyModeAgreesOnValidity() throws {

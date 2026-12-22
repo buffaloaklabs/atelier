@@ -9,7 +9,8 @@ struct RoomSourceUIDTests {
     func aRoomWithoutOneWritesNoKey(name: String) throws {
         let room = try FixtureCatalog(root: fixturesRoot).room(name).validated()
         #expect(room.sourceUID == nil)
-        #expect(room.schemaVersion < 8)
+        // `bedroom-closets` is version 10 for its closets alone.
+        #expect(name == "bedroom-closets" ? room.schemaVersion == 10 : room.schemaVersion < 8)
         let object = try JSONSerialization.jsonObject(with: try ContractCoding.encoder.encode(room)) as? [String: Any]
         #expect(object?["sourceUID"] == nil)
     }

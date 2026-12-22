@@ -347,4 +347,14 @@ struct ClosetItemsNoteTests {
         #expect(!lines(joint).joined().contains("closets"))
         #expect(lines("Nothing clears dresser-1.").joined().contains(": Nothing clears dresser-1."))
     }
+
+    /// The fixture's description is that of the room without its closets (decisions 1317 and 1319).
+    @Test func theFixturesDescriptionNamesNoCloset() throws {
+        let room = try FixtureCatalog(root: ModelImageCases.repositoryRoot.appending(path: "Fixtures"))
+            .room("bedroom-closets")
+        #expect(room.closets?.count == 2)
+        var bare = room
+        bare.closets = nil
+        #expect(RoomDescriber.describe(room) == RoomDescriber.describe(bare))
+    }
 }

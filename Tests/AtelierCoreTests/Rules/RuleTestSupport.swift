@@ -5,6 +5,9 @@ import Synchronization
 
 let fixtureCatalog = FixtureCatalog(root: fixturesRoot)
 
+/// Every fixture room but `bedroom-closets`, the one with closets (decision 1319).
+let fixtureRoomsWithoutClosets = fixtureCatalog.rooms().filter { $0 != "bedroom-closets" }
+
 /// The standard catalog's report on a fixture layout, evaluated once per test run.
 func fixtureReport(_ room: String, _ variant: String) throws -> RuleReport {
     let key = "\(room)/\(variant)"

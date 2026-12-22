@@ -21,7 +21,7 @@ struct RoomWaysInTests {
         return try room.validated()
     }
 
-    @Test(arguments: fixtureCatalog.rooms())
+    @Test(arguments: fixtureRoomsWithoutClosets)
     func aRoomWithoutClosetsHasTheSameWaysIn(name: String) throws {
         let room = try fixtureCatalog.room(name)
         #expect(room.closets == nil)

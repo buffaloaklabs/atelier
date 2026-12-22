@@ -93,7 +93,7 @@ struct RuleThresholdTests {
     func everyRuleDeclaresTheThresholdsItReads(perturbation name: String) throws {
         let perturbation = try #require(RuleConstantsPerturbations.all.first { $0.name == name })
         let perturbed = try PerturbedFixtures.shared.get()
-        #expect(perturbed.all || perturbed.layouts.count == 9 + PerturbedFixtures.broken.count)
+        #expect(perturbed.all || perturbed.layouts.count == 10 + PerturbedFixtures.broken.count)
         var constants = RuleConstants.standard
         perturbation.apply(&constants)
         let changed = try PerturbedFixtures.findings(perturbed.layouts, constants)
