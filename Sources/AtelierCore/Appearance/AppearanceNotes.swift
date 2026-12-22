@@ -100,38 +100,42 @@ public struct AppearanceNotes: Sendable, Equatable {
         return kept
     }
 
-    /// One line per finish, the walls that share it and whether it is proposed named together, in the order of each
-    /// group's first wall.
+    /// One line per finish in words, the walls that read the same and are alike proposed or not named together, in the
+    /// order of each group's first wall.
     private static func wallLines(
         _ wallFinishes: [WallFinish], room: Room, layout: Layout?, images: [String: LabColor]
     ) -> [Line] {
-        var groups: [(finish: SurfaceFinish, isProposed: Bool, wallIDs: [String])] = []
+        var groups: [(words: String, wallIDs: [String])] = []
         for entry in wallFinishes {
             let isProposed = layout?.proposedSurfaces?.finish(ofWall: entry.wallID) != nil
-            if let index = groups.firstIndex(where: { $0.finish == entry.finish && $0.isProposed == isProposed }) {
+            let words = words(entry.finish, images: images) + mark(isProposed)
+            if let index = groups.firstIndex(where: { $0.words == words }) {
                 groups[index].wallIDs.append(entry.wallID)
             } else {
-                groups.append((entry.finish, isProposed, [entry.wallID]))
+                groups.append((words, [entry.wallID]))
             }
         }
         return groups.map { group in
             let walls = group.wallIDs.count == room.walls.count ? "All walls" : list(group.wallIDs)
-            return Line(
-                group: .walls,
-                text: "\(walls): \(words(group.finish, images: images))\(mark(group.isProposed)).")
+            return Line(group: .walls, text: "\(walls): \(group.words).")
         }
     }
 
-    /// A finish's kind, color, LRV and name, each only when it records one, then its image.
+    /// A finish's kind, color, LRV and name, each only when it records one, then its image. An image covers the
+    /// finish's own color (decision 820), so with one neither that color nor its LRV is said.
     private static func words(_ finish: SurfaceFinish, images: [String: LabColor]) -> String {
         var words = kindWords(finish.kind)
-        if let color = finish.color { words += ", \(ColorWords.describe(color))" }
-        if let lrv = finish.lrv.map({ Int($0.rounded()) }) ?? finish.color.map(ColorWords.lrv) {
-            words += " (LRV \(lrv))"
+        if finish.image == nil {
+            if let color = finish.color { words += ", \(ColorWords.describe(color))" }
+            if let lrv = finish.lrv.map({ Int($0.rounded()) }) ?? finish.color.map(ColorWords.lrv) {
+                words += " (LRV \(lrv))"
+            }
         }
         if let name = CoveringWords.quoted(finish.name) { words += ", named \(name)" }
         if let image = finish.image {
-            words += image.tile.map { ", carrying a tiled image, \(tileWords($0))" } ?? ", carrying an image"
+            words +=
+                image.tile.map { ", carrying a tiled image, \(tileWords($0, quarterTurns: image.quarterTurns))" }
+                ?? ", carrying an image"
             if let color = images[image.digest] { words += ", mostly \(ColorWords.describe(color))" }
         }
         return words
@@ -159,8 +163,9 @@ public struct AppearanceNotes: Sendable, Equatable {
         }
     }
 
-    /// The repeat as read, not the stored unit, how it matches, and a plank floor's plank width.
-    private static func tileWords(_ tile: SurfaceTile) -> String {
+    /// The repeat as read, not the stored unit, how it matches, and a plank floor's plank width. An odd quarter turn,
+    /// which only a wall's tile may have, lays the repeat on its side, so its two lengths change places.
+    private static func tileWords(_ tile: SurfaceTile, quarterTurns: Int) -> String {
         let match =
             switch tile.match {
             case .straight: "straight match"
@@ -171,9 +176,11 @@ public struct AppearanceNotes: Sendable, Equatable {
             case .offset(denominator: 4): "offset by a quarter"
             case .offset: "offset rows"
             }
-        let size = "\(Length.feetAndInches(tile.repeatWidth)) × \(Length.feetAndInches(tile.repeatHeight))"
+        let isOnItsSide = quarterTurns % 2 != 0
+        let across = Length.feetAndInches(isOnItsSide ? tile.repeatHeight : tile.repeatWidth)
+        let down = Length.feetAndInches(isOnItsSide ? tile.repeatWidth : tile.repeatHeight)
         let planks = tile.plank.map { ", planks \(Length.inches($0.faceWidth)) wide" } ?? ""
-        return "repeat \(size), \(match)\(planks)"
+        return "repeat \(across) × \(down), \(match)\(planks)"
     }
 
     private static func mark(_ isProposed: Bool) -> String {

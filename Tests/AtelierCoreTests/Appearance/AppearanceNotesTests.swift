@@ -137,6 +137,38 @@ struct AppearanceNotesTests {
         }
     }
 
+    /// A quarter turn lays the repeat on its side, as `SurfaceTexture.tiledWall` draws it.
+    @Test func aTurnedWallTileSwapsItsRepeat() {
+        var image = Samples.tiledImage
+        for (turns, repeatWords) in [(0, "1′ 11½″ × 1′ 0″"), (1, "1′ 0″ × 1′ 11½″"), (2, "1′ 11½″ × 1′ 0″")] {
+            image.quarterTurns = turns
+            let walls = RoomSurfaces(walls: SurfaceFinish(kind: .tile, source: .image, image: image))
+            #expect(
+                AppearanceNotes.make(room: Self.room(walls), layout: nil).text
+                    == "All walls: tile, carrying a tiled image, repeat \(repeatWords), offset by a third, "
+                    + "planks 4″ wide.")
+        }
+    }
+
+    /// The image covers the color (decision 820), so the finish's own color and LRV are not what shows.
+    @Test func aFinishWithAnImageSaysNoColorOrLrvOfItsOwn() {
+        var finish = Self.white
+        finish.image = Samples.wallImage
+        #expect(Self.floorLine(finish) == "Floor: paint, named \"Chantilly Lace\", carrying an image.")
+        #expect(
+            Self.floorLine(finish, images: [Samples.wallImage.digest: LabColor(l: 60, a: -8, b: 8)])
+                == "Floor: paint, named \"Chantilly Lace\", carrying an image, mostly medium muted green.")
+    }
+
+    /// Finishes that read the same share a line, whatever their source.
+    @Test func wallsThatReadTheSameAreOneGroup() {
+        var typed = Self.green
+        typed.source = .lab
+        let surfaces = RoomSurfaces(walls: Self.green, wallFinishes: [WallFinish(wallID: "wall-2", finish: typed)])
+        #expect(
+            AppearanceNotes.make(room: Self.room(surfaces), layout: nil).text == "All walls: \(Self.greenWords).")
+    }
+
     @Test func anImageColorIsAddedOnlyWhenSupplied() {
         let finish = SurfaceFinish(kind: .paint, name: "Fern", source: .image, image: Samples.wallImage)
         let line = "Floor: paint, named \"Fern\", carrying an image"
@@ -218,9 +250,10 @@ struct AppearanceNotesTests {
             try fixtureCatalog.room(parts[0]).validated(),
             try fixtureCatalog.layout(room: parts[0], variant: parts[1]))
         room.surfaces?.floor = SurfaceFinish(
-            kind: .tile, color: LabColor(l: 70, a: 3, b: 12), lrv: 40.6, name: "Oak No. 12", source: .image,
+            kind: .tile, color: LabColor(l: 70, a: 3, b: 12), lrv: 77, name: "Oak No. 12", source: .image,
             image: Samples.tiledImage)
         room.surfaces?.walls?.image = Samples.wallImage
+        room.surfaces?.wallFinishes[0].finish.lrv = 40.6
         layout.proposedSurfaces?.floor = nil
         for index in (room.coverings ?? []).indices {
             room.coverings?[index].covering.description = "Shade 24 of 30"
@@ -234,6 +267,7 @@ struct AppearanceNotesTests {
         let text = AppearanceNotes.make(room: room, layout: layout, images: colors, keptPieces: kept).text
 
         #expect(text.contains("LRV 41") && text.contains("″") && text.contains("Harbor Sofa"))
+        #expect(!text.contains("LRV 77"))
         #expect(!text.contains("#") && !text.contains("example.com") && !text.contains("Nine"))
         for digest in [Samples.tiledImage.digest, Samples.wallImage.digest, Samples.tile.original.digest] {
             #expect(!text.contains(digest.prefix(8)))

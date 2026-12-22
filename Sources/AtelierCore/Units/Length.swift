@@ -27,10 +27,13 @@ public enum Length {
     /// `meters` in inches alone, to the half inch: "5″", "5½″", "30″".
     public static func inches(_ meters: Double) -> String {
         guard meters.isFinite else { return "—" }
-        let halves = Int((meters / metersPerInch * 2).rounded())
+        // As in `feetAndInches`: past a kilometer the half inches would not fit an `Int`.
+        guard abs(meters) <= 1000 else { return String(format: "%.0f m", meters) }
+        let halves = Int((abs(meters) / metersPerInch * 2).rounded())
         let whole = halves / 2
-        if halves % 2 == 0 { return "\(whole)″" }
-        return whole == 0 ? "½″" : "\(whole)½″"
+        let sign = meters < 0 && halves > 0 ? "−" : ""
+        if halves % 2 == 0 { return "\(sign)\(whole)″" }
+        return whole == 0 ? "\(sign)½″" : "\(sign)\(whole)½″"
     }
 
     /// Parses a length typed by a person and returns meters, or `nil` when the text is not a length.

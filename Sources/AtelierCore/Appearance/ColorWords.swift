@@ -5,7 +5,8 @@ import Foundation
 /// as `RuleConstants`' are: chroma is C\* = √(a² + b²) and hue atan2(b, a) in degrees, 0 to 360. Each band holds its
 /// lower edge and not its upper one.
 public enum ColorWords {
-    /// Chroma below which a color is a neutral, "near white", "near black" or a gray, with no hue word.
+    /// Chroma below which a color darker than `nearWhiteLightness` is a neutral, "near black" or a gray, with no hue
+    /// word. From that lightness up `nearWhiteChroma` is the limit.
     public static let neutralChroma = 6.0
     /// Chroma below which a color from `nearWhiteLightness` up is "near white": wider than `neutralChroma`, so a
     /// creamy white paint does not read beige.
