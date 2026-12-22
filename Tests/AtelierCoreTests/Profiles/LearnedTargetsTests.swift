@@ -32,6 +32,19 @@ struct LearnedTargetsTests {
         #expect(try decoded.validated() == decoded)
     }
 
+    /// The date is in the file only once the owner has deleted their history.
+    @Test func theDeletionDateIsAbsentUntilThereIsOne() throws {
+        let empty = String(decoding: try ContractCoding.encoder.encode(LearnedTargets()), as: UTF8.self)
+        #expect(!empty.contains("historyDeletedAt"))
+        var deleted = LearnedTargets()
+        deleted.historyDeletedAt = Self.date
+        let data = try ContractCoding.encoder.encode(deleted)
+        #expect(try LearnedTargets.parse(data) == deleted)
+        let issues = JSONSchemaValidator.validate(
+            data, against: LearnedTargets.jsonSchema, definitions: ContractSchemas.definitions)
+        #expect(issues.isEmpty)
+    }
+
     @Test func aTargetIsFoundByItsMeasure() {
         let lowness = Tendency(measure: .lowness, minimum: 0.6, maximum: nil)
         #expect(learned([lowness]).target(.lowness)?.tendency == lowness)

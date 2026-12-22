@@ -33,14 +33,17 @@ public enum TasteSweep {
     /// count it from the run's end is an interpretation.
     public static let keptAfter: TimeInterval = 86_400
 
-    /// The (run, variant) pairs to record as kept now: saved by a run that ended at least `keptAfter` ago, still in
-    /// the room, and with no kept or discarded event for that run and variant yet.
+    /// The (run, variant) pairs to record as kept now: saved by a run that ended at least `keptAfter` ago and after
+    /// `since`, still in the room, and with no kept or discarded event for that run and variant yet.
     ///
+    /// `since` is when the owner deleted their taste history (`LearnedTargets.historyDeletedAt`), `nil` if never. The
+    /// events that said a result was recorded went with it, so without this every older result would be due again.
     /// `records` may hold other rooms' runs, which are passed over; `variants` are the names in the room now; `house`
     /// is a `TasteHouseKey` and `room` a slug. The pairs are in the order of `records`, and within a run in the order
     /// of its attempts, a critique's choice last.
     public static func due(
-        records: [DesignRunRecord], variants: Set<String>, events: [TasteEvent], house: String, room: String, now: Date
+        records: [DesignRunRecord], variants: Set<String>, events: [TasteEvent], house: String, room: String,
+        since: Date?, now: Date
     ) -> [(run: String, variant: String)] {
         let records = records.filter { $0.room == room }
         let index = TasteRunIndex(records: records)
@@ -55,6 +58,7 @@ public enum TasteSweep {
         }
         return records.flatMap { record -> [(run: String, variant: String)] in
             guard let endedAt = record.endedAt, now.timeIntervalSince(endedAt) >= keptAfter else { return [] }
+            if let since, endedAt <= since { return [] }
             return TasteRunIndex.variants(savedBy: record)
                 .filter { variant in
                     variants.contains(variant) && index.run(savedAs: variant) == record.id

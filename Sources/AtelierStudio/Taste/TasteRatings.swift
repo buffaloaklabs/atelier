@@ -6,7 +6,15 @@ public struct TasteRatings: Codable, Sendable, Equatable {
     public static let currentSchemaVersion = 1
 
     public struct Entry: Codable, Sendable, Equatable {
-        /// 1 to 5.
+        /// The stars a rating may have.
+        public static let starRange = 1...5
+
+        /// Why a rating of `stars` is refused; `nil` for 1 to 5.
+        static func refusal(ofStars stars: Int) -> String? {
+            starRange.contains(stars) ? nil : "a rating has 1 to 5 stars, not \(stars)"
+        }
+
+        /// 1 to 5. An entry with any other number is not written and does not decode.
         public var stars: Int
         /// The owner's own words, empty with none.
         public var note: String
@@ -20,6 +28,21 @@ public struct TasteRatings: Codable, Sendable, Equatable {
             self.note = note
             self.digest = digest
             self.ratedAt = ratedAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case stars, note, digest, ratedAt
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            stars = try container.decode(Int.self, forKey: .stars)
+            note = try container.decode(String.self, forKey: .note)
+            digest = try container.decode(String.self, forKey: .digest)
+            ratedAt = try container.decode(Date.self, forKey: .ratedAt)
+            if let refusal = Self.refusal(ofStars: stars) {
+                throw DecodingError.dataCorruptedError(forKey: .stars, in: container, debugDescription: refusal)
+            }
         }
     }
 

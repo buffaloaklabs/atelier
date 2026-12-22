@@ -31,6 +31,7 @@ public enum TasteStoreError: Error, Equatable, CustomStringConvertible {
 /// Where the owner's choices, ratings and accepted targets are kept: `TasteLog` in the app and the CLI, and
 /// `StandInTasteLog` in tests and scripted launches (decision 1243).
 public protocol TasteRecording: Sendable {
+    /// Refuses a rating whose stars are not 1 to 5, as `setRating(_:forKey:)` does.
     func append(_ event: TasteEvent) throws(TasteStoreError)
     func events() throws(TasteStoreError) -> TasteEventsRead
     func ratings() throws(TasteStoreError) -> TasteRatings
@@ -40,15 +41,25 @@ public protocol TasteRecording: Sendable {
     func writeLearned(_ targets: LearnedTargets) throws(TasteStoreError)
     /// Removes the log and the ratings, and the learned targets too when `includingLearned`. Otherwise the accepted
     /// targets and their history stay, and the declined proposals are forgotten: each waits for a number of samples
-    /// counted in the log that is gone.
-    func deleteHistory(includingLearned: Bool) throws(TasteStoreError)
+    /// counted in the log that is gone. Either way `date` is kept as `LearnedTargets.historyDeletedAt`, so that
+    /// `TasteSweep` does not record the results of earlier runs again.
+    func deleteHistory(includingLearned: Bool, at date: Date) throws(TasteStoreError)
 }
 
 extension LearnedTargets {
-    /// These targets once the log is deleted: the declined proposals gone, and the rest kept.
-    func withoutDeclined() -> LearnedTargets {
+    /// These targets once the log is deleted at `date`: the declined proposals gone, and the rest kept.
+    func afterDeletingHistory(at date: Date) -> LearnedTargets {
         var result = self
         result.declined = []
+        result.historyDeletedAt = date
         return result
+    }
+}
+
+extension TasteEvent {
+    /// Why this event is not written; `nil` for one that may be.
+    var refusal: String? {
+        guard case .rated(let rating) = kind, let stars = rating.stars else { return nil }
+        return TasteRatings.Entry.refusal(ofStars: stars)
     }
 }

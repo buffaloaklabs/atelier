@@ -29,6 +29,7 @@ public struct TasteLog: TasteRecording {
     // MARK: - The log
 
     public func append(_ event: TasteEvent) throws(TasteStoreError) {
+        if let refusal = event.refusal { throw .unwritable(path: choicesFile.path, reason: refusal) }
         let line: Data
         do {
             line = try JSONLines.compactEncoder.encode(event) + Data([0x0A])
@@ -112,6 +113,9 @@ public struct TasteLog: TasteRecording {
     }
 
     public func setRating(_ entry: TasteRatings.Entry?, forKey key: String) throws(TasteStoreError) {
+        if let refusal = entry.flatMap({ TasteRatings.Entry.refusal(ofStars: $0.stars) }) {
+            throw .unwritable(path: ratingsFile.path, reason: refusal)
+        }
         try writing { () throws(TasteStoreError) in
             var ratings = try ratingsLocked()
             guard ratings.ratings[key] != entry else { return }
@@ -138,7 +142,7 @@ public struct TasteLog: TasteRecording {
 
     /// Writes `targets` whole, validated first. A file that a newer build wrote or that cannot be read is left as it is
     /// and the error thrown, since it may hold other targets the owner accepted. The way out is to fix the file by hand
-    /// or to delete it with `deleteHistory(includingLearned: true)`.
+    /// or to delete it with `deleteHistory(includingLearned: true, at:)`.
     public func writeLearned(_ targets: LearnedTargets) throws(TasteStoreError) {
         do throws(ValidationError) {
             _ = try targets.validated()
@@ -165,17 +169,14 @@ public struct TasteLog: TasteRecording {
     // MARK: - Deleting
 
     /// The log and the ratings are deleted even when `learned.json` cannot be read or written, and the error is thrown
-    /// afterward. With `includingLearned` that file is deleted without being read.
-    public func deleteHistory(includingLearned: Bool) throws(TasteStoreError) {
-        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+    /// afterward. With `includingLearned` that file is deleted without being read, and written anew holding only `date`.
+    public func deleteHistory(includingLearned: Bool, at date: Date) throws(TasteStoreError) {
         try writing { () throws(TasteStoreError) in
             try remove(choicesFile)
             try remove(ratingsFile)
-            if includingLearned {
-                try remove(learnedFile)
-            } else if let learned = try learnedLocked(), !learned.declined.isEmpty {
-                try replace(learnedFile, with: learned.withoutDeclined())
-            }
+            if includingLearned { try remove(learnedFile) }
+            let learned = try learnedLocked() ?? LearnedTargets()
+            try replace(learnedFile, with: learned.afterDeletingHistory(at: date))
         }
     }
 

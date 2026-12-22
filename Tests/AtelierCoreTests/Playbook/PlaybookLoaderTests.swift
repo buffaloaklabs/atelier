@@ -462,6 +462,20 @@ struct PlaybookLoaderTests {
         #expect(playbook.learned?.declined.count == 1)
     }
 
+    /// What is left of `learned.json` once the owner deletes everything: the date alone, and no profile from it.
+    @Test func aFileHoldingOnlyADeletionDateMakesNoPersonalProfile() throws {
+        var learned = LearnedTargets()
+        learned.historyDeletedAt = Date(timeIntervalSince1970: 1_790_000_000)
+        let url = try Support.temporaryDirectory().appendingPathComponent("learned.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try ContractCoding.encoder.encode(learned).write(to: url)
+        let before = try Playbook.load(from: Support.shipped)
+        let playbook = try Playbook.load(from: Support.shipped, learnedTargets: url)
+        #expect(playbook.personal == nil)
+        #expect(playbook.learned == learned)
+        #expect(playbook.warnings == before.warnings)
+    }
+
     /// A learned target that asks for what a rule marks down is left out, and the others are merged (decision 1242).
     @Test func aConflictingLearnedTargetIsSkipped() throws {
         let learned = try writeLearned([

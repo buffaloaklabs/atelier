@@ -36,10 +36,13 @@ struct TasteSweepTests {
 
     /// What is due in the room `living` of `house`, each as "run/variant".
     private static func due(
-        _ records: [DesignRunRecord], variants: Set<String> = ["japandi-1", "good"], events: [TasteEvent] = []
+        _ records: [DesignRunRecord], variants: Set<String> = ["japandi-1", "good"], events: [TasteEvent] = [],
+        since: Date? = nil
     ) -> [String] {
-        TasteSweep.due(records: records, variants: variants, events: events, house: "house", room: "living", now: now)
-            .map { "\($0.run)/\($0.variant)" }
+        TasteSweep.due(
+            records: records, variants: variants, events: events, house: "house", room: "living", since: since,
+            now: now
+        ).map { "\($0.run)/\($0.variant)" }
     }
 
     @Test func aResultADayOldAndStillThereIsDue() {
@@ -69,6 +72,15 @@ struct TasteSweepTests {
             Self.event(.discarded(Self.snapshot, run: "run-1"), room: "bedroom"),
         ]
         #expect(Self.due([Self.record()], events: events) == ["run-1/japandi-1"])
+    }
+
+    /// Deleting the taste history lasts: a run that ended at or before it is never due again.
+    @Test func aRunThatEndedBeforeTheHistoryWasDeletedIsNotDue() {
+        let ended = Self.now.addingTimeInterval(-25 * 3600)
+        let records = [Self.record(endedHoursAgo: 25)]
+        #expect(Self.due(records, since: ended).isEmpty)
+        #expect(Self.due(records, since: Self.now).isEmpty)
+        #expect(Self.due(records, since: ended.addingTimeInterval(-1)) == ["run-1/japandi-1"])
     }
 
     @Test func aRunStillGoingIsNotDue() {

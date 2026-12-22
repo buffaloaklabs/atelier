@@ -97,7 +97,6 @@ struct TasteLogTests {
         #expect(try log.events() == TasteEventsRead(events: [], skipped: 0))
         #expect(try log.ratings() == TasteRatings())
         #expect(try log.learned() == LearnedTargets())
-        try log.deleteHistory(includingLearned: true)
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 
@@ -297,6 +296,35 @@ struct TasteLogTests {
         #expect(try Data(contentsOf: file) == damaged)
     }
 
+    /// A rating is 1 to 5 stars: any other is refused where it is written, and one already in a file is not read.
+    @Test(arguments: [0, 6, -1])
+    func starsOutsideOneToFiveAreRefused(_ stars: Int) throws {
+        let rated = Self.event(.rated(TasteEvent.Rating(stars: stars, note: "", snapshot: Self.snapshot)))
+        let folder = try missingFolder()
+        let log = TasteLog(directory: folder)
+        let choices = folder.appending(path: "choices.jsonl")
+        let ratings = folder.appending(path: "ratings.json")
+        try log.append(Self.event())
+        expect(.unwritable, for: choices) { () throws(TasteStoreError) in try log.append(rated) }
+        expect(.unwritable, for: ratings) { () throws(TasteStoreError) in
+            try log.setRating(Self.entry(stars), forKey: "key")
+        }
+        #expect(!FileManager.default.fileExists(atPath: ratings.path))
+
+        try appendText(try line(rated), to: choices)
+        #expect(try log.events() == TasteEventsRead(events: [Self.event()], skipped: 1))
+        var file = TasteRatings()
+        file.ratings["key"] = Self.entry(stars)
+        try ContractCoding.encoder.encode(file).write(to: ratings)
+        expect(.unreadable, for: ratings) { () throws(TasteStoreError) in _ = try log.ratings() }
+
+        let standIn = StandInTasteLog()
+        #expect(throws: TasteStoreError.self) { try standIn.append(rated) }
+        #expect(throws: TasteStoreError.self) { try standIn.setRating(Self.entry(stars), forKey: "key") }
+        #expect(standIn.appended.isEmpty)
+        #expect(try standIn.ratings() == TasteRatings())
+    }
+
     // MARK: - The learned targets
 
     private static let learned: LearnedTargets = {
@@ -360,14 +388,21 @@ struct TasteLogTests {
             expect(.unreadable, for: file) { () throws(TasteStoreError) in try log.writeLearned(Self.learned) }
             #expect(try Data(contentsOf: file) == bytes)
 
-            try log.deleteHistory(includingLearned: true)
-            #expect(!FileManager.default.fileExists(atPath: file.path))
+            try log.deleteHistory(includingLearned: true, at: Self.date)
+            #expect(try log.learned() == Self.onlyTheDate)
             try log.writeLearned(Self.learned)
             #expect(try log.learned() == Self.learned)
         }
     }
 
     // MARK: - Deleting
+
+    /// What `learned.json` holds once everything is deleted at `date`.
+    private static let onlyTheDate: LearnedTargets = {
+        var learned = LearnedTargets()
+        learned.historyDeletedAt = date
+        return learned
+    }()
 
     /// The accepted targets and the history stay, and the declined proposals go with the samples they counted.
     @Test func deleteHistoryKeepsLearnedUnlessAsked() throws {
@@ -376,19 +411,31 @@ struct TasteLogTests {
             try store.append(Self.event())
             try store.setRating(Self.entry(4), forKey: "key")
             try store.writeLearned(Self.learned)
-            try store.deleteHistory(includingLearned: false)
+            try store.deleteHistory(includingLearned: false, at: Self.date)
             #expect(try store.events() == TasteEventsRead(events: [], skipped: 0))
             #expect(try store.ratings() == TasteRatings())
             let kept = try store.learned()
             #expect(kept.targets == Self.learned.targets)
             #expect(kept.history == Self.learned.history)
             #expect(kept.declined.isEmpty)
+            #expect(kept.historyDeletedAt == Self.date)
 
             try store.append(Self.event())
-            try store.deleteHistory(includingLearned: true)
+            try store.deleteHistory(includingLearned: true, at: Self.date)
             #expect(try store.events().events.isEmpty)
-            #expect(try store.learned() == LearnedTargets())
+            #expect(try store.learned() == Self.onlyTheDate)
         }
+    }
+
+    /// The date is written when nothing was logged or learned yet too, since a run's results may be waiting to count.
+    @Test(arguments: [true, false])
+    func deletingAnEmptyHistoryKeepsItsDate(includingLearned: Bool) throws {
+        let log = TasteLog(directory: try missingFolder())
+        try log.deleteHistory(includingLearned: includingLearned, at: Self.date)
+        #expect(try log.learned() == Self.onlyTheDate)
+        let later = Self.date.addingTimeInterval(60)
+        try log.deleteHistory(includingLearned: includingLearned, at: later)
+        #expect(try log.learned().historyDeletedAt == later)
     }
 
     /// A learned file this build cannot read does not keep the log from being deleted.
@@ -398,7 +445,9 @@ struct TasteLogTests {
         try log.append(Self.event())
         let file = folder.appending(path: "learned.json")
         try Data("{\"schemaVersion\": 2}".utf8).write(to: file)
-        #expect(throws: TasteStoreError.newer(path: file.path)) { try log.deleteHistory(includingLearned: false) }
+        #expect(throws: TasteStoreError.newer(path: file.path)) {
+            try log.deleteHistory(includingLearned: false, at: Self.date)
+        }
         #expect(try log.events().events.isEmpty)
         #expect(FileManager.default.fileExists(atPath: file.path))
     }

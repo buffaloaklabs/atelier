@@ -73,11 +73,13 @@ struct TasteEvidenceTests {
         #expect(Self.verdicts(events + [Self.rated("made", 4, hour: 0.5)]) == ["edited disliked", "made liked"])
     }
 
-    /// Another variant, run or house is another result, whose event stands.
+    /// Another variant, run, house or room is another result, whose event stands.
     @Test func anotherResultsDeletionLeavesAKeptOne() {
         for deleted in [
             Self.discarded("b", hour: 1, variant: "japandi-2"), Self.discarded("b", hour: 1, house: "other"),
             Self.discarded("b", hour: 1, run: "run-2"),
+            Self.event(
+                .discarded(Self.snapshot("b"), run: "run-1"), hour: 1, room: "bedroom", variant: "japandi-1"),
         ] {
             #expect(Self.verdicts([Self.kept("a", hour: 0), deleted]) == ["a liked", "b disliked"])
         }

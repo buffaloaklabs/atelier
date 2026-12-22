@@ -103,6 +103,11 @@
       },
       "type" : "array"
     },
+    "historyDeletedAt" : {
+      "description" : "ISO 8601 date and time.",
+      "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "type" : "string"
+    },
     "schemaVersion" : {
       "type" : "integer"
     },

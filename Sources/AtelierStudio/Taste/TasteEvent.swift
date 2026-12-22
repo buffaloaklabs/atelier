@@ -34,7 +34,7 @@ public struct TasteEvent: Codable, Sendable, Equatable {
 
     /// A layout's rating set, changed or cleared.
     public struct Rating: Codable, Sendable, Equatable {
-        /// 1 to 5; `nil` clears the rating.
+        /// 1 to 5; `nil` clears the rating. A rating with any other number is not written and does not decode.
         public var stars: Int?
         /// The owner's own words, empty with none.
         public var note: String
@@ -47,6 +47,21 @@ public struct TasteEvent: Codable, Sendable, Equatable {
             self.note = note
             self.snapshot = snapshot
             self.evalRun = evalRun
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case stars, note, snapshot, evalRun
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            stars = try container.decodeIfPresent(Int.self, forKey: .stars)
+            note = try container.decode(String.self, forKey: .note)
+            snapshot = try container.decode(TasteSnapshot.self, forKey: .snapshot)
+            evalRun = try container.decodeIfPresent(String.self, forKey: .evalRun)
+            if let refusal = stars.flatMap(TasteRatings.Entry.refusal(ofStars:)) {
+                throw DecodingError.dataCorruptedError(forKey: .stars, in: container, debugDescription: refusal)
+            }
         }
     }
 

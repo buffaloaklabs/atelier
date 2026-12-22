@@ -76,7 +76,7 @@ public enum TasteEvidence {
     }
 
     /// A designer's or a critic's result: what one `kept` or `discarded` event is about.
-    private struct Result: Hashable {
+    private struct DesignerResult: Hashable {
         var house: String
         var room: String
         var run: String
@@ -86,10 +86,10 @@ public enum TasteEvidence {
     /// The deciding event of each digest, sorted by digest.
     private static func judgments(from events: [TasteEvent]) -> [Judgment] {
         var ratings: [String: Judgment] = [:]
-        var results: [Result: (position: Int, judgment: Judgment)] = [:]
+        var results: [DesignerResult: (position: Int, judgment: Judgment)] = [:]
         for (position, event) in inOrder(events).enumerated() {
             func record(_ basis: Basis, _ snapshot: TasteSnapshot, run: String) {
-                let result = Result(house: event.house, room: event.room, run: run, variant: event.variant)
+                let result = DesignerResult(house: event.house, room: event.room, run: run, variant: event.variant)
                 results[result] = (position, Judgment(basis: basis, snapshot: snapshot, roomType: event.roomType))
             }
             switch event.kind {

@@ -11,13 +11,16 @@ public final class StandInTasteLog: TasteRecording {
     }
 
     private let state = Mutex(State())
+    /// What a refusal names in place of a file.
+    private static let path = "the stand-in taste log"
 
     public init() {}
 
-    /// The events appended since the start or the last `deleteHistory(includingLearned:)`, oldest first.
+    /// The events appended since the start or the last `deleteHistory(includingLearned:at:)`, oldest first.
     public var appended: [TasteEvent] { state.withLock { $0.events } }
 
     public func append(_ event: TasteEvent) throws(TasteStoreError) {
+        if let refusal = event.refusal { throw .unwritable(path: Self.path, reason: refusal) }
         state.withLock { $0.events.append(event) }
     }
 
@@ -30,6 +33,9 @@ public final class StandInTasteLog: TasteRecording {
     }
 
     public func setRating(_ entry: TasteRatings.Entry?, forKey key: String) throws(TasteStoreError) {
+        if let refusal = entry.flatMap({ TasteRatings.Entry.refusal(ofStars: $0.stars) }) {
+            throw .unwritable(path: Self.path, reason: refusal)
+        }
         state.withLock { $0.ratings.ratings[key] = entry }
     }
 
@@ -41,11 +47,11 @@ public final class StandInTasteLog: TasteRecording {
         state.withLock { $0.learned = targets }
     }
 
-    public func deleteHistory(includingLearned: Bool) throws(TasteStoreError) {
+    public func deleteHistory(includingLearned: Bool, at date: Date) throws(TasteStoreError) {
         state.withLock {
             $0.events = []
             $0.ratings = TasteRatings()
-            $0.learned = includingLearned ? LearnedTargets() : $0.learned.withoutDeclined()
+            $0.learned = (includingLearned ? LearnedTargets() : $0.learned).afterDeletingHistory(at: date)
         }
     }
 }

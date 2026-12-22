@@ -66,6 +66,9 @@ public struct LearnedTargets: Codable, Sendable, Equatable {
     public var declined: [Declined]
     /// Every acceptance, removal and decline, oldest first.
     public var history: [Change]
+    /// When the owner last deleted their taste history; absent from the file until they do. A designer result whose
+    /// run ended by then is not counted as kept for having stayed in its room (decision 1245), so the deletion lasts.
+    public var historyDeletedAt: Date?
 
     /// No targets, at the current version.
     public init() {

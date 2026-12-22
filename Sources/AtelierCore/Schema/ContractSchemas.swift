@@ -953,7 +953,9 @@ extension LearnedTargets: SchemaDescribed {
                     items: .record(
                         ["action": .cases(of: Change.Action.self), "tendency": Tendency.reference, "date": .date]),
                     minItems: nil),
+                "historyDeletedAt": .date,
             ],
+            optional: ["historyDeletedAt"],
             description: "learned.json: the targets the owner accepted from their ratings and kept layouts.")
     }
 }
