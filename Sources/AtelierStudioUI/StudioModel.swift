@@ -171,6 +171,10 @@
         var pendingVariantDeletion: String?
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
         private(set) var lastDelta: ReportDelta?
+        /// The finding whose Ignore… popover is up (decision 1413).
+        var ignoreRequest: IgnoreRequest?
+        /// Whether the inspector's Ignored group is open.
+        var showsIgnoredFindings = false
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
         var notice: Notice?
         /// Compare All's table of every rule against every layout of the room; `nil` outside Compare All and while it

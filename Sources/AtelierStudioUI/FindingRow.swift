@@ -8,6 +8,7 @@
     /// (soft), "Hard" or "Soft · 0.62" on the right, and each finding's subject under it, a finding after the first of
     /// its rule in decision 296's shape.
     struct FindingCard: View {
+        let model: StudioModel
         let lines: [InspectorText.FindingLine]
         @Environment(\.studioColors) private var colors
 
@@ -41,6 +42,8 @@
                     }
                     ForEach(lines.indices, id: \.self) { index in
                         FindingSubject(change: lines[index].change)
+                            .modifier(
+                                IgnoreOffer(model: model, finding: lines[index].change.after, showsButton: true))
                     }
                 }
                 .padding(.vertical, 9)
@@ -103,6 +106,7 @@
     /// One passing finding in the fold: a check in the ring's pass color, its rule and measured value, its score.
     /// A row after the first of its rule leaves the rule's name to that row (decision 296).
     struct FindingRow: View {
+        let model: StudioModel
         let change: ReportDelta.FindingChange
         var namesRule = true
         @Environment(\.studioColors) private var colors
@@ -140,7 +144,9 @@
                 }
                 .help(
                     finding.message.isEmpty
-                        ? finding.ruleID.rawValue : "\(finding.message) (\(finding.ruleID.rawValue))")
+                        ? finding.ruleID.rawValue : "\(finding.message) (\(finding.ruleID.rawValue))"
+                )
+                .modifier(IgnoreOffer(model: model, finding: change.after))
             }
         }
 

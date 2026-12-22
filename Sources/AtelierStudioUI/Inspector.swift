@@ -6,7 +6,8 @@
 
     /// The right-hand panel (decision 414), on the palette's inspector color: the score card with its ring, counts and,
     /// when invalid, the first hard failure in words with Repair; the style and the room in one card; the notice; the
-    /// findings as cards, changed first after an edit, the passing ones folded; the style fit (decision 286); the
+    /// findings as cards, changed first after an edit, the passing ones folded and the ignored ones in a group of their
+    /// own (decision 1413); the style fit (decision 286); the
     /// selected item; and Add Item.
     struct Inspector: View {
         @Bindable var model: StudioModel
@@ -94,13 +95,15 @@
                     }
                 }
                 ForEach(cards.indices, id: \.self) { index in
-                    FindingCard(lines: cards[index])
+                    FindingCard(model: model, lines: cards[index])
                 }
                 if !rows.passing.isEmpty {
                     DisclosureGroup(isExpanded: $showsPassing) {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(rows.passing.indices, id: \.self) { index in
-                                FindingRow(change: rows.passing[index].change, namesRule: rows.passing[index].namesRule)
+                                FindingRow(
+                                    model: model, change: rows.passing[index].change,
+                                    namesRule: rows.passing[index].namesRule)
                             }
                         }
                         .padding(.top, 4)
@@ -110,7 +113,13 @@
                             .foregroundStyle(colors.secondaryText)
                     }
                 }
+                IgnoredGroup(model: model)
             }
+            // The popover asks about the layout it opened over, so any change of it, another layout shown or a drag
+            // closes it.
+            .onChange(of: model.session?.layout) { model.ignoreRequest = nil }
+            .onChange(of: model.canIgnoreFindings) { model.ignoreRequest = nil }
+            .onDisappear { model.ignoreRequest = nil }
         }
     }
 
