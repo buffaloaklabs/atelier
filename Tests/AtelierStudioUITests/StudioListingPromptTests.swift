@@ -19,10 +19,15 @@
         private let assets: ScriptedListingServices.Assets
         private let suiteName = "StudioListingPromptTests-\(UUID().uuidString)"
 
-        init() throws {
+        /// The made-up photos and models, drawn once for the suite and off the main actor, since no test changes them.
+        private static let madeUp = Task.detached {
+            try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets"))
+        }
+
+        init() async throws {
+            assets = try await Self.madeUp.value
             house = try smallFixtureHouse()
             directory = try temporaryDirectory()
-            assets = try ListingScriptAssets.write(into: directory.appending(path: "assets"))
         }
 
         deinit {
@@ -140,13 +145,15 @@
         private func offered(
             isGated: Bool = false, hasFinder: Bool = true, shortSide: Int = 1024, isOff: Bool = false,
             bothBusy: Bool = false, refusesPartThree: Bool = false, cutOut: URL? = nil, seenDelay: Duration = .zero,
+            generator: ListingScript.Generator = .done, busyParts: PhotoSubjects = StudioListingPromptTests.busy,
             editor: (any PhotoEditing)? = nil, needsEdit: Bool = false
         ) async throws -> Setup {
             let clean = PhotoStats(pixelWidth: 1600, pixelHeight: 1600, borderWhiteness: 0.99, coverage: 0.45)
             let room = PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
             let scripted = try ScriptedListingServices(
                 script: ListingScript(
-                    page: Self.page, withoutPageModels: true, photoStats: [room, clean], kind: .armchair),
+                    page: Self.page, withoutPageModels: true, generator: generator, photoStats: [room, clean],
+                    kind: .armchair),
                 fixtures: try FixtureCatalog(), assets: assets, catalogURL: directory.appending(path: "catalog"))
             let instructor = StandInPhotoInstructor([
                 "a-1600.jpg": PhotoReading(
@@ -158,7 +165,7 @@
             var services = scripted.services
             if hasFinder {
                 let finder = StandInSubjectFinder(
-                    ["a-1600.jpg": Self.busy, "b-1600.jpg": bothBusy ? Self.busy : Self.single],
+                    ["a-1600.jpg": busyParts, "b-1600.jpg": bothBusy ? Self.busy : Self.single],
                     cutOut: cutOut ?? assets.productPhoto, shortSide: shortSide)
                 services.subjects = refusesPartThree ? PartThreeTooSmall(inner: finder) : finder
             }
@@ -794,13 +801,13 @@
             #expect(setup.model.listingPreparation == .idle)
             #expect(setup.model.listingOfferButton == .prepare)
             #expect(
-                setup.model.listingEditLine
-                    == "The edit you paid for is done, but not shown. To use it, put these words back: Remove the plant"
-            )
+                setup.model.listingKeptEditLine
+                    == "An edit you paid for is not shown. Show the Edit puts these words back: Remove the plant")
+            #expect(setup.model.listingEditLine == nil)
             #expect(monthShown(setup) == "$0.05")
             setup.model.setListingInstruction("Remove the plant ")
             #expect(try ready(setup.model).input.method == .edit)
-            #expect(setup.model.listingEditLine == nil)
+            #expect(setup.model.listingKeptEditLine == nil)
             #expect(setup.model.listingOfferButton == .preparing)
             try await see(setup)
             #expect(isGenerate(setup.model.listingOfferButton))
@@ -823,8 +830,8 @@
             await setup.model.waitForListingPrompt(setup.id)
             #expect(setup.model.listingPreparation == .idle)
             #expect(
-                setup.model.listingEditLine
-                    == "The edit you paid for is done, but not shown. To use it, choose its photo again.")
+                setup.model.listingKeptEditLine
+                    == "An edit you paid for is not shown. Show the Edit brings back its photo.")
             await chooseBusy(setup)
             #expect(try ready(setup.model).input.method == .edit)
             #expect(setup.spending.reservations == 1)
@@ -852,6 +859,225 @@
             #expect(setup.model.listingPreparation == .idle)
             #expect(isGenerate(setup.model.listingOfferButton))
             #expect(setup.model.preparedListingPhoto(in: setup.id) == nil)
+            #expect(setup.model.listingKeptEditLine == Self.keptLine(Self.suggestion))
+        }
+
+        private static func keptLine(_ words: String) -> String {
+            "An edit you paid for is not shown. Show the Edit puts these words back: \(words)"
+        }
+
+        /// The edit in view, before it was seen, from `words`.
+        private func expectEditShown(
+            _ setup: Setup, _ file: URL, words: String, sourceLocation: SourceLocation = #_sourceLocation
+        ) throws {
+            #expect(try ready(setup.model).file == file, sourceLocation: sourceLocation)
+            #expect(setup.model.listingInstruction(for: setup.id) == words, sourceLocation: sourceLocation)
+            #expect(setup.model.listingOfferButton == .preparing, sourceLocation: sourceLocation)
+        }
+
+        /// One typed character takes a paid edit out of view: the sheet says so, and Show the Edit brings the words and
+        /// the image back, to be drawn and seen again, with nothing sent or reserved.
+        @Test func typingAwayFromAnEditOffersItBackForNothing() async throws {
+            let editor = finishing()
+            let setup = try await readyToEdit(editor)
+            setup.model.editListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.listingKeptEditLine == nil)
+            let edited = try await see(setup)
+            setup.model.setListingInstruction(Self.suggestion + "x")
+            #expect(setup.model.listingKeptEditLine == Self.keptLine(Self.suggestion))
+            setup.model.showListingEdit()
+            try expectEditShown(setup, edited.file, words: Self.suggestion)
+            #expect(setup.model.listingKeptEditLine == nil)
+            try await see(setup)
+            #expect(isGenerate(setup.model.listingOfferButton))
+            // Emptying the box loses nothing either.
+            setup.model.useOriginalListingPhoto()
+            setup.model.showListingEdit()
+            try expectEditShown(setup, edited.file, words: Self.suggestion)
+            #expect(editor.submissions.count == 1 && setup.spending.reservations == 1)
+        }
+
+        /// The line is about the photo chosen now, not the one chosen when the edit ended.
+        @Test func theKeptEditsLineFollowsTheChosenPhoto() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let setup = try await readyToEdit(editor)
+            setup.model.editListingPhoto()
+            try await waitUntil { editor.inner.submissions.count == 1 }
+            setup.model.setListingInstruction("Keep the chair")
+            editor.open()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.listingKeptEditLine == Self.keptLine(Self.suggestion))
+            setup.model.selectListingPhoto(Self.cleanPhoto)
+            #expect(
+                setup.model.listingKeptEditLine
+                    == "An edit you paid for is not shown. Show the Edit brings back its photo and these words: "
+                    + Self.suggestion)
+            setup.model.showListingEdit()
+            guard case .offer(_, let selected)? = setup.model.listingSheet?.phase else {
+                Issue.record("expected an offer")
+                return
+            }
+            #expect(selected == Self.busyPhoto)
+            #expect(try ready(setup.model).input.method == .edit)
+            #expect(setup.model.listingInstruction(for: setup.id) == Self.suggestion)
+            #expect(setup.model.listingInstruction(for: setup.id) != "Keep the chair")
+            #expect(editor.inner.submissions.count == 1 && setup.spending.reservations == 1)
+        }
+
+        /// A failure out of view is told once in the window, and in the sheet only beside its own photo and words.
+        @Test func aFailedEditsLineStaysWithItsPhotoAndWords() async throws {
+            let setup = try await readyToEdit(StandInPhotoEditor(.losesItsAnswer))
+            setup.model.editListingPhoto()
+            setup.model.setListingInstruction("Keep the chair")
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.listingEditLine == nil && setup.model.listingKeptEditLine == nil)
+            let reason = try #require(setup.model.notice?.message)
+            #expect(reason.hasSuffix("It is counted as charged."))
+            setup.model.selectListingPhoto(Self.cleanPhoto)
+            #expect(setup.model.listingEditLine == nil)
+            await chooseBusy(setup)
+            #expect(setup.model.listingEditLine == nil)
+            setup.model.setListingInstruction(Self.suggestion)
+            #expect(setup.model.listingEditLine == reason)
+        }
+
+        /// Every edit paid for is kept, another press included, and Show the Edit steps through them.
+        @Test func everyPaidEditCanBeShown() async throws {
+            let setup = try await readyToEdit(finishing())
+            #expect(!setup.model.hasPaidListingEdit)
+            var files: [URL] = []
+            for _ in 0..<3 {
+                setup.model.editListingPhoto()
+                await setup.model.waitForListingPrompt(setup.id)
+                files.append(try await see(setup).file)
+            }
+            #expect(setup.model.hasPaidListingEdit)
+            let price = try #require(setup.model.listingEditEstimate)
+            #expect(PhotoInstructionText.editButton(price, isAgain: true) == "Edit Again with Tripo for $0.05")
+            #expect(setup.model.listingKeptEditLine == "2 edits you paid for are not shown.")
+            for expected in [files[1], files[0], files[2]] {
+                setup.model.showListingEdit()
+                try expectEditShown(setup, expected, words: Self.suggestion)
+            }
+            // Other words have no edit of their own; the newest comes first from there.
+            setup.model.setListingInstruction("Keep the chair")
+            #expect(!setup.model.hasPaidListingEdit)
+            setup.model.showListingEdit()
+            try expectEditShown(setup, files[2], words: Self.suggestion)
+            #expect(setup.spending.reservations == 3)
+        }
+
+        /// Use the Cut-Out: the cut-out the words already have, seen again before it is sent, and the edit kept.
+        @Test func useTheCutOutShowsTheOneTheWordsHave() async throws {
+            let setup = try await readyToEdit(finishing(), isPrepared: true, needsEdit: true)
+            let cutOut = try ready(setup.model)
+            #expect(!setup.model.offersListingCutOut)
+            #expect(setup.model.isListingEditProminent)
+            setup.model.editListingPhoto()
+            #expect(!setup.model.offersListingCutOut)
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.offersListingCutOut)
+            let edited = try await see(setup)
+            setup.model.useListingCutOut()
+            #expect(try ready(setup.model) == cutOut)
+            #expect(setup.model.currentListingPreparation?.kept == cutOut.kept)
+            #expect(setup.model.listingOfferButton == .preparing)
+            #expect(!setup.model.offersListingCutOut)
+            try await see(setup)
+            #expect(isGenerate(setup.model.listingOfferButton))
+            // Paid for already, so another edit is not pressed on the owner.
+            #expect(!setup.model.isListingEditProminent && setup.model.canEditListingPhoto)
+            #expect(setup.model.listingKeptEditLine == "An edit you paid for is not shown.")
+            setup.model.showListingEdit()
+            try expectEditShown(setup, edited.file, words: Self.suggestion)
+            #expect(setup.spending.reservations == 1)
+        }
+
+        /// With no cut-out yet, Use the Cut-Out prepares one from the same words.
+        @Test func useTheCutOutPreparesOneFromTheSameWords() async throws {
+            let setup = try await readyToEdit(finishing())
+            setup.model.editListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            setup.model.useListingCutOut()
+            #expect(setup.model.listingPreparation == .preparing)
+            await setup.model.waitForListingPrompt(setup.id)
+            let cutOut = try ready(setup.model)
+            #expect(cutOut.input.method == .cutOut && cutOut.instruction == Self.suggestion)
+            #expect(setup.model.listingInstruction(for: setup.id) == Self.suggestion)
+            #expect(setup.model.listingKeptEditLine == "An edit you paid for is not shown.")
+            #expect(setup.spending.reservations == 1)
+        }
+
+        @Test func aPhotoWithNothingToCutOutOffersNoCutOut() async throws {
+            let setup = try await offered(busyParts: PhotoSubjects([]), editor: finishing())
+            setup.model.selectListingPhoto(Self.busyPhoto)
+            await setup.model.waitForListingPrompt(setup.id)
+            setup.model.setListingInstruction("Keep the chair")
+            setup.model.editListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(try ready(setup.model).input.method == .edit)
+            #expect(!setup.model.offersListingCutOut)
+        }
+
+        /// The original is generated from while an edit runs: the edit ends with nowhere to be used.
+        @Test func anEditThatEndsPastTheOfferSaysItWasNotUsed() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let setup = try await readyToEdit(editor)
+            setup.model.editListingPhoto()
+            try await waitUntil { editor.inner.submissions.count == 1 }
+            setup.model.useOriginalListingPhoto()
+            setup.model.confirmGeneration()
+            await setup.model.waitForListing()
+            editor.open()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.notice?.message == PhotoInstructionText.editUnusedLine)
+        }
+
+        /// The piece sheet opened over an offer goes back to it, so the edit is not lost.
+        @Test func anEditThatEndsOverThePieceSheetIsKeptForTheOffer() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let setup = try await readyToEdit(editor)
+            setup.model.editListingPhoto()
+            try await waitUntil { editor.inner.submissions.count == 1 }
+            setup.model.continueToPlacing()
+            #expect(setup.model.listingRow(setup.id)?.phase == .placing)
+            editor.open()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.notice?.message == PhotoInstructionText.editReturnLine)
+            setup.model.dismissPieceSheet()
+            setup.model.openListingRow(setup.id)
+            if setup.model.listingKeptEditLine != nil { setup.model.showListingEdit() }
+            let edited = try ready(setup.model)
+            #expect(edited.input.method == .edit)
+            #expect(FileManager.default.fileExists(atPath: edited.file.path))
+            #expect(monthShown(setup) == "$0.05")
+        }
+
+        /// A generation and an edit both running in one import: the quit names both, and Stop says both charges.
+        @Test func stoppingAGenerationAndAnEditSaysBothCharges() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let setup = try await offered(generator: .running, editor: editor)
+            await chooseBusy(setup)
+            setup.model.editListingPhoto()
+            try await waitUntil { editor.inner.submissions.count == 1 }
+            setup.model.useOriginalListingPhoto()
+            setup.model.confirmGeneration()
+            try await waitUntil {
+                if case .generating(let progress)? = setup.model.listingRow(setup.id)?.phase {
+                    progress.fraction > 0
+                } else {
+                    false
+                }
+            }
+            #expect(setup.model.quitQuestion == PhotoInstructionText.quitDuringBothLine)
+            setup.model.stopListingRow(setup.id)
+            let model = ListingFailure.canceledAfterCharge.description
+            let edit = PhotoInstructionText.editFailure(.canceled, submitted: true)
+            try await waitUntil {
+                let said = setup.model.notice?.message ?? ""
+                return said.contains(model) && said.contains(edit)
+            }
         }
 
         /// An edit whose image cannot be drawn is not sent, and the cut-out before it comes back to be seen again.

@@ -325,7 +325,7 @@
                 // Stopped while it downloaded an earlier generation: the row ends and the pending record stays, to be
                 // downloaded by the next import of the product (decision 641).
                 if case .pendingGeneration = search.result {
-                    notice = Notice(message: ListingFailure.canceledAfterCharge.description)
+                    showChargeNotice(ListingFailure.canceledAfterCharge.description, in: id)
                 }
                 endListingRow(id)
                 return
@@ -762,7 +762,7 @@
                     switch error {
                     case .canceledAfterCharge:
                         studio.endListingRow(id)
-                        studio.notice = Notice(message: error.description)
+                        studio.showChargeNotice(error.description, in: id)
                     case .canceled:
                         studio.endListingRow(id)
                     case .alreadyGenerating:

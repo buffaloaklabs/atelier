@@ -670,6 +670,8 @@
 
         /// Each row's words for its photos, and the chosen photo's preparation.
         var listingPrompts: [UUID: ListingPrompt] = [:]
+        /// The last notice of an import's charge, which another charge of the same import adds to (decision 1339).
+        var listingChargeNotice: (row: UUID, message: String)?
         @ObservationIgnored var listingPromptWork: [UUID: ListingPromptWork] = [:]
         @ObservationIgnored var listingPreparationSerial = 0
         /// How long a photo stays chosen before a model is asked about it; tests wait for nothing.

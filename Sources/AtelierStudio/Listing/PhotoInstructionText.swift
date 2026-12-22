@@ -36,8 +36,11 @@ public enum PhotoInstructionText {
     public static let editUnreadableLine =
         "The edit is counted as charged, but the image Tripo sent could not be read."
 
-    /// The edit's button, which names its price (decision 1339): "Edit with Tripo for $0.05".
-    public static func editButton(_ price: Money) -> String { "Edit with Tripo for \(price.words)" }
+    /// The edit's button, which names its price (decision 1339): "Edit with Tripo for $0.05", or, when an edit of the
+    /// same photo and words is kept, "Edit Again with Tripo for $0.05".
+    public static func editButton(_ price: Money, isAgain: Bool = false) -> String {
+        "Edit \(isAgain ? "Again " : "")with Tripo for \(price.words)"
+    }
     /// Shown while an edit of the chosen photo from the words in its box runs.
     public static let editingLine = "Tripo is editing the photo…"
     /// Shown while an edit runs whose photo or words were changed since.
@@ -47,17 +50,27 @@ public enum PhotoInstructionText {
     /// Shown when the photo or the price moved between the press and the consent.
     public static let editNotStartedLine =
         "Nothing was charged: the photo or the price changed before the edit was sent. Press the button again."
-    /// Shown when an edit finished for an import that had ended.
+    /// Shown when an edit finished for an import that had ended or gone on without it.
     public static let editUnusedLine =
-        "The photo's edit finished after its import ended. It was paid for and not used."
+        "The photo's edit finished after its import had moved on. It was paid for and not used."
+    /// Shown when an edit finished while the piece sheet was over its import's offer, which the sheet may go back to.
+    public static let editReturnLine =
+        "The photo's edit is done and paid for. It is kept with its import while the import is open."
+    /// The quit's question while a model is generated and a photo edited.
+    public static let quitDuringBothLine =
+        "A model is being generated and a photo edited. Tripo finishes both and charges for them; Drawing Room "
+        + "downloads the model the next time you add this product, within 7 days, but not the edit. Quit anyway?"
 
-    /// Shown when an edit finishes after its photo or its words were changed (decision 1339): how to get it back.
-    /// `words` are the edit's, when its photo's box no longer holds them; `otherPhoto` says another photo is chosen.
-    public static func editKeptLine(words: String?, otherPhoto: Bool) -> String {
-        let steps = [otherPhoto ? "choose its photo again" : nil, words.map { "put these words back: \($0)" }]
-        return "The edit you paid for is done, but not shown. To use it, "
-            + steps.compactMap(\.self).joined(separator: " and ")
-            + (words == nil ? "." : "")
+    /// Shown whenever `count` edits paid for are not in view (decision 1339), beside Show the Edit: what the button
+    /// brings back. `words` are the edit's, when the box does not hold them; `otherPhoto` says another photo is chosen.
+    public static func editKeptLine(count: Int, words: String?, otherPhoto: Bool) -> String {
+        let lead = count == 1 ? "An edit you paid for is not shown." : "\(count) edits you paid for are not shown."
+        switch (otherPhoto, words) {
+        case (true, let words?): return "\(lead) Show the Edit brings back its photo and these words: \(words)"
+        case (true, nil): return "\(lead) Show the Edit brings back its photo."
+        case (false, let words?): return "\(lead) Show the Edit puts these words back: \(words)"
+        case (false, nil): return lead
+        }
     }
 
     /// Whether the photo needs an instruction: Vision finds two or more objects, decision 544's check calls it busy,

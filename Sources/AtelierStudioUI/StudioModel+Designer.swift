@@ -598,6 +598,7 @@
                 default: false
                 }
             }
+            if generating && isEditingAnyListingPhoto { return PhotoInstructionText.quitDuringBothLine }
             if generating {
                 return
                     "A model is being generated. Tripo finishes it and charges for it; Drawing Room downloads it the "

@@ -151,6 +151,9 @@ extension ListingJob {
             photo: photo, markedPhoto: markedPhoto, numbers: numbers, instruction: instruction)
     }
 
+    /// Whether something in `photo` can be cut out: its objects are found once, as for preparing it.
+    public func hasParts(_ photo: URL) async -> Bool { await subjects(of: photo)?.subjects.isEmpty == false }
+
     // MARK: Helpers
 
     /// What a generation records of `file`, prepared from an offer's `photo`: both digests, and the photo's address on

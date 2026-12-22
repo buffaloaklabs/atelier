@@ -35,10 +35,14 @@
             var preparation: ListingPreparation?
             /// The paid edit under way, one at a time in a row.
             var edit: ListingEdit?
-            /// The edits paid for, each kept for its own photo and words, so neither is paid for twice.
-            var edits: [ListingEdit: PreparedPhoto] = [:]
-            /// What came of an edit whose photo or words were changed while it ran.
-            var editNote: String?
+            /// The edits paid for, oldest first, each kept with its own photo and words.
+            var edits: [PaidListingEdit] = []
+            /// Why an edit that was not in view failed, by its photo and words, which alone show it.
+            var editFailures: [ListingEdit: String] = [:]
+            /// The last cut-out made from each photo and its words, which Use the Cut-Out shows again.
+            var cutOuts: [ListingEdit: PreparedPhoto] = [:]
+            /// The photos an edit was asked of that hold something to cut out.
+            var cuttable: Set<URL> = []
             /// An edit has just ended: its button stays off for `listingSeenDelay`, so a doubled press pays once.
             var editRests = false
         }
@@ -47,6 +51,12 @@
         struct ListingEdit: Hashable {
             var photo: URL
             var instruction: String
+        }
+
+        /// An edit paid for, and the image it gave.
+        struct PaidListingEdit: Equatable {
+            var edit: ListingEdit
+            var photo: PreparedPhoto
         }
 
         /// A preparation of one photo from the words in its box; changing either drops it.
@@ -308,6 +318,8 @@
                 preparation.state = .ready(prepared)
                 preparation.prepared = prepared
                 preparation.kept = prepared.kept
+                // The words the box still holds: changing them would have dropped this preparation.
+                if let wanted = wantedEdit(in: id) { listingPrompts[id]?.cutOuts[wanted] = prepared }
             case .failure(let error):
                 if let earlier = preparation.prepared {
                     preparation.state = .ready(earlier)
@@ -347,6 +359,9 @@
                 return
             }
             listingPrompts[id]?.preparation?.prepared = nil
+            if let wanted = wantedEdit(in: id), listingPrompts[id]?.cutOuts[wanted]?.file == file {
+                listingPrompts[id]?.cutOuts[wanted] = nil
+            }
             if case .ready = current.state {
                 listingPrompts[id]?.preparation?.state = .failed(PhotoPreparationError.unreadable.description)
             }
@@ -377,16 +392,98 @@
             }
         }
 
-        /// Whether the edit is the prominent button: the words ask for what a cut-out cannot do.
+        /// Whether the edit is the prominent button: the words ask for what a cut-out cannot do, and no edit of them is
+        /// paid for yet.
         var isListingEditProminent: Bool {
-            listingEditEstimate != nil && currentListingPreparation?.prepared?.needsEdit == true
+            listingEditEstimate != nil && currentListingPreparation?.prepared?.needsEdit == true && !hasPaidListingEdit
         }
 
-        /// What the open import says of an edit that is not the one in view: still running, or what came of it.
+        /// Whether an edit of the open import's chosen photo from its words is kept, so another press edits again.
+        var hasPaidListingEdit: Bool {
+            guard let id = openListingRowID, let wanted = wantedEdit(in: id) else { return false }
+            return listingPrompts[id]?.edits.contains { $0.edit == wanted } == true
+        }
+
+        /// What the open import says of an edit that is not the one in view: one still running, or why the last one
+        /// from the chosen photo and its words failed.
         var listingEditLine: String? {
             guard let id = openListingRowID, let prompt = listingPrompts[id] else { return nil }
-            if let edit = prompt.edit, edit != wantedEdit(in: id) { return PhotoInstructionText.editingOtherLine }
-            return prompt.editNote
+            let wanted = wantedEdit(in: id)
+            if let edit = prompt.edit, edit != wanted { return PhotoInstructionText.editingOtherLine }
+            return wanted.flatMap { prompt.editFailures[$0] }
+        }
+
+        /// The open import's edits paid for and not in view, and what Show the Edit brings back; `nil` with none.
+        var listingKeptEditLine: String? {
+            guard let id = openListingRowID, let chosen = chosenListingPhoto(in: id), let next = nextPaidEdit(in: id)
+            else { return nil }
+            let holdsWords =
+                PhotoInstructionText.cleaned(listingPrompts[id]?.texts[next.paid.edit.photo] ?? "")
+                == next.paid.edit.instruction
+            return PhotoInstructionText.editKeptLine(
+                count: next.hidden, words: holdsWords ? nil : next.paid.edit.instruction,
+                otherPhoto: next.paid.edit.photo != chosen.photo)
+        }
+
+        /// Whether Show the Edit can be pressed: not while an edit runs or photos are added.
+        var canShowListingEdit: Bool {
+            guard let id = openListingRowID else { return false }
+            return listingPrompts[id]?.edit == nil && listingRow(id)?.addingOwnPhotos == 0
+        }
+
+        /// The edit Show the Edit brings back, and how many are not in view: the newest, or with an edit in view the
+        /// one before it, and the newest again after the oldest, so pressing on steps through them all.
+        private func nextPaidEdit(in id: UUID) -> (paid: PaidListingEdit, hidden: Int)? {
+            guard case .offer(let offer, _)? = listingRow(id)?.phase, let prompt = listingPrompts[id] else {
+                return nil
+            }
+            let edits = prompt.edits.filter { offer.photos.contains($0.edit.photo) }
+            let inView = preparation(in: id)?.prepared?.file
+            guard let shown = edits.firstIndex(where: { $0.photo.file == inView }) else {
+                return edits.last.map { ($0, edits.count) }
+            }
+            guard edits.count > 1 else { return nil }
+            return (edits[shown == 0 ? edits.count - 1 : shown - 1], edits.count - 1)
+        }
+
+        /// Show the Edit: an edit paid for back in view with its photo and its words, drawn and seen again before
+        /// Generate can send it. Nothing is sent or charged.
+        func showListingEdit() {
+            guard canShowListingEdit, let id = openListingRowID, let paid = nextPaidEdit(in: id)?.paid,
+                case .offer(let offer, _)? = listingRow(id)?.phase,
+                let index = offer.photos.firstIndex(of: paid.edit.photo)
+            else { return }
+            listingPrompts[id]?.settled.insert(paid.edit.photo)
+            if chosenListingPhoto(in: id)?.index != index { selectListingPhoto(index) }
+            if wantedEdit(in: id) != paid.edit { listingPrompts[id]?.texts[paid.edit.photo] = paid.edit.instruction }
+            show(paid.photo, of: paid.edit.photo, in: id)
+        }
+
+        /// Whether Use the Cut-Out is beside the edit in view: its photo holds something to cut out.
+        var offersListingCutOut: Bool {
+            guard let id = openListingRowID, let prompt = listingPrompts[id], prompt.edit == nil,
+                let current = preparation(in: id), case .ready(let prepared) = current.state
+            else { return false }
+            return prepared.input.method == .edit && prompt.cuttable.contains(current.photo)
+        }
+
+        /// Use the Cut-Out, in place of the edit in view: the cut-out these words already have, drawn and seen again
+        /// before Generate can send it, else one prepared from them. Nothing is paid to Tripo, and the edit is kept.
+        func useListingCutOut() {
+            guard offersListingCutOut, let id = openListingRowID, let wanted = wantedEdit(in: id) else { return }
+            if let cutOut = listingPrompts[id]?.cutOuts[wanted] {
+                show(cutOut, of: wanted.photo, in: id)
+            } else {
+                startPreparing(in: id, keeping: nil, from: nil)
+            }
+        }
+
+        /// Puts an image made earlier in view, not yet seen.
+        private func show(_ prepared: PreparedPhoto, of photo: URL, in id: UUID) {
+            listingPreparationSerial += 1
+            listingPrompts[id]?.preparation = ListingPreparation(
+                serial: listingPreparationSerial, photo: photo, state: .ready(prepared), prepared: prepared,
+                kept: prepared.kept)
         }
 
         /// The edit the chosen photo and its words ask for; `nil` with no photo or no words.
@@ -406,7 +503,7 @@
             listingPreparationSerial += 1
             listingPrompts[id]?.settled.insert(chosen.photo)
             listingPrompts[id]?.edit = edit
-            listingPrompts[id]?.editNote = nil
+            listingPrompts[id]?.editFailures[edit] = nil
             listingPrompts[id]?.preparation = ListingPreparation(
                 serial: listingPreparationSerial, photo: chosen.photo, state: .editing, prepared: earlier?.prepared,
                 seen: earlier?.seen, kept: earlier?.kept ?? [])
@@ -423,6 +520,7 @@
                     result = .failure(error)
                 }
                 let month = await job.refreshedMonthToDate()
+                if await job.hasParts(edit.photo) { studio.listingPrompts[id]?.cuttable.insert(edit.photo) }
                 studio.finishEditing(in: id, edit, result, monthToDate: month)
                 try? await Task.sleep(for: studio.listingSeenDelay)
                 studio.listingPrompts[id]?.editRests = false
@@ -430,18 +528,22 @@
             listingPromptWork[id]?.edit = task
         }
 
-        /// Takes an edit's result: shown when its photo and words are still the ones chosen, else kept for them, with
-        /// a line that says how to use it. The month's spend is shown anew whatever came of the edit.
+        /// Takes an edit's result: kept, and shown when its photo and words are still the ones chosen. Otherwise
+        /// `listingEditLine` and `listingKeptEditLine` say so in the sheet, and a notice what the sheet cannot. The
+        /// month's spend is shown anew whatever came of the edit.
         private func finishEditing(
             in id: UUID, _ edit: ListingEdit, _ result: Result<PreparedPhoto, ListingFailure>, monthToDate: Money?
         ) {
             guard let row = listingRow(id), listingPrompts[id] != nil, !listingStopping.contains(id) else {
                 // The import ended first: only a charge is worth saying.
                 switch result {
-                case .success: notice = Notice(message: PhotoInstructionText.editUnusedLine)
-                case .failure(.photoEdit(_, submitted: true)), .failure(.editedPhotoUnreadable):
-                    if case .failure(let error) = result { notice = Notice(message: error.description) }
-                case .failure: break
+                case .success: showChargeNotice(PhotoInstructionText.editUnusedLine, in: id)
+                case .failure(let error):
+                    switch error {
+                    case .photoEdit(_, submitted: true), .editedPhotoUnreadable:
+                        showChargeNotice(error.description, in: id)
+                    default: break
+                    }
                 }
                 if case .offer? = listingRow(id)?.phase { endListingRow(id) }
                 return
@@ -455,23 +557,21 @@
             listingPromptWork[id]?.edit = nil
             listingPrompts[id]?.edit = nil
             listingPrompts[id]?.editRests = true
-            if case .success(let edited) = result { listingPrompts[id]?.edits[edit] = edited }
+            if case .success(let edited) = result { listingPrompts[id]?.edits.append(.init(edit: edit, photo: edited)) }
             guard wantedEdit(in: id) == edit, var preparation = preparation(in: id), preparation.state == .editing
             else {
                 if listingPrompts[id]?.preparation?.state == .editing { listingPrompts[id]?.preparation = nil }
-                let note: String
                 switch result {
                 case .success:
-                    let hasItsWords =
-                        PhotoInstructionText.cleaned(listingPrompts[id]?.texts[edit.photo] ?? "") == edit.instruction
-                    note = PhotoInstructionText.editKeptLine(
-                        words: hasItsWords ? nil : edit.instruction,
-                        otherPhoto: chosenListingPhoto(in: id)?.photo != edit.photo)
-                case .failure(let error): note = error.description
+                    if case .offer = row.phase { return }
+                    // Past the offer the sheet has nowhere to say it, but the piece sheet may go back to the offer.
+                    let returns = if case .offer? = row.readyPhase { true } else { false }
+                    showChargeNotice(
+                        returns ? PhotoInstructionText.editReturnLine : PhotoInstructionText.editUnusedLine, in: id)
+                case .failure(let error):
+                    listingPrompts[id]?.editFailures[edit] = error.description
+                    showChargeNotice(error.description, in: id)
                 }
-                listingPrompts[id]?.editNote = note
-                // Past the offer the sheet has nowhere to say it.
-                if case .offer = row.phase {} else { notice = Notice(message: note) }
                 return
             }
             switch result {
@@ -498,12 +598,11 @@
                 return
             }
             let state: PhotoPreparationState
-            let edited = prompt.edits[wanted]
+            let edited = prompt.edits.last { $0.edit == wanted }?.photo
             if prompt.edit == wanted {
                 state = .editing
             } else if let edited {
                 state = .ready(edited)
-                listingPrompts[id]?.editNote = nil
             } else {
                 return
             }
@@ -517,16 +616,26 @@
         private func forgetUndrawableEdit(in id: UUID, _ current: ListingPreparation) {
             var preparation = current
             let reason = ListingFailure.editedPhotoUnreadable.description
-            if let wanted = wantedEdit(in: id) {
-                listingPrompts[id]?.edits[wanted] = current.beforeEdit.flatMap { $0.input.method == .edit ? $0 : nil }
-            }
-            preparation.prepared = current.beforeEdit
+            listingPrompts[id]?.edits.removeAll { $0.photo.file == current.prepared?.file }
+            let earlier = current.beforeEdit ?? wantedEdit(in: id).flatMap { listingPrompts[id]?.cutOuts[$0] }
+            preparation.prepared = earlier
             preparation.beforeEdit = nil
-            preparation.kept = current.beforeEdit?.kept ?? []
+            preparation.kept = earlier?.kept ?? []
             preparation.seen = nil
             preparation.problem = reason
-            preparation.state = current.beforeEdit.map { .ready($0) } ?? .failed(reason)
+            preparation.state = earlier.map { .ready($0) } ?? .failed(reason)
             listingPrompts[id]?.preparation = preparation
+        }
+
+        /// Says what an import's work was charged, after what the notice still in view says of the same import, so a
+        /// generation and an edit stopped together both have their sentence.
+        func showChargeNotice(_ message: String, in id: UUID) {
+            var said = message
+            if let last = listingChargeNotice, last.row == id, notice?.message == last.message {
+                said = "\(last.message) \(message)"
+            }
+            listingChargeNotice = (id, said)
+            notice = Notice(message: said)
         }
 
         /// Whether a paid edit runs in any import, which the quit asks about.

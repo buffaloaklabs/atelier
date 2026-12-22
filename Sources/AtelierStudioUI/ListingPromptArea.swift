@@ -42,6 +42,14 @@
                     }
                 }
                 if let note = model.listingEditLine { line(note).textSelection(.enabled) }
+                if let kept = model.listingKeptEditLine {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        line(kept).lineLimit(3)
+                        Spacer()
+                        Button("Show the Edit") { model.showListingEdit() }
+                            .controlSize(.small).fixedSize().disabled(!model.canShowListingEdit)
+                    }
+                }
             }
             .onAppear { draft = words }
             .onChange(of: words) { if draft != words { draft = words } }
@@ -81,20 +89,23 @@
                         }
                     }
                 }
-                HStack(spacing: 8) {
-                    if preparation.state == .editing {
-                        progress(PhotoInstructionText.editingLine)
-                    } else {
-                        if let subjects = prepared.subjects {
-                            line(
-                                PhotoInstructionText.keptLine(
-                                    kept: preparation.kept.count, of: subjects.subjects.count))
+                if hasEditButton {
+                    // The edit's buttons take a line of their own, so none is cut short.
+                    status(preparation, of: prepared)
+                    HStack(spacing: 8) {
+                        Spacer()
+                        editButton
+                        if model.offersListingCutOut {
+                            Button("Use the Cut-Out") { model.useListingCutOut() }.controlSize(.small).fixedSize()
                         }
-                        if preparation.state == .preparing { ProgressView().controlSize(.small) }
+                        useOriginal
                     }
-                    Spacer()
-                    editButton
-                    useOriginal
+                } else {
+                    HStack(spacing: 8) {
+                        status(preparation, of: prepared)
+                        Spacer()
+                        useOriginal
+                    }
                 }
                 if let problem = preparation.problem { line(problem, color: colors.hard) }
                 ForEach(prepared.notes, id: \.self) { line($0) }
@@ -120,6 +131,20 @@
             }
         }
 
+        /// What is under way, or the parts kept; nothing for an edit, which has none.
+        @ViewBuilder private func status(_ preparation: StudioModel.ListingPreparation, of prepared: PreparedPhoto)
+            -> some View
+        {
+            if preparation.state == .editing {
+                progress(PhotoInstructionText.editingLine)
+            } else if let subjects = prepared.subjects {
+                HStack(spacing: 8) {
+                    line(PhotoInstructionText.keptLine(kept: preparation.kept.count, of: subjects.subjects.count))
+                    if preparation.state == .preparing { ProgressView().controlSize(.small) }
+                }
+            }
+        }
+
         private var useOriginal: some View {
             Button("Use the Original") { model.useOriginalListingPhoto() }.controlSize(.small).fixedSize()
         }
@@ -132,8 +157,10 @@
         /// never presses it, and it is prominent when the words ask for what a cut-out cannot do.
         @ViewBuilder private var editButton: some View {
             if hasEditButton, let price = model.listingEditEstimate {
-                let edit = Button(PhotoInstructionText.editButton(price)) { model.editListingPhoto() }
-                    .controlSize(.small).fixedSize().disabled(!model.canEditListingPhoto)
+                let edit = Button(PhotoInstructionText.editButton(price, isAgain: model.hasPaidListingEdit)) {
+                    model.editListingPhoto()
+                }
+                .controlSize(.small).fixedSize().disabled(!model.canEditListingPhoto)
                 if model.isListingEditProminent {
                     edit.buttonStyle(.borderedProminent)
                 } else {

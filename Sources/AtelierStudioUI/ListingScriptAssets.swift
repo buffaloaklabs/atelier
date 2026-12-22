@@ -72,8 +72,8 @@
         }
 
         /// A made-up photo with a chair, a plant and a side table on white, the chair cut out of it with the margin a
-        /// real cut-out has, and the photo edited to the chair alone (decisions 1336 and 1339). The three shapes fill the boxes
-        /// `listing-script-offer-busy.json` gives as its parts, which `theBusyPhotoMatchesItsScript` holds.
+        /// real cut-out has, and the photo edited to the chair alone (decisions 1336 and 1339). The three shapes fill
+        /// the boxes `listing-script-offer-busy.json` gives as its parts, which `theBusyPhotoMatchesItsScript` holds.
         private static func busy(into folder: URL) throws -> ScriptedListingServices.Assets.Busy {
             let photo = folder.appending(path: "busy.png")
             try png(width: 1200, height: 1200, to: photo) { size in
