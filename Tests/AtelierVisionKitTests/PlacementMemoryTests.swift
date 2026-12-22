@@ -44,6 +44,31 @@ struct PlacementMemoryTests {
         #expect(text.contains(#""version":1"#))
     }
 
+    @Test func aTimeKeepsItsPartOfASecond() throws {
+        let memory = PlacementMemory(folder: try visionFolder())
+        var record = touchRecord()
+        record.at = at.addingTimeInterval(0.25)
+        try memory.save([record], forRoom: "living-rect", layout: "good", at: at.addingTimeInterval(0.5))
+        #expect(memory.records(forRoom: "living-rect", layout: "good") == [record])
+    }
+
+    @Test(arguments: ["2026-12-20T10:00:00Z", "2026-12-20T10:00:00.250Z"])
+    func aFilesTimesMayBeWholeSecondsOrNot(time: String) throws {
+        let memory = PlacementMemory(folder: try visionFolder())
+        let json = #"""
+            {"version": 1, "layouts": {"living-rect/good": {"savedAt": "\#(time)", "records": [
+              {"itemID": "armchair-1", "status": "placed", "confirmedBy": "owner",
+               "measured": {"center": {"x": 1, "z": 2}},
+               "source": "touch", "precision": 0.01, "at": "\#(time)",
+               "designed": {"center": {"x": 1, "z": 2}}, "anyway": false}
+            ]}}}
+            """#
+        try Data(json.utf8).write(to: memory.file)
+        let expected = 1_797_760_800 + (time.contains(".") ? 0.25 : 0)
+        let record = try #require(memory.records(forRoom: "living-rect", layout: "good").first)
+        #expect(record.at == Date(timeIntervalSince1970: expected))
+    }
+
     @Test func layoutsAreKeptApart() throws {
         let memory = PlacementMemory(folder: try visionFolder())
         try memory.save([touchRecord()], forRoom: "living-rect", layout: "good", at: at)

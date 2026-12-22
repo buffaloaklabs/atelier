@@ -49,7 +49,8 @@ public enum PlacementMemoryError: Error, Sendable, Equatable {
 /// Each layout's placement records, in `placements.json` in the headset's support folder, keyed
 /// `<roomID>/<layoutID>` (decision 1298). A file that does not parse reads as empty and the next save replaces it;
 /// a file of a later version reads as empty and is never overwritten. Each record decodes on its own, so one bad
-/// record costs that record alone.
+/// record costs that record alone. Times are `ContractCoding`'s: written to the millisecond, read with or without a
+/// fraction.
 public struct PlacementMemory: Sendable {
     /// The file's version.
     public static let version = 1
@@ -97,9 +98,8 @@ public struct PlacementMemory: Sendable {
         }
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
+        let encoder = ContractCoding.encoder
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(StoredFile(version: Self.version, layouts: layouts)).write(to: file, options: .atomic)
     }
 
@@ -122,11 +122,7 @@ public struct PlacementMemory: Sendable {
         return .current(stored.layouts)
     }
 
-    private static let decoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return decoder
-    }()
+    private static let decoder = ContractCoding.decoder
 }
 
 private struct VersionHeader: Decodable {
