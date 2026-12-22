@@ -8,7 +8,8 @@
     /// piece with its status dot, thumbnail (its kind's icon until one is ready; decision 1395), size in feet and
     /// inches, model badge and where it is placed. A double
     /// click opens the piece, a `.usdz` dropped on a row attaches it, a row dragged onto the plan places the piece, and
-    /// a row's Add to Room puts it where the rules find room (decisions 490 and 492).
+    /// a row's Add to Room puts it where the rules find room (decisions 490 and 492). The search field filters the pieces
+    /// as it is typed in (decision 1416).
     struct PiecesSection: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -41,6 +42,11 @@
                 .padding(.horizontal, 8)
                 .padding(.top, 14)
                 .padding(.bottom, 8)
+                if !model.pieces.isEmpty {
+                    PieceSearchField(text: $model.pieceSearch)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 6)
+                }
                 // Judge Styles of All Pieces…'s progress, then its summary (decision 1396).
                 if let run = model.judgeAllStyles {
                     JudgeAllStylesLine(model: model, run: run)
@@ -67,7 +73,7 @@
                     SavedSuggestionRow(model: model, saved: saved)
                 }
                 if model.pieceGroups.isEmpty {
-                    Text(model.piecesFilter == .chosen ? "No chosen pieces yet." : "No pieces yet.")
+                    Text(PieceSearch.emptyText(model.pieceSearch, chosenOnly: model.piecesFilter == .chosen))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
@@ -82,7 +88,7 @@
                     DisclosureGroup(
                         isExpanded: Binding(
                             get: { model.isKindGroupExpanded(group.kind) },
-                            set: { model.kindGroupExpanded[group.kind] = $0 }
+                            set: { model.setKindGroup(group.kind, expanded: $0) }
                         )
                     ) {
                         VStack(alignment: .leading, spacing: 1) {
@@ -91,9 +97,15 @@
                             }
                         }
                     } label: {
-                        Text(group.title)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(colors.secondaryText)
+                        HStack(spacing: 5) {
+                            // One width for every symbol, so the titles line up; the title names the kind (decision 1418).
+                            Image(systemName: FurnitureKindSymbol.name(for: group.kind))
+                                .frame(width: 18)
+                                .accessibilityHidden(true)
+                            Text(group.title)
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(colors.secondaryText)
                     }
                     .padding(.horizontal, 8)
                     .padding(.top, 6)

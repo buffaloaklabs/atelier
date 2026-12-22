@@ -1,7 +1,9 @@
 #if os(macOS)
+    import AppKit
     import AtelierCore
     import AtelierUSD
     import Foundation
+    import SwiftUI
     import Synchronization
     import Testing
 
@@ -86,6 +88,74 @@
             await model.waitForPlacements()
             #expect(model.piecePlacements.isEmpty)
         }
+
+        @Test func theSearchFiltersThePiecesAndOpensEveryGroup() throws {
+            let model = StudioModel(house: house, playbook: nil)
+            model.setKindGroup(.sofa, expanded: false)
+            model.pieceSearch = "HARBOR sof"
+            #expect(model.pieceGroups.flatMap(\.pieces).map(\.id) == ["harbor-sofa"])
+            #expect(model.pieceGroups.map(\.title) == ["Sofa (1)"])
+            #expect(model.isKindGroupExpanded(.sofa))
+            model.setKindGroup(.sofa, expanded: true)
+            model.piecesFilter = .chosen
+            #expect(model.pieceGroups.isEmpty)
+            model.piecesFilter = .all
+            model.pieceSearch = "  "
+            #expect(model.pieceGroups.flatMap(\.pieces).count == 5)
+            #expect(!model.isKindGroupExpanded(.sofa))
+        }
+
+        @Test func savingAPieceTheSearchWouldHideClearsIt() throws {
+            let model = StudioModel(house: house, playbook: nil)
+            func save(_ name: String) throws {
+                model.openNewPiece()
+                model.updateForm { form in
+                    form.set(.name, to: name)
+                    form.setKind(.ottoman)
+                    form.setUnit(.inches)
+                    form.set(.width, to: "24")
+                    form.set(.depth, to: "24")
+                    form.set(.height, to: "17")
+                }
+                try model.savePiece()
+            }
+            model.pieceSearch = "quiet"
+            try save("Quiet Ottoman")
+            #expect(model.pieceSearch == "quiet")
+            try save("Loud Ottoman")
+            #expect(model.pieceSearch.isEmpty)
+        }
+
+        /// Each letter typed reaches the filter, the clear button empties it, and a window that opens does not start
+        /// typing in the field.
+        @Test func theSearchFieldTellsEachChangeAndWaitsForAClick() throws {
+            let typed = Typed()
+            let host = NSHostingView(
+                rootView: PieceSearchField(text: Binding(get: { typed.text }, set: { typed.text = $0 }))
+                    .frame(width: 200, height: 24))
+            host.frame = CGRect(x: 0, y: 0, width: 200, height: 24)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            host.layoutSubtreeIfNeeded()
+            func find(_ view: NSView) -> NSSearchField? {
+                view as? NSSearchField ?? view.subviews.lazy.compactMap(find).first
+            }
+            let field = try #require(find(host))
+            #expect(!field.canBecomeKeyView)
+            #expect(window.makeFirstResponder(field))
+            let editor = try #require(window.firstResponder as? NSTextView)
+            editor.insertText("s", replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(typed.text == "s")
+            editor.insertText("o", replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(typed.text == "so")
+            field.stringValue = ""
+            field.sendAction(field.action, to: field.target)
+            #expect(typed.text.isEmpty)
+        }
+
+        private final class Typed { var text = "" }
 
         @Test func aNewPieceIsSavedToTheCatalog() async throws {
             let model = StudioModel(house: house, playbook: nil)
