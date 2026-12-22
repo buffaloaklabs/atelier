@@ -464,20 +464,20 @@
                     TasteRatings.Entry(
                         stars: $0, note: note ?? before?.note ?? "", digest: digest, ratedAt: place.date)
                 }
-                let snapshot: TasteSnapshot
+                let snapshot: TasteSnapshot?
                 if let entry {
                     if let before, entry.isSameRating(as: before) { return }
                     snapshot = try TasteSnapshot.make(room: room, layout: layout)
                 } else {
                     guard let before else { return }
                     // The rating cleared is the one of the layout as it was rated, which the fit finds by its digest.
-                    snapshot =
-                        try Self.lastRating(of: before.digest, in: taste.events().events)?.rating.snapshot
-                        ?? TasteSnapshot.make(room: room, layout: layout)
+                    // Without that one in the log there is nothing there to clear.
+                    snapshot = Self.lastRating(of: before.digest, in: try taste.events().events)?.rating.snapshot
                 }
-                try taste.setRating(entry, forKey: rated)
-                try taste.append(
-                    place.event(.rated(TasteEvent.Rating(stars: stars, note: entry?.note ?? "", snapshot: snapshot))))
+                let event = snapshot.map {
+                    place.event(.rated(TasteEvent.Rating(stars: stars, note: entry?.note ?? "", snapshot: $0)))
+                }
+                try Self.write(entry, over: before, forKey: rated, logging: event, to: taste)
             }
             await waitForTasteWrites()
         }
@@ -497,18 +497,34 @@
             ratings.ratings[rated]?.note = note
             let date = Date()
             changeRating { taste in
-                guard var entry = try taste.ratings().ratings[rated], entry.note != note else { return }
+                guard let before = try taste.ratings().ratings[rated], before.note != note else { return }
+                var entry = before
                 entry.note = note
-                try taste.setRating(entry, forKey: rated)
                 // The event repeats the measurements of the rating it changes. Without that one in the log, the note is
                 // in `ratings.json` alone.
-                guard let (event, rating) = Self.lastRating(of: entry.digest, in: try taste.events().events) else {
-                    return
-                }
-                try taste.append(
+                let event = Self.lastRating(of: entry.digest, in: try taste.events().events).map { last in
                     TasteEvent(
-                        date: date, house: event.house, room: event.room, roomType: event.roomType,
-                        kind: .rated(TasteEvent.Rating(stars: entry.stars, note: note, snapshot: rating.snapshot))))
+                        date: date, house: last.event.house, room: last.event.room, roomType: last.event.roomType,
+                        kind: .rated(
+                            TasteEvent.Rating(stars: entry.stars, note: note, snapshot: last.rating.snapshot)))
+                }
+                try Self.write(entry, over: before, forKey: rated, logging: event, to: taste)
+            }
+        }
+
+        /// Writes `entry` to `ratings.json` in place of `before`, `nil` for none, and then `event` to the log. When the
+        /// log refuses the event, `before` is put back, so the stars shown are never ones the fit does not have.
+        private nonisolated static func write(
+            _ entry: TasteRatings.Entry?, over before: TasteRatings.Entry?, forKey key: String,
+            logging event: TasteEvent?, to taste: any TasteRecording
+        ) throws {
+            try taste.setRating(entry, forKey: key)
+            guard let event else { return }
+            do {
+                try taste.append(event)
+            } catch {
+                try? taste.setRating(before, forKey: key)
+                throw error
             }
         }
 

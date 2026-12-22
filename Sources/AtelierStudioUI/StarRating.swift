@@ -6,6 +6,16 @@
     /// layout has changed since, and the note of a layout that has stars.
     struct RatingRow: View {
         let model: StudioModel
+
+        var body: some View {
+            // Another house has another model, and its row is another row: the old one's note field goes, and so saves
+            // what was typed in it to the house it was typed in.
+            RatingContent(model: model).id(ObjectIdentifier(model))
+        }
+    }
+
+    private struct RatingContent: View {
+        let model: StudioModel
         @Environment(\.studioColors) private var colors
 
         var body: some View {
@@ -34,6 +44,7 @@
         let state: TasteRatingState
         let rate: (Int) -> Void
         @Environment(\.studioColors) private var colors
+        @Environment(\.studioAppearance) private var appearance
 
         var body: some View {
             HStack(spacing: 2) {
@@ -45,7 +56,7 @@
                         Image(systemName: isFilled ? "star.fill" : "star")
                             .font(.system(size: 14))
                             .foregroundStyle(isFilled && !state.isStale ? colors.accent : colors.secondaryText)
-                            .opacity(state.isStale ? RatingStars.staleOpacity : 1)
+                            .opacity(RatingStars.opacity(of: state, in: appearance))
                             .frame(width: 20, height: 20)
                             .contentShape(Rectangle())
                     }
@@ -59,8 +70,11 @@
             .accessibilityLabel(TasteText.accessibilityLabel(state))
         }
 
-        /// How strongly a rating from before the edits is drawn.
-        static let staleOpacity = 0.5
+        /// How strongly the stars are drawn: at half for a rating from before the edits, except under Increase Contrast,
+        /// where the secondary color alone sets it apart.
+        static func opacity(of state: TasteRatingState, in appearance: StudioAppearance) -> Double {
+            state.isStale && !appearance.increasedContrast ? 0.5 : 1
+        }
     }
 
     /// The rating's note, one line, saved on Return and on leaving the field.

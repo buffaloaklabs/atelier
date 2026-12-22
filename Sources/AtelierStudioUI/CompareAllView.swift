@@ -358,6 +358,7 @@
     /// layout, as a rule's does.
     private struct StarsRow: View {
         @Environment(\.studioColors) private var colors
+        @Environment(\.studioAppearance) private var appearance
         let model: StudioModel
         let layout: ColumnLayout
         let scrollX: CGFloat
@@ -390,7 +391,7 @@
             return Text(state.stars.map(TasteText.stars) ?? "")
                 .font(.callout)
                 .foregroundStyle(state.isStale ? colors.secondaryText : colors.accent)
-                .opacity(state.isStale ? RatingStars.staleOpacity : 1)
+                .opacity(RatingStars.opacity(of: state, in: appearance))
                 .lineLimit(1)
                 .padding(.horizontal, 8)
                 .frame(width: RuleTable.columnWidth, height: RuleTable.rowHeight, alignment: .trailing)

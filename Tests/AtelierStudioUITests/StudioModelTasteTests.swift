@@ -339,6 +339,16 @@
             #expect(edit.after == TendencyReadings.measure(edited.layout, in: edited.room))
 
             model.selectVariant(Self.result)
+            // Undoing the next hand edit is one too, and undoing the repair ends the session, which changed nothing.
+            await model.apply(.lock(itemID: "sofa-1"))
+            await model.undo()
+            #expect(model.tasteState.handEdits != nil)
+            await model.undo()
+            #expect(model.session?.layout == edited.layout)
+            #expect(model.tasteState.handEdits == nil)
+            await model.waitForTasteWrites()
+            #expect(names(log.appended) == ["kept", "handEdited"])
+
             await model.apply(.lock(itemID: "sofa-1"))
             await model.endHandEditSession()
             #expect(names(log.appended) == ["kept", "handEdited", "handEdited"])
@@ -588,6 +598,88 @@
             #expect(model.notice == nil)
         }
 
+        /// When the log alone cannot be written, the file goes back too, so no stars are shown that the fit lacks, and
+        /// the same change can be made again.
+        @Test func aRatingTheLogRefusesGoesBack() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(2, note: "Made-up note")
+            let before = try log.ratings()
+            model.taste = SlowTaste(log: log, fails: true)
+            await model.rate(5)
+            #expect(try log.ratings() == before && model.ratings == before)
+            #expect(model.notice?.message.contains("the disk is full") == true)
+            await model.rate(nil)
+            #expect(try log.ratings() == before && model.ratings == before)
+            model.saveRatingNote("Another note", ofLayout: "living-rect/good")
+            await model.waitForTasteWrites()
+            #expect(try log.ratings() == before && model.ratings == before)
+
+            model.selectVariant("no-lamps")
+            await model.rate(4)
+            #expect(try log.ratings() == before && model.ratings == before)
+
+            model.selectVariant("good")
+            model.taste = log
+            await model.rate(nil)
+            #expect(rated.map(\.stars) == [2, nil])
+            #expect(try log.ratings().ratings.isEmpty)
+        }
+
+        /// A rating the log lacks is cleared in the file alone.
+        @Test func clearingARatingTheLogLacksLogsNothing() async throws {
+            let model = await open("good", taste: log)
+            try log.setRating(
+                TasteRatings.Entry(stars: 4, note: "", digest: "made-up", ratedAt: Date()),
+                forKey: key("good", in: model))
+            model.readRatings()
+            await model.waitForTasteWrites()
+            #expect(model.ratingState(variant: "good") == .stale(stars: 4, note: ""))
+            await model.rate(nil)
+            #expect(try log.ratings().ratings.isEmpty && model.ratings.ratings.isEmpty)
+            #expect(log.appended.isEmpty)
+        }
+
+        /// A note still being typed when the window goes to another house is saved in the house it was typed in.
+        @Test func aNoteTypedAsTheHouseChangesIsSavedToTheOldOne() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(4)
+            let otherHouse = try smallFixtureHouse()
+            try otherHouse.rename(to: "Made-up other house")
+            let other = StudioModel(house: otherHouse, playbook: nil)
+            let otherLog = StandInTasteLog()
+            other.taste = otherLog
+            other.selectRoom("living-rect")
+            await other.waitForVariants()
+            other.selectVariant("good")
+            await other.rate(3)
+
+            let host = NSHostingView(rootView: RatingRow(model: model).frame(width: 300, height: 100))
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled], backing: .buffered,
+                defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            host.layoutSubtreeIfNeeded()
+            func textField(in view: NSView) -> NSTextField? {
+                (view as? NSTextField) ?? view.subviews.lazy.compactMap(textField(in:)).first
+            }
+            let field = try #require(textField(in: host))
+            #expect(window.makeFirstResponder(field))
+            let editor = try #require(field.currentEditor() as? NSTextView)
+            editor.insertText("Made-up note", replacementRange: NSRange(location: 0, length: 0))
+            try await Task.sleep(for: .milliseconds(100))
+            host.rootView = RatingRow(model: other).frame(width: 300, height: 100)
+            host.layoutSubtreeIfNeeded()
+            for _ in 0..<200 where model.ratingNote(ofLayout: "living-rect/good").isEmpty {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            await model.waitForTasteWrites()
+            await other.waitForTasteWrites()
+            #expect(try log.ratings().ratings[key("good", in: model)]?.note == "Made-up note")
+            #expect(try otherLog.ratings().ratings[key("good", in: other)]?.note == "")
+        }
+
         /// While the note has focus, the Edit menu goes to its text.
         @Test func theEditMenuGoesToTheNote() async throws {
             let model = await open("good", taste: log)
@@ -613,13 +705,12 @@
         /// The stars are drawn in the palette's colors, and a rating from before the edits without the accent.
         @Test(arguments: [false, true], [false, true])
         func theStarsUseThePalette(isDark: Bool, increasedContrast: Bool) throws {
-            let colors = StudioColors.resolve(
-                colorScheme: isDark ? .dark : .light,
-                appearance: StudioAppearance(increasedContrast: increasedContrast, reduceTransparency: false))
-            func accentPixels(_ state: TasteRatingState) throws -> Int {
+            let appearance = StudioAppearance(increasedContrast: increasedContrast, reduceTransparency: false)
+            let colors = StudioColors.resolve(colorScheme: isDark ? .dark : .light, appearance: appearance)
+            func pixels(of color: PlanTheme.Color, _ state: TasteRatingState) throws -> Int {
                 let renderer = ImageRenderer(
                     content: RatingStars(state: state) { _ in }.background(colors.card)
-                        .environment(\.studioColors, colors))
+                        .environment(\.studioColors, colors).environment(\.studioAppearance, appearance))
                 renderer.scale = 2
                 let image = try #require(renderer.cgImage)
                 var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
@@ -631,17 +722,20 @@
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
                         .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
                 }
-                let accent = colors.palette.accent
                 return stride(from: 0, to: bytes.count, by: 4).filter { offset in
-                    abs(Int(bytes[offset]) - accent.red) + abs(Int(bytes[offset + 1]) - accent.green)
-                        + abs(Int(bytes[offset + 2]) - accent.blue) <= 6
+                    abs(Int(bytes[offset]) - color.red) + abs(Int(bytes[offset + 1]) - color.green)
+                        + abs(Int(bytes[offset + 2]) - color.blue) <= 6
                 }.count
             }
+            func accentPixels(_ state: TasteRatingState) throws -> Int { try pixels(of: colors.palette.accent, state) }
             let two = try accentPixels(.current(stars: 2, note: ""))
             let four = try accentPixels(.current(stars: 4, note: ""))
             #expect(two > 50 && four > two)
             #expect(try accentPixels(.stale(stars: 4, note: "")) == 0)
             #expect(try accentPixels(.none) == 0)
+            // Under Increase Contrast they are the secondary color itself, and otherwise lighter than it.
+            let secondary = try pixels(of: colors.palette.secondaryText, .stale(stars: 4, note: ""))
+            #expect(increasedContrast ? secondary > 50 : secondary == 0)
         }
 
         // MARK: Products and pieces
