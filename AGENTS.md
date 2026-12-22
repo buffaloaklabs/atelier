@@ -121,7 +121,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           read from `index.json`), `MagicPlan/` (`MagicPlanPlanFile`, MagicPlan's `plan.xml` read;
                           `MagicPlanDefaults`; `MagicPlanImporter`, its rooms found with proposals and unconfirmed
                           values; `ClosetAdjacency`, `ClosetProposal` and `MagicPlanClosetTypes`, the rooms a room's doors open
-                          into, as closets of it; decision 1321; `ClosetAttachment` and `ClosetAttachTarget` (`ClosetAttach.swift`: a found closet attached to its room; decision 1322); `SyntheticMagicPlanExport`, made-up plans for tests and screenshots; `MagicPlanFurniture`,
+                          into, as closets of it; decision 1321; `ClosetAttachment`, `ClosetAttachTarget` and `HouseClosetAttach` (`ClosetAttach.swift`: a found closet, or a house room, attached to its room; decisions 1322 and 1323); `SyntheticMagicPlanExport`, made-up plans for tests and screenshots; `MagicPlanFurniture`,
                           `MagicPlanFurnitureKinds` and `FurnitureImportPlan`, a plan's furniture as owned pieces,
                           decisions 570 to 578; `Update/`, a house room updated from a newer plan, decisions 1040 to
                           1050: `RoomUpdateMatcher` and `RoomUpdateMatch` (a found room to the house room it updates),

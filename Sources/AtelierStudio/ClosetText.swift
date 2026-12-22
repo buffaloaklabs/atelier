@@ -70,4 +70,30 @@ public enum ClosetText {
     public static func alreadyAttached(_ closetID: String, _ roomName: String) -> String {
         "Already attached to \(roomName) as \(closetID)."
     }
+
+    // MARK: A room already in the house (decision 1323)
+
+    /// "Attach Closet to a room as a closet?"
+    public static func attachQuestion(_ name: String) -> String {
+        "Attach \(name) to a room as a closet?"
+    }
+
+    /// "Also remove the room Closet".
+    public static func alsoRemove(_ name: String) -> String {
+        "Also remove the room \(name)"
+    }
+
+    /// What the room holds: "2 layouts, 5 items", and how many of its layouts cannot be read, when any.
+    public static func contents(_ contents: HouseClosetAttach.Contents) -> String {
+        var parts = [
+            "\(contents.layouts) layout\(contents.layouts == 1 ? "" : "s")",
+            "\(contents.items) item\(contents.items == 1 ? "" : "s")",
+        ]
+        if contents.unreadable > 0 { parts.append("\(contents.unreadable) that can't be read") }
+        return parts.joined(separator: ", ")
+    }
+
+    public static let itemsStay = "Its furniture stays in that room's layouts. Place it in the closet by hand."
+    public static let noAdjoiningRoom =
+        "No room in the house adjoins this one through a door. Draw the closet on its room by hand."
 }

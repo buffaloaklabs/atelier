@@ -395,4 +395,187 @@ struct ClosetAttachTests {
         #expect(stored.rooms.allSatisfy { $0.attachments == nil && $0.status == .pending })
         #expect(stored.schemaVersion == 1)
     }
+
+    // MARK: A room already in the house (decision 1323)
+
+    /// The traps plan's hall added without its closet, and the closet added as a room of its own.
+    private func closetAsARoom(in setup: Setup, named name: String = "Closet") throws -> (
+        record: ImportRecord, hall: String, closet: String
+    ) {
+        let record = try traps(in: setup)
+        let hall = try addHall(record, in: setup, closets: [])
+        let closet = try addCloset(record, in: setup, named: name)
+        return (record, hall.slug, closet)
+    }
+
+    private func addCloset(_ record: ImportRecord, in setup: Setup, named name: String = "Closet") throws -> String {
+        try setup.library.add(
+            try index("Closet", in: record), of: record.id, name: name, ceilingHeight: 2.4, roomType: .other
+        ).slug
+    }
+
+    private func candidates(_ slug: String, in setup: Setup) -> [HouseClosetAttach.Candidate] {
+        HouseClosetAttach.candidates(for: slug, house: setup.house, imports: setup.library)
+    }
+
+    private func trash(in setup: Setup, refusal: String? = nil) -> StandInTrash {
+        StandInTrash(folder: setup.directory.appending(path: "Trash"), refusal: refusal)
+    }
+
+    @Test func theClosetRoomsCandidateIsTheHall() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (_, hall, closet) = try closetAsARoom(in: setup)
+        let found = candidates(closet, in: setup)
+        #expect(found.map(\.parentSlug) == [hall])
+        #expect(found.map(\.parentName) == ["Made-up Hall"])
+        #expect(found.first?.gap == 0.12)
+        #expect(found.first?.closet.openingIDs.count == 2)
+        #expect(found.first.map { isHallCloset($0.closet) } == true)
+        // Its name is only MagicPlan's type, so the closet has none.
+        #expect(found.first.map { $0.closet.name == nil } == true)
+    }
+
+    @Test func aNameOfTheOwnersIsKept() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (_, _, closet) = try closetAsARoom(in: setup, named: "Linen closet")
+        #expect(candidates(closet, in: setup).map(\.closet.name) == ["Linen closet"])
+        #expect(HouseClosetAttach.isTypeAlone("Closet", type: "Closet"))
+        #expect(HouseClosetAttach.isTypeAlone("Closet 2", type: "Closet"))
+        #expect(HouseClosetAttach.isTypeAlone("Other 12", type: "Other"))
+        #expect(HouseClosetAttach.isTypeAlone("Closet 2", type: nil))
+        #expect(!HouseClosetAttach.isTypeAlone("Other", type: nil))
+        #expect(!HouseClosetAttach.isTypeAlone("Closet by the door", type: "Closet"))
+        #expect(!HouseClosetAttach.isTypeAlone("Closets", type: "Closet"))
+        #expect(!HouseClosetAttach.isTypeAlone("Coat closet", type: "Closet"))
+    }
+
+    @Test func aRoomFromACaptureHasNoCandidates() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let room = try fixtureCatalog.room("living-rect").validated()
+        let file = setup.directory.appending(path: "corner-room.json")
+        let bundle = SyntheticCapture.visionBundle(
+            from: room, worldFromRoom: SyntheticCapture.examplePlacement, noise: .clean, seed: 1)
+        try ContractCoding.encoder.encode(bundle).write(to: file)
+        let record = try setup.library.create(from: file, at: date)
+        let added = try setup.library.add(
+            0, of: record.id, name: "Corner", ceilingHeight: room.ceilingHeight, roomType: .other)
+        #expect(candidates(added.slug, in: setup).isEmpty)
+        #expect(candidates("no-such-room", in: setup).isEmpty)
+    }
+
+    @Test func roomsFromDifferentImportsAreNotCandidates() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let first = try create(hallPlan(), in: setup)
+        try addHall(first, in: setup, closets: [])
+        let second = try create(hallPlan(), in: setup, at: date.addingTimeInterval(60))
+        let closet = try addCloset(second, in: setup)
+        #expect(candidates(closet, in: setup).isEmpty)
+    }
+
+    @Test func attachingAddsTheClosetRecordsItAndTrashesTheRoom() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (record, hall, closet) = try closetAsARoom(in: setup)
+        let contents = HouseClosetAttach.contents(of: closet, house: setup.house)
+        #expect(contents == .init(layouts: 1, items: 0))
+        #expect(HouseClosetAttach.removesByDefault(contents))
+        let candidate = try #require(candidates(closet, in: setup).first)
+        let outcome = try HouseClosetAttach.attach(
+            closet, to: candidate, removingRoom: true, house: setup.house, imports: setup.library,
+            trash: trash(in: setup), at: date)
+        #expect(outcome == .init(closetID: "closet-1", removed: true, warnings: []))
+        let store = try setup.house.store(forRoom: hall)
+        #expect(try store.room().closets?.map(\.id) == ["closet-1"])
+        #expect(try store.history().map(\.schemaVersion) == [HistoryEntry.closetSchemaVersion])
+        #expect(try setup.house.rooms().map(\.slug) == [hall])
+        #expect(
+            FileManager.default.fileExists(
+                atPath: setup.directory.appending(path: "Trash/\(closet).atelier/room.json").path))
+        // Its found room is offered again, as after Delete Room, and says where it is attached.
+        let found = try setup.library.record(record.id).rooms[try index("Closet", in: record)]
+        #expect(found.status == .pending)
+        #expect(
+            found.attachments == [ClosetAttachment(slug: hall, closetID: "closet-1", ceilingUnconfirmed: false)])
+    }
+
+    @Test func aRoomWithItemsIsKeptByDefault() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (_, _, closet) = try closetAsARoom(in: setup)
+        let store = try setup.house.store(forRoom: closet)
+        let variant = try store.manifest().activeVariant
+        var layout = try store.layout(variant: variant)
+        layout.items = (1...5).map { number in
+            PlacedItem(
+                id: "dresser-\(number)", kind: .dresser, name: "dresser-\(number)",
+                size: ItemSize(width: 0.9, depth: 0.45, height: 0.8), position: Vec2(x: 1, z: 1.5), yawDegrees: 0,
+                elevation: 0, mount: .floor, locked: false, placedBy: .user, zoneID: nil, rationale: nil)
+        }
+        try store.save(layout: layout, variant: variant)
+        let contents = HouseClosetAttach.contents(of: closet, house: setup.house)
+        #expect(contents == .init(layouts: 1, items: 5))
+        #expect(!HouseClosetAttach.removesByDefault(contents))
+        // A layout that cannot be read may hold items.
+        #expect(!HouseClosetAttach.removesByDefault(.init(layouts: 1, items: 0, unreadable: 1)))
+        #expect(HouseClosetAttach.contents(of: "no-such-room", house: setup.house).unreadable == 1)
+        #expect(ClosetText.contents(contents) == "1 layout, 5 items")
+        #expect(ClosetText.contents(.init(layouts: 2, items: 5)) == "2 layouts, 5 items")
+        #expect(
+            ClosetText.contents(.init(layouts: 2, items: 1, unreadable: 1)) == "2 layouts, 1 item, 1 that can't be read"
+        )
+    }
+
+    @Test func repeatingTheAttachIsSafe() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (record, hall, closet) = try closetAsARoom(in: setup)
+        let candidate = try #require(candidates(closet, in: setup).first)
+        func attach(removingRoom: Bool) throws -> HouseClosetAttach.Outcome {
+            try HouseClosetAttach.attach(
+                closet, to: candidate, removingRoom: removingRoom, house: setup.house, imports: setup.library,
+                trash: trash(in: setup), at: date)
+        }
+        #expect(try attach(removingRoom: false) == .init(closetID: "closet-1", removed: false, warnings: []))
+        #expect(try setup.house.rooms().map(\.slug) == [hall, closet])
+        // Still offered, so the room can be removed later.
+        #expect(candidates(closet, in: setup) == [candidate])
+        #expect(try attach(removingRoom: true) == .init(closetID: "closet-1", removed: true, warnings: []))
+        #expect(try attach(removingRoom: true) == .init(closetID: "closet-1", removed: true, warnings: []))
+        let store = try setup.house.store(forRoom: hall)
+        #expect(try store.room().closets?.count == 1)
+        #expect(try store.history().count == 1)
+        #expect(try setup.house.rooms().map(\.slug) == [hall])
+        let found = try setup.library.record(record.id).rooms[try index("Closet", in: record)]
+        #expect(found.attachments?.count == 1)
+    }
+
+    @Test func aFailedTrashIsAWarning() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (_, hall, closet) = try closetAsARoom(in: setup)
+        let candidate = try #require(candidates(closet, in: setup).first)
+        let outcome = try HouseClosetAttach.attach(
+            closet, to: candidate, removingRoom: true, house: setup.house, imports: setup.library,
+            trash: trash(in: setup, refusal: "The volume has no Trash."), at: date)
+        #expect(outcome.closetID == "closet-1" && !outcome.removed)
+        #expect(
+            outcome.warnings
+                == [HouseError.trashFailed(slug: closet, reason: "The volume has no Trash.").description])
+        #expect(try setup.house.rooms().map(\.slug) == [hall, closet])
+        #expect(try setup.house.store(forRoom: hall).room().closets?.count == 1)
+    }
+
+    @Test func theSheetsWordsReadAsWritten() {
+        #expect(ClosetText.attachQuestion("Closet") == "Attach Closet to a room as a closet?")
+        #expect(ClosetText.alsoRemove("Closet") == "Also remove the room Closet")
+        #expect(
+            ClosetText.itemsStay == "Its furniture stays in that room's layouts. Place it in the closet by hand.")
+        #expect(
+            ClosetText.noAdjoiningRoom
+                == "No room in the house adjoins this one through a door. Draw the closet on its room by hand.")
+    }
 }
