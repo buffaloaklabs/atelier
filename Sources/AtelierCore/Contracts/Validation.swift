@@ -82,11 +82,17 @@ extension Room {
         }
         let movedOpenings = validatedOpenings(
             usableWalls: usableWalls, placements: placements, rebuiltWalls: rebuiltWalls, into: &issues)
+        let validClosets = validatedClosets(
+            outline: polygon, openings: movedOpenings, walls: rebuiltWalls, into: &issues)
         let features = validatedFeatures(inside: polygon, into: &issues)
         if let mainEntryID,
             !openings.contains(where: { $0.id == mainEntryID && ($0.kind == .door || $0.kind == .passage) })
         {
             issues.add("/mainEntryID", "names unknown door or passage '\(mainEntryID)'")
+        } else if let mainEntryID, opening(mainEntryID)?.kind == .passage, let closet = closet(behind: mainEntryID) {
+            // A passage into a closet leads only into the closet (decisions 1311 and 1313).
+            issues.add(
+                "/mainEntryID", "names passage '\(mainEntryID)', which leads only into closet '\(closet.id)'")
         }
 
         surfaces?.check(at: "/surfaces", walls: walls, into: &issues)
@@ -109,19 +115,21 @@ extension Room {
 
         guard let polygon else { return (self, issues.items) }
         var room = self
-        // Written at the lowest version that holds it (decisions 364, 761, 860 and 881), once a too-new version has
-        // been reported.
-        if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
-            room.schemaVersion = lowestSchemaVersion
-        }
         room.outline = polygon.vertices
         room.walls = rebuiltWalls
         // Each finish stays on the wall it names, in the rebuilt walls' order (decision 761).
         room.surfaces = surfaces?.sorted(by: rebuiltWalls)
         room.openings = movedOpenings
+        // Each closet in the written order, its outline normalized; an empty list is none (decision 1311).
+        room.closets = validClosets
         // Each covering stays on the opening it names, in the openings' order (decision 881).
         room.coverings = coverings?.sorted(by: movedOpenings)
         room.fixedFeatures = features
+        // Written at the lowest version that holds it (decisions 364, 761, 860, 881 and 1311), once a too-new version
+        // has been reported.
+        if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
+            room.schemaVersion = room.lowestSchemaVersion
+        }
         return (room, issues.items)
     }
 
@@ -376,8 +384,9 @@ extension Layout {
     ///
     /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, a yaw outside [0, 360), zone
     /// IDs and focal points that name nothing, a zone whose focal point is one of its own seats, a layout made for
-    /// another room, a `pieceID` no piece can have (`Piece.isValidID`), and malformed palette colors. An empty
-    /// layout is valid. Use `Angle.normalized(_:)` on a model's yaw before building the layout.
+    /// another room, a `pieceID` no piece can have (`Piece.isValidID`), and malformed palette colors. In a room with
+    /// closets, also an item standing in a closet that names a zone, and a zone's focal point naming such an item: a
+    /// closet is storage and belongs to no zone (decision 1314). An empty layout is valid. Use `Angle.normalized(_:)` on a model's yaw before building the layout.
     public func validated(in room: Room) throws(ValidationError) -> Layout {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: Layout.currentSchemaVersion)
@@ -392,6 +401,14 @@ extension Layout {
                 issues.add("/zones/\(index)/id", "duplicates zone '\(zone.id)'")
             }
         }
+
+        // Which closet each item stands in, only for a room with closets (decision 1314).
+        let closetOfItem: [String: String] =
+            room.closets?.isEmpty == false
+            ? Dictionary(
+                items.compactMap { item in ClosetRegions.closetID(of: item, in: room).map { (item.id, $0) } },
+                uniquingKeysWith: { first, _ in first })
+            : [:]
 
         var itemIDs = Set<String>()
         for (index, item) in items.enumerated() {
@@ -408,6 +425,9 @@ extension Layout {
             if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
                 issues.add("\(path)/zoneID", "names unknown zone '\(zoneID)'")
             }
+            if item.zoneID != nil, let closetID = ClosetRegions.closetID(of: item, in: room) {
+                issues.add("\(path)/zoneID", "stands in closet '\(closetID)'; an item in a closet belongs to no zone")
+            }
             if let pieceID = item.pieceID, !Piece.isValidID(pieceID) {
                 issues.add("\(path)/pieceID", "is '\(pieceID)', an ID no piece can have")
             }
@@ -416,6 +436,9 @@ extension Layout {
         for (index, zone) in zones.enumerated() {
             if let focalPoint = zone.focalPoint {
                 issues.checkReference(focalPoint, at: "/zones/\(index)/focalPoint", room: room, itemIDs: itemIDs)
+            }
+            if case .item(let id) = zone.focalPoint, let closetID = closetOfItem[id] {
+                issues.add("/zones/\(index)/focalPoint", "names '\(id)', which stands in closet '\(closetID)'")
             }
             // A seat faces the focal point of its zone, so it cannot be that focal point itself.
             if case .item(let id) = zone.focalPoint,

@@ -56,4 +56,24 @@ struct SyntheticMagicPlanExportTests {
         #expect(
             SyntheticMagicPlanExport.withTraps(rooms).planXML() == SyntheticMagicPlanExport.withTraps(rooms).planXML())
     }
+
+    @Test func theReachInIsWrittenBehindItsDoor() throws {
+        let rooms = [try fixture("living-rect"), try fixture("bedroom-rect")]
+        let file = try MagicPlanPlanFile(data: Data(SyntheticMagicPlanExport.withClosets(rooms).planXML().utf8))
+        #expect(file.interiorWallWidth == 0.12)
+        #expect(file.floors[0].rooms.map(\.type) == ["Living Room", "Bedroom", "Closet"])
+        let closet = file.floors[0].rooms[2]
+        #expect(closet.label == "Made-up Reach-in")
+        #expect(closet.ceilingHeight == rooms[1].ceilingHeight)
+        // Clockwise on the page, as MagicPlan writes a room.
+        #expect(Polygon(vertices: closet.points).signedArea > 0)
+        #expect(closet.items.map(\.autoCreated) == [true])
+        #expect(closet.items.map(\.width) == rooms[1].openings.filter { $0.kind == .closetDoor }.map(\.width))
+    }
+
+    @Test func withoutABedroomsClosetDoorTheRowIsUnchanged() throws {
+        let rooms = [try fixture("living-rect")]
+        #expect(
+            SyntheticMagicPlanExport.withClosets(rooms).planXML() == SyntheticMagicPlanExport.row(of: rooms).planXML())
+    }
 }

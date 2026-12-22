@@ -123,4 +123,50 @@ struct RoomUpdateLayoutsTests {
             return
         }
     }
+
+    // MARK: Closets (decision 1324)
+
+    @Test func aCarriedClosetsItemKeepsItsPose() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan())
+        defer { fixture.remove() }
+        let before = try fixture.store.layout(variant: "dressed")
+        let review = try fixture.review()
+        #expect(review.plan.closetsCarried == ["closet-1"])
+        #expect(ClosetRegions.closetID(of: before.items[0], in: review.plan.room) == "closet-1")
+        let outcome = try outcome(review.layouts, "dressed")
+        #expect(outcome.fate == .kept && outcome.changes.isEmpty)
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(try fixture.store.layout(variant: "dressed") == before)
+        #expect(try fixture.store.manifest().variants.map(\.name) == ["main", "dressed"])
+        let report = RuleCatalog.standard.evaluate(prepared: try PreparedRoom(fixture.store.room()), layout: before)
+        #expect(report.isValid)
+    }
+
+    @Test func aDroppedClosetsItemsFailInTheUpdatedLayout() throws {
+        let fixture = try ClosetUpdateHouse.make(
+            after: ClosetSamples.hallPlan(eastDoors: [ClosetSamples.eastDoors[0]]))
+        defer { fixture.remove() }
+        // The same dresser in another layout is one item, not two.
+        let store = try fixture.store
+        try store.addVariant(named: "dressed-again", layout: try store.layout(variant: "dressed"))
+        let review = try fixture.review()
+        #expect(review.plan.closetsCarried.isEmpty)
+        let line = try #require(review.plan.dropped.compactMap(\.sentence).first)
+        #expect(line.hasSuffix(" 1 item stood in it."), "\(line)")
+        let answers = try #require(RoomUpdateText.sections(review).first { $0.label == "Answers" })
+        #expect(answers.parts.contains(line))
+        for name in ["dressed", "dressed-again"] {
+            let outcome = try outcome(review.layouts, name)
+            #expect(outcome.failures.contains { $0.contains("dresser-9") }, "\(outcome.failures)")
+            switch outcome.fate {
+            case .saved(_, _, let repaired): #expect(repaired)
+            case .rejected(let reason): #expect(!reason.isEmpty)
+            case .kept, .alreadyInvalid, .alreadyUnreadable: Issue.record("not a failing layout: \(outcome.fate)")
+            }
+        }
+        // The owner's layout stays as it was.
+        let before = try store.layout(variant: "dressed")
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(store.rawLayouts().contains(before))
+    }
 }

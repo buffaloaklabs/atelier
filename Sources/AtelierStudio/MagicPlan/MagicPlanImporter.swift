@@ -77,7 +77,9 @@ public struct MagicPlanImporter: Sendable {
         for floor in file.floors {
             let name = Self.floorName(floor)
             log.entries.append(.info("floor", "\(name): MagicPlan floor type \(floor.floorType)."))
+            let first = found.count
             found += importFloor(floor, named: name, file: file, log: &log)
+            ClosetAdjacency.connect(&found, in: first..<found.count, reach: Self.wallReach(file: file, floor: floor))
         }
         return MagicPlanImport(rooms: found, log: log)
     }
@@ -118,6 +120,8 @@ public struct MagicPlanImporter: Sendable {
         var name: String
         /// The `floorRoom`'s `uid`, when not empty (decision 1040).
         var sourceUID: String?
+        var sourceType: String
+        var sourceLabel: String?
         var proposedType: RoomType?
         var vertices: [Vec2]
         var ceiling: Double
@@ -187,9 +191,16 @@ public struct MagicPlanImporter: Sendable {
         return widths.max()! + neighborMargin
     }
 
+    /// The widest `wallReach` of any floor of `planXML`, for finding later which rooms of the plan adjoin
+    /// (`ClosetAdjacency`); `nil` when it is not a plan or has no floor.
+    public static func wallReach(planXML: Data) -> Double? {
+        guard let file = try? MagicPlanPlanFile(data: planXML) else { return nil }
+        return file.floors.map { wallReach(file: file, floor: $0) }.max()
+    }
+
     private func draft(of room: MagicPlanPlanFile.Room, named name: String, floor: MagicPlanPlanFile.Floor) -> Draft {
         var log = ExtractionLog()
-        let vertices = room.points.map { round(room.origin + $0) }
+        let vertices = room.points.map { Self.round(room.origin + $0) }
         let ceiling: Double
         let source: String
         var unconfirmed = false
@@ -211,7 +222,8 @@ public struct MagicPlanImporter: Sendable {
         let ceilingProblem = room.ceilingProblem ?? (room.ceilingHeight == nil ? floor.ceilingProblem : nil)
         let uid = room.uid.trimmingCharacters(in: .whitespacesAndNewlines)
         var draft = Draft(
-            name: name, sourceUID: uid.isEmpty ? nil : room.uid, proposedType: Self.proposedType(room.type),
+            name: name, sourceUID: uid.isEmpty ? nil : room.uid, sourceType: Self.capped(room.type),
+            sourceLabel: room.label.map(Self.capped), proposedType: Self.proposedType(room.type),
             vertices: vertices, ceiling: ceiling,
             ceilingUnconfirmed: unconfirmed, ceilingSource: source, openings: [], log: log, problems: room.problems,
             ceilingProblem: ceilingProblem)
@@ -416,7 +428,7 @@ public struct MagicPlanImporter: Sendable {
     private func finish(_ draft: Draft, floor: String) -> MagicPlanImport.Found {
         var log = draft.log
         let minimum = Vec2(x: draft.vertices.map(\.x).min() ?? 0, z: draft.vertices.map(\.z).min() ?? 0)
-        let vertices = draft.vertices.map { round($0 - minimum) }
+        let vertices = draft.vertices.map { Self.round($0 - minimum) }
         let count = vertices.count
         var walls: [Wall] = []
         var wallIDs: [Int: String] = [:]
@@ -507,7 +519,8 @@ public struct MagicPlanImporter: Sendable {
         let extracted = ExtractedRoom(room: final, log: log)
         return MagicPlanImport.Found(
             floor: floor, extracted: extracted, issues: issues, proposals: proposals, unconfirmed: unconfirmed,
-            ceilingSource: draft.ceilingSource)
+            ceilingSource: draft.ceilingSource, sourceType: draft.sourceType, sourceLabel: draft.sourceLabel,
+            ceilingUnconfirmed: draft.ceilingUnconfirmed)
     }
 
     /// MagicPlan's room type as a proposed `RoomType`, where one fits (decision 355).
@@ -521,7 +534,8 @@ public struct MagicPlanImporter: Sendable {
         }
     }
 
-    private func round(_ point: Vec2) -> Vec2 {
+    /// To 0.1 mm.
+    static func round(_ point: Vec2) -> Vec2 {
         Vec2(x: (point.x * 10_000).rounded() / 10_000, z: (point.z * 10_000).rounded() / 10_000)
     }
 }
@@ -547,6 +561,9 @@ public enum UnconfirmedValue: Codable, Sendable, Hashable {
     case ceiling
     case sill(openingID: String)
     case height(openingID: String)
+    /// An attached closet's ceiling, by the closet's ID in its house room (decision 1322). Never stored: it is read
+    /// from `ClosetAttachment.ceilingUnconfirmed`.
+    case closetCeiling(closetID: String)
 }
 
 /// A MagicPlan plan's rooms, found.
@@ -560,6 +577,20 @@ public struct MagicPlanImport: Sendable {
         public var unconfirmed: [UnconfirmedValue]
         /// Where the ceiling height came from, in words: "from the room", "the floor's", "a default".
         public var ceilingSource: String
+        /// MagicPlan's own room type, "Closet", and the room's label when it has one, each at most
+        /// `MagicPlanImporter.maximumNameLength` characters.
+        public var sourceType: String
+        public var sourceLabel: String?
+        /// The ceiling is the floor's or the default, to measure.
+        public var ceilingUnconfirmed: Bool
+        /// The rooms of the same floor that a door or passage of this one opens into, each as a closet of this one
+        /// (decision 1321), in the order of `foundIndex`. Importing attaches none: the room itself has no closets.
+        public var adjoining: [ClosetProposal] = []
+
+        /// Whether MagicPlan's type or label says this room is a closet.
+        public var isCloset: Bool {
+            MagicPlanClosetTypes.isCloset(type: sourceType, label: sourceLabel)
+        }
     }
 
     /// Floor by floor in file order, rooms in file order.

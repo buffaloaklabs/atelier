@@ -205,13 +205,15 @@ permission. No step needs a cleared room: leave everything else where it is, and
 You also need a level, and a plumb bob or a weight on a string. Someone to hold the framed piece in steps 33 and 34
 helps.
 
-Three things to know before you start:
+Four things to know before you start:
 
 - The numbered marks stand on the **ghost's** corners. Pinch the same corners of the **real** piece, in the same order:
   the ghost's own corners would read as placed.
 - A pinch while measuring counts wherever it lands. If one registers by mistake, choose Cancel, then Measure (or Check
   Again) to start over.
 - Choose a piece in the panel's list, or look at its ghost and pinch. Neither works while a piece is being measured.
+- The headset shows a closet's items but not the closet, and until closets are drawn (slice 2) the guide may match a
+  wall piece hung in a closet to the room's own wall.
 
 23. **A room worth placing.** Send a room whose layout has a rug, a sofa against a wall, a coffee table, two matching
     chairs, a table lamp on a table, a framed piece on a wall and a ceiling light. Align it with Use Two Corners and

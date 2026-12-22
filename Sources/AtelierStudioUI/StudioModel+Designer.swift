@@ -78,8 +78,10 @@
         var path: DesignPath = .intent
         /// Whether the active layout's locked pieces go into every brief.
         var keepsLockedPieces: Bool
-        /// The active layout's locked items, and its name.
+        /// The active layout's locked items that stand in the room, and its name.
         var lockedItems: [PlacedItem]
+        /// The active layout's items in the room's closets, locked or not, which every run keeps (decision 1325).
+        var closetItems: [PlacedItem] = []
         var layoutName: String
         var attachPlanImage = true
         /// Whether the designer asks the model to propose window coverings (decision 894).
@@ -227,7 +229,7 @@
                 return "Close the Repair or Improve sheet first."
             }
             if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil
-                || coveringSheet != nil
+                || coveringSheet != nil || closetAttachRequest != nil
             {
                 return "Close the open sheet first."
             }
@@ -271,7 +273,8 @@
                 DesignerSheetState.Style(profileID: $0.id, title: $0.title, isChecked: $0.id == checkedID)
             }
             styles.append(.init(profileID: nil, title: "No style", isChecked: checkedID == nil))
-            let locked = session.layout.items.filter(\.locked).map { item in
+            let split = ClosetRegions.split(session.layout, in: session.room.room)
+            let locked = split.room.items.filter(\.locked).map { item in
                 var kept = item
                 kept.placedBy = .user
                 return kept
@@ -279,7 +282,7 @@
             designerSheet = DesignerSheetState(
                 brief: "", styles: styles, modelName: modelChoices.first?.name ?? "",
                 keepsLockedPieces: !locked.isEmpty,
-                lockedItems: locked, layoutName: activeVariant)
+                lockedItems: locked, closetItems: split.closets.flatMap(\.items), layoutName: activeVariant)
             Task { await refreshTally() }
         }
 
@@ -317,7 +320,8 @@
             // The kept pieces' styles go into every call's prompt (decision 1065).
             let request = DesignRequest(
                 roomSlug: openRoom.slug, briefText: sheet.brief, profileIDs: sheet.checkedProfileIDs,
-                modelName: sheet.modelName, path: sheet.path, keptItems: kept, attachPlanImage: sheet.attachPlanImage,
+                modelName: sheet.modelName, path: sheet.path, keptItems: kept, closetItems: sheet.closetItems,
+                attachPlanImage: sheet.attachPlanImage,
                 includeCoverings: sheet.suggestCoverings, keptPieces: keptPieceNotes(for: kept))
             designRun = DesignRunState(
                 kind: .design, roomSlug: openRoom.slug, modelName: sheet.modelName,

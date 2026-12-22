@@ -169,7 +169,9 @@ extension GeneratedIntent {
                 droppedRelations: converted.droppedRelations)
         }
         do {
-            _ = try converted.intent.validated(in: room, keptItems: converted.keptItems)
+            // Against the kept items the solver places around: it refuses an intent naming another (decision 1317).
+            _ = try converted.intent.validated(
+                in: room, keptItems: ClosetItemsNote.shown(converted.keptItems, in: room).items)
         } catch {
             record.failure = GenerationRecord.Failure(
                 kind: .answer, message: "The converted intent is invalid: \(error)")
