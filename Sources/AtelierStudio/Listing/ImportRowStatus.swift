@@ -9,6 +9,8 @@ public enum ImportRowStatus: Sendable, Equatable {
     case working(String)
     /// A paid generation the owner confirmed, waiting for a place in line (decision 611).
     case waitingToGenerate
+    /// A paid photo edit the owner confirmed, waiting for another to end (decision 1341).
+    case waitingToEdit
     /// Generating, or downloading a generation paid for earlier; `fraction` is `nil` before the service gives one.
     case generating(fraction: Double?)
     /// Tripo retexturing the placing step's model (decision 568), `nil` before the service gives a fraction.
@@ -74,6 +76,7 @@ public enum ImportRowText {
         case .waiting: nil
         case .working(let step): step
         case .waitingToGenerate: "Waiting to generate"
+        case .waitingToEdit: "Waiting to edit"
         case .generating(let fraction): fraction.map { "Generating · \(percent($0))" } ?? "Generating…"
         case .retexturing(let fraction): fraction.map { "Retexturing · \(percent($0))" } ?? "Retexturing…"
         case .needsYou(let decision): hint(decision)
@@ -102,6 +105,7 @@ public enum ImportRowText {
         case .waiting: "Waiting"
         case .working: "Working"
         case .waitingToGenerate: "Waiting to generate"
+        case .waitingToEdit: "Waiting to edit"
         case .generating: "Generating"
         case .retexturing: "Retexturing"
         case .needsYou: "Needs you"

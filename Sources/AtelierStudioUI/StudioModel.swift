@@ -663,6 +663,8 @@
         /// The owner's consent to each confirmed generation, kept while it waits in line (decision 611).
         @ObservationIgnored var listingConsents: [UUID: GenerationConsent] = [:]
         @ObservationIgnored var generationLine = GenerationLine<UUID>()
+        /// The line paid photo edits wait in, by import: one at a time, since Tripo refuses a second (decision 1341).
+        @ObservationIgnored var photoEditLine = GenerationLine<UUID>(limit: 1)
         /// Rows stopped while a generation or retexture runs, which end when the cancel reaches their task.
         @ObservationIgnored var listingStopping: Set<UUID> = []
 

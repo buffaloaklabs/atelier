@@ -114,8 +114,8 @@
                 switch preparation.state {
                 case .preparing: progress("Preparing the photo…")
                 case .editing:
+                    editing
                     HStack(spacing: 8) {
-                        progress(PhotoInstructionText.editingLine)
                         Spacer()
                         editButton
                         useOriginal
@@ -137,12 +137,22 @@
             -> some View
         {
             if preparation.state == .editing {
-                progress(PhotoInstructionText.editingLine)
+                editing
             } else if let subjects = prepared.subjects {
                 HStack(spacing: 8) {
                     line(PhotoInstructionText.keptLine(kept: preparation.kept.count, of: subjects.subjects.count))
                     if preparation.state == .preparing { ProgressView().controlSize(.small) }
                 }
+            }
+        }
+
+        /// The edit under way, or waiting its turn as a waiting generation does.
+        @ViewBuilder private var editing: some View {
+            if model.isListingEditWaiting {
+                Label(PhotoInstructionText.editWaitingLine, systemImage: "clock").font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                progress(PhotoInstructionText.editingLine)
             }
         }
 

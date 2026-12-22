@@ -33,8 +33,10 @@
             /// The photos whose words are the owner's: typed, cleared or prepared. No suggestion replaces them.
             var settled: Set<URL> = []
             var preparation: ListingPreparation?
-            /// The paid edit under way, one at a time in a row.
+            /// The paid edit under way or waiting its turn, one at a time in a row.
             var edit: ListingEdit?
+            /// The price the owner pressed for that edit; kept while it waits in line, `nil` once it starts.
+            var waitingEditPrice: Money?
             /// The edits paid for, oldest first, each kept with its own photo and words.
             var edits: [PaidListingEdit] = []
             /// Why an edit that was not in view failed, by its photo and words, which alone show it.
@@ -186,9 +188,11 @@
             showPaidEdit(in: id)
         }
 
-        /// Use the Original: the box emptied and the preparation dropped, so Generate sends the photo as it is.
+        /// Use the Original: the box emptied and the preparation dropped, so Generate sends the photo as it is. An edit
+        /// of it that only waits its turn is not sent.
         func useOriginalListingPhoto() {
             guard let id = openListingRowID, let chosen = chosenListingPhoto(in: id) else { return }
+            if listingPrompts[id]?.edit == wantedEdit(in: id) { withdrawWaitingEdit(in: id) }
             listingPrompts[id, default: ListingPrompt()].texts[chosen.photo] = ""
             listingPrompts[id]?.settled.insert(chosen.photo)
             listingPrompts[id]?.preparation = nil
@@ -411,7 +415,10 @@
         var listingEditLine: String? {
             guard let id = openListingRowID, let prompt = listingPrompts[id] else { return nil }
             let wanted = wantedEdit(in: id)
-            if let edit = prompt.edit, edit != wanted { return PhotoInstructionText.editingOtherLine }
+            if let edit = prompt.edit, edit != wanted {
+                return isEditWaiting(in: id)
+                    ? PhotoInstructionText.editWaitingOtherLine : PhotoInstructionText.editingOtherLine
+            }
             return wanted.flatMap { prompt.editFailures[$0] }
         }
 
@@ -500,25 +507,49 @@
             return words.isEmpty ? nil : ListingEdit(photo: photo, instruction: words)
         }
 
-        /// Edit with Tripo: the owner's consent to one edit at the price on the button. Charged once sent, so it is
-        /// never sent again on its own, and changing the words or the photo does not stop it.
+        /// Whether the open import's edit waits for another import's to end.
+        var isListingEditWaiting: Bool { openListingRowID.map { isEditWaiting(in: $0) } ?? false }
+
+        /// Whether row `id`'s edit is confirmed and waits in line, with nothing reserved or sent.
+        func isEditWaiting(in id: UUID) -> Bool { listingPrompts[id]?.waitingEditPrice != nil }
+
+        /// Edit with Tripo: the owner's consent to one edit at the price on the button, which starts when no other
+        /// import's edit runs (decision 1341). Charged once sent, so it is never sent again on its own, and changing
+        /// the words or the photo does not stop it.
         func editListingPhoto() {
             guard canEditListingPhoto, let price = listingEditEstimate, let id = openListingRowID,
-                let job = listingJobs[id], let chosen = chosenListingPhoto(in: id), let edit = wantedEdit(in: id)
+                let chosen = chosenListingPhoto(in: id), let edit = wantedEdit(in: id)
             else { return }
             let earlier = preparation(in: id)
             listingPreparationSerial += 1
             listingPrompts[id]?.settled.insert(chosen.photo)
             listingPrompts[id]?.edit = edit
+            listingPrompts[id]?.waitingEditPrice = price
             listingPrompts[id]?.editFailures[edit] = nil
             listingPrompts[id]?.preparation = ListingPreparation(
                 serial: listingPreparationSerial, photo: chosen.photo, state: .editing, prepared: earlier?.prepared,
                 seen: earlier?.seen, kept: earlier?.kept ?? [])
+            if photoEditLine.request(id) { startListingEdit(id) }
+        }
+
+        /// Starts row `id`'s confirmed edit, which has the line's place. However it ends, it gives the place to the
+        /// next; one whose import has gone past its offer is not sent.
+        private func startListingEdit(_ id: UUID) {
+            guard let job = listingJobs[id], let edit = listingPrompts[id]?.edit,
+                let price = listingPrompts[id]?.waitingEditPrice
+            else { return leaveEditLine(id) }
+            guard case .offer(let offer, _)? = listingRow(id)?.phase else {
+                withdrawWaitingEdit(in: id)
+                return showChargeNotice(PhotoInstructionText.editMovedOnLine, in: id)
+            }
+            listingPrompts[id]?.waitingEditPrice = nil
+            let index = offer.photos.firstIndex(of: edit.photo)
             let task = runListingPrompt(id) { studio in
                 let result: Result<PreparedPhoto, ListingFailure>
                 do throws(ListingFailure) {
                     // The offer may have moved since the press: only the photo and the price pressed are paid for.
-                    guard let consent = await job.confirmEdit(photo: chosen.index, instruction: edit.instruction),
+                    guard let index,
+                        let consent = await job.confirmEdit(photo: index, instruction: edit.instruction),
                         consent.photo == edit.photo, consent.estimate == price
                     else { throw .catalog(PhotoInstructionText.editNotStartedLine) }
                     guard !Task.isCancelled else { throw .canceled }
@@ -529,10 +560,39 @@
                 let month = await job.refreshedMonthToDate()
                 if await job.hasParts(edit.photo) { studio.listingPrompts[id]?.cuttable.insert(edit.photo) }
                 studio.finishEditing(in: id, edit, result, monthToDate: month)
+                studio.leaveEditLine(id)
                 try? await Task.sleep(for: studio.listingSeenDelay)
                 studio.listingPrompts[id]?.editRests = false
             }
             listingPromptWork[id]?.edit = task
+        }
+
+        /// Gives up row `id`'s place, running or waiting, and starts the edits that may start now.
+        func leaveEditLine(_ id: UUID) {
+            for next in photoEditLine.finish(id) { startListingEdit(next) }
+        }
+
+        /// Takes row `id`'s edit out of line when it is only waiting, for nothing, and brings back the image it was
+        /// asked over. Whether there was one.
+        @discardableResult
+        func withdrawWaitingEdit(in id: UUID) -> Bool {
+            guard isEditWaiting(in: id) else { return false }
+            listingPrompts[id]?.edit = nil
+            listingPrompts[id]?.waitingEditPrice = nil
+            if let preparation = listingPrompts[id]?.preparation, preparation.state == .editing {
+                if let earlier = preparation.prepared {
+                    listingPrompts[id]?.preparation?.state = .ready(earlier)
+                } else {
+                    listingPrompts[id]?.preparation = nil
+                }
+            }
+            leaveEditLine(id)
+            return true
+        }
+
+        /// Takes every waiting edit out of line before the app quits, so the one canceled starts no other.
+        func withdrawWaitingEdits() {
+            for id in photoEditLine.waiting { withdrawWaitingEdit(in: id) }
         }
 
         /// Takes an edit's result: kept, and shown when its photo and words are still the ones chosen. Otherwise
@@ -645,8 +705,10 @@
             notice = Notice(message: said)
         }
 
-        /// Whether a paid edit runs in any import, which the quit asks about.
-        var isEditingAnyListingPhoto: Bool { listingPrompts.values.contains { $0.edit != nil } }
+        /// Whether a paid edit runs in any import, which the quit asks about; one waiting costs nothing.
+        var isEditingAnyListingPhoto: Bool {
+            listingPrompts.values.contains { $0.edit != nil && $0.waitingEditPrice == nil }
+        }
 
         // MARK: Ending
 
@@ -666,8 +728,9 @@
             return task
         }
 
-        /// Forgets row `id`'s words and stops what waits for them.
+        /// Forgets row `id`'s words and stops what waits for them. A running edit leaves the line as its task ends.
         func endListingPrompt(_ id: UUID) {
+            withdrawWaitingEdit(in: id)
             for task in listingPromptWork[id]?.tasks.values.map({ $0 }) ?? [] { task.cancel() }
             listingPromptWork[id] = nil
             listingPrompts[id] = nil

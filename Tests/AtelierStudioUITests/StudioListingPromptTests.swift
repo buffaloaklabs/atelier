@@ -1252,6 +1252,169 @@
             #expect(setup.spending.released == 0)
         }
 
+        // MARK: One edit at a time (decision 1341)
+
+        /// A second import of the made-up page, opened at its offer with the busy photo chosen.
+        private func another(_ setup: Setup) async throws -> UUID {
+            setup.model.closeListingSheet()
+            let id = try #require(setup.model.startListing(url: Self.url))
+            await setup.model.waitForListing(id)
+            setup.model.openListingRow(id)
+            setup.model.selectListingPhoto(Self.busyPhoto)
+            await setup.model.waitForListingPrompt(id)
+            return id
+        }
+
+        /// Takes the line's one place, as an edit of another import would, until `leaveEditLine` is given its ID.
+        private func takeThePlace(_ setup: Setup) -> UUID {
+            let other = UUID()
+            let isRunning = setup.model.photoEditLine.request(other)
+            #expect(isRunning)
+            return other
+        }
+
+        private func status(_ setup: Setup, _ id: UUID) -> ImportRowStatus? {
+            setup.model.listingRow(id).map(setup.model.importStatus)
+        }
+
+        /// One import's edit running over `editor`, and a second import's confirmed behind it, its sheet open.
+        private func oneBehind(_ editor: HeldEditor) async throws -> (setup: Setup, second: UUID) {
+            let setup = try await readyToEdit(editor)
+            setup.model.editListingPhoto()
+            try await waitUntil { editor.inner.submissions.count == 1 }
+            let second = try await another(setup)
+            setup.model.editListingPhoto()
+            return (setup, second)
+        }
+
+        @Test func editsRunOneAfterAnother() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let (setup, second) = try await oneBehind(editor)
+            #expect(status(setup, setup.id) == .working(PhotoInstructionText.editingLine))
+            #expect(status(setup, second) == .waitingToEdit)
+            #expect(setup.model.isListingEditWaiting && setup.model.listingPreparation == .editing)
+            #expect(!setup.model.canEditListingPhoto && setup.model.listingOfferButton == .preparing)
+            // Nothing is reserved or sent for it, and closing the sheet leaves it in line.
+            setup.model.closeListingSheet()
+            #expect(setup.spending.reservations == 1 && editor.inner.submissions.count == 1)
+            #expect(setup.model.photoEditLine.waiting == [second])
+            editor.open()
+            await setup.model.waitForListingPrompt(setup.id)
+            await setup.model.waitForListingPrompt(second)
+            #expect(editor.inner.submissions.count == 2 && setup.spending.reservations == 2)
+            #expect(setup.model.photoEditLine.running.isEmpty && setup.model.photoEditLine.waiting.isEmpty)
+            for id in [setup.id, second] {
+                setup.model.closeListingSheet()
+                setup.model.openListingRow(id)
+                #expect(try ready(setup.model).input.method == .edit)
+            }
+        }
+
+        /// However an edit ends, the next one starts and the line is empty at the end.
+        @Test(arguments: ["done", "refuses", "busy", "losesItsAnswer", "endsWithoutAnImage"])
+        func everyWayAnEditEndsStartsTheNext(way: String) async throws {
+            let mode: StandInPhotoEditor.Mode =
+                switch way {
+                case "done": .done(assets.productPhoto)
+                case "refuses": .refuses
+                case "busy": .busy
+                case "losesItsAnswer": .losesItsAnswer
+                default: .endsWithoutAnImage
+                }
+            let editor = StandInPhotoEditor(mode)
+            let setup = try await readyToEdit(editor)
+            // Both wait behind an edit of neither.
+            let other = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            let second = try await another(setup)
+            setup.model.editListingPhoto()
+            #expect(setup.model.photoEditLine.waiting == [setup.id, second])
+            #expect(editor.submissions.isEmpty && setup.spending.reservations == 0)
+            setup.model.leaveEditLine(other)
+            try await waitUntil { setup.model.photoEditLine.running.isEmpty }
+            #expect(editor.submissions.count == 2 && setup.model.photoEditLine.waiting.isEmpty)
+        }
+
+        /// An edit stopped while it runs starts the next; the waiting one stopped costs nothing and says so.
+        @Test func stoppingAnImportMovesTheLineOn() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let (setup, second) = try await oneBehind(editor)
+            let third = try await another(setup)
+            setup.model.editListingPhoto()
+            #expect(setup.model.photoEditLine.waiting == [second, third])
+            setup.model.cancelListing()
+            #expect(setup.model.listingRow(third) == nil && setup.model.photoEditLine.waiting == [second])
+            #expect(setup.model.notice?.message == PhotoInstructionText.editNotSentLine)
+            #expect(PhotoInstructionText.editNotSentLine.contains("Nothing was charged"))
+            #expect(setup.spending.reservations == 1 && editor.inner.submissions.count == 1)
+            setup.model.stopListingRow(setup.id)
+            try await waitUntil { editor.inner.submissions.count == 2 }
+            #expect(setup.model.listingRow(setup.id) == nil)
+            #expect(status(setup, second) == .working(PhotoInstructionText.editingLine))
+            editor.open()
+            await setup.model.waitForListingPrompt(second)
+            #expect(setup.model.photoEditLine.running.isEmpty)
+        }
+
+        /// The month's cap passed before its turn: refused with the cap's sentence, nothing sent, and the next goes on.
+        @Test func aWaitingEditOverTheCapIsRefusedAtItsTurn() async throws {
+            let editor = StandInPhotoEditor(
+                .done(assets.productPhoto), estimate: Money(amount: 1000, currency: "USD"))
+            let setup = try await readyToEdit(editor)
+            let other = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            #expect(setup.model.listingPreparation == .editing)
+            setup.model.leaveEditLine(other)
+            await setup.model.waitForListingPrompt(setup.id)
+            guard case .failed(let reason) = setup.model.listingPreparation else {
+                Issue.record("expected the cap's refusal")
+                return
+            }
+            #expect(reason.contains("cap"))
+            #expect(editor.submissions.isEmpty && setup.model.photoEditLine.running.isEmpty)
+        }
+
+        /// The import generated from the original before its edit's turn: the edit is never sent.
+        @Test func aWaitingEditWhoseImportMovedOnIsNotSent() async throws {
+            let editor = finishing()
+            let setup = try await readyToEdit(editor)
+            let other = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            setup.model.setListingInstruction("")
+            #expect(setup.model.listingEditLine == PhotoInstructionText.editWaitingOtherLine)
+            setup.model.confirmGeneration()
+            await setup.model.waitForListing()
+            setup.model.leaveEditLine(other)
+            #expect(setup.model.notice?.message == PhotoInstructionText.editMovedOnLine)
+            #expect(editor.submissions.isEmpty && setup.model.photoEditLine.running.isEmpty)
+        }
+
+        /// Use the Original, on an edit still waiting, takes it out of line for nothing.
+        @Test func useTheOriginalTakesAWaitingEditOutOfLine() async throws {
+            let editor = finishing()
+            let setup = try await readyToEdit(editor)
+            let other = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            setup.model.useOriginalListingPhoto()
+            #expect(setup.model.photoEditLine.waiting.isEmpty && setup.model.listingEditLine == nil)
+            #expect(isGenerate(setup.model.listingOfferButton))
+            #expect(editor.submissions.isEmpty && setup.spending.reservations == 0)
+        }
+
+        /// A quit asks nothing for a waiting edit, and the edit it cancels starts no other.
+        @Test func quittingNeverStartsAWaitingEdit() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let (setup, second) = try await oneBehind(editor)
+            #expect(setup.model.quitQuestion?.contains("editing a photo") == true)
+            await setup.model.stopEverything(endChildProcesses: {})
+            #expect(editor.inner.submissions.count == 1 && setup.spending.reservations == 1)
+            #expect(setup.model.photoEditLine.running.isEmpty && !setup.model.isEditWaiting(in: second))
+            // Only waiting: no question, as for a waiting generation.
+            _ = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            #expect(setup.model.isEditWaiting(in: second) && setup.model.quitQuestion == nil)
+        }
+
         /// The sheet draws the edited image, and again when it is shown again, so Generate comes on both times.
         @Test func theSheetReportsTheEditItDraws() async throws {
             let setup = try await readyToEdit(finishing())

@@ -153,6 +153,7 @@
             case .review(let review, let search?):
                 return .needsYou(ImportDecision(search.result, isWallArt: review.isWallArt))
             case .offer:
+                if isEditWaiting(in: row.id) { return .waitingToEdit }
                 return listingPrompts[row.id]?.edit == nil
                     ? .needsYou(.choosePhoto) : .working(PhotoInstructionText.editingLine)
             case .waitingToGenerate: return .waitingToGenerate
@@ -495,6 +496,7 @@
             guard let row = listingRow(id) else { return }
             if case .placing = row.phase { return }
             if openListingRowID == id { openListingRowID = nil }
+            if withdrawWaitingEdit(in: id) { showChargeNotice(PhotoInstructionText.editNotSentLine, in: id) }
             let task = listingTasks[id]
             task?.cancel()
             switch row.phase {

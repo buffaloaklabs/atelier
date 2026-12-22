@@ -47,6 +47,19 @@ public enum PhotoInstructionText {
     public static let editingOtherLine =
         "Tripo is still editing the photo for the words you had before. The edit is charged all the same, and kept "
         + "when it is done."
+    /// Shown while a confirmed edit waits for another import's to end (decision 1341), as a waiting generation's is.
+    public static let editWaitingLine = "Confirmed. It starts when the edit under way ends; one runs at a time."
+    /// Shown while an edit waits whose photo or words were changed since.
+    public static let editWaitingOtherLine =
+        "An edit for the words you had before is waiting its turn. It is charged once it starts, and kept when it is "
+        + "done."
+    /// Shown when Stop Importing took a waiting edit out of line.
+    public static let editNotSentLine =
+        "The photo's edit was still waiting its turn, so it was not sent. Nothing was charged for it."
+    /// Shown when a waiting edit's turn came after its import had gone past the offer.
+    public static let editMovedOnLine =
+        "The photo's edit was still waiting its turn when its import moved on, so it was not sent. Nothing was charged "
+        + "for it."
     /// Shown when the photo or the price moved between the press and the consent.
     public static let editNotStartedLine =
         "Nothing was charged: the photo or the price changed before the edit was sent. Press the button again."

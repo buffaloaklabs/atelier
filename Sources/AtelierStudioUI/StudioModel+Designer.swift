@@ -623,6 +623,7 @@
             extraction?.cancel()
             let capture = captureTask
             capture?.cancel()
+            withdrawWaitingEdits()
             // A paid edit is canceled and waited for as a generation is, so its charge is counted (decision 1339).
             let listings = Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
             for task in listings { task.cancel() }
