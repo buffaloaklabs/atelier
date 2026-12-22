@@ -17,6 +17,8 @@
         let saveType: (@MainActor (RoomType) async -> Void)?
         /// Draws an answer on the plan before it is saved; `nil` where there is no plan to draw it on.
         let preview: (@MainActor (RoomAnswer?) -> Void)?
+        /// How many items stand in each closet, over the room's layouts.
+        var closetItems: [String: Int] = [:]
 
         /// The editor's identity: the scope (an import record and its room, or a house room), the row, and the values
         /// it starts from, so a row that now names another element, or whose values changed, gets a fresh editor
@@ -29,6 +31,7 @@
                     opening.glazed.map(String.init) ?? "nil",
                 ]
             }
+            if let closet = row.subject.flatMap({ room.closet($0) }) { parts.append("\(closet.ceilingHeight)") }
             return parts.joined(separator: "|")
         }
 
@@ -74,13 +77,17 @@
                 }
             case .ceilingPeak:
                 PeakEditor(room: room, action: isFixing ? "Apply" : "Save", save: save)
-            case .closet:
-                // The row's words say all there is; nothing about it is asked.
-                EmptyView()
+            case .closet(let id):
+                if let closet = room.closet(id) {
+                    ClosetEditor(closet: closet, itemCount: closetItems[id] ?? 0) {
+                        await save(.removeCloset(closetID: id))
+                    }
+                }
             case .closetCeiling(let id):
                 if let closet = room.closet(id) {
                     LengthsEditor(
-                        fields: [("Ceiling height", closet.ceilingHeight)], note: "Inside the closet.", action: "Save"
+                        fields: [("Ceiling height", closet.ceilingHeight)], note: "Inside the closet.",
+                        action: "Confirm"
                     ) { values in
                         var measured = closet
                         measured.ceilingHeight = values[0]

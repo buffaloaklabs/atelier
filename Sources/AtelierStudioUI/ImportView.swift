@@ -578,6 +578,17 @@
             HouseCoveringsCard(model: model, state: state)
         }
 
+        /// Writes an answer; a closet's go by their own paths, which refuse to remove one that holds items and take a
+        /// ceiling left as it is for a measured one (decision 1325).
+        private func save(_ answer: RoomAnswer) async {
+            switch answer {
+            case .removeCloset(let closetID): await model.removeCloset(closetID, ofRoom: state.slug)
+            case .setCloset(let closet):
+                await model.setClosetCeiling(closet.id, to: closet.ceilingHeight, ofRoom: state.slug)
+            default: await model.answer(answer)
+            }
+        }
+
         @ViewBuilder
         private func section(_ title: String, rows: [AnnotationChecklist.Row], numbered: Bool, note: String?)
             -> some View
@@ -600,9 +611,9 @@
                 if row.id == state.selectedRow {
                     AnswerEditor(
                         room: state.room, row: row, proposals: state.proposals, isFixing: false,
-                        save: { answer in await model.answer(answer) },
+                        save: { answer in await save(answer) },
                         saveType: { roomType in await model.setRoomType(roomType, ofRoom: state.slug) },
-                        preview: { answer in model.previewAnswer(answer) }
+                        preview: { answer in model.previewAnswer(answer) }, closetItems: state.closetItems
                     )
                     .id(AnswerEditor.identity(scope: state.slug, row: row, room: state.room))
                     .disabled(model.isAnswering)

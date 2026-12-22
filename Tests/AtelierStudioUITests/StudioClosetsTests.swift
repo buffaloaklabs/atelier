@@ -181,7 +181,69 @@
             #expect(try room("upper-hall").closets?.count == 1)
         }
 
+        // MARK: The checklist
+
+        @Test func confirmingAClosetsCeilingSettlesItAsItIs() async throws {
+            let model = try await importing(unmeasured: true)
+            try await addHall(model)
+            let value = UnconfirmedValue.closetCeiling(closetID: "closet-1")
+            #expect(model.annotation?.unconfirmed.contains(value) == true)
+            let before = try #require(model.annotation?.room)
+            let lines = try house.store(forRoom: "upper-hall").history().count
+            let height = try #require(before.closets?.first?.ceilingHeight)
+            await model.setClosetCeiling("closet-1", to: height, ofRoom: "upper-hall")
+            #expect(model.annotation?.unconfirmed.contains(value) == false)
+            #expect(model.annotation?.room == before)
+            #expect(try house.store(forRoom: "upper-hall").history().count == lines)
+            await model.setClosetCeiling("closet-1", to: 2.2, ofRoom: "upper-hall")
+            #expect(try room("upper-hall").closets?.first?.ceilingHeight == 2.2)
+        }
+
+        @Test func aClosetHoldingItemsCannotBeRemoved() async throws {
+            let model = await model(room: "bedroom-closets", variant: "good")
+            let before = try room("bedroom-closets")
+            model.annotateRoom("bedroom-closets", row: "closet-closet-2")
+            // The other layout holds a dresser in it, though the one shown does not.
+            #expect(model.annotation?.closetItems == ["closet-2": 1])
+            await model.removeCloset("closet-2", ofRoom: "bedroom-closets")
+            let walkIn = try #require(before.closet("closet-2"))
+            #expect(model.notice?.message == ClosetText.holdsItems(walkIn, 1))
+            #expect(try room("bedroom-closets") == before)
+        }
+
+        @Test func removingAClosetIsNotUndoable() async throws {
+            let model = await model(room: "bedroom-closets", variant: "good")
+            model.annotateRoom("bedroom-closets", row: "closet-closet-1")
+            await model.removeCloset("closet-1", ofRoom: "bedroom-closets")
+            #expect(try room("bedroom-closets").closets?.map(\.id) == ["closet-2"])
+            model.endImport()
+            await model.waitForVariants()
+            #expect(model.session?.canUndo == false)
+            await model.undo()
+            #expect(try room("bedroom-closets").closets?.map(\.id) == ["closet-2"])
+        }
+
         // MARK: Placing by hand
+
+        @Test func anItemCanBeMovedIntoAClosetAndBack() async throws {
+            let model = await model(room: "bedroom-closets", variant: "good")
+            let start = try #require(model.session?.layout.item("dresser-1"))
+            _ = await model.apply(.move(itemID: "dresser-1", position: inWalkIn))
+            #expect(model.notice == nil)
+            let session = try #require(model.session)
+            let moved = try #require(session.layout.item("dresser-1"))
+            #expect(moved.position == inWalkIn)
+            // The fixture names closet-2 "Walk-in", and a named closet goes by its name.
+            #expect(SelectedItemView.closetPlace(of: moved, in: session.room.room) == "In Walk-in")
+            #expect(SelectedItemView.closetPlace(of: start, in: session.room.room) == nil)
+            // Turned to face the way in, as the fixture's own dresser there, it breaks no hard rule.
+            _ = await model.apply(.rotate(itemID: "dresser-1", yawDegrees: 270))
+            #expect(model.session?.report.isValid == true)
+            await model.undo()
+            await model.undo()
+            #expect(model.session?.layout.item("dresser-1") == start)
+            #expect(try house.store(forRoom: "bedroom-closets").layout(variant: "good").item("dresser-1") == start)
+        }
 
         @Test func aDragIntoTheWallCommitsAndFails() async throws {
             let model = await model(room: "bedroom-closets", variant: "good")
@@ -208,6 +270,14 @@
         }
 
         // MARK: The inspector and the sidebar
+
+        @Test func theInspectorSummarizesClosets() async throws {
+            let model = await model(room: "bedroom-closets", variant: "dresser-in-walk-in")
+            let session = try #require(model.session)
+            let closets = try #require(session.room.room.closets)
+            #expect(ClosetText.summary(closets) == "2 · 43 sq ft")
+            #expect(ClosetsList.counts(session.layout, in: session.room.room) == ["closet-2": 1])
+        }
 
         @Test func theSidebarOffersAttachOnlyForMagicPlanRooms() async throws {
             let model = try await hallAndClosetRoom()
@@ -305,6 +375,51 @@
             await model.waitForRun()
             let made = try #require(try store.manifest().variants.first { !before.contains($0.name) }?.name)
             #expect(try store.layout(variant: made).item("dresser-2") == dresser)
+        }
+
+        // MARK: Views
+
+        @Test func closetViewsCompile() async throws {
+            let model = try await importing(unmeasured: true)
+            let hall = try index(of: "Made-up Hall", in: model)
+            let closet = try index(of: "Closet", in: model)
+            for index in [hall, closet] {
+                model.selectFoundRoom(index)
+                layOut(StudioWindow(model: model))
+                let found = try #require(model.importReview?.found)
+                layOut(AddRoomSheet(model: model, form: AddRoomForm(index: index, found: found)))
+            }
+            let record = try #require(model.importReview?.record)
+            #expect(AddRoomClosets.isSeparateRoom(closet, in: record))
+            #expect(!AddRoomClosets.isSeparateRoom(hall, in: record))
+            try await addHall(model)
+            for row in ["closet-closet-1", "measure-closet-1-ceiling"] {
+                model.selectRow(row)
+                #expect(model.annotation?.selectedRow == row)
+                layOut(StudioWindow(model: model))
+            }
+            let kept = try #require(model.annotation?.room.closets?.first)
+            layOut(ClosetEditor(closet: kept, itemCount: 2) {})
+            model.endImport()
+            model.selectRoom("bedroom-closets")
+            model.selectVariant("dresser-in-walk-in")
+            await model.waitForVariants()
+            model.selectedItemID = "dresser-2"
+            layOut(StudioWindow(model: model))
+            let session = try #require(model.session)
+            layOut(ClosetsList(room: session.room.room, layout: session.layout))
+            let contents = HouseClosetAttach.Contents(layouts: 2, items: 5)
+            layOut(
+                ClosetAttachSheet(
+                    model: model,
+                    request: ClosetAttachRequest(slug: "closet", name: "Closet", candidates: [], contents: contents)))
+            let candidate = HouseClosetAttach.Candidate(
+                slug: "closet", parentSlug: "upper-hall", parentName: "Upper Hall", closet: kept, gap: 0.12)
+            layOut(
+                ClosetAttachSheet(
+                    model: model,
+                    request: ClosetAttachRequest(
+                        slug: "closet", name: "Closet", candidates: [candidate], contents: contents)))
         }
 
         /// A click inside a closet on the checklist's plan names it.

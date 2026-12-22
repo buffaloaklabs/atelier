@@ -36,6 +36,14 @@ struct ClosetTextTests {
         #expect(ClosetText.summary([closet, reachIn]) == "2 · 77 sq ft")
     }
 
+    @Test func theFixtureBedroomsClosetsAreSummarized() throws {
+        let closets = try #require(try fixtureCatalog.room("bedroom-closets").closets)
+        #expect(ClosetText.summary(closets) == "2 · 43 sq ft")
+        #expect(ClosetText.itemPlace(closets[1]) == "In Walk-in")
+        #expect([0, 1, 2].map(ClosetText.itemCount) == ["No items", "1 item", "2 items"])
+        #expect(ClosetText.removeQuestion(closets[0]) == "Remove closet-1 from the room?")
+    }
+
     @Test func aClosetHoldingItemsSaysSo() {
         #expect(
             ClosetText.holdsItems(closet, 2)

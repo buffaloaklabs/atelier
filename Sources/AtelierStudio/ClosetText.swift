@@ -54,6 +54,18 @@ public enum ClosetText {
             : "\(title(closet)) holds \(count) items. Move them into the room before removing it."
     }
 
+    /// "Remove closet-1 from the room?"
+    public static func removeQuestion(_ closet: Closet) -> String {
+        "Remove \(title(closet)) from the room?"
+    }
+
+    public static let removeNote = "Its doors stay in the room. You can't undo this here; attach or draw it again."
+
+    /// How many of a layout's items stand in a closet: "No items", "1 item", "2 items".
+    public static func itemCount(_ count: Int) -> String {
+        count == 0 ? "No items" : "\(count) item\(count == 1 ? "" : "s")"
+    }
+
     /// Why a room was added or written without a closet of its own: "Closet was not attached: The room has no 'door-9'."
     public static func notAttached(_ name: String, reason: String) -> String {
         "\(name) was not attached: \(reason)"

@@ -105,6 +105,84 @@
         }
     }
 
+    /// A closet's row on the checklist: Remove, which asks first, or why it cannot be removed while a layout has items
+    /// in it.
+    struct ClosetEditor: View {
+        let closet: Closet
+        let itemCount: Int
+        let remove: @MainActor () async -> Void
+        @State private var isAsking = false
+
+        var body: some View {
+            if itemCount > 0 {
+                Text(ClosetText.holdsItems(closet, itemCount))
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack {
+                    Spacer()
+                    Button("Remove", role: .destructive) { isAsking = true }
+                }
+                .confirmationDialog(ClosetText.removeQuestion(closet), isPresented: $isAsking) {
+                    Button("Remove", role: .destructive) { Task { await remove() } }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(ClosetText.removeNote)
+                }
+            }
+        }
+    }
+
+    /// The inspector's Closets row: how many and their floor area, and on a click each one's size, doors and items in
+    /// the layout shown.
+    struct ClosetsRow: View {
+        @Environment(\.studioColors) private var colors
+        let room: Room
+        let layout: AtelierCore.Layout
+        @State private var isShown = false
+
+        var body: some View {
+            if let closets = room.closets, !closets.isEmpty {
+                InspectorRow(title: "Closets", showsDivider: true) {
+                    Button(ClosetText.summary(closets)) { isShown = true }
+                        .controlSize(.small)
+                        .popover(isPresented: $isShown, arrowEdge: .leading) {
+                            ClosetsList(room: room, layout: layout)
+                        }
+                }
+            }
+        }
+    }
+
+    /// Each closet of a room: its title, its size and doors, and how many of the layout's items stand in it.
+    struct ClosetsList: View {
+        let room: Room
+        let layout: AtelierCore.Layout
+
+        var body: some View {
+            let counts = ClosetsList.counts(layout, in: room)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(room.closets ?? [], id: \.id) { closet in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ClosetText.title(closet)).font(.callout.weight(.medium))
+                        Text(ClosetText.detail(closet, in: room)).font(.caption)
+                        Text(ClosetText.itemCount(counts[closet.id] ?? 0)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(12)
+            .frame(minWidth: 220, alignment: .leading)
+        }
+
+        /// The layout's items in each closet, by the closet's ID.
+        static func counts(_ layout: AtelierCore.Layout, in room: Room) -> [String: Int] {
+            Dictionary(
+                ClosetRegions.split(layout, in: room).closets.map { ($0.closetID, $0.items.count) },
+                uniquingKeysWith: +)
+        }
+    }
+
     /// Attach to a Room as a Closet… (decision 1323): the rooms this one opens into, whether to remove this one too, and
     /// what stays behind when it is kept.
     struct ClosetAttachSheet: View {
