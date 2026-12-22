@@ -59,7 +59,7 @@ public struct ContainmentRule: DesignRule {
             key: "wallGap", name: "gap between its back and the wall", value: gap, unit: .meters,
             acceptable: 0...context.constants.wallMountTolerance)
         if let nearest, gap <= context.constants.wallMountTolerance {
-            if let blocked = openingCovered(by: item, on: nearest.wall, in: context.room) {
+            if let blocked = Self.openingsCovered(by: item, on: nearest.wall, in: context.room).first {
                 return finding(
                     .fail,
                     "\(item.name) hangs across \(blocked.opening.id) on \(nearest.wall.id), "
@@ -84,21 +84,24 @@ public struct ContainmentRule: DesignRule {
     }
 }
 
-/// The first door, passage, window or closet door on `wall` that a wall-mounted `item` hangs across: its span along the
-/// wall overlaps the opening's and its height range (`elevation ..< elevation + height`) overlaps the opening's
-/// (`sillHeight ..< sillHeight + height`). Art above a door clears it. `overlap` is the shared span along the wall.
-private func openingCovered(by item: PlacedItem, on wall: Wall, in room: Room) -> (opening: Opening, overlap: Double)? {
-    let segment = wall.segment
-    let direction = segment.direction
-    let along = item.footprint.shape.vertices.map { ($0 - segment.a).dot(direction) }
-    guard let low = along.min(), let high = along.max() else { return nil }
-    for opening in room.openings where opening.wallID == wall.id {
-        let overlap = min(high, opening.offset + opening.width) - max(low, opening.offset)
-        let bottom = max(item.elevation, opening.sillHeight)
-        let top = min(item.elevation + item.size.height, opening.sillHeight + opening.height)
-        if overlap > 1e-9 && top - bottom > 1e-9 { return (opening, overlap) }
+extension ContainmentRule {
+    /// The openings on `wall` that `item`, hung on it, covers part of, in the room's order, with how much of each along
+    /// the wall.
+    static func openingsCovered(
+        by item: PlacedItem, on wall: Wall, in room: Room
+    ) -> [(opening: Opening, overlap: Double)] {
+        let segment = wall.segment
+        let direction = segment.direction
+        let along = item.footprint.shape.vertices.map { ($0 - segment.a).dot(direction) }
+        guard let low = along.min(), let high = along.max() else { return [] }
+        return room.openings.compactMap { opening in
+            guard opening.wallID == wall.id else { return nil }
+            let overlap = min(high, opening.offset + opening.width) - max(low, opening.offset)
+            let bottom = max(item.elevation, opening.sillHeight)
+            let top = min(item.elevation + item.size.height, opening.sillHeight + opening.height)
+            return overlap > 1e-9 && top - bottom > 1e-9 ? (opening, overlap) : nil
+        }
     }
-    return nil
 }
 
 /// How far `shape` reaches outside `outline`: the largest distance from the outline of any of its vertices or of

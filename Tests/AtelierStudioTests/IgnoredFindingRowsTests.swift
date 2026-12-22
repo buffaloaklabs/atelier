@@ -27,7 +27,10 @@ enum IgnoredFixture {
         let report = report(room, layout)
         let index = try #require(report.findings.firstIndex { $0.ruleID == rule && $0.canBeIgnored })
         let identity = try #require(report.findingIdentities[index])
-        return try #require(IgnoredFinding(report.findings[index], identity: identity, note: note, at: date))
+        let problems = FindingProblems.problems(
+            of: report.findings[index], identity: identity, in: room, layout: layout)
+        return try #require(
+            IgnoredFinding(report.findings[index], identity: identity, problems: problems, note: note, at: date))
     }
 
     /// `chair-in-door-swing` with its door-swing failure ignored.
@@ -61,7 +64,11 @@ struct IgnoredFindingRowsTests {
             report.findings.firstIndex { $0.severity != .hard && $0.canBeIgnored && $0.status != .deferred })
         let softIdentity = try #require(report.findingIdentities[softIndex])
         let soft = try #require(
-            IgnoredFinding(report.findings[softIndex], identity: softIdentity, note: nil, at: IgnoredFixture.date))
+            IgnoredFinding(
+                report.findings[softIndex], identity: softIdentity,
+                problems: FindingProblems.problems(
+                    of: report.findings[softIndex], identity: softIdentity, in: room, layout: plain),
+                note: nil, at: IgnoredFixture.date))
         var first = swing
         first.identity.openingIDs = ["no-such-door-2"]
         var second = swing

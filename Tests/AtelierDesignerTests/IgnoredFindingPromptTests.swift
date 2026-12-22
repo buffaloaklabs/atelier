@@ -169,9 +169,11 @@ struct IgnoredFindingPromptTests {
         let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout)
         let index = try #require(report.findings.firstIndex { $0.ruleID == rule && $0.canBeIgnored }, "no \(rule)")
         let identity = try #require(report.findingIdentities[index])
+        let problems = FindingProblems.problems(
+            of: report.findings[index], identity: identity, in: room, layout: layout)
         return try #require(
             IgnoredFinding(
-                report.findings[index], identity: identity, note: Self.note,
+                report.findings[index], identity: identity, problems: problems, note: Self.note,
                 at: Date(timeIntervalSince1970: 1_800_000_000)))
     }
 

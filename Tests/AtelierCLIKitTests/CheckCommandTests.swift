@@ -295,7 +295,12 @@ struct CheckCommandTests {
         let finding = report.findings[index]
         let identity = try #require(report.findingIdentities[index])
         layout.ignoredFindings = [
-            try #require(IgnoredFinding(finding, identity: identity, note: nil, at: Date(timeIntervalSince1970: 0)))
+            try #require(
+                IgnoredFinding(
+                    finding, identity: identity,
+                    problems: FindingProblems.problems(
+                        of: finding, identity: identity, in: PreparedRoom(room), layout: layout),
+                    note: nil, at: Date(timeIntervalSince1970: 0)))
         ]
         let name = RuleCatalog.displayName(of: finding.ruleID)
         let weight = ReportFormatter.number(try #require(finding.severity.weight))

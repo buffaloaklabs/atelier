@@ -138,7 +138,10 @@ public struct EditSession: Sendable {
     /// when the finding is gone or cannot be ignored.
     public func ignoreOperation(for identity: FindingIdentity, note: String?, at date: Date) -> EditOperation? {
         guard let finding = report.finding(identity),
-            let ignore = IgnoredFinding(finding, identity: identity, note: note, at: date)
+            let ignore = IgnoredFinding(
+                finding, identity: identity,
+                problems: FindingProblems.problems(of: finding, identity: identity, in: room, layout: layout),
+                note: note, at: date)
         else { return nil }
         return .ignoreFinding(ignore)
     }

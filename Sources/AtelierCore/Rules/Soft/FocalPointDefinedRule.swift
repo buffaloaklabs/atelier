@@ -9,11 +9,13 @@ public struct FocalPointDefinedRule: DesignRule {
         "A seating or sleeping area reads as composed when it is arranged around one thing: a fireplace, a TV, a view "
         + "or the bed itself."
 
+    /// The zones judged.
+    static let purposes: Set<ZonePurpose> = [.conversation, .media, .sleeping]
+
     public init() {}
 
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
-        let purposes: Set<ZonePurpose> = [.conversation, .media, .sleeping]
-        let zones = context.layout.zones.filter { purposes.contains($0.purpose) }
+        let zones = context.layout.zones.filter { Self.purposes.contains($0.purpose) }
         guard !zones.isEmpty else { return [notApplicable("No conversation, media or sleeping zone.")] }
         return zones.map { zone in
             let defined = context.focalPosition(of: zone) != nil

@@ -348,14 +348,16 @@ private struct Editing {
 
     /// Drops every ignored finding whose subject names one of `itemIDs`, and takes them out of the others' accepted
     /// items: an ignore still accepting another item stays, since something leaving the way makes a finding no worse
-    /// (decision 1406), and one left accepting none is dropped.
+    /// (decision 1406), and one left accepting none is dropped. A problem naming one of them goes too, so a new item with
+    /// its ID is not taken for the one accepted.
     private mutating func forgetInIgnores(_ itemIDs: Set<String>) {
         guard let ignores = layout.ignoredFindings else { return }
         setIgnores(
             ignores.compactMap { ignore in
                 guard itemIDs.isDisjoint(with: ignore.identity.itemIDs) else { return nil }
-                guard !itemIDs.isDisjoint(with: ignore.acceptedItemIDs) else { return ignore }
                 var shorter = ignore
+                shorter.problems.removeAll { !itemIDs.isDisjoint(with: $0.split(separator: " ").map(String.init)) }
+                guard !itemIDs.isDisjoint(with: ignore.acceptedItemIDs) else { return shorter }
                 shorter.acceptedItemIDs.removeAll { itemIDs.contains($0) }
                 return shorter.acceptedItemIDs.isEmpty ? nil : shorter
             })

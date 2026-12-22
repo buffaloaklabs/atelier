@@ -144,7 +144,6 @@ public struct RuleCatalog: Sendable {
     private func run(
         _ context: RuleContext, mode: EvaluationMode, profile: DesignProfile?, ignored: [IgnoredFinding]
     ) -> RuleReport {
-        let constants = context.prepared.constants
         var run: [any DesignRule] = []
         var findings: [[RuleFinding]] = []
         for rule in rules where mode.runsSoftRules || rule.severity == .hard {
@@ -160,7 +159,8 @@ public struct RuleCatalog: Sendable {
             }
             run.append(rule)
             if mode == .firstHardFailure,
-                let failure = IgnoredFindings.firstUncoveredFailure(in: found, ignores: ignored, constants: constants)
+                let failure = IgnoredFindings.firstUncoveredFailure(
+                    in: found, ignores: ignored, room: context.prepared, layout: context.layout)
             {
                 findings.append(Array(found[...failure]))
                 break
@@ -181,7 +181,7 @@ public struct RuleCatalog: Sendable {
         let deferred = findings.indices.flatMap { rule in
             findings[rule].indices.filter { findings[rule][$0].status == .deferred }.map { (rule: rule, index: $0) }
         }
-        let ignores = IgnoredFindings.apply(ignored, to: &findings, constants: constants)
+        let ignores = IgnoredFindings.apply(ignored, to: &findings, in: context.prepared, layout: context.layout)
         let kept = zip(deferrals, deferred).filter { findings[$0.1.rule][$0.1.index].status == .deferred }.map(\.0)
         var report = RuleReport(
             rules: run, findings: findings, scoresSoftRules: mode.runsSoftRules, profile: profile, deferrals: kept)

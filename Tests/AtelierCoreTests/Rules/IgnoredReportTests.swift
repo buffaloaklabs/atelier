@@ -20,7 +20,10 @@ struct IgnoredReportTests {
         let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, profile: profile)
         let index = try #require(report.findings.firstIndex { $0.ruleID == rule && test($0) }, "no \(rule)")
         let identity = try #require(report.findingIdentities[index])
-        return try #require(IgnoredFinding(report.findings[index], identity: identity, note: nil, at: date))
+        let problems = FindingProblems.problems(
+            of: report.findings[index], identity: identity, in: room, layout: layout)
+        return try #require(
+            IgnoredFinding(report.findings[index], identity: identity, problems: problems, note: nil, at: date))
     }
 
     static func livingRect(_ variant: String) throws -> (PreparedRoom, Layout) {
@@ -128,7 +131,7 @@ struct IgnoredReportTests {
         #expect(finding.status == .fail)
         guard
             case .worse(let reason) = IgnoredFindings.verdict(
-                ignore, on: before, identity: ignore.identity, constants: .standard)
+                ignore, on: before, identity: ignore.identity, problems: [], constants: .standard)
         else {
             Issue.record("the deeper chair is not worse")
             return

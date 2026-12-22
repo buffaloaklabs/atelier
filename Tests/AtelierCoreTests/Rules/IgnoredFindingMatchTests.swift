@@ -42,14 +42,20 @@ struct IgnoredFindingMatchTests {
     static func ignore(_ rule: RuleID, in room: Room, _ layout: Layout) throws -> IgnoredFinding {
         let (finding, found) = try finding(rule, in: room, layout)
         let identity = try #require(found)
-        return try #require(IgnoredFinding(finding, identity: identity, note: nil, at: date))
+        let problems = try FindingProblems.problems(
+            of: finding, identity: identity, in: PreparedRoom(room), layout: layout)
+        return try #require(
+            IgnoredFinding(finding, identity: identity, problems: problems, note: nil, at: date))
     }
 
     /// `ignore`'s verdict on the first finding of its rule in `layout`.
     static func verdict(_ ignore: IgnoredFinding, in room: Room, _ layout: Layout) throws -> IgnoredFindings.Verdict {
         let (finding, identity) = try finding(ignore.identity.ruleID, in: room, layout)
         guard let identity else { return .unrelated }
-        return IgnoredFindings.verdict(ignore, on: finding, identity: identity, constants: .standard)
+        let problems = try FindingProblems.problems(
+            of: finding, identity: identity, in: PreparedRoom(room), layout: layout)
+        return IgnoredFindings.verdict(
+            ignore, on: finding, identity: identity, problems: problems, constants: .standard)
     }
 
     @Test func theFindingAsIgnoredIsCovered() throws {
@@ -90,7 +96,8 @@ struct IgnoredFindingMatchTests {
         #expect(away.finding.status == .pass)
         if let identity = away.identity {
             #expect(
-                IgnoredFindings.verdict(ignore, on: away.finding, identity: identity, constants: .standard)
+                IgnoredFindings.verdict(
+                    ignore, on: away.finding, identity: identity, problems: [], constants: .standard)
                     == .unrelated)
         }
         let (_, back) = try Self.layout { layout in
@@ -179,8 +186,8 @@ struct IgnoredFindingMatchTests {
         #expect(now < then - 0.05)
         let moved = try #require(FindingIdentity(subjectOf: after))
         #expect(moved.key == "offset")
-        #expect(IgnoredFindings.verdict(ignore, on: after, identity: moved, constants: c) == .unrelated)
-        #expect(IgnoredFindings.verdict(ignore, on: before, identity: identity, constants: c) == .covered)
+        #expect(IgnoredFindings.verdict(ignore, on: after, identity: moved, problems: [], constants: c) == .unrelated)
+        #expect(IgnoredFindings.verdict(ignore, on: before, identity: identity, problems: [], constants: c) == .covered)
     }
 
     @Test func aTwoSidedRangeIsWorseOnEitherSide() throws {
@@ -222,7 +229,7 @@ struct IgnoredFindingMatchTests {
         #expect(!unmeasured.canBeIgnored)
         #expect(IgnoredFinding(unmeasured, identity: identity, note: nil, at: Self.date) == nil)
         #expect(
-            IgnoredFindings.verdict(ignore, on: unmeasured, identity: identity, constants: .standard)
+            IgnoredFindings.verdict(ignore, on: unmeasured, identity: identity, problems: [], constants: .standard)
                 == .worse(reason: "it could not be measured"))
     }
 
@@ -232,7 +239,7 @@ struct IgnoredFindingMatchTests {
         let (finding, found) = try Self.finding("conversationDistance", in: room, layout)
         let identity = try #require(found)
         #expect(
-            IgnoredFindings.verdict(ignore, on: finding, identity: identity, constants: .standard)
+            IgnoredFindings.verdict(ignore, on: finding, identity: identity, problems: [], constants: .standard)
                 == .unrelated)
     }
 

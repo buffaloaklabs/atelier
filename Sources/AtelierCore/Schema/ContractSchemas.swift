@@ -444,6 +444,7 @@ extension IgnoredFinding: SchemaDescribed {
                 "identity": FindingIdentity.reference,
                 "acceptedItemIDs": .array(items: .identifier, minItems: 1),
                 "acceptedOpeningIDs": .array(items: .identifier, minItems: 1),
+                "problems": .array(items: .text, minItems: 1),
                 "value": .number(
                     minimum: nil, maximum: nil, description: "The keyed measurement's value when ignored."),
                 "unit": .string(
@@ -456,7 +457,7 @@ extension IgnoredFinding: SchemaDescribed {
                     enum: nil, pattern: nil,
                     description: "The owner's words, at most \(IgnoredFinding.maximumNoteLength) characters."),
             ],
-            optional: ["acceptedItemIDs", "acceptedOpeningIDs", "value", "unit", "score", "note"],
+            optional: ["acceptedItemIDs", "acceptedOpeningIDs", "problems", "value", "unit", "score", "note"],
             description: "A finding the owner chose to ignore in this layout, and what it was when they did.")
     }
 }

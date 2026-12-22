@@ -31,10 +31,12 @@ public enum IgnoredFindings {
     /// Another identity is `unrelated`, as is a finding that loses nothing now. A finding of the identity ignored is
     /// `worse`, checked in this order, when a measurement could not be measured; when it names an item or opening its
     /// rule reads as a hit set that the ignore did not accept; when its measurements under the ignore's key lie further
-    /// outside their range (`excess`) than the stored value did, by more than the key's tolerance; or when, soft, it
-    /// scores more than `ignoredFindingScoreTolerance` under the stored score. Otherwise it is `covered`.
+    /// outside their range (`excess`) than the stored value did, by more than the key's tolerance; when it has one of
+    /// `problems` (`FindingProblems`, read in the layout judged) that the ignore did not; or when, soft, it scores more
+    /// than `ignoredFindingScoreTolerance` under the stored score. Otherwise it is `covered`.
     public static func verdict(
-        _ ignore: IgnoredFinding, on finding: RuleFinding, identity: FindingIdentity, constants: RuleConstants
+        _ ignore: IgnoredFinding, on finding: RuleFinding, identity: FindingIdentity, problems: [FindingProblem],
+        constants: RuleConstants
     ) -> Verdict {
         guard identity == ignore.identity, finding.ruleID == identity.ruleID else { return .unrelated }
         // Checked before whether the finding can be ignored, which an unmeasured one never can, so the person is told
@@ -47,6 +49,9 @@ public enum IgnoredFindings {
             return .worse(reason: added)
         }
         if let reason = valueWorse(ignore, finding, constants) { return .worse(reason: reason) }
+        if let added = problems.first(where: { $0.isPlain && !ignore.problems.contains($0.words) }) {
+            return .worse(reason: added.clause)
+        }
         if case .soft = finding.severity, let then = ignore.score, let now = finding.score,
             now < then - constants.ignoredFindingScoreTolerance - comparisonSlack
         {
@@ -60,7 +65,7 @@ public enum IgnoredFindings {
     /// the catalog runs them). An ignore whose verdict is `unrelated` everywhere has no record. A finding with an empty
     /// message, as in `EvaluationMode.scores`, keeps it empty (decision 1405).
     static func apply(
-        _ ignores: [IgnoredFinding], to findings: inout [[RuleFinding]], constants: RuleConstants
+        _ ignores: [IgnoredFinding], to findings: inout [[RuleFinding]], in room: PreparedRoom, layout: Layout
     ) -> [RuleIgnore] {
         let byIdentity = Dictionary(ignores.map { ($0.identity, $0) }, uniquingKeysWith: { first, _ in first })
         var records: [RuleIgnore] = []
@@ -70,7 +75,10 @@ public enum IgnoredFindings {
             for (index, identity) in identities.enumerated() {
                 guard let identity, let ignore = byIdentity[identity] else { continue }
                 let finding = findings[ruleIndex][index]
-                switch verdict(ignore, on: finding, identity: identity, constants: constants) {
+                let problems = FindingProblems.problems(of: finding, identity: identity, in: room, layout: layout)
+                switch verdict(
+                    ignore, on: finding, identity: identity, problems: problems, constants: room.constants)
+                {
                 case .covered:
                     findings[ruleIndex][index].status = .ignored
                     records.append(RuleIgnore(identity: identity, outcome: .ignored, score: finding.score))
@@ -101,13 +109,13 @@ public enum IgnoredFindings {
 
     /// The index of the first failing finding in `findings`, one rule's, that no ignore covers; `nil` with none.
     static func firstUncoveredFailure(
-        in findings: [RuleFinding], ignores: [IgnoredFinding], constants: RuleConstants
+        in findings: [RuleFinding], ignores: [IgnoredFinding], room: PreparedRoom, layout: Layout
     ) -> Int? {
         guard !ignores.isEmpty, findings.contains(where: { $0.status == .fail }) else {
             return findings.firstIndex { $0.status == .fail }
         }
         var marked = [findings]
-        _ = apply(ignores, to: &marked, constants: constants)
+        _ = apply(ignores, to: &marked, in: room, layout: layout)
         return marked[0].firstIndex { $0.status == .fail }
     }
 
@@ -168,7 +176,7 @@ public enum IgnoredFindings {
     }
 
     /// A value as the studio shows it: a length in feet and inches, an angle in whole degrees, a ratio to two decimals.
-    private static func valueText(_ value: Double, unit: RuleMeasurement.Unit) -> String {
+    static func valueText(_ value: Double, unit: RuleMeasurement.Unit) -> String {
         switch unit {
         case .meters: Length.feetAndInches(value)
         case .degrees: String(format: "%.0f°", value)

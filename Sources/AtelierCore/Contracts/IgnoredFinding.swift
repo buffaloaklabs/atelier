@@ -4,8 +4,9 @@ import Foundation
 ///
 /// `identity` names the finding (decision 1400). The hit set, `acceptedItemIDs` and `acceptedOpeningIDs`, is what stood
 /// in the way when it was ignored, for a rule whose policy reads those IDs as `.accepted`; a later finding naming
-/// anything outside it is not covered. `value` and `score` are what a later finding is held to. An ignore that matches
-/// no finding is inert, never an error: the room or the layout may have changed under it.
+/// anything outside it is not covered, and so is one with a problem that `problems` lacks. `value` and `score` are what
+/// a later finding is held to. An ignore that matches no finding is inert, never an error: the room or the layout may
+/// have changed under it.
 public struct IgnoredFinding: Codable, Sendable, Equatable {
     /// The longest note an ignore keeps, in characters.
     public static let maximumNoteLength = 500
@@ -17,8 +18,11 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
     /// The opening IDs the finding named when ignored, sorted, for a rule that reads them as a hit set; else empty. JSON
     /// carries it only when not empty.
     public var acceptedOpeningIDs: [String]
+    /// What was wrong when ignored, for a rule whose findings can report several problems (`FindingProblems`), as stable
+    /// words, sorted; else empty. JSON carries it only when not empty.
+    public var problems: [String]
     /// The value of the measurement keyed `identity.key`, the one furthest outside its range among several; `nil` with
-    /// the key `""`.
+    /// the key `""`, or for a finding that measured nothing.
     public var value: Double?
     /// `value`'s unit; `nil` with no value.
     public var unit: RuleMeasurement.Unit?
@@ -32,6 +36,7 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         identity: FindingIdentity,
         acceptedItemIDs: [String] = [],
         acceptedOpeningIDs: [String] = [],
+        problems: [String] = [],
         value: Double? = nil,
         unit: RuleMeasurement.Unit? = nil,
         score: Double? = nil,
@@ -41,6 +46,7 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         self.identity = identity
         self.acceptedItemIDs = acceptedItemIDs
         self.acceptedOpeningIDs = acceptedOpeningIDs
+        self.problems = problems
         self.value = value
         self.unit = unit
         self.score = score
@@ -48,16 +54,22 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         self.note = note
     }
 
-    /// An ignore of `finding`, whose identity in its report is `identity`, made at `date`, with `note` trimmed and cut
-    /// to `maximumNoteLength` characters. `nil` when the finding cannot be ignored (`RuleFinding.canBeIgnored`,
-    /// decision 1402), when `identity` names another rule, or when its rule has no policy.
-    public init?(_ finding: RuleFinding, identity: FindingIdentity, note: String?, at date: Date) {
+    /// An ignore of `finding`, whose identity in its report is `identity` and whose problems in its layout are
+    /// `problems` (`FindingProblems.problems(of:identity:in:layout:)`; one left out brings the finding straight back),
+    /// made at `date`, with `note` trimmed and cut to `maximumNoteLength` characters. `nil` when the finding cannot be
+    /// ignored (`RuleFinding.canBeIgnored`, decision 1402), when `identity` names another rule, or when its rule has no
+    /// policy.
+    public init?(
+        _ finding: RuleFinding, identity: FindingIdentity, problems: [FindingProblem] = [], note: String?, at date: Date
+    ) {
         guard finding.canBeIgnored, identity.ruleID == finding.ruleID,
             let policy = FindingIdentityPolicy.policy(for: identity.ruleID, key: identity.key)
         else { return nil }
         var value: Double?
         var unit: RuleMeasurement.Unit?
-        if !identity.key.isEmpty {
+        // `lightingLayers` keeps its key with no lamp to measure to.
+        let measuresNothing = identity.ruleID == "lightingLayers" && finding.measurements.isEmpty
+        if !identity.key.isEmpty && !measuresNothing {
             guard let measurement = Self.furthestOutside(finding.measurements.filter { $0.key == identity.key })
             else { return nil }
             value = measurement.value
@@ -73,6 +85,7 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
             identity: identity,
             acceptedItemIDs: items,
             acceptedOpeningIDs: policy.openings == .accepted ? finding.openingIDs.sorted() : [],
+            problems: FindingProblems.words(problems),
             value: value,
             unit: unit,
             score: finding.severity == .hard ? nil : finding.score,
@@ -105,6 +118,7 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         case identity
         case acceptedItemIDs
         case acceptedOpeningIDs
+        case problems
         case value
         case unit
         case score
@@ -117,6 +131,7 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         self.identity = try container.decode(FindingIdentity.self, forKey: .identity)
         self.acceptedItemIDs = try container.decodeIfPresent([String].self, forKey: .acceptedItemIDs) ?? []
         self.acceptedOpeningIDs = try container.decodeIfPresent([String].self, forKey: .acceptedOpeningIDs) ?? []
+        self.problems = try container.decodeIfPresent([String].self, forKey: .problems) ?? []
         self.value = try container.decodeIfPresent(Double.self, forKey: .value)
         self.unit = try container.decodeIfPresent(RuleMeasurement.Unit.self, forKey: .unit)
         self.score = try container.decodeIfPresent(Double.self, forKey: .score)
@@ -129,6 +144,7 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         try container.encode(identity, forKey: .identity)
         if !acceptedItemIDs.isEmpty { try container.encode(acceptedItemIDs, forKey: .acceptedItemIDs) }
         if !acceptedOpeningIDs.isEmpty { try container.encode(acceptedOpeningIDs, forKey: .acceptedOpeningIDs) }
+        if !problems.isEmpty { try container.encode(problems, forKey: .problems) }
         try container.encodeIfPresent(value, forKey: .value)
         try container.encodeIfPresent(unit, forKey: .unit)
         try container.encodeIfPresent(score, forKey: .score)
@@ -136,7 +152,7 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         try container.encodeIfPresent(note, forKey: .note)
     }
 
-    /// Problems with this ignore, under `path`: a rule with no policy, an ID list not sorted, a negative occurrence, a
+    /// Problems with this ignore, under `path`: a rule with no policy, a list not sorted, a negative occurrence, a
     /// non-finite value or score, a value without a unit, a note too long. An ID that names nothing is not one.
     func check(at path: String, into issues: inout IssueList) {
         if FindingIdentityPolicy.policy(for: identity.ruleID, key: identity.key) == nil {
@@ -145,7 +161,7 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         for (name, ids) in [
             ("identity/itemIDs", identity.itemIDs), ("identity/openingIDs", identity.openingIDs),
             ("identity/featureIDs", identity.featureIDs), ("acceptedItemIDs", acceptedItemIDs),
-            ("acceptedOpeningIDs", acceptedOpeningIDs),
+            ("acceptedOpeningIDs", acceptedOpeningIDs), ("problems", problems),
         ] where ids != ids.sorted() {
             issues.add("\(path)/\(name)", "is not sorted")
         }

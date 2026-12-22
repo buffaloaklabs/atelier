@@ -206,6 +206,13 @@
           "description" : "The owner's words, at most 500 characters.",
           "type" : "string"
         },
+        "problems" : {
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
         "score" : {
           "description" : "A soft finding's score when ignored.",
           "type" : "number"

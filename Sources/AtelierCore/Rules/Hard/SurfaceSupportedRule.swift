@@ -91,7 +91,7 @@ public struct SurfaceSupportedRule: DesignRule {
     }
 
     /// The piece under `item` whose top lies nearest its elevation, and that gap; the lower ID on a tie.
-    private static func nearestUnder(_ item: PlacedItem, in items: [PlacedItem]) -> (item: PlacedItem, gap: Double)? {
+    static func nearestUnder(_ item: PlacedItem, in items: [PlacedItem]) -> (item: PlacedItem, gap: Double)? {
         piecesUnder(item, in: items)
             .map { ($0, abs($0.elevation + $0.size.height - item.elevation)) }
             .min { $0.1 < $1.1 - 1e-9 || (abs($0.1 - $1.1) <= 1e-9 && $0.0.id < $1.0.id) }

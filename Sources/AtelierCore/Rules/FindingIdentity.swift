@@ -8,7 +8,9 @@ import Foundation
 /// findings of one rule about the same subject, such as a wide bed's two sides.
 public struct FindingIdentity: Codable, Sendable, Hashable {
     public var ruleID: RuleID
-    /// The telling measurement's key (`RuleFinding.tellingMeasurement`); `""` for a finding with no measurement.
+    /// The telling measurement's key (`RuleFinding.tellingMeasurement`); `""` for a finding with no measurement. Always
+    /// `lampDistance` for `lightingLayers`, whose finding measures nothing while the room has no lamp, so adding one
+    /// leaves the identity as it was.
     public var key: String
     /// The subject's item IDs, sorted.
     public var itemIDs: [String]
@@ -37,7 +39,8 @@ public struct FindingIdentity: Codable, Sendable, Hashable {
     /// The identity of `finding` at occurrence 0: `nil` when it is not applicable or its rule has no policy.
     public init?(subjectOf finding: RuleFinding) {
         guard finding.status != .notApplicable else { return nil }
-        let key = finding.tellingMeasurement?.key ?? ""
+        let key =
+            finding.ruleID == "lightingLayers" ? "lampDistance" : finding.tellingMeasurement?.key ?? ""
         guard let policy = FindingIdentityPolicy.policy(for: finding.ruleID, key: key) else { return nil }
         let items: [String]
         switch policy.items {
@@ -115,9 +118,6 @@ public struct FindingIdentityPolicy: Sendable, Equatable {
     /// `floorCoverage`, a finding that names every floor item; `nil` for a rule the standard catalog does not hold.
     public static func policy(for ruleID: RuleID, key: String) -> FindingIdentityPolicy? {
         switch ruleID.rawValue {
-        case "containment":
-            // A wall item that fails across an opening names it too.
-            FindingIdentityPolicy(openings: .unread)
         case "fixedFeatureClear", "fireplaceClear":
             FindingIdentityPolicy(items: .all(.accepted))
         case "doorSwingClear", "doorApproachClear", "doorwayUncrowded", "doorClearDepth", "windowBlocking":
@@ -136,7 +136,7 @@ public struct FindingIdentityPolicy: Sendable, Equatable {
         case "deskChairClearance", "diningClearance", "pendantHeadClearance":
             // The desk, table or light first; the chairs in reach or what the light hangs over after it.
             FindingIdentityPolicy(items: .firstIsSubject)
-        case "noOverlap", "surfaceSupported", "primaryWalkway", "coffeeTableGap", "seatSidesClear",
+        case "containment", "noOverlap", "surfaceSupported", "primaryWalkway", "coffeeTableGap", "seatSidesClear",
             "conversationDistance", "tvViewingDistance", "seatingFacesFocal", "seatFacesRoom", "focalPointDefined",
             "bedSideAccess", "nightstandPairing", "rugSizing", "wallAnchoring", "frontIsOpen", "alignment", "balance",
             "deadZone", "deskGlare", "deskChairAtDesk", "ceilingLightCentered":

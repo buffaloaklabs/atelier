@@ -22,7 +22,11 @@ struct IgnoredFindingPlanTests {
         for (finding, identity) in zip(report.findings, report.findingIdentities) where finding.status == .fail {
             let identity = try #require(identity)
             ignores.append(
-                try #require(IgnoredFinding(finding, identity: identity, note: nil, at: IgnoredReportTests.date)))
+                try #require(
+                    IgnoredFinding(
+                        finding, identity: identity,
+                        problems: FindingProblems.problems(of: finding, identity: identity, in: room, layout: layout),
+                        note: nil, at: IgnoredReportTests.date)))
         }
         var ignored = layout
         ignored.ignoredFindings = ignores
