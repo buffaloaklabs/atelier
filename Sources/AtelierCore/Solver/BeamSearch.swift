@@ -260,15 +260,15 @@ struct BeamSearch {
             pitch: search.room.constants.diningChairPitch, lowFirst: lowFirst)
     }
 
-    /// `candidates` with those that leave a pose for every dependent of `item` (`PlacementOrder.dependents`) moved to
-    /// the front, in order, until `wanted` of them are found; the rest follow in their order, and those that leave a
-    /// dependent no pose go last, never dropped, so the beam can still place something; how many go last comes back
-    /// with them, and the states they make rank after the others with as many hard failures (`roomyFirst`). A lamp that stays beside its
-    /// chair, or nightstands that flank their bed, have nowhere else to go, so a chair in a corner with no room beside
-    /// it ends the lamp; a seat placed before the item it faces can leave that item no place where the seat faces it;
-    /// a chair can take the last seat another chair around the table needed; a stand can stand where no wall run above
-    /// it holds the TV centered on it; and seats can stand where no rug in range reaches them all (checked at each seat,
-    /// for the seats standing then).
+    /// `candidates` with those that leave a pose for every dependent of `item` (`SolverPlacementOrder.dependents`)
+    /// moved to the front, in order, until `wanted` of them are found; the rest follow in their order, and those that
+    /// leave a dependent no pose go last, never dropped, so the beam can still place something; how many go last comes
+    /// back with them, and the states they make rank after the others with as many hard failures (`roomyFirst`). A lamp
+    /// that stays beside its chair, or nightstands that flank their bed, have nowhere else to go, so a chair in a
+    /// corner with no room beside it ends the lamp; a seat placed before the item it faces can leave that item no place
+    /// where the seat faces it; a chair can take the last seat another chair around the table needed; a stand can stand
+    /// where no wall run above it holds the TV centered on it; and seats can stand where no rug in range reaches them
+    /// all (checked at each seat, for the seats standing then).
     ///
     /// When a candidate leaves a dependent no pose and fewer than `wanted` leave every one a pose, `more` is asked for a
     /// longer list (`lookaheadPoseFactor` times the poses), and those of its candidates not among `candidates` that
@@ -292,7 +292,7 @@ struct BeamSearch {
         _ candidates: [PlacedItem], for item: ItemIntent, in state: BeamState, wanted: Int,
         generator: SeededGenerator, evaluationLimit: Int = 0, more: (() -> [PlacedItem])? = nil
     ) -> (candidates: [PlacedItem], cramped: Int, evaluations: Int) {
-        let dependents = PlacementOrder.dependentChecks(
+        let dependents = SolverPlacementOrder.dependentChecks(
             of: item, in: search.intent, placed: Set(state.items.map(\.id)))
         // The other half of the circle case: `item` is the focal item of seats placed before it, which it must leave
         // facing it.
@@ -393,7 +393,7 @@ struct BeamSearch {
     }
 
     /// The `facesFocalPoint` relations of seats in `placed` whose zone's focal point is `item`: a seat placed before
-    /// the item it faces (`PlacementOrder`'s circle case).
+    /// the item it faces (`SolverPlacementOrder`'s circle case).
     static func facingSeats(of item: ItemIntent, in intent: DesignIntent, placed: [PlacedItem]) -> [Relationship] {
         intent.relationships.filter { relationship in
             guard case .facesFocalPoint(let seatID, _) = relationship,
