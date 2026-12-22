@@ -134,6 +134,7 @@
             #expect((parts.attention + parts.passing).allSatisfy { $0.change.before?.status != .ignored })
         }
 
+        @MainActor
         @Test func theRingsLabelCountsIgnored() throws {
             let (plain, ignored) = try ignoredSwing()
             let label = ScoreRing.label(FindingCounts(report: ignored))

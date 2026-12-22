@@ -188,21 +188,22 @@
                                     .font(.system(size: 12))
                                     .foregroundStyle(trendColor(line.trend))
                             }
-                            HStack(spacing: 8) {
-                                if counts.hard > 0 {
-                                    Text("\(counts.hard) hard").foregroundStyle(colors.hard)
-                                }
-                                if counts.soft > 0 {
-                                    Text("\(counts.soft) soft").foregroundStyle(colors.soft)
-                                }
-                                if counts.passing > 0 {
-                                    Text("\(counts.passing) passing").foregroundStyle(colors.secondaryText)
-                                }
+                            Group {
                                 if let ignored = IgnoredFindingText.ringLine(count: counts.ignored) {
-                                    // The session's report, since a drag's scores nothing.
-                                    Text(ignored)
-                                        .foregroundStyle(colors.secondaryText)
-                                        .help(InspectorText.withoutIgnores(session.report) ?? "")
+                                    // Four counts do not fit beside the ring at the inspector's usual width, so the
+                                    // ignored one goes under the others rather than each count breaking in two.
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(spacing: 8) {
+                                            judgedCounts(counts).fixedSize()
+                                            ignoredCount(ignored)
+                                        }
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            judgedCounts(counts).fixedSize()
+                                            ignoredCount(ignored)
+                                        }
+                                    }
+                                } else {
+                                    judgedCounts(counts)
                                 }
                             }
                             .font(.system(size: 12, weight: .semibold))
@@ -229,6 +230,30 @@
                     }
                 }
             }
+        }
+
+        /// "1 hard  2 soft  62 passing", zero kinds left out.
+        private func judgedCounts(_ counts: FindingCounts) -> some View {
+            HStack(spacing: 8) {
+                if counts.hard > 0 {
+                    Text("\(counts.hard) hard").foregroundStyle(colors.hard)
+                }
+                if counts.soft > 0 {
+                    Text("\(counts.soft) soft").foregroundStyle(colors.soft)
+                }
+                if counts.passing > 0 {
+                    Text("\(counts.passing) passing").foregroundStyle(colors.secondaryText)
+                }
+            }
+        }
+
+        /// "2 ignored", its help the score and validity without them, from the session's report, since a drag's scores
+        /// nothing.
+        private func ignoredCount(_ text: String) -> some View {
+            Text(text)
+                .foregroundStyle(colors.secondaryText)
+                .fixedSize()
+                .help(InspectorText.withoutIgnores(session.report) ?? "")
         }
 
         private func trendColor(_ trend: InspectorText.Trend) -> Color {

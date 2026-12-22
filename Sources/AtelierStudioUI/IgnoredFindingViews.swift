@@ -79,8 +79,9 @@
             let offered = Self.offered(finding, model: model)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 content
-                if showsButton, let finding {
-                    // Its place is kept while hidden, so the line does not wrap again under the pointer.
+                if showsButton, let finding, IgnoredFindingText.canIgnore(finding) {
+                    // Its place is kept while hidden, during a drag too, so the line does not wrap again under the
+                    // pointer. A finding that cannot be ignored keeps no place for it.
                     Button {
                         model.requestIgnore(finding)
                     } label: {
@@ -113,10 +114,19 @@
             }
         }
 
+        static func isAsking(about finding: RuleFinding?, model: StudioModel) -> Bool {
+            finding != nil && model.ignoreRequest?.finding == finding
+        }
+
+        /// Ends this line's request alone: a popover's dismissal can be reported after another line has opened its own.
+        static func dismiss(_ finding: RuleFinding?, model: StudioModel) {
+            if isAsking(about: finding, model: model) { model.ignoreRequest = nil }
+        }
+
         private var isAsking: Binding<Bool> {
             Binding(
-                get: { finding != nil && model.ignoreRequest?.finding == finding },
-                set: { if !$0 { model.ignoreRequest = nil } })
+                get: { Self.isAsking(about: finding, model: model) },
+                set: { if !$0 { Self.dismiss(finding, model: model) } })
         }
     }
 

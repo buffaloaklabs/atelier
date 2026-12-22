@@ -427,7 +427,9 @@
         private var primaryColor: Color {
             switch cell.status {
             case .fail: severity == .hard ? colors.hard : colors.soft
-            case .deferred, .ignored, .notApplicable: .secondary
+            // An ignored hard cell reads "Pass", in a pass's color; a soft one's "–" stays quiet.
+            case .ignored: severity == .hard ? .primary : .secondary
+            case .deferred, .notApplicable: .secondary
             case .pass: .primary
             }
         }

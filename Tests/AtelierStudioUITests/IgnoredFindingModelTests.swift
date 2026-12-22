@@ -110,6 +110,35 @@
             #expect(try #require(model.ignoredRows.first?.ignore.value) > old)
         }
 
+        /// The operation is built when the commit runs, so a move still landing is in the value stored.
+        @Test func anIgnoreReadsTheLayoutAMoveStillLandingLeaves() async throws {
+            let (model, swing) = try await openBroken()
+            let index = try #require(model.session?.report.findingIdentities.firstIndex(of: swing))
+            let before = try #require(
+                model.session?.report.findings[index].measurements.first { $0.key == swing.key }?.value)
+            let edit = Task { try await self.moveChair(model, z: -0.08) }
+            // The move's commit is queued, and runs off the main actor, before the ignore is asked for.
+            await Task.yield()
+            #expect(model.session?.canUndo == false)
+            await model.ignoreFinding(swing, note: "")
+            try await edit.value
+            #expect(model.ignoredRows.map(\.state) == [.ignored])
+            #expect(try #require(model.ignoredRows.first?.ignore.value) > before + 0.05)
+        }
+
+        /// A popover's late dismissal ends its own line's request and no other's.
+        @Test func aDismissalLeavesAnotherLinesRequest() async throws {
+            let (model, _) = try await openBroken()
+            let swing = try self.swing(in: model)
+            let other = try #require(
+                model.session?.report.findings.first { $0 != swing && IgnoredFindingText.canIgnore($0) })
+            model.requestIgnore(other)
+            IgnoreOffer.dismiss(swing, model: model)
+            #expect(IgnoreOffer.isAsking(about: other, model: model))
+            IgnoreOffer.dismiss(other, model: model)
+            #expect(model.ignoreRequest == nil)
+        }
+
         @Test func aDormantRowIsListedAndCanBeRestored() async throws {
             let (model, swing) = try await openBroken()
             await model.ignoreFinding(swing, note: "")
