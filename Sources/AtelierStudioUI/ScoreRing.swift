@@ -38,12 +38,14 @@
             }
         }
 
-        /// "64 passing, 1 soft warning, 1 hard failure", zero kinds left out; "No findings" with none.
+        /// "64 passing, 1 soft warning, 1 hard failure, 2 ignored", zero kinds left out; "No findings" with none. An
+        /// ignored finding is in the label alone, and in no segment (decision 1414).
         static func label(_ counts: FindingCounts) -> String {
             var parts: [String] = []
             if counts.passing > 0 { parts.append("\(counts.passing) passing") }
             if counts.soft > 0 { parts.append("\(counts.soft) soft warning\(counts.soft == 1 ? "" : "s")") }
             if counts.hard > 0 { parts.append("\(counts.hard) hard failure\(counts.hard == 1 ? "" : "s")") }
+            if let ignored = IgnoredFindingText.ringLine(count: counts.ignored) { parts.append(ignored) }
             return parts.isEmpty ? "No findings" : parts.joined(separator: ", ")
         }
     }

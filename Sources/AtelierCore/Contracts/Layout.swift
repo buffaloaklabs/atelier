@@ -5,10 +5,11 @@ public struct Layout: Codable, Sendable, Equatable {
     /// Version 2 adds `proposedSurfaces` (decision 762), version 3 a wall's image in them (decision 820) and version 4
     /// an item of a later kind (`FurnitureKind.laterKinds`, decisions 836 and 837) and version 5 `proposedCoverings`
     /// (decision 882) and version 6 a drapery over a proposed covering (decision 902) and version 7 a proposed floor
-    /// image or a tiled image (decisions 1183 and 1184); a build refuses a layout newer than it reads. A layout is
-    /// written at the lowest version that holds it (`schemaVersion(forProposedSurfaces:items:proposedCoverings:)`,
-    /// which `init` and `validated(in:)` apply), so a layout without proposals or later kinds stays version 1.
-    public static let currentSchemaVersion = 7
+    /// image or a tiled image (decisions 1183 and 1184) and the next, `ignoredFindingsSchemaVersion`, a finding the
+    /// owner ignored (decision 1403); a build refuses a layout newer than it reads. A layout is written at the lowest
+    /// version that holds it (`lowestSchemaVersion`, which `init` and `validated(in:)` apply), so a layout without
+    /// proposals, later kinds or ignores stays version 1.
+    public static let currentSchemaVersion = ignoredFindingsSchemaVersion
 
     /// The lowest version that holds a layout with these proposals: 7 with a floor image or a tiled image among them, 3
     /// with another image, 2 with proposals, else 1.
@@ -29,9 +30,12 @@ public struct Layout: Codable, Sendable, Equatable {
         return items.contains { $0.kind.isLaterKind } ? 4 : schemaVersion(forProposedSurfaces: proposed)
     }
 
-    /// The lowest version that holds this layout as it stands.
+    /// The lowest version that holds this layout as it stands: `ignoredFindingsSchemaVersion` with an ignored finding,
+    /// else `schemaVersion(forProposedSurfaces:items:proposedCoverings:)`.
     public var lowestSchemaVersion: Int {
-        Layout.schemaVersion(forProposedSurfaces: proposedSurfaces, items: items, proposedCoverings: proposedCoverings)
+        if ignoredFindings?.isEmpty == false { return Layout.ignoredFindingsSchemaVersion }
+        return Layout.schemaVersion(
+            forProposedSurfaces: proposedSurfaces, items: items, proposedCoverings: proposedCoverings)
     }
 
     public var schemaVersion: Int
@@ -51,6 +55,10 @@ public struct Layout: Codable, Sendable, Equatable {
     /// "as the room". No rule, solver or plan reads it; the USDZ export and the studio do, through
     /// `OpeningCovering.effective(room:layout:)`, and of the prompts only the designer's.
     public var proposedCoverings: [OpeningCovering]?
+    /// The findings the owner chose to ignore in this variant (decisions 1402 and 1403); `nil`, never empty, after
+    /// validation, and absent from the encoding when `nil`, so a layout without ignores encodes as before. An ignore
+    /// matching no finding is kept, inert.
+    public var ignoredFindings: [IgnoredFinding]?
 
     public init(
         schemaVersion: Int? = nil,
@@ -63,12 +71,15 @@ public struct Layout: Codable, Sendable, Equatable {
         rationale: String? = nil,
         provenance: LayoutProvenance,
         proposedSurfaces: RoomSurfaces? = nil,
-        proposedCoverings: [OpeningCovering]? = nil
+        proposedCoverings: [OpeningCovering]? = nil,
+        ignoredFindings: [IgnoredFinding]? = nil
     ) {
         self.schemaVersion =
             schemaVersion
-            ?? Layout.schemaVersion(
-                forProposedSurfaces: proposedSurfaces, items: items, proposedCoverings: proposedCoverings)
+            ?? (ignoredFindings?.isEmpty == false
+                ? Layout.ignoredFindingsSchemaVersion
+                : Layout.schemaVersion(
+                    forProposedSurfaces: proposedSurfaces, items: items, proposedCoverings: proposedCoverings))
         self.id = id
         self.roomID = roomID
         self.name = name
@@ -79,6 +90,7 @@ public struct Layout: Codable, Sendable, Equatable {
         self.provenance = provenance
         self.proposedSurfaces = proposedSurfaces
         self.proposedCoverings = proposedCoverings
+        self.ignoredFindings = ignoredFindings
     }
 
     /// This layout without proposed finishes, at the version that holds it (decision 765).

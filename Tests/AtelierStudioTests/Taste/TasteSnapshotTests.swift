@@ -43,6 +43,22 @@ struct TasteSnapshotTests {
         #expect(TasteSnapshot.digest(of: edited) != digest)
     }
 
+    /// Ignoring a finding is not a new opinion of the layout, and the plain score stays on one scale (decision 1243).
+    @Test func ignoringAFindingChangesNeitherTheDigestNorTheScores() throws {
+        for (variant, rule) in [("chair-in-door-swing", "doorSwingClear"), ("no-lamps", "lightingLayers")] {
+            let (room, plain) = try IgnoredFixture.livingRect(variant)
+            var ignored = plain
+            ignored.ignoredFindings = [
+                try IgnoredFixture.ignore(RuleID(rawValue: rule), in: room, plain, note: "It is fine.")
+            ]
+            ignored.schemaVersion = Layout.ignoredFindingsSchemaVersion
+            #expect(TasteSnapshot.digest(of: ignored) == TasteSnapshot.digest(of: plain))
+            #expect(
+                try TasteSnapshot.make(room: room.room, layout: ignored)
+                    == TasteSnapshot.make(room: room.room, layout: plain))
+        }
+    }
+
     @Test func aLayoutThatDoesNotValidateHasNoSnapshot() throws {
         let room = try fixtureCatalog.room("living-rect")
         var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")

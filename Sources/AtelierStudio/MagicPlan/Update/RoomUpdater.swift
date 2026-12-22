@@ -150,6 +150,13 @@ public enum RoomUpdater {
             }
             ids.formUnion(layout.proposedSurfaces?.wallFinishes.map(\.wallID) ?? [])
             ids.formUnion(layout.proposedCoverings?.map(\.openingID) ?? [])
+            // An ignore is kept when what it names goes, so a new door with its ID would be ignored too. Its problems
+            // hold IDs among their words.
+            for ignore in layout.ignoredFindings ?? [] {
+                ids.formUnion(ignore.identity.openingIDs + ignore.acceptedOpeningIDs + ignore.identity.featureIDs)
+                if let closetID = ignore.identity.closetID { ids.insert(closetID) }
+                ids.formUnion(ignore.problems.flatMap { $0.split(separator: " ").map(String.init) })
+            }
         }
         for room in store.beforeRooms() {
             ids.formUnion(room.walls.map(\.id))

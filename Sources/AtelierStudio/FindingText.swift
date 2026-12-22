@@ -4,9 +4,10 @@ import Foundation
 /// How the studio reads a finding's numbers, shared by the inspector and Compare All's cells so the two name the same
 /// measurement in the same words (decision 263).
 public enum FindingText {
-    /// The finding's telling measurement: the first outside its acceptable range, else the first; `nil` with none.
+    /// The finding's telling measurement, `RuleFinding.tellingMeasurement`: the first outside its acceptable range,
+    /// else the lowest-scoring of those with both ranges, else the first; `nil` with none (decision 1400).
     public static func tellingMeasurement(of finding: RuleFinding) -> RuleMeasurement? {
-        finding.measurements.first(where: isFailing) ?? finding.measurements.first
+        finding.tellingMeasurement
     }
 
     /// Whether `measurement` falls outside its acceptable range.

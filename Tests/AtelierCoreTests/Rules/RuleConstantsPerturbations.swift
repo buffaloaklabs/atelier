@@ -6,8 +6,8 @@ import Foundation
 ///
 /// A number grows by 15% (or becomes 0.02 from 0). A range with a positive lower bound and a finite upper bound
 /// narrows by a tenth of its span at each end; one with a positive lower bound and no upper bound raises its lower
-/// bound by 15%; one from 0 lowers its finite upper bound by 13%. `RuleConstantsPerturbations.all` names every property
-/// `Mirror` finds, which a test checks.
+/// bound by 15%; one from 0 lowers its finite upper bound by 13%. A table of numbers grows each by 15%.
+/// `RuleConstantsPerturbations.all` names every property `Mirror` finds, which a test checks.
 enum RuleConstantsPerturbations {
     struct Perturbation: Sendable {
         var name: String
@@ -187,6 +187,15 @@ enum RuleConstantsPerturbations {
         number("wallMountCenterHeight", \.wallMountCenterHeight),
         number("wallLampCenterHeight", \.wallLampCenterHeight),
         number("droppedItemPenalty", \.droppedItemPenalty),
+        number("ignoredFindingLengthTolerance", \.ignoredFindingLengthTolerance),
+        number("ignoredFindingAngleTolerance", \.ignoredFindingAngleTolerance),
+        number("ignoredFindingRatioTolerance", \.ignoredFindingRatioTolerance),
+        number("ignoredFindingScoreTolerance", \.ignoredFindingScoreTolerance),
+        Perturbation(name: "ignoredFindingToleranceOverrides") { constants in
+            constants.ignoredFindingToleranceOverrides = constants.ignoredFindingToleranceOverrides.mapValues {
+                $0 * 1.15
+            }
+        },
     ]
 
     /// Every stored property of `RuleConstants`, by `Mirror`.

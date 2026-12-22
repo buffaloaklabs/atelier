@@ -138,6 +138,9 @@
                                 wall: wall,
                                 mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         }
+                        IgnoredTags(
+                            itemIDs: model.ignoredTagItemIDs, layout: model.session?.layout,
+                            mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         if let hover = model.pieceDropHover {
                             PieceDropOverlay(
                                 hover: hover,
@@ -422,6 +425,44 @@
             .stroke(colors.accent.opacity(0.85), style: StrokeStyle(lineWidth: 7, lineCap: .round))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+        }
+    }
+
+    /// "ignored" over each selected item an ignored finding is about (decision 1414): the studio's chrome, drawn over the
+    /// plan and never by the renderer, so no plan a model reads or a golden holds it.
+    struct IgnoredTags: View {
+        let itemIDs: [String]
+        let layout: AtelierCore.Layout?
+        let mapping: PlanMapping
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            ForEach(itemIDs, id: \.self) { id in
+                if let item = layout?.item(id),
+                    let anchor = Self.anchor(item.footprint.corners.compactMap(mapping.viewPoint))
+                {
+                    CanvasPill {
+                        Text(IgnoredFindingText.canvasTag)
+                            .font(.caption)
+                            .foregroundStyle(colors.secondaryText)
+                    }
+                    .fixedSize()
+                    .position(anchor)
+                }
+            }
+            .allowsHitTesting(false)
+            // The Ignored group says it in words.
+            .accessibilityHidden(true)
+        }
+
+        /// The pill's center: over the middle of the box's top edge, clear of it, or under its top edge when the pill
+        /// would leave the canvas there.
+        static func anchor(_ corners: [CGPoint]) -> CGPoint? {
+            guard let left = corners.map(\.x).min(), let right = corners.map(\.x).max(),
+                let top = corners.map(\.y).min()
+            else { return nil }
+            let above = top - 16
+            return CGPoint(x: (left + right) / 2, y: above < 12 ? top + 16 : above)
         }
     }
 

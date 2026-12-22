@@ -384,9 +384,11 @@ extension Layout {
     ///
     /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, a yaw outside [0, 360), zone
     /// IDs and focal points that name nothing, a zone whose focal point is one of its own seats, a layout made for
-    /// another room, a `pieceID` no piece can have (`Piece.isValidID`), and malformed palette colors. In a room with
-    /// closets, also an item standing in a closet that names a zone, and a zone's focal point naming such an item: a
-    /// closet is storage and belongs to no zone (decision 1314). An empty layout is valid. Use `Angle.normalized(_:)` on a model's yaw before building the layout.
+    /// another room, a `pieceID` no piece can have (`Piece.isValidID`), malformed palette colors, and a malformed
+    /// ignore (`IgnoredFinding`, decision 1403), whose empty list it turns into `nil`. In a room with closets, also an
+    /// item standing in a closet that names a zone, and a zone's focal point naming such an item: a closet is storage and
+    /// belongs to no zone (decision 1314). An empty layout is valid. Use `Angle.normalized(_:)` on a model's yaw before
+    /// building the layout.
     public func validated(in room: Room) throws(ValidationError) -> Layout {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: Layout.currentSchemaVersion)
@@ -461,9 +463,20 @@ extension Layout {
         proposedSurfaces?.check(at: "/proposedSurfaces", walls: room.walls, into: &issues)
         proposedCoverings?.check(at: "/proposedCoverings", openings: room.openings, into: &issues)
 
+        // An ignore naming an item, opening or feature the layout lacks is inert, not an error (decision 1403).
+        var ignored = Set<FindingIdentity>()
+        for (index, ignore) in (ignoredFindings ?? []).enumerated() {
+            let path = "/ignoredFindings/\(index)"
+            ignore.check(at: path, into: &issues)
+            if !ignored.insert(ignore.identity).inserted {
+                issues.add("\(path)/identity", "duplicates an earlier ignore's identity")
+            }
+        }
+
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
-        // Written at the lowest version that holds it (decisions 762 and 882).
+        // Written at the lowest version that holds it (decisions 762, 882 and 1403), with no empty list of ignores.
         var layout = self
+        if layout.ignoredFindings?.isEmpty == true { layout.ignoredFindings = nil }
         layout.schemaVersion = lowestSchemaVersion
         return layout
     }

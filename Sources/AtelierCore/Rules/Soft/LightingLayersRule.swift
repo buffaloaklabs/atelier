@@ -24,7 +24,7 @@ public struct LightingLayersRule: DesignRule {
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let constants = context.constants
         let items = context.layout.items
-        let hasAmbient = items.contains { $0.kind == .ceilingLight }
+        let hasAmbient = Self.hasCeilingLight(context.layout)
         let taskZones = Set(context.layout.zones.filter { $0.purpose == .reading || $0.purpose == .work }.map(\.id))
         let seats = items.filter {
             $0.kind == .deskChair || ($0.kind.isLoungeSeat && $0.zoneID.map(taskZones.contains) == true)
@@ -64,6 +64,11 @@ public struct LightingLayersRule: DesignRule {
 }
 
 extension LightingLayersRule {
+    /// Whether the room has general light, which a ceiling light alone gives.
+    static func hasCeilingLight(_ layout: Layout) -> Bool {
+        layout.items.contains { $0.kind == .ceilingLight }
+    }
+
     public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
         [
             RuleThreshold(key: "lampDistance", unit: .meters, acceptable: 0...c.lampReach, constants: ["lampReach"])

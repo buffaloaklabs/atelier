@@ -113,4 +113,35 @@ struct ComparisonTests {
             ruleID: "balance", status: .deferred, severity: .soft(weight: 1), score: 0.4, message: "deferred")
         #expect(Comparison.worstFinding([deferred])?.status == .deferred)
     }
+
+    // MARK: Ignored findings (decision 1412)
+
+    @Test func aCellCountsItsIgnoredFindings() throws {
+        let (room, plain, ignored) = try IgnoredFixture.ignoredSwing()
+        let table = Comparison.build(
+            room: room,
+            inputs: [
+                ComparisonInput(variant: "plain", layout: plain, profile: nil),
+                ComparisonInput(variant: "ignored", layout: ignored, profile: nil),
+            ])
+        let before = try cell(table, "doorSwingClear", "plain")
+        #expect(before.ignoredCount == 0 && before.status == .fail)
+        let after = try cell(table, "doorSwingClear", "ignored")
+        #expect(after.ignoredCount == 1 && after.status == .ignored && after.failureCount == 0)
+        // Every applicable finding is ignored, so the cell names the ignored one.
+        #expect(after.finding?.status == .ignored)
+        let other = try #require(table.report(column: "ignored", onlyRule: "passageConnectivity"))
+        #expect(other.ignores?.isEmpty == true)
+        #expect(table.report(column: "ignored", onlyRule: "doorSwingClear")?.ignores?.count == 1)
+    }
+
+    @Test func anIgnoredFindingIsTheCellsOnlyWhenAllAre() {
+        func finding(_ status: RuleFinding.Status, _ score: Double) -> RuleFinding {
+            RuleFinding(
+                ruleID: "frontIsOpen", status: status, severity: .soft(weight: 1), score: score, message: "")
+        }
+        #expect(Comparison.worstFinding([finding(.ignored, 0), finding(.pass, 0.9)])?.status == .pass)
+        #expect(Comparison.worstFinding([finding(.ignored, 0), finding(.deferred, 0.4)])?.status == .deferred)
+        #expect(Comparison.worstFinding([finding(.ignored, 0.5), finding(.ignored, 0.2)])?.score == 0.2)
+    }
 }

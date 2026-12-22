@@ -221,6 +221,52 @@
             #expect(model.proposalState(proposal) == .open)
         }
 
+        /// While a proposal stands in the reference's place, Ignore and Restore act on the session's layout, as any
+        /// other edit does, and the proposal, made from another layout, goes stale (decisions 1206 and 1412).
+        @Test func ignoringUnderAProposalActsOnTheSession() async throws {
+            let model = await open()
+            let before = try #require(model.session?.layout)
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            #expect(model.shownProposal == proposal)
+            let report = try #require(model.session?.report)
+            let index = try #require(report.findings.firstIndex { IgnoredFindingText.canIgnore($0) })
+            let identity = try #require(report.findingIdentities[index])
+
+            await model.ignoreFinding(identity, note: "")
+            #expect(model.session?.layout.ignoredFindings?.map(\.identity) == [identity])
+            #expect(model.session?.layout.items == before.items)
+            #expect(proposal.layout.ignoredFindings == nil)
+            #expect(model.shownProposal == nil)
+            #expect(model.proposalState(proposal) == .stale)
+            await model.keep(proposal)
+            #expect(model.session?.layout.ignoredFindings?.map(\.identity) == [identity])
+
+            let next = try #require(try await proposals(Self.nudge, of: model).first)
+            #expect(next.layout.ignoredFindings?.map(\.identity) == [identity])
+            await model.restoreFinding(identity)
+            #expect(model.session?.layout.ignoredFindings == nil)
+            #expect(model.session?.layout.items == before.items)
+            #expect(model.shownProposal == nil)
+            #expect(model.proposalState(next) == .stale)
+        }
+
+        /// A zone's purpose and an ignore change no item, so neither counts as a hand edit (decision 1247).
+        @Test func tasteCountsNoPurposeAndNoIgnore() throws {
+            let before = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            var after = before
+            after.zones[0].purpose = .storage
+            after.ignoredFindings = [
+                IgnoredFinding(
+                    identity: FindingIdentity(
+                        ruleID: "deadZone", key: "", itemIDs: [], openingIDs: [], featureIDs: []),
+                    ignoredAt: Date(timeIntervalSince1970: 0))
+            ]
+            for (from, to) in [(before, after), (after, before)] {
+                let changes = StudioModel.itemChanges(from: from, to: to)
+                #expect(changes.operations.isEmpty && changes.kinds.isEmpty)
+            }
+        }
+
         @Test func keepingAStaleProposalWritesNothing() async throws {
             let model = await open()
             let proposal = try #require(try await proposals(Self.nudge, of: model).first)

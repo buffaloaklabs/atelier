@@ -43,12 +43,42 @@ public struct ListingScript: Codable, Sendable, Equatable {
     /// The page photo, counted from 0, served as the assets' made-up framed print (`Assets.artPhoto`), for a wall art
     /// page (decision 1200).
     public var artPhoto: Int?
+    /// Each photo's made-up parts, in the page's order as `photoStats` is, which `StandInSubjectFinder` answers with,
+    /// so the sheet shows the box for instructions (decision 1336). A photo with two or more is served as the assets'
+    /// made-up busy photo; `nil`, the default, finds no parts and hides the box.
+    public var subjects: [[PhotoSubject]]?
+    /// What `StandInPhotoInstructor` reads for every photo in `subjects`, under the one model name `stand-in`; none,
+    /// no model, so only the template fills the box (decision 1336).
+    public var reading: ScriptedReading?
+    /// Whether the photo's paid edit is offered, through `StandInPhotoEditor`, whose every edit is the assets' made-up
+    /// one; none by default, as in the app (decision 1339). Shown only with `subjects`, which bring the box.
+    public var editor: Bool?
+
+    /// A made-up reading of a photo's instruction (decision 1336).
+    public struct ScriptedReading: Codable, Sendable, Equatable {
+        /// The instruction the made-up model writes.
+        public var instruction: String
+        /// The numbers of the parts it keeps.
+        public var keep: [Int]
+        /// Whether the instruction asks for what a cut-out cannot do.
+        public var needsEdit: Bool
+
+        public init(instruction: String, keep: [Int], needsEdit: Bool = false) {
+            self.instruction = instruction
+            self.keep = keep
+            self.needsEdit = needsEdit
+        }
+    }
 
     public init(
         page: String?, pageFailure: PageFailure? = nil, withoutPageModels: Bool = false, generator: Generator = .done,
         photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10, cataloged: Bool = false,
-        texturedModels: Bool = false, robots: [String: String] = [:], kind: FurnitureKind? = nil, artPhoto: Int? = nil
+        texturedModels: Bool = false, robots: [String: String] = [:], kind: FurnitureKind? = nil, artPhoto: Int? = nil,
+        subjects: [[PhotoSubject]]? = nil, reading: ScriptedReading? = nil, editor: Bool? = nil
     ) {
+        self.editor = editor
+        self.subjects = subjects
+        self.reading = reading
         self.robots = robots
         self.kind = kind
         self.artPhoto = artPhoto
@@ -65,7 +95,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD, cataloged, texturedModels
-        case robots, kind, artPhoto
+        case robots, kind, artPhoto, subjects, reading, editor
     }
 
     /// Every key but `page` or `pageFailure` may be left out, for its default.
@@ -83,12 +113,18 @@ public struct ListingScript: Codable, Sendable, Equatable {
         robots = try container.decodeIfPresent([String: String].self, forKey: .robots) ?? [:]
         kind = try container.decodeIfPresent(FurnitureKind.self, forKey: .kind)
         artPhoto = try container.decodeIfPresent(Int.self, forKey: .artPhoto)
+        subjects = try container.decodeIfPresent([[PhotoSubject]].self, forKey: .subjects)
+        reading = try container.decodeIfPresent(ScriptedReading.self, forKey: .reading)
+        editor = try container.decodeIfPresent(Bool.self, forKey: .editor)
     }
 }
 
 /// Listing services over a `ListingScript`: the stand-in loader, network, preparer, generator, spending and photo
 /// statistics, and a real `LocalProductCatalog` at `catalogURL`.
 public struct ScriptedListingServices: Sendable {
+    /// The one model name a script's readings are made under (decision 1336).
+    public static let modelName = "stand-in"
+
     /// The files the script's services hand out: a made-up USDZ model facing +z (the page's), the same facing +x
     /// (a generation's, as Tripo's face), a photo of the product alone on white and a room scene. The app writes them
     /// (`ListingScriptAssets`); tests write their own.
@@ -107,6 +143,23 @@ public struct ScriptedListingServices: Sendable {
         public var textured: Textured?
         /// A made-up photo of a framed print on a wall, served for a script's `artPhoto` (decision 1200).
         public var artPhoto: URL?
+        /// The made-up photo with several things in it, for a script's `subjects` (decision 1336); without it a photo
+        /// is served by its statistics and every cut-out is `productPhoto`.
+        public var busy: Busy?
+
+        /// A made-up photo with several things in it, and the product cut out of it on white, which stands in for
+        /// every cut-out whatever parts are kept, and the same photo as a paid edit would return it.
+        public struct Busy: Sendable {
+            public var photo: URL
+            public var cutOut: URL
+            public var edited: URL
+
+            public init(photo: URL, cutOut: URL, edited: URL) {
+                self.photo = photo
+                self.cutOut = cutOut
+                self.edited = edited
+            }
+        }
 
         /// Textured models in place of `model`, `generatedModel` and `retexturedModel`, and the stand-in finisher's
         /// paint for them.
@@ -176,6 +229,9 @@ public struct ScriptedListingServices: Sendable {
         let transport = StandInTransport()
         for (host, body) in script.robots { transport.stub("https://\(host)/robots.txt", .body(Data(body.utf8))) }
         var stats: [String: PhotoStats] = [:]
+        // The photos' made-up parts and the reading of each, by file name (decision 1336).
+        var parts: [String: PhotoSubjects] = [:]
+        var readings: [String: PhotoReading] = [:]
         if case .success(let loaded) = page {
             if let swatch = assets.swatch {
                 for image in loaded.images { transport.stub(image.url, .file(swatch)) }
@@ -186,8 +242,21 @@ public struct ScriptedListingServices: Sendable {
                     ? script.photoStats[index]
                     : PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
                 let clean = ProductPhotoRanking.isClean(value)
+                var isBusy = false
+                if let subjects = script.subjects, subjects.indices.contains(index) {
+                    let found = PhotoSubjects(subjects[index])
+                    isBusy = found.subjects.count >= 2
+                    parts[photo.lastPathComponent] = found
+                    readings[photo.lastPathComponent] = script.reading.map {
+                        PhotoReading(
+                            instruction: $0.instruction, keep: Set($0.keep), needsEdit: $0.needsEdit,
+                            model: Self.modelName)
+                    }
+                }
                 if index == script.artPhoto, let art = assets.artPhoto {
                     transport.stub(photo.absoluteString, .file(art))
+                } else if isBusy, let busy = assets.busy {
+                    transport.stub(photo.absoluteString, .file(busy.photo))
                 } else {
                     transport.stub(photo.absoluteString, .file(clean ? assets.productPhoto : assets.roomPhoto))
                 }
@@ -214,7 +283,14 @@ public struct ScriptedListingServices: Sendable {
             preparer: StandInPreparer(working: assets.model, workingTriangles: 12_000), generator: generator,
             spending: generator == nil && retexturer == nil ? nil : spending, photos: StandInPhotoSampler(stats),
             extractor: script.kind.map { ScriptedKindExtractor(kind: $0) },
-            finisher: StandInFinisher(paint: assets.paint), retexturer: retexturer)
+            finisher: StandInFinisher(paint: assets.paint), retexturer: retexturer,
+            subjects: script.subjects.map { _ in
+                StandInSubjectFinder(parts, cutOut: assets.busy?.cutOut ?? assets.productPhoto)
+            },
+            instructor: script.subjects == nil || script.reading == nil
+                ? nil : StandInPhotoInstructor(readings, modelNames: [Self.modelName]),
+            editor: script.editor == true
+                ? StandInPhotoEditor(.done(assets.busy?.edited ?? assets.productPhoto)) : nil)
     }
 
     /// With `cataloged`, reads the page at `url` and takes its own model into the catalog, as a listing would, so the

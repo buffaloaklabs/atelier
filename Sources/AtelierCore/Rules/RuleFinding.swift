@@ -198,9 +198,15 @@ public struct RuleFinding: Codable, Sendable, Equatable {
         /// (`Deferral`). It keeps its measurements, score and message, is not a failure, and adds nothing to the soft
         /// score. Only an evaluation with a profile reports it.
         case deferred
+        /// A finding the owner ignored in this layout, no worse than when they did (`IgnoredFindings`, decision 1405). It
+        /// keeps its measurements, score and message, is not a failure, and adds nothing to the soft score.
+        case ignored
     }
 
     public var ruleID: RuleID
+    /// The closet whose items the finding is about, set where a closet's findings join the room's report
+    /// (`ClosetEvaluation`); `nil` for the room's own. JSON carries it only when set.
+    public var closetID: String?
     public var status: Status
     public var severity: Severity
     public var itemIDs: [String]

@@ -1,3 +1,4 @@
+import AtelierCore
 import Foundation
 import Testing
 
@@ -58,5 +59,28 @@ struct EditWireGuardTests {
             index = source.index(after: index)
         }
         return result
+    }
+
+    /// Only a person ignores or restores a finding (decision 1404): neither is an edit a request can name, on the wire
+    /// or after it, and the parser's files read no ignore.
+    @Test func aRequestNeverIgnoresOrRestores() throws {
+        for name in ["ignoreFinding", "restoreFinding"] {
+            #expect(!EditWire.types.contains(name))
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(RequestedEdit.self, from: Data(#"{"type": "\#(name)"}"#.utf8))
+            }
+        }
+        let sources = Self.wireFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let designer = sources.appending(path: "AtelierDesigner")
+        let files = try #require(FileManager.default.enumerator(at: designer, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }
+            .filter { $0.lastPathComponent.hasPrefix("Edit") && $0.pathExtension == "swift" }
+        #expect(files.count >= 4, "\(files.map(\.lastPathComponent))")
+        for file in files + [sources.appending(path: "AtelierCore/Edits/RequestedEdit.swift")] {
+            let code = Self.strippingComments(try String(contentsOf: file, encoding: .utf8))
+            for name in ["ignoreFinding", "restoreFinding", "IgnoredFinding", "ignoredFindings", ".ignores"] {
+                #expect(!code.contains(name), "\(file.lastPathComponent) names \(name)")
+            }
+        }
     }
 }

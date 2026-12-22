@@ -257,7 +257,8 @@ public enum EditResolver {
         moveDistance: Double? = nil, resize: ResizeRequest? = nil, in context: EditResolverContext
     ) -> Result<EditProposal, Refusal> {
         let result = EditApplier.apply(
-            operations, to: context.layout, in: context.room, profile: context.profile, placesInClosets: true)
+            operations, to: context.layout, in: context.room, profile: context.profile, placesInClosets: true,
+            placesAgain: true)
         if let refused = result.refused.first {
             return .failure(
                 Refusal(

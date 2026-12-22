@@ -13,10 +13,15 @@
         public static let baseURL = URL(string: "https://openapi.tripo3d.ai/v3")!
         public static let modelVersion = "v3.1-20260211"
         public static let maximumPhotoBytes = 20 * 1024 * 1024
+        /// Tripo's code for a task refused because the account runs as many as it may: "You have exceeded the limit of
+        /// generation" (decision 1341).
+        static let busyCode = 2000
         public static let maximumModelBytes: Int64 = 300 * 1024 * 1024
 
         public let service = "tripo"
-        private let transport: any HTTPTransport
+        /// The model that edits a photo (`TripoClient+ImageEdit`; decision 1338).
+        public let editModel: EditModel
+        let transport: any HTTPTransport
         private let secrets: any SecretStore
         private let pollInterval: Duration
         private let timeout: Duration
@@ -25,8 +30,9 @@
         public init(
             transport: any HTTPTransport, secrets: any SecretStore,
             pollInterval: Duration = .seconds(5), timeout: Duration = .seconds(1200),
-            clock: @escaping @Sendable () -> Date = { Date() }
+            editModel: EditModel = TripoClient.editModel, clock: @escaping @Sendable () -> Date = { Date() }
         ) {
+            self.editModel = editModel
             self.transport = transport
             self.secrets = secrets
             self.pollInterval = pollInterval
@@ -35,8 +41,10 @@
         }
 
         /// Over the live network, with the key in `secrets`: the Keychain unless given (decision 447).
-        public static func live(secrets: any SecretStore = KeychainSecretStore()) -> TripoClient {
-            TripoClient(transport: URLSessionTransport(), secrets: secrets)
+        public static func live(
+            secrets: any SecretStore = KeychainSecretStore(), editModel: EditModel = TripoClient.editModel
+        ) -> TripoClient {
+            TripoClient(transport: URLSessionTransport(), secrets: secrets, editModel: editModel)
         }
 
         public func estimate(_ options: GenerationOptions) -> Money {
@@ -54,6 +62,13 @@
                 "input": token, "model": Self.modelVersion, "texture": true, "pbr": true,
                 "texture_quality": options.textureQuality.rawValue, "delight": options.delight,
             ]
+            return try await createTask("generation/image-to-model", request: request, key: key)
+        }
+
+        /// Asks Tripo to create the task at `path`, from which it is charged: the step every paid task shares.
+        func createTask(_ path: String, request: [String: Any], key: String) async throws(GenerationError)
+            -> SubmittedGeneration
+        {
             let encoded: Data
             do {
                 encoded = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
@@ -66,13 +81,13 @@
             // charged task (decision 453).
             let created = try await send(
                 HTTPRequest(
-                    url: Self.baseURL.appending(path: "generation/image-to-model"), method: "POST",
+                    url: Self.baseURL.appending(path: path), method: "POST",
                     headers: ["Content-Type": "application/json"], body: encoded),
                 key: key, answerMayBeLost: true)
             guard let taskID = (created["data"] as? [String: Any])?["task_id"] as? String,
                 PendingGeneration.isValidTaskID(taskID)
             else {
-                throw .outcomeUnknown("Tripo accepted the request but named no task")
+                throw .outcomeUnknown("Tripo accepted the request but named no task: its answer has no `data.task_id`")
             }
             return SubmittedGeneration(taskID: taskID, submittedAt: clock())
         }
@@ -94,7 +109,8 @@
                     headers: ["Content-Type": "multipart/form-data; boundary=\(boundary)"], body: body),
                 key: key)
             guard let token = (upload["data"] as? [String: Any])?["file_token"] as? String, !token.isEmpty else {
-                throw .rejected(code: -1, message: "The upload gave no file token.")
+                throw .rejected(
+                    code: -1, message: "The upload gave no file token: Tripo's answer has no `data.file_token`.")
             }
             return token
         }
@@ -124,10 +140,14 @@
                 if Task.isCancelled { throw .canceled }
                 let answer = try await send(HTTPRequest(url: url), key: key)
                 guard let data = answer["data"] as? [String: Any] else {
-                    throw .rejected(code: -1, message: "The task's status could not be read.")
+                    throw .rejected(
+                        code: -1, message: "The task's status could not be read: Tripo's answer has no `data`.")
                 }
                 if data["files_expired"] as? Bool == true { throw .expired }
-                let status = (data["status"] as? String ?? "unknown").lowercased()
+                guard let status = (data["status"] as? String)?.lowercased() else {
+                    throw .rejected(
+                        code: -1, message: "The task's status could not be read: Tripo's answer has no `data.status`.")
+                }
                 let percent = (data["progress"] as? NSNumber)?.doubleValue ?? 0
                 switch status {
                 case "success":
@@ -175,17 +195,23 @@
                 throw .downloadFailed(error.description)
             }
             var cost = fallbackCost
-            if let text = data["cost_amount"] as? String,
-                let amount = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
-            {
-                let currency = (data["currency"] as? String).flatMap { Money.isCurrencyCode($0) ? $0 : nil } ?? "USD"
-                cost = Money(amount: amount, currency: currency)
+            if let charged = Self.chargedCost(in: data) {
+                cost = charged
             } else if let quality = (data["input"] as? [String: Any])?["texture_quality"] as? String,
                 quality == "detailed"
             {
                 cost = detailedCost
             }
             return GeneratedModel(file: file, taskID: task.taskID, cost: cost, frontTurnDegrees: frontTurnDegrees)
+        }
+
+        /// What Tripo says a finished task cost, its `cost_amount`; `nil` when it gives none, or one below zero.
+        static func chargedCost(in data: [String: Any]) -> Money? {
+            guard let text = data["cost_amount"] as? String ?? (data["cost_amount"] as? NSNumber)?.stringValue,
+                let amount = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), amount >= 0
+            else { return nil }
+            let currency = (data["currency"] as? String).flatMap { Money.isCurrencyCode($0) ? $0 : nil } ?? "USD"
+            return Money(amount: amount, currency: currency)
         }
 
         // MARK: Requests
@@ -198,10 +224,23 @@
             }
         }
 
-        /// Sends `request` with the key, waiting once for a 429's reset; a non-zero `code` or a status other than 2xx
-        /// is `.rejected` with Tripo's message, the key removed from it. With `answerMayBeLost`, a transport failure,
-        /// timeout or cancel once the request may have left, or a status outside 2xx and 4xx without Tripo's own non-zero
-        /// `code`, is `.outcomeUnknown`, since the service may have acted on it.
+        /// How long to wait after a 429, in seconds, from 1 to 60: its `Retry-After`, which a full category sends, else
+        /// until its `X-RateLimit-Reset`, else 5 (decision 1341).
+        static func retryDelay(_ headers: [String: String], now: Date) -> Double {
+            func number(_ name: String) -> Double? {
+                headers.first { $0.key.lowercased() == name }.flatMap { Double($0.value) }.flatMap {
+                    $0.isFinite ? $0 : nil
+                }
+            }
+            let seconds = number("retry-after") ?? number("x-ratelimit-reset").map { $0 - now.timeIntervalSince1970 }
+            return max(1, min(60, seconds ?? 5))
+        }
+
+        /// Sends `request` with the key, waiting once after a 429 (`retryDelay`); a non-zero `code` or a status other
+        /// than 2xx is `.rejected` with Tripo's message, the key removed from it. With `answerMayBeLost`, a transport
+        /// failure, timeout or cancel once the request may have left, or a status outside 2xx and 4xx without
+        /// Tripo's own non-zero `code`, is `.outcomeUnknown`, since the service may have acted on it, and a refusal
+        /// with `busyCode` is `.busy`: only a request to create a task passes it, so nothing was charged.
         func send(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
             async throws(GenerationError) -> [String: Any]
         {
@@ -222,11 +261,8 @@
                 }
                 if response.status == 429 && !waited {
                     waited = true
-                    let reset = response.headers.first { $0.key.lowercased() == "x-ratelimit-reset" }
-                        .flatMap { Double($0.value) }
-                    let seconds = reset.map { max(1, min(60, $0 - clock().timeIntervalSince1970)) } ?? 5
                     do {
-                        try await Task.sleep(for: .seconds(seconds))
+                        try await Task.sleep(for: .seconds(Self.retryDelay(response.headers, now: clock())))
                     } catch {
                         throw .canceled
                     }
@@ -244,6 +280,7 @@
                 }
                 let code = tripoCode ?? (response.status == 200 ? 0 : -1)
                 guard (200..<300).contains(response.status), code == 0 else {
+                    if answerMayBeLost, code == Self.busyCode { throw .busy }
                     let message =
                         object["message"] as? String ?? object["msg"] as? String ?? "status \(response.status)"
                     throw .rejected(
@@ -259,14 +296,18 @@
 
         /// The photo's bytes, kind and extension: a JPEG or PNG of at most 20 MB, told by its first bytes. Any other
         /// image macOS can read (WebP, AVIF and HEIC, which image servers often send in place of a JPEG) is converted
-        /// to a JPEG here, before upload (decision 458).
+        /// to a JPEG here, before upload (decision 458). A JPEG or PNG goes byte for byte unless its EXIF orientation
+        /// is a turn: then it is converted too, upright, since Tripo's docs do not say it reads the tag (decision
+        /// 1338).
         static func photo(at url: URL) throws(GenerationError) -> (data: Data, mime: String, ext: String) {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size > 0 else { throw .unsuitablePhoto("it could not be read") }
             guard size <= maximumPhotoBytes else { throw .unsuitablePhoto("it is larger than 20 MB") }
             guard let data = try? Data(contentsOf: url) else { throw .unsuitablePhoto("it could not be read") }
-            if data.starts(with: [0xFF, 0xD8, 0xFF]) { return (data, "image/jpeg", "jpg") }
-            if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "image/png", "png") }
+            if !isTurned(data) {
+                if data.starts(with: [0xFF, 0xD8, 0xFF]) { return (data, "image/jpeg", "jpg") }
+                if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "image/png", "png") }
+            }
             guard let converted = jpeg(from: data) else {
                 throw .unsuitablePhoto("it is not an image that can be read as a JPEG or PNG")
             }
@@ -274,10 +315,18 @@
             return (converted, "image/jpeg", "jpg")
         }
 
-        /// The first image in `data` as a JPEG, through ImageIO; `nil` when it is not an image macOS reads.
+        /// Whether the image's EXIF orientation says it is shown turned or mirrored from its stored pixels.
+        private static func isTurned(_ data: Data) -> Bool {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            return ((properties?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) != 1
+        }
+
+        /// The first image in `data` as a JPEG, through ImageIO, its pixels turned upright by its EXIF orientation,
+        /// which the JPEG does not carry; `nil` when it is not an image macOS reads.
         static func jpeg(from data: Data) -> Data? {
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+                let image = uprightImage(source)
             else { return nil }
             let output = NSMutableData()
             guard
@@ -288,6 +337,23 @@
                 destination, image, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary)
             guard CGImageDestinationFinalize(destination) else { return nil }
             return output as Data
+        }
+
+        /// The source's first image at its full size, as it is shown: turned when its EXIF orientation says so.
+        private static func uprightImage(_ source: CGImageSource) -> CGImage? {
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            func number(_ key: CFString) -> Int? { (properties?[key] as? NSNumber)?.intValue }
+            guard let orientation = number(kCGImagePropertyOrientation), orientation != 1 else {
+                return CGImageSourceCreateImageAtIndex(source, 0, nil)
+            }
+            guard let width = number(kCGImagePropertyPixelWidth), let height = number(kCGImagePropertyPixelHeight)
+            else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+                kCGImageSourceCreateThumbnailWithTransform: true,
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         }
     }
 #endif

@@ -246,6 +246,14 @@ mac-app-shots:
         shot living-rect-board --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1
         # The selected item's fields in view: its size and typed yaw (decision 1398).
         shot living-rect-selected-item --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1 --show-selected
+        # Ignored findings (decision 1415): the popover, the failure ignored with its group open and the chair tagged,
+        # the chair 8 cm deeper in the swing so the failure is back, with another finding still ignored, that
+        # layout's four counts on the score card, and Compare All's mark; `--now` dates the ignores.
+        shot living-rect-ignore-popover --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-popover doorSwingClear
+        TZ=America/Los_Angeles shot living-rect-ignored --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-finding 'doorSwingClear@we never use this door' --show-ignored --select-item armchair-1 --now 2026-12-21T20:00:00Z
+        TZ=America/Los_Angeles shot living-rect-ignored-worse --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-finding 'doorSwingClear@we never use this door' --ignore-finding tvViewingDistance --show-ignored --select-item armchair-1 --move armchair-1@3.84,1.12 --now 2026-12-21T20:00:00Z
+        TZ=America/Los_Angeles shot living-rect-ignored-counts --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-finding 'doorSwingClear@we never use this door' --ignore-finding tvViewingDistance --select-item armchair-1 --move armchair-1@3.84,1.12 --now 2026-12-21T20:00:00Z
+        TZ=America/Los_Angeles shot living-rect-compare-ignored --fixture-house "$house" --room living-rect --layout chair-in-door-swing --ignore-finding doorSwingClear --compare-all --rule doorSwingClear --now 2026-12-21T20:00:00Z
         shot living-rect-good --fixture-house "$house" --room living-rect --layout good
         shot living-rect-soft --fixture-house "$house" --room living-rect --layout no-lamps
         # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call). The section's
@@ -337,6 +345,16 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-catalog-hit --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-cataloged.json" --listing-url "$product"
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-own-photo --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop offer --listing-own-photo
+        # A made-up photo of a chair, a side table and a plant, its parts and its reading the script's own (no Vision and
+        # no model call): the box holding the made-up suggestion, then the photo prepared from it (decision 1336).
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-instruction --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-busy.json" --listing-url "$product" --listing-stop offer
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-prepared --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-busy.json" --listing-url "$product" --listing-stop prepared
+        # The same photo edited by a stand-in editor, which only this script has, so the other shots show no edit button
+        # (decision 1339); then other words typed, so the edit is offered back.
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edited --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edited
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edit-kept --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edit-kept
+        # The edit waiting its turn behind a made-up one, in the sheet and in its row (decision 1341).
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edit-waiting --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edit-waiting
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-hand --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-stop offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-generating --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop generating
         # The page's fabric and walnut legs baked in the placing step, painted a made-up flat tint by the stand-in

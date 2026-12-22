@@ -83,11 +83,12 @@ public struct RepairResult: Codable, Sendable {
             case lockedItem
             /// No move of one or two items within `maximumDisplacementPerItem` clears the failure.
             case noMoveWithinLimit
-            /// Every move that clears the failure leaves the soft score under the floor or zeros a soft finding, and
-            /// the nearest of them is under the floor.
+            /// Every move that clears the failure leaves the soft score under the floor, zeros a soft finding or makes
+            /// one the layout ignores worse, and the nearest of them is under the floor.
             case softScoreFloor
-            /// Every move that clears the failure leaves the soft score under the floor or zeros a soft finding, and
-            /// the nearest of them keeps the floor but takes a soft finding from above 0 in the input to 0.
+            /// Every move that clears the failure leaves the soft score under the floor, zeros a soft finding or makes
+            /// one the layout ignores worse, and the nearest of them keeps the floor but takes a soft finding from above
+            /// 0 in the input to 0, or makes an ignored one worse; the message says which.
             case zeroedSoftFinding
             /// `maximumPasses` moves were made and a hard failure remains.
             case passesExhausted
@@ -132,7 +133,7 @@ public struct RepairResult: Codable, Sendable {
     /// `seatingFacesFocal` more than it gains in `alignment`.
     public var snapsRefusedForScore: Int
     /// Every soft finding the repaired layout scores lower than the input did at two decimals, in report order, with
-    /// both scores; empty when repair rejects the input.
+    /// both scores, without those it ignores; empty when repair rejects the input.
     public var softLosses: [SoftLoss]
 
     public init(

@@ -272,9 +272,9 @@ struct HillClimb {
     /// an item whose wiggle moves the score by more than `wiggleTolerance` is stepped, with what rests on it, to the
     /// best-scoring pose within `steadyReach` (1 cm steps along the axes and the diagonals, the nearer on a tie) that
     /// passes the hill-climb's screens, keeps the layout valid, pushes no saturated finding further out
-    /// (`worsensSaturated`) and itself survives the wiggle; it stays where it is when none does. When any was stepped and none is
-    /// left unsteady, every item of `recheck` is wiggled once more. What cannot be made steady, or was left unchecked when the
-    /// evaluations ran out, is listed in `unsteady`.
+    /// (`worsensSaturated`), makes no ignored finding worse and itself survives the wiggle; it stays where it is
+    /// when none does. When any was stepped and none is left unsteady, every item of `recheck` is wiggled once more.
+    /// What cannot be made steady, or was left unchecked when the evaluations ran out, is listed in `unsteady`.
     func steady(
         _ start: Layout, report startReport: RuleReport, items: [String], recheck: [String], evaluationLimit: Int
     ) -> Steady {
@@ -303,8 +303,8 @@ struct HillClimb {
             guard shaky else { continue }
             let supports = Resting.supports(of: layout.items, tolerance: room.constants.restingTolerance)
             // Every offset within reach is judged at once, as far as the evaluations allow, nearest first; of those
-            // that keep the layout valid, pass the climb's screens, push no saturated finding further out and survive
-            // the wiggle, the best-scoring is taken, the nearer on a tie.
+            // that keep the layout valid, pass the climb's screens, push no saturated finding further out, make no
+            // ignored finding worse and survive the wiggle, the best-scoring is taken, the nearer on a tie.
             let affordable = min(offsets.count, max(budgetLeft(), 0) / (1 + Self.wiggles.count))
             let base = layout
             let baseReport = report
@@ -315,7 +315,9 @@ struct HillClimb {
                 else { return nil }
                 let next = search.evaluate(trial, mode: .scores)
                 let nextScore = search.objective(next, of: trial)
-                guard next.isValid, !Self.worsensSaturated(before: baseReport, after: next) else {
+                guard next.isValid, !Self.worsensSaturated(before: baseReport, after: next),
+                    IgnoredFindings.worsened(before: baseReport.ignores, after: next.ignores) == nil
+                else {
                     return (trial, next, nextScore, false, 1)
                 }
                 let (still, more) = fragile(trial, score: nextScore, items: [id])
@@ -359,10 +361,11 @@ struct HillClimb {
     }
 
     /// The items a step chooses from: those of `items` that a soft finding scoring under 1 names, where a move can
-    /// raise the score, and those `pinching` names; all of `items` when neither names one of them.
+    /// raise the score, and those `pinching` names; all of `items` when neither names one of them. An ignored finding
+    /// names none, since it is out of the score (decision 1409).
     static func focus(_ items: [PlacedItem], report: RuleReport, pinching: Set<String> = []) -> [PlacedItem] {
         var named = pinching
-        for finding in report.findings where finding.severity != .hard {
+        for finding in report.findings where finding.severity != .hard && finding.status != .ignored {
             if let score = finding.score, score < 1 { named.formUnion(finding.itemIDs) }
         }
         let focused = items.filter { named.contains($0.id) }
@@ -372,10 +375,10 @@ struct HillClimb {
     /// The items of `items` whose footprint comes within half a walkway (`minimumPassageWidth` / 2) of a walkway
     /// drawn by a soft finding scoring under 1 in `report`, which pinch that walkway although the finding may not name
     /// them. A report made in `.scores` mode draws no walkways, so this reads the report a climb starts from, which is
-    /// made in `.full`.
+    /// made in `.full`. An ignored finding's walkway is not read, as in `focus`.
     static func pinching(_ items: [PlacedItem], report: RuleReport, constants: RuleConstants) -> Set<String> {
         var paths: [[Vec2]] = []
-        for finding in report.findings where finding.severity != .hard {
+        for finding in report.findings where finding.severity != .hard && finding.status != .ignored {
             guard let score = finding.score, score < 1 else { continue }
             for overlay in finding.overlays where overlay.kind == .walkway {
                 switch overlay.geometry {
@@ -401,13 +404,14 @@ struct HillClimb {
     }
 
     /// Whether `next`, whose objective is `nextScore`, is a move worth keeping over `current`, whose objective is
-    /// `currentScore`, before the wiggle: valid, an objective more than `minimumGain` higher, and pushing no saturated
-    /// finding further out.
+    /// `currentScore`, before the wiggle: valid, an objective more than `minimumGain` higher, pushing no saturated
+    /// finding further out and making no ignored finding worse (`IgnoredFindings.worsened`).
     func qualifies(_ next: RuleReport, score nextScore: Double, over current: RuleReport, score currentScore: Double)
         -> Bool
     {
         next.isValid && nextScore > currentScore + Self.minimumGain
             && !Self.worsensSaturated(before: current, after: next)
+            && IgnoredFindings.worsened(before: current.ignores, after: next.ignores) == nil
     }
 
     /// Every move open to `item`.
@@ -530,7 +534,8 @@ struct HillClimb {
     /// Whether a soft finding that scored 0 in `before` has, in `after`, any measurement further outside its acceptable
     /// range than it was. Findings are matched by rule and the items, openings and features they name, measurements
     /// within a finding by key and name; each measurement is compared with itself, so an angle in degrees and an offset
-    /// in meters are never weighed against each other, and a worsening offset is not hidden by a larger angle.
+    /// in meters are never weighed against each other, and a worsening offset is not hidden by a larger angle. A finding
+    /// ignored in either report is left out of that one: how far it may go is the ignore's to judge (decision 1409).
     static func worsensSaturated(before: RuleReport, after: RuleReport) -> Bool {
         func key(_ finding: RuleFinding) -> String {
             ([finding.ruleID.rawValue] + finding.itemIDs + ["|"] + finding.openingIDs + ["|"] + finding.featureIDs)
@@ -541,7 +546,8 @@ struct HillClimb {
             return max(range.lowerBound - measurement.value, measurement.value - range.upperBound, 0)
         }
         var saturated: [String: Double] = [:]
-        for finding in before.findings where finding.severity != .hard && finding.score == 0 {
+        for finding in before.findings
+        where finding.severity != .hard && finding.status != .ignored && finding.score == 0 {
             for measurement in finding.measurements {
                 guard let value = excess(measurement) else { continue }
                 let name = key(finding) + "#" + measurement.key + "#" + measurement.name
@@ -549,7 +555,7 @@ struct HillClimb {
             }
         }
         guard !saturated.isEmpty else { return false }
-        for finding in after.findings where finding.severity != .hard {
+        for finding in after.findings where finding.severity != .hard && finding.status != .ignored {
             for measurement in finding.measurements {
                 let name = key(finding) + "#" + measurement.key + "#" + measurement.name
                 if let limit = saturated[name], let value = excess(measurement), value > limit + 1e-9 { return true }

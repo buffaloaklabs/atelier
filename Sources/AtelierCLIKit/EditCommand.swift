@@ -202,7 +202,8 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
             let delta = proposal.delta
             lines.append(
                 String(format: "   Score %.2f → %.2f", delta.scoreBefore, delta.scoreAfter)
-                    + (proposal.isValid ? "" : ", fails a hard rule"))
+                    + (proposal.isValid ? "" : ", fails a hard rule")
+                    + (ReportFormatter.ignoredSummary(proposal.report).map { " · \($0)" } ?? ""))
             for change in delta.changed {
                 guard let finding = change.after ?? change.before else { continue }
                 lines.append(

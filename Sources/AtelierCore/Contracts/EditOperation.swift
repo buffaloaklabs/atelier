@@ -36,6 +36,11 @@ public enum EditOperation: Sendable, Equatable {
     /// Set the window coverings the layout proposes instead of the room's, the whole `proposedCoverings`, or clear them
     /// with `nil` (decision 883). Moves nothing; in a batch the last one wins.
     case setCoverings([OpeningCovering]?)
+    /// Ignore a rule finding of this layout: the whole record, as the caller read it from the layout's report, since
+    /// `EditApplier` evaluates no rule (decision 1404). Replaces an ignore of the same identity. Moves nothing.
+    case ignoreFinding(IgnoredFinding)
+    /// Stop ignoring the finding with this identity (decision 1404). Moves nothing.
+    case restoreFinding(FindingIdentity)
     /// Give the zone `zoneID` a new purpose. Moves nothing, as `setProfile` moves nothing; a `changeZoneIntent` the
     /// owner asks for is proposed as this followed by the alternative's moves (decision 1201).
     case setZonePurpose(zoneID: String, purpose: ZonePurpose)
@@ -83,6 +88,8 @@ extension EditOperation: Codable {
         case piece
         case surfaces
         case coverings
+        case ignore
+        case finding
     }
 
     enum Tag: String, Codable, CaseIterable {
@@ -102,6 +109,8 @@ extension EditOperation: Codable {
         case setPiece
         case setSurfaces
         case setCoverings
+        case ignoreFinding
+        case restoreFinding
         case setZonePurpose
     }
 
@@ -137,6 +146,10 @@ extension EditOperation: Codable {
             self = .setSurfaces(try container.decodeIfPresent(RoomSurfaces.self, forKey: .surfaces))
         case .setCoverings:
             self = .setCoverings(try container.decodeIfPresent([OpeningCovering].self, forKey: .coverings))
+        case .ignoreFinding:
+            self = .ignoreFinding(try container.decode(IgnoredFinding.self, forKey: .ignore))
+        case .restoreFinding:
+            self = .restoreFinding(try container.decode(FindingIdentity.self, forKey: .finding))
         case .setZonePurpose:
             self = .setZonePurpose(
                 zoneID: try container.decode(String.self, forKey: .zoneID),
@@ -201,6 +214,12 @@ extension EditOperation: Codable {
         case .setCoverings(let coverings):
             try container.encode(Tag.setCoverings, forKey: .type)
             try container.encodeIfPresent(coverings, forKey: .coverings)
+        case .ignoreFinding(let ignore):
+            try container.encode(Tag.ignoreFinding, forKey: .type)
+            try container.encode(ignore, forKey: .ignore)
+        case .restoreFinding(let identity):
+            try container.encode(Tag.restoreFinding, forKey: .type)
+            try container.encode(identity, forKey: .finding)
         case .setZonePurpose(let zoneID, let purpose):
             try container.encode(Tag.setZonePurpose, forKey: .type)
             try container.encode(zoneID, forKey: .zoneID)

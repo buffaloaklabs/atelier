@@ -335,7 +335,7 @@
         }
 
         /// The names of the operations that take `before`'s items to `after`'s, and the kinds of those items. A change
-        /// of style, finishes or coverings names no item and is left out.
+        /// of style, finishes or coverings, or a finding ignored or restored, names no item and is left out.
         nonisolated static func itemChanges(
             from before: Layout, to after: Layout
         ) -> (operations: [String], kinds: [FurnitureKind]) {
@@ -353,7 +353,7 @@
                 case .place(let item): (name, itemID) = ("place", item.id)
                 case .setPiece(let id, _): (name, itemID) = ("setPiece", id)
                 case .setProfile, .setSurfaces, .setCoverings, .setZonePurpose, .swap, .add, .restyle,
-                    .changeZoneIntent, .tryAlternative:
+                    .changeZoneIntent, .tryAlternative, .ignoreFinding, .restoreFinding:
                     continue
                 }
                 operations.append(name)

@@ -226,6 +226,7 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
                 if let rejection = review.repairRejection {
                     lines.append("    repair rejected it: \(rejection)")
                 }
+                if let sentence = review.worsenedIgnoreSentence { lines.append("    \(sentence)") }
             }
         }
         if !outcome.comparison.isEmpty {

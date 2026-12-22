@@ -45,6 +45,9 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
     public var selection: ProductSelection?
     /// The hand the entry's model shows, when known: a generated model's is its photo's (decision 541).
     public var modelHand: Handedness?
+    /// How the photo the model was generated from was prepared, when it was (decision 1331); absent for a model from
+    /// an untouched photo, and for every other provenance.
+    public var generationInput: GenerationInput?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -67,6 +70,7 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
         outlineBounds: OutlineBounds? = nil,
         selection: ProductSelection? = nil,
         modelHand: Handedness? = nil,
+        generationInput: GenerationInput? = nil,
         createdAt: Date,
         updatedAt: Date
     ) {
@@ -88,6 +92,7 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
         self.outlineBounds = outlineBounds
         self.selection = selection
         self.modelHand = modelHand
+        self.generationInput = generationInput
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -172,6 +177,7 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
             }
         }
         selection?.check(at: "/selection", into: &issues)
+        for issue in generationInput?.issues(at: "/generationInput") ?? [] { issues.add(issue.path, issue.problem) }
         if !frontTurnDegrees.isFinite || frontTurnDegrees < 0 || frontTurnDegrees >= 360 {
             issues.add("/frontTurnDegrees", "is \(frontTurnDegrees), not in [0, 360)")
         }

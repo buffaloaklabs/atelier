@@ -91,18 +91,33 @@ struct HistoryEntryTests {
                 words: "Make this a reading corner", requested: .changeZoneIntent(zoneID: "media", purpose: .reading)))
         try store.append(line)
         #expect(try store.history() == [line])
-        line.schemaVersion = 17
+        let newer = HistoryEntry.currentSchemaVersion + 1
+        line.schemaVersion = newer
         try store.append(line)
-        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 17, supported: 16)) {
+        let refusal = ProjectStoreError.newerSchemaVersion(
+            file: "history.jsonl line 2", found: newer, supported: HistoryEntry.currentSchemaVersion)
+        #expect(throws: refusal) {
             try store.history()
         }
     }
 
-    /// The newest version is the highest any line is written at, and a request never lowers a closet's answer's.
-    @Test func theNewestVersionReadsARequestAndAClosetsAnswer() throws {
+    /// The newest version is the highest any line is written at, and a request never lowers a closet's answer's or an
+    /// ignore's: a line that is both takes the higher.
+    @Test func theNewestVersionReadsARequestAClosetsAnswerAndAnIgnore() throws {
         #expect(
             HistoryEntry.currentSchemaVersion
-                == max(HistoryEntry.conversationSchemaVersion, HistoryEntry.closetSchemaVersion))
+                == [
+                    HistoryEntry.conversationSchemaVersion, HistoryEntry.closetSchemaVersion,
+                    HistoryEntry.ignoredFindingsSchemaVersion,
+                ].max())
+        let request = EditRequestRecord(words: "Leave the chair", requested: .move(itemID: "chair", position: .zero))
+        for operation in [
+            EditOperation.ignoreFinding(Samples.ignoredSwing), .restoreFinding(Samples.ignoredSwing.identity),
+        ] {
+            let ignore = HistoryEntry(
+                timestamp: Self.date, variant: "main", operation: operation, actor: .user, request: request)
+            #expect(ignore.schemaVersion == HistoryEntry.ignoredFindingsSchemaVersion)
+        }
         var line = HistoryEntry(
             timestamp: Self.date, variant: "main", roomAnswer: .removeCloset(closetID: "closet-1"), actor: .user)
         line.request = EditRequestRecord(words: "Remove it", requested: .remove(itemID: "dresser-2"))

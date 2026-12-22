@@ -27,13 +27,14 @@ public enum ContractSchemas {
             Vec2.self, OrientedBox.self, Wall.self, DoorSwing.self, Opening.self, FixedFeature.self,
             CaptureProvenance.self, Closet.self, Room.self, ItemSize.self, PlacedItem.self, FocalPoint.self, Zone.self,
             CritiqueNote.self, LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self,
-            StyleDirection.self, Layout.self,
+            StyleDirection.self, FindingIdentity.self, IgnoredFinding.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
             HistoryEntry.self, EditRequestRecord.self, RoomTypeChange.self, RoomUpdateRecord.self, RoomAnswer.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self, LearnedTargets.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
+            GenerationInput.self, GenerationInput.Edit.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self, SurfaceTile.self,
@@ -429,10 +430,60 @@ extension Layout: SchemaDescribed {
                 "provenance": LayoutProvenance.reference,
                 "proposedSurfaces": RoomSurfaces.reference,
                 "proposedCoverings": .array(items: OpeningCovering.reference, minItems: 1),
+                "ignoredFindings": .array(items: IgnoredFinding.reference, minItems: 1),
             ],
-            optional: ["style", "rationale", "proposedSurfaces", "proposedCoverings"],
-            description: "One design for a room: the items placed in it and the zones they serve, and any floor and "
-                + "wall finishes and window coverings it proposes instead of the room's.")
+            optional: ["style", "rationale", "proposedSurfaces", "proposedCoverings", "ignoredFindings"],
+            description: "One design for a room: the items placed in it and the zones they serve, any floor and "
+                + "wall finishes and window coverings it proposes instead of the room's, and the rule findings the "
+                + "owner chose to ignore in it.")
+    }
+}
+
+extension FindingIdentity: SchemaDescribed {
+    public static let schemaName = "FindingIdentity"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "ruleID": .identifier,
+                "key": .string(
+                    enum: nil, pattern: nil,
+                    description: "The telling measurement's key; empty for a finding with no measurement."),
+                "itemIDs": .array(items: .identifier, minItems: nil),
+                "openingIDs": .array(items: .identifier, minItems: nil),
+                "featureIDs": .array(items: .identifier, minItems: nil),
+                "closetID": .identifier,
+                "occurrence": .integer,
+            ],
+            optional: ["closetID", "occurrence"],
+            description: "Which finding: its rule, its telling key, its subject's IDs, sorted, the closet it is about, "
+                + "absent for the room's own, and its place among findings of the rule about the same subject, absent "
+                + "when 0.")
+    }
+}
+
+extension IgnoredFinding: SchemaDescribed {
+    public static let schemaName = "IgnoredFinding"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "identity": FindingIdentity.reference,
+                "acceptedItemIDs": .array(items: .identifier, minItems: 1),
+                "acceptedOpeningIDs": .array(items: .identifier, minItems: 1),
+                "problems": .array(items: .text, minItems: 1),
+                "value": .number(
+                    minimum: nil, maximum: nil, description: "The keyed measurement's value when ignored."),
+                "unit": .string(
+                    enum: [RuleMeasurement.Unit.meters, .degrees, .ratio].map(\.rawValue), pattern: nil,
+                    description: nil),
+                "score": .number(
+                    minimum: nil, maximum: nil, description: "A soft finding's score when ignored."),
+                "ignoredAt": .date,
+                "note": .string(
+                    enum: nil, pattern: nil,
+                    description: "The owner's words, at most \(IgnoredFinding.maximumNoteLength) characters."),
+            ],
+            optional: ["acceptedItemIDs", "acceptedOpeningIDs", "problems", "value", "unit", "score", "note"],
+            description: "A finding the owner chose to ignore in this layout, and what it was when they did.")
     }
 }
 
@@ -568,6 +619,8 @@ extension EditOperation: SchemaDescribed {
             .tagged(
                 Tag.setCoverings.rawValue,
                 ["coverings": .array(items: OpeningCovering.reference, minItems: nil)], optional: ["coverings"]),
+            .tagged(Tag.ignoreFinding.rawValue, ["ignore": IgnoredFinding.reference]),
+            .tagged(Tag.restoreFinding.rawValue, ["finding": FindingIdentity.reference]),
             .tagged(Tag.setZonePurpose.rawValue, ["zoneID": .identifier, "purpose": .cases(of: ZonePurpose.self)]),
         ])
     }
@@ -1115,14 +1168,48 @@ extension CatalogEntry: SchemaDescribed {
                 "outlineBounds": OutlineBounds.reference,
                 "selection": ProductSelection.reference,
                 "modelHand": .cases(of: Handedness.self),
+                "generationInput": GenerationInput.reference,
                 "createdAt": .date,
                 "updatedAt": .date,
             ],
             optional: [
                 "maker", "dimensions", "modelFile", "fullModelFile", "planOutline", "outlineBounds", "selection",
-                "modelHand",
+                "modelHand", "generationInput",
             ],
             description: "catalog/<id>/entry.json in the data directory: one product in the local model catalog.")
+    }
+}
+
+extension GenerationInput: SchemaDescribed {
+    public static let schemaName = "GenerationInput"
+    public static var jsonSchema: JSONSchema {
+        let digest = JSONSchema.string(enum: nil, pattern: "^[0-9a-f]{64}$", description: "A SHA-256 in lowercase hex.")
+        return .record(
+            [
+                "instruction": .string(
+                    enum: nil, pattern: nil,
+                    description: "The owner's words, at most \(GenerationInput.maximumInstructionLength) characters."),
+                "method": .cases(of: Method.self),
+                "sourceSHA256": digest,
+                "sourceURL": .text,
+                "ownPhoto": .boolean,
+                "preparedSHA256": digest,
+                "preparedFile": .const(GenerationInput.preparedFileName),
+                "instructionModel": .text,
+                "edit": Edit.reference,
+            ],
+            optional: ["instruction", "sourceURL", "ownPhoto", "preparedFile", "instructionModel", "edit"],
+            description: "How a generation's photo was prepared before it was sent: the owner's instruction, a cut-out "
+                + "or an edit, the photo it started from and the image sent.")
+    }
+}
+
+extension GenerationInput.Edit: SchemaDescribed {
+    public static let schemaName = "GenerationEdit"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["service": .text, "model": .text, "requestID": .text, "cost": Money.reference],
+            description: "A paid edit of a generation's photo: the service, its model, its task and its cost.")
     }
 }
 

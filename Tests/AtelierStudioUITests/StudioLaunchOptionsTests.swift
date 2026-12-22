@@ -842,7 +842,7 @@
             }
             #expect(
                 throws: StudioLaunchOptions.ParseError.conflicting(
-                    "--now", "without --design-script, --listing-inbox or --import")
+                    "--now", "without --design-script, --listing-inbox, --import or --ignore-finding")
             ) {
                 try StudioLaunchOptions.parse(["app", "--now", "2026-12-05T22:32:00Z"])
             }
@@ -1106,6 +1106,70 @@
             #expect(throws: StudioLaunchOptions.ParseError.missingHouse("--import-capture")) {
                 try StudioLaunchOptions.parse(["app", "--import-capture", "/tmp/c", "--capture-processor", "done"])
             }
+        }
+
+        /// The ignored findings' flags (decision 1415).
+        @Test func ignoreFlagsParse() throws {
+            let layout = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            let options = try StudioLaunchOptions.parse(
+                layout + [
+                    "--ignore-finding", "doorSwingClear@never used, see me@home", "--ignore-finding", "rugSizing",
+                    "--show-ignored",
+                ])
+            #expect(
+                options.ignoreFindings == [
+                    IgnoreFindingLaunch(ruleID: "doorSwingClear", note: "never used, see me@home"),
+                    IgnoreFindingLaunch(ruleID: "rugSizing"),
+                ])
+            #expect(options.showIgnored && options.ignorePopover == nil)
+            let popover = try StudioLaunchOptions.parse(
+                layout + ["--ignore-popover", "doorSwingClear", "--ignore-finding", "rugSizing"])
+            #expect(popover.ignorePopover == "doorSwingClear")
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--ignore-finding", "@a note")) {
+                try StudioLaunchOptions.parse(layout + ["--ignore-finding", "@a note"])
+            }
+        }
+
+        @Test(arguments: [
+            ["--ignore-finding", "doorSwingClear"], ["--ignore-popover", "doorSwingClear"], ["--show-ignored"],
+        ])
+        func ignoreFlagsNeedTheFixtureHouse(flag: [String]) {
+            let layout = ["--room", "living-rect", "--layout", "good"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app"] + layout + flag)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/made-up/house"] + layout + flag)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "without --layout")) {
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--room", "living-rect"] + flag)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "--drag")) {
+                try StudioLaunchOptions.parse(
+                    ["app", "--fixture-house", "/tmp/h"] + layout + flag + ["--drag", "armchair-1@3.35,0.75"])
+            }
+        }
+
+        @Test func nowDatesAnIgnoreMadeAtLaunch() throws {
+            let layout = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            let now = ["--now", "2026-12-21T20:00:00Z"]
+            let options = try StudioLaunchOptions.parse(layout + ["--ignore-finding", "doorSwingClear"] + now)
+            #expect(options.now != nil)
+            #expect(throws: StudioLaunchOptions.ParseError.self) {
+                try StudioLaunchOptions.parse(layout + ["--show-ignored"] + now)
+            }
+        }
+
+        @Test func anIgnoredFindingHasNoPopover() throws {
+            let layout = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--ignore-popover", "--ignore-finding")) {
+                try StudioLaunchOptions.parse(
+                    layout + ["--ignore-popover", "doorSwingClear", "--ignore-finding", "doorSwingClear"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--show-ignored", "--compare-all")) {
+                try StudioLaunchOptions.parse(layout + ["--show-ignored", "--compare-all"])
+            }
+            _ = try StudioLaunchOptions.parse(layout + ["--ignore-finding", "doorSwingClear", "--compare-all"])
         }
 
         /// Made-up stars are only ever shown over a made-up house (decision 1251).

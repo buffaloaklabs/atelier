@@ -66,6 +66,11 @@ public enum ClosetItemsNote {
         return report
     }
 
+    /// Whether a model may be told of the finding `identity` names: it is about the room's own items.
+    static func isShown(_ identity: FindingIdentity) -> Bool {
+        identity.closetID == nil
+    }
+
     /// Whether `text`, a finding's message or repair's reason, is about a closet, by the words Core writes
     /// (`ClosetRegions.messagePrefix(_:)`, `jointRepairOpening` and `regionChange`).
     static func namesCloset(_ text: String, in room: Room) -> Bool {

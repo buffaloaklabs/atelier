@@ -63,6 +63,9 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
     case noKey(SecretError)
     /// The service refused the request before charging for it.
     case rejected(code: Int, message: String)
+    /// The service refused to create the task because it is running as many as it allows this account, which it does not
+    /// charge for (decision 1341).
+    case busy
     /// The task ended without a model, which the service does not charge for.
     case ended(status: String)
     case timedOut
@@ -80,6 +83,7 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
         switch self {
         case .noKey(let error): error.description
         case .rejected(let code, let message): "The generation was refused before it began (\(code)): \(message)"
+        case .busy: Self.busyLine
         case .ended: "The generation ended without a model. Nothing is charged for it."
         case .timedOut: "The generation took longer than twenty minutes. It may still finish; try again later."
         case .expired: "The generated model's files were deleted after seven days."
@@ -91,6 +95,11 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
                 + "and kept as pending."
         }
     }
+
+    /// What `busy` says of a generation, a retexture or an edit.
+    public static let busyLine =
+        "Tripo is busy with other work on this account, so nothing was started and nothing was charged. Try again in a "
+        + "minute."
 
     /// Whether the service charged for the generation that failed this way.
     public var wasCharged: Bool {

@@ -106,6 +106,7 @@
                     Text(ListingSheetText.noCleanPhoto)
                         .font(.callout).foregroundStyle(.secondary)
                 }
+                if model.showsListingInstructions { ListingPromptArea(model: model, row: state) }
                 Text(ListingSheetText.footer(offer)).font(.caption).foregroundStyle(.secondary)
             case .waitingToGenerate:
                 if let review = state.review { reviewLines(review) }
@@ -217,13 +218,11 @@
                         model.continueToPlacing()
                     }
                     .keyboardShortcut(.defaultAction)
-                case .offer(let offer, let selected):
+                case .offer(_, let selected):
                     Button("Stop Importing", role: .destructive) { model.cancelListing() }
                     Button("Close") { model.closeListingSheet() }.keyboardShortcut(.cancelAction)
                     Button("Add Piece Without a Model") { model.continueToPlacing() }
-                    Button("Generate for \(offer.estimate.words)") { model.confirmGeneration() }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(selected == nil || state.addingOwnPhotos > 0)
+                    ListingOfferActionButton(model: model, row: state, hasPhoto: selected != nil)
                 case .generating, .retexturing:
                     Button("Stop Waiting", role: .destructive) { model.cancelListing() }
                         .help(ListingFailure.canceledAfterCharge.description)

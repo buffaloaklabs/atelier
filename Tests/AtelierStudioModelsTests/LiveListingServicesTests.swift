@@ -41,17 +41,24 @@ struct LiveListingServicesTests {
         }.filter { !$0.isEmpty }
     }
 
+    /// The arguments the app makes its live listing services with, as written.
+    private static func liveCall() throws -> Substring {
+        let support = try String(
+            contentsOf: root.appending(path: "Sources/AtelierStudioModels/StudioAppSupport.swift"), encoding: .utf8)
+        let start = try #require(support.range(of: "return ListingServices("), "no live listing services")
+        return support[start.upperBound...].prefix { $0 != "}" }
+    }
+
+    /// The paid photo edit goes to the client that generates (decision 1340).
+    @Test func theAppsServicesOfferAnEditor() throws {
+        let call = try Self.liveCall()
+        #expect(call.contains("generator: tripo") && call.contains("editor: tripo"))
+    }
+
     @Test func theAppPassesEveryListingService() throws {
         let labels = try Self.parameters()
-        #expect(labels.contains("retexturer") && labels.contains("generator"))
-        let support = try String(
-            contentsOf: Self.root.appending(path: "Sources/AtelierStudioModels/StudioAppSupport.swift"),
-            encoding: .utf8)
-        guard let start = support.range(of: "return ListingServices(") else {
-            Issue.record("no live listing services")
-            return
-        }
-        let call = support[start.upperBound...].prefix { $0 != "}" }
+        #expect(labels.contains("retexturer") && labels.contains("generator") && labels.contains("editor"))
+        let call = try Self.liveCall()
         let missing = labels.filter { !call.contains("\($0):") && Self.leftOut[$0] == nil }
         #expect(missing.isEmpty, "the live listing services leave out \(missing)")
     }

@@ -618,6 +618,156 @@ final class EditSessionTests {
         #expect(try session.redo())
         #expect(session.layout.proposedCoverings == proposal)
     }
+
+    // MARK: Ignored findings (decision 1404)
+
+    private func openChairInSwing() throws -> (EditSession, FindingIdentity) {
+        let store = try store()
+        let session = try EditSession.open(
+            store: store, variant: "chair-in-door-swing", room: try PreparedRoom(store.room()), profiles: [])
+        let index = try #require(
+            session.report.findings.firstIndex { $0.ruleID == "doorSwingClear" && $0.status == .fail })
+        return (session, try #require(session.report.findingIdentities[index]))
+    }
+
+    /// One step holding a request's edit and an ignore undoes and redoes whole, each line at the version that first
+    /// holds what it says (decisions 1202 and 1404).
+    @Test(arguments: [true, false])
+    func anEditAndAnIgnoreAreOneStep(requested: Bool) throws {
+        var (session, identity) = try openChairInSwing()
+        let original = session.layout
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let ignore = try #require(session.ignoreOperation(for: identity, note: nil, at: date))
+        let table = try #require(session.layout.item("coffee-table-1")).position
+        let move = EditOperation.move(itemID: "coffee-table-1", position: Vec2(x: table.x - 0.05, z: table.z))
+        let request = requested ? EditRequestRecord(words: "Made-up words", requested: move) : nil
+        _ = try requireApplied(try session.apply([move, ignore], named: "Made-up Step", at: date, request: request))
+        #expect(session.undoName == "Made-up Step")
+        #expect(session.report.isValid)
+        let edited = session.layout
+        #expect(edited.ignoredFindings?.count == 1)
+
+        #expect(try session.undo())
+        #expect(session.layout == original)
+        #expect(session.undoName == nil)
+        #expect(try session.redo())
+        #expect(session.layout == edited)
+
+        let lines = try store().history()
+        #expect(lines.count == 6)
+        #expect(lines.prefix(2).map(\.operation) == [move, ignore])
+        #expect(lines.prefix(2).allSatisfy { $0.request == request })
+        let plain = HistoryEntry(timestamp: date, variant: "made-up", operation: move, actor: .user).schemaVersion
+        #expect(
+            lines.map(\.schemaVersion) == [
+                requested ? HistoryEntry.conversationSchemaVersion : plain, HistoryEntry.ignoredFindingsSchemaVersion,
+                plain, HistoryEntry.ignoredFindingsSchemaVersion, plain, HistoryEntry.ignoredFindingsSchemaVersion,
+            ])
+    }
+
+    @Test func ignoringIsOneUndoableStep() throws {
+        var (session, identity) = try openChairInSwing()
+        let original = session.layout
+        #expect(!session.report.isValid)
+        let date = Date(timeIntervalSince1970: 1_800_000_000.125)
+        let operation = try #require(session.ignoreOperation(for: identity, note: " Opens halfway. ", at: date))
+        _ = try requireApplied(try session.apply(operation, at: date))
+        #expect(session.report.isValid)
+        #expect(session.undoName == "Ignore Door swing clear")
+        let ignore = try #require(session.layout.ignoredFindings?.first)
+        #expect(ignore.note == "Opens halfway." && ignore.ignoredAt == date)
+
+        #expect(try session.undo())
+        #expect(!session.report.isValid)
+        #expect(session.layout == original)
+        let lines = try store().history()
+        #expect(lines.map(\.operation) == [operation, .restoreFinding(identity)])
+        #expect(lines.allSatisfy { $0.schemaVersion == HistoryEntry.ignoredFindingsSchemaVersion })
+
+        #expect(try session.redo())
+        #expect(session.report.isValid)
+        #expect(session.layout.ignoredFindings == [ignore])
+        #expect(try store().layout(variant: "chair-in-door-swing").ignoredFindings == [ignore])
+        #expect(try store().history().last?.operation == .ignoreFinding(ignore))
+
+        _ = try requireApplied(try session.apply(.restoreFinding(identity)))
+        #expect(session.undoName == "Restore Door swing clear")
+        #expect(session.layout.ignoredFindings == nil)
+        #expect(session.layout.schemaVersion == original.schemaVersion)
+    }
+
+    /// The session's report marks the finding `ignored`, and it can still be ignored again with another note.
+    @Test func anIgnoredFindingIsIgnoredAgainWithANewNote() throws {
+        var (session, identity) = try openChairInSwing()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = try requireApplied(
+            try session.apply(try #require(session.ignoreOperation(for: identity, note: "First.", at: date))))
+        #expect(session.report.finding(identity)?.status == .ignored)
+        let first = try #require(session.layout.ignoredFindings?.first)
+        _ = try requireApplied(
+            try session.apply(try #require(session.ignoreOperation(for: identity, note: "Second.", at: date))))
+        var expected = first
+        expected.note = "Second."
+        #expect(session.layout.ignoredFindings == [expected])
+        #expect(session.report.isValid)
+    }
+
+    /// A finding that came back worse is ignored again at the value it has now.
+    @Test func aWorseFindingIsIgnoredAgainAtItsNewValue() throws {
+        var (session, identity) = try openChairInSwing()
+        _ = try requireApplied(
+            try session.apply(try #require(session.ignoreOperation(for: identity, note: nil, at: Date()))))
+        let first = try #require(session.layout.ignoredFindings?.first?.value)
+        let chair = try #require(session.layout.item("armchair-1")).position
+        _ = try requireApplied(
+            try session.apply(.move(itemID: "armchair-1", position: Vec2(x: chair.x, z: chair.z - 0.08))))
+        #expect(session.report.finding(identity)?.status == .fail)
+        _ = try requireApplied(
+            try session.apply(try #require(session.ignoreOperation(for: identity, note: nil, at: Date()))))
+        #expect(session.layout.ignoredFindings?.count == 1)
+        #expect(try #require(session.layout.ignoredFindings?.first?.value) > first)
+        #expect(session.report.finding(identity)?.status == .ignored)
+    }
+
+    /// Removing one of two accepted items shortens the ignore's list; undo brings back the item and the full list.
+    @Test func undoOfRemovingAnAcceptedItemRestoresTheFullList() throws {
+        var (session, identity) = try openChairInSwing()
+        var plant = try #require(session.layout.item("plant-1"))
+        plant.id = "plant-2"
+        plant.position = Vec2(x: 3.3, z: 0.8)
+        _ = try requireApplied(try session.apply(.place(item: plant)))
+        _ = try requireApplied(
+            try session.apply(try #require(session.ignoreOperation(for: identity, note: nil, at: Date()))))
+        let full = try #require(session.layout.ignoredFindings?.first)
+        #expect(full.acceptedItemIDs == ["armchair-1", "plant-2"])
+        _ = try requireApplied(try session.apply(.remove(itemID: "plant-2")))
+        var shorter = full
+        shorter.acceptedItemIDs = ["armchair-1"]
+        #expect(session.layout.ignoredFindings == [shorter])
+        #expect(session.report.isValid)
+
+        #expect(try session.undo())
+        #expect(session.layout.item("plant-2") != nil)
+        #expect(session.layout.ignoredFindings == [full])
+        #expect(session.report.finding(identity)?.status == .ignored)
+        #expect(try store().history().last?.operation == .ignoreFinding(full))
+        #expect(try session.redo())
+        #expect(session.layout.item("plant-2") == nil)
+        #expect(session.layout.ignoredFindings == [shorter])
+        #expect(try session.undo())
+        #expect(session.layout.ignoredFindings == [full])
+    }
+
+    @Test func ignoreOperationIsNilForAPassingFinding() throws {
+        let session = try openGood()
+        let index = try #require(
+            session.report.findings.firstIndex { $0.severity == .hard && $0.status == .pass })
+        let identity = try #require(session.report.findingIdentities[index])
+        #expect(session.ignoreOperation(for: identity, note: nil, at: Date()) == nil)
+        var gone = identity
+        gone.itemIDs = ["no-such-item"]
+        #expect(session.ignoreOperation(for: gone, note: nil, at: Date()) == nil)
+    }
 }
 
 /// Counts a test's write calls across threads.

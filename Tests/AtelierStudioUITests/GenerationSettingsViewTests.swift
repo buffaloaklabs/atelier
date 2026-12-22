@@ -47,6 +47,68 @@
             #expect(!key.isSaved && !store.hasSecret(for: .tripo))
         }
 
+        /// The photo instructions' picker shows the model used, Off, or nothing for a stored model no longer offered
+        /// (decision 1335).
+        @Test func theInstructionPickerShowsWhatIsUsed() throws {
+            let suite = "GenerationSettingsViewTests-\(UUID().uuidString)"
+            defer { UserDefaults().removePersistentDomain(forName: suite) }
+            let setting = PhotoInstructionSetting(defaults: try #require(UserDefaults(suiteName: suite)))
+            let models = ["made-up-a", "made-up-b"]
+            #expect(GenerationSettingsView.shownInstructionModel(setting, among: models) == "made-up-a")
+            setting.choose("made-up-b")
+            #expect(GenerationSettingsView.shownInstructionModel(setting, among: models) == "made-up-b")
+            setting.turnOff()
+            #expect(GenerationSettingsView.shownInstructionModel(setting, among: models) == "off")
+            setting.choose("made-up-gone")
+            #expect(GenerationSettingsView.shownInstructionModel(setting, among: models).isEmpty)
+        }
+
+        /// Only a plain launch's Settings reads or writes the owner's choice of model for photo instructions; a pane
+        /// given no setting keeps none (decision 1336).
+        @MainActor @Test func onlyAPlainLaunchKeepsTheOwnersInstructionModel() throws {
+            func keeps(_ arguments: [String]) throws -> Bool {
+                StudioLaunch.photoInstructionSetting(for: try StudioLaunchOptions.parse(["app"] + arguments))
+                    .keepsChoice
+            }
+            let fixtures = ["--fixture-house", "build/studio-house"]
+            #expect(try keeps([]))
+            #expect(try !keeps(["--house", "/made-up/house"]))
+            #expect(try !keeps(["--screenshot", "/made-up/a.png"]))
+            #expect(try !keeps(fixtures + ["--listing-script", "/made-up/script.json"]))
+            #expect(try !keeps(fixtures + ["--generation-settings"]))
+            let pane = GenerationSettingsView(
+                dataDirectory: URL(fileURLWithPath: "/made-up/data"), spending: nil, secrets: InMemorySecretStore(),
+                styleJudgeSetting: .none, instructionModels: ["made-up-a"], editParserSetting: .none)
+            #expect(!pane.instructionSetting.keepsChoice)
+        }
+
+        /// The photo instructions' model and the designer conversation's are kept apart: choosing or clearing one leaves
+        /// the other (decisions 1214 and 1335).
+        @Test func theTwoModelChoicesAreKeptApart() throws {
+            let name = "atelier-two-models-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let instructions = PhotoInstructionSetting(defaults: defaults)
+            let parser = EditParserSetting(defaults: defaults)
+            let models = ["made-up-a", "made-up-b"]
+            instructions.choose("made-up-b")
+            #expect(parser.chosenModel(among: models) == nil)
+            parser.choose("made-up-a")
+            #expect(instructions.chosenModel(among: models) == "made-up-b")
+            instructions.turnOff()
+            #expect(parser.chosenModel(among: models) == "made-up-a")
+            parser.clear()
+            #expect(instructions.isOff)
+        }
+
+        /// A command line that does not parse opens no house, and its Settings window keeps no choice (decision 1336).
+        @MainActor @Test func aCommandLineThatDoesNotParseKeepsNoInstructionModel() {
+            let launch = StudioLaunch(arguments: ["app", "--listing-stop", "made-up"])
+            #expect(launch.failure != nil && launch.model == nil)
+            #expect(!launch.photoInstructionSetting.keepsChoice)
+            #expect(!launch.keepsEditParserChoice)
+        }
+
         @Test func aSavedKeyIsSeenWhenSettingsOpens() throws {
             let store = InMemorySecretStore.withMadeUpKey()
             let key = SecretKeyDraft(account: .tripo, store: store)

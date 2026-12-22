@@ -840,10 +840,15 @@
                 default: false
                 }
             }
+            if generating && isEditingAnyListingPhoto { return PhotoInstructionText.quitDuringBothLine }
             if generating {
                 return
                     "A model is being generated. Tripo finishes it and charges for it; Drawing Room downloads it the "
                     + "next time you add this product, within 7 days. Quit anyway?"
+            }
+            if isEditingAnyListingPhoto {
+                return
+                    "Tripo is editing a photo and charges for it; Drawing Room does not download it later. Quit anyway?"
             }
             if askTask != nil { return "A request to the designer is being read. Stop it and quit?" }
             if !listingTasks.isEmpty { return "A product page is being read. Stop it and quit?" }
@@ -853,8 +858,10 @@
         }
 
         /// Stops the run and the extraction under way, waits for them (at most `bound`, about the longest a canceled
-        /// call takes to end its CLIs), then ends every CLI left (`endChildProcesses`).
+        /// call takes to end its CLIs), then ends every CLI left (`endChildProcesses`). The app always quits after it,
+        /// so from its start no paid generation, edit or retexture starts (`isStoppingToQuit`; decision 1341).
         func stopEverything(bound: Duration = .seconds(12), endChildProcesses: @Sendable () async -> Void) async {
+            quitStop = .stopping
             stopRun()
             let run = runTask
             let extraction = extractionTask
@@ -863,7 +870,9 @@
             capture?.cancel()
             // A page whose read is stopped here gives its place to none in line.
             pageReadLine = GenerationLine()
-            let listings = Array(listingTasks.values)
+            withdrawWaitingEdits()
+            // A paid edit is canceled and waited for as a generation is, so its charge is counted (decision 1339).
+            let listings = Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
             for task in listings { task.cancel() }
             let judging = stopStyleJudging()
             let asking = askTask
