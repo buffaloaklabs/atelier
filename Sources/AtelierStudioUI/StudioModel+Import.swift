@@ -196,7 +196,9 @@
             guard let id, let row = checklist.row(id), case .swing(let swing) = row.proposal,
                 case .door(let openingID) = row.editor
             else { return nil }
-            return try? room.answering(.door(openingID: openingID, kind: .door, swing: swing))
+            // A door into a closet stays a closet door.
+            let kind = room.closet(behind: openingID) == nil ? Opening.Kind.door : .closetDoor
+            return try? room.answering(.door(openingID: openingID, kind: kind, swing: swing))
         }
 
         /// Draws the room with `answer` applied, without saving: the door editor's swing before Save.
@@ -258,7 +260,7 @@
             switch result {
             case .success(let (prepared, broken)):
                 if let recordID = state.recordID {
-                    for value in state.unconfirmed where ImportLibrary.answer(answer, settles: value) {
+                    for value in state.unconfirmed where ImportLibrary.answer(answer, settles: value, in: expected) {
                         try? importLibrary.confirm(value, forRoom: slug, in: recordID)
                     }
                 }

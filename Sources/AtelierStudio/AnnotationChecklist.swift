@@ -9,7 +9,8 @@ import Foundation
 /// when there is one (decision 355); then To Measure, each value MagicPlan never had (decision 356), open until
 /// confirmed or corrected, which does not count as a gap; then Answered: the ceiling height (always, never open), the
 /// room type when set, the main entry when set, each door with a swing, each passage (so it can be made a door; decision
-/// 862, never a gap) and each `annotated` wall, opening and fixed feature.
+/// 862, never a gap), each `annotated` wall, opening and fixed feature, and each closet (decision 1322), whose ceiling is
+/// To Measure when MagicPlan did not have it. A door into a closet says so, open or answered.
 public struct AnnotationChecklist: Sendable, Equatable {
     public enum Editor: Sendable, Equatable {
         /// Through `setRoomType`, not a `RoomAnswer`.
@@ -25,6 +26,10 @@ public struct AnnotationChecklist: Sendable, Equatable {
         case measurement(openingID: String)
         /// The room's highest point under a vault (decision 364).
         case ceilingPeak
+        /// A closet of the room, to look at or remove (decision 1322).
+        case closet(closetID: String)
+        /// A closet's ceiling, to confirm or correct (decision 1322).
+        case closetCeiling(closetID: String)
         /// Nothing here fixes it: the file itself has to be corrected in MagicPlan and imported again.
         case reimport
     }
@@ -176,7 +181,8 @@ public struct AnnotationChecklist: Sendable, Equatable {
             let proposal = proposals.swings[openingID]
             return Row(
                 id: openingID, title: openingID,
-                detail: proposal.map { "Proposed by MagicPlan: " + lowercasedFirst(DoorText.describe($0)) }
+                detail: closetDetail(of: openingID, in: room)
+                    ?? proposal.map { "Proposed by MagicPlan: " + lowercasedFirst(DoorText.describe($0)) }
                     ?? gap.description,
                 editor: .door(openingID: openingID), subject: openingID, isOpen: true, group: .gap,
                 proposal: proposal.map { .swing($0) })
@@ -213,6 +219,13 @@ public struct AnnotationChecklist: Sendable, Equatable {
                     editor: .measurement(openingID: opening.id), subject: opening.id, isOpen: true, group: .toMeasure,
                     proposal: nil))
         }
+        for closet in room.closets ?? [] where unconfirmed.contains(.closetCeiling(closetID: closet.id)) {
+            rows.append(
+                Row(
+                    id: "measure-\(closet.id)-ceiling", title: ClosetText.title(closet),
+                    detail: ClosetText.ceilingToMeasure(closet), editor: .closetCeiling(closetID: closet.id),
+                    subject: closet.id, isOpen: true, group: .toMeasure, proposal: nil))
+        }
         return rows
     }
 
@@ -245,7 +258,8 @@ public struct AnnotationChecklist: Sendable, Equatable {
             if (opening.isDoor && opening.swing != nil) || opening.kind == .passage {
                 rows.append(
                     Row(
-                        id: opening.id, title: opening.id, detail: DoorText.describe(opening),
+                        id: opening.id, title: opening.id,
+                        detail: closetDetail(of: opening.id, in: room) ?? DoorText.describe(opening),
                         editor: .door(openingID: opening.id), subject: opening.id, isOpen: false, group: .answered,
                         proposal: nil))
             }
@@ -272,7 +286,20 @@ public struct AnnotationChecklist: Sendable, Equatable {
                     id: feature.id, title: feature.id, detail: "Confirmed", editor: .confirmFixedFeature(feature.id),
                     subject: feature.id, isOpen: false, group: .answered, proposal: nil))
         }
+        for closet in room.closets ?? [] {
+            rows.append(
+                Row(
+                    id: "closet-\(closet.id)", title: ClosetText.title(closet),
+                    detail: ClosetText.detail(closet, in: room), editor: .closet(closetID: closet.id),
+                    subject: closet.id, isOpen: false, group: .answered, proposal: nil))
+        }
         return rows
+    }
+
+    /// What the row of an opening into a closet says; `nil` for any other opening.
+    private static func closetDetail(of openingID: String, in room: Room) -> String? {
+        guard let closet = room.closet(behind: openingID), let opening = room.opening(openingID) else { return nil }
+        return ClosetText.doorDetail(closet, through: opening.kind)
     }
 
     /// The opening an issue's path names (`/openings/<n>…`), if any.

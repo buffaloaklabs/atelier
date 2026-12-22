@@ -74,6 +74,19 @@
                 }
             case .ceilingPeak:
                 PeakEditor(room: room, action: isFixing ? "Apply" : "Save", save: save)
+            case .closet:
+                // The row's words say all there is; nothing about it is asked.
+                EmptyView()
+            case .closetCeiling(let id):
+                if let closet = room.closet(id) {
+                    LengthsEditor(
+                        fields: [("Ceiling height", closet.ceilingHeight)], note: "Inside the closet.", action: "Save"
+                    ) { values in
+                        var measured = closet
+                        measured.ceilingHeight = values[0]
+                        await save(.setCloset(measured))
+                    }
+                }
             case .reimport:
                 Text("Nothing here fixes this: correct it in MagicPlan and import the plan again.")
                     .font(.caption)
