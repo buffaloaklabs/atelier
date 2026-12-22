@@ -147,6 +147,21 @@ public struct ImportLibrary: Sendable {
         return record
     }
 
+    /// The fixed objects the plan places in the found room `index` of record `id` (decision 1374), read from the stored
+    /// plan with the house's catalog names; `.none` for a capture, or a plan or record that cannot be read.
+    public func features(of index: Int, in id: String) -> FeatureReading {
+        guard let record = try? record(id), record.rooms.indices.contains(index) else { return .none }
+        let found = record.rooms[index]
+        return features(of: found, in: id, room: found.room)
+    }
+
+    /// The same for `found`, as features of `room`: the found room, perhaps with another ceiling.
+    private func features(of found: FoundRoom, in id: String, room: Room) -> FeatureReading {
+        guard let data = planXML(of: id) else { return .none }
+        return FeatureReading.read(
+            planXML: data, floor: found.floor ?? "", room: found.name, found: room, names: SymbolNames(house: house))
+    }
+
     /// Adds the found room `index` of record `id` to the house as `name`, with `ceilingHeight` (through
     /// `Room.answering(.ceilingHeight)`, so the bounds are the checklist's) and `roomType`, and marks it added. Refuses
     /// a room already added and one that does not validate. The room's `name` becomes `name` and its `id` the slug the
@@ -157,18 +172,25 @@ public struct ImportLibrary: Sendable {
     /// written (decision 1322): every recognized one by default, none for `[]`. Each attached closet's own found room
     /// gains a `ClosetAttachment` and keeps its status. One that cannot be attached is left out, and the room's log
     /// says why.
+    ///
+    /// The fixed objects `features` names, by their proposals' IDs in `features(of:in:)`, are brought in before the
+    /// closets (decision 1374), read again at `ceilingHeight` so that what hangs fits under it; none by default. Refuses
+    /// one the plan does not place in the room, and a room that would not validate with them.
     @discardableResult
     public func add(
-        _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil
+        _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil,
+        features: Set<String> = []
     ) throws(ImportLibraryError) -> HouseRoom {
         try addReporting(
-            index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType, closets: closets
+            index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType, closets: closets,
+            features: features
         ).room
     }
 
     /// `add`, with the sentence the log keeps for each closet that could not be attached.
     public func addReporting(
-        _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]?
+        _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]?,
+        features chosen: Set<String> = []
     ) throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String]) {
         var record = try record(id)
         guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
@@ -181,6 +203,14 @@ public struct ImportLibrary: Sendable {
             room = try found.room.answering(.ceilingHeight(ceilingHeight))
         } catch {
             throw .answer(error)
+        }
+        if !chosen.isEmpty {
+            let reading = features(of: found, in: id, room: room)
+            let placed = Set(reading.proposals.filter { $0.placement == .placed }.map(\.id))
+            if let missing = chosen.subtracting(placed).min() { throw .unknownFeature(missing) }
+            let (withFeatures, issues) = reading.adding(chosen, to: room).normalized()
+            if let first = issues.first { throw .roomDoesNotValidate(first) }
+            room = withFeatures
         }
         let attaching = Self.attaching(proposals, to: room)
         room = attaching.room
@@ -407,6 +437,8 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
     case roomDoesNotValidate(ValidationIssue)
     case answer(RoomAnswerError)
     case house(HouseError)
+    /// The plan does not place a fixed object of this ID in the room (decision 1374).
+    case unknownFeature(String)
     /// The found room does not adjoin the room it was to be attached to, or any (decision 1322).
     case notAdjoining(Int)
     /// A door of the plan's room that leads into the closet has no match in the house room (decision 1322).
@@ -425,6 +457,7 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
         case .roomDoesNotValidate(let issue): "Fix the room's problems first: \(issue.problem)"
         case .answer(let error): error.description
         case .house(let error): error.description
+        case .unknownFeature: "A fixed object chosen for that room is not placed in it in the import's stored plan."
         case .notAdjoining: "That room does not adjoin a room through a door."
         case .closetDoorNotInHouseRoom(let door, let room):
             "\(door) is not in \(room) as it is in the house. Update the room from this plan first."

@@ -159,7 +159,7 @@ struct CaptureMagicPlanUpdateCommandTests {
 
     @Test(arguments: [
         ["--update"], ["--house", "/nonexistent"], ["--update", "--house", "/x", "--output", "/y"],
-        ["--output", "/y", "--accept-features"], ["--output", "/y", "--dry-run"],
+        ["--accept-features"], ["--output", "/y", "--dry-run"],
         ["--update", "--house", "/x", "--found", "Made-up Living"], [], ["--output", "/y", "--take-magicplan"],
         ["--output", "/y", "--accept-name-matches"],
     ])

@@ -51,7 +51,8 @@ public enum FeatureDefaults {
     }
 }
 
-/// A fixed object MagicPlan places in a room, proposed as a `FixedFeature` on a room update's review (decision 1045).
+/// A fixed object MagicPlan places in a room, proposed as a `FixedFeature` when the room is first added (decision 1374)
+/// and on a room update's review (decision 1045).
 public struct FeatureProposal: Sendable, Equatable, Identifiable {
     public enum Placement: String, Sendable, Equatable {
         /// Inside the room's outline.
@@ -68,7 +69,7 @@ public struct FeatureProposal: Sendable, Equatable, Identifiable {
     /// MagicPlan's symbol, as written.
     public var symbol: String
     public var words: String
-    /// The feature in the found room's frame, its `id` empty until the update names it.
+    /// The feature in the found room's frame, its `id` empty until `FeatureNumbers` names it.
     public var feature: FixedFeature
     /// Whether the height is the file's; else `FeatureDefaults`', and the feature is `inferred`. A hung feature is
     /// `inferred` either way, since the file gives no height above the floor.
@@ -114,7 +115,30 @@ enum FurnitureFrame {
     }
 }
 
-/// The fixed objects of one MagicPlan room, read for a room update (decision 1045).
+/// Names features brought into a room `<kind>-<n>`, above every number any feature, reference or earlier room has used
+/// (decision 1054).
+struct FeatureNumbers {
+    private var highest: [FixedFeature.Kind: Int] = [:]
+
+    /// `usedIDs` are the IDs used besides those of the room's features and closets.
+    init(room: Room, usedIDs: Set<String> = []) {
+        let ids = usedIDs.union(room.fixedFeatures.map(\.id)).union((room.closets ?? []).map(\.id))
+        for kind in FixedFeature.Kind.allCases {
+            highest[kind] = ids.compactMap { RoomCorrespondence.number(in: $0, kind: kind.rawValue) }.max() ?? 0
+        }
+    }
+
+    /// `feature` with the next ID of its kind.
+    mutating func named(_ feature: FixedFeature) -> FixedFeature {
+        let number = highest[feature.kind, default: 0] + 1
+        highest[feature.kind] = number
+        var feature = feature
+        feature.id = "\(feature.kind.rawValue)-\(number)"
+        return feature
+    }
+}
+
+/// The fixed objects of one MagicPlan room, read for a first import (decision 1374) or a room update (decision 1045).
 public struct FeatureReading: Sendable, Equatable {
     /// In the room's furniture order.
     public var proposals: [FeatureProposal]
@@ -228,12 +252,42 @@ public struct FeatureReading: Sendable, Equatable {
         planXML data: Data, floor floorName: String, room name: String, found: Room, names: SymbolNames = .none
     ) -> FeatureReading {
         guard let file = try? MagicPlanPlanFile(data: data) else { return .none }
-        for floor in file.floors where MagicPlanImporter.floorName(floor) == floorName {
-            for (room, roomName) in zip(floor.rooms, MagicPlanImporter.roomNames(floor)) where roomName == name {
-                return read(floor: floor, room: room, found: found, names: names)
-            }
+        return read(file, floor: floorName, room: name, found: found, names: names)
+    }
+
+    /// The features of each of `rooms`, the rooms the importer found in the `plan.xml` in `data`, in their order.
+    public static func read(
+        planXML data: Data, rooms: [MagicPlanImport.Found], names: SymbolNames = .none
+    ) -> [FeatureReading] {
+        guard let file = try? MagicPlanPlanFile(data: data) else { return rooms.map { _ in .none } }
+        return rooms.map {
+            read(file, floor: $0.floor, room: $0.extracted.room.name, found: $0.extracted.room, names: names)
         }
-        return .none
+    }
+
+    /// Two floors may have one name, so of the rooms so named the one with `found`'s own uid is read, else the first.
+    private static func read(
+        _ file: MagicPlanPlanFile, floor floorName: String, room name: String, found: Room, names: SymbolNames
+    ) -> FeatureReading {
+        let named = file.floors.filter { MagicPlanImporter.floorName($0) == floorName }.flatMap { floor in
+            zip(floor.rooms, MagicPlanImporter.roomNames(floor)).filter { $0.1 == name }.map { (floor, $0.0) }
+        }
+        guard let (floor, room) = named.first(where: { $0.1.uid == found.sourceUID }) ?? named.first else {
+            return .none
+        }
+        return read(floor: floor, room: room, found: found, names: names)
+    }
+
+    /// `room`, in the frame of the room the features were read for, with the placed proposals `chosen` names as
+    /// features, named above every number the room and `usedIDs` use (`FeatureNumbers`). Unchanged when there are none.
+    public func adding(_ chosen: Set<String>, to room: Room, usedIDs: Set<String> = []) -> Room {
+        let brought = proposals.filter { $0.placement == .placed && chosen.contains($0.id) }
+        guard !brought.isEmpty else { return room }
+        var room = room
+        var numbers = FeatureNumbers(room: room, usedIDs: usedIDs)
+        for proposal in brought { room.fixedFeatures.append(numbers.named(proposal.feature)) }
+        room.schemaVersion = room.lowestSchemaVersion
+        return room
     }
 
     /// Whether a wall item is an opening, as the importer reads it (decision 358).

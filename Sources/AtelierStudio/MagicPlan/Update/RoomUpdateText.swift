@@ -113,27 +113,37 @@ public enum RoomUpdateText {
                         + "MagicPlan's place")
             case .notBroughtIn(let proposal):
                 guard let found = byID[proposal] else { continue }
-                let why =
-                    switch found.placement {
-                    case .placed: "not brought in"
-                    case .outsideRoom: "outside the room, so not brought in"
-                    case .noPosition: "no position in the plan, so not brought in"
-                    }
+                let why = whyNotBroughtIn(found.placement)
                 let place = found.placement == .placed ? " \(self.place(of: found.feature, in: plan.room))" : ""
-                parts.append("\(found.words)\(found.isExact ? "" : " (matched by name)")\(place): \(why)")
+                parts.append("\(found.words)\(matchNote(found).map { " (\($0))" } ?? "")\(place): \(why)")
             case .onlyInDrawingRoom(let featureID):
                 parts.append("\(featureID) only in Drawing Room, kept")
             }
         }
-        if plan.wallMounted > 0 {
-            parts.append(
-                "\(plan.wallMounted) wall- or ceiling-mounted object\(plan.wallMounted == 1 ? "" : "s") not brought over"
-            )
-        }
-        if plan.otherObjects > 0 {
-            parts.append("\(plan.otherObjects) other object\(plan.otherObjects == 1 ? "" : "s") not brought over")
-        }
+        parts += notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
         return parts.isEmpty ? ["none"] : parts
+    }
+
+    /// Why a proposal is not in the room: "outside the room, so not brought in".
+    public static func whyNotBroughtIn(_ placement: FeatureProposal.Placement) -> String {
+        switch placement {
+        case .placed: "not brought in"
+        case .outsideRoom: "outside the room, so not brought in"
+        case .noPosition: "no position in the plan, so not brought in"
+        }
+    }
+
+    /// "matched by name" for a proposal whose symbol the table does not name exactly; `nil` for any other.
+    static func matchNote(_ proposal: FeatureProposal) -> String? {
+        proposal.isExact ? nil : "matched by name"
+    }
+
+    /// The objects only counted: "2 wall- or ceiling-mounted objects not brought over", "1 other object not brought
+    /// over".
+    public static func notBroughtOver(wallMounted: Int, others: Int) -> [String] {
+        [(wallMounted, "wall- or ceiling-mounted object"), (others, "other object")].filter { $0.0 > 0 }.map {
+            "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s") not brought over"
+        }
     }
 
     static func pieces(_ furniture: FurnitureImportPlan) -> [String] {

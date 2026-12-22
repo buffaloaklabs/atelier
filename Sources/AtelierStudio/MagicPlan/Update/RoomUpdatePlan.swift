@@ -342,13 +342,7 @@ public struct RoomUpdatePlan: Sendable {
         var accepted = Set<String>()
         var claimed = Set<String>()
         var proposals = reading.proposals
-        var featureNumbers: [FixedFeature.Kind: Int] = [:]
-        // Above every number any feature, reference or earlier room has used (decision 1054).
-        let featureIDs = Set(old.fixedFeatures.map(\.id)).union((old.closets ?? []).map(\.id)).union(usedIDs)
-        for kind in FixedFeature.Kind.allCases {
-            featureNumbers[kind] =
-                featureIDs.compactMap { RoomCorrespondence.number(in: $0, kind: kind.rawValue) }.max() ?? 0
-        }
+        var numbers = FeatureNumbers(room: old, usedIDs: usedIDs)
         for index in proposals.indices {
             proposals[index].feature.footprint.center = proposals[index].feature.footprint.center + correspondence.shift
             let proposal = proposals[index]
@@ -378,11 +372,7 @@ public struct RoomUpdatePlan: Sendable {
                 }
                 outcomes.append(.moved(featureID: features[twin].id, proposal: proposal.id, by: distance))
             } else {
-                let kind = proposal.feature.kind
-                let n = (featureNumbers[kind] ?? 0) + 1
-                featureNumbers[kind] = n
-                var feature = proposal.feature
-                feature.id = "\(kind.rawValue)-\(n)"
+                let feature = numbers.named(proposal.feature)
                 features.append(feature)
                 outcomes.append(.added(featureID: feature.id, proposal: proposal.id))
             }
