@@ -3,7 +3,9 @@ import Foundation
 
 /// How the studio's style fit panel reads a `ProfileFit` and a report's deferrals, in the words of the CLI's
 /// `atelier profiles fit` and `atelier check --profile`, so the app and the CLI agree (decision 286). A length is in
-/// feet and inches, a share or count as the CLI prints it, and a density of lamps per 100 sq ft rather than per 10 m².
+/// feet and inches, a count as the CLI prints it, a share as a percentage rather than a fraction (decision 1250), and a
+/// density of lamps per 100 sq ft rather than per 10 m². Settings' Taste tab and `atelier taste` write targets the same
+/// way.
 public enum StyleFitText {
     /// One targeted reading as the panel shows it.
     public struct Row: Sendable, Equatable {
@@ -21,9 +23,9 @@ public enum StyleFitText {
         public var name: String
         /// The CLI's name for the reading, the measure's raw value: "seatsServed"; the row's help text.
         public var id: String
-        /// "at least 0.85", "at most 0′ 6″", "0.45 to 0.75", "exactly 1".
+        /// "at least 85%", "at most 0′ 6″", "45% to 75%", "exactly 1".
         public var target: String
-        /// "0.62", "1′ 4″", "n/a".
+        /// "62%", "1′ 4″", "n/a".
         public var reading: String
         public var status: Status
 
@@ -88,28 +90,31 @@ public enum StyleFitText {
         }
     }
 
-    /// A reading's value: a distance in feet and inches, a density per 100 sq ft to two decimals, a count as a whole
-    /// number when it is one, and a share (or a count that is not whole) to two decimals, as the CLI writes it; "n/a"
-    /// with nothing to measure.
+    /// A reading's value: a distance in feet and inches, a density per 100 sq ft to two decimals, a share as a whole
+    /// percentage, and a count as a whole number when it is one, else to two decimals; "n/a" with nothing to measure.
     public static func value(_ value: Double?, of measure: TendencyMeasure) -> String {
         guard let value else { return "n/a" }
         switch measure.unit {
         case .meters: return Length.feetAndInches(value)
         case .perTenSquareMeters: return String(format: "%.2f per 100 sq ft", perHundredSquareFeet(value))
         case .count where value == value.rounded(): return String(format: "%.0f", value)
-        case .count, .ratio: return String(format: "%.2f", value)
+        case .count: return String(format: "%.2f", value)
+        case .ratio: return percent(value)
         }
     }
 
-    /// A target's bound: as `value(_:of:)`, but a share or count without trailing zeros, as the CLI writes a target
-    /// ("at least 0.85", "exactly 1").
+    /// A target's bound: as `value(_:of:)`, but a density or count without trailing zeros ("at least 85%", "exactly 1").
     static func bound(_ value: Double, of measure: TendencyMeasure) -> String {
         switch measure.unit {
         case .meters: Length.feetAndInches(value)
         case .perTenSquareMeters: "\(number(perHundredSquareFeet(value))) per 100 sq ft"
-        case .count, .ratio: number(value)
+        case .count: number(value)
+        case .ratio: percent(value)
         }
     }
+
+    /// A share as a whole percentage: "57%" for 0.57.
+    static func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
 
     /// A number to two decimals with trailing zeros dropped, as the CLI's `ReportFormatter.number` writes it; the two
     /// are kept alike by hand, since `AtelierStudio` does not import `AtelierDesigner`.

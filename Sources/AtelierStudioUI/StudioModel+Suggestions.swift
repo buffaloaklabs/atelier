@@ -9,7 +9,11 @@
         struct SuggestionSheetState {
             var target: SuggestionTarget
             var item: PlacedItem
+            /// The style products are ranked and dismissed under: the layout's, or `nil` when it has none or has the
+            /// profile of learned targets alone, which no product is judged against (decision 1242).
             var profile: DesignProfile?
+            /// The profile the layout is scored under, which the shortlist's fit is checked with.
+            var fitProfile: DesignProfile?
             /// The profile the placed pieces are closest to, a weak term when the layout names none (decision 1067).
             var piecesProfile: DesignProfile?
             var candidates: [SuggestionCandidate] = []
@@ -98,11 +102,8 @@
                 let layout = session?.layout, let item = layout.item(itemID), let store = suggestionStore
             else { return }
             let target = SuggestionTarget(roomSlug: openRoom.slug, variant: activeVariant, itemID: itemID)
-            var state = SuggestionSheetState(
-                target: target, item: item, profile: StudioModel.profile(for: layout, in: playbook))
-            if state.profile == nil, let closest = closestStyleID {
-                state.piecesProfile = pieceStyleProfiles.first { $0.id == closest }
-            }
+            var state = SuggestionSheetState(target: target, item: item)
+            setProfiles(of: &state, for: layout)
             if let budget = try? store.budget(for: suggestionItemKey(target)) {
                 state.budget = budget
                 state.budgetText = SuggestionSheetText.budget(budget)
@@ -116,6 +117,30 @@
             // A failure is remembered while a sheet is up and asked for again when one opens (decision 1013).
             suggestionThumbnails.forgetFailures()
             suggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
+            refreshSuggestions()
+        }
+
+        /// The profiles `state`'s products are ranked and checked under, from the layout's.
+        private func setProfiles(of state: inout SuggestionSheetState, for layout: Layout) {
+            let layoutProfile = profile(for: layout)
+            state.profile = layoutProfile?.isLearnedOnly == true ? nil : layoutProfile
+            state.fitProfile = layoutProfile
+            state.piecesProfile = nil
+            if state.profile == nil, let closest = closestStyleID {
+                state.piecesProfile = pieceStyleProfiles.first { $0.id == closest }
+            }
+        }
+
+        /// The playbook was read again and the profiles named in `changed` are others now: an open sheet over a layout
+        /// under one of them loses its checks and is matched and checked again (decision 1250).
+        func recheckSuggestions(profilesChanged changed: Set<String>) {
+            guard var state = suggestionSheet, let layout = session?.layout,
+                layout.provenance.profileID.map(changed.contains) == true
+            else { return }
+            setProfiles(of: &state, for: layout)
+            for index in state.candidates.indices { state.candidates[index].fit = nil }
+            state.isChecking = !state.candidates.isEmpty
+            suggestionSheet = state
             refreshSuggestions()
         }
 
@@ -185,7 +210,7 @@
                     var candidate = candidate
                     candidate.fit = checker(
                         SuggestionMatcher.transientPiece(for: candidate, item: query.item), layout,
-                        query.target.variant, room, query.profile, query.item.id)
+                        query.target.variant, room, query.fitProfile, query.item.id)
                     return candidate
                 }
                 let checked =
@@ -313,6 +338,7 @@
                 suggestionSheet = state
                 return
             }
+            recordDismissal(of: productID, in: state)
             if state.sizeUnknown.contains(where: { $0.product.id == productID }) {
                 state.sizeUnknown.removeAll { $0.product.id == productID }
                 state.hidden.sizeUnknown -= 1
@@ -454,6 +480,7 @@
             else { return }
             let operations = SuggestionUse.operations(item: item, piece: piece)
             let outcome = await apply(operations, named: SuggestionUse.stepName(itemID: item.id))
+            if case .applied = outcome { recordUse(of: piece) }
             if outcome != nil {
                 savedSuggestions.removeAll { $0.id == id }
                 releaseSavedThumbnailsIfDone()

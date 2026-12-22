@@ -262,6 +262,22 @@
         /// stand-in judge whose model is `stand-in`, then Judge Styles of All Pieces…'s question (`ask`) or its run held
         /// on its first call (`judging`), so no model is called (decision 1396).
         var judgeAllStyles: JudgeAllStylesShot?
+        /// `--taste-script <file.json>`: a made-up taste log, ratings and accepted targets installed in a temporary
+        /// folder, which the launch also reads the owner's playbook files from, so it neither reads nor writes the
+        /// owner's (decision 1251); needs `--fixture-house`.
+        var tasteScript: URL?
+        /// `--taste-pane`: with `--taste-script`, show Settings' Taste tab as a sheet over the window.
+        var tastePane = false
+        /// `--taste-pane-section <accepted|not-proposed>`: with `--taste-pane`, open the tab scrolled to its end, with
+        /// the Not proposed group folded (`accepted`) or unfolded (`not-proposed`), since the tab is taller than its
+        /// sheet.
+        var tastePaneSection: TastePaneSection?
+
+        /// What `--taste-pane-section` shows.
+        enum TastePaneSection: String {
+            case accepted
+            case notProposed = "not-proposed"
+        }
 
         /// What `--judge-all-styles` shows.
         enum JudgeAllStylesShot: String, Sendable, Equatable {
@@ -563,8 +579,16 @@
 
         /// The suggestion options (decision 873): `--suggestion-script` needs `--fixture-house`, never `--house`, so its
         /// made-up index and its budgets and dismissals sit in a temporary folder beside a made-up house;
-        /// `--suggest` and `--suggest-saved` need it and `--room`, and exclude each other.
+        /// `--suggest` and `--suggest-saved` need it and `--room`, and exclude each other. The other options that write
+        /// made-up data, `--piece-styles`, `--taste-script` and `--catalogs-demo`, need a made-up house too.
         func checkSuggestionOptions() throws(ParseError) {
+            if tasteScript != nil && (house != nil || fixtureHouse == nil) {
+                throw .conflicting("--taste-script", house != nil ? "--house" : "without --fixture-house")
+            }
+            if tastePane && tasteScript == nil { throw .conflicting("--taste-pane", "without --taste-script") }
+            if tastePaneSection != nil && !tastePane {
+                throw .conflicting("--taste-pane-section", "without --taste-pane")
+            }
             if pieceStyles != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--piece-styles", house != nil ? "--house" : "without --fixture-house")
             }
@@ -913,6 +937,12 @@
                     let text = try value(for: argument)
                     guard let shot = JudgeAllStylesShot(rawValue: text) else { throw .invalidValue(argument, text) }
                     options.judgeAllStyles = shot
+                case "--taste-script": options.tasteScript = try fileURL(for: argument)
+                case "--taste-pane": options.tastePane = true
+                case "--taste-pane-section":
+                    let text = try value(for: argument)
+                    guard let section = TastePaneSection(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.tastePaneSection = section
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)

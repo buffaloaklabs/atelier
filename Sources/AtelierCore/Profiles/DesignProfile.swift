@@ -162,7 +162,7 @@ public struct DesignProfile: Codable, Sendable, Equatable {
                 issues.add("\(path)/measure", "repeats measure '\(tendency.measure.rawValue)'")
                 continue
             }
-            checkTendency(tendency, at: path, into: &issues)
+            DesignProfile.tendencyIssues(tendency, at: path, into: &issues)
         }
 
         if kind == .designer, living == nil {
@@ -183,7 +183,9 @@ public struct DesignProfile: Codable, Sendable, Equatable {
         return profile
     }
 
-    private func checkTendency(_ tendency: Tendency, at path: String, into issues: inout IssueList) {
+    /// Adds what is wrong with one target's bounds to `issues`: neither set, not finite, outside the measure's unit, or
+    /// a minimum above its maximum. `LearnedTargets` checks its targets with it too.
+    static func tendencyIssues(_ tendency: Tendency, at path: String, into issues: inout IssueList) {
         guard tendency.minimum != nil || tendency.maximum != nil else {
             issues.add(path, "sets neither a minimum nor a maximum")
             return

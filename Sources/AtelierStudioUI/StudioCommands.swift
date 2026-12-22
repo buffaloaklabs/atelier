@@ -194,6 +194,7 @@
                 Button("Style Gallery…") { model.openStyleGallery() }
             }
             .disabled(!model.canChangeStyle)
+            RateMenu(model: model)
             Button("Choose Piece…") { model.openPiecePicker() }
                 .disabled(!model.canChoosePiece)
             Button("Suggest…") { model.openSuggestions() }

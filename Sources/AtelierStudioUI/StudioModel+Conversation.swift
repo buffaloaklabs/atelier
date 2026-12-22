@@ -316,7 +316,7 @@
             case .apply(let operations):
                 let room = conversationRooms[turn.id]
                 let request = EditRequestRecord(words: turn.words, requested: proposal.requested)
-                let outcome = await commit(to: target) { session throws(EditSessionError) in
+                let outcome = await commit(to: target, source: .other) { session throws(EditSessionError) in
                     // Read again here, where no other edit can land between the check and the step.
                     guard session.layout == proposal.baseLayout, session.room.room == room else { return nil }
                     return try session.apply(operations, named: proposal.stepName, request: request)

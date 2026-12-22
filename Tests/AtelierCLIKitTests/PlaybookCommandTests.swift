@@ -117,6 +117,30 @@ struct PlaybookCommandTests {
         #expect(throws: (any Error).self) { try PlaybookCommand.parseAsRoot(["select", "kitchen"]) }
     }
 
+    @Test func checkReadsTheLearnedTargetsOfTheDataDirectory() throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let file = Playbook.standardLearnedTargets(environment: ["ATELIER_DATA_DIR": data.path])
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var learned = LearnedTargets()
+        learned.targets = [
+            LearnedTargets.Target(
+                tendency: Tendency(measure: .lowness, minimum: 0.6, maximum: nil),
+                acceptedAt: Date(timeIntervalSince1970: 1_790_000_000), liked: 6, disliked: 4, roomTypes: [.livingRoom])
+        ]
+        try ContractCoding.encoder.encode(learned).write(to: file)
+        let result = try run(["check"], data: data)
+        #expect(result.status == 0, "\(result.errors)")
+        #expect(result.output.contains("the personal profile 'learned-taste'"), "\(result.output)")
+
+        // A bad file is a warning, and the playbook still loads.
+        try Data("not JSON".utf8).write(to: file)
+        let bad = try run(["check"], data: data)
+        #expect(bad.status == 0, "\(bad.errors)")
+        #expect(bad.output.contains("warning  learned targets \(file.path): "), "\(bad.output)")
+        #expect(!bad.output.contains("the personal profile"), "\(bad.output)")
+    }
+
     @Test func fixturesLoadsAndLintsThePlaybook() throws {
         let good = try FixturesCommand.parse(["--root", fixturesRoot.path, "--playbook", Self.shipped.path])
         var output = ""

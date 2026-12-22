@@ -56,6 +56,7 @@ just eval run --models codex:gpt-6-astra,pcc --cases 'living-rect--*'   # run ev
 | `atelier eval solve [--cases <glob,glob>] [--seed <n>] [--name <name>] [--profile <id>]… [--profiles all]` | Solves each eval case's hand-written intent into a new run (model `none`, path `solver-hand-intent`), with no model call: the control for the intent path. A profile flag makes one run per profile. Run it from a release build, `just eval-release solve …`. |
 | `atelier eval resolve <run-dir> [--name <name>] [--seed <n>]` | Converts and solves an intent run's recorded answers again with this build into a new run (path `intent-resolved`), with no model call: the intent path measured again after a change to the conversion or the solver. Run it from a release build. |
 | `atelier eval report\|compare\|summary\|import-ratings\|ledger\|record-manual` | Rewrites a run's report, compares two runs, writes a Markdown summary, imports ratings, prints the call ledger, or counts a call made by hand. |
+| `atelier taste import-eval-ratings <run-dir>` / `taste agreement [--house <dir>] [--json]` / `taste proposals [--json]` | Reads the log of the layouts you rated, kept and deleted under `ATELIER_DATA_DIR/taste/`: adds an eval run's ratings to it, prints how far the soft score agrees with your stars, or prints the targets it proposes for your personal profile. No model call. |
 | `atelier rules [--markdown]` | Lists the design rules in catalog order. |
 | `atelier schema --output <dir>` / `--check <dir>` | Writes the contracts' JSON Schemas, or checks that a directory holds the current ones. |
 
@@ -83,7 +84,7 @@ Made-up rooms under `Fixtures/rooms/` and layouts under `Fixtures/layouts/<room>
 | `ATELIER_FIXTURES_DIR` | `Fixtures/`, found by walking up from the current directory | Where the fixture rooms and layouts live. |
 | `ATELIER_DATA_DIR` | `~/Library/Application Support/Atelier` | Where real scans, eval runs and ratings live. Nothing under it goes into git. |
 | `ATELIER_EVAL_CALL_CAP` | 100 | The most subscription-billed model calls the ledger allows. |
-| `ATELIER_PLAYBOOK_DIR` | `Playbook/`, found by walking up from the current directory | Where the shipped design playbook and profiles live. The owner's override is `ATELIER_DATA_DIR/playbook/` and the personal profile `ATELIER_DATA_DIR/profile.md`. `just eval` and `just eval-release` set it to the repo's `Playbook/`. |
+| `ATELIER_PLAYBOOK_DIR` | `Playbook/`, found by walking up from the current directory | Where the shipped design playbook and profiles live. The owner's override is `ATELIER_DATA_DIR/playbook/` and the personal profile `ATELIER_DATA_DIR/profile.md`, with the learned targets the owner accepted in `ATELIER_DATA_DIR/taste/learned.json`. `just eval` and `just eval-release` set it to the repo's `Playbook/`. |
 | `ATELIER_EVALS_DIR` | `Evals/` beside the fixtures | Where the eval cases and their reference layouts live. |
 | `ATELIER_CLAUDE_PATH`, `ATELIER_CODEX_PATH` | `~/.local/bin/claude`, `codex` on the login shell's PATH | The CLIs the subscription-billed models run. |
 

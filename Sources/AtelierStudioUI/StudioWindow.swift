@@ -144,6 +144,16 @@
             .background {
                 Color.clear.sheet(isPresented: $model.showsAccountSettings) { AccountSettingsSheet(model: model) }
             }
+            // Settings' Taste tab (decision 1251).
+            .background {
+                Color.clear.sheet(isPresented: $model.showsTaste) {
+                    if let taste = model.tasteProvider?() {
+                        TasteSettingsSheet(taste: taste, options: StudioLaunch.shared.options) {
+                            model.showsTaste = false
+                        }
+                    }
+                }
+            }
             // Settings' Catalogs pane (decision 954).
             .background {
                 Color.clear.sheet(isPresented: $model.showsCatalogs) {
