@@ -5,25 +5,17 @@ import Testing
 @testable import AtelierStudio
 
 /// The made-up plugins `--catalogs-demo` installs (decision 954): installed as an owner who accepted them, one run
-/// just now and one 40 days ago, both indexed, over a stand-in network.
+/// just now and one 40 days ago, both indexed, over a stand-in network. The demo blocks its thread until a task of its own
+/// ends, as it may on the main thread at launch, so the tests make it on a thread of its own.
 @Suite("CatalogsDemo")
 struct CatalogsDemoTests {
-    /// Runs `body` on a thread outside the shared pool. The demo blocks its thread until a task of its own ends, as it
-    /// may on the main thread at launch; on a pooled thread it could hold the last one, which that task needs, and the
-    /// whole test run would stop.
-    private static func onItsOwnThread(_ body: @escaping @Sendable () throws -> Void) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            Thread { continuation.resume(with: Result { try body() }) }.start()
-        }
-    }
-
     @Test func twoPluginsAreInstalledRunAndIndexed() async throws {
         let data = FileManager.default.temporaryDirectory.appending(
             path: "catalogs-demo-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: data) }
         let suggestions = SuggestionStore(dataDirectory: data)
         let now = Date(timeIntervalSince1970: 1_797_315_300)
-        try await Self.onItsOwnThread {
+        try await onItsOwnThread {
             try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
         }
         let rows = try PluginSummary.read(
@@ -51,7 +43,7 @@ struct CatalogsDemoTests {
         defer { try? FileManager.default.removeItem(at: data) }
         let suggestions = SuggestionStore(dataDirectory: data)
         let now = Date(timeIntervalSince1970: 1_797_315_300)
-        try await Self.onItsOwnThread {
+        try await onItsOwnThread {
             try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
             try CatalogsDemo.publishUpdate(of: "example-home", in: data)
         }
