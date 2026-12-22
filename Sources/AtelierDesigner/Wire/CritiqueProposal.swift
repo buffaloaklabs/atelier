@@ -138,17 +138,19 @@ public struct ProposedEditWithAdds: Sendable, Equatable {
 
     /// The edit operation this revision states in `layout`, the candidate as the revisions before it left it, or why it
     /// states none. An `add` becomes a `place` of the item `placer` finds a place for; it is an issue when it names no
-    /// kind or no zone of the layout, or when nowhere takes the item. Every other operation converts as `ProposedEdit`
+    /// kind or no zone of the layout, when nowhere takes the item, or when the task was canceled before a place was found.
+    /// The critic's own words in an issue are cleaned and cut at 60 characters, since the studio shows them. Every other operation converts as `ProposedEdit`
     /// does.
     public func converted(
         placer: any CriticAddPlacing, layout: Layout, room: PreparedRoom, profile: DesignProfile?
     ) -> (EditOperation?, ValidationIssue?) {
+        func quoted(_ text: String) -> String { QuotedName.clean(text, maximumLength: 60) }
         guard Self.operations.contains(operation) else {
             return (
                 nil,
                 ValidationIssue(
                     path: "/operation",
-                    problem: "is '\(operation)'; a revision may only move, rotate, remove or add an item")
+                    problem: "is '\(quoted(operation))'; a revision may only move, rotate, remove or add an item")
             )
         }
         guard operation == "add" else {
@@ -160,7 +162,7 @@ public struct ProposedEditWithAdds: Sendable, Equatable {
                 nil,
                 ValidationIssue(
                     path: "/kind",
-                    problem: kind.flatMap { $0.isEmpty ? nil : "is '\($0)', which is not a kind of furniture" }
+                    problem: kind.flatMap { $0.isEmpty ? nil : "is '\(quoted($0))', which is not a kind of furniture" }
                         ?? "is missing; an add names a kind of furniture and a zone")
             )
         }
@@ -172,7 +174,9 @@ public struct ProposedEditWithAdds: Sendable, Equatable {
         }
         guard layout.zone(zoneID) != nil else {
             return (
-                nil, ValidationIssue(path: "/zoneID", problem: "is '\(zoneID)', which is not a zone of the layout")
+                nil,
+                ValidationIssue(
+                    path: "/zoneID", problem: "is '\(quoted(zoneID))', which is not a zone of the layout")
             )
         }
         guard let item = placer.place(kind: kind, zoneID: zoneID, in: layout, room: room, profile: profile) else {
@@ -180,7 +184,9 @@ public struct ProposedEditWithAdds: Sendable, Equatable {
                 nil,
                 ValidationIssue(
                     path: "/kind",
-                    problem: "is '\(kind.rawValue)', and nowhere takes one without failing a hard rule")
+                    problem: Task.isCancelled
+                        ? "is '\(kind.rawValue)', and the search for its place was stopped"
+                        : "is '\(kind.rawValue)', and nowhere takes one without failing a hard rule")
             )
         }
         return (.place(item: item), nil)

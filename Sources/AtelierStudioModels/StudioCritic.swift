@@ -83,6 +83,28 @@
                 outcome, refusal: outcome.stopReason == .accountingRefused ? refusal.withLock { $0 } : nil)
         }
 
+        /// Why each revision that made no operation was not applied (decision 1217), from its issue at
+        /// `/revisions/<i>/<field>`: "Revision 0: the kind is 'bed', and nowhere takes one without failing a hard rule."
+        /// Numbered as the refusals are, on one line of at most 200 characters, since an issue may quote the critic.
+        static func notApplied(_ issues: [ValidationIssue]) -> [String] {
+            issues.compactMap { issue in
+                let path = issue.path.split(separator: "/")
+                guard path.count >= 2, path[0] == "revisions" else { return nil }
+                let field =
+                    switch path.last {
+                    case "operation": "the operation "
+                    case "itemID": "the item "
+                    case "kind": "the kind "
+                    case "zoneID": "the zone "
+                    case "x", "z": "the position "
+                    case "yawDegrees": "the turn "
+                    default: ""
+                    }
+                let problem = QuotedName.clean(issue.problem, maximumLength: 200)
+                return "Revision \(path[1]): \(field)\(problem)" + (problem.hasSuffix(".") ? "" : ".")
+            }
+        }
+
         static func summary(_ outcome: CritiqueOutcome, refusal: String?) -> CritiqueSummary {
             CritiqueSummary(
                 rounds: outcome.rounds.map { round in
@@ -98,7 +120,7 @@
                                     DesignFailure(
                                         kind: DesignFailure.Kind(rawValue: $0.kind.rawValue) ?? .transport,
                                         message: $0.message)
-                                })
+                                }, notApplied: notApplied(review.issues))
                         })
                 },
                 chosen: outcome.chosenID, chosenLayout: outcome.chosen, rationale: outcome.rationale,

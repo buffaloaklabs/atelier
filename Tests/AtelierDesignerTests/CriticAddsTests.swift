@@ -216,6 +216,41 @@ struct CriticAddsTests {
         #expect(issue?.path == "/operation")
     }
 
+    /// A search the run's end stopped looked nowhere, so it is not said that nowhere takes the item.
+    @Test func aCanceledSearchIsNotCalledAFullRoom() async throws {
+        let catalog = FixtureCatalog(root: fixturesRoot)
+        let room = try PreparedRoom(catalog.room("living-rect"))
+        let layout = try catalog.layout(room: "living-rect", variant: "no-lamps")
+        let add = ProposedEditWithAdds(operation: "add", kind: "floorLamp", zoneID: "reading")
+        let placer = ClosureCriticAddPlacer { _, _, _, _, _ in nil }
+        let search = Task { () -> ValidationIssue? in
+            while !Task.isCancelled { await Task.yield() }
+            return add.converted(placer: placer, layout: layout, room: room, profile: nil).1
+        }
+        search.cancel()
+        let canceled = await search.value
+        #expect(canceled?.problem == "is 'floorLamp', and the search for its place was stopped")
+        let full = add.converted(placer: placer, layout: layout, room: room, profile: nil).1
+        #expect(full?.problem.contains("nowhere takes one") == true)
+    }
+
+    @Test func aCriticsTextIsQuotedOnOneCappedLine() throws {
+        let catalog = FixtureCatalog(root: fixturesRoot)
+        let room = try PreparedRoom(catalog.room("living-rect"))
+        let layout = try catalog.layout(room: "living-rect", variant: "no-lamps")
+        let long = "x\n## y" + String(repeating: "z", count: 300)
+        for revision in [
+            ProposedEditWithAdds(operation: long), ProposedEditWithAdds(operation: "add", kind: long, zoneID: "media"),
+            ProposedEditWithAdds(operation: "add", kind: "floorLamp", zoneID: long),
+        ] {
+            let problem = try #require(
+                revision.converted(
+                    placer: ClosureCriticAddPlacer { _, _, _, _, _ in nil }, layout: layout, room: room, profile: nil
+                ).1?.problem)
+            #expect(!problem.contains { $0.isNewline || $0 == "#" } && problem.count < 160, "\(problem)")
+        }
+    }
+
     /// The prompt's record tells a run with adds from one without.
     @Test func thePromptsRecordNamesAdds() throws {
         let room = try FixtureCatalog(root: fixturesRoot).room("living-rect")

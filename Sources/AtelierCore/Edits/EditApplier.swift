@@ -5,8 +5,9 @@ import Foundation
 /// Operations apply in order, each to the layout as the earlier ones left it. `move`, `rotate`, `remove`, `lock`,
 /// `unlock`, `resize`, `place`, `setProfile`, `setPiece`, `setSurfaces`, `setCoverings` and `setZonePurpose` are
 /// supported; every other case (`swap`, `add`, `restyle`, `changeZoneIntent` and `tryAlternative`) is refused as
-/// `unsupported`. The critic proposes only `move`, `rotate` and `remove` (`ProposedEdit`); the other nine are a
-/// person's (decisions 251, 285, 306, 763, 883 and 1201).
+/// `unsupported`. The critic proposes `move`, `rotate` and `remove` (`ProposedEdit`), and where adds are allowed an
+/// item Core sizes and places, which arrives here as a `place` (`ProposedEditWithAdds`, decision 1217); the other eight
+/// are a person's (decisions 251, 285, 306, 763, 883 and 1201).
 /// An operation is refused, and the layout left as it was, when it names no item in the layout (`unknownItem`), a
 /// locked item or an item carrying a locked rider (`lockedItem`, so every kept item), a position, yaw or size that is
 /// not finite (`notFinite`), a position outside the room (`outsideRoom`), a yaw the item may not take

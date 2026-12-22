@@ -117,6 +117,24 @@
             #expect(lamp.placedBy == .user)
         }
 
+        /// An add nowhere takes, or that names no kind, is said in Core's words, on one capped line.
+        @Test func anAddThatWasNotPlacedSaysWhy() async throws {
+            let model = ScriptedLanguageModel(responses: [
+                ScriptedCritiqueAnswers.revise(
+                    ScriptedCritiqueAnswers.add("bed", zone: "media"),
+                    ScriptedCritiqueAnswers.add("made-up-kind", zone: "media")),
+                ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("no-lamps"),
+            ])
+            let summary = await critic(model).critique(try call(["no-lamps"])) { _ in }
+            let review = try #require(summary.rounds.first?.reviews.first)
+            #expect(review.applied == 0)
+            #expect(
+                review.notApplied == [
+                    "Revision 0: the kind is 'bed', and nowhere takes one without failing a hard rule.",
+                    "Revision 1: the kind is 'made-up-kind', which is not a kind of furniture.",
+                ])
+        }
+
         @Test func theBudgetStopsTheLoop() async throws {
             let model = ScriptedLanguageModel(responses: [
                 ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("good"),
