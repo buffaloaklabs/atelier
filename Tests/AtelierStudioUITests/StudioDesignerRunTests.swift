@@ -1,11 +1,11 @@
 #if os(macOS)
     import AppKit
     import AtelierCore
-    import AtelierStudio
     import Foundation
     import Synchronization
     import Testing
 
+    @testable import AtelierStudio
     @testable import AtelierStudioUI
 
     /// Designer and critique runs in the window's model, over stand-in services: no model is called (decision 376).
@@ -426,6 +426,180 @@
             #expect(extractor.sawCancel)
             #expect(model.extractionTask == nil)
             #expect(model.quitQuestion == nil)
+        }
+
+        // MARK: A saved card's products (decision 1234)
+
+        private static let japandi = "japandi-20261205-1432"
+
+        /// `open` with the made-up suggestion index installed and a stand-in fit check.
+        private func openWithIndex(_ designer: StandIn) async throws -> StudioModel {
+            let model = await open(designer: designer)
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = store
+            model.pieceFitChecker = StudioProductsTests.fits
+            return model
+        }
+
+        /// A finished run with one saved card, its products built.
+        private func savedRun() async throws -> StudioModel {
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            await model.waitForCardProducts()
+            return model
+        }
+
+        @Test func aSavedCardShowsItsProductsWhenTheIndexIsSet() async throws {
+            let model = try await openWithIndex(
+                StandIn(["japandi": .layout("style-japandi"), "none": .layout("good")]))
+            await start(model, styles: ["japandi", nil])
+            await model.waitForRun()
+            await model.waitForCardProducts()
+            let cards = try #require(model.designRun?.cards)
+            #expect(cards.count == 2)
+            for card in cards {
+                let variant = try #require(card.variant)
+                #expect(card.products?.hasPrefix("Products: ") == true)
+                let plan = try #require(await model.productPlanSummary(room: "living-rect", variant: variant))
+                #expect(plan.coveredItemCount > 0)
+                #expect(card.products == ProductPlanText.summary(plan))
+                // The run's card gives way to the layout's own, which carries the line.
+                #expect(model.productsCard(forVariant: variant)?.id == card.id)
+            }
+            #expect(model.runCards.isEmpty)
+            #expect(model.showsCardProducts)
+            #expect(model.productsCard(forVariant: "good") == nil)
+            #expect(model.mode == .edit && model.activeVariant == "good")
+        }
+
+        @Test func noIndexNoLine() async throws {
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            for store in [nil, SuggestionStore(dataDirectory: try temporaryDirectory())] {
+                model.suggestionStore = store
+                await start(model, styles: ["japandi"])
+                await model.waitForRun()
+                await model.waitForCardProducts()
+                let card = try #require(model.designRun?.cards.first)
+                #expect(card.variant != nil && card.products == nil)
+                #expect(!model.showsCardProducts)
+            }
+        }
+
+        @Test func theSummaryReadsNoPage() async throws {
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            var services = try ScriptedListingServices(
+                script: ListingScript(page: "listings/pages/jsonld-product-3dmodel.page.json"),
+                fixtures: try FixtureCatalog(),
+                assets: try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets")),
+                catalogURL: try temporaryDirectory().appending(path: "catalog")
+            ).services
+            let loader = StudioProductsTests.CountingPageLoader()
+            services.pageLoader = loader
+            model.listingServices = services
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products != nil)
+            #expect(loader.loads == 0)
+            #expect(model.listingRows.isEmpty)
+        }
+
+        @Test func clickingTheLineOpensProductsOnThatVariant() async throws {
+            let model = try await savedRun()
+            #expect(model.activeVariant == "good")
+            model.openCardProducts(0)
+            #expect(model.activeVariant == Self.japandi)
+            #expect(model.mode == .products)
+            #expect(model.products?.variant == Self.japandi)
+            await model.waitForProductPlan()
+            #expect(model.products?.plan.map(ProductPlanText.summary) == model.designRun?.cards.first?.products)
+
+            // With Products open on another layout, the click moves it; on the same one, it stays as it is.
+            model.selectVariant("no-lamps")
+            model.openCardProducts(0)
+            #expect(model.mode == .products && model.products?.variant == Self.japandi)
+            await model.waitForProductPlan()
+            let generation = model.productsGeneration
+            model.openCardProducts(0)
+            #expect(model.productsGeneration == generation)
+        }
+
+        /// The line is the layout's own even when the owner changed rooms: the click goes back to its room.
+        @Test func aCardOfAnotherRoomIsBuiltAndOpensThere() async throws {
+            let designer = StandIn(["japandi": .gated])
+            let model = try await openWithIndex(designer)
+            await start(model, styles: ["japandi"])
+            try await designer.waitForCalls(1)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            designer.openGate()
+            await model.waitForRun()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products?.hasPrefix("Products: ") == true)
+            #expect(model.selectedRoom == "bedroom-rect" && !model.showsCardProducts)
+            model.openCardProducts(0)
+            #expect(model.selectedRoom == "living-rect" && model.activeVariant == Self.japandi)
+            #expect(model.mode == .products && model.products?.roomSlug == "living-rect")
+            await model.waitForVariants()
+            #expect(model.productsCard(forVariant: Self.japandi) != nil)
+        }
+
+        /// Products never opens on a layout other than the card's: not when it cannot be read, and nothing changes
+        /// while a sheet holds the window.
+        @Test func aClickThatCannotOpenTheLayoutOpensNoProducts() async throws {
+            let model = try await savedRun()
+            model.showsStyleGallery = true
+            model.openCardProducts(0)
+            #expect(model.activeVariant == "good" && model.mode == .edit && model.products == nil)
+            model.showsStyleGallery = false
+            await model.deleteVariant(Self.japandi)
+            model.openCardProducts(0)
+            #expect(model.activeVariant == "good" && model.mode == .edit && model.products == nil)
+            #expect(model.notice != nil)
+        }
+
+        /// A build still under way when its run is dismissed or replaced writes to no card, the next run's included.
+        @Test(arguments: [false, true]) func aBuildOutlivingItsRunIsDropped(replaced: Bool) async throws {
+            let model = try await openWithIndex(
+                StandIn(["japandi": .layout("style-japandi"), "none": .layout("good")]))
+            let gate = StudioProductsTests.FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await start(model, styles: ["japandi", nil])
+            await model.waitForRun()
+            // The build runs on its own; a loaded machine may take a while to reach its first check.
+            for _ in 0..<6_000 where gate.calls == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(gate.calls == 1)
+            let build = try #require(model.cardProductsTask)
+            model.dismissRun()
+            #expect(model.designRun == nil && model.cardProductsTask == nil)
+            if replaced {
+                // The next run builds no products of its own.
+                model.suggestionStore = nil
+                await start(model, styles: ["japandi", nil])
+                await model.waitForRun()
+            }
+            gate.open()
+            await build.value
+            // The check under way was the last: neither the rest of that plan nor the second card's was built.
+            #expect(gate.calls == 1)
+            #expect(model.designRun?.cards.allSatisfy { $0.variant != nil && $0.products == nil } ?? !replaced)
+        }
+
+        /// Products builds the layout's plan again after each change, and the card's line follows it.
+        @Test func theLineFollowsProducts() async throws {
+            let model = try await savedRun()
+            let before = try #require(model.designRun?.cards.first?.products)
+            model.openCardProducts(0)
+            await model.waitForProductPlan()
+            await model.apply(.remove(itemID: "sofa-1"))
+            await model.waitForProductPlan()
+            let plan = try #require(model.products?.plan)
+            #expect(ProductPlanText.summary(plan) != before)
+            #expect(model.designRun?.cards.first?.products == ProductPlanText.summary(plan))
         }
 
         /// Waits until `condition` holds, a turn of the main actor at a time, for at most two seconds.

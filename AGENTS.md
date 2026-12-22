@@ -309,7 +309,7 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           gallery's sheet) and `StylePhotoImages` (its thumbnails, decoded off the main actor and
                           cached), `RepairSheet`, `ImproveSheet` and
                           `ImproveText`, `CompareAllView`, `DesignerSheet` (the brief, styles, model and method),
-                          `RunCards` (a run's cards in the strip), `CritiqueSheet` (the critique's setup and its
+                          `RunCards` (a run's cards in the strip, and a saved result's products line; decision 1234), `CritiqueSheet` (the critique's setup and its
                           result, the critic's words set apart), `ModelCallsView` (the session's calls, the ledger's
                           counts and the models), `StudioCommands` (the Edit menu's Undo, Redo and Delete, the View
                           menu's sidebar item, File > Import… and Export USDZ…, the Layout menu and the Designer

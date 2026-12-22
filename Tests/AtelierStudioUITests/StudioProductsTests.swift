@@ -52,7 +52,7 @@
         }
 
         /// A stand-in fit check that says every candidate fits as the layout is.
-        nonisolated private static let fits: ProductFitChecking = { piece, layout, variant, room, _, preferred in
+        nonisolated static let fits: ProductFitChecking = { piece, layout, variant, room, _, preferred in
             PieceFitCell(
                 variant: variant, pieceID: piece.id, itemID: preferred, verdict: .fits(plainScore: 0.9),
                 layout: layout,
@@ -61,7 +61,7 @@
 
         /// A fit check held at a gate, so a plan's build is under way for as long as a test needs it to be, however
         /// loaded the machine. Builds run detached, so a check held blocks nothing on the main actor.
-        private final class FitGate: @unchecked Sendable {
+        final class FitGate: @unchecked Sendable {
             private let condition = NSCondition()
             private var isOpen = false
             private var count = 0
@@ -474,6 +474,64 @@
             #expect(model.listingRows.isEmpty)
             #expect(await model.productPlanSummary(room: "living-rect", variant: "no-lamps") != nil)
             #expect(loader.loads == 0 && extractor.calls == 0)
+        }
+
+        /// A design run may finish after the owner chose another room: its layout is read from its own room's store.
+        @Test func theSummaryReadsARoomOtherThanTheOpenOne() async throws {
+            let (model, _, _) = try await openGood()
+            let plan = try await enter(model)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            let heights = Mutex<Set<Double>>([])
+            model.pieceFitChecker = { piece, layout, variant, room, profile, preferred in
+                heights.withLock { _ = $0.insert(room.room.ceilingHeight) }
+                return StudioProductsTests.fits(piece, layout, variant, room, profile, preferred)
+            }
+            let summary = try #require(await model.productPlanSummary(room: "living-rect", variant: "good"))
+            #expect(summary.variant == "good")
+            #expect(summary.rows.map(\.id) == plan.rows.map(\.id))
+            #expect(ProductPlanText.summary(summary) == ProductPlanText.summary(plan))
+            // Checked in the living room, not in the bedroom that is open.
+            let living = try house.store(forRoom: "living-rect").room().ceilingHeight
+            #expect(heights.withLock { $0 } == [living])
+            #expect(model.openRoom?.slug == "bedroom-rect" && model.mode == .edit && model.products == nil)
+            #expect(await model.productPlanSummary(room: "no-such-room", variant: "good") == nil)
+            #expect(await model.productPlanSummary(room: "living-rect", variant: "no-such-layout") == nil)
+        }
+
+        /// With no index written there is no plan to sum up, rather than one of nothing.
+        @Test func theSummaryNeedsAnIndex() async throws {
+            let (model, _, _) = try await openGood()
+            model.suggestionStore = SuggestionStore(dataDirectory: try temporaryDirectory())
+            #expect(await model.productPlanSummary(room: "living-rect", variant: "good") == nil)
+        }
+
+        /// The weak style term is the summed-up layout's own pieces', not the open layout's (decision 1067).
+        @Test func aLayoutNotOpenIsRankedUnderItsOwnPieces() async throws {
+            let playbook = try Playbook.load(from: repoRoot.appending(path: "Playbook"))
+            let model = StudioModel(house: house, playbook: playbook)
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            model.suggestionStore = store
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.markPieceStyle("japandi", as: .typical, of: "harbor-sofa")
+            let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            let room = try #require(model.openRoom).room
+            let plain = try #require(model.session?.layout)
+            await model.apply(.setPiece(itemID: "sofa-1", piece: PieceAssignment(piece)))
+            let styled = try #require(model.session?.layout)
+            #expect(model.closestStyleID == "japandi")
+            func closest(_ layout: Layout) -> String? {
+                model.productPlanContext(
+                    room: room, slug: "living-rect", variant: "other", layout: layout, store: store, thumbnails: false
+                ).piecesProfile?.id
+            }
+            #expect(closest(styled) == "japandi")
+            #expect(closest(plain) == nil)
+            await model.undo()
+            await model.waitForQueuedCommits()
+            #expect(closest(plain) == nil)
+            #expect(closest(styled) == "japandi")
         }
 
         // MARK: What the rows may do while a plan is out of date (decision 1233)

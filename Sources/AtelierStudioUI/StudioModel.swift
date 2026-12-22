@@ -758,7 +758,16 @@
         @ObservationIgnored let critic: (any CritiqueCalling)?
         @ObservationIgnored let calls: (any CallLedgerReading)?
         /// The designer or critique run, under way or finished, whose cards the strip shows.
-        var designRun: DesignRunState?
+        var designRun: DesignRunState? {
+            didSet {
+                // Products still being summed up for a run dismissed or replaced are dropped (decision 1234).
+                if oldValue?.id != designRun?.id { dropCardProducts() }
+            }
+        }
+        /// Builds the saved cards' products one after another; `nil` when none is waiting (decision 1234).
+        @ObservationIgnored var cardProductsTask: Task<Void, Never>?
+        /// The saved cards whose products are still to be built, in the order saved.
+        @ObservationIgnored var cardProductsQueue: [(cardID: Int, variant: String)] = []
         var designerSheet: DesignerSheetState?
         var critiqueSheet: CritiqueSheetState?
         var showsCritiqueResult = false

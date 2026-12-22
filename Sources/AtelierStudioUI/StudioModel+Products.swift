@@ -229,6 +229,7 @@
                 state.pageSizesProblem = build.pageSizesProblem
                 state.now = build.now
                 state.problem = nil
+                showProducts(build.plan, onCardOf: variant, room: slug)
                 if let selected = state.selectedRowID, !build.plan.rows.contains(where: { $0.id == selected }) {
                     state.selectedRowID = nil
                 }
@@ -293,7 +294,12 @@
         ) -> ProductPlanContext {
             let profile = StudioModel.profile(for: layout, in: playbook)
             var piecesProfile: DesignProfile?
-            if profile == nil, let closest = closestStyleID {
+            if profile == nil {
+                // The layout's own pieces, which are the open layout's only when it is the one planned (decision 1234).
+                let closest =
+                    layout == session?.layout
+                    ? closestStyleID
+                    : PieceStyleBlend.measure(layout, pieces: pieces, profiles: pieceStyleProfiles).closest?.profileID
                 piecesProfile = pieceStyleProfiles.first { $0.id == closest }
             }
             return ProductPlanContext(
@@ -378,33 +384,32 @@
             return build
         }
 
-        /// The plan of any room's layout, built off the main actor from the index alone, for a design run's card; the
-        /// open session's layout when the variant is open, else the stored one. Deletes no pin. `nil` with no index or
-        /// when the room or layout cannot be read.
+        /// The plan of any room's layout, read and built off the main actor from the index alone, for a design run's
+        /// card; the session's layout when the variant is open, else the stored one. Deletes no pin. `nil` with no index
+        /// written, when the room or layout cannot be read, or when its task was canceled.
         func productPlanSummary(room slug: String, variant: String) async -> ProductPlan? {
-            guard let store = suggestionStore else { return nil }
-            let room: PreparedRoom
-            let layout: Layout
-            if let openRoom, openRoom.slug == slug {
-                room = openRoom.room
-                if let session = sessions[StudioModel.key(slug, variant)] {
-                    layout = session.layout
-                } else {
-                    guard let stored = try? openRoom.store.layout(variant: variant) else { return nil }
-                    layout = stored
+            guard let store = suggestionStore, store.hasIndex else { return nil }
+            let openedRoom = openRoom?.slug == slug ? openRoom?.room : nil
+            let openedLayout = sessions[StudioModel.key(slug, variant)]?.layout
+            let house = house
+            let reading = Task.detached(priority: .utility) { () -> (room: PreparedRoom, layout: Layout)? in
+                do {
+                    let project = try house.store(forRoom: slug)
+                    let room = try openedRoom ?? PreparedRoom(try project.room())
+                    return (room, try openedLayout ?? project.layout(variant: variant))
+                } catch {
+                    return nil
                 }
-            } else {
-                guard let project = try? house.store(forRoom: slug), let read = try? project.room(),
-                    let prepared = try? PreparedRoom(read), let stored = try? project.layout(variant: variant)
-                else { return nil }
-                room = prepared
-                layout = stored
             }
+            guard let read = await reading.value, !Task.isCancelled else { return nil }
             let context = productPlanContext(
-                room: room, slug: slug, variant: variant, layout: layout, store: store, thumbnails: false)
-            return await Task.detached(priority: .utility) {
-                try? StudioModel.buildProductPlan(context)?.plan
-            }.value
+                room: read.room, slug: slug, variant: variant, layout: read.layout, store: store, thumbnails: false)
+            let building = Task.detached(priority: .utility) { try? StudioModel.buildProductPlan(context)?.plan }
+            return await withTaskCancellationHandler {
+                await building.value
+            } onCancel: {
+                building.cancel()
+            }
         }
 
         // MARK: Acting on rows
