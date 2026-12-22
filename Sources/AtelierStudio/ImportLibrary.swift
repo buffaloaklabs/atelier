@@ -74,7 +74,11 @@ public struct ImportLibrary: Sendable {
         else { return ([], []) }
         var records: [ImportRecord] = []
         var problems: [String] = []
-        for name in names.sorted() where !name.hasPrefix(".") && name != SymbolNames.fileName {
+        // The names file stands beside the imports, and so does iCloud's copy of it (decision 752).
+        let copies = ConflictCopies.find(in: url, listed: [], subfolders: []).map(\.lastPathComponent)
+            .filter { ConflictCopies.originalName(of: $0) == SymbolNames.fileName }
+        let skipped = Set(copies + [SymbolNames.fileName])
+        for name in names.sorted() where !name.hasPrefix(".") && !skipped.contains(name) {
             do throws(ImportLibraryError) {
                 records.append(try record(name))
             } catch {

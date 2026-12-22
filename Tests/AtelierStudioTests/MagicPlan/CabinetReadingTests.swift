@@ -146,7 +146,11 @@ struct CabinetReadingTests {
             // Along the wall at x = 5.
             base(at: Vec2(x: 4.7, z: 0.45), angle: 1.5708, width: 0.9, uid: "mu-b"),
             // Turned 45°, as near one wall as the other: the lower wall index.
-            base(at: Vec2(x: 0.4243, z: 3.5757), angle: 0.7854, uid: "mu-c"),
+            .plain(
+                "basecabinet15.us", width: 0.4, depth: 0.4, height: 0.9, at: Vec2(x: 0.2828, z: 3.7172), angle: 0.7854,
+                uid: "mu-c"),
+            // The same, too deep for its back to reach either wall once turned: it stays across the corner.
+            base(at: Vec2(x: 4.5757, z: 3.5757), angle: 0.7854, uid: "mu-d"),
         ]
         let (forward, room) = try reading(furniture)
         let (backward, _) = try reading(furniture.reversed())
@@ -159,6 +163,7 @@ struct CabinetReadingTests {
         let first = try #require(
             room.walls.first { abs($0.inwardNormal.x - 1) < 1e-6 || abs($0.inwardNormal.z + 1) < 1e-6 })
         #expect(isClose(forward.proposals[2].feature.footprint.forward, first.inwardNormal))
+        #expect(abs(forward.proposals[3].feature.footprint.yawDegrees - 315) < 0.01)
     }
 
     @Test func aCabinetTwoCentimetersThroughTheWallIsSlidIn() throws {
@@ -186,6 +191,45 @@ struct CabinetReadingTests {
         #expect(reading.proposals.map(\.placement) == [.outsideRoom, .outsideRoom, .outsideRoom])
         #expect(reading.proposals.allSatisfy { $0.slid == nil && !$0.isRecommended })
         #expect(isClose(reading.proposals[0].feature.footprint.center, Vec2(x: 2, z: 0.24)))
+    }
+
+    /// A peninsula stands end-on to its wall: turned, its back would be far into the room.
+    @Test func aPeninsulaIsNotSwungIntoTheRoom() throws {
+        let proposal = try #require(
+            try reading([base(at: Vec2(x: 0.93, z: 2), width: 1.8)]).reading.proposals.first)
+        #expect(proposal.placement == .placed && proposal.slid == nil)
+        let expected = OrientedBox(center: Vec2(x: 0.93, z: 2), width: 1.8, depth: 0.6, yawDegrees: 0)
+        #expect(zip(proposal.feature.footprint.corners, expected.corners).allSatisfy { isClose($0, $1) })
+    }
+
+    /// At a run's end, nearer the side wall than its own: turned to the side wall, it would leave the room.
+    @Test(arguments: [(0.3, Vec2(x: 0.16, z: 0.35)), (0.8, Vec2(x: 0.4, z: 0.33))])
+    func aCabinetAtARunsEndBacksOntoItsOwnWall(width: Double, center: Vec2) throws {
+        let proposal = try #require(try reading([base(at: center, width: width)]).reading.proposals.first)
+        #expect(proposal.placement == .placed && proposal.slid == nil)
+        let expected = OrientedBox(center: Vec2(x: center.x, z: 0.3), width: width, depth: 0.6, yawDegrees: 0)
+        #expect(zip(proposal.feature.footprint.corners, expected.corners).allSatisfy { isClose($0, $1) })
+    }
+
+    @Test func aCabinetPastBothWallsOfACornerIsSlidFromBoth() throws {
+        func island(_ center: Vec2) -> Furniture { .plain("islandkitchen", width: 1.2, depth: 0.6, at: center) }
+        let (reading, _) = try reading([
+            island(Vec2(x: 0.57, z: 0.26)), base(at: Vec2(x: 4.74, z: 0.27)), island(Vec2(x: 0.54, z: 0.28)),
+        ])
+        #expect(reading.proposals.map(\.placement) == [.placed, .placed, .outsideRoom])
+        #expect(isClose(reading.proposals[0].feature.footprint.center, Vec2(x: 0.6, z: 0.3)))
+        #expect(isClose(reading.proposals[1].feature.footprint.center, Vec2(x: 4.7, z: 0.3)))
+        for proposal in reading.proposals.prefix(2) { #expect(abs((proposal.slid ?? 0) - 0.05) < 1e-6) }
+        #expect(reading.proposals[2].slid == nil)
+    }
+
+    /// Drawn too far through the wall it runs along, a narrow cabinet is not turned to the side wall instead.
+    @Test func aCabinetSixCentimetersThroughInACornerIsOutside() throws {
+        let proposal = try #require(
+            try reading([base(at: Vec2(x: 0.25, z: 0.24), width: 0.5)]).reading.proposals.first)
+        #expect(proposal.placement == .outsideRoom)
+        #expect(isClose(proposal.feature.footprint.center, Vec2(x: 0.25, z: 0.24)))
+        #expect(proposal.feature.footprint.yawDegrees == 0)
     }
 
     // MARK: Heights
@@ -252,6 +296,17 @@ struct CabinetReadingTests {
         #expect(reading.proposals.allSatisfy { $0.placement == .placed })
     }
 
+    /// The one that is brought in carries the uid, so a later update finds it.
+    @Test func aRepeatedUIDGoesToTheFirstPlaced() throws {
+        let outside = Vec2(x: 2, z: -1)
+        let (reading, _) = try reading([
+            base(at: outside, uid: "mu-1"), base(at: Vec2(x: 2, z: 0.3), uid: "mu-1"),
+            base(at: Vec2(x: 3, z: 0.3), uid: "mu-1"), base(at: outside, uid: "mu-2"), base(at: outside, uid: "mu-2"),
+        ])
+        #expect(reading.proposals.map(\.id) == ["mu-1", "mu-1#2", "mu-1#3", "mu-2", "mu-2#2"])
+        #expect(reading.proposals.map(\.feature.sourceUID) == [nil, "mu-1", nil, "mu-2", nil])
+    }
+
     @Test func aMadeUpIDIsNeverASourceUID() throws {
         let bare = Furniture(
             symbol: "basecabinet", symbolOnElement: true, symbolOnInstance: false, hasInstance: false, width: "0.6",
@@ -298,6 +353,19 @@ struct CabinetReadingTests {
         #expect(named.others == 0)
         let stove = try reading(furniture, names: SymbolNames([symbol: "Gas stove"])).reading
         #expect(stove.proposals.isEmpty && stove.others == 1)
+    }
+
+    /// MagicPlan numbers its cabinets by size, so a stem match says nothing of one; a catalog name does.
+    @Test func onlyACatalogNameOrAnotherKindIsNotedAsMatchedByName() throws {
+        let symbol = "furniture-00000000-0000-4000-8000-00000000000a"
+        let (reading, _) = try reading(
+            [
+                base(at: Vec2(x: 1, z: 0.3)), .plain(symbol, width: 0.6, depth: 0.3, at: Vec2(x: 2, z: 0.15)),
+                .plain("radiator2", width: 1, depth: 0.2, at: Vec2(x: 3, z: 0.1)),
+                .plain("basecabinet", width: 0.6, depth: 0.6, at: Vec2(x: 4, z: 0.3)),
+            ], names: SymbolNames([symbol: "Wall Cabinet 30\""]))
+        #expect(
+            reading.proposals.map { RoomUpdateText.matchNote($0) } == [nil, "matched by name", "matched by name", nil])
     }
 
     @Test func aRoomUpdateReadsTheHousesNames() throws {

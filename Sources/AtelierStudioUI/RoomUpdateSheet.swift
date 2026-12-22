@@ -118,7 +118,7 @@
             var label =
                 "\(proposal.words), \(Length.feetAndInches(proposal.feature.footprint.width)) × "
                 + "\(Length.feetAndInches(proposal.feature.footprint.depth))"
-            if !proposal.isExact { label += " · matched by name" }
+            if let note = RoomUpdateText.matchNote(proposal) { label += " · \(note)" }
             if proposal.placement == .placed, let room = state.review?.plan.room {
                 label += " · " + RoomUpdateText.place(of: proposal.feature, in: room)
             }

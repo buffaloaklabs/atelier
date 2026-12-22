@@ -122,4 +122,34 @@ struct CabinetRecognitionTests {
             #expect(listing.records.isEmpty && listing.problems.isEmpty)
         }
     }
+
+    @Test func aNamesFileThatIsAFolderIsEmpty() throws {
+        try withHouse(names: nil) { house in
+            try FileManager.default.createDirectory(
+                at: house.url.appending(path: "imports/symbol-names.json"), withIntermediateDirectories: true)
+            #expect(SymbolNames(house: house) == .none)
+        }
+    }
+
+    @Test func anOversizedNamesFileIsEmpty() throws {
+        let names = #"{"furniture-0a": "Wall Cabinet"}"#
+        try withHouse(names: names) { house in
+            #expect(SymbolNames(house: house) != .none)
+            // The same names, then spaces to one byte past the cap.
+            let padding = Data(repeating: 0x20, count: SourceFile.maximumBytes + 1 - names.utf8.count)
+            try (Data(names.utf8) + padding).write(to: house.url.appending(path: "imports/symbol-names.json"))
+            #expect(SymbolNames(house: house) == .none)
+        }
+    }
+
+    /// iCloud's copy of the names file (decision 752) is not a broken import; a copy of nothing is still listed.
+    @Test func aConflictCopyOfTheNamesFileIsNoImport() throws {
+        try withHouse(names: "{}") { house in
+            for name in ["symbol-names 2.json", "other 2.json"] {
+                try Data("{}".utf8).write(to: house.url.appending(path: "imports/\(name)"))
+            }
+            let problems = ImportLibrary(house: house).records().problems
+            #expect(problems.count == 1 && problems[0].hasPrefix("other 2.json"))
+        }
+    }
 }

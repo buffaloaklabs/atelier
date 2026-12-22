@@ -77,7 +77,8 @@ public struct FeatureProposal: Sendable, Equatable, Identifiable {
     /// Whether the table names the symbol exactly.
     public var isExact: Bool
     public var placement: Placement
-    /// How far it was slid back inside the room, in meters, when it was (decision 1372).
+    /// How far it was slid back inside the room, in meters, when it was, from both walls of a corner together (decision
+    /// 1372).
     public var slid: Double? = nil
     /// Recognized by its MagicPlan catalog name (`SymbolNames`).
     public var matchedByName: Bool = false
@@ -179,6 +180,8 @@ public struct FeatureReading: Sendable, Equatable {
         let ceiling = found.ceilingHeight
         var reading = FeatureReading(proposals: [], wallMounted: room.items.filter { !Self.isOpening($0) }.count)
         var usedIDs = Set<String>()
+        /// The proposals that carry each uid, by their place in `reading.proposals`.
+        var carriers: [String: [Int]] = [:]
         for (index, furniture) in room.furniture.enumerated() {
             let instance = furniture.instanceID.flatMap { floor.instances[$0] }
             let uids = [instance?.uid, furniture.uid].compactMap(nonEmpty)
@@ -234,14 +237,19 @@ public struct FeatureReading: Sendable, Equatable {
                 id: "", kind: kind, footprint: fit.box, height: height,
                 blocksFloor: isOverhead ? false : kind.defaultBlocksFloor,
                 origin: fileHeight != nil && !isOverhead ? .detected : .inferred,
-                elevation: isOverhead ? max(0, min(FeatureDefaults.wallCabinetElevation, ceiling - height)) : nil,
-                sourceUID: id == uids.first ? id : nil)
+                elevation: isOverhead ? max(0, min(FeatureDefaults.wallCabinetElevation, ceiling - height)) : nil)
+            if let uid = uids.first { carriers[uid, default: []].append(reading.proposals.count) }
             reading.proposals.append(
                 FeatureProposal(
                     id: id, symbol: symbol, words: words, feature: feature, heightFromFile: fileHeight != nil,
                     isExact: MagicPlanFurnitureKinds.isExact(symbol), placement: placement,
                     slid: placement == .placed && fit.moved != .zero ? fit.moved.length : nil,
                     matchedByName: named != nil))
+        }
+        // One feature of a room holds a uid: the first that can be brought in, else the first.
+        for (uid, indices) in carriers {
+            let index = indices.first { reading.proposals[$0].placement == .placed } ?? indices[0]
+            reading.proposals[index].feature.sourceUID = uid
         }
         return reading
     }
@@ -314,52 +322,85 @@ public struct FeatureReading: Sendable, Equatable {
     /// Far below any real measurement, so a length exactly at a limit is within it.
     private static let roundingSlack = 1e-9
 
-    /// `box` turned so its back is to its wall (`wall(behind:in:)`), and moved so its back lies on it: from up to
-    /// `wallSnap` in front of the wall, or from up to `slideLimit` past it. Unchanged when no wall is near.
+    /// `box` turned so its back is to a wall near it, and moved so its back lies on it: the first of
+    /// `walls(behind:in:)` that the turned back reaches, from up to `wallSnap` in front of the wall or up to `slideLimit`
+    /// past it, with the footprint then fitting the room (`slidIn(_:in:)`). Unchanged when there is none, as for a
+    /// peninsula, or when it runs along a wall and is farther than that through it.
     private static func backed(_ box: OrientedBox, in room: Room) -> Fit {
-        guard let wall = wall(behind: box, in: room) else { return Fit(box: box) }
-        let inward = wall.inwardNormal
-        var fit = Fit(box: box)
-        fit.box.yawDegrees = yaw(facing: inward)
-        let gap = (fit.box.backEdge.midpoint - wall.start).dot(inward)
-        guard gap <= FeatureDefaults.wallSnap + roundingSlack, -gap <= FeatureDefaults.slideLimit + roundingSlack else {
-            return fit
+        for (wall, turn) in walls(behind: box, in: room) {
+            let inward = wall.inwardNormal
+            var fit = Fit(box: box)
+            fit.box.yawDegrees = yaw(facing: inward)
+            let gap = (fit.box.backEdge.midpoint - wall.start).dot(inward)
+            guard -gap <= FeatureDefaults.slideLimit + roundingSlack else {
+                if turn < 45 { break }
+                continue
+            }
+            guard gap <= FeatureDefaults.wallSnap + roundingSlack else { continue }
+            fit.box.center = fit.box.center - inward * gap
+            if -gap > outlineTolerance { fit.moved = inward * -gap }
+            if slidIn(fit, in: room) != nil { return fit }
         }
-        fit.box.center = fit.box.center - inward * gap
-        if -gap > outlineTolerance { fit.moved = inward * -gap }
-        return fit
+        return Fit(box: box)
     }
 
-    /// The wall a cabinet stands against: of those within `wallSnap` of its footprint the nearest, a tie going to the
-    /// wall its width is closer to parallel with, then to the earlier in room order.
-    private static func wall(behind box: OrientedBox, in room: Room) -> Wall? {
+    /// The walls within `wallSnap` of a cabinet's footprint, in the order it is tried against them, each with how far
+    /// the cabinet's width is from parallel with it, in degrees: the nearest first, a tie going to the wall its width is
+    /// closer to parallel with, then to the earlier in room order.
+    private static func walls(behind box: OrientedBox, in room: Room) -> [(wall: Wall, turn: Double)] {
         let shape = box.shape
-        let near = room.walls.map { (wall: $0, distance: distance(from: shape, to: $0.segment)) }
-            .filter { $0.distance <= FeatureDefaults.wallSnap + roundingSlack }
-        guard let nearest = near.map(\.distance).min() else { return nil }
-        let tied = near.filter { $0.distance <= nearest + nearTie + roundingSlack }
-            .map { (wall: $0.wall, turn: asin(min(1, abs(box.right.cross($0.wall.segment.direction)))) * 180 / .pi) }
-        guard let straightest = tied.map(\.turn).min() else { return nil }
-        return tied.first { $0.turn <= straightest + parallelTie }?.wall
+        var near = room.walls.enumerated().map { index, wall in
+            (
+                index: index, wall: wall, distance: distance(from: shape, to: wall.segment),
+                turn: asin(min(1, abs(box.right.cross(wall.segment.direction)))) * 180 / .pi
+            )
+        }.filter { $0.distance <= FeatureDefaults.wallSnap + roundingSlack }
+        var ordered: [(wall: Wall, turn: Double)] = []
+        while let nearest = near.map(\.distance).min() {
+            let tied = near.filter { $0.distance <= nearest + nearTie + roundingSlack }
+            let straightest = tied.map(\.turn).min() ?? 0
+            guard let next = tied.first(where: { $0.turn <= straightest + parallelTie }) else { break }
+            ordered.append((next.wall, next.turn))
+            near.removeAll { $0.index == next.index }
+        }
+        return ordered
     }
 
     /// `fit` inside the room: as it is, else slid straight in from the wall it passes by at most `slideLimit`, the one
-    /// it passes least when several would do; `nil` when that does not bring it inside.
+    /// it passes least when several would do, else from both walls of a corner, each passed by at most that; `nil` when
+    /// neither brings it inside.
     private static func slidIn(_ fit: Fit, in room: Room) -> Fit? {
         let outline = room.outlinePolygon
         if outline.contains(fit.box.shape, tolerance: outlineTolerance) { return fit }
         let corners = fit.box.corners
-        let slides = room.walls.enumerated().compactMap { index, wall -> (index: Int, distance: Double, by: Vec2)? in
-            let inward = wall.inwardNormal
-            let past = corners.map { -($0 - wall.start).dot(inward) }.max() ?? 0
-            guard past > 0, past <= FeatureDefaults.slideLimit + roundingSlack else { return nil }
-            return (index, past, inward * past)
+        /// How far the footprint passes each wall it passes by at most `slideLimit`, by the wall's index.
+        var past: [Int: Double] = [:]
+        for (index, wall) in room.walls.enumerated() {
+            let distance = corners.map { -($0 - wall.start).dot(wall.inwardNormal) }.max() ?? 0
+            if distance > 0, distance <= FeatureDefaults.slideLimit + roundingSlack { past[index] = distance }
         }
-        for slide in slides.sorted(by: { ($0.distance, $0.index) < ($1.distance, $1.index) }) {
-            var moved = fit
-            moved.box.center = fit.box.center + slide.by
-            moved.moved = fit.moved + slide.by
-            if outline.contains(moved.box.shape, tolerance: outlineTolerance) { return moved }
+        let single = past.map { (index: $0.key, by: room.walls[$0.key].inwardNormal * $0.value) }
+        let double = past.compactMap { index, distance -> (index: Int, by: Vec2)? in
+            let next = (index + 1) % room.walls.count
+            guard let nextDistance = past[next] else { return nil }
+            // The move that brings it `distance` in from one wall and `nextDistance` in from the other.
+            let (a, b) = (room.walls[index].inwardNormal, room.walls[next].inwardNormal)
+            let determinant = a.x * b.z - a.z * b.x
+            guard abs(determinant) > roundingSlack else { return nil }
+            let by = Vec2(
+                x: (distance * b.z - nextDistance * a.z) / determinant,
+                z: (nextDistance * a.x - distance * b.x) / determinant)
+            // No farther than in a square corner, however flat or sharp this one is.
+            guard by.length <= FeatureDefaults.slideLimit * 2.0.squareRoot() + roundingSlack else { return nil }
+            return (index, by)
+        }
+        for slides in [single, double] {
+            for slide in slides.sorted(by: { ($0.by.length, $0.index) < ($1.by.length, $1.index) }) {
+                var moved = fit
+                moved.box.center = fit.box.center + slide.by
+                moved.moved = fit.moved + slide.by
+                if outline.contains(moved.box.shape, tolerance: outlineTolerance) { return moved }
+            }
         }
         return nil
     }

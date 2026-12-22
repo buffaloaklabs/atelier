@@ -133,9 +133,12 @@ public enum RoomUpdateText {
         }
     }
 
-    /// "matched by name" for a proposal whose symbol the table does not name exactly; `nil` for any other.
-    static func matchNote(_ proposal: FeatureProposal) -> String? {
-        proposal.isExact ? nil : "matched by name"
+    /// "matched by name" for a proposal known by its catalog name, or by its symbol's stem alone; `nil` for one the table
+    /// names exactly, and for a cabinet matched by its stem, since MagicPlan numbers its cabinets by size (decision
+    /// 1374).
+    public static func matchNote(_ proposal: FeatureProposal) -> String? {
+        let isStemMatch = !proposal.isExact && !proposal.feature.kind.isCabinetry
+        return proposal.matchedByName || isStemMatch ? "matched by name" : nil
     }
 
     /// The objects only counted: "2 wall- or ceiling-mounted objects not brought over", "1 other object not brought
