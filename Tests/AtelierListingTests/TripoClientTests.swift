@@ -286,5 +286,75 @@
             #expect(upload.contains("Content-Type: image/jpeg"))
             #expect(upload.contains("filename=\"photo.jpg\""))
         }
+
+        /// A 60 by 40 image, its left half red and its right half blue as stored, tagged with an EXIF orientation.
+        private func drawn(_ type: UTType, orientation: Int, name: String) throws -> URL {
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: space,
+                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 30, height: 40))
+            context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+            context.fill(CGRect(x: 30, y: 0, width: 30, height: 40))
+            let url = folder.appending(path: name)
+            let destination = try #require(
+                CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(
+                destination, try #require(context.makeImage()),
+                [kCGImagePropertyOrientation: orientation] as CFDictionary)
+            try #require(CGImageDestinationFinalize(destination))
+            return url
+        }
+
+        private func orientation(_ data: Data) throws -> Int {
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            return (properties?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        }
+
+        /// Whether the stored pixel at a fraction of the width and height, from the top left, is more red than blue.
+        private func isRed(_ data: Data, x: Double, y: Double) throws -> Bool {
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            try pixels.withUnsafeMutableBytes { buffer in
+                let context = try #require(
+                    CGContext(
+                        data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                        bytesPerRow: image.width * 4, space: space,
+                        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            let index = (Int(y * Double(image.height)) * image.width + Int(x * Double(image.width))) * 4
+            return pixels[index] > pixels[index + 2]
+        }
+
+        /// A converted photo is stored as it is shown, with no turn left to apply: here a made-up TIFF standing in for
+        /// an iPhone's HEIC, at each quarter turn (decision 1338).
+        @Test(arguments: [
+            (1, 60, 40, 0.25, 0.5), (3, 60, 40, 0.75, 0.5), (6, 40, 60, 0.5, 0.25), (8, 40, 60, 0.5, 0.75),
+        ])
+        func aConvertedPhotoIsUpright(turn: Int, width: Int, height: Int, redX: Double, redY: Double) throws {
+            let photo = try TripoClient.photo(at: try drawn(.tiff, orientation: turn, name: "turned.tiff"))
+            #expect(photo.mime == "image/jpeg")
+            #expect(try orientation(photo.data) == 1)
+            let source = try #require(CGImageSourceCreateWithData(photo.data as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            #expect(image.width == width && image.height == height)
+            #expect(try isRed(photo.data, x: redX, y: redY))
+            #expect(try !isRed(photo.data, x: 1 - redX, y: 1 - redY))
+        }
+
+        /// A JPEG is sent byte for byte, so its EXIF turn goes with it.
+        @Test func aTurnedJPEGKeepsItsTag() throws {
+            let file = try drawn(.jpeg, orientation: 6, name: "turned.jpg")
+            let photo = try TripoClient.photo(at: file)
+            #expect(photo.data == (try Data(contentsOf: file)))
+            #expect(try orientation(photo.data) == 6)
+        }
     }
 #endif

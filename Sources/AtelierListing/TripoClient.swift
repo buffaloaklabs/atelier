@@ -297,10 +297,11 @@
             return (converted, "image/jpeg", "jpg")
         }
 
-        /// The first image in `data` as a JPEG, through ImageIO; `nil` when it is not an image macOS reads.
+        /// The first image in `data` as a JPEG, through ImageIO, its pixels turned upright by its EXIF orientation, which
+        /// the JPEG does not carry; `nil` when it is not an image macOS reads.
         static func jpeg(from data: Data) -> Data? {
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+                let image = uprightImage(source)
             else { return nil }
             let output = NSMutableData()
             guard
@@ -311,6 +312,23 @@
                 destination, image, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary)
             guard CGImageDestinationFinalize(destination) else { return nil }
             return output as Data
+        }
+
+        /// The source's first image at its full size, as it is shown: turned when its EXIF orientation says so.
+        private static func uprightImage(_ source: CGImageSource) -> CGImage? {
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            func number(_ key: CFString) -> Int? { (properties?[key] as? NSNumber)?.intValue }
+            guard let orientation = number(kCGImagePropertyOrientation), orientation != 1 else {
+                return CGImageSourceCreateImageAtIndex(source, 0, nil)
+            }
+            guard let width = number(kCGImagePropertyPixelWidth), let height = number(kCGImagePropertyPixelHeight)
+            else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+                kCGImageSourceCreateThumbnailWithTransform: true,
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         }
     }
 #endif
