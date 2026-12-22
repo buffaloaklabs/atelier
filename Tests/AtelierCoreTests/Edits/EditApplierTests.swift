@@ -413,6 +413,36 @@ struct EditApplierTests {
         }
     }
 
+    /// A closet's item belongs to no zone, so a zone's focal item is refused in words a person reads, carried or not.
+    @Test func aZonesFocalItemMayNotGoIntoACloset() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("bedroom-closets"))
+        var layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "good")
+        let position = Vec2(x: 0.7, z: -1.1)
+        let bed = EditApplier.apply(
+            [.move(itemID: "bed-1", position: position)], to: layout, in: room, placesInClosets: true)
+        #expect(bed.layout == layout && bed.issues.isEmpty)
+        #expect(bed.refused.map(\.reason) == [.focalPoint])
+        #expect(
+            bed.refused.map(\.message) == ["bed-1 is its zone's focal point, so it can't move into a closet."])
+        // Within the room, and into the wall before the closet, it is judged as any item is.
+        let inWall = EditApplier.apply(
+            [.move(itemID: "bed-1", position: Vec2(x: 1.375, z: -0.05))], to: layout, in: room, placesInClosets: true)
+        #expect(inWall.refused.isEmpty && inWall.layout != nil)
+
+        let zone = try #require(layout.zones.firstIndex { $0.id == "sleeping" })
+        layout.zones[zone].focalPoint = .item(id: "table-lamp-1")
+        let carried = EditApplier.apply(
+            [.move(itemID: "nightstand-1", position: position)], to: layout, in: room, placesInClosets: true)
+        #expect(
+            carried.refused.map(\.message) == [
+                "table-lamp-1 is its zone's focal point, so nightstand-1 can't carry it into a closet."
+            ])
+        // For a critic a closet is outside the room, as before.
+        #expect(
+            EditApplier.apply([.move(itemID: "bed-1", position: position)], to: layout, in: room).refused.map(\.reason)
+                == [.outsideRoom])
+    }
+
     /// What rests on an item is judged by the same test as the item.
     @Test func aRiderGoesIntoAClosetWithItsSupport() throws {
         let room = try PreparedRoom(fixtureCatalog.room("bedroom-closets"))

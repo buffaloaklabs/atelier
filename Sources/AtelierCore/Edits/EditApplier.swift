@@ -18,7 +18,8 @@ import Foundation
 ///   carried earlier in the batch is not carried again (decision 626). It is refused as `outsideRoom` when the item's
 ///   center, or a rider's, would lie outside the room's outline by more than `containmentTolerance`; an item that only
 ///   reaches past a wall is `containment`'s to judge. With `placesInClosets`, a center in one of the room's closets, or
-///   in the wall between the two, is not outside (decision 1325).
+///   in the wall between the two, is not outside (decision 1325), but a move that would put a zone's focal item in a
+///   closet, itself or as a rider, is refused as `focalPoint`, since a closet's item belongs to no zone.
 /// - `rotate` normalizes the yaw (`Angle.normalized(_:)`) and turns the item to the nearest of the yaws it may take,
 ///   `ProfileYaws.yaws(for:zone:in:layout:profile:)`: the room's allowed directions with no profile, and also the
 ///   profile's 15° steps and focal yaw under one that allows angled furniture. A yaw more than
@@ -132,6 +133,9 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         /// A move would put the item's center, or a rider's, outside the room's outline, and for a person's edit outside
         /// its closets too.
         case outsideRoom
+        /// A person's move would put a zone's focal item, or a rider that is one, in a closet, whose items belong to no
+        /// zone.
+        case focalPoint
         /// A turn to a yaw more than `RoomDirections.mergeTolerance` from every yaw the item may take.
         case yawNotAllowed
         /// A placed item's ID is already in the layout.
@@ -199,6 +203,16 @@ private struct Editing {
                     index, .outsideRoom,
                     "moves '\(itemID)' to (\(format(position.x)), \(format(position.z))), which puts the center of "
                         + "'\(outside)' outside the room")
+            }
+            if let focal = focalItemEnteringCloset(item, at: position) {
+                // Only a person's edit reaches this, so the message is theirs to read.
+                refused.append(
+                    RefusedEdit(
+                        index: index, reason: .focalPoint,
+                        message: "\(focal) is its zone's focal point, so "
+                            + (focal == itemID
+                                ? "it can't move into a closet." : "\(itemID) can't carry it into a closet.")))
+                return
             }
             move(item, to: position, turn: 0)
             movedBy[itemID] = index
@@ -433,6 +447,19 @@ private struct Editing {
         if outside(position) { return item.id }
         return carriedRiders(of: item.id).first { id in
             layout.item(id).map { outside(position + ($0.position - item.position)) } ?? false
+        }
+    }
+
+    /// The ID of `item`, or of one of its riders, that is a zone's focal point and would stand in a closet were `item`
+    /// moved to `position`; `nil` for none, and always without `placesInClosets`.
+    private func focalItemEnteringCloset(_ item: PlacedItem, at position: Vec2) -> String? {
+        guard placesInClosets, room.room.closets?.isEmpty == false else { return nil }
+        return ([item.id] + carriedRiders(of: item.id)).first { id in
+            guard layout.zones.contains(where: { $0.focalPoint == .item(id: id) }), var moved = layout.item(id) else {
+                return false
+            }
+            moved.position = position + (moved.position - item.position)
+            return ClosetRegions.closetID(of: moved, in: room.room) != nil
         }
     }
 

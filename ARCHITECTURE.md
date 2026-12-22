@@ -702,7 +702,7 @@ and then slides it by `translation`, room meters to world floor meters.
 
 The result's provenance is `edited`, keeping the input's `model`, `profileID` (or the last `setProfile`'s) and `createdAt`, so the same operations on the same layout always give the same `EditResult`. When the edited layout does not validate, `layout` is `nil` and `issues` says why, with paths into the edited layout's items; removing a zone's focal item leaves the zone facing nothing, which the validator reports. When no operation applied, `layout` is the input unchanged. Whether the edited layout passes the rules is the caller's to judge.
 
-`apply(…placesInClosets:)`, off by default, is set only for a person's edits in the studio (decision 1325). With it a move or a placement may end in a closet, or in the wall in front of one, where the containment failure shows on the plan; an item that lands in a closet leaves its zone, and a zone's focal item is refused. Without it, as for a critic, a position in a closet is `outsideRoom`.
+`apply(…placesInClosets:)`, off by default, is set only for a person's edits in the studio (decision 1325). With it a move or a placement may end in a closet, or in the wall in front of one, where the containment failure shows on the plan; an item that lands in a closet leaves its zone, and a zone's focal item, moved or carried, is refused as `focalPoint`. Without it, as for a critic, a position in a closet is `outsideRoom`.
 
 ## Plan renderer
 
