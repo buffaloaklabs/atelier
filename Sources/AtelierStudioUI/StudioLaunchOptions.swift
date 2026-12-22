@@ -316,6 +316,9 @@
         /// was installed from and review updating it, so the shot shows Update…'s summary (decision 1033).
         var catalogsUpdate: String?
 
+        /// The Products flags (`ProductsLaunch.Flag`, decision 1235).
+        var products = ProductsLaunch()
+
         struct SuggestSaved: Sendable, Equatable {
             var itemID: String
             var pieceID: String
@@ -986,6 +989,9 @@
                         throw .invalidValue(argument, text)
                     }
                     options.suggestSaved = SuggestSaved(itemID: parts[0], pieceID: parts[1])
+                case _ where ProductsLaunch.Flag(rawValue: argument) != nil:
+                    let flag = ProductsLaunch.Flag(rawValue: argument)!
+                    try options.products.read(flag, value: flag.takesValue ? try value(for: argument) : nil)
                 case "--listing-url":
                     let text = try value(for: argument)
                     guard let url = URL(string: text), url.scheme == "https" || url.scheme == "http", url.host() != nil
@@ -1073,6 +1079,7 @@
             try options.checkSendOptions()
             try options.checkCaptureOptions()
             try options.checkListingOptions()
+            try options.checkProductsOptions()
             try options.checkSuggestionOptions()
             return options
         }

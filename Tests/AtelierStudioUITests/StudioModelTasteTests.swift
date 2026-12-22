@@ -938,6 +938,26 @@
             #expect(model.suggestionSheet?.candidates.contains { $0.fit != nil } == true)
         }
 
+        @Test func openProductsAreRankedUnderNoStyleAndCheckedAgainUnderTheNewProfile() async throws {
+            let model = try await openUnderLearnedTaste()
+            let suggestions = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: suggestions, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = suggestions
+            let checked = CheckedProfiles()
+            model.pieceFitChecker = checked.checker
+            model.enterProducts()
+            await model.waitForProductPlan()
+            // Learned targets describe no style, so they rank nothing, but the rules still check with them (1242).
+            #expect(model.products?.plan != nil && model.products?.profile == nil)
+            let first = checked.take()
+            #expect(!first.isEmpty && first.allSatisfy { $0.profile?.isLearnedOnly == true })
+            let next = try await reload(model, learned: .symmetry)
+            await model.waitForProductPlan()
+            let again = checked.take()
+            #expect(!again.isEmpty && again.allSatisfy { $0.profile == next })
+        }
+
         /// A reading of the playbook writes nothing, so it does not wait for a move of the house, which may fail.
         @Test func aPlaybookIsAdoptedWhileTheHouseMoves() async throws {
             let model = try await openUnderLearnedTaste()
@@ -1038,6 +1058,28 @@
         }
 
         // MARK: Products and pieces
+
+        @Test func aDismissalInProductsIsRecorded() async throws {
+            let model = await open("good", taste: log)
+            let suggestions = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: suggestions, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = suggestions
+            model.pieceFitChecker = CheckedProfiles().checker
+            model.enterProducts()
+            await model.waitForProductPlan()
+            let row = try #require(model.products?.plan?.rows.first { $0.id == "sofa-1" })
+            let candidate = try #require(StudioModel.candidates(of: row).first)
+            model.dismissProduct(candidate.product.id)
+            await model.waitForProductPlan()
+            await model.waitForTasteWrites()
+            let typical = (candidate.judgment?.verdicts ?? [:]).filter { $0.value == .typical }.keys.sorted()
+            #expect(
+                log.appended.map(\.kind) == [
+                    .suggestionDismissed(
+                        TasteEvent.Product(kind: .sofa, maker: candidate.product.maker, typicalOf: typical))
+                ])
+        }
 
         @Test func aDismissalAndAUseAreRecordedWithoutNames() async throws {
             let model = await open("good", taste: log)

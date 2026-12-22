@@ -626,6 +626,7 @@
             guard !changed.isEmpty else { return }
             recheckPiecePicker(profilesChanged: changed)
             recheckSuggestions(profilesChanged: changed)
+            recheckProducts(profilesChanged: changed)
 
             // Each session takes the profiles as a commit does, behind the edits queued before it, so none is lost.
             for key in sessions.keys.sorted() {
@@ -666,9 +667,14 @@
 
         /// A suggested product dismissed: its kind, its maker and the profiles it was judged typical of.
         func recordDismissal(of productID: String, in state: SuggestionSheetState) {
-            guard let candidate = (state.candidates + state.sizeUnknown).first(where: { $0.product.id == productID }),
-                let kind = candidate.product.kind
+            guard let candidate = (state.candidates + state.sizeUnknown).first(where: { $0.product.id == productID })
             else { return }
+            recordDismissal(of: candidate)
+        }
+
+        /// As above, for a product dismissed in Suggest… or in Products (decision 1246).
+        func recordDismissal(of candidate: SuggestionCandidate) {
+            guard let kind = candidate.product.kind else { return }
             let typical = (candidate.judgment?.verdicts ?? [:]).filter { $0.value == .typical }.keys.sorted()
             recordTaste(
                 .suggestionDismissed(

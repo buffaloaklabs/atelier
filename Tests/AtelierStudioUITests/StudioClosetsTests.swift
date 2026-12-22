@@ -389,6 +389,24 @@
             #expect(model.session?.room.room.closets?.count == 1)
         }
 
+        /// A room removed for its closet takes its layouts' pins and budgets with it, as a deleted room does (decision
+        /// 1221).
+        @Test func aRoomRemovedForItsClosetForgetsItsPinsAndBudget() async throws {
+            let model = try await hallAndClosetRoom()
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            model.suggestionStore = store
+            let layout = SuggestionLayoutKey(house: house.url.lastPathComponent, room: "closet", variant: "layout")
+            let budget = Money(amount: 900, currency: "USD")
+            try store.setPin("made-up", for: layout.item("dresser-1"), keepingItems: ["dresser-1"])
+            try store.setRoomBudget(budget, for: layout)
+            await model.requestClosetAttach("closet")
+            let request = try #require(model.closetAttachRequest)
+            #expect(try store.pins(for: layout).count == 1 && store.roomBudget(for: layout) == budget)
+            await model.attachRoomAsCloset(request, to: try #require(request.candidates.first), removingRoom: true)
+            #expect(!model.rooms.contains { $0.id == "closet" })
+            #expect(try store.pins(for: layout).isEmpty && store.roomBudget(for: layout) == nil)
+        }
+
         @Test func aRoomKeptBesideItsClosetStays() async throws {
             let model = try await hallAndClosetRoom()
             // Nothing is moved to the Trash, so none is needed.

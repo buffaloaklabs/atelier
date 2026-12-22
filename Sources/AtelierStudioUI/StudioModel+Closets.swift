@@ -317,7 +317,10 @@
                 reloadRooms()
                 reloadImports()
                 if selectedRoom != parentSlug { selectRoom(parentSlug) }
-                if outcome.removed { reloadPieces() }
+                if outcome.removed {
+                    reloadPieces()
+                    await forgetProductChoices(room: request.slug)
+                }
                 if !outcome.warnings.isEmpty { notice = Notice(message: outcome.warnings.joined(separator: " ")) }
             }
         }

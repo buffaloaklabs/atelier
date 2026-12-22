@@ -131,6 +131,7 @@
             let key = StudioModel.key(slug, variant)
             guard slug == selectedRoom, let openRoom else {
                 forgetSession(key)
+                cardLayoutChanged(room: slug, variant: variant)
                 return false
             }
             let onDisk = try? openRoom.store.layout(variant: variant)
@@ -140,6 +141,7 @@
                 reloadActiveVariant()
                 return true
             }
+            defer { cardLayoutChanged(room: slug, variant: variant) }
             guard let fresh = try? openSession(variant, in: openRoom) else {
                 forgetSession(key)
                 return false
