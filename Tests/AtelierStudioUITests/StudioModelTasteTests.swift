@@ -592,7 +592,8 @@
             // Holds the rating's own turn back until the second edit has landed.
             model.setPieceStyleChoice(typical: ["japandi"], compatible: [], of: "harbor-sofa")
             let move = Task { await model.apply(.move(itemID: "armchair-1", position: Self.openSpot)) }
-            while model.queuedCommitCount == 0 { await Task.yield() }
+            // Or already landed: a loop that saw only the count could miss the commit and never end.
+            while model.queuedCommitCount == 0, model.session?.canUndo == false { await Task.yield() }
             let rating = Task { await model.rate(4) }
             _ = await move.value
             let moved = TasteSnapshot.digest(of: try #require(model.session?.layout))
