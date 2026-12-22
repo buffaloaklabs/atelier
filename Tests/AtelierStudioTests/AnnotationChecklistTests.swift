@@ -51,6 +51,46 @@ struct AnnotationChecklistTests {
         #expect(after.gapCount == answered.annotationGaps.count)
     }
 
+    /// A closet has a row, its doors say where they lead whether or not how they move is known, and its ceiling is to
+    /// measure when MagicPlan did not have it (decision 1322).
+    @Test func theChecklistListsClosets() throws {
+        let room = try ClosetSamples.hallWithCloset()
+        let checklist = AnnotationChecklist(room: room, unconfirmed: [.closetCeiling(closetID: "closet-1")])
+        let row = try #require(checklist.answered.first { $0.id == "closet-closet-1" })
+        #expect(row.title == "closet-1" && row.detail == "9′ 10″ × 6′ 6½″ · through door-6, door-7")
+        #expect(row.editor == .closet(closetID: "closet-1") && !row.isOpen)
+        #expect(checklist.open.first { $0.id == "door-6" }?.detail == "Closet door, into closet-1")
+        let measure = try #require(checklist.open.first { $0.id == "measure-closet-1-ceiling" })
+        #expect(measure.editor == .closetCeiling(closetID: "closet-1") && measure.group == .toMeasure)
+        #expect(measure.detail == "Ceiling 8′ 0″ is not the closet's own in MagicPlan; measure it")
+        #expect(checklist.gapCount == room.annotationGaps.count)
+        let answered = try room.answering(
+            .door(openingID: "door-7", kind: .closetDoor, swing: DoorSwing(style: .sliding)))
+        #expect(
+            AnnotationChecklist(room: answered).answered.first { $0.id == "door-7" }?.detail
+                == "Closet door, into closet-1")
+        #expect(!AnnotationChecklist(room: answered).open.contains { $0.id == "measure-closet-1-ceiling" })
+    }
+
+    /// A passage into a closet is listed as one, and is never offered as the main entry (decision 1313).
+    @Test func aClosetPassageIsNoWayIn() throws {
+        var hall = ClosetSamples.hall()
+        hall.openings.append(
+            Opening(
+                id: "passage-1", kind: .passage, wallID: "wall-1", offset: 1, width: 1, sillHeight: 0, height: 2.03))
+        let open = try hall.answering(.door(openingID: "door-6", kind: .passage, swing: nil))
+        #expect(
+            AnnotationChecklist(room: open).row("mainEntry")?.editor
+                == .mainEntry(candidates: open.waysIn().map(\.id)))
+        let room = try open.answering(.addCloset(ClosetSamples.hallCloset(), door: nil))
+        let checklist = AnnotationChecklist(room: room)
+        #expect(checklist.row("door-6")?.detail == "Passage, into closet-1")
+        #expect(checklist.row("passage-1")?.detail == "Passage, no door")
+        #expect(checklist.row("mainEntry")?.editor == .mainEntry(candidates: ["door-1", "passage-1"]))
+        let chosen = AnnotationChecklist(room: try room.answering(.mainEntry(openingID: "door-1")))
+        #expect(chosen.row("mainEntry")?.editor == .mainEntry(candidates: ["door-1", "passage-1"]))
+    }
+
     @Test func answeredRowsStayListed() throws {
         let room = try gapped().answering(.door(openingID: "door-1", kind: .door, swing: hinged))
         let checklist = AnnotationChecklist(room: room)

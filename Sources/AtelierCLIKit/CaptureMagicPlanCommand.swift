@@ -17,7 +17,9 @@ extension CaptureCommand {
                 Prints each room's walls, openings, warnings, what is still to supply by hand, the values MagicPlan \
                 never had (its defaults, to measure) and, for a room that does not validate, its problems; then \
                 MagicPlan's proposals for each door and the room's type, which a person confirms in the studio, and the \
-                plan-wide log. Exit 0; 1 when the import fails; 2 on a usage error.
+                plan-wide log. Under a room it lists the closets its doors open into, each also written as a room of its \
+                own; with --attach-closets each is written inside its room's file instead (decision 1325). Exit 0; 1 \
+                when the import fails; 2 on a usage error.
 
                 With --update and --house, updates instead the rooms the house already holds from an earlier MagicPlan \
                 import (decisions 1041 to 1050): each found room matched by its MagicPlan room ID, else by the import \
@@ -41,6 +43,9 @@ extension CaptureCommand {
 
         @Flag(help: "Write each room's import log beside it.")
         var log = false
+
+        @Flag(help: "Write each closet MagicPlan names inside the file of the room it opens from, not as its own room.")
+        var attachClosets = false
 
         @Option(help: "Import only the floor of this name.")
         var floor: String?
@@ -76,6 +81,10 @@ extension CaptureCommand {
                 guard house != nil else { throw ValidationError("--update needs --house.") }
                 guard output == nil else { throw ValidationError("--update writes into --house, not --output.") }
                 guard !log else { throw ValidationError("--log writes beside --output, which --update does not use.") }
+                guard !attachClosets else {
+                    throw ValidationError(
+                        "--attach-closets cannot be used with --update, which keeps a room's closets.")
+                }
             } else {
                 for (isSet, name) in [
                     (house != nil, "--house"), (room != nil, "--room"), (found != nil, "--found"),
@@ -103,7 +112,7 @@ extension CaptureCommand {
                 print(error.description, to: &standardError)
                 throw ExitCode.failure
             }
-            var rooms = result.rooms
+            var indices = Array(result.rooms.indices)
             if let floor {
                 let floors = Self.floorNames(result)
                 guard floors.contains(floor) else {
@@ -112,23 +121,28 @@ extension CaptureCommand {
                             + floors.map { "\"\($0)\"" }.joined(separator: ", ") + ".", to: &standardError)
                     throw ExitCode(2)
                 }
-                rooms = rooms.filter { $0.floor == floor }
+                indices = indices.filter { result.rooms[$0].floor == floor }
             }
             let folder = URL(fileURLWithPath: output)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let closets = attachClosets ? ClosetsInRooms(result.rooms) : nil
             var taken = Set<String>()
-            for found in rooms {
-                let room = found.extracted.room
-                var stem = room.id
+            for index in indices {
+                var found = result.rooms[index]
+                // A closet written inside its rooms keeps its name taken, so the other files are named alike either way.
+                var stem = found.extracted.room.id
                 var number = 1
                 while taken.contains(stem) {
                     number += 1
-                    stem = "\(room.id)-\(number)"
+                    stem = "\(found.extracted.room.id)-\(number)"
                 }
                 taken.insert(stem)
-                for line in Self.lines(found, stem: stem) { print(line) }
-                guard found.issues.isEmpty else { continue }
-                try ContractCoding.encoder.encode(room).write(
+                if let room = closets?.rooms[index] { found.extracted.room = room }
+                let parents = closets?.parents[index]
+                for line in Self.lines(found, stem: stem, insideRooms: parents) { print(line) }
+                for reason in closets?.refusals[index] ?? [] { print("  \(reason)") }
+                guard found.issues.isEmpty, parents == nil else { continue }
+                try ContractCoding.encoder.encode(found.extracted.room).write(
                     to: folder.appending(path: "\(stem).room.json"), options: .atomic)
                 if log {
                     try ContractCoding.encoder.encode(found.extracted.log).write(
@@ -296,6 +310,52 @@ extension CaptureCommand {
             return lines
         }
 
+        /// The closets of a plan's rooms put inside them, for `--attach-closets` (decision 1325).
+        struct ClosetsInRooms {
+            /// Each room that took a closet, by its index in the plan, with its closets.
+            var rooms: [Int: Room] = [:]
+            /// The closets that get no file of their own, each with the names of the rooms that took it.
+            var parents: [Int: [String]] = [:]
+            /// Why a room did not take a closet, in words, by the room's index.
+            var refusals: [Int: [String]] = [:]
+
+            /// Attaches every proposal MagicPlan names a closet to its room, as `addCloset` would. A room that does not
+            /// validate is not written, so it takes none. A closet every one of whose rooms took it gets no file, unless
+            /// none of those rooms gets one either: two closets that open into each other must not both vanish.
+            init(_ found: [MagicPlanImport.Found]) {
+                var hosts: [Int: [(index: Int, took: Bool)]] = [:]
+                for index in found.indices {
+                    var room = found[index].extracted.room
+                    for proposal in found[index].adjoining where proposal.recognized {
+                        let name =
+                            proposal.closet.name
+                            ?? (found.indices.contains(proposal.foundIndex)
+                                ? found[proposal.foundIndex].extracted.room.name : "A closet")
+                        var reason: String?
+                        if found[index].issues.isEmpty {
+                            do throws(RoomAnswerError) {
+                                room = try room.answering(.addCloset(proposal.closet, door: nil))
+                                rooms[index] = room
+                            } catch {
+                                reason = error.description
+                            }
+                        } else {
+                            reason = "\(room.name) does not validate."
+                        }
+                        if let reason {
+                            refusals[index, default: []].append(ClosetText.notAttached(name, reason: reason))
+                        }
+                        hosts[proposal.foundIndex, default: []].append((index, reason == nil))
+                    }
+                }
+                var inside = Set(hosts.filter { $0.value.allSatisfy(\.took) }.keys)
+                for index in inside.sorted() where hosts[index]!.allSatisfy({ inside.contains($0.index) }) {
+                    inside.remove(index)
+                }
+                for index in inside { parents[index] = hosts[index]!.map { found[$0.index].extracted.room.name } }
+            }
+        }
+
         /// The floors' names in file order.
         static func floorNames(_ result: MagicPlanImport) -> [String] {
             var names: [String] = []
@@ -303,15 +363,17 @@ extension CaptureCommand {
             return names
         }
 
-        /// What the command prints for one room found.
-        static func lines(_ found: MagicPlanImport.Found, stem: String) -> [String] {
+        /// What the command prints for one room found; `insideRooms` names the rooms whose files hold it as a closet when
+        /// it gets no file of its own.
+        static func lines(_ found: MagicPlanImport.Found, stem: String, insideRooms: [String]? = nil) -> [String] {
             let room = found.extracted.room
             var lines = [
                 "",
                 "\(room.name) (\(found.floor)): \(room.walls.count) walls, \(room.openings.count) openings, ceiling "
                     + "\(Length.feetAndInches(room.ceilingHeight)) (\(found.ceilingSource))"
-                    + (found.issues.isEmpty ? " -> \(stem).room.json" : ""),
+                    + (found.issues.isEmpty && insideRooms == nil ? " -> \(stem).room.json" : ""),
             ]
+            lines += (insideRooms ?? []).map { "  " + ClosetText.closetOf($0) }
             for opening in room.openings {
                 lines.append(
                     "  \(opening.id): \(opening.kind.rawValue) on \(opening.wallID), "
@@ -322,7 +384,13 @@ extension CaptureCommand {
                 lines.append("  Does not validate, so it is not written; fix it in the studio's import:")
                 lines += found.issues.map { "    - \($0)" }
             }
-            let warnings = found.extracted.log.warnings
+            lines += found.adjoining.filter(\.recognized).map { "  " + ClosetText.foundRow($0, in: room) }
+            // The importer notes a closet no door leads to; it is said here once, not again as a warning.
+            let isUnconnected = { (entry: ExtractionLog.Entry) in entry.message == ClosetText.unconnectedNote }
+            if found.extracted.log.entries.contains(where: isUnconnected) {
+                lines.append("  " + ClosetText.unconnectedNote)
+            }
+            let warnings = found.extracted.log.warnings.filter { !isUnconnected($0) }
             if !warnings.isEmpty {
                 lines.append("  \(warnings.count) warning(s):")
                 lines += warnings.map { "    \($0)" }
@@ -349,6 +417,8 @@ extension CaptureCommand {
                 "\(id) sill \(room.opening(id).map { Length.feetAndInches($0.sillHeight) } ?? "?")"
             case .height(let id):
                 "\(id) height \(room.opening(id).map { Length.feetAndInches($0.height) } ?? "?")"
+            case .closetCeiling(let id):
+                "\(id) ceiling height \(room.closet(id).map { Length.feetAndInches($0.ceilingHeight) } ?? "?")"
             }
         }
     }
@@ -378,6 +448,9 @@ extension CaptureCommand {
         @Flag(help: "Add the real file's traps: repeated rooms, wall items among the doors, shared doors and more.")
         var traps = false
 
+        @Flag(help: "Add a reach-in closet behind the first bedroom's first closet door, as MagicPlan draws one.")
+        var closets = false
+
         @Option(help: "Also write the room's made-up after plan into this folder; needs exactly one --room.")
         var after: String?
 
@@ -388,6 +461,9 @@ extension CaptureCommand {
 
         public func validate() throws {
             guard !rooms.isEmpty else { throw ValidationError("Pass at least one --room.") }
+            guard !closets || !traps && after == nil else {
+                throw ValidationError("--closets cannot be used with --traps or --after.")
+            }
             if after != nil {
                 guard rooms.count == 1 else { throw ValidationError("--after takes exactly one --room.") }
                 guard !traps else { throw ValidationError("--after cannot be used with --traps.") }
@@ -412,8 +488,13 @@ extension CaptureCommand {
                 return
             }
             let export =
-                traps
-                ? SyntheticMagicPlanExport.withTraps(fixtureRooms) : SyntheticMagicPlanExport.row(of: fixtureRooms)
+                if traps {
+                    SyntheticMagicPlanExport.withTraps(fixtureRooms)
+                } else if closets {
+                    SyntheticMagicPlanExport.withClosets(fixtureRooms)
+                } else {
+                    SyntheticMagicPlanExport.row(of: fixtureRooms)
+                }
             let folder = URL(fileURLWithPath: output)
             try export.write(to: folder)
             print("Wrote a made-up MagicPlan plan.xml of \(rooms.joined(separator: ", ")) to \(folder.path)")

@@ -12,6 +12,8 @@
             var scene: PlanScene
             var marks: AnnotationMarks
             var checklist: AnnotationChecklist
+            /// The room's checked closets, drawn dashed until it is added (decision 1325).
+            var closets: [Closet] = []
 
             var found: FoundRoom { record.rooms[selectedRoom] }
         }
@@ -31,6 +33,8 @@
             var preview: Room?
             var scene: PlanScene
             var marks: AnnotationMarks
+            /// How many items stand in each closet, over all the room's layouts (decision 1325).
+            var closetItems: [String: Int] = [:]
         }
 
         /// Whether a file may be imported: no drag, repair or improvement under way, not in Compare All, and no import
@@ -39,6 +43,7 @@
             !isDragging && repairProposal == nil && improvementProposal == nil && mode != .compareAll
                 && !isReadingImport && piecePicker == nil && pieceSheet == nil && !showsStyleGallery
                 && sendState == nil && finishSheet == nil && coveringSheet == nil
+                && closetAttachRequest == nil
         }
 
         var importLibrary: ImportLibrary { ImportLibrary(house: house) }
@@ -88,7 +93,8 @@
             leaveEditing()
             annotation = nil
             mode = .importing
-            importReview = StudioModel.review(record, selecting: 0)
+            foundClosets = FoundClosets()
+            importReview = foundReview(record, selecting: 0)
             refreshUpdateMatches()
             if importFurniture?.recordID != record.id { importFurniture = nil }
             startReadingImportFurniture(record)
@@ -97,12 +103,22 @@
         /// Selects the found room `index` of the record shown.
         func selectFoundRoom(_ index: Int) {
             guard let review = importReview, review.record.rooms.indices.contains(index) else { return }
-            importReview = StudioModel.review(review.record, selecting: index)
+            importReview = foundReview(review.record, selecting: index)
             importFurniture?.isShown = false
         }
 
-        /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist.
-        func addFoundRoom(_ index: Int, name: String, ceilingHeight: Double, roomType: RoomType) async {
+        /// Opens Add to House… for the found room `index`.
+        func openAddRoomForm(_ index: Int) {
+            guard let rooms = importReview?.record.rooms, rooms.indices.contains(index) else { return }
+            addRoomForm = AddRoomForm(index: index, found: rooms[index])
+        }
+
+        /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist. `closets` are the
+        /// adjoining rooms to attach, as indices into the found room's `adjoining`: the recognized ones for `nil`, none
+        /// for an empty list (decision 1322).
+        func addFoundRoom(
+            _ index: Int, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil
+        ) async {
             // A rename's write to `house.json` finishes first (decision 418).
             guard let review = importReview, !isAnswering, !isRenamingHouse else { return }
             isAnswering = true
@@ -110,15 +126,20 @@
             let library = importLibrary
             let id = review.record.id
             let result = await Task.detached(priority: .userInitiated) {
-                Result { () throws(ImportLibraryError) -> HouseRoom in
-                    try library.add(index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType)
+                Result { () throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String]) in
+                    try library.addReporting(
+                        index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType, closets: closets)
                 }
             }.value
             switch result {
             case .success(let added):
                 reloadRooms()
                 reloadImports()
-                annotateRoom(added.slug)
+                annotateRoom(added.room.slug)
+                // The room was added without a closet that was checked: its log says why, and so does this.
+                if !added.notAttached.isEmpty {
+                    notice = Notice(message: added.notAttached.joined(separator: " "))
+                }
             case .failure(let error):
                 notice = Notice(message: error.description)
             }
@@ -131,7 +152,7 @@
                 try importLibrary.skip(index, of: review.record.id)
                 reloadImports()
                 if let record = try? importLibrary.record(review.record.id) {
-                    importReview = StudioModel.review(record, selecting: index)
+                    importReview = foundReview(record, selecting: index)
                 }
                 refreshUpdateMatches()
             } catch {
@@ -153,9 +174,10 @@
             case .success:
                 notice = nil
                 if let record = try? importLibrary.record(id) {
-                    importReview = StudioModel.review(record, selecting: index)
+                    importReview = foundReview(record, selecting: index)
                 }
                 reloadImports()
+                refreshUpdateMatches()
             case .failure(let error):
                 notice = Notice(message: error.description)
             }
@@ -178,7 +200,8 @@
             let pending = recordID.map { importLibrary.pending(forRoom: slug, in: $0) } ?? (.none, [])
             annotation = StudioModel.annotationState(
                 slug: slug, recordID: recordID, room: room, proposals: pending.proposals,
-                unconfirmed: pending.unconfirmed, selectedRow: nil, preview: nil)
+                unconfirmed: pending.unconfirmed, selectedRow: nil, preview: nil,
+                closetItems: closetItems(ofRoom: slug, in: room))
             if let row { selectRow(row) }
         }
 
@@ -188,7 +211,8 @@
             annotation = StudioModel.annotationState(
                 slug: state.slug, recordID: state.recordID, room: state.room, proposals: state.proposals,
                 unconfirmed: state.unconfirmed, selectedRow: id,
-                preview: StudioModel.proposedPreview(state.room, checklist: state.checklist, row: id))
+                preview: StudioModel.proposedPreview(state.room, checklist: state.checklist, row: id),
+                closetItems: state.closetItems)
         }
 
         /// The room with the proposal of the door row `id` applied, which the door editor opens on.
@@ -196,7 +220,9 @@
             guard let id, let row = checklist.row(id), case .swing(let swing) = row.proposal,
                 case .door(let openingID) = row.editor
             else { return nil }
-            return try? room.answering(.door(openingID: openingID, kind: .door, swing: swing))
+            // A door into a closet stays a closet door.
+            let kind = room.closet(behind: openingID) == nil ? Opening.Kind.door : .closetDoor
+            return try? room.answering(.door(openingID: openingID, kind: kind, swing: swing))
         }
 
         /// Draws the room with `answer` applied, without saving: the door editor's swing before Save.
@@ -205,7 +231,8 @@
             let preview = answer.flatMap { try? state.room.answering($0) }
             annotation = StudioModel.annotationState(
                 slug: state.slug, recordID: state.recordID, room: state.room, proposals: state.proposals,
-                unconfirmed: state.unconfirmed, selectedRow: state.selectedRow, preview: preview)
+                unconfirmed: state.unconfirmed, selectedRow: state.selectedRow, preview: preview,
+                closetItems: state.closetItems)
         }
 
         /// Writes `answer` to the annotated room: `Room.answering`, then `ProjectStore.replaceRoom` off the main actor,
@@ -258,8 +285,17 @@
             switch result {
             case .success(let (prepared, broken)):
                 if let recordID = state.recordID {
-                    for value in state.unconfirmed where ImportLibrary.answer(answer, settles: value) {
+                    for value in state.unconfirmed where ImportLibrary.answer(answer, settles: value, in: expected) {
                         try? importLibrary.confirm(value, forRoom: slug, in: recordID)
+                    }
+                }
+                // The next closet takes the ID, and must not find this one's attachment (decision 1322).
+                var detachFailure: String?
+                if case .removeCloset(let closetID) = answer {
+                    do {
+                        try importLibrary.detach([closetID], fromRoom: slug)
+                    } catch {
+                        detachFailure = error.description
                     }
                 }
                 await roomChanged(to: prepared, slug: slug)
@@ -270,7 +306,7 @@
                 refreshAnnotation(slug: slug, keeping: state.selectedRow)
                 notice =
                     broken.isEmpty
-                    ? nil
+                    ? detachFailure.map { Notice(message: $0) }
                     : Notice(
                         message: "The lower ceiling leaves \(broken.count) layout\(broken.count == 1 ? "" : "s") "
                             + "failing: \(broken.joined(separator: ", ")).")
@@ -342,6 +378,7 @@
             mode = .edit
             importReview = nil
             annotation = nil
+            addRoomForm = nil
             importEntryRoom = nil
             if let slug, slug != selectedRoom, rooms.contains(where: { $0.id == slug }) {
                 selectRoom(slug)
@@ -392,7 +429,8 @@
             }
             annotation = StudioModel.annotationState(
                 slug: slug, recordID: recordID, room: room, proposals: pending.proposals,
-                unconfirmed: pending.unconfirmed, selectedRow: rowStillThere, preview: nil)
+                unconfirmed: pending.unconfirmed, selectedRow: rowStillThere, preview: nil,
+                closetItems: closetItems(ofRoom: slug, in: room))
         }
 
         /// The variants of the room whose stored layouts fail a hard rule in `room`.
@@ -410,21 +448,40 @@
             showClearances: .none, showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false,
             showLegend: false, look: .blueprint)
 
-        static func review(_ record: ImportRecord, selecting index: Int) -> ImportReview {
+        /// The review of `record` with the found room `index` selected and its checked closets.
+        func foundReview(_ record: ImportRecord, selecting index: Int) -> ImportReview {
+            StudioModel.review(record, selecting: index, closets: shownClosets(of: index, in: record))
+        }
+
+        static func review(_ record: ImportRecord, selecting index: Int, closets: [Closet] = []) -> ImportReview {
             let found = record.rooms[index]
-            let scene = PlanSceneBuilder.build(
-                room: found.room, layout: nil, report: nil, options: annotationPlanOptions)
+            var scene = PlanSceneBuilder.build(
+                room: drawn(found.room, with: closets), layout: nil, report: nil, options: annotationPlanOptions)
+            // `MarksLayer` draws the outlines dashed: the closets are not in the room yet.
+            scene.elements.removeAll { $0.style == .closetWall }
             return ImportReview(
                 record: record, selectedRoom: index, scene: scene,
                 marks: AnnotationMarks(
                     room: found.room, issues: found.issues, unconfirmed: found.unconfirmed, proposals: found.proposals),
                 checklist: AnnotationChecklist(
-                    room: found.room, issues: found.issues, unconfirmed: found.unconfirmed, proposals: found.proposals))
+                    room: found.room, issues: found.issues, unconfirmed: found.unconfirmed, proposals: found.proposals),
+                closets: closets)
+        }
+
+        /// The found room `room` with `closets` as the plan places its labels around them, each under an ID of its own.
+        /// Not an answer, so its doors stay as MagicPlan has them.
+        nonisolated static func drawn(_ room: Room, with closets: [Closet]) -> Room {
+            var drawn = room
+            for var closet in closets {
+                closet.id = drawn.nextClosetID
+                drawn.closets = (drawn.closets ?? []) + [closet]
+            }
+            return drawn
         }
 
         static func annotationState(
             slug: String, recordID: String?, room: Room, proposals: MagicPlanProposals,
-            unconfirmed: [UnconfirmedValue], selectedRow: String?, preview: Room?
+            unconfirmed: [UnconfirmedValue], selectedRow: String?, preview: Room?, closetItems: [String: Int] = [:]
         ) -> AnnotationState {
             let drawn = preview ?? room
             return AnnotationState(
@@ -432,7 +489,8 @@
                 checklist: AnnotationChecklist(room: room, unconfirmed: unconfirmed, proposals: proposals),
                 selectedRow: selectedRow, preview: preview,
                 scene: PlanSceneBuilder.build(room: drawn, layout: nil, report: nil, options: annotationPlanOptions),
-                marks: AnnotationMarks(room: room, unconfirmed: unconfirmed, proposals: proposals))
+                marks: AnnotationMarks(room: room, unconfirmed: unconfirmed, proposals: proposals),
+                closetItems: closetItems)
         }
     }
 #endif

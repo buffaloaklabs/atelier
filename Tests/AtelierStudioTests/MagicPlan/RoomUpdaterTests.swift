@@ -271,4 +271,54 @@ struct RoomUpdaterTests {
         #expect(fixed.magicPlanRoom.ceilingHeight == again.rooms[0].room.ceilingHeight)
         #expect(abs(fixed.room.ceilingHeight - 2.7) < 1e-9)
     }
+
+    // MARK: Closets (decision 1324)
+
+    @Test func applyingAnUpdateWritesTheCarriedCloset() throws {
+        // The hall 0.1 m longer to the west: another outline, and another frame on the floor.
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(west: 0.1))
+        defer { fixture.remove() }
+        let closets = try fixture.store.room().closets
+        let review = try fixture.review()
+        #expect(review.canApply)
+        let outcome = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(outcome.warnings.isEmpty)
+        let data = try Data(contentsOf: try fixture.store.url.appending(path: "room.json"))
+        let room = try ContractCoding.decoder.decode(Room.self, from: data)
+        #expect(room.schemaVersion == 10)
+        #expect(room.closets == closets && closets?.count == 1)
+        #expect(room.outline.map(\.x).min().map { abs($0 + 0.1) < 1e-6 } == true)
+        // The import that attached it still says so.
+        let attachments = fixture.library.records().records.flatMap(\.rooms).compactMap(\.attachments)
+        #expect(attachments.flatMap { $0 }.map(\.closetID) == ["closet-1"])
+    }
+
+    @Test func applyingAnUpdateThatDropsAClosetDetachesIt() throws {
+        let fixture = try ClosetUpdateHouse.make(
+            after: ClosetSamples.hallPlan(eastDoors: [ClosetSamples.eastDoors[0]]))
+        defer { fixture.remove() }
+        #expect(fixture.library.records().records.contains { $0.schemaVersion == 3 })
+        let outcome = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
+        #expect(outcome.warnings.isEmpty)
+        #expect(try fixture.store.room().closets == nil)
+        #expect(fixture.library.records().records.flatMap(\.rooms).allSatisfy { $0.attachments == nil })
+        // Its ID is not given to a feature a later update brings in.
+        #expect(RoomUpdater.usedIDs(try fixture.store).contains("closet-1"))
+    }
+
+    /// The newer import's record cannot be written; the older one's attachment to the dropped closet still goes.
+    @Test func aFailedRecordStillDetachesADroppedCloset() throws {
+        let fixture = try ClosetUpdateHouse.make(
+            after: ClosetSamples.hallPlan(eastDoors: [ClosetSamples.eastDoors[0]]))
+        defer { fixture.remove() }
+        let review = try fixture.review()
+        let folder = fixture.library.url.appending(path: fixture.afterRecord.id).path
+        chmod(folder, 0o555)
+        defer { chmod(folder, 0o755) }
+        let outcome = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(outcome.warnings.count == 1)
+        #expect(outcome.warnings.first?.hasPrefix("The import record could not be marked: ") == true)
+        #expect(try fixture.store.room().closets == nil)
+        #expect(fixture.library.records().records.flatMap(\.rooms).allSatisfy { $0.attachments == nil })
+    }
 }

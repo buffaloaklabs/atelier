@@ -8,7 +8,8 @@ public struct ConvertedIntent: Sendable, Equatable {
     /// here.
     public var intent: DesignIntent
     /// The brief's kept items as the solver receives them: locked, placed by `user`, and each zone ID resolved to one
-    /// of the intent's zones or cleared.
+    /// of the intent's zones or cleared. Those `ClosetItemsNote` sets apart come last, in no zone; the intent validates
+    /// against the others alone, and names none of them (decision 1317).
     public var keptItems: [PlacedItem]
     /// One issue per rejected or corrected value. Paths are JSON Pointers into the proposal, such as
     /// `/relations/2/kind`, except `/keptItems/…`, which points into the brief.
@@ -47,7 +48,9 @@ extension IntentProposal {
     /// a zero minimum or a minimum above its maximum is left out, so the relation keeps its sense and takes the
     /// default preferences; `near` needs its maximum and `awayFrom` its minimum. Each records an issue.
     ///
-    /// The brief's kept items come in as kept items, as the direct conversion treats them. The result then goes
+    /// The brief's kept items come in as kept items, as the direct conversion treats them. One the model was told of only
+    /// by `ClosetItemsNote` is an unknown item to a relation or focal point naming it, since the solver places nothing
+    /// by it (decision 1317). The result then goes
     /// through `DesignIntent.validated(in:keptItems:)`, and each issue it still reports drops the relation or item it
     /// names, or clears the focal point or kept item's zone it names, rather than the whole intent, until the intent
     /// validates.
@@ -79,8 +82,9 @@ private struct IntentConversion {
     mutating func run() -> ConvertedIntent {
         var zones = convertZones()
         let zoneIDs = Set(zones.map(\.zone.id))
-        var kept = keptItems(zoneIDs: zoneIDs)
-        var items = convertItems(zoneIDs: zoneIDs, keptIDs: Set(kept.map(\.id)))
+        let allKept = ClosetItemsNote.shown(keptItems(zoneIDs: zoneIDs), in: room)
+        var kept = allKept.items
+        var items = convertItems(zoneIDs: zoneIDs, keptIDs: Set((kept + allKept.closetItems).map(\.id)))
         let itemIDs = Set(kept.map(\.id) + items.map(\.item.id))
         for index in zones.indices {
             zones[index].zone.focalPoint = focalPoint(of: zones[index].source, itemIDs: itemIDs)
@@ -151,8 +155,9 @@ private struct IntentConversion {
         }
         droppedRelations.sort()
         return ConvertedIntent(
-            intent: assemble(zones: zones, items: items, relations: relations), keptItems: kept, issues: issues,
-            droppedItemIDs: droppedItemIDs, droppedRelations: droppedRelations)
+            intent: assemble(zones: zones, items: items, relations: relations),
+            keptItems: kept + allKept.closetItems, issues: issues, droppedItemIDs: droppedItemIDs,
+            droppedRelations: droppedRelations)
     }
 
     /// The proposal's field, as a path suffix, for a field of a `Relationship` that validation named.
@@ -315,7 +320,9 @@ private struct IntentConversion {
             var kept = item
             kept.locked = true
             kept.placedBy = .user
-            if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
+            if ClosetItemsNote.isSetApart(item, in: room) {
+                kept.zoneID = nil
+            } else if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
                 if let resolved = ZonePrefix.variant(of: zoneID, in: zoneIDs) {
                     record(
                         "/keptItems/\(index)/zoneID",

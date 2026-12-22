@@ -57,14 +57,12 @@ public enum IntentPrompt {
         keptPieces: [String: KeptPieceStyle] = [:]
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
-        if !brief.keptItems.isEmpty {
-            sections.append(
-                PromptSection(
-                    id: "kept", title: "Items the person is keeping",
-                    body: DirectLayoutPrompt.kept(brief.keptItems) + "\n\n" + keptRelations))
-        }
+        // The note comes last, after what relations may name, so it invites no relation (decision 1317).
+        let shown = ClosetItemsNote.shown(brief.keptItems, in: room)
+        let list = shown.items.isEmpty ? nil : DirectLayoutPrompt.kept(shown.items) + "\n\n" + keptRelations
+        if let section = DirectLayoutPrompt.keptSection(list, note: shown.note) { sections.append(section) }
         if let styles = DirectLayoutPrompt.keptStyles(
-            brief.keptItems.map(\.id), notes: keptPieces, closing: DirectLayoutPrompt.keptStylesClosing)
+            shown.items.map(\.id), notes: keptPieces, closing: DirectLayoutPrompt.keptStylesClosing)
         {
             sections.append(styles)
         }

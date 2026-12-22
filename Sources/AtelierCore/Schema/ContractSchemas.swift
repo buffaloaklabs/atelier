@@ -25,7 +25,7 @@ public enum ContractSchemas {
     public static let definitions: [String: JSONSchema] = {
         let types: [any SchemaDescribed.Type] = [
             Vec2.self, OrientedBox.self, Wall.self, DoorSwing.self, Opening.self, FixedFeature.self,
-            CaptureProvenance.self, Room.self, ItemSize.self, PlacedItem.self, FocalPoint.self, Zone.self,
+            CaptureProvenance.self, Closet.self, Room.self, ItemSize.self, PlacedItem.self, FocalPoint.self, Zone.self,
             CritiqueNote.self, LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self,
             StyleDirection.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
@@ -37,7 +37,7 @@ public enum ContractSchemas {
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self, SurfaceTile.self,
-            WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self,
+            WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self, NewClosetDoor.self,
             CatalogTerms.self, CatalogHeader.self, CatalogFetchGroup.self, CatalogOffer.self, CatalogMedia.self,
             CatalogOption.self,
             CatalogIdentifier.self, FeedDimensionsText.self, CatalogVariant.self, CatalogProduct.self,
@@ -248,6 +248,27 @@ extension CaptureProvenance: SchemaDescribed {
     }
 }
 
+extension Closet: SchemaDescribed {
+    public static let schemaName = "Closet"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "id": .identifier,
+                "name": .text,
+                "outline": .array(items: Vec2.reference, minItems: 3),
+                "ceilingHeight": .positiveMeters,
+                // No `minItems`: an `addCloset` answer adding the closet's only door names none (decision 1312); `Room`
+                // validation still reports an empty list.
+                "openingIDs": .array(items: .identifier, minItems: nil),
+                "origin": .origin,
+                "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the closet."),
+            ],
+            optional: ["name", "origin", "sourceUID"],
+            description: "A closet behind one of its room's walls, in the room's frame, reached through the room's "
+                + "openings it names (decision 1310).")
+    }
+}
+
 extension Room: SchemaDescribed {
     public static let schemaName = "Room"
     public static var jsonSchema: JSONSchema {
@@ -271,8 +292,9 @@ extension Room: SchemaDescribed {
                 "surfaces": RoomSurfaces.reference,
                 "coverings": .array(items: OpeningCovering.reference, minItems: 1),
                 "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the room."),
+                "closets": .array(items: Closet.reference, minItems: 1),
             ],
-            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings", "sourceUID"],
+            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings", "sourceUID", "closets"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }
@@ -841,6 +863,12 @@ extension RoomAnswer: SchemaDescribed {
                 ["coverings": .array(items: OpeningCovering.reference, minItems: nil)], optional: ["coverings"]),
             .tagged(Tag.glazed.rawValue, ["openingID": .identifier, "glazed": .boolean]),
             .tagged(Tag.sourceUIDs.rawValue, ["sourceUIDs": .array(items: OpeningSourceUID.reference, minItems: 1)]),
+            // A closet's answers (decision 1312).
+            .tagged(
+                Tag.addCloset.rawValue, ["closet": Closet.reference, "door": NewClosetDoor.reference],
+                optional: ["door"]),
+            .tagged(Tag.setCloset.rawValue, ["closet": Closet.reference]),
+            .tagged(Tag.removeCloset.rawValue, ["closetID": .identifier]),
         ])
     }
 }
@@ -1629,6 +1657,18 @@ extension WindowCovering: SchemaDescribed {
                 "What covers a window or a glazed door: its type, mount, opacity, material, color in CIELAB under D65 "
                 + "(absent means the type's default), a plain description, a drapery's length, a product taken from "
                 + "the owner's catalog, and where it came from.")
+    }
+}
+
+extension NewClosetDoor: SchemaDescribed {
+    public static let schemaName = "NewClosetDoor"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "wallID": .identifier, "offset": .nonNegativeMeters, "width": .positiveMeters,
+                "height": .positiveMeters,
+            ],
+            description: "A closet door added with a closet, from the floor, where nobody has recorded one.")
     }
 }
 

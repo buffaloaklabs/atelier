@@ -264,6 +264,66 @@
             #expect(model.editsAreOff)
         }
 
+        /// The traps plan's hall added with its closet, whose ceiling MagicPlan did not give.
+        private func hallWithUnmeasuredCloset() async throws -> StudioModel {
+            let folder = try temporaryDirectory().appending(path: "export")
+            var export = SyntheticMagicPlanExport.withTraps([try fixture("living-rect"), try fixture("bedroom-rect")])
+            for floor in export.floors.indices {
+                for room in export.floors[floor].rooms.indices where export.floors[floor].rooms[room].type == "Closet" {
+                    export.floors[floor].rooms[room].ceilingHeight = nil
+                }
+            }
+            try export.write(to: folder)
+            let model = await model()
+            await model.importFile(at: folder)
+            await model.addFoundRoom(
+                try index(of: "Made-up Hall", in: model), name: "Upper Hall", ceilingHeight: 2.5, roomType: .other)
+            return model
+        }
+
+        private func attachments(in model: StudioModel) -> [ClosetAttachment] {
+            model.importLibrary.records().records.flatMap(\.rooms).flatMap { $0.attachments ?? [] }
+        }
+
+        @Test func aNewClosetCeilingSettlesIt() async throws {
+            let model = try await hallWithUnmeasuredCloset()
+            let value = UnconfirmedValue.closetCeiling(closetID: "closet-1")
+            #expect(model.annotation?.unconfirmed.contains(value) == true)
+            var closet = try #require(model.annotation?.room.closets?.first)
+            closet.ceilingHeight = 2.3
+            await model.answer(.setCloset(closet))
+            #expect(model.annotation?.room.closets?.first?.ceilingHeight == 2.3)
+            #expect(model.annotation?.unconfirmed.contains(value) == false)
+            #expect(attachments(in: model).map(\.ceilingUnconfirmed) == [false])
+        }
+
+        /// A removed closet's attachment goes with it, so it says nothing of the next closet to take its ID.
+        @Test func removingAClosetDropsItsAttachment() async throws {
+            let model = try await hallWithUnmeasuredCloset()
+            let value = UnconfirmedValue.closetCeiling(closetID: "closet-1")
+            let slug = try #require(model.annotation?.slug)
+            let closet = try #require(model.annotation?.room.closets?.first)
+            #expect(attachments(in: model) == [.init(slug: slug, closetID: "closet-1", ceilingUnconfirmed: true)])
+            await model.answer(.removeCloset(closetID: "closet-1"))
+            #expect(model.annotation?.room.closets == nil)
+            #expect(attachments(in: model).isEmpty)
+            #expect(model.annotation?.unconfirmed.contains(value) == false)
+            // One drawn by hand takes the ID, and is no closet of the import's.
+            var drawn = closet
+            drawn.sourceUID = nil
+            await model.answer(.addCloset(drawn, door: nil))
+            #expect(model.annotation?.room.closets?.map(\.id) == ["closet-1"])
+            #expect(attachments(in: model).isEmpty)
+            #expect(model.annotation?.unconfirmed.contains(value) == false)
+            // Attached from the plan again, its ceiling is to measure again.
+            await model.answer(.removeCloset(closetID: "closet-1"))
+            let record = try #require(model.importLibrary.records().records.first)
+            let index = try #require(record.rooms.firstIndex { $0.isCloset == true })
+            let again = try model.importLibrary.attach(index, of: record.id, toRoom: slug)
+            #expect(again == .init(slug: slug, closetID: "closet-1", ceilingUnconfirmed: true))
+            #expect(model.importLibrary.pending(forRoom: slug).unconfirmed.contains(value))
+        }
+
         @Test func answeringASwingRescoresEveryOpenLayout() async throws {
             let store = try house.store(forRoom: "living-rect")
             var room = try store.room()

@@ -190,7 +190,8 @@
                 drag = state
                 return
             }
-            let result = EditApplier.apply(operations, to: state.base, in: session.room, profile: session.profile)
+            let result = EditApplier.apply(
+                operations, to: state.base, in: session.room, profile: session.profile, placesInClosets: true)
             if let refusal = result.refused.first {
                 state.refusal = refusal
                 drag = state
@@ -293,7 +294,7 @@
             var layout = session.layout
             for release in pendingReleases where release.key == key {
                 let result = EditApplier.apply(
-                    release.operations, to: layout, in: session.room, profile: session.profile)
+                    release.operations, to: layout, in: session.room, profile: session.profile, placesInClosets: true)
                 if let moved = result.layout, result.refused.isEmpty { layout = moved }
             }
             return layout
@@ -741,8 +742,8 @@
         /// listing row's sheet, the address sheet, the capture and piece sheets and a retexture), the style gallery, the piece picker, the repair and improve sheets, the designer's, critique's and
         /// Model Calls sheets, Send, Rename House, Settings' panes as sheets, a layout's or a room's deletion question,
         /// Quick Look, Import All's question (decision 1233), the finish sheet (decision 767), the covering sheet
-        /// (decision 888) and a room update's review (decision 1048). Nothing the Edit menu
-        /// does then reaches the layout behind it (decision 670).
+        /// (decision 888), a room update's review (decision 1048) and Attach to a Room as a Closet… (decision 1325).
+        /// Nothing the Edit menu does then reaches the layout behind it (decision 670).
         var isPresentingSheet: Bool {
             isAnySheetOpen || showsStyleGallery || piecePicker != nil
                 || repairProposal != nil || improvementProposal != nil || designerSheet != nil || critiqueSheet != nil
@@ -751,6 +752,7 @@
                 || pendingVariantDeletion != nil || pendingRoomDeletion != nil
                 || products?.importAllAsked != nil
                 || quickLookURL != nil || finishSheet != nil || coveringSheet != nil || roomUpdate != nil
+                || closetAttachRequest != nil
         }
 
         /// Whether the Edit menu's Undo, Redo and Delete act on the layout: the studio's window is key (no sheet, not

@@ -17,7 +17,9 @@ import Foundation
 ///   through stacks, as repair carries riders) moves by the same offset; a rider another item's move or turn already
 ///   carried earlier in the batch is not carried again (decision 626). It is refused as `outsideRoom` when the item's
 ///   center, or a rider's, would lie outside the room's outline by more than `containmentTolerance`; an item that only
-///   reaches past a wall is `containment`'s to judge.
+///   reaches past a wall is `containment`'s to judge. With `placesInClosets`, a center in one of the room's closets, or
+///   in the wall between the two, is not outside (decision 1325), but a move that would put a zone's focal item in a
+///   closet, itself or as a rider, is refused as `focalPoint`, since a closet's item belongs to no zone.
 /// - `rotate` normalizes the yaw (`Angle.normalized(_:)`) and turns the item to the nearest of the yaws it may take,
 ///   `ProfileYaws.yaws(for:zone:in:layout:profile:)`: the room's allowed directions with no profile, and also the
 ///   profile's 15° steps and focal yaw under one that allows angled furniture. A yaw more than
@@ -32,7 +34,8 @@ import Foundation
 /// - `resize` gives the item the size and keeps its `position`, `yawDegrees` and `elevation`; what rests on it stays
 ///   where it is. A size not above zero is applied and left to the validator to report.
 /// - `place` appends a hand-placed item at the end of `items`, `placedBy` `user`, its yaw turned to the nearest allowed
-///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center.
+///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center. With `placesInClosets`, an item
+///   placed in a closet may take the closet's own directions too.
 /// - `setPiece` puts a catalog piece on an item of the piece's kind: its `pieceID` and its size, keeping its
 ///   `position`, `yawDegrees` and `mount`, with `resize`'s refusals (a `resize` or `setPiece` of the item earlier in
 ///   the batch is `sameItemTwice`), and `pieceMismatch` for a piece of another kind or an ID no piece can have. Unlike
@@ -60,11 +63,17 @@ public enum EditApplier {
     /// rather than the nearest of the item's yaws, so a person may turn an item by 15° or to a typed yaw (decision
     /// 1398, amending 229), and what rests on it turns by the same turn, unsnapped, keeping its yaw to its support. A
     /// critic's edits never set it.
+    ///
+    /// With `placesInClosets`, also a person's edits only, a `move` or `place` may put a center, a rider's too, in one of
+    /// the room's closets, or in the wall between a closet and the room, where the rules report what it runs into
+    /// (decision 1325). An item that lands in a closet leaves its zone (decision 1314). Models do not see
+    /// closets (decision 1317), so for a critic a closet is outside the room.
     public static func apply(
         _ operations: [EditOperation], to layout: Layout, in room: PreparedRoom, profile: DesignProfile? = nil,
-        turnsFreely: Bool = false
+        turnsFreely: Bool = false, placesInClosets: Bool = false
     ) -> EditResult {
-        var editing = Editing(layout: layout, room: room, profile: profile, turnsFreely: turnsFreely)
+        var editing = Editing(
+            layout: layout, room: room, profile: profile, turnsFreely: turnsFreely, placesInClosets: placesInClosets)
         for (index, operation) in operations.enumerated() {
             editing.apply(operation, at: index)
         }
@@ -121,8 +130,12 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case notFinite
         /// An earlier operation removed the item, or already moved (or turned) it.
         case sameItemTwice
-        /// A move would put the item's center, or a rider's, outside the room's outline.
+        /// A move would put the item's center, or a rider's, outside the room's outline, and for a person's edit outside
+        /// its closets too.
         case outsideRoom
+        /// A person's move would put a zone's focal item, or a rider that is one, in a closet, whose items belong to no
+        /// zone.
+        case focalPoint
         /// A turn to a yaw more than `RoomDirections.mergeTolerance` from every yaw the item may take.
         case yawNotAllowed
         /// A placed item's ID is already in the layout.
@@ -152,6 +165,8 @@ private struct Editing {
     let profile: DesignProfile?
     /// Whether a `rotate` keeps the yaw asked (a person's turn; decision 1398).
     let turnsFreely: Bool
+    /// Whether a center may stand in a closet (a person's edit; decision 1325).
+    let placesInClosets: Bool
     var applied: [Int] = []
     var refused: [RefusedEdit] = []
     /// Each item an operation removed (riders included), with the operation's index.
@@ -166,8 +181,9 @@ private struct Editing {
     /// The profile the layout names, as the `setProfile` operations so far left it.
     var profileID: String?
 
-    init(layout: Layout, room: PreparedRoom, profile: DesignProfile?, turnsFreely: Bool) {
+    init(layout: Layout, room: PreparedRoom, profile: DesignProfile?, turnsFreely: Bool, placesInClosets: Bool) {
         self.turnsFreely = turnsFreely
+        self.placesInClosets = placesInClosets
         self.layout = layout
         profileID = layout.provenance.profileID
         self.room = room
@@ -187,6 +203,16 @@ private struct Editing {
                     index, .outsideRoom,
                     "moves '\(itemID)' to (\(format(position.x)), \(format(position.z))), which puts the center of "
                         + "'\(outside)' outside the room")
+            }
+            if let focal = focalItemEnteringCloset(item, at: position) {
+                // Only a person's edit reaches this, so the message is theirs to read.
+                refused.append(
+                    RefusedEdit(
+                        index: index, reason: .focalPoint,
+                        message: "\(focal) is its zone's focal point, so "
+                            + (focal == itemID
+                                ? "it can't move into a closet." : "\(itemID) can't carry it into a closet.")))
+                return
             }
             move(item, to: position, turn: 0)
             movedBy[itemID] = index
@@ -274,7 +300,7 @@ private struct Editing {
             else { return }
             item.yawDegrees = yaw
             item.placedBy = .user
-            layout.items.append(item)
+            layout.items.append(unzonedInCloset(item))
             // A placed item may take the ID of one an earlier operation removed; it is a new item, free to edit.
             for record in [\Editing.removed, \.movedBy, \.turnedBy, \.resizedBy] {
                 self[keyPath: record][item.id] = nil
@@ -378,7 +404,14 @@ private struct Editing {
     private func allowedYaws(for item: PlacedItem) -> [Double]? {
         if item.kind == .rug, profile?.allowsRugsOffDirections == true { return nil }
         let zone = item.zoneID.flatMap { layout.zone($0) }
-        return ProfileYaws.yaws(for: item, zone: zone, in: room, layout: layout, profile: profile)
+        let yaws = ProfileYaws.yaws(for: item, zone: zone, in: room, layout: layout, profile: profile)
+        guard placesInClosets, let closetID = ClosetRegions.closetID(of: item, in: room.room),
+            let closet = room.room.closet(closetID)?.asRoom(in: room.room)
+        else { return yaws }
+        let own = RoomDirections(closet).yaws.filter { yaw in
+            yaws.allSatisfy { RoomDirections.difference($0, yaw, period: 360) > RoomDirections.mergeTolerance + 1e-9 }
+        }
+        return own.isEmpty ? yaws : (yaws + own).sorted()
     }
 
     /// The nearest of `yaws` counterclockwise and clockwise of `yaw`, one when they are the same yaw.
@@ -395,16 +428,38 @@ private struct Editing {
     }
 
     /// The ID of `item`, or of one of its riders, whose center would lie outside the room's outline by more than
-    /// `containmentTolerance` were `item` moved to `position`; `nil` when every center stays in the room.
+    /// `containmentTolerance` were `item` moved to `position`; `nil` when every center stays in the room. With
+    /// `placesInClosets`, a center in a closet or in the wall in front of one is not outside.
     private func outsideRoom(_ item: PlacedItem, at position: Vec2) -> String? {
         let outline = room.room.outlinePolygon
         let tolerance = room.constants.containmentTolerance
         func outside(_ point: Vec2) -> Bool {
-            !outline.contains(point) && outline.distanceToBoundary(from: point) > tolerance + 1e-9
+            guard !outline.contains(point) else { return false }
+            let past = outline.distanceToBoundary(from: point)
+            guard past > tolerance + 1e-9 else { return false }
+            guard placesInClosets, let closets = room.room.closets else { return true }
+            return !closets.contains { closet in
+                let polygon = closet.polygon
+                return polygon.contains(point)
+                    || past + polygon.distanceToBoundary(from: point) <= Closet.maximumWallGap + 1e-9
+            }
         }
         if outside(position) { return item.id }
         return carriedRiders(of: item.id).first { id in
             layout.item(id).map { outside(position + ($0.position - item.position)) } ?? false
+        }
+    }
+
+    /// The ID of `item`, or of one of its riders, that is a zone's focal point and would stand in a closet were `item`
+    /// moved to `position`; `nil` for none, and always without `placesInClosets`.
+    private func focalItemEnteringCloset(_ item: PlacedItem, at position: Vec2) -> String? {
+        guard placesInClosets, room.room.closets?.isEmpty == false else { return nil }
+        return ([item.id] + carriedRiders(of: item.id)).first { id in
+            guard layout.zones.contains(where: { $0.focalPoint == .item(id: id) }), var moved = layout.item(id) else {
+                return false
+            }
+            moved.position = position + (moved.position - item.position)
+            return ClosetRegions.closetID(of: moved, in: room.room) != nil
         }
     }
 
@@ -435,12 +490,23 @@ private struct Editing {
                 let yaws = ProfileYaws.yaws(for: rider, zone: zone, in: room, layout: before, profile: profile)
                 rider.yawDegrees = ProfileYaws.nearest(to: turned, in: yaws) ?? turned
             }
-            layout.items[index] = rider
+            layout.items[index] = unzonedInCloset(rider)
             carriedBy[id] = item.id
         }
         guard let index = layout.items.firstIndex(where: { $0.id == item.id }) else { return }
         layout.items[index].position = position
         if let yaw { layout.items[index].yawDegrees = yaw }
+        layout.items[index] = unzonedInCloset(layout.items[index])
+    }
+
+    /// `item`, out of its zone when it stands in a closet, whose items belong to none (decision 1314).
+    private func unzonedInCloset(_ item: PlacedItem) -> PlacedItem {
+        guard placesInClosets, item.zoneID != nil, ClosetRegions.closetID(of: item, in: room.room) != nil else {
+            return item
+        }
+        var item = item
+        item.zoneID = nil
+        return item
     }
 
     /// Gives `item` the piece's ID and size. A ceiling light keeps its top and a wall-mounted item its center height,
