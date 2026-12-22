@@ -5,10 +5,11 @@ import Foundation
 public struct CabinetRun: Sendable, Equatable, Identifiable {
     /// `run:` and the first member's ID.
     public var id: String
-    /// The features' IDs, in order along the walls.
+    /// The features' IDs, in order along the walls, then along those on no wall.
     public var memberIDs: [String]
-    /// How much of the walls in `wallIDs` the members on them cover, in meters, an overlap counted once; for a run on
-    /// no wall, its first member's width.
+    /// How long the run is, in meters, an overlap counted once: how much of each wall its members standing on the floor
+    /// cover, and for those on no wall, how far they reach along the first one's width. A run with none on the floor
+    /// is measured by its hung members.
     public var length: Double
     /// The walls the members' backs lie on, in room order.
     public var wallIDs: [String]
@@ -50,7 +51,7 @@ public enum CabinetRuns {
             .map { Member($0, walls: walls) }
         let islands = members.filter { $0.role == .island }.map { [$0] }
         var floorRuns = chained(members.filter { $0.role == .floor })
-            .map { $0.sorted(by: Member.comesBefore) }
+            .map(ordered)
             .sorted { $0[0].id < $1[0].id }
 
         // Each is placed against the floor members alone, so none carries a run on to another.
@@ -99,26 +100,50 @@ public enum CabinetRuns {
 
         var id: String
         var role: Role
-        var width: Double
+        /// The direction of its width.
+        var right: Vec2
         var shape: ConvexShape
         var place: Place?
 
         init(_ feature: FixedFeature, walls: [Wall]) {
             id = feature.id
             role = Role(feature)
-            width = feature.footprint.width
+            right = feature.footprint.right
             shape = feature.footprint.shape
             place = CabinetRuns.place(of: feature.footprint, walls: walls)
         }
 
-        /// By wall, then by where each starts along it, to the millimeter; then what stands on the floor, then by ID.
-        /// A member on no wall comes last.
-        static func comesBefore(_ a: Member, _ b: Member) -> Bool { a.sortKey < b.sortKey }
-
-        private var sortKey: (Int, Double, Int, String) {
-            guard let place else { return (.max, 0, 0, id) }
-            return (place.wall, (place.stretch.lowerBound * 1000).rounded(), role == .hung ? 1 : 0, id)
+        /// The stretch of a line along `axis` through the room's origin that it covers.
+        func stretch(along axis: Vec2) -> ClosedRange<Double> {
+            let along = shape.vertices.map { $0.dot(axis) }
+            return (along.min() ?? 0)...(along.max() ?? 0)
         }
+
+        /// By wall, then by where each starts along it, to the millimeter; then what stands on the floor, then by ID.
+        /// A member on no wall comes last, by where it starts along `axis`.
+        func sortKey(axis: Vec2) -> (Int, Double, Int, String) {
+            let start = place?.stretch.lowerBound ?? stretch(along: axis).lowerBound
+            return (place?.wall ?? .max, (start * 1000).rounded(), role == .hung ? 1 : 0, id)
+        }
+    }
+
+    /// The members in run order.
+    private static func ordered(_ members: [Member]) -> [Member] {
+        let axis = freeAxis(of: members)
+        return members.sorted { $0.sortKey(axis: axis) < $1.sortKey(axis: axis) }
+    }
+
+    /// The members a run is measured by: those standing on the floor, else all of them.
+    private static func measured(_ members: [Member]) -> [Member] {
+        let standing = members.filter { $0.role != .hung }
+        return standing.isEmpty ? members : standing
+    }
+
+    /// The width axis the members on no wall are ordered and measured along: that of the first by ID of those the run
+    /// is measured by, else of the rest.
+    private static func freeAxis(of members: [Member]) -> Vec2 {
+        let free = { (members: [Member]) in members.filter { $0.place == nil }.min { $0.id < $1.id } }
+        return (free(measured(members)) ?? free(members))?.right ?? Vec2(x: 1, z: 0)
     }
 
     /// The nearest wall the box's back is parallel to and close to, the earlier of two as near.
@@ -165,13 +190,15 @@ public enum CabinetRuns {
     }
 
     private static func run(of members: [Member], walls: [Wall]) -> CabinetRun {
-        let ordered = members.sorted(by: Member.comesBefore)
-        let stretches = Dictionary(grouping: ordered.compactMap(\.place), by: \.wall)
-        let onWalls = stretches.keys.sorted()
-        let length = onWalls.reduce(0) { $0 + unionLength(stretches[$1, default: []].map(\.stretch)) }
+        let ordered = ordered(members)
+        let measured = measured(ordered)
+        let stretches = Dictionary(grouping: measured.compactMap(\.place), by: \.wall)
+        let onWalls = stretches.keys.sorted().reduce(0) { $0 + unionLength(stretches[$1, default: []].map(\.stretch)) }
+        let axis = freeAxis(of: members)
+        let free = unionLength(measured.filter { $0.place == nil }.map { $0.stretch(along: axis) })
         return CabinetRun(
-            id: "run:" + ordered[0].id, memberIDs: ordered.map(\.id),
-            length: onWalls.isEmpty ? ordered[0].width : length, wallIDs: onWalls.map { walls[$0].id })
+            id: "run:" + ordered[0].id, memberIDs: ordered.map(\.id), length: onWalls + free,
+            wallIDs: Set(ordered.compactMap(\.place?.wall)).sorted().map { walls[$0].id })
     }
 
     private static func unionLength(_ stretches: [ClosedRange<Double>]) -> Double {

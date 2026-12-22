@@ -139,6 +139,70 @@ struct CabinetRunsTests {
         #expect(close(try #require(runs.first).length, 1.0))
     }
 
+    /// Named so that their order by ID is not their order along the run.
+    @Test func aRunOnNoWallIsAsLongAsItsCabinetsReach() throws {
+        let features = ["c", "a", "e", "b", "d"].enumerated().map {
+            Self.feature($1, x: 1 + 0.6 * Double($0), z: 2)
+        }
+        let run = try #require(find(features).first)
+        #expect(run.memberIDs == ["c", "a", "e", "b", "d"])
+        #expect(run.wallIDs.isEmpty)
+        #expect(close(run.length, 3))
+        // Turned as one, it is as long.
+        let turned = (0..<5).map { index in
+            let center = Vec2(x: 1.2, z: 2) + Vec2(x: 1, z: 0).rotated(byDegrees: 30) * (0.6 * Double(index))
+            return Self.feature("t\(index)", x: center.x, z: center.z, yaw: 30)
+        }
+        let turnedRun = try #require(find(turned).first)
+        #expect(turnedRun.memberIDs == ["t0", "t1", "t2", "t3", "t4"])
+        #expect(close(turnedRun.length, 3))
+    }
+
+    /// Two on the bottom wall, then a peninsula of two into the room.
+    @Test func aRunPartlyOnAWallAddsWhatStandsOffIt() throws {
+        let features =
+            Self.bases(["a", "b"], from: 1)
+            + [Self.feature("p2", x: 1.6, z: 3.1, yaw: 90), Self.feature("p1", x: 1.6, z: 2.5, yaw: 90)]
+        let run = try #require(find(features).first)
+        #expect(run.memberIDs == ["a", "b", "p2", "p1"])
+        #expect(run.wallIDs == ["bottom"])
+        #expect(close(run.length, 1.2 + 1.2))
+    }
+
+    /// The label gives the length beside a count of the cabinets on the floor.
+    @Test func aHungCabinetPastTheEndOfTheRunAddsNoLength() throws {
+        let run = try #require(find(Self.bases(["a", "b"], from: 1) + [Self.hung("hung", x: 1.9, width: 0.9)]).first)
+        #expect(run.memberIDs == ["a", "b", "hung"])
+        #expect(close(run.length, 1.2))
+        #expect(close(try #require(find([Self.hung("hung", x: 1.9, width: 0.9)]).first).length, 0.9))
+    }
+
+    /// The boxes around the footprints overlap; the footprints do not.
+    @Test func turnedBoxesOverlapOnlyWhereTheirFootprintsDo() {
+        let a = Self.feature("a", x: 2, z: 1.5, yaw: 45)
+        let apart = Self.feature("b", x: 2.5, z: 2, yaw: 45)
+        #expect(a.footprint.shape.boundingBox.max.x > apart.footprint.shape.boundingBox.min.x)
+        #expect(a.footprint.shape.boundingBox.max.z > apart.footprint.shape.boundingBox.min.z)
+        #expect(members([a, apart]) == [["a"], ["b"]])
+        #expect(members([a, Self.feature("b", x: 2.4, z: 1.9, yaw: 45)]).count == 1)
+        // A wall cabinet joins the run it is over, by the same footprints.
+        var hung = Self.feature("hung", .wallCabinet, x: 2.5, z: 2, yaw: 45)
+        #expect(members([a, hung]) == [["a"], ["hung"]])
+        hung.footprint.center = Vec2(x: 2.4, z: 1.9)
+        #expect(members([a, hung]).count == 1)
+    }
+
+    /// As an import turns them: one square to the wall and two a few degrees off it, either way.
+    @Test func cabinetsAFewDegreesApartAreOneRun() throws {
+        let features = [(1.0, 180.0), (1.6, 183), (2.2, 177)].enumerated().map {
+            Self.feature("c\($0)", x: $1.0, z: 3.7, yaw: $1.1)
+        }
+        let run = try #require(find(features).first)
+        #expect(run.memberIDs == ["c0", "c1", "c2"])
+        #expect(run.wallIDs == ["bottom"])
+        #expect(abs(run.length - 1.8) < 0.03)
+    }
+
     @Test func aFireplaceIsInNoRun() {
         let fireplace = Self.feature("fireplace", .fireplace, x: 1.6, z: 3.7, yaw: 180)
         let features = Self.bases(["a"], from: 1) + [fireplace] + Self.bases(["b"], from: 2.2)

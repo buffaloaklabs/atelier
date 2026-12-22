@@ -61,6 +61,10 @@ struct CabinetryContractTests {
             #expect(feature.bodyFinish?.kind == kind, "\(feature.id)")
             #expect(feature.counterFinish == nil && feature.sourceUID == nil)
         }
+        // The aisle between the run's face and the island.
+        let run = room.fixedFeatures.filter { $0.kind == .baseCabinet || $0.kind == .tallCabinet }
+        let island = try #require(room.fixedFeatures.first { $0.kind == .island })
+        #expect(abs((run.map { $0.footprint.shape.distance(to: island.footprint.shape) }.min() ?? 0) - 1.07) < 0.005)
     }
 
     @Test(arguments: FixedFeature.Kind.allCases)

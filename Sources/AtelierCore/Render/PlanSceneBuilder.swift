@@ -1264,8 +1264,10 @@ struct SceneBuilder {
     /// When another leader already starts from this item's center (a ceiling light over a coffee table), this one
     /// starts elsewhere in its own footprint, on the far side from the other label (on the circle, for a ceiling
     /// light), and prefers the opposite side for its label. `start`, in scene units, starts the leader there instead.
+    /// The texts of `shorter` are tried in order when `lines` has no clean spot at any size.
     mutating func placeLeader(
         _ lines: [String],
+        shorter: [[String]] = [],
         subject: String,
         box: OrientedBox,
         isCircle: Bool = false,
@@ -1283,7 +1285,7 @@ struct SceneBuilder {
             anchor = center - avoid * (reach * scale)
         }
         var fallback: LabelPlacer.Candidate?
-        for size in sizes {
+        for (lines, size) in ([lines] + shorter).flatMap({ lines in sizes.map { (lines, $0) } }) {
             let (candidates, unfiltered) = leaderCandidates(
                 lines, subject: subject, box: box, size: size, from: anchor, avoiding: avoid)
             fallback = fallback ?? candidates.min { $0.cost < $1.cost } ?? unfiltered.first

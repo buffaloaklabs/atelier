@@ -53,16 +53,16 @@ extension SceneBuilder {
     /// feature is.
     mutating func addLabel(for label: CabinetRunLabel) {
         guard label.counted.count > 1 else {
-            label.counted.first.map { addFeatureLabel($0, subject: label.run.id) }
+            if let cabinet = label.counted.first { addFeatureLabel(cabinet, subject: label.run.id) }
             return
         }
         let word = SceneBuilder.pluralWords(for: SceneBuilder.mostCommonKind(of: label.counted))
         let length = Length.feetAndInches(label.run.length)
         let name = "\(word) ×\(label.counted.count)"
+        // The length first: wherever it does not fit, the name alone may.
         let variants =
             isBlueprint
-            ? [["\(word.lowercased()) · \(length)"], [word.lowercased(), length]]
-            // The length first: wherever it does not fit, the name alone may.
+            ? [["\(word.lowercased()) · \(length)"], [word.lowercased(), length], [word.lowercased()]]
             : [[name, length], ["\(name) · \(length)"], [name]]
         let stretch = SceneBuilder.longestStretch(of: label.counted)
         let box = SceneBuilder.enclosing(stretch)
@@ -71,7 +71,9 @@ extension SceneBuilder {
         }
         // The leader starts on a cabinet: the middle of an even run is a joint, which would hide it.
         let start = stretch.min { $0.center.distance(to: box.center) < $1.center.distance(to: box.center) - 1e-6 }
-        placeLeader(variants[0], subject: label.run.id, box: box, start: start.map { px($0.center) })
+        placeLeader(
+            variants[0], shorter: Array(variants.dropFirst()), subject: label.run.id, box: box,
+            start: start.map { px($0.center) })
     }
 
     /// The kind most of the features have; on a tie, the first feature's when it is one of those, else the first of
@@ -86,14 +88,15 @@ extension SceneBuilder {
         kind == .shelving ? words(for: kind) : words(for: kind) + "S"
     }
 
-    /// The widest straight stretch of a run, the first of two as wide: members that follow one another
-    /// facing the same way, touching, with their backs in line. A box around a run that turns a corner would hold the
+    /// The widest straight stretch of a run, the first of two as wide: cabinets that follow one another
+    /// in run order facing the same way, touching, with their backs in line. A box around a run that turns a corner would hold the
     /// floor inside the corner, and its center could lie there.
     static func longestStretch(of features: [FixedFeature]) -> [OrientedBox] {
         var stretches: [[OrientedBox]] = []
         for box in features.map(\.footprint) {
-            if let last = stretches.last?.last, continues(last, with: box) {
-                stretches[stretches.count - 1].append(box)
+            // Any stretch, not the last alone: two rows back to back alternate in run order.
+            if let index = stretches.firstIndex(where: { continues($0[$0.count - 1], with: box) }) {
+                stretches[index].append(box)
             } else {
                 stretches.append([box])
             }

@@ -190,6 +190,40 @@ struct CabinetryPlanTests {
         #expect(scene.unplacedLabels.isEmpty)
     }
 
+    /// The IDs run against the order along the run.
+    @Test(arguments: PlanOptions.Look.allCases)
+    func aFreeStandingRunIsLabeledAcrossItsCabinetsWithTheirLength(look: PlanOptions.Look) throws {
+        let row = (0..<5).map { Self.feature("base-\(5 - $0)", x: 1.3 + 0.6 * Double($0), z: 2) }
+        let scene = Self.scene(row, options: PlanOptions(look: look))
+        #expect(Self.labels(scene).count == 1)
+        #expect(Self.labels(scene).first?.hasSuffix(Length.feetAndInches(3)) == true)
+        let run = try #require(scene.elements.compactMap(\.subject).first { $0.hasPrefix("run:") })
+        let label = try #require(scene.labels(for: run).first)
+        let middle = try #require(scene.frame).scenePoint(Vec2(x: 2.5, z: 2))
+        #expect(abs(label.box.center.x - middle.x) < 1 && abs(label.box.center.y - middle.y) < 1)
+    }
+
+    /// Two along the top wall and a peninsula of two into the room.
+    @Test func aRunPartlyOnAWallGivesItsWholeLength() {
+        let peninsula = [0.9, 1.5].enumerated().map { Self.feature("out-\($0 + 1)", x: 0.9, z: $1, yaw: 90) }
+        let labels = Self.labels(Self.scene(Self.bases(2) + peninsula))
+        #expect(labels.count == 1)
+        #expect(labels.first?.hasPrefix("BASE CABINETS ×4") == true)
+        #expect(labels.first?.hasSuffix(Length.feetAndInches(2.4)) == true)
+    }
+
+    /// Two rows back to back alternate along the run; the label is still across a whole row.
+    @Test func aDoubleRowIsLabeledAcrossOneRow() throws {
+        let rows = (0..<3).flatMap { index -> [FixedFeature] in
+            let x = 1.5 + 0.6 * Double(index)
+            return [Self.feature("a\(index)", x: x, z: 2.3), Self.feature("b\(index)", x: x, z: 1.7, yaw: 180)]
+        }
+        let scene = Self.scene(rows)
+        let label = try #require(scene.labels(for: "run:a0").first)
+        #expect(label.lines == ["BASE CABINETS ×6", Length.feetAndInches(1.8)])
+        #expect(abs(label.box.center.x - (try #require(scene.frame)).scenePoint(Vec2(x: 2.1, z: 2)).x) < 1)
+    }
+
     // MARK: The legend and the themes
 
     @Test func theLegendNamesOverheadOnlyWhenOneIsDrawn() {
