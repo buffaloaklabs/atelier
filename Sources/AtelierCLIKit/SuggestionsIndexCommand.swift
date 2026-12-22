@@ -113,6 +113,9 @@ extension SuggestionsCommand {
                 "Ask no fallback judge: when the judge reaches its usage limit, the pass backs off and ends throttled.")
         var noJudgeFallback = false
 
+        @Flag(help: "Judge again each product judged on its text alone, when its photo downloads now.")
+        var retryPhotos = false
+
         @Option(help: ArgumentHelp("The judge's prompt version: 1 or 2.", valueName: "version"))
         var promptVersion: Int = SuggestionsCommand.defaultPromptVersion
 
@@ -260,11 +263,15 @@ extension SuggestionsCommand {
                 }
             }
             let log = try SuggestionPassLog.create(in: store, source: source, date: Date())
+            // Held until its calls are in the ledger, so a pass started meanwhile does not count them too.
+            let hold = try log.hold()
+            defer { hold.release() }
             let pass = SuggestionIndexPass(
                 store: store, source: reader, records: read.records, problems: read.problems,
                 complete: complete, stamp: stamp, judge: judge, judgeFallbacks: judgeFallbacks, kindProposer: proposer,
                 kindFallbacks: fallbacks,
-                transport: photoTransport, limit: limit, photoPause: SuggestionsCommand.photoPause,
+                transport: photoTransport, retriesPhotos: retryPhotos, limit: limit,
+                photoPause: SuggestionsCommand.photoPause,
                 sleep: SuggestionsCommand.throttleSleep, now: clock)
             let summary = try await pass.run(log: log)
             try await SuggestionsCommand.summarize(
