@@ -195,7 +195,7 @@ public enum TasteFit {
     /// The value at percentile `p` (0 to 1) of `sorted`, which holds at least one value in ascending order.
     ///
     /// Linear interpolation between closest ranks: h = (n − 1)p, sorted[⌊h⌋] + (h − ⌊h⌋)(sorted[⌊h⌋+1] − sorted[⌊h⌋]).
-    static func percentile(_ sorted: [Double], _ p: Double) -> Double {
+    public static func percentile(_ sorted: [Double], _ p: Double) -> Double {
         let rank = Double(sorted.count - 1) * p
         let below = Int(rank.rounded(.down))
         guard below + 1 < sorted.count else { return sorted[sorted.count - 1] }

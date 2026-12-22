@@ -54,6 +54,25 @@ public enum TasteEvidence {
         }
     }
 
+    /// A layout's latest rating, which has stars.
+    struct RatedLayout {
+        var event: TasteEvent
+        var stars: Int
+        var snapshot: TasteSnapshot
+    }
+
+    /// Each digest's latest rating, sorted by digest; one whose latest rating was cleared is left out.
+    static func ratedLayouts(from events: [TasteEvent]) -> [RatedLayout] {
+        var latest: [String: RatedLayout] = [:]
+        for event in inOrder(events) {
+            guard case .rated(let rating) = event.kind else { continue }
+            latest[rating.snapshot.digest] = rating.stars.map {
+                RatedLayout(event: event, stars: $0, snapshot: rating.snapshot)
+            }
+        }
+        return latest.values.sorted { $0.snapshot.digest < $1.snapshot.digest }
+    }
+
     private enum Basis {
         case stars(Int)
         case kept
@@ -85,7 +104,6 @@ public enum TasteEvidence {
 
     /// The deciding event of each digest, sorted by digest.
     private static func judgments(from events: [TasteEvent]) -> [Judgment] {
-        var ratings: [String: Judgment] = [:]
         var results: [DesignerResult: (position: Int, judgment: Judgment)] = [:]
         for (position, event) in inOrder(events).enumerated() {
             func record(_ basis: Basis, _ snapshot: TasteSnapshot, run: String) {
@@ -95,19 +113,18 @@ public enum TasteEvidence {
             switch event.kind {
             case .kept(let snapshot, let run): record(.kept, snapshot, run: run)
             case .discarded(let snapshot, let run): record(.discarded, snapshot, run: run)
-            case .rated(let rating):
-                // A cleared rating leaves none, so the digest falls back to its result's event.
-                ratings[rating.snapshot.digest] = rating.stars.map {
-                    Judgment(basis: .stars($0), snapshot: rating.snapshot, roomType: event.roomType)
-                }
-            case .handEdited, .suggestionUsed, .suggestionDismissed, .pieceStyleChosen: break
+            case .rated, .handEdited, .suggestionUsed, .suggestionDismissed, .pieceStyleChosen: break
             }
         }
         var judgments: [String: Judgment] = [:]
         for (_, judgment) in results.values.sorted(by: { $0.position < $1.position }) {
             judgments[judgment.snapshot.digest] = judgment
         }
-        judgments.merge(ratings) { _, rating in rating }
+        // A cleared rating is not among them, so its digest keeps its result's event.
+        for layout in ratedLayouts(from: events) {
+            judgments[layout.snapshot.digest] = Judgment(
+                basis: .stars(layout.stars), snapshot: layout.snapshot, roomType: layout.event.roomType)
+        }
         return judgments.values.sorted { $0.snapshot.digest < $1.snapshot.digest }
     }
 
