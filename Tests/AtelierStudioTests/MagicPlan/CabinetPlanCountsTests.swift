@@ -29,6 +29,43 @@ struct CabinetPlanCountsTests {
                 [0.0, 1, -1].map { Convention(turn: turn, yaw: Yaw(direction: direction, turn: $0)) }
             }
         }
+
+        /// The same convention with angle 0 facing `offset` degrees on from +z.
+        func facing(_ offset: Double) -> Convention {
+            var convention = self
+            convention.yaw.offset = offset
+            return convention
+        }
+
+        /// The verdict a plan with enough cabinets has: a sign only for the two readings `FurnitureFrame` can make.
+        var verdict: CabinetPlanCounts.Verdict {
+            switch (turn, yaw.direction, yaw.turn, yaw.offset) {
+            case (1, -1, -1, 0): .sign(1)
+            case (-1, 1, 1, 0): .sign(-1)
+            default: .noSign(turn: turn, yaw: yaw)
+            }
+        }
+    }
+
+    /// Which walls of a made-up kitchen its cabinets stand against.
+    private enum Walls: CaseIterable {
+        case all, facingZ, facingX, threeOfThem
+
+        /// Where each stands, as parts of the room's size less its distance from the wall, and its yaw.
+        func cabinets(_ w: Double, _ d: Double) -> [(center: Vec2, yaw: Double)] {
+            let alongZ: [(center: Vec2, yaw: Double)] = [0.2, 0.5, 0.75].flatMap {
+                [(Vec2(x: $0 * w, z: 0.32), 0.0), (Vec2(x: $0 * w, z: d - 0.32), 180)]
+            }
+            let alongX: [(center: Vec2, yaw: Double)] = [0.3, 0.55, 0.8].flatMap {
+                [(Vec2(x: 0.32, z: $0 * d), 90.0), (Vec2(x: w - 0.32, z: $0 * d), 270)]
+            }
+            return switch self {
+            case .all: alongZ + alongX
+            case .facingZ: alongZ
+            case .facingX: alongX
+            case .threeOfThem: alongX + alongZ.filter { $0.yaw == 0 }.prefix(1)
+            }
+        }
     }
 
     /// `point` turned `radians` clockwise on the page, whose y runs down.
@@ -43,18 +80,19 @@ struct CabinetPlanCountsTests {
         _ symbol: String, _ center: Vec2, yaw: Double, width: Double = 0.6, depth: Double = 0.6, rotation: Double,
         _ convention: Convention
     ) -> Furniture {
-        // yaw = direction × angle + turn × rotation, and direction is its own inverse.
-        let angle = convention.yaw.direction * (yaw * .pi / 180 - convention.yaw.turn * rotation)
+        // yaw = direction × angle + turn × rotation + offset, and direction is its own inverse.
+        let angle =
+            convention.yaw.direction * ((yaw - convention.yaw.offset) * .pi / 180 - convention.yaw.turn * rotation)
         return .plain(
             symbol, width: width, depth: depth, height: 0.9, at: turned(center, -convention.turn * rotation),
             angle: angle)
     }
 
-    /// A room `size` with a cabinet on each wall and an island: five cabinets, four to back onto a wall. Its outline is
-    /// turned `outline` radians clockwise on the page about its origin, a corner unless `isCentered`.
+    /// A room `size` with a cabinet on each wall, or those of `walls`, and an island. Its outline is turned `outline`
+    /// radians clockwise on the page about its origin, a corner unless `isCentered`.
     private func kitchen(
         rotation: Double, _ convention: Convention, size: Vec2 = Vec2(x: 5, z: 4), outline: Double = 0,
-        isCentered: Bool = false, x: Double = 0
+        isCentered: Bool = false, x: Double = 0, walls: Walls? = nil
     ) -> RoomSpec {
         let (w, d) = (size.x, size.z)
         let corner = isCentered ? Vec2(x: -w / 2, z: -d / 2) : .zero
@@ -66,16 +104,16 @@ struct CabinetPlanCountsTests {
                 symbol, turned(center + corner, outline), yaw: yaw - outline * 180 / .pi, width: width, depth: depth,
                 rotation: rotation, convention)
         }
+        let run = walls?.cabinets(w, d).map { cabinet("basecabinet15.us", $0.center, yaw: $0.yaw) }
         return RoomSpec(
             type: "Kitchen", label: "Made-up Kitchen", origin: Vec2(x: 2 + x, z: 3), rotation: rotation,
             points: [Vec2.zero, Vec2(x: w, z: 0), size, Vec2(x: 0, z: d)].map { turned($0 + corner, outline) },
-            furniture: [
+            furniture: (run ?? [
                 cabinet("basecabinet15.us", Vec2(x: 0.3 * w, z: 0.32), yaw: 0),
                 cabinet("basecabinet18.us", Vec2(x: 0.32, z: d / 2), yaw: 90),
                 cabinet("basecabinetdrawers.us", Vec2(x: 0.7 * w, z: d - 0.32), yaw: 180),
                 cabinet("basecabinetfiller.us", Vec2(x: w - 0.32, z: 0.625 * d), yaw: 270),
-                cabinet("islandkitchen", Vec2(x: w / 2, z: d / 2), yaw: 0, width: 1.5, depth: 0.9),
-            ])
+            ]) + [cabinet("islandkitchen", Vec2(x: w / 2, z: d / 2), yaw: 0, width: 1.5, depth: 0.9)])
     }
 
     private func counts(_ rooms: [RoomSpec]) throws -> CabinetPlanCounts {
@@ -100,13 +138,7 @@ struct CabinetPlanCountsTests {
             #expect(counts.turned.linedUp[convention.yaw] == 4, "\(convention)")
             #expect(counts.turned.backed[convention.turn]?[convention.yaw] == 4, "\(convention)")
             #expect(counts.unturnedDirection == convention.yaw.direction)
-            let expected: CabinetPlanCounts.Verdict =
-                switch (convention.turn, convention.yaw.direction, convention.yaw.turn) {
-                case (1, -1, -1): .sign(1)
-                case (-1, 1, 1): .sign(-1)
-                default: .noSign(turn: convention.turn, yaw: convention.yaw)
-                }
-            #expect(counts.verdict == expected, "\(convention)")
+            #expect(counts.verdict == convention.verdict, "\(convention)")
             #expect(lastLine(counts).contains("5 of 5 inside") && lastLine(counts).contains("4 of 4 backed"))
         }
     }
@@ -119,6 +151,71 @@ struct CabinetPlanCountsTests {
             #expect(counts.leadingTurns == [convention.turn], "\(convention)")
             #expect(counts.leadingYaws == [convention.yaw], "\(convention)")
         }
+    }
+
+    /// Whichever way angle 0 faces, over every convention, with cabinets on four walls, on one pair of opposite walls and
+    /// on three, alone or with a room that is not turned: the reading a plan was written in is never ruled out, and no
+    /// other is ever named. Four walls are enough to name it, in the turned room or beside it.
+    @Test(arguments: [0.5, 2.8492, -1.2], [0.0, 90, 180, 270])
+    func noOffsetNamesAWrongReading(rotation: Double, offset: Double) throws {
+        for convention in Convention.all.map({ $0.facing(offset) }) {
+            for (walls, isOutlineTurned) in Walls.allCases.flatMap({ [($0, false), ($0, true)] }) {
+                let room = kitchen(
+                    rotation: rotation, convention, outline: isOutlineTurned ? rotation : 0, walls: walls)
+                for other in [nil] + Walls.allCases.map(Optional.some) {
+                    let beside = other.map { kitchen(rotation: 0, convention, x: 20, walls: $0) }
+                    let counts = try counts([room] + (beside.map { [$0] } ?? []))
+                    let plan: Comment =
+                        "\(convention), \(walls), turned outline \(isOutlineTurned), beside \(other as Any)"
+                    #expect(counts.leadingTurns.contains(convention.turn), plan)
+                    #expect(counts.leadingYaws.contains(convention.yaw), plan)
+                    switch counts.verdict {
+                    case .unsettled: #expect(walls != .all && other != .all, plan)
+                    case let verdict: #expect(verdict == convention.verdict, plan)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Cabinets on one pair of opposite walls fit a yaw of each direction, so a room that is not turned settles neither.
+    @Test func aGalleyLeavesTheDirectionOpen() throws {
+        let half = Convention.plus.facing(180)
+        for walls in [Walls.facingZ, .facingX] {
+            let counts = try counts([
+                kitchen(rotation: 0.5, half, walls: walls), kitchen(rotation: 0, half, x: 20, walls: walls),
+            ])
+            #expect(counts.unturnedDirection == nil && counts.leadingUnturned.count == 2)
+            guard case .unsettled(let turns, let yaws, _) = counts.verdict else {
+                Issue.record("\(counts.verdict)")
+                continue
+            }
+            #expect(turns == [1] && yaws.count == 2 && yaws.contains(half.yaw))
+        }
+    }
+
+    @Test func aPlanFacingTheOtherWayIsGivenItsFormula() throws {
+        #expect(
+            lastLine(try counts([kitchen(rotation: 0.5, .plus.facing(180))]))
+                == "verdict: no FurnitureFrame.sign fits both parts, in turned rooms: positions turned +1, 5 of 5 inside; "
+                + "yaw = -angle - rotation + 180°, 4 of 4 backed onto a wall; +1 fits apart from the offset of 180°; "
+                + "-1 does not fit the position or the angle")
+    }
+
+    /// Two cabinets fit one reading alone, and a third is needed to name it; a lead of one is not enough.
+    @Test func aFewCabinetsAreTooLittleEvidence() throws {
+        var room = kitchen(rotation: 0.5, .plus)
+        room.furniture.removeSubrange(1...2)
+        let few = try counts([room])
+        #expect(few.verdict == .unsettled(turns: few.leadingTurns, yaws: [], signs: []))
+        #expect(lastLine(few).contains("at best 2 of 2"))
+        // Two on one wall and one beside it: a yaw of the other direction backs the two.
+        let one = kitchen(rotation: 0, .plus, walls: .threeOfThem)
+        var narrow = one
+        narrow.furniture = Array(one.furniture.filter { $0.angle == one.furniture[0].angle }.prefix(2))
+        narrow.furniture.append(one.furniture[6])
+        let narrowCounts = try counts([narrow])
+        #expect(narrowCounts.unturned.toBack == 3 && narrowCounts.unturnedDirection == nil)
     }
 
     @Test func aMixedPlanSaysWhichPartFitsNoSign() throws {
@@ -160,20 +257,30 @@ struct CabinetPlanCountsTests {
         #expect(
             half.verdict
                 == .unsettled(
-                    turns: [1, -1], yaws: [Yaw(direction: -1, turn: 1), Yaw(direction: -1, turn: -1)], signs: [1]))
-        #expect(lastLine(half).contains("too little evidence") && lastLine(half).hasSuffix("sign +1 still fits"))
+                    turns: [1, -1],
+                    yaws: [
+                        Yaw(direction: -1, turn: 1), Yaw(direction: -1, turn: -1),
+                        Yaw(direction: -1, turn: 0, offset: 180),
+                    ], signs: [1]))
+        #expect(lastLine(half).contains("too little evidence"))
+        #expect(lastLine(half).hasSuffix("sign +1 is not ruled out, nor is any other reading listed"))
         var island = kitchen(rotation: .pi, .plus)
         island.furniture.removeFirst(4)
+        #expect(try counts([island]).verdict == .unsettled(turns: [], yaws: [], signs: []))
+        island.furniture += [island.furniture[0], island.furniture[0]]
         #expect(try counts([island]).verdict == .unsettled(turns: [1, -1], yaws: [], signs: []))
     }
 
     /// In a square room turned a quarter turn every yaw lines up with some wall, and only where a cabinet stands tells
-    /// them apart.
+    /// them apart. The turn may still be the rotation's or an offset, which a room that is not turned settles.
     @Test func aSquareRoomIsNotFooledByAQuarterTurn() throws {
         for convention in [Convention.plus, .minus] {
-            let counts = try counts([kitchen(rotation: .pi / 2, convention, size: Vec2(x: 4, z: 4))])
-            #expect(Yaw.all.allSatisfy { counts.turned.linedUp[$0] == 4 })
-            #expect(counts.verdict == .sign(convention.turn))
+            let square = kitchen(rotation: .pi / 2, convention, size: Vec2(x: 4, z: 4))
+            let alone = try counts([square])
+            #expect(Yaw.all.allSatisfy { alone.turned.linedUp[$0] == 4 })
+            #expect(alone.leadingTurns == [convention.turn])
+            #expect(alone.leadingYaws.count == 3 && alone.leadingYaws.contains(convention.yaw))
+            #expect(try counts([square, kitchen(rotation: 0, convention, x: 20)]).verdict == .sign(convention.turn))
         }
     }
 
@@ -201,7 +308,7 @@ struct CabinetPlanCountsTests {
         }
         let counts = try counts([room])
         #expect(counts.verdict == .unsettled(turns: [1], yaws: [], signs: []))
-        #expect(lastLine(counts).contains("no yaw lines most of them up with a wall"))
+        #expect(lastLine(counts).contains("no yaw lines enough of them up with a wall"))
     }
 
     @Test func whatTheReadingChangesIsCounted() throws {
