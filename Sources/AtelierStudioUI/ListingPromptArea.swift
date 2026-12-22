@@ -155,6 +155,8 @@
                 picture(image)
                     .opacity(Self.droppedOpacity)
                     .overlay { picture(image).mask { parts { isKept in if isKept { Rectangle() } } } }
+                    // A product photo's white ground would have no edge on a light sheet.
+                    .border(colors.border)
                     .overlay {
                         parts { isKept in
                             RoundedRectangle(cornerRadius: 3)
