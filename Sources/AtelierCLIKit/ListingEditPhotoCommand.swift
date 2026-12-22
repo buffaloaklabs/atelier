@@ -8,7 +8,7 @@ import Foundation
 #endif
 
 extension ListingCommand {
-    /// `atelier listing edit-photo`: one paid edit of a photo with Tripo, for the owner's trial (decision 1338).
+    /// `atelier listing edit-photo`: one paid edit of a photo with Tripo, as the app makes (decision 1338).
     public struct EditPhoto: AsyncParsableCommand {
         public static let configuration = CommandConfiguration(
             commandName: "edit-photo",

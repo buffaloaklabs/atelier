@@ -897,7 +897,7 @@
                     return
                 }
                 await prepareListingPhoto(model)
-            case .edited:
+            case .edited, .editKept:
                 model.openListingRow(id)
                 await fillListingBox(row: id, words: options.listingInstruction, model: model)
                 guard model.canEditListingPhoto else {
@@ -906,6 +906,7 @@
                 }
                 model.editListingPhoto()
                 await waitForPreparedListingPhoto(model)
+                if stop == .editKept { model.setListingInstruction("Remove the plant.") }
             case .generating:
                 model.openListingRow(id)
                 await fillListingBox(row: id, words: nil, model: model)

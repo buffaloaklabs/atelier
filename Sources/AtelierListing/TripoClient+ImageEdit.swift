@@ -7,7 +7,7 @@
 
     /// Tripo's image edit, `POST /v3/generation/image-to-image` (decision 1338): the photo uploaded, the words sent as
     /// the `prompt`, the task polled until it ends, and its image downloaded at once and written as a PNG whatever
-    /// format Tripo sent. Documented and not yet run: the owner's paid trial comes first.
+    /// format Tripo sent. The image is larger than the photo as a rule, in the photo's own shape (decision 1340).
     extension TripoClient: PhotoEditing {
         /// The edit models Drawing Room can ask for, each with its price on Tripo's pricing page. A model outside this
         /// table has no known price and size here, so it cannot be asked for.
@@ -65,7 +65,8 @@
             }
         }
 
-        /// The model that edits unless another is chosen: Tripo's own default.
+        /// The model that edits unless another is chosen: Tripo's own default, which kept the product as it was in the
+        /// owner's paid trial, at half the other's price (decision 1340).
         public static let editModel = EditModel.seedreamV5
         /// The largest edited image downloaded, 20 MB: the most Tripo takes back for the generation.
         public static let maximumEditBytes: Int64 = 20 * 1024 * 1024

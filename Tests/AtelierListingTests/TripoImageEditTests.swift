@@ -233,6 +233,43 @@
 
         /// A cancel during the create request may leave a charged task, so it is never `.canceled`, which would release
         /// the reservation; a cancel during the upload, which is free, is.
+        /// Tripo's edits are larger than their photos (decision 1340): one at the size the trial gave, filled with noise
+        /// so its PNG is as large as such an image gets, keeps its size and is small enough to generate from.
+        @Test func anEditLargerThanItsPhotoCanBeGeneratedFrom() async throws {
+            let (width, height) = (2364, 1773)
+            var random = SystemRandomNumberGenerator()
+            var pixels = Data(capacity: width * height * 4)
+            for _ in 0..<(width * height / 2) {
+                withUnsafeBytes(of: random.next()) { pixels.append(contentsOf: $0) }
+            }
+            let provider = try #require(CGDataProvider(data: pixels as CFData))
+            let noise = try #require(
+                CGImage(
+                    width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
+                    decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+            let sent = folder.appending(path: "sent.png")
+            let destination = try #require(
+                CGImageDestinationCreateWithURL(sent as CFURL, UTType.png.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, noise, nil)
+            #expect(CGImageDestinationFinalize(destination))
+            let transport = StandInTransport([
+                Self.task: Self.response("edit-success"), Self.image: .file(sent),
+                Self.files: Self.response("upload"),
+                TripoClient.baseURL.appending(path: "generation/image-to-model").absoluteString:
+                    Self.response("create"),
+            ])
+            let edited = try await client(transport).waitForEdit(Self.submitted, into: folder)
+            let size = try #require(VisionSubjectIsolator.uprightSize(edited.file))
+            #expect(size.width == width && size.height == height)
+            let bytes = try Data(contentsOf: edited.file)
+            #expect(bytes.count > 10_000_000 && bytes.count <= TripoClient.maximumPhotoBytes)
+            _ = try await client(transport).submit(photo: edited.file, options: GenerationOptions())
+            let upload = try #require(transport.requests.first { $0.url.absoluteString == Self.files }?.body)
+            #expect(upload.range(of: bytes) != nil)
+        }
+
         /// A second edit while one runs is refused with code 2000, which is free (decision 1341).
         @Test func aBusyAccountRefusesAnEditForNothing() async throws {
             let photo = try photo()

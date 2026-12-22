@@ -312,9 +312,10 @@ mac-app-shots:
         # no model call): the box holding the made-up suggestion, then the photo prepared from it (decision 1336).
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-instruction --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-busy.json" --listing-url "$product" --listing-stop offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-prepared --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-busy.json" --listing-url "$product" --listing-stop prepared
-        # The same photo edited by a stand-in editor, which only this script has, as the app offers no edit yet
-        # (decision 1339).
+        # The same photo edited by a stand-in editor, which only this script has, so the other shots show no edit button
+        # (decision 1339); then other words typed, so the edit is offered back.
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edited --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edited
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edit-kept --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edit-kept
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-hand --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-stop offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-generating --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop generating
         # The page's fabric and walnut legs baked in the placing step, painted a made-up flat tint by the stand-in

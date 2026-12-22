@@ -49,14 +49,14 @@
         }
 
         /// Add from Product Page's live services (decision 448): the offscreen page loader, the network, the catalog
-        /// under the data directory, the model preparer, Tripo generating and retexturing with the key read from the
-        /// Keychain at each call (decisions 447 and 569), the ledger's spending and the photo sampler, with the piece
-        /// extraction over the launch budget.
+        /// under the data directory, the model preparer, Tripo generating, retexturing and editing photos with the key
+        /// read from the Keychain at each call (decisions 447, 569 and 1340), the ledger's spending and the photo
+        /// sampler, with the piece extraction over the launch budget.
         public static func listingServices(
             environment: [String: String] = ProcessInfo.processInfo.environment
         ) -> ListingServices {
             let transport = URLSessionTransport()
-            // One client generates and retextures (Retexture with Tripo…; decision 569).
+            // One client generates, retextures (Retexture with Tripo…; decision 569) and edits a photo (decision 1340).
             let tripo = TripoClient.live()
             return ListingServices(
                 pageLoader: OffscreenPageLoader.live, transport: transport,
@@ -67,7 +67,7 @@
                 extractor: StudioPieceExtractor(budget: .shared),
                 datasets: LocalDatasetLookup(dataDirectory: DataDirectory.url(environment: environment)),
                 photoContent: VisionPhotoChecker(), finisher: ListingModelFinisher(), retexturer: tripo,
-                subjects: VisionSubjectIsolator(), instructor: StudioPhotoInstructor(budget: .shared))
+                subjects: VisionSubjectIsolator(), instructor: StudioPhotoInstructor(budget: .shared), editor: tripo)
         }
 
         /// Ends every CLI of every scope and waits until none is left: SIGTERM, up to 2 s, then SIGKILL. The quit path
