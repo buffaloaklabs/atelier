@@ -21,6 +21,7 @@ public struct AtelierCommand: AsyncParsableCommand {
             ModelsCommand.self,
             DesignCommand.self,
             CritiqueCommand.self,
+            EditCommand.self,
             EvalCommand.self,
             BenchCommand.self,
             SolveCommand.self,

@@ -17,7 +17,8 @@ public struct EvalCommand: AsyncParsableCommand {
             """,
         subcommands: [
             Run.self, Report.self, Compare.self, ImportRatings.self, Summary.self, Repair.self, Critique.self,
-            Judge.self, Steering.self, Solve.self, Resolve.self, RecordManual.self, Ledger.self,
+            Judge.self, Steering.self, Solve.self, Resolve.self, Edits.self, RecordManual.self,
+            Ledger.self,
         ]
     )
 
