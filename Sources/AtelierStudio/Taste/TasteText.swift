@@ -84,6 +84,24 @@ extension TasteText {
         return "Soft score against stars: ρ \(correlation(rho))\(interval), \(counts)"
     }
 
+    /// The same agreement in plain words, for the Taste tab, which scores nothing again: "How well the score agrees with
+    /// your stars: 0.56 on a scale of -1 to 1 (95% range 0.05 to 0.86), from 13 layouts."
+    public static func plainAgreementLine(_ agreement: TasteAgreement) -> String {
+        let subject = "How well the score agrees with your stars:"
+        guard agreement.count >= RankCorrelation.minimumPairs else {
+            return "\(subject) not known yet. It takes \(RankCorrelation.minimumPairs) rated layouts, and you have "
+                + "\(agreement.count)."
+        }
+        guard let rho = agreement.rho else {
+            return
+                "\(subject) not known yet, since your \(layouts(agreement.count, "rated ")) all have the same stars or "
+                + "the same score."
+        }
+        let interval =
+            agreement.interval.map { " (95% range \(correlation($0.lower)) to \(correlation($0.upper)))" } ?? ""
+        return "\(subject) \(correlation(rho)) on a scale of -1 to 1\(interval), from \(layouts(agreement.count))."
+    }
+
     /// A correlation to two decimals, never "-0.00".
     public static func correlation(_ rho: Double) -> String {
         let text = String(format: "%.2f", rho)
@@ -92,7 +110,7 @@ extension TasteText {
 
     // MARK: Targets
 
-    /// "0.69 to 0.81", "at least 2", "at most 0.3" or "exactly 1", a distance in feet and inches.
+    /// "69% to 81%", "at least 2", "at most 30%" or "exactly 1", a distance in feet and inches.
     public static func range(_ target: Tendency) -> String {
         switch (target.minimum, target.maximum) {
         case (let minimum?, let maximum?):
@@ -106,14 +124,14 @@ extension TasteText {
         }
     }
 
-    /// "Your profile says 0.5 to any. It stays.": a target written by hand wins over an accepted one (decision 1240).
+    /// "Your profile says 50% to any. It stays.": a target written by hand wins over an accepted one (decision 1240).
     public static func yourProfileSays(_ target: Tendency) -> String {
         let bounds = [target.minimum, target.maximum].map { $0.map { bound($0, of: target.measure) } ?? "any" }
         return "Your profile says \(bounds[0]) to \(bounds[1]). It stays."
     }
 
-    /// A bound as the style fit section writes it: at most two decimals, without trailing zeros, feet and inches for a
-    /// distance, and lamps per 100 sq ft.
+    /// A bound as the style fit section writes it: a share as a percentage, a count to at most two decimals without
+    /// trailing zeros, feet and inches for a distance, and lamps per 100 sq ft.
     private static func bound(_ value: Double, of measure: TendencyMeasure) -> String {
         StyleFitText.bound(value, of: measure)
     }
@@ -176,14 +194,17 @@ extension TasteText {
 
     // MARK: Settings' Taste tab (decision 1250)
 
-    public static let promptNotice = "An accepted target changes the designer's prompts from its next run."
+    /// Under the tab's Proposed heading, whether or not there is a proposal.
+    public static let proposedCaption =
+        "Targets for your personal profile, fitted from layouts you liked. Nothing changes until you accept one; then "
+        + "the designer's prompts change from its next run. You can remove it below."
     public static let noStore = "This launch keeps no taste history."
 
     /// A measure's reading at an end of a proposal's line.
     public static func reading(_ value: Double, of measure: TendencyMeasure) -> String { bound(value, of: measure) }
 
-    /// The line of marks in words: "10 liked layouts from 0.6 to 0.9 and 6 disliked layouts from 0 to 0.7, on a line
-    /// from 0 to 0.9, with 0.69 to 0.81 proposed."
+    /// The line of marks in words: "10 liked layouts from 60% to 90% and 6 disliked layouts from 0% to 70%, on a
+    /// line from 0% to 90%, with 69% to 81% proposed."
     public static func marksLine(_ proposal: TasteProposal) -> String {
         func spread(_ values: [Double], _ kind: String) -> String? {
             guard let least = values.min(), let greatest = values.max() else { return nil }
@@ -196,7 +217,7 @@ extension TasteText {
             + "\(range(proposal.proposed)) proposed."
     }
 
-    /// "You accepted at least 0.5 before. Accepting replaces it.", for a proposal in place of an accepted target.
+    /// "You accepted at least 50% before. Accepting replaces it.", for a proposal in place of an accepted target.
     public static func replacesLine(_ current: Tendency) -> String {
         "You accepted \(range(current)) before. Accepting replaces it."
     }
@@ -206,9 +227,13 @@ extension TasteText {
         "From \(target.liked) liked and \(layouts(target.disliked, "disliked "))."
     }
 
-    /// Every measure with no proposal and why, in `TendencyMeasure.allCases` order.
-    public static func notProposed(_ result: TasteFitResult) -> [(measure: TendencyMeasure, reason: String)] {
+    /// Every measure with no proposal and why, in `TendencyMeasure.allCases` order. A measure in `accepted`, one with an
+    /// accepted target, is left out: "no preference" beside its target would seem to take the target back.
+    public static func notProposed(
+        _ result: TasteFitResult, accepted: Set<TendencyMeasure>
+    ) -> [(measure: TendencyMeasure, reason: String)] {
         TendencyMeasure.allCases.compactMap { measure in
+            guard !accepted.contains(measure) else { return nil }
             if let dropped = result.dropped.first(where: { $0.measure == measure }) {
                 return (
                     measure, "Your layouts point to \(range(dropped.proposed)). \(dropped.conflict.reason)"

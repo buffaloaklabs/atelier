@@ -234,9 +234,8 @@
         static func setCatalogsDirectory(_ url: URL) { catalogsDirectory = url }
 
         /// The Taste tab's state (decision 1250): made once, on first use, over the store the window records in. A launch
-        /// that keeps no taste log has no store, so its tab reads neither the owner's data nor their defaults.
-        ///
-        /// Under `--taste-script` the store is the script's, and the note on prompts is kept nowhere (decision 1251).
+        /// that keeps no taste log has no store, so its tab does not read the owner's data.
+        /// Under `--taste-script` the store is the script's (decision 1251).
         private static var tasteModel: TasteModel?
         static func taste() -> TasteModel {
             if let tasteModel { return tasteModel }
@@ -248,8 +247,7 @@
                 inTasteTurn: { work in
                     if let model = shared.model { await model.inTasteTurn(work) } else { await work() }
                 },
-                onHistoryDeleted: { shared.model?.readRatings() },
-                defaults: services.taste == nil || readsMadeUpTaste ? nil : .standard)
+                onHistoryDeleted: { shared.model?.readRatings() })
             tasteModel = made
             return made
         }
@@ -257,7 +255,6 @@
         /// The environment the playbook is read under: the process's, whose data directory holds the owner's override,
         /// profile and accepted targets, or under `--taste-script` one whose data directory is the script's folder.
         private static var playbookEnvironment = ProcessInfo.processInfo.environment
-        private static var readsMadeUpTaste = false
 
         /// Installs `--taste-script`'s made-up log in a fresh temporary folder and makes it the launch's store, which
         /// `servicesForLaunch` left without one. No launch by hand can so write into the owner's log, whatever its data
@@ -265,7 +262,6 @@
         private static func installTasteScript(_ url: URL, house: House) throws {
             let folder = FileManager.default.temporaryDirectory.appending(path: "atelier-taste-\(UUID().uuidString)")
             playbookEnvironment["ATELIER_DATA_DIR"] = folder.path
-            readsMadeUpTaste = true
             let store = TasteLog(directory: folder.appending(path: "taste"))
             services.taste = store
             try TasteScript.load(url).install(into: store, house: house)

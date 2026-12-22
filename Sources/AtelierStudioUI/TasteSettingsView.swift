@@ -47,17 +47,15 @@
                 if model.keepsHistory {
                     Text(TasteText.countsLine(model.counts))
                     if let agreement = model.agreement {
-                        Text(TasteText.agreementLine(agreement)).font(.callout).foregroundStyle(colors.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(TasteText.plainAgreementLine(agreement)).font(.callout).foregroundStyle(
+                            colors.secondaryText
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     if let skipped = TasteText.skippedLine(model.skippedLines) { warning(skipped) }
                 }
                 if let problem = model.problem { warning(problem) }
                 if let problem = model.learnedProblem { warning(problem) }
-                if model.showsNotice {
-                    Label(TasteText.promptNotice, systemImage: "info.circle")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
 
@@ -67,7 +65,7 @@
         }
 
         private var proposed: some View {
-            Section("Proposed") {
+            Section {
                 let proposals = model.result?.proposals ?? []
                 if proposals.isEmpty { Text("None now.").foregroundStyle(colors.secondaryText) }
                 ForEach(proposals, id: \.measure) { proposal in
@@ -75,6 +73,12 @@
                         proposal: proposal, canAccept: model.canAccept, canDecline: model.canChangeTargets,
                         accept: { Task { await model.accept(proposal.measure) } },
                         decline: { Task { await model.decline(proposal.measure) } })
+                }
+            } header: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Proposed")
+                    Text(TasteText.proposedCaption).font(.callout).foregroundStyle(colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -110,7 +114,7 @@
         private var notProposed: some View {
             Section {
                 DisclosureGroup("Not proposed", isExpanded: notProposedIsUnfolded) {
-                    ForEach(model.result.map(TasteText.notProposed) ?? [], id: \.measure) { row in
+                    ForEach(model.notProposed, id: \.measure) { row in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.measure.displayName)
                             Text(row.reason).font(.callout).foregroundStyle(colors.secondaryText)

@@ -37,17 +37,18 @@ struct TasteTextTests {
         func range(_ minimum: Double?, _ maximum: Double?, of measure: TendencyMeasure = .floated) -> String {
             TasteText.range(Tendency(measure: measure, minimum: minimum, maximum: maximum))
         }
-        #expect(range(0.69, 0.81) == "0.69 to 0.81")
+        #expect(range(0.69, 0.81) == "69% to 81%")
         #expect(range(2 - 1e-9, nil, of: .rugs) == "at least 2")
-        #expect(range(nil, 0.3) == "at most 0.3")
+        #expect(range(nil, 0.3) == "at most 30%")
         #expect(range(10, 20, of: .plants) == "10 to 20")
         // Liked readings that are all 1, and two that round alike.
         #expect(range(1 - 1e-9, 1 + 1e-9, of: .rugs) == "exactly 1")
-        #expect(range(0.691, 0.694) == "about 0.69")
+        #expect(range(1 - 1e-9, 1 + 1e-9, of: .floated) == "exactly 100%")
+        #expect(range(0.691, 0.694) == "about 69%")
         #expect(range(0.3048, 0.9144, of: .diningGap) == "1′ 0″ to 3′ 0″")
         #expect(
             TasteText.yourProfileSays(Tendency(measure: .floated, minimum: 0.5, maximum: nil))
-                == "Your profile says 0.5 to any. It stays.")
+                == "Your profile says 50% to any. It stays.")
     }
 
     @Test func aProposalsLines() {
@@ -85,7 +86,10 @@ struct TasteTextTests {
 
     @Test func rangesAndLines() {
         let floated = Tendency(measure: .floated, minimum: 0.69, maximum: 0.81)
-        #expect(TasteText.promptNotice == "An accepted target changes the designer's prompts from its next run.")
+        #expect(
+            TasteText.proposedCaption
+                == "Targets for your personal profile, fitted from layouts you liked. Nothing changes until you accept "
+                + "one; then the designer's prompts change from its next run. You can remove it below.")
         #expect(TasteText.noStore == "This launch keeps no taste history.")
         // A density as the style fit section writes it.
         let lamps = Tendency(measure: .lampsPerTenSquareMeters, minimum: 1, maximum: nil)
@@ -94,14 +98,14 @@ struct TasteTextTests {
         #expect(TasteText.reading(0.3048, of: .diningGap) == "1′ 0″")
         #expect(
             TasteText.marksLine(proposal(liked: [0.6, 0.9], disliked: [0, 0.7], proposed: floated))
-                == "2 liked layouts from 0.6 to 0.9 and 2 disliked layouts from 0 to 0.7, on a line from 0 to 0.9, with "
-                + "0.69 to 0.81 proposed.")
+                == "2 liked layouts from 60% to 90% and 2 disliked layouts from 0% to 70%, on a line from 0% to 90%, "
+                + "with 69% to 81% proposed.")
         #expect(
             TasteText.marksLine(proposal(liked: [1, 1], proposed: floated))
-                == "2 liked layouts at 1, on a line from 1 to 1, with 0.69 to 0.81 proposed.")
+                == "2 liked layouts at 100%, on a line from 100% to 100%, with 69% to 81% proposed.")
         #expect(
             TasteText.replacesLine(Tendency(measure: .floated, minimum: 0.5, maximum: nil))
-                == "You accepted at least 0.5 before. Accepting replaces it.")
+                == "You accepted at least 50% before. Accepting replaces it.")
         #expect(
             TasteText.fittedFrom(
                 LearnedTargets.Target(
@@ -130,17 +134,48 @@ struct TasteTextTests {
     @Test func measuresNotProposedAreListedInOrderWithReasons() throws {
         let proposed = Tendency(measure: .ceilingLightShare, minimum: nil, maximum: 0)
         let conflict = try #require(TasteConstants.standard.conflict(for: proposed))
-        let rows = TasteText.notProposed(
-            TasteFitResult(
-                proposals: [],
-                dropped: [TasteDropped(measure: .ceilingLightShare, proposed: proposed, conflict: conflict)],
-                silent: [.plants: .indifferent, .openFloor: .tooFewLiked(2), .rugs: .sameAsAccepted]))
+        let result = TasteFitResult(
+            proposals: [],
+            dropped: [TasteDropped(measure: .ceilingLightShare, proposed: proposed, conflict: conflict)],
+            silent: [.plants: .indifferent, .openFloor: .tooFewLiked(2), .rugs: .sameAsAccepted])
+        let rows = TasteText.notProposed(result, accepted: [])
         let order = TendencyMeasure.allCases.filter { [.ceilingLightShare, .plants, .openFloor, .rugs].contains($0) }
         #expect(rows.map(\.measure) == order)
         #expect(
             rows.first { $0.measure == .ceilingLightShare }?.reason
-                == "Your layouts point to at most 0. \(conflict.reason)")
+                == "Your layouts point to at most 0%. \(conflict.reason)")
         #expect(rows.first { $0.measure == .plants }?.reason == "Your liked layouts show no preference.")
+        // One with an accepted target is under Accepted alone, whatever the fit says of it now.
+        let others = TasteText.notProposed(result, accepted: [.plants, .rugs, .ceilingLightShare])
+        #expect(others.map(\.measure) == [.openFloor])
+    }
+
+    /// The Taste tab's line, in plain words (decision 1250).
+    @Test func theAgreementInPlainWords() {
+        func line(_ count: Int, _ rho: Double?, _ interval: RankCorrelation.Interval? = nil) -> String {
+            TasteText.plainAgreementLine(
+                TasteAgreement(
+                    count: count, recomputed: 0, rho: rho, interval: interval, rules: [], rulesWithoutCorrelation: 0))
+        }
+        #expect(
+            line(13, 0.56, .init(lower: 0.05, upper: 0.86))
+                == "How well the score agrees with your stars: 0.56 on a scale of -1 to 1 (95% range 0.05 to 0.86), "
+                + "from 13 layouts.")
+        #expect(
+            line(2, nil)
+                == "How well the score agrees with your stars: not known yet. It takes 3 rated layouts, and you have 2."
+        )
+        #expect(
+            line(4, nil)
+                == "How well the score agrees with your stars: not known yet, since your 4 rated layouts all have the "
+                + "same stars or the same score.")
+    }
+
+    /// A person using the app has no decisions log to look a number up in.
+    @Test func noReasonCitesADecision() {
+        for conflict in TasteConstants.standard.ruleConflicts {
+            #expect(!conflict.reason.localizedCaseInsensitiveContains("decision"), "\(conflict.reason)")
+        }
     }
 
     @Test func whyAMeasureHasNoProposal() {

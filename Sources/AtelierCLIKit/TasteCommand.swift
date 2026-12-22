@@ -261,10 +261,14 @@ public struct TasteCommand: ParsableCommand {
             }
             print("\(TasteText.countsLine(counts)).", to: &output)
             if let skipped = TasteText.skippedLine(read.skipped) { print(skipped, to: &output) }
-            for line in Self.lines(result) { print(line, to: &output) }
+            for line in Self.lines(result, accepted: Set(learned.targets.map(\.tendency.measure))) {
+                print(line, to: &output)
+            }
         }
 
-        private static func lines(_ result: TasteFitResult) -> [String] {
+        /// A measure in `accepted`, one with an accepted target, is listed only when it has a new proposal, as in the
+        /// Taste tab; `--json` prints the whole fit.
+        private static func lines(_ result: TasteFitResult, accepted: Set<TendencyMeasure>) -> [String] {
             func name(_ measure: TendencyMeasure) -> String { "\(measure.displayName) (\(measure.rawValue))" }
             var lines = ["", result.proposals.isEmpty ? "Proposed: nothing yet." : "Proposed:"]
             for proposal in result.proposals {
@@ -284,14 +288,15 @@ public struct TasteCommand: ParsableCommand {
                     lines.append("    \(TasteText.handEditLine(handEdits, measure: proposal.measure))")
                 }
             }
-            if !result.dropped.isEmpty {
+            let markedDown = result.dropped.filter { !accepted.contains($0.measure) }
+            if !markedDown.isEmpty {
                 lines += ["", "Marked down by a design rule, so not proposed:"]
-                for dropped in result.dropped {
+                for dropped in markedDown {
                     lines.append(
                         "  \(name(dropped.measure)): \(TasteText.range(dropped.proposed)). \(dropped.conflict.reason)")
                 }
             }
-            let silent = TendencyMeasure.allCases.compactMap { measure in
+            let silent = TendencyMeasure.allCases.filter { !accepted.contains($0) }.compactMap { measure in
                 result.silent[measure].map { "  \(name(measure)): \(TasteText.silenceLine($0))" }
             }
             if !silent.isEmpty { lines += ["", "Not proposed:"] + silent }

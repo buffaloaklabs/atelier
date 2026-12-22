@@ -346,7 +346,7 @@ struct TasteCommandTests {
         let result = try run(["proposals"], data: data)
         #expect(result.status == 0, "\(result.errors)")
         #expect(result.output.hasPrefix("16 rated, 0 kept, 0 discarded.\n1 line of the taste log could not be read"))
-        #expect(result.output.contains("Seats floated off the walls (floated): 0.69 to 0.81\n"), "\(result.output)")
+        #expect(result.output.contains("Seats floated off the walls (floated): 69% to 81%\n"), "\(result.output)")
         #expect(result.output.contains("10 liked, 6 disliked. Supported: "), "\(result.output)")
         #expect(result.output.contains("Only from bedrooms."), "\(result.output)")
         #expect(result.output.contains("  Rugs (rugs): Your liked layouts show no preference."), "\(result.output)")
@@ -371,7 +371,7 @@ struct TasteCommandTests {
             at: Self.repo.appending(path: "Tests/Support/Playbook/taste/personal-floated.md"),
             to: data.appending(path: "profile.md"))
         let written = try run(["proposals"], data: data)
-        #expect(written.output.contains("Your profile says 0.5 to any. It stays."), "\(written.output)")
+        #expect(written.output.contains("Your profile says 50% to any. It stays."), "\(written.output)")
 
         let events = try log(in: data).events().events
         let proposal = try #require(
@@ -389,7 +389,14 @@ struct TasteCommandTests {
         earlier.proposed = Tendency(measure: .floated, minimum: 0.2, maximum: 0.3)
         try log(in: data).writeLearned(LearnedTargets().accepting(earlier, at: Self.start))
         let accepted = try run(["proposals"], data: data)
-        #expect(accepted.output.contains("The target you accepted: 0.2 to 0.3."), "\(accepted.output)")
+        #expect(accepted.output.contains("The target you accepted: 20% to 30%."), "\(accepted.output)")
+
+        // Once the target is the one the fit gives, the measure is listed neither as proposed nor as not proposed.
+        try log(in: data).writeLearned(LearnedTargets().accepting(proposal, at: Self.start))
+        let same = try run(["proposals"], data: data)
+        #expect(same.output.contains("Proposed: nothing yet.") && same.output.contains("(rugs): "), "\(same.output)")
+        #expect(!same.output.contains("(floated)"), "\(same.output)")
+        #expect(try run(["proposals", "--json"], data: data).output.contains("\"floated\""))
     }
 
     @Test func readingExitsTwoOnALoadErrorAndCreatesNothing() throws {

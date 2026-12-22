@@ -10,7 +10,7 @@ public struct TasteRuleConflict: Sendable, Equatable {
     public var minimumAtLeast: Double?
     /// The rule that marks down a layout meeting such a target.
     public var ruleID: RuleID
-    /// Why, in a sentence for the owner.
+    /// Why, in a sentence for the owner, so it cites no decision.
     public var reason: String
 
     public init(
@@ -70,10 +70,11 @@ public struct TasteConstants: Sendable, Equatable {
         minimumLiked: 8, lowerPercentile: 0.2, upperPercentile: 0.8, indifferenceShare: 0.6,
         minimumDislikedToJudge: 5, dislikedOutsideShare: 0.5, declinedRevisitSamples: 5,
         ruleConflicts: [
+            // Decision 208's own case.
             TasteRuleConflict(
                 measure: .ceilingLightShare, maximumAtMost: 0, minimumAtLeast: nil, ruleID: "lightingLayers",
                 reason: "Lighting layers reads a ceiling light as the room's ambient light, so a room without one "
-                    + "fails it (decision 208)."),
+                    + "fails it."),
             TasteRuleConflict(
                 measure: .lampsPerTenSquareMeters, maximumAtMost: 0, minimumAtLeast: nil, ruleID: "lightingLayers",
                 reason: "Lighting layers wants a lamp by every reading and work seat."),

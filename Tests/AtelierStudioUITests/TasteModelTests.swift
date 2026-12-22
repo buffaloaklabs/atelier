@@ -57,12 +57,12 @@
         }
 
         private func model(
-            _ store: (any TasteRecording)?, _ changes: Changes = Changes(), defaults: UserDefaults? = nil,
+            _ store: (any TasteRecording)?, _ changes: Changes = Changes(),
             loadPlaybook: @escaping @Sendable () -> Result<Playbook, PlaybookError>? = { TasteModelTests.playbook() }
         ) -> TasteModel {
             TasteModel(
                 store: store, loadPlaybook: loadPlaybook, onChange: { changes.playbook += 1 },
-                onHistoryDeleted: { changes.history += 1 }, defaults: defaults, now: { Self.date })
+                onHistoryDeleted: { changes.history += 1 }, now: { Self.date })
         }
 
         private func floated(_ model: TasteModel) -> TasteProposal? {
@@ -77,7 +77,7 @@
             #expect(model.counts == TasteCounts(rated: 16, kept: 0, discarded: 0))
             #expect(model.agreement?.count == 16 && model.agreement?.recomputed == 0)
             let proposal = try #require(floated(model))
-            #expect(TasteText.range(proposal.proposed) == "0.69 to 0.81")
+            #expect(TasteText.range(proposal.proposed) == "69% to 81%")
             #expect(try log.learned().targets.isEmpty && changes.playbook == 0)
 
             await model.accept(.floated)
@@ -85,6 +85,10 @@
             #expect(target.tendency == proposal.proposed && target.acceptedAt == Self.date)
             #expect(model.accepted == [target] && floated(model) == nil)
             #expect(changes.playbook == 1 && changes.history == 0 && model.problem == nil)
+            // It is listed under Accepted alone.
+            #expect(model.result?.silent[.floated] == .sameAsAccepted)
+            #expect(!model.notProposed.contains { $0.measure == .floated })
+            #expect(model.notProposed.contains { $0.measure == .rugs })
 
             // Removed, it is proposed again at once.
             await model.remove(.floated)
@@ -255,7 +259,9 @@
             let model = model(log, loadPlaybook: { Self.playbook(learned: file) })
             await model.refresh()
             let line = try #require(model.skippedTargets[.ceilingLightShare])
-            #expect(line.contains("decision 208") && line.contains(file.path) && line.contains("Remove it here"))
+            #expect(
+                line.contains("reads a ceiling light as the room's ambient light, so a room without one fails it.")
+                    && line.contains(file.path) && line.contains("Remove it here"))
             await model.remove(.ceilingLightShare)
             #expect(model.skippedTargets.isEmpty && model.accepted.isEmpty)
         }
@@ -284,26 +290,17 @@
             #expect(floated(model) != nil && !model.canAccept)
         }
 
-        @Test func theNoteOnPromptsShowsOnce() async throws {
-            let suite = "taste-\(UUID().uuidString)"
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
+        /// Closed while it asks before a deletion, the tab opens again without the question and with nothing deleted.
+        @Test func closingTheTabDropsTheQuestion() async throws {
             let log = StandInTasteLog()
-            let first = model(log, defaults: defaults)
-            await first.refresh()
-            // With nothing to accept the note waits.
-            #expect(!first.showsNotice && !defaults.bool(forKey: TasteModel.noticeKey))
             try fill(log)
-            await first.refresh()
-            #expect(first.showsNotice && defaults.bool(forKey: TasteModel.noticeKey))
-            await first.refresh()
-            #expect(first.showsNotice)
-            first.closed()
-            await first.refresh()
-            #expect(!first.showsNotice)
-            let second = model(log, defaults: defaults)
-            await second.refresh()
-            #expect(!second.showsNotice)
+            let model = model(log)
+            await model.refresh()
+            model.askToDelete()
+            #expect(model.asksToDelete)
+            model.closed()
+            await model.refresh()
+            #expect(!model.asksToDelete && model.counts.rated == 16)
         }
 
         // MARK: The marks

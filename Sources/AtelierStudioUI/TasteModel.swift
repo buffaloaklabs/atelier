@@ -13,9 +13,6 @@
     /// hold, never on what the tab last showed, and actions run one after the other.
     @MainActor @Observable
     final class TasteModel {
-        /// Whether the note on the designer's prompts has been shown, in the app's defaults.
-        static let noticeKey = "TasteNoticeShown"
-
         private(set) var counts = TasteCounts(rated: 0, kept: 0, discarded: 0)
         /// `nil` before the first reading, and when the log cannot be read.
         private(set) var result: TasteFitResult?
@@ -33,8 +30,6 @@
         private(set) var handWritten: [TendencyMeasure: Tendency] = [:]
         /// Whether the playbook loads, without which nothing tells whether a target is hand-written.
         private(set) var hasPlaybook = true
-        /// Whether the note on the designer's prompts shows: the first time the tab has a proposal, until it closes.
-        private(set) var showsNotice = false
         /// Whether an action is under way.
         private(set) var isActing = false
 
@@ -48,7 +43,6 @@
         @ObservationIgnored private let settleWrites: @MainActor () async -> Void
         @ObservationIgnored private let inTasteTurn: @MainActor (@escaping @Sendable () async -> Void) async -> Void
         @ObservationIgnored private let onHistoryDeleted: () -> Void
-        @ObservationIgnored private let defaults: UserDefaults?
         @ObservationIgnored private let now: @Sendable () -> Date
         @ObservationIgnored private var work: Task<Void, Never>?
 
@@ -60,14 +54,12 @@
         ///   - settleWrites: returns once what the window is writing to `store` is written.
         ///   - inTasteTurn: runs a deletion in its turn among the window's writes to `store`, so none lands in the middle.
         ///   - onHistoryDeleted: called after a deletion, whole or in part, for the window to read its stars again.
-        ///   - defaults: where `noticeKey` is kept; `nil` keeps nothing, and the note then shows every time.
         init(
             store: (any TasteRecording)?,
             loadPlaybook: @escaping @Sendable () -> Result<Playbook, PlaybookError>?,
             onChange: @escaping () -> Void, settleWrites: @escaping @MainActor () async -> Void = {},
             inTasteTurn: @escaping @MainActor (@escaping @Sendable () async -> Void) async -> Void = { await $0() },
-            onHistoryDeleted: @escaping () -> Void = {}, defaults: UserDefaults? = nil,
-            now: @escaping @Sendable () -> Date = { Date() }
+            onHistoryDeleted: @escaping () -> Void = {}, now: @escaping @Sendable () -> Date = { Date() }
         ) {
             self.store = store
             self.loadPlaybook = loadPlaybook
@@ -75,7 +67,6 @@
             self.settleWrites = settleWrites
             self.inTasteTurn = inTasteTurn
             self.onHistoryDeleted = onHistoryDeleted
-            self.defaults = defaults
             self.now = now
             if store == nil { problem = TasteText.noStore }
         }
@@ -87,6 +78,11 @@
         /// Whether a proposal may be accepted: also that the owner's own profile was read, since its target wins and the
         /// card says so first.
         var canAccept: Bool { canChangeTargets && hasPlaybook }
+
+        /// The rows under Not proposed: every measure with neither a proposal nor an accepted target, and why.
+        var notProposed: [(measure: TendencyMeasure, reason: String)] {
+            result.map { TasteText.notProposed($0, accepted: Set(accepted.map(\.tendency.measure))) } ?? []
+        }
 
         /// Reads everything again.
         func refresh() async {
@@ -171,11 +167,8 @@
             let text = Mutex<String?>(nil)
         }
 
-        /// The tab closed: the note has been seen.
-        func closed() {
-            showsNotice = false
-            asksToDelete = false
-        }
+        /// The tab closed: a deletion still being asked about is dropped.
+        func closed() { asksToDelete = false }
 
         // MARK: Taking turns
 
@@ -314,14 +307,6 @@
             hasPlaybook = reading.playbookProblem == nil
             let problems = [actionProblem, reading.logProblem, reading.playbookProblem].compactMap(\.self)
             problem = problems.isEmpty ? nil : problems.joined(separator: " ")
-            showNoticeOnce()
-        }
-
-        private func showNoticeOnce() {
-            guard !showsNotice, result?.proposals.isEmpty == false, defaults?.bool(forKey: Self.noticeKey) != true
-            else { return }
-            showsNotice = true
-            defaults?.set(true, forKey: Self.noticeKey)
         }
     }
 #endif

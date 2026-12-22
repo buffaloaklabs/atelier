@@ -34,7 +34,9 @@ struct TasteScriptTests {
         #expect(result.proposals.last?.roomTypes == [.livingRoom])
         #expect(result.dropped.map(\.measure) == [.ceilingLightShare])
         #expect(try log.learned().targets.map(\.tendency) == [Tendency(measure: .plants, minimum: 1, maximum: nil)])
+        // The liked layouts show no preference for plants, which the tab does not say beside the accepted target.
         #expect(result.silent[.plants] == .indifferent)
+        #expect(!TasteText.notProposed(result, accepted: [.plants]).map(\.measure).contains(.plants))
         #expect(TasteAgreement.measure(events: read.events) { _ in nil }.rho != nil)
     }
 
