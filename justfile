@@ -427,6 +427,14 @@ mac-app-shots:
         # A room updated from a newer plan (decision 1048): the review over the made-up after plan, then the checklist after Update Room.
         shot import-update-review --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --now 2026-12-17T18:00:00Z
         shot import-updated --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --apply-update --now 2026-12-17T18:00:00Z
+        # Closets (decision 1325): the hall's, found and drawn dashed, checked in the Add sheet and attached; the made-up
+        # bedroom's two, one with a dresser in it; and the hall and its closet added as two rooms, the closet's attach sheet.
+        shot import-closets --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --select-found 2
+        shot import-closets-add --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --select-found 2 --add-sheet
+        shot import-closets-added --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 2=Made-up-Hall --window-size 1512x1000
+        shot bedroom-closets --fixture-house "$house" --room bedroom-closets --layout good
+        shot bedroom-closets-dresser --fixture-house "$house" --room bedroom-closets --layout dresser-in-walk-in --select-item dresser-2 --show-selected
+        shot bedroom-closets-attach-room --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 2=Made-up-Hall --add-found 3=Made-up-Closet --no-closets --attach-room made-up-closet
     done
     # The board view under the accessibility settings, forced by the studio's own flags (decision 404).
     mkdir -p "$shots/accessibility"
