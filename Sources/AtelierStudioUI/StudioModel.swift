@@ -50,6 +50,8 @@
             case compareAll
             /// Rooms found in an import, or a house room's checklist, beside its plan (decision 363).
             case importing
+            /// The active layout's product plan beside its plan (`StudioModel+Products`, decision 1231).
+            case products
         }
 
         /// A message for the person; `offersReload` when the variant changed on disk (`EditSessionError.changedOnDisk`)
@@ -92,7 +94,11 @@
         private(set) var thumbnails: [String: PlanScene] = [:]
         var mode: Mode = .edit {
             // The 3D view belongs to the edit mode: Compare All and the import mode put the plan back (decision 834).
-            didSet { if mode != .edit, showsRoom3D { hideRoom3D() } }
+            didSet {
+                if mode != .edit, showsRoom3D { hideRoom3D() }
+                // Products' state lives exactly as long as its mode (decision 1231).
+                if mode != .products { dropProducts() }
+            }
         }
         /// The items selected on the edited plan, in the order selected (decision 620).
         var selection = ItemSelection()
@@ -106,7 +112,17 @@
         /// The latest live check during a drag; `nil` outside one.
         var liveCheck: LiveChecker.Check?
         /// The item grabbed by the drag; `nil` outside a drag.
-        var draggedItemID: String?
+        var draggedItemID: String? {
+            didSet {
+                if draggedItemID == nil {
+                    stripHeldProducts = nil
+                } else if oldValue == nil {
+                    stripHeldProducts = showsCardProducts
+                }
+            }
+        }
+        /// Whether the strip was taller for its cards' products when the drag under way began (`stripHoldsProducts`).
+        private(set) var stripHeldProducts: Bool?
         /// The items the drag moves (decision 621); empty outside a drag.
         var draggedItemIDs: [String] = []
         /// The drag's last accepted preview, drawn in place of the session's layout until the drag's commit lands.
@@ -129,6 +145,8 @@
         var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         var isEditingText = false
+        /// Whether any text field beside the plan has focus: the inspector's, or Products' room budget.
+        var isTyping: Bool { isEditingText || isEditingNote || products?.isEditingBudget == true }
         /// Whether the inspector scrolls to the selected item's section when it appears: `--show-selected`, for a
         /// screenshot of its fields (decision 1398).
         var inspectorShowsSelection = false
@@ -670,6 +688,8 @@
         /// The owner's consent to each confirmed generation, kept while it waits in line (decision 611).
         @ObservationIgnored var listingConsents: [UUID: GenerationConsent] = [:]
         @ObservationIgnored var generationLine = GenerationLine<UUID>()
+        /// The pages Import All reads, at most three at a time, the rest waiting their turn (decision 1231).
+        @ObservationIgnored var pageReadLine = GenerationLine<UUID>()
         /// Rows stopped while a generation or retexture runs, which end when the cancel reaches their task.
         @ObservationIgnored var listingStopping: Set<UUID> = []
 
@@ -712,21 +732,42 @@
         var suggestionSheet: SuggestionSheetState?
         @ObservationIgnored var suggestionTask: Task<Void, Never>?
         @ObservationIgnored var suggestionGeneration = 0
+        // MARK: Products (`StudioModel+Products`, decision 1231)
+
+        /// Products' state; non-nil exactly while `mode == .products`.
+        var products: ProductsState?
+        @ObservationIgnored var productsTask: Task<Void, Never>?
+        @ObservationIgnored var productsGeneration = 0
+        /// The deletion of pins that no longer hold, off the main actor (decision 1231).
+        @ObservationIgnored var stalePinsTask: Task<Void, Never>?
+        /// The index's products as last decoded, for Products' builds and the cards' alike; dropped once Products is
+        /// closed and no card waits.
+        @ObservationIgnored let productCache = SuggestionProductCache()
+        /// How a build waits `productsEditDelay`; tests bind a `GatedClock`'s.
+        @ObservationIgnored var productsEditSleep: @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        }
+
         /// Pieces saved from a suggestion's import, waiting for Use for….
         var savedSuggestions: [SavedSuggestion] = []
         /// Read Size from Page's reads under way or failed, by product ID (decision 982).
         var sizeReads: [String: SuggestionSizeRead] = [:]
         @ObservationIgnored var sizeReadTasks: [String: Task<Void, Never>] = [:]
+        /// The latest read of each product, by serial, so one canceled earlier leaves the newer one's state alone.
+        @ObservationIgnored var sizeReadSerials: [String: Int] = [:]
+        @ObservationIgnored var sizeReadSerial = 0
         /// The products whose size read failed this launch, by ID, which a read on its own skips (decision 1130).
         @ObservationIgnored var sizeReadFailures: Set<String> = []
-        /// Whether Suggest… reads sizes from pages on its own (decision 1130): off until a plain launch reads the
-        /// owner's setting, so no test or command-line launch reads a page it was not told to.
+        /// Whether Suggest… and Products read sizes from pages on their own (decisions 1130 and 1232): off until a
+        /// plain launch reads the owner's setting, so no test or command-line launch reads a page it was not told to.
         var autoReadsSizes = false
         /// Where the setting is kept: the app's defaults on a plain launch, `nil` otherwise.
         @ObservationIgnored var autoSizeReadSetting: SuggestionAutoSizeReadSetting?
-        /// Whether a run of reads on its own is under way over the open sheet, for the sheet's line.
+        /// Whether a run of reads on its own is under way over the open sheet or Products, for the sheet's line and
+        /// Products' rows (decision 1232).
         var isAutoReadingSizes = false
-        /// The open sheet's run, its read under way and what this opening has considered (`StudioModel+AutoSizeRead`).
+        /// The open sheet's or Products' run, its read under way and what this opening has considered
+        /// (`StudioModel+AutoSizeRead`).
         @ObservationIgnored var autoSizeRead = AutoSizeReadState()
         /// Each host's `robots.txt`, kept for the launch (decision 1131).
         @ObservationIgnored let sizeReadRobots = SuggestionRobotsCache()
@@ -764,7 +805,21 @@
         @ObservationIgnored let critic: (any CritiqueCalling)?
         @ObservationIgnored let calls: (any CallLedgerReading)?
         /// The designer or critique run, under way or finished, whose cards the strip shows.
-        var designRun: DesignRunState?
+        var designRun: DesignRunState? {
+            didSet {
+                // Products still being summed up for a run dismissed or replaced are dropped (decision 1234).
+                if oldValue?.id != designRun?.id { dropCardProducts() }
+            }
+        }
+        /// Builds the saved cards' products one after another; `nil` when none is waiting (decision 1234).
+        @ObservationIgnored var cardProductsTask: Task<Void, Never>?
+        /// The saved cards whose products are still to be built, in the order saved.
+        @ObservationIgnored var cardProductsQueue: [(cardID: Int, variant: String)] = []
+        /// The card whose products are being built; `nil` once a change to its layout or its deletion made that build
+        /// out of date.
+        @ObservationIgnored var cardProductsBuilding: Int?
+        /// The layout and the room that card's products are being built from, once read.
+        @ObservationIgnored var cardProductsSource: ProductsSource?
         var designerSheet: DesignerSheetState?
         var critiqueSheet: CritiqueSheetState?
         var showsCritiqueResult = false
@@ -810,6 +865,7 @@
         func invalidateSourceRegistry() {
             sourceRegistryCache = nil
             sourceRegistryVersion += 1
+            productsCatalogsChanged()
         }
         /// The ledger's tally as last read, or why it could not be read; `nil` before the first read.
         var callTally: Result<CallTally, CallTallyError>?
@@ -1008,6 +1064,7 @@
             // Compare All follows the room: its table is built again for the room selected.
             let comparing = mode == .compareAll
             if comparing { leaveCompareAll() }
+            if mode == .products { leaveProducts() }
             openRoom = OpenRoom(slug: slug, store: store, room: prepared)
             selectedRoom = slug
             variants = []
@@ -1038,6 +1095,7 @@
             closeFinishSheet()
             closeCoveringSheet()
             if mode == .compareAll { leaveCompareAll() }
+            if mode == .products { leaveProducts() }
             openRoom = nil
             selectedRoom = nil
             variants = []
@@ -1070,6 +1128,7 @@
             let remembered = lastVariant[slug]
             forgetRoom(slug)
             lastVariant[slug] = remembered
+            cardLayoutChanged(room: slug)
         }
 
         /// Drops the session `key` and any commit of it still running, so the variant is read again when next opened.
@@ -1108,6 +1167,8 @@
             showLatestRelease()
             layoutShown()
             anchoredSelectionChanged()
+            // Products follows the layout shown (decision 1231).
+            productsLayoutChanged()
         }
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
@@ -1154,6 +1215,9 @@
             lastDelta = nil
             notice = nil
             if let session = sessions[key] { updateEntry(from: session, room: openRoom.slug) }
+            cardLayoutChanged(room: openRoom.slug, variant: activeVariant)
+            // Products' plan is of the layout read, not of the one it replaced (decision 1231).
+            productsLayoutChanged()
         }
 
         /// Opens the reference's session, so its plan can be drawn; clears the reference when it cannot be opened.
@@ -1175,6 +1239,12 @@
             return sessions[StudioModel.key(selectedRoom, variant)]
         }
 
+        /// The reference while its plan is drawn: not in Products, which stands in its place (decision 1233).
+        var visibleReferenceVariant: String? { products == nil ? referenceVariant : nil }
+
+        /// The layouts whose plans are drawn: the one edited, then the reference.
+        var shownVariants: [String] { [activeVariant, visibleReferenceVariant].compactMap { $0 } }
+
         /// The part of the plans the canvas and the reference pane fit to their panes (decisions 298 and 303): the
         /// room's own drawing (walls, openings and their labels, dimensions), grown to hold every item and every hard
         /// failure of the edited and reference layouts as saved, with `fitMargin` around it. Measured once per room and
@@ -1184,7 +1254,7 @@
         /// Measured at the canvas's text scale (decision 420), so the room's wall and opening labels, drawn larger than
         /// usual beside a small room, stay in the panes.
         var canvasRegion: PlanScene.Rect? {
-            let shown = [activeVariant, referenceVariant].compactMap { $0 }
+            let shown = shownVariants
             return fittedRegion(
                 options: canvasPlanOptions,
                 key: "canvas|\(canvasTextScale.current)|" + shown.joined(separator: "|"),
@@ -1212,7 +1282,7 @@
         var baseCanvasRegion: PlanScene.Rect? {
             guard canvasTextScale.current != 1 else { return canvasRegion }
             _ = baseCanvasRegionVersion
-            let shown = [activeVariant, referenceVariant].compactMap { $0 }
+            let shown = shownVariants
             let sessions = shown.compactMap(openedSession)
             let key = "canvas|base|" + shown.joined(separator: "|")
             let layouts = sessions.map(\.layout)
@@ -1239,7 +1309,7 @@
         ) {
             if let measuring = baseRegionMeasure, measuring.key == key, measuring.layouts == layouts { return }
             baseRegionMeasure?.task.cancel()
-            let shown = [activeVariant, referenceVariant].compactMap { $0 }
+            let shown = shownVariants
             let plans = shown.compactMap(openedSession).map {
                 (room: $0.room.room, layout: $0.layout, report: $0.report)
             }
@@ -1408,10 +1478,13 @@
             sessionGenerations[key, default: 0] += 1
             pendingReleases.removeAll { $0.key == key }
             if lastVariant[openRoom.slug] == name { lastVariant[openRoom.slug] = nil }
-            guard selectedRoom == openRoom.slug else { return }
-            variants.removeAll { $0.id == name }
-            thumbnails[name] = nil
-            if referenceVariant == name { referenceVariant = nil }
+            cardLayoutDeleted(room: openRoom.slug, variant: name)
+            if selectedRoom == openRoom.slug {
+                variants.removeAll { $0.id == name }
+                thumbnails[name] = nil
+                if referenceVariant == name { referenceVariant = nil }
+            }
+            await forgetProductChoices(room: openRoom.slug, variant: name)
         }
 
         /// Adds a variant a designer or critique run saved in the room `slug` to the strip, evaluated off the main actor
@@ -1994,6 +2067,10 @@
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
+                // A design run's card speaks of the layout as it now is (decision 1234).
+                if session.layout != updated.layout {
+                    self.cardLayoutChanged(room: selectedRoom, variant: activeVariant)
+                }
                 self.tasteCommitted(
                     from: session, to: updated, room: selectedRoom, variant: activeVariant, source: source)
                 // The selection never names an item the layout shown no longer holds (decision 620).
@@ -2099,18 +2176,31 @@
             comparison = nil
             dismissRepair()
             dismissImprovement()
+            cardLayoutChanged(room: slug)
             if selectedRoom == slug, let openRoom {
                 // Variants not open are scored again from disk against the new room.
                 let closed = variants.map(\.id).filter { sessions[StudioModel.key(slug, $0)] == nil }
                 if !closed.isEmpty { evaluateVariants(closed, store: openRoom.store, room: room, slug: slug) }
+                // Products checks its products in the new room (decision 1231).
+                productsLayoutChanged()
             }
             reloadRooms()
         }
 
-        /// Whether the Edit menu's Undo and Redo and the layout's edits are off: in Compare All, the import mode, or
-        /// while the piece picker or the Send sheet is up (decision 398), or a room is being deleted (decision 724).
+        /// Whether the layout's edits are off: in Compare All, Products or the import mode, or while the piece picker
+        /// or the Send sheet is up (decision 398), or a room is being deleted (decision 724).
         var editsAreOff: Bool {
-            mode != .edit || piecePicker != nil || sendState != nil || isDeletingRoom || isMovingHouse
+            mode != .edit || undoIsBlocked
+        }
+
+        /// Whether the Edit menu's Undo and Redo are off for the layout: as `editsAreOff`, but on in Products, whose
+        /// Resize to Fit It and Use for… are steps to undo (decision 1233).
+        var undoIsOff: Bool {
+            (mode != .edit && mode != .products) || undoIsBlocked
+        }
+
+        private var undoIsBlocked: Bool {
+            piecePicker != nil || sendState != nil || isDeletingRoom || isMovingHouse
         }
 
         private func roomTypeChanged(
@@ -2138,6 +2228,9 @@
         private func finish(
             _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession
         ) {
+            // Products' plan is built again after every edit, undo and redo that changed the layout; a refused one, or
+            // a room type, which no check reads, builds nothing (decision 1231).
+            if before.layout != after.layout { productsLayoutChanged() }
             switch result {
             case .success(.refused(let refusal)):
                 notice = Notice(message: refusal.message)

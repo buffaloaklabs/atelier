@@ -40,7 +40,8 @@ public enum PieceFitText {
         String(format: "%.2f", score)
     }
 
-    private static func list(_ ids: [String]) -> String {
+    /// Item IDs in a sentence: "sofa-1", "sofa-1 and sofa-2", "a, b and c".
+    public static func list(_ ids: [String]) -> String {
         switch ids.count {
         case 1: ids[0]
         case 2: "\(ids[0]) and \(ids[1])"

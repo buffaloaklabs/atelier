@@ -10,6 +10,9 @@
         @Environment(\.studioColors) private var colors
 
         static let height: CGFloat = 140
+        /// What the strip grows by while a card carries its products: two lines of text and the card's spacing
+        /// (decision 1234); it changes height only between drags.
+        static let productsLineHeight: CGFloat = 32
         /// The narrowest a card's thumbnail is drawn; cards widen from it so a whole number fill the strip.
         static let minimumCardWidth: CGFloat = 124
         static let spacing: CGFloat = 8
@@ -30,7 +33,7 @@
             }
             // Gutters outside the scroll view's clip, so no card shows a sliver at either end.
             .padding(.horizontal, 10)
-            .frame(height: LayoutStrip.height)
+            .frame(height: LayoutStrip.height + (model.stripHoldsProducts ? LayoutStrip.productsLineHeight : 0))
             .background(colors.toolbar)
             .confirmationDialog(
                 "Delete the layout “\(model.pendingVariantDeletion ?? "")”?", isPresented: deletionPresented,
@@ -46,12 +49,17 @@
         private func strip(cardWidth: CGFloat) -> some View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: LayoutStrip.spacing) {
+                    // With one card taller than the rest, their thumbnails stay in line.
+                    LazyHStack(alignment: model.stripHoldsProducts ? .top : .center, spacing: LayoutStrip.spacing) {
                         ForEach(model.variants) { variant in
+                            // No line where the strip has not made room for it yet, during a drag.
+                            let productsCard =
+                                model.stripHoldsProducts ? model.productsCard(forVariant: variant.id) : nil
                             LayoutCard(
                                 width: cardWidth, variant: variant, thumbnail: model.thumbnails[variant.id],
                                 isActive: variant.id == model.activeVariant,
-                                isReference: variant.id == model.referenceVariant
+                                isReference: variant.id == model.referenceVariant, products: productsCard?.products,
+                                openProducts: { if let productsCard { model.openCardProducts(productsCard.id) } }
                             )
                             .id(StudioModel.StripItem.variant(variant.id))
                             .onTapGesture { model.selectVariant(variant.id) }
@@ -85,16 +93,20 @@
                 .scrollIndicators(.automatic)
                 // A run's layouts and cards come after every other layout, so while the selected room has a run
                 // the strip shows the run rather than the active layout (decision 389).
-                .onChange(of: model.variants.count, initial: true) { scrollToRunOrActive(proxy) }
-                .onChange(of: model.runStripAnchor) { scrollToRunOrActive(proxy) }
+                .onChange(of: model.variants.count, initial: true) { old, new in
+                    scroll(to: model.stripAnchor(countFrom: old, to: new), proxy)
+                }
+                // A run that ends stays in view while its cards carry their products (decision 1235).
+                .onChange(of: model.runStripAnchor) { scroll(to: model.stripRunAnchor, proxy) }
                 .onChange(of: model.activeVariant) { scrollToActive(proxy) }
                 // The strip widens or narrows with the sidebar; its cards settle again (decision 416).
-                .onChange(of: model.showsSidebar) { scrollToRunOrActive(proxy) }
+                .onChange(of: model.showsSidebar) { scroll(to: model.stripRunAnchor, proxy) }
             }
         }
 
-        private func scrollToRunOrActive(_ proxy: ScrollViewProxy) {
-            if let anchor = model.runStripAnchor {
+        /// Scrolls to `anchor`, or to the active layout with none.
+        private func scroll(to anchor: StudioModel.StripItem?, _ proxy: ScrollViewProxy) {
+            if let anchor {
                 proxy.scrollTo(anchor, anchor: .leading)
             } else {
                 scrollToActive(proxy)
@@ -120,6 +132,9 @@
         let thumbnail: PlanScene?
         let isActive: Bool
         let isReference: Bool
+        /// What the layout's products come to, when a design run saved it (decision 1234), and the click on that line.
+        var products: String?
+        var openProducts: () -> Void = {}
         @Environment(\.studioColors) private var colors
 
         var body: some View {
@@ -176,6 +191,7 @@
                     }
                     Spacer(minLength: 0)
                 }
+                if let products { CardProductsLine(text: products, open: openProducts) }
             }
             .frame(width: width)
             .padding(LayoutStrip.cardPadding)

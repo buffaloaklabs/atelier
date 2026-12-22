@@ -1,0 +1,248 @@
+{
+  "feed": "suggestions/made-up-feed.csv",
+  "judgments": [
+    {
+      "item": "MU-0001",
+      "legs": "exposed",
+      "materials": [
+        "linen",
+        "oak"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "typical",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "light"
+    },
+    {
+      "item": "MU-0002",
+      "legs": "exposed",
+      "materials": [
+        "wool",
+        "walnut"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "compatible",
+        "mid-century-modern": "typical"
+      },
+      "visualWeight": "medium"
+    },
+    {
+      "item": "MU-0004",
+      "legs": "exposed",
+      "materials": [
+        "velvet"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "off",
+        "mid-century-modern": "off"
+      },
+      "visualWeight": "heavy"
+    },
+    {
+      "item": "MU-0005",
+      "legs": "plinthOrSkirted",
+      "materials": [
+        "linen"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "compatible",
+        "mid-century-modern": "off"
+      },
+      "visualWeight": "heavy"
+    },
+    {
+      "item": "MU-0008",
+      "legs": "exposed",
+      "materials": [
+        "linen"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "compatible",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "medium"
+    },
+    {
+      "item": "MU-0009",
+      "legs": "exposed",
+      "materials": [
+        "leather"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "off",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "medium"
+    },
+    {
+      "item": "MU-0010",
+      "legs": "plinthOrSkirted",
+      "materials": [
+        "oak",
+        "linen"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "typical",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "light"
+    },
+    {
+      "item": "MU-0026",
+      "legs": "none",
+      "materials": [
+        "wool"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "off",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "medium"
+    },
+    {
+      "item": "MU-0027",
+      "legs": "none",
+      "materials": [
+        "jute"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "typical",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "light"
+    },
+    {
+      "item": "MU-0028",
+      "legs": "none",
+      "materials": [
+        "wool"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "compatible",
+        "mid-century-modern": "typical"
+      },
+      "visualWeight": "medium"
+    },
+    {
+      "item": "MU-0030",
+      "legs": "none",
+      "materials": [
+        "polyester"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "off",
+        "mid-century-modern": "off"
+      },
+      "visualWeight": "heavy"
+    },
+    {
+      "item": "MU-0031",
+      "legs": "none",
+      "materials": [
+        "paper",
+        "oak"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "typical",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "light"
+    },
+    {
+      "item": "MU-0017",
+      "legs": "exposed",
+      "materials": [
+        "oak"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "typical",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "light"
+    },
+    {
+      "item": "MU-0018",
+      "legs": "exposed",
+      "materials": [
+        "walnut"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "compatible",
+        "mid-century-modern": "typical"
+      },
+      "visualWeight": "light"
+    },
+    {
+      "item": "MU-0101",
+      "legs": "exposed",
+      "materials": [
+        "oak",
+        "linen"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "typical",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "light"
+    },
+    {
+      "item": "MU-0102",
+      "legs": "exposed",
+      "materials": [
+        "ash",
+        "wool"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "compatible",
+        "mid-century-modern": "typical"
+      },
+      "visualWeight": "light"
+    },
+    {
+      "item": "MU-0201",
+      "legs": "none",
+      "materials": [
+        "wool"
+      ],
+      "ornament": "none",
+      "verdicts": {
+        "japandi": "typical",
+        "mid-century-modern": "compatible"
+      },
+      "visualWeight": "light"
+    }
+  ],
+  "moreFeeds": [
+    "suggestions/made-up-feed-unsized.csv",
+    "suggestions/made-up-feed-rug-sizes.csv",
+    "suggestions/made-up-feed-products.csv"
+  ],
+  "pageSizes": [
+    {
+      "depth": 1.0,
+      "height": 0.74,
+      "item": "MU-0101",
+      "readAt": "2026-12-14T17:00:00.000Z",
+      "width": 2.3
+    }
+  ],
+  "schemaVersion": 1,
+  "seenAt": "2026-12-12T18:00:00.000Z"
+}

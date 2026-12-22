@@ -84,9 +84,11 @@
             var autoReadable: Set<String> = []
         }
 
-        /// Whether Suggest… may open on the selected item: the index is set and a piece may be chosen.
+        /// Whether Suggest… may open on the selected item: the index is set and a piece may be chosen; never while
+        /// Products is open (decision 1231).
         var canSuggest: Bool {
             suggestionStore != nil && suggestionSheet == nil && canChoosePiece && !isAnySheetOpen
+                && mode != .products
         }
 
         /// The key a budget is kept under: the house's folder, the room, the layout and the item.
@@ -267,9 +269,12 @@
             suggestionGeneration += 1
             suggestionSheet = nil
             suggestionThumbnails.cancelAll()
-            // Closing the sheet stops its reads on their own, the page under way included (decision 1130).
-            stopAutoSizeReads()
-            autoSizeRead.reset(for: nil)
+            // Closing the sheet stops its reads on their own, the page under way included (decision 1130); never
+            // Products' (decision 1232).
+            if case .sheet? = autoSizeRead.scope {
+                stopAutoSizeReads()
+                autoSizeRead.reset(for: nil)
+            }
         }
 
         /// Asks for the thumbnails of the rows a screenshot shows, the list's first and, when the size-unknown section is
@@ -438,37 +443,58 @@
             return sourceRegistry().source(id: source)?.terms.attribution
         }
 
-        /// Whether Use for… may act now: its room and layout are the ones open, the item is there and unlocked, the
-        /// piece is in the catalog, and nothing holds the window.
-        func canUseSaved(_ saved: SavedSuggestion) -> Bool {
+        /// The items Use for… acts on: those of the target still in the layout and unlocked (decision 1224); none while
+        /// another room or layout is open.
+        private func usableItems(_ saved: SavedSuggestion) -> [PlacedItem] {
             guard openRoom?.slug == saved.target.roomSlug, activeVariant == saved.target.variant,
-                let item = session?.layout.item(saved.target.itemID), !item.locked,
-                pieces.contains(where: { $0.id == saved.pieceID })
-            else { return false }
-            return canChangeStyle && !isAnySheetOpen && suggestionSheet == nil && piecePicker == nil
+                let layout = session?.layout
+            else { return [] }
+            return saved.target.itemIDs.compactMap { layout.item($0) }.filter { !$0.locked }
         }
 
-        /// Why Use for… is off, for its help.
+        /// Whether Use for… may act now: its room and layout are the ones open, an item of its target is there and
+        /// unlocked (decision 1224), the piece is in the catalog, and nothing holds the window.
+        func canUseSaved(_ saved: SavedSuggestion) -> Bool {
+            guard !usableItems(saved).isEmpty, pieces.contains(where: { $0.id == saved.pieceID }) else { return false }
+            // Products' rows import for Use for… too, so it acts in that mode as in editing (decision 1231).
+            let editing =
+                canChangeStyle
+                || (mode == .products && !isDragging && repairProposal == nil && improvementProposal == nil
+                    && sendState == nil)
+            return editing && !isAnySheetOpen && suggestionSheet == nil && piecePicker == nil
+        }
+
+        /// Use for…'s title, naming the first item it would act on.
+        func useSavedTitle(_ saved: SavedSuggestion) -> String {
+            "Use for \(usableItems(saved).first?.id ?? saved.target.itemID)"
+        }
+
+        /// What Use for… does, or why it is off, for its help.
         func useSavedHelp(_ saved: SavedSuggestion) -> String {
             if openRoom?.slug != saved.target.roomSlug || activeVariant != saved.target.variant {
                 return "Open \(saved.target.roomSlug) / \(saved.target.variant) to use it"
             }
-            guard let item = session?.layout.item(saved.target.itemID) else {
+            let usable = usableItems(saved)
+            if usable.isEmpty {
+                // Every item left is locked.
+                if let locked = saved.target.itemIDs.first(where: { session?.layout.item($0) != nil }) {
+                    return "Unlock \(locked) to use it"
+                }
                 return "The layout no longer has \(saved.target.itemID)"
             }
-            if item.locked { return "Unlock \(saved.target.itemID) to use it" }
             if !pieces.contains(where: { $0.id == saved.pieceID }) { return "The piece is no longer in the catalog" }
-            return "Put \(saved.name) on \(saved.target.itemID)"
+            return "Put \(saved.name) on \(usable.map(\.id).joined(separator: ", "))"
         }
 
-        /// Use for…: the piece on its item as one step, a rug given its width across turned a quarter.
+        /// Use for…: the piece on every item of its target still in the layout and unlocked, as one step (decision
+        /// 1224), a rug given its width across turned a quarter.
         func useSaved(_ id: UUID) async {
             guard let saved = savedSuggestions.first(where: { $0.id == id }), canUseSaved(saved),
-                let item = session?.layout.item(saved.target.itemID),
                 let piece = pieces.first(where: { $0.id == saved.pieceID })
             else { return }
-            let operations = SuggestionUse.operations(item: item, piece: piece)
-            let outcome = await apply(operations, named: SuggestionUse.stepName(itemID: item.id))
+            let items = usableItems(saved)
+            let operations = SuggestionUse.operations(items: items, piece: piece)
+            let outcome = await apply(operations, named: SuggestionUse.stepName(itemIDs: items.map(\.id)))
             if case .applied = outcome { recordUse(of: piece) }
             if outcome != nil {
                 savedSuggestions.removeAll { $0.id == id }

@@ -2,7 +2,8 @@ import Foundation
 
 /// Reading sizes from pages on its own while Suggest… is open (decision 1130, amending 981): the products of the open
 /// sheet's Size unknown section, as if the owner had clicked Read Size from Page on each, under the limits the owner
-/// approved, with no limit on how many an opening reads (decision 1170). This is the plan and its words; the studio runs
+/// approved, with no limit on how many an opening reads (decision 1170); and, while Products is open, the size-unknown
+/// products of the whole product plan, gap rows first (decision 1232). This is the plan and its words; the studio runs
 /// it one page at a time (`StudioModel+AutoSizeRead`).
 public enum SuggestionAutoSizeRead {
     /// The pause before each page load after the first of a run.
@@ -46,17 +47,49 @@ public enum SuggestionAutoSizeRead {
         Set(queued).union(reading).count
     }
 
+    /// The plan's rows in the order their size-unknown products are read across Products (decision 1232): the rows
+    /// with no proposal and no piece first, then the rest, each in plan order.
+    public static func readOrder(of plan: ProductPlan) -> [ProductPlanRow] {
+        let gaps = plan.rows.filter { if case .gap = $0.content { true } else { false } }
+        let rest = plan.rows.filter { if case .gap = $0.content { false } else { true } }
+        return gaps + rest
+    }
+
+    /// The plan's size-unknown products to read: gap rows first, then the rest, each in plan order; within a row the
+    /// matcher's order; each product once, under the first row that lists it; each eligible as `isEligible` says.
+    public static func plan(across plan: ProductPlan, readable: Set<String>, skipping: (String) -> Bool)
+        -> [(product: SuggestionProduct, rowID: String)]
+    {
+        var seen: Set<String> = []
+        var order: [(product: SuggestionProduct, rowID: String)] = []
+        for row in readOrder(of: plan) {
+            for candidate in row.sizeUnknown where seen.insert(candidate.product.id).inserted {
+                guard isEligible(candidate, readable: readable, skipping: skipping) else { continue }
+                order.append((candidate.product, row.id))
+            }
+        }
+        return order
+    }
+
+    /// The row's products still being found, for its last line (decision 1144's words,
+    /// `SuggestionSheetText.findingSizes`): those the row lists that the run has queued, is about to read or is
+    /// reading, and those whose Read Size from Page was clicked and is under way, each counted once.
+    public static func remaining(in row: ProductPlanRow, queued: [String], reading: [String]) -> Int {
+        Set(row.sizeUnknown.map(\.product.id)).intersection(Set(queued).union(reading)).count
+    }
+
     /// The sheet's one line while sizes are read on their own.
     public static let readingLine = "Reading sizes from the merchants' pages, one at a time."
-    /// The setting's label in the sheet.
+    /// The setting's label and help: one setting for Suggest… and Products (decision 1232).
     public static let settingLabel = "Read sizes from pages automatically"
     public static let settingHelp =
-        "While Suggest… is open, read the size of every product of this section from its page, one at a time, "
+        "While Suggest… or Products is open, read each size that is unknown from the product's page, one at a time, "
         + "skipping a page the site's robots.txt does not allow"
 }
 
-/// Whether Suggest… reads sizes from pages on its own (decision 1130): on unless the owner turned it off, kept in the
-/// app's own defaults under `readsSuggestionSizesAutomatically`. `nil` defaults keep nothing and read as on.
+/// Whether Suggest… and Products read sizes from pages on their own (decisions 1130 and 1232): on unless the owner
+/// turned it off, kept in the app's own defaults under `readsSuggestionSizesAutomatically`.
+/// `nil` defaults keep nothing and read as on.
 public struct SuggestionAutoSizeReadSetting: @unchecked Sendable {
     public static let key = "readsSuggestionSizesAutomatically"
 

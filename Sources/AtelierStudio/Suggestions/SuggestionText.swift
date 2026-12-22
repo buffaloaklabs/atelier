@@ -22,8 +22,12 @@ public enum SuggestionText {
     }
 
     /// Why a candidate ranks where it does: its style, up to three of its materials, "low" under a low profile, and
-    /// the chosen or owned pieces it shares a maker or page with. "Typical of Japandi · oak, linen · low".
-    public static func why(_ candidate: SuggestionCandidate, profile: DesignProfile?) -> String {
+    /// the chosen or owned pieces it shares a maker or page with. "Typical of Japandi · oak, linen · low". With none of
+    /// these, "Matches by size", or "Matches by kind" for a product of no known size and for the nearest of a kind when
+    /// none is close (`isNearest`; decision 1235).
+    public static func why(
+        _ candidate: SuggestionCandidate, profile: DesignProfile?, isNearest: Bool = false
+    ) -> String {
         var parts: [String] = []
         if let words = style(candidate.style, profile: profile) { parts.append(words) }
         if let materials = candidate.judgment?.materials, !materials.isEmpty {
@@ -38,7 +42,8 @@ public enum SuggestionText {
         if !candidate.tasteMatches.isEmpty {
             parts.append("same maker as \(candidate.tasteMatches.joined(separator: ", "))")
         }
-        return parts.isEmpty ? "Matches by size" : parts.joined(separator: " · ")
+        guard parts.isEmpty else { return parts.joined(separator: " · ") }
+        return candidate.product.size?.isMatchable == true && !isNearest ? "Matches by size" : "Matches by kind"
     }
 
     /// The size as the item would carry it, width × depth × height in feet and inches, "?" for an axis not known;
@@ -223,6 +228,11 @@ public enum SuggestionText {
     /// The one line said when the sizes read from pages could not be read and are ignored (decision 989).
     public static func pageSizesIgnored(_ error: SuggestionStoreError) -> String {
         "Sizes read from pages are ignored: \(error.description)"
+    }
+
+    /// Why a plan is built without its pins.
+    public static func pinsIgnored(_ error: SuggestionStoreError) -> String {
+        "Pinned products are ignored: \(error.description)"
     }
 
     /// Why a page gave no size: the words a failed read shows.

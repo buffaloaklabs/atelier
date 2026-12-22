@@ -5,6 +5,8 @@ import Foundation
 public enum ImportRowStatus: Sendable, Equatable {
     /// Sent from Safari and not started.
     case waiting
+    /// Started by Import All, waiting for a place among the pages being read (decision 1231).
+    case waitingToRead
     /// Reading the page, looking for a model, downloading or preparing: the step in a few words.
     case working(String)
     /// A paid generation the owner confirmed, waiting for a place in line (decision 611).
@@ -72,6 +74,7 @@ public enum ImportRowText {
     public static func hint(_ status: ImportRowStatus) -> String? {
         switch status {
         case .waiting: nil
+        case .waitingToRead: "Waiting to read the page"
         case .working(let step): step
         case .waitingToGenerate: "Waiting to generate"
         case .generating(let fraction): fraction.map { "Generating · \(percent($0))" } ?? "Generating…"
@@ -100,6 +103,7 @@ public enum ImportRowText {
     public static func stateName(_ status: ImportRowStatus) -> String {
         switch status {
         case .waiting: "Waiting"
+        case .waitingToRead: "Waiting to read the page"
         case .working: "Working"
         case .waitingToGenerate: "Waiting to generate"
         case .generating: "Generating"
