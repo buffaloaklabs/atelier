@@ -7,7 +7,7 @@ extension SceneMessage {
 
     /// The scene of `layout` in `room`, built from `HeadsetSurfaces.stripped(room:layout:)`'s copy, so it names no
     /// floor image and no tiled image, and `notes` ends with `tiledFinishesNote` when anything was removed
-    /// (decision 1186); in it, each item whose piece maps to a file in `pieceModels` (by piece ID) naming
+    /// (decision 1186), and holds no closets, with the items in them kept (decision 1320); in it, each item whose piece maps to a file in `pieceModels` (by piece ID) naming
     /// that file's digest; and the files by digest, for answering `needModels`. With images (decision 842): each rug
     /// item whose piece is in `rugImages` (by piece ID) and not in `pieceModels` carries its piece's image, and each
     /// image file a proposed wall finish (`RoomSurfaces.proposedWallFinishes`, never the room's own) or such a rug

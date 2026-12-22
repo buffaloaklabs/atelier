@@ -348,7 +348,7 @@ Sources/AtelierObjectCapture/  macOS only, the one target that imports RealityKi
                           Capture's `PhotogrammetrySession` behind `CaptureProcessing`, medium and full detail in one
                           session, for the app and `atelier pieces capture` (decisions 424 and 425); no test names it
 Sources/DrawingRoomLink/  The anchored viewer's link, shared by the Mac and the headset (decisions 519 and 523 to 525, 530
-                          and 532): `Messages/` (`LinkMessage`, `SceneMessage`, and `HeadsetSurfaces`, the room and layout without floor or tiled images a scene is made from; decision 1186), `Framing/` (`LinkFrame`, `LinkChannel`),
+                          and 532): `Messages/` (`LinkMessage`, `SceneMessage`, and `HeadsetSurfaces`, the room and layout without floor or tiled images a scene is made from; decision 1186, and `HeadsetClosets`, the room without its closets; decision 1320), `Framing/` (`LinkFrame`, `LinkChannel`),
                           `Pairing/` (`PairingCode`, `PairingRecord`, `LinkKeyStore`), `Session/` (`HeadsetLinkServer`,
                           `AnchoredLinkConnector`, `AnchoredLinkSession`), `Models/` (`ModelCache`, `ModelDigests`; the
                           models' cache and the images' cache, decisions 842 and 843) and

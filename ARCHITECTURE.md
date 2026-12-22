@@ -958,7 +958,8 @@ owner's device check is `docs/anchored-viewer.md`.
   removed from its finish, the color kept, a finish that was only its image becoming `.lab` with no color (its kind's
   default, which the headset does not paint). The copy is validated again, so its versions fall back to the lowest
   that holds them, at most `Room` 8 and `Layout` 6, and a headset of any build neither refuses the scene nor counts an
-  image missing. When anything was removed the send's notes say "Tiled finishes show as their color on the headset."
+  image missing. The copy also has no closets (`HeadsetClosets`, decision 1320), which no note mentions, since the real
+  closet is already there; the items standing in them are sent at their poses. When anything was removed the send's notes say "Tiled finishes show as their color on the headset."
   `VisionExport.anchoredImages` leaves out the same images, so iCloud Drive is not asked for them, and a scene's
   `checked()` refuses a tiled rug image. Send to Vision Pro's Apple viewer reads the USDZ, which keeps the tiling.
 - **The Mac** (decision 526). The Send sheet's segmented choice picks Apple's viewer or Anchored in the room; with no
