@@ -372,7 +372,8 @@ struct RepairSession {
     /// The settled layout is judged as a clearing candidate is (`Judge`): kept only when it clears the item's failure,
     /// adds no hard failure, keeps the soft score at the floor, zeros no soft finding the input passed, makes no ignored
     /// one worse, and the caller's predicate accepts it. A settle changes elevations alone; no relation reads one.
-    /// Afterwards, what rests on what is read again, so a settled lamp moves with its table. Returns a rejection only when `evaluationCap` is reached.
+    /// Afterwards, what rests on what is read again, so a settled lamp moves with its table. Returns a rejection only
+    /// when `evaluationCap` is reached.
     private mutating func settle() -> RepairResult.Rejection? {
         let reach = prepared.constants.settleReach
         var attempted: Set<String> = []

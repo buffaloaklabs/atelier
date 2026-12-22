@@ -393,7 +393,8 @@ public struct CritiqueLoop: Sendable {
             switch rejection.reason {
             case .doorlessRoom: "the room has no door or passage"
             case .lockedItem:
-                "\(items.isEmpty ? "the item in the way" : items) is locked, and repair never moves a locked item"
+                "\(items.isEmpty ? "the item in the way" : items) \(rejection.itemIDs.count > 1 ? "are" : "is") locked, "
+                    + "and repair never moves a locked item"
             case .noMoveWithinLimit: "no move within repair's reach clears it without breaking another hard rule"
             case .softScoreFloor: "repairing it would lower the soft score too far"
             case .zeroedSoftFinding:

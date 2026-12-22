@@ -273,8 +273,8 @@ struct HillClimb {
     /// best-scoring pose within `steadyReach` (1 cm steps along the axes and the diagonals, the nearer on a tie) that
     /// passes the hill-climb's screens, keeps the layout valid, pushes no saturated finding further out
     /// (`worsensSaturated`), makes no ignored finding worse and itself survives the wiggle; it stays where it is
-    /// when none does. When any was stepped and none is left unsteady, every item of `recheck` is wiggled once more. What cannot be made steady, or was left unchecked when the
-    /// evaluations ran out, is listed in `unsteady`.
+    /// when none does. When any was stepped and none is left unsteady, every item of `recheck` is wiggled once more.
+    /// What cannot be made steady, or was left unchecked when the evaluations ran out, is listed in `unsteady`.
     func steady(
         _ start: Layout, report startReport: RuleReport, items: [String], recheck: [String], evaluationLimit: Int
     ) -> Steady {
