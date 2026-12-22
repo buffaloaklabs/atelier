@@ -45,10 +45,10 @@ public enum ListingNotes {
 
     /// `review`'s notes and `search`'s, each once, since both may say the same thing; with a model found, a note that
     /// the page has none, or that its viewer gave none, is left out, since it reads as a failure beside the model
-    /// (decisions 614 and 835).
+    /// (decisions 614 and 835); wall art looks for no model, so neither is said of it (decision 1199).
     public static func shown(review: ListingReview?, search: ModelSearch?) -> [String] {
         var seen: Set<String> = []
-        let found = search?.entry != nil
+        let found = search?.entry != nil || review?.isWallArt == true
         return ((review?.notes ?? []) + (search?.notes ?? [])).filter { note in
             if found && saysPageHasNoModel(note) { return false }
             return seen.insert(note).inserted

@@ -182,6 +182,7 @@ public enum ListingParser {
             product: productImageURLs(page), openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
             selection: selection, productName: name)
 
+        let detailLines = detailLines(details: page.detailsText, product: product)
         return ProductListing(
             name: name, maker: maker, identifiers: identifiers.sorted(), dimensions: dimensions, price: price,
             pageModels: models, photos: collected.photos, productURL: productURL, visibleText: page.visibleText,
@@ -189,7 +190,21 @@ public enum ListingParser {
             swatches: selection == nil ? nil : collected.swatches,
             swatchMeters: selection == nil ? nil : swatchMeters(page.visibleText),
             footprints: footprints.isEmpty ? nil : footprints, footprint: footprint,
-            variantSizes: variantSizes.isEmpty ? nil : variantSizes)
+            variantSizes: variantSizes.isEmpty ? nil : variantSizes,
+            detailLines: detailLines.isEmpty ? nil : detailLines)
+    }
+
+    /// The details text's lines, then one `name: value` line for each `additionalProperty` of the product record, its
+    /// value with its unit as `SurfacePageReader` writes it; each trimmed, empty lines dropped (decision 1197).
+    static func detailLines(details: String?, product: [String: Any]?) -> [String] {
+        var lines = (details ?? "").components(separatedBy: .newlines)
+        for property in flatten(product?["additionalProperty"] ?? [Any]()) {
+            guard let name = text(property["name"]), let value = SurfacePageReader.propertyValue(property) else {
+                continue
+            }
+            lines.append("\(name): \(value)")
+        }
+        return lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     /// A `ProductGroup` variant's size (decision 1143): its lettered width and depth, else a plan size in its name;

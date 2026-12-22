@@ -76,6 +76,22 @@ struct ProductDimensionsLineFormTests {
         #expect(abs(metric.second - 2.3) < 1e-9)
     }
 
+    /// A run of two or three unlettered lengths in the page's order, after an optional label (decision 1197).
+    @Test func anUnletteredRunOfTwoOrThreeIsRead() throws {
+        let three = try #require(ProductDimensions.unletteredRun("Framed: 24 x 36 x 1.5 in"))
+        #expect(three.count == 3)
+        #expect(abs(three[0] - 24 * 0.0254) < 1e-9 && abs(three[2] - 1.5 * 0.0254) < 1e-9)
+        let two = try #require(ProductDimensions.unletteredRun("61 x 91.4 cm"))
+        #expect(two.count == 2 && abs(two[1] - 0.914) < 1e-9)
+        let mixed = try #require(ProductDimensions.unletteredRun("24\" x 36\" x 1.5\", 4 lbs."))
+        #expect(mixed.count == 3)
+        #expect(ProductDimensions.unletteredRun("24\"W x 36\"H") == nil)
+        #expect(ProductDimensions.unletteredRun("24 x 36 x 2") == nil)
+        #expect(ProductDimensions.unletteredRun("24 x 36 x 2 x 4 in") == nil)
+        // The pair reader still refuses three.
+        #expect(ProductDimensions.unletteredPair("24 x 36 x 1.5 in") == nil)
+    }
+
     @Test func aLetteredTripleOrUnitlessRunIsNoPair() {
         #expect(ProductDimensions.unletteredPair("24\"W x 36\"L") == nil)
         #expect(ProductDimensions.unletteredPair("84 x 38 x 33 in") == nil)

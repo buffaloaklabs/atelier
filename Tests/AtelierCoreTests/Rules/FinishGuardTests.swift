@@ -73,7 +73,8 @@ struct FinishGuardTests {
         "Sources/AtelierStudio/Designer",
     ]
     static let surfaceForbidden = [
-        "RoomSurfaces", "SurfaceFinish", "proposedSurfaces", ".surfaces", "SurfaceImage", "surfaceImage",
+        "RoomSurfaces", "SurfaceFinish", "proposedSurfaces", ".surfaces", "SurfaceImage", "surfaceImage", "drawnImage",
+        "imageKinds",
     ]
     static let coveringForbidden = [
         "WindowCovering", "OpeningCovering", "CoveringType", "proposedCoverings", ".coverings", "glazed",

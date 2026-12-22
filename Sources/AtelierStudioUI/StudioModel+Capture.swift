@@ -122,8 +122,9 @@
         /// Whether Import Capture… may start: no capture sheet is up, nor another sheet that holds the window, and no
         /// capture is being processed (one job at a time).
         var canImportCapture: Bool {
+            // Not while the piece sheet's Save stores a crop, which a sheet set aside would leave unnamed (decision 1198).
             captureSheet == nil && captureTask == nil && sendState == nil && piecePicker == nil && designerSheet == nil
-                && critiqueSheet == nil && !showsStyleGallery
+                && critiqueSheet == nil && !showsStyleGallery && pieceSheet?.isStoringArt != true
         }
 
         /// Opens the capture sheet over `url`, from the piece sheet when one is up (whose form it returns to), else for
@@ -409,6 +410,7 @@
                 state.modelProblem = nil
                 state.id = UUID()
                 pieceSheet = state
+                resumePieceSheetArt()
             }
         }
 
@@ -423,7 +425,10 @@
             capturePreview = nil
             // While the session winds down the watcher removes the folder; otherwise it goes now.
             if processing == nil { try? FileManager.default.removeItem(at: sheet.workFolder) }
-            if let returnTo = sheet.returnTo { pieceSheet = returnTo }
+            if let returnTo = sheet.returnTo {
+                pieceSheet = returnTo
+                resumePieceSheetArt()
+            }
         }
 
         /// Removes the work folders of the capture sheet and of a piece sheet's pending model, for the quit (decision

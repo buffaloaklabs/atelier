@@ -171,8 +171,8 @@ struct SuggestionMatcherTests {
 
     @Test func sheetLineNamesThePiecesStyle() {
         #expect(
-            SuggestionSheetText.piecesStyleLine("Japandi")
-                == "Ranked partly by Japandi, the style closest to your pieces.")
+            SuggestionSheetText.piecesStyleLine(Self.profile())
+                == "Ranked partly by Made-Up japandi, the style closest to your pieces.")
         #expect(SuggestionSheetText.piecesStyleLine(nil) == nil)
     }
 

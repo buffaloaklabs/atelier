@@ -141,6 +141,32 @@ public enum ProductDimensions {
         return (first, second)
     }
 
+    /// The two or three lengths of an unlettered run leading a line, as `unletteredPair` reads a pair, in the page's
+    /// order: `24 x 36 in`, `Framed: 24 x 36 x 1.5 in` (decision 1197). A length with no unit takes the unit of the
+    /// next length that names one, else of the nearest before it. `nil` for a lettered run, lengths with no unit, or a
+    /// run of four.
+    /// Which length is which is the caller's to say: wall art reads width, height and depth.
+    public static func unletteredRun(_ line: String) -> [Double]? {
+        let text = normalize(line).trimmingCharacters(in: .whitespaces)
+        guard let match = text.wholeMatch(of: runPattern) else { return nil }
+        var pieces: [(number: Substring, unit: String?)] = [
+            (match.output.first, match.output.firstUnit.map { unitWord($0) }),
+            (match.output.second, match.output.secondUnit.map { unitWord($0) }),
+        ]
+        if let third = match.output.third {
+            pieces.append((third, match.output.thirdUnit.map { unitWord($0) }))
+        }
+        var lengths: [Double] = []
+        for (index, piece) in pieces.enumerated() {
+            let unit =
+                piece.unit ?? pieces[(index + 1)...].lazy.compactMap(\.unit).first
+                ?? pieces[..<index].reversed().lazy.compactMap(\.unit).first
+            guard let unit, let meters = Length.parse("\(piece.number) \(unit)").flatMap(checked) else { return nil }
+            lengths.append(meters)
+        }
+        return lengths
+    }
+
     /// A plan size written in a product's or a variant's name (decision 1140): a pair of lengths such as `9'3" X 13'`
     /// or `5 x 8 ft`, or a round rug's diameter, `7'10" Round`, which is its width and depth. Feet and inches together
     /// (`9'3"`) are one length. A length with no unit takes the other's (feet when the other is written in feet and
@@ -204,6 +230,9 @@ public enum ProductDimensions {
         /(?i)(?<label>[a-z]+)\s*\((?<unit>inches|inch|in|cm|mm|ft)\.?\)\s*:?\s*(?<number>[0-9]+(?:\.[0-9]+)?)/
     nonisolated(unsafe) private static let pairPattern =
         /(?i)(?:[a-z][a-z ]{0,20}:\s*)?(?<first>[0-9]+(?:\.[0-9]+)?)\s*(?<firstUnit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?\s*[x×]\s*(?<second>[0-9]+(?:\.[0-9]+)?)\s*(?<secondUnit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?\s*(?:[,;].*)?/
+    /// `pairPattern` with an optional third length, for `unletteredRun`.
+    nonisolated(unsafe) private static let runPattern =
+        /(?i)(?:[a-z][a-z ]{0,20}:\s*)?(?<first>[0-9]+(?:\.[0-9]+)?)\s*(?<firstUnit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?\s*[x×]\s*(?<second>[0-9]+(?:\.[0-9]+)?)\s*(?<secondUnit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?(?:\s*[x×]\s*(?<third>[0-9]+(?:\.[0-9]+)?)\s*(?<thirdUnit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?)?\s*(?:[,;].*)?/
 
     private struct Phrase {
         var number: String

@@ -226,6 +226,9 @@ mac-app-shots:
         shot living-rect-rug-image --fixture-house "$house" --room living-rect --layout good --rug-image rug-1 --select-item rug-1
         shot living-rect-rug-piece-sheet --fixture-house "$house" --room living-rect --layout good --rug-image rug-1 --edit-piece made-up-rug
         shot living-rect-wall-image-sheet --fixture-house "$house" --room living-rect --layout good --wall-image wall-4 --finish-sheet walls@wall-4
+        # Wall art as a picture (decision 1200): art added over the sofa, made the piece `made-up-art`, its sheet over
+        # a made-up framed photo drawn by `MadeUpArtwork`, the crop proposed on the frame and the aspect note under it.
+        shot living-rect-art-crop --fixture-house "$house" --room living-rect --layout good --add wallArt@1.8,4.8 --art-photo wall-art-1
         # Tiled surfaces (decision 1192): made-up wallpaper, tile and plank pages read into the finish sheet through a
         # stand-in loader, each swatch drawn by `MadeUpSwatches` and served with the pages' other images by a stand-in
         # transport, so no launch reaches an address; and the correction view over the planks' proposal and the straight tile's.
@@ -238,10 +241,13 @@ mac-app-shots:
         # The views nearest the design boards: one hard failure and two soft with the chair selected; the owner's
         # dark screenshot; soft failures only.
         shot living-rect-board --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1
+        # The selected item's fields in view: its size and typed yaw (decision 1398).
+        shot living-rect-selected-item --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1 --show-selected
         shot living-rect-good --fixture-house "$house" --room living-rect --layout good
         shot living-rect-soft --fixture-house "$house" --room living-rect --layout no-lamps
-        # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call).
-        shot living-rect-pieces --fixture-house "$house" --room living-rect --layout good
+        # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call). The section's
+        # thumbnails show a made-up textured chair drawn and a made-up rug image (decision 1395).
+        shot living-rect-pieces --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --rug-image rug-1
         # The piece sheet draws the piece's model with its textures: a made-up textured chair attached at launch
         # (decision 682); the sheet without a model draws its placeholder.
         shot living-rect-piece-sheet --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --edit-piece reading-lounge-chair
@@ -301,6 +307,7 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-page-model --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --listing-url "$product"
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-catalog-hit --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-cataloged.json" --listing-url "$product"
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop offer
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-own-photo --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop offer --listing-own-photo
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-hand --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-stop offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-generating --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop generating
         # The page's fabric and walnut legs baked in the placing step, painted a made-up flat tint by the stand-in
@@ -316,6 +323,10 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-textured-compare --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-textured.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop retexture-compare
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-placing --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-generated.json" --listing-url "$product" --listing-stop placing
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-failed --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-blocked.json" --listing-url "$product" --listing-stop failed
+        # Wall art from a made-up framed print's page (decision 1200): read as art by a made-up extraction, its second
+        # photo the made-up framed print; the review with no model line or price, and Confirm Picture…'s crop.
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-wall-art-review --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-wall-art.json" --listing-url "https://shop.example.com/made-up-framed-print" --listing-stop review
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-wall-art-crop --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-wall-art.json" --listing-url "https://shop.example.com/made-up-framed-print" --listing-stop art-crop
         # Several imports at once as rows, no sheet up: failed, ready to place, a photo to choose, generating and reading
         # (decision 616).
         ATELIER_DATA_DIR="$PWD/build/listing-shot" TZ=America/Los_Angeles shot listing-rows --fixture-house "$house" --room living-rect --layout good --listing-rows "$PWD/Fixtures/studio/listing-rows.json"
@@ -359,6 +370,9 @@ mac-app-shots:
         pieces="$PWD/Fixtures/studio/piece-styles.json"
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-piece-styles-gallery --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --style-gallery
         shot living-rect-piece-style-sheet --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --edit-piece harbor-sofa
+        # Judge Styles of All Pieces… over a stand-in judge whose calls never answer, no model call (decision 1396).
+        ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judge-all-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --piece-model reading-lounge-chair --judge-all-styles ask
+        ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-judging-styles --fixture-house "$house" --room living-rect --layout good --piece-styles "$pieces" --piece-model reading-lounge-chair --judge-all-styles judging
         # Designer runs and critiques replay a made-up script: no model call, no ledger entry (decision 377). The data
         # directory is under `build/`, so no personal profile of the owner's reaches the style list, and the time zone
         # is fixed, so the names read `…-1432`.
@@ -374,6 +388,9 @@ mac-app-shots:
         # The same with a made-up textured chair whose texture is named on its material, as a generated model's is, a
         # made-up wallpaper and a made-up rug image, each drawn with its texture (decision 854).
         shot living-rect-3d-textured --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --set-piece armchair-1=reading-lounge-chair --wall-image wall-4 --rug-image rug-1 --show-3d
+        # Wall art with its made-up picture stored, drawn upright on its panel (decision 1200): over the reading chair on
+        # wall-1, a wall the 3D view's opening camera sees from inside, where the sofa's wall it sees from behind.
+        shot living-rect-3d-wall-art --fixture-house "$house" --room living-rect --layout good --show-3d --add wallArt@0.05,0.97 --art-image wall-art-1
         # Tiled surfaces in 3D (decision 1192): a made-up half-drop wallpaper on the walls with a plank floor along the
         # longest wall, and a made-up tile floor, each stored as the finish sheet stores a tile.
         shot living-rect-3d-tiled --fixture-house "$house" --room living-rect --layout good --tiled-finish walls=wallpaper --tiled-finish floor=planks --show-3d

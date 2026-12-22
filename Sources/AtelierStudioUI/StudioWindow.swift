@@ -183,6 +183,14 @@
             .background {
                 Color.clear.modifier(RoomDeletionDialog(model: model))
             }
+            // Judge Styles of All Pieces…'s question, from PIECES' + menu or the File menu (decision 1396).
+            .background {
+                Color.clear.sheet(isPresented: judgeAllStylesPresented) {
+                    if let question = model.judgeAllStylesQuestion {
+                        JudgeAllStylesSheet(model: model, question: question)
+                    }
+                }
+            }
             // Delete Piece…'s confirmation from a piece's row; the piece sheet shows its own (decision 665).
             .background {
                 Color.clear.modifier(PieceDeletionDialog(model: model, onPieceSheet: false))
@@ -215,6 +223,10 @@
 
         private var renameHousePresented: Binding<Bool> {
             Binding(get: { model.houseRename != nil }, set: { if !$0 { model.dismissRenameHouse() } })
+        }
+
+        private var judgeAllStylesPresented: Binding<Bool> {
+            Binding(get: { model.judgeAllStylesQuestion != nil }, set: { if !$0 { model.cancelJudgeAllStyles() } })
         }
 
         private var sendPresented: Binding<Bool> {

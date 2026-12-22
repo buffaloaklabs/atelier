@@ -71,7 +71,7 @@ final class USDExporterTiledTests {
         layout.items[rug].pieceID = "made-up-rug"
         let (_, stage, _) = try export(
             room, layout,
-            options: USDExportOptions(imageFiles: [image.fileName: url], rugImages: ["made-up-rug": image]))
+            options: USDExportOptions(imageFiles: [image.fileName: url], pieceImages: ["made-up-rug": image]))
         let text = try flattenedText(stage, in: directory)
             .replacing(#/@[^@\[]*\.usdz\[/#, with: "@<package>[")
         let saved = try #require(

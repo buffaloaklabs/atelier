@@ -58,6 +58,13 @@ public struct SuggestionsCommand: AsyncParsableCommand {
         console.output(summary.purgeWords)
     }
 
+    /// Says on standard error how many lines of `judgments.jsonl` were skipped as unreadable, when any were: their
+    /// products are judged again (decision 1350).
+    static func tellSkippedJudgments(_ skipped: Int, console: Console) {
+        guard skipped > 0 else { return }
+        console.error("Skipped \(skipped) unreadable \(skipped == 1 ? "line" : "lines") in judgments.jsonl.")
+    }
+
     /// Parses `arguments` as a suggestions subcommand other than `bakeoff` and runs it, writing to `console`: the
     /// tests' way in.
     static func execute(_ arguments: [String], console: Console) async throws {

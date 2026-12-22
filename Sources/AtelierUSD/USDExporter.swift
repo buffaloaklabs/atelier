@@ -19,13 +19,15 @@ import USDKit
 ///   An item whose piece has a model in `USDExportOptions.pieceModels` holds `Model` instead: a transform that scales
 ///   and moves the model so its bounds fill the item's size from y = 0 up, centered on the item (turning a Z-up model
 ///   to Y up), over `Asset`, which references the model's `defaultPrim`, or its first root prim with a mesh, with a note. A model
-///   that cannot be measured is drawn as the box, with a note (decision 312).
+///   that cannot be measured is drawn as the box, with a note (decision 312). Wall art whose piece has an image in
+///   `USDExportOptions.pieceImages`, its file given, is a `Body` panel at its size with the image over its front face
+///   and no `Front` strip, its model not drawn (decision 1194).
 /// - `Coverings/<opening>`: each window's or glazed door's effective covering (`OpeningCovering.effective`) as thin
 ///   panels in its color (`CoveringGeometry`, decision 884), bound to `Covering`, `Covering_2`, …, one per look.
 /// - `Looks/<material>`: matte `UsdPreviewSurface` materials, neutral for the shell and one color per group of kinds
 ///   (`Palette`); and the images' materials, a stretched image's clamped, `Image`, `Image_2`, …, a tiled one's
-///   repeated, `TiledImage`, `TiledImage_2`, …, the floor's first, then the walls' and the rugs' (decisions 824 and
-///   1185).
+///   repeated, `TiledImage`, `TiledImage_2`, …, the floor's first, then the walls', the rugs' and wall art's
+///   (decisions 824, 1185 and 1194).
 ///
 /// A wall, feature or item prim is named by its ID made a valid USD name (`USDNames`: `sofa-1` becomes `sofa_1`), and
 /// carries the ID itself as its `displayName`. The same input always gives the same stage.
@@ -157,10 +159,10 @@ public enum USDExporter {
         }
 
         // Images last (decision 824): one material per distinct file, roughness, opacity and wrap, in the floor's,
-        // then wall order, then item order. A stretched image's is clamped and named `Image`, `Image_2`, …; a tiled
-        // one's repeats and is named `TiledImage`, `TiledImage_2`, …, each counted apart (decision 1185), so an export
-        // without tiles names its materials as before. An image whose file is not given is drawn in the surface's
-        // color, noted.
+        // then wall order, then the rugs' and then wall art's, each in item order (decision 1194). A stretched image's
+        // is clamped and named `Image`, `Image_2`, …; a tiled one's repeats and is named `TiledImage`, `TiledImage_2`,
+        // …, each counted apart (decision 1185), so an export without tiles names its materials as before. An image
+        // whose file is not given is drawn in the surface's color, noted.
         var imageKeys: [ImageMaterialKey] = []
         func imageMaterial(_ key: ImageMaterialKey) -> String {
             if !imageKeys.contains(key) { imageKeys.append(key) }
@@ -217,18 +219,27 @@ public enum USDExporter {
                     quarterTurns: image.quarterTurns, tile: image.tile, before: own ? 0 : before,
                     ceilingHeight: room.ceilingHeight))
         }
-        var rugImages: [String: SurfaceImageUse] = [:]
-        for item in items where item.kind == .rug {
-            guard let pieceID = item.pieceID, options.pieceModels[pieceID] == nil,
-                let image = options.rugImages[pieceID]
-            else { continue }
+        var pieceImages: [String: SurfaceImageUse] = [:]
+        func addPieceImage(_ item: PlacedItem, _ image: SurfaceImage) {
             guard let file = options.imageFiles[image.fileName] else {
                 missing(item.id, image)
-                continue
+                return
             }
             let key = ImageMaterialKey(file: file, roughness: 1, opacity: 1, wrap: .clamp)
-            rugImages[item.id] = SurfaceImageUse(
+            pieceImages[item.id] = SurfaceImageUse(
                 material: imageMaterial(key), wall: WallImage(quarterTurns: image.quarterTurns))
+        }
+        for item in items where item.kind == .rug {
+            guard let pieceID = item.pieceID, options.pieceModels[pieceID] == nil,
+                let image = options.pieceImages[pieceID]
+            else { continue }
+            addPieceImage(item, image)
+        }
+        // Wall art's after the rugs', so an export without them names its materials as before; on wall art the image
+        // wins over a model (decision 1194).
+        for item in items where item.kind == .wallArt {
+            guard let pieceID = item.pieceID, let image = options.pieceImages[pieceID] else { continue }
+            addPieceImage(item, image)
         }
         for key in imageKeys {
             writer.imageMaterial(
@@ -290,9 +301,12 @@ public enum USDExporter {
         if let layout {
             writer.define("/Room/Items", type: "Xform")
             for (item, name) in zip(layout.items, USDNames.primNames(for: layout.items.map(\.id))) {
+                // Wall art with an image never draws its model, even when the image's file is missing and the art
+                // is drawn as its plain box (decision 1194).
+                let imageWins = item.kind == .wallArt && item.pieceID.flatMap { options.pieceImages[$0] } != nil
                 try addItem(
-                    item, at: "/Room/Items/\(name)", writer: writer, models: options.pieceModels,
-                    image: rugImages[item.id], notes: &notes)
+                    item, at: "/Room/Items/\(name)", writer: writer, models: imageWins ? [:] : options.pieceModels,
+                    image: pieceImages[item.id], notes: &notes)
             }
         }
         return stage
@@ -325,6 +339,21 @@ public enum USDExporter {
         let height = pose.boxHeight
         let group = Palette.group(of: item.kind)
         var body = MeshData()
+        if item.kind == .wallArt, let image {
+            // Wall art's image covers its front, the face toward local +z: its top at the art's top, its left at
+            // local −x, as seen from its front (decision 1194). The other faces keep the decor color.
+            let front: (_ corners: [Vec3], _ normal: Vec3) -> [Vec2]? = { corners, normal in
+                guard normal.z > 0.5 else { return nil }
+                return corners.map { corner in
+                    let st = SurfaceTexture.coordinate(
+                        u: corner.x / width + 0.5, v: corner.y / height, quarterTurns: image.quarterTurns)
+                    return Vec2(x: st.s, z: st.t)
+                }
+            }
+            body.addPrism(Prism(box(width: width, depth: depth, centerZ: 0), bottom: 0, top: height), image: front)
+            try writer.mesh("\(path)/Body", body, material: group.materialName, imageMaterial: image.material)
+            return
+        }
         guard item.kind.hasFront else {
             // A rug's image covers its top: its top at the rug's back (local −z), its left at local −x, as seen from
             // its front (decision 824).
@@ -408,7 +437,7 @@ public enum USDExporter {
     }
 }
 
-/// A wall's or rug's image as the stage draws it: its material's name, its turns and, on a wall, its tile.
+/// A wall's, rug's or wall art's image as the stage draws it: its material's name, its turns and, on a wall, its tile.
 private struct SurfaceImageUse {
     var material: String
     var wall: WallImage
