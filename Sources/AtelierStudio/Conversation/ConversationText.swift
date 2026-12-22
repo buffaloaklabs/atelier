@@ -326,12 +326,14 @@ public enum ConversationText {
     public static let nothingElseToldApart = "Nothing else told these apart."
 
     /// A swap with no candidate: "No armchair in the house or the suggestions is narrower and fits here."
-    public static func noSwap(_ kind: FurnitureKind, words: String) -> String {
+    /// "In the house" alone when the suggestions could not be searched.
+    public static func noSwap(_ kind: FurnitureKind, words: String, searchedSuggestions: Bool = true) -> String {
+        let place = searchedSuggestions ? "in the house or the suggestions" : "in the house"
         let kind = kind.lowercaseWords.joined(separator: " ")
         let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
         return words.isEmpty
-            ? "No \(kind) in the house or the suggestions fits here."
-            : "No \(kind) in the house or the suggestions is \(words) and fits here."
+            ? "No \(kind) \(place) fits here."
+            : "No \(kind) \(place) is \(words) and fits here."
     }
 
     /// A price ceiling the resolver cannot read as dollars.
@@ -369,6 +371,11 @@ public enum ConversationText {
     public static let chooseAModel = "Choose a model for the designer in Settings to read this request."
     /// What a canceled request says.
     public static let canceled = "Canceled."
+    /// What a request says when its layout was closed before it could be read.
+    public static let layoutClosed = "The layout was closed before the request was read. Open it and ask again."
+    /// What a swap says when the suggestion index could not be read.
+    public static let suggestionsUnreadable =
+        "The suggestions could not be read, so only the house's pieces were considered."
     /// What a request says when it was not read and no reason is known.
     static let notRead = "No model could read this request."
 

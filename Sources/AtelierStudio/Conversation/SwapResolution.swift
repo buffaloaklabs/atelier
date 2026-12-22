@@ -73,8 +73,15 @@ enum SwapResolution {
             }
         }
 
-        guard !made.isEmpty else { return .refusal(ConversationText.noSwap(item.kind, words: constraint.words)) }
+        // With the house's pieces enough, the index would not have been looked through.
+        let missedIndex = context.suggestionsUnreadable && made.count < maximumProposals
+        guard !made.isEmpty else {
+            let none = ConversationText.noSwap(
+                item.kind, words: constraint.words, searchedSuggestions: !missedIndex)
+            return .refusal(missedIndex ? "\(none) \(ConversationText.suggestionsUnreadable)" : none)
+        }
         var proposals = made.map(\.proposal)
+        if missedIndex { proposals[0].notes.append(ConversationText.suggestionsUnreadable) }
         if proposals.count > 1, Set(made.map(\.matches)).count == 1 {
             proposals[0].notes.append(ConversationText.nothingElseToldApart)
         }

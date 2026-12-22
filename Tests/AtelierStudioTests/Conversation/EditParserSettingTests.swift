@@ -20,7 +20,14 @@ struct EditParserSettingTests {
         #expect(defaults.string(forKey: "editParserModel") == "made-up-model")
         #expect(setting.chosenModel(among: ["another-model", "made-up-model"]) == "made-up-model")
         #expect(setting.chosenModel(among: ["another-model"]) == nil)
+        // A stored name no longer offered is named rather than read as none (decision 1214).
+        #expect(setting.unusableChoice(among: ["made-up-model"]) == nil)
+        #expect(
+            setting.unusableChoice(among: ["another-model"])
+                == "made-up-model is no longer offered, so only the on-device model reads requests until another model "
+                + "is chosen.")
         setting.clear()
         #expect(setting.chosenModel(among: ["made-up-model"]) == nil)
+        #expect(setting.unusableChoice(among: []) == nil)
     }
 }

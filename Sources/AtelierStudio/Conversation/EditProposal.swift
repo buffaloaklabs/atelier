@@ -78,6 +78,8 @@ public struct EditResolverContext: Sendable {
     public var pieces: [Piece]
     /// The suggestion index, for a swap; `nil` when it is not loaded.
     public var suggestions: SuggestionSnapshot?
+    /// Whether there is an index that could not be read, which a swap then says.
+    public var suggestionsUnreadable = false
     /// The seed another arrangement is searched with.
     public var alternativeSeed: UInt64
     public var solverOptions: SolverOptions

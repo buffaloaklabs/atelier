@@ -212,10 +212,17 @@
                     }
                     .onChange(of: editParserModel) {
                         if editParserModel.isEmpty {
-                            editParserSetting.clear()
+                            // A stored name no longer offered reads as none here; it is cleared only by a choice.
+                            if editParserSetting.unusableChoice(among: editParserModels) == nil {
+                                editParserSetting.clear()
+                            }
                         } else {
                             editParserSetting.choose(editParserModel)
                         }
+                    }
+                    if let unusable = editParserSetting.unusableChoice(among: editParserModels) {
+                        Text(unusable).font(.callout).foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Text(
                         "Reads a request to the designer when the on-device model cannot. Each request it reads is one "

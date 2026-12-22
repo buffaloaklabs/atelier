@@ -51,7 +51,7 @@
 
         var body: some View {
             VStack(spacing: 0) {
-                if !model.conversation.turns.isEmpty || model.askingWords != nil {
+                if hasTranscript, model.showsTranscript {
                     ScrollView {
                         transcript
                             .padding(10)
@@ -69,6 +69,8 @@
             }
             .background(colors.inspector)
         }
+
+        private var hasTranscript: Bool { !model.conversation.turns.isEmpty || model.askingWords != nil }
 
         private var transcript: some View {
             VStack(alignment: .leading, spacing: 12) {
@@ -91,7 +93,39 @@
         }
 
         private var field: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                fieldRow
+                if let problem = model.requestProblem {
+                    Text(verbatim: problem)
+                        .font(.callout)
+                        .foregroundStyle(colors.hard)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(10)
+            // While the field has focus, Undo, Redo and Delete go to its text (decision 670).
+            .onChange(of: fieldHasFocus) { model.requestFieldHasFocus = fieldHasFocus }
+            // A field turned off gives up the focus, so the keys reach the plan.
+            .onChange(of: model.canAsk) { if !model.canAsk { fieldHasFocus = false } }
+            .onChange(of: model.requestFocusCount) { fieldHasFocus = true }
+            .onDisappear { model.requestFieldHasFocus = false }
+        }
+
+        private var transcriptToggle: some View {
+            let label = model.showsTranscript ? "Hide Conversation" : "Show Conversation"
+            return Button {
+                model.showsTranscript.toggle()
+            } label: {
+                Image(systemName: model.showsTranscript ? "chevron.down" : "chevron.up")
+            }
+            .buttonStyle(.borderless)
+            .help(label)
+            .accessibilityLabel(label)
+        }
+
+        private var fieldRow: some View {
             HStack(spacing: 8) {
+                if hasTranscript { transcriptToggle }
                 TextField("Ask for a change, such as: move the sofa toward the window", text: $model.requestDraft)
                     .textFieldStyle(.roundedBorder)
                     .focused($fieldHasFocus)
@@ -108,15 +142,10 @@
                         .accessibilityLabel("Cancel the request")
                 } else {
                     Button("Send") { model.sendRequest() }
-                        .disabled(!model.canAsk || Conversation.refusalBeforeCall(model.requestDraft) != nil)
+                        .disabled(!model.canSendRequest)
                         .accessibilityLabel("Send the request")
                 }
             }
-            .padding(10)
-            // While the field has focus, Undo, Redo and Delete go to its text (decision 670).
-            .onChange(of: fieldHasFocus) { model.isEditingRequest = fieldHasFocus }
-            .onChange(of: model.requestFocusCount) { fieldHasFocus = true }
-            .onDisappear { model.isEditingRequest = false }
         }
     }
 
@@ -178,7 +207,7 @@
                         Text(verbatim: proposal.title)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(colors.text)
-                        ProposalFacts(proposal: proposal)
+                        ProposalFacts(model: model, proposal: proposal)
                         if let words = ConversationPaneText.state(state) {
                             Text(verbatim: words)
                                 .font(.callout)
@@ -204,10 +233,12 @@
             let isImport = ConversationPaneText.isImport(proposal)
             let isShown = model.shownProposal?.id == proposal.id
             return HStack(spacing: 6) {
-                Button(isShown ? "Shown" : "Show") { model.show(proposal) }
-                    .disabled(isShown || state != .open)
-                    .help("Draw it beside the layout")
-                    .accessibilityLabel(isShown ? "Shown: \(proposal.title)" : "Show: \(proposal.title)")
+                Button(isShown ? "Hide" : "Show") {
+                    if isShown { model.hide(proposal) } else { model.show(proposal) }
+                }
+                .disabled(!isShown && state != .open)
+                .help(isShown ? "Put the reference layout back" : "Draw it beside the layout")
+                .accessibilityLabel(isShown ? "Hide: \(proposal.title)" : "Show: \(proposal.title)")
                 Button(isImport ? "Import…" : "Keep") { Task { await model.keep(proposal) } }
                     .disabled(!model.canKeep(proposal))
                     .help(
@@ -224,8 +255,10 @@
         }
     }
 
-    /// A proposal's score, its first hard failure and Core's notes, on its card and in the inspector.
+    /// A proposal's score, an import's price, size and credit, its first hard failure and Core's notes, on its
+    /// card and in the inspector.
     struct ProposalFacts: View {
+        let model: StudioModel
         let proposal: EditProposal
         @Environment(\.studioColors) private var colors
 
@@ -234,6 +267,16 @@
                 Text(verbatim: ConversationPaneText.score(proposal))
                     .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(colors.secondaryText)
+                if let facts = model.importFacts(of: proposal) {
+                    Text(verbatim: "\(facts.price) · \(facts.size)")
+                        .font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(colors.text)
+                    if !facts.credits.isEmpty {
+                        Text(verbatim: facts.credits.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(colors.secondaryText)
+                    }
+                }
                 if let invalid = ConversationPaneText.invalid(proposal) {
                     Text(verbatim: invalid)
                         .font(.system(size: 12, weight: .semibold))
@@ -266,7 +309,7 @@
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(colors.text)
                             .fixedSize(horizontal: false, vertical: true)
-                        ProposalFacts(proposal: proposal)
+                        ProposalFacts(model: model, proposal: proposal)
                         if let words = ConversationPaneText.state(model.proposalState(proposal)) {
                             Text(verbatim: words)
                                 .font(.callout)

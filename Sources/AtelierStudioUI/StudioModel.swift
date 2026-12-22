@@ -131,9 +131,13 @@
         var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         var isEditingText = false
-        /// Whether the designer conversation's field has focus, read wherever `isEditingText` is; its own flag, since the
-        /// inspector's fields clear theirs as they go (decision 1214).
-        var isEditingRequest = false
+        /// Whether the designer conversation's field has the focus, as the view last said; its own flag, since the
+        /// inspector's fields clear `isEditingText` as they go (decision 1214).
+        var requestFieldHasFocus = false
+        /// Whether typing goes to the request's field: it has the focus and takes words now. Read wherever `isEditingText`
+        /// is. The field is off while a request is read, so the keys are the plan's then, whenever SwiftUI reports the
+        /// lost focus.
+        var isEditingRequest: Bool { requestFieldHasFocus && canAsk }
         /// Whether the inspector scrolls to the selected item's section when it appears: `--show-selected`, for a
         /// screenshot of its fields (decision 1398).
         var inspectorShowsSelection = false
@@ -560,8 +564,12 @@
         /// The request being read, as typed, and its task.
         var askingWords: String?
         var askTask: Task<Void, Never>?
+        /// Whether the transcript is drawn above the field; a new answer turns it back on.
+        var showsTranscript = true
         /// The room and layout each turn was asked about, by the turn's ID.
         var conversationTargets: [UUID: CommitTarget] = [:]
+        /// The room as it was when each turn's proposals were made, by the turn's ID.
+        var conversationRooms: [UUID: Room] = [:]
         /// The proposals kept, discarded or being imported, by ID.
         var settledProposals: [UUID: ProposalState] = [:]
         /// The proposal drawn in the reference's place. `referenceVariant` keeps its value meanwhile, so it is back once

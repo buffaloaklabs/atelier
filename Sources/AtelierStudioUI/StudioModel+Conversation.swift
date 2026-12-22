@@ -16,7 +16,7 @@
         enum ProposalState: Equatable {
             /// It can be shown and kept.
             case open
-            /// The layout is no longer the one it was made from.
+            /// The layout or the room is no longer the one it was made from.
             case stale
             /// It was made for a layout not open now, named "living-rect / good".
             case elsewhere(String)
@@ -62,8 +62,20 @@
 
         // MARK: Asking
 
-        /// Sends the words in the field; they stay there when nothing could be read.
+        /// Why the words in the field are too long to send, for the line under it; `nil` when they are not, and for an
+        /// empty field, which says enough by itself.
+        var requestProblem: String? {
+            guard !requestDraft.allSatisfy(\.isWhitespace) else { return nil }
+            return Conversation.refusalBeforeCall(requestDraft)
+        }
+
+        /// Whether Send is on: a request may be sent, and the field holds one.
+        var canSendRequest: Bool { canAsk && Conversation.refusalBeforeCall(requestDraft) == nil }
+
+        /// Sends the words in the field; they stay there when nothing could be read. Does nothing while Send is off, so
+        /// Return cannot clear an over-long request or add an empty turn.
         func sendRequest() {
+            guard canSendRequest else { return }
             ask(requestDraft)
         }
 
@@ -77,17 +89,20 @@
             askTask = Task.detached(priority: .userInitiated) { [weak self] in
                 await self?.waitForQueuedCommits()
                 guard var basis = await self?.requestBasis(target, words: words, selectedItemID: selected) else {
+                    let reason = Task.isCancelled ? ConversationText.canceled : ConversationText.layoutClosed
                     await self?.receive(
-                        ConversationTurn(words: words, answer: .failed(ConversationText.canceled), modelName: nil),
-                        for: target)
+                        ConversationTurn(words: words, answer: .failed(reason), modelName: nil), for: target, room: nil)
                     return
                 }
-                basis.context.suggestions = basis.suggestions?.read()
+                if let reading = basis.suggestions {
+                    basis.context.suggestions = reading.read()
+                    basis.context.suggestionsUnreadable = basis.context.suggestions == nil
+                }
                 let turn = await ConversationJob.run(
                     words: words, parser: parser, chosen: chosen, request: basis.request, context: basis.context,
                     seed: { [weak self] scope in await self?.nextSeed(for: scope) ?? 1 },
                     shouldStop: { Task.isCancelled })
-                await self?.receive(turn, for: target)
+                await self?.receive(turn, for: target, room: basis.context.room.room)
             }
         }
 
@@ -114,7 +129,7 @@
             var profileID: String?
             var items: [String: SuggestionItemKey]
 
-            /// `nil` when the index cannot be read, so a swap offers the house's pieces alone.
+            /// `nil` when the index cannot be read, so a swap offers the house's pieces alone and says so.
             func read() -> SuggestionSnapshot? {
                 do throws(SuggestionStoreError) {
                     var budgets: [String: Money] = [:]
@@ -166,9 +181,11 @@
 
         /// Adds the turn and shows its first proposal, unless its layout is no longer the one open or a drag is under
         /// way, whose plan would change size under the pointer.
-        private func receive(_ turn: ConversationTurn, for target: CommitTarget) {
+        private func receive(_ turn: ConversationTurn, for target: CommitTarget, room: Room?) {
             conversation.finish(turn)
             conversationTargets[turn.id] = target
+            conversationRooms[turn.id] = room
+            showsTranscript = true
             // A request that was not read stays in the field, to send again.
             let isRead = if case .failed = turn.answer { false } else { true }
             if isRead, requestDraft == askingWords { requestDraft = "" }
@@ -190,7 +207,8 @@
             if let settled = settledProposals[proposal.id] { return settled }
             guard let turn = turn(of: proposal), let target = conversationTargets[turn.id] else { return .stale }
             guard target == activeTarget, let session else { return .elsewhere("\(target.room) / \(target.variant)") }
-            return session.layout == proposal.baseLayout ? .open : .stale
+            return session.layout == proposal.baseLayout && session.room.room == conversationRooms[turn.id]
+                ? .open : .stale
         }
 
         /// Whether Keep is on for `proposal`: it is open and nothing else holds the window.
@@ -205,8 +223,14 @@
             shownProposal = proposal
         }
 
+        /// Puts the reference variant back in place of `proposal`, which stays open.
+        func hide(_ proposal: EditProposal) {
+            if shownProposal?.id == proposal.id { shownProposal = nil }
+        }
+
         /// Applies `proposal` as one undoable step that carries the request, once the edits queued before it have landed;
-        /// an index product's import is started instead. Writes nothing when the layout has changed since.
+        /// an index product's import is started instead. Writes nothing when the layout or the room has
+        /// changed since.
         func keep(_ proposal: EditProposal) async {
             await waitForQueuedCommits()
             guard conversationHold == nil, let turn = turn(of: proposal), let target = conversationTargets[turn.id]
@@ -229,10 +253,11 @@
                     proposal,
                     as: .importing(ConversationText.importing(candidate.product.name, itemID: item.itemID)))
             case .apply(let operations):
+                let room = conversationRooms[turn.id]
                 let request = EditRequestRecord(words: turn.words, requested: proposal.requested)
                 let outcome = await commit(to: target) { session throws(EditSessionError) in
                     // Read again here, where no other edit can land between the check and the step.
-                    guard session.layout == proposal.baseLayout else { return nil }
+                    guard session.layout == proposal.baseLayout, session.room.room == room else { return nil }
                     return try session.apply(operations, named: proposal.stepName, request: request)
                 }
                 if case .applied = outcome {
@@ -251,7 +276,28 @@
 
         private func settle(_ proposal: EditProposal, as state: ProposalState) {
             settledProposals[proposal.id] = state
-            if shownProposal?.id == proposal.id { shownProposal = nil }
+            hide(proposal)
+        }
+
+        /// What an import's card and the inspector say of its product: Suggest…'s own words.
+        struct ImportFacts: Equatable {
+            var price: String
+            var size: String
+            /// The credit its source's terms require near the product (decision 951).
+            var credits: [String]
+        }
+
+        /// The facts of the product `proposal` would import; `nil` for a proposal that imports nothing.
+        func importFacts(of proposal: EditProposal) -> ImportFacts? {
+            guard let candidate = proposal.suggestion else { return nil }
+            _ = sourceRegistryVersion
+            let registry = sourceRegistry()
+            let now = Date()
+            return ImportFacts(
+                price: SuggestionText.price(candidate.product, now: now, registry: registry),
+                size: SuggestionText.size(candidate),
+                credits: SuggestionAttribution.credits(
+                    for: candidate.product, registry: registry, now: now, includeExpired: false))
         }
 
         /// The thumbnail Suggest… would show for `product`, for its row once saved (decision 1032).

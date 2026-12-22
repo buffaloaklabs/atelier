@@ -1,6 +1,7 @@
 #if os(macOS)
     import AppKit
     import AtelierCore
+    import AtelierPluginTestSupport
     import Foundation
     import SwiftUI
     import Synchronization
@@ -153,6 +154,18 @@
             #expect(try history().isEmpty)
         }
 
+        @Test func hidingAProposalLeavesItOpen() async throws {
+            let model = await open()
+            model.referenceVariant = "no-lamps"
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            model.hide(proposal)
+            #expect(model.canvasReference == .variant("no-lamps"))
+            #expect(model.proposalState(proposal) == .open)
+            #expect(model.canKeep(proposal))
+            model.show(proposal)
+            #expect(model.shownProposal == proposal)
+        }
+
         // MARK: Keeping
 
         @Test func keepIsOneUndoStepNamedForTheRequest() async throws {
@@ -222,6 +235,23 @@
             #expect(model.notice?.message == "The layout has changed since this was proposed. Ask again.")
         }
 
+        /// A proposal was measured in the room as it was, so a changed room makes it stale too.
+        @Test func aChangedRoomMakesAProposalStale() async throws {
+            let model = await open()
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            let before = try #require(model.session?.layout)
+            var room = try #require(model.session?.room.room)
+            room.ceilingHeight += 0.1
+            await model.roomChanged(to: try PreparedRoom(room), slug: "living-rect")
+            #expect(model.session?.room.room == room)
+            #expect(model.session?.layout == before)
+            #expect(model.proposalState(proposal) == .stale)
+            await model.keep(proposal)
+            #expect(model.session?.layout == before)
+            #expect(try history().isEmpty)
+            #expect(model.notice?.message == ConversationText.stale)
+        }
+
         /// An edit queued before Keep lands first, and the proposal is then stale.
         @Test func anEditQueuedBeforeKeepMakesItStale() async throws {
             let model = await open()
@@ -279,6 +309,60 @@
             #expect(parser.requests.map(\.words) == ["Move the made-up chair"])
             #expect(model.requestDraft.isEmpty)
             #expect(model.conversation.turns.last?.answer == .question("Which made-up chair?"))
+        }
+
+        /// Return in an empty or blank field does nothing.
+        @Test func anEmptyDraftIsNotSent() async throws {
+            let parser = StandInParser(.question("Never asked"))
+            let model = await open(parser: parser)
+            for draft in ["", "  \n "] {
+                model.requestDraft = draft
+                #expect(model.requestProblem == nil)
+                #expect(!model.canSendRequest)
+                model.sendRequest()
+                await model.waitForAsking()
+            }
+            #expect(model.conversation.turns.isEmpty)
+            #expect(parser.requests.isEmpty)
+        }
+
+        /// Return on an over-long request keeps the words and says why.
+        @Test func anOverlongDraftIsKept() async throws {
+            let parser = StandInParser(.question("Never asked"))
+            let model = await open(parser: parser)
+            let draft = String(repeating: "a", count: Conversation.maximumWords + 1)
+            model.requestDraft = draft
+            model.sendRequest()
+            await model.waitForAsking()
+            #expect(model.requestDraft == draft)
+            #expect(model.requestProblem == "That request is 501 characters long; ask in 500 or fewer.")
+            #expect(!model.canSendRequest)
+            #expect(model.conversation.turns.isEmpty)
+            #expect(parser.requests.isEmpty)
+            model.requestDraft.removeLast()
+            #expect(model.requestProblem == nil)
+            #expect(model.canSendRequest)
+        }
+
+        @Test func aLayoutClosedBeforeTheRequestIsReadSaysSo() async throws {
+            let parser = StandInParser(.question("Never asked"))
+            let model = await open(parser: parser)
+            model.ask("Move the made-up chair")
+            model.forgetSession("living-rect/good")
+            await model.waitForAsking()
+            #expect(
+                model.conversation.turns.last?.answer
+                    == .failed("The layout was closed before the request was read. Open it and ask again."))
+            #expect(parser.requests.isEmpty)
+        }
+
+        @Test func aNewAnswerShowsTheTranscriptAgain() async throws {
+            let model = await open(parser: StandInParser(.question("Which made-up chair?")))
+            #expect(model.showsTranscript)
+            model.showsTranscript = false
+            model.ask("Move the made-up chair")
+            await model.waitForAsking()
+            #expect(model.showsTranscript)
         }
 
         @Test func oneRequestAtATimeAndCancelEndsIt() async throws {
@@ -341,11 +425,17 @@
             model.studioWindowIsKey = true
             model.selectedItemID = "armchair-1"
             #expect(model.menuDeleteIsOn)
-            model.isEditingRequest = true
+            model.requestFieldHasFocus = true
             #expect(!model.editMenuReachesLayout)
             #expect(!model.canRemoveSelection)
             #expect(model.menuUndoIsOn)
             #expect(!model.menuDeleteIsOn)
+            // The field is held while a request is read, so the keys are the plan's again.
+            model.ask(Self.nudge)
+            #expect(!model.isEditingRequest)
+            #expect(model.editMenuReachesLayout)
+            #expect(model.menuDeleteIsOn)
+            await model.waitForAsking()
         }
 
         @Test func noParserMeansNoPane() async throws {
@@ -396,6 +486,48 @@
             await model.waitForListing()
         }
 
+        /// An import names its price, size and the credit its source's terms require (decision 951).
+        @Test func anImportCarriesItsSourcesCredit() async throws {
+            let model = await open()
+            let data = try temporaryDirectory()
+            let store = SuggestionStore(dataDirectory: data)
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            var mock = MockCatalogPlugin(id: "example-lamps", name: "Example Lamps")
+            mock.attribution = "Products from Example Lamps"
+            try await mock.installAndRun(dataDirectory: data, scratch: try temporaryDirectory(), at: Date())
+            model.suggestionStore = store
+            model.pieces.removeAll { $0.kind == .armchair }
+            var proposal = try #require(try await proposals(Self.swap, of: model).first)
+            let candidate = try #require(proposal.suggestion)
+            let facts = try #require(model.importFacts(of: proposal))
+            #expect(facts.size == SuggestionText.size(candidate))
+            #expect(facts.price == SuggestionText.price(candidate.product))
+            #expect(facts.credits.isEmpty)
+            let source = try #require(candidate.product.sources.first)
+            proposal.suggestion?.product.sources = [
+                ProductSourceRef(
+                    source: "example-lamps", itemID: source.itemID, fetchedAt: Date(), expiresAt: nil,
+                    termsVersion: nil)
+            ]
+            #expect(model.importFacts(of: proposal)?.credits == ["Products from Example Lamps"])
+            let edit = try #require(try await proposals(Self.nudge, of: model).first)
+            #expect(model.importFacts(of: edit) == nil)
+        }
+
+        @Test func anUnreadableIndexIsNoted() async throws {
+            let model = await open()
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try store.write(products: [])
+            try Data("not JSON".utf8).write(to: store.productsFile)
+            model.suggestionStore = store
+            let proposals = try await proposals(Self.swap, of: model)
+            #expect(proposals.first?.notes.contains(ConversationText.suggestionsUnreadable) == true)
+            // Only a swap reads the index, so no other request says so.
+            let edit = try #require(try await self.proposals(Self.nudge, of: model).first)
+            #expect(!edit.notes.contains(ConversationText.suggestionsUnreadable))
+        }
+
         // MARK: The views
 
         /// The pane and the inspector's Proposal section lay out over each kind of answer.
@@ -408,6 +540,12 @@
             model.ask(Self.again)
             await model.waitForAsking()
             #expect(model.conversation.turns.count == 4)
+            model.showsTranscript = false
+            let field = NSHostingView(
+                rootView: ConversationPane(model: model, maximumTranscriptHeight: 200).frame(width: 700))
+            field.layoutSubtreeIfNeeded()
+            #expect(field.fittingSize.height < 80)
+            model.showsTranscript = true
             for scheme in [ColorScheme.light, .dark] {
                 let colors = StudioColors.resolve(
                     colorScheme: scheme,

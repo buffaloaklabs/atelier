@@ -103,6 +103,23 @@ struct SwapResolutionTests {
         #expect(proposal.notes.contains("Moves \(moved.joined(separator: ", ")) to make room."))
     }
 
+    /// With an index that could not be read, a swap says that only the house's pieces were considered.
+    @Test func anUnreadableIndexIsSaid() async throws {
+        let note = "The suggestions could not be read, so only the house's pieces were considered."
+        let edits = [Self.swap("armchair-1", words: "another chair")]
+        var house = try context()
+        house.suggestionsUnreadable = true
+        let made = try await proposals(edits, in: house)
+        #expect(made.first?.notes.contains(note) == true)
+        var none = try context(pieces: try noArmchairs())
+        none.suggestionsUnreadable = true
+        guard case .refusal(let words) = await EditResolver.resolve(edits, in: none) else {
+            Issue.record("Expected a refusal with no chair in the house")
+            return
+        }
+        #expect(words.hasSuffix(note))
+    }
+
     /// A budget set for one item limits that item's swap and no other's.
     @Test func anItemsOwnBudgetLimitsItsSwap() async throws {
         var snapshot = try snapshot()

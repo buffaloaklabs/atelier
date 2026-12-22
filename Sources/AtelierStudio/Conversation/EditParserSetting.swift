@@ -22,6 +22,12 @@ public struct EditParserSetting: @unchecked Sendable {
         return name
     }
 
+    /// Why the stored choice reads nothing, a sentence, when it is not one of `available`; `nil` otherwise.
+    public func unusableChoice(among available: [String]) -> String? {
+        guard let name = defaults?.string(forKey: Self.key), !available.contains(name) else { return nil }
+        return "\(name) is no longer offered, so only the on-device model reads requests until another model is chosen."
+    }
+
     public func choose(_ name: String) {
         defaults?.set(name, forKey: Self.key)
     }
