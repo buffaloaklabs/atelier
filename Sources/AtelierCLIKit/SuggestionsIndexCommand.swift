@@ -279,6 +279,9 @@ extension SuggestionsCommand {
                 }
             }
             let log = try SuggestionPassLog.create(in: store, source: source, date: Date())
+            // Held until its calls are in the ledger, so a pass started meanwhile does not count them too.
+            let hold = try log.hold()
+            defer { hold.release() }
             let pass = SuggestionIndexPass(
                 store: store, source: reader, records: read.records, problems: read.problems,
                 complete: complete, stamp: stamp, judge: judge, judgeFallbacks: judgeFallbacks, kindProposer: proposer,

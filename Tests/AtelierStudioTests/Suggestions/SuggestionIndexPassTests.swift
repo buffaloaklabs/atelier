@@ -273,6 +273,20 @@ struct SuggestionIndexPassTests {
         #expect(SuggestionPassLog.unsummarized(in: store).isEmpty)
     }
 
+    /// Decision 1419: another process's running pass is not one that crashed.
+    @Test func aRunningPassIsNotTakenForACrashedOne() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let log = try SuggestionPassLog.create(in: store, source: "made-up", date: Date())
+        let hold = try log.hold()
+        try log.write(
+            SuggestionPassInfo(
+                source: "made-up", judgeModel: "pcc", kindModel: nil, promptHash: "h", startedAt: Date()))
+        #expect(SuggestionPassLog.unsummarized(in: store).isEmpty)
+        #expect(throws: SuggestionStoreError.self) { try log.hold() }
+        hold.release()
+        #expect(SuggestionPassLog.unsummarized(in: store).map(\.folder) == [log.folder])
+    }
+
     @Test func passFoldersAreNumberedWithinADay() throws {
         let store = SuggestionStore(dataDirectory: try temporaryDirectory())
         let date = Date(timeIntervalSince1970: 1_797_000_000)
