@@ -18,7 +18,8 @@ enum AlternativeResolution {
     /// `alternativeScoreShare` of `base`'s plain score (`PieceFit.plainScore`), and stand at least
     /// `alternativeMinimumDifference` from `base` and from each other (`difference(_:_:of:room:)`), with at least one
     /// scoped item moved `alternativeMinimumMove` or turned `alternativeMinimumTurn` (`isRearranged`), each judged as
-    /// `EditApplier` makes it from `base`. Each is `PoseOperations` for the scoped items, kept only when
+    /// `EditApplier` makes it from `base`. The solver is given `base`'s ignored findings, so a kept item's ignored
+    /// failure rules out no layout it finds (decision 1409). Each is `PoseOperations` for the scoped items, kept only when
     /// `PoseOperations.matches` holds and every other item stands exactly as it did.
     ///
     /// `held` are items the request's direct edits placed: they are kept as they are, in scope or not.
@@ -164,7 +165,8 @@ enum AlternativeResolution {
         }
         let input = SolverInput(
             room: room, intent: derived.intent, keptItems: kept, seed: context.alternativeSeed,
-            createdAt: context.now, options: context.solverOptions, profile: over.profile)
+            createdAt: context.now, options: context.solverOptions, profile: over.profile,
+            ignoredFindings: layout.ignoredFindings)
         guard let output = await run(input, shouldStop: shouldStop, solve: solve) else { return .stopped }
 
         let scoped = Set(derived.scopedItemIDs)

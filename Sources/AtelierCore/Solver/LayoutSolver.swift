@@ -422,7 +422,7 @@ struct SolverRun {
             intent: intent, kept: input.keptItems, room: room, options: options, workers: workers,
             provenance: LayoutProvenance(
                 path: .intent, model: input.model, createdAt: input.createdAt, profileID: input.profile?.id),
-            profile: input.profile)
+            profile: input.profile, ignoredFindings: input.ignoredFindings)
 
         // The beam search, and again with optional items last when every partial layout ended at a required item.
         let order = SolverPlacementOrder.order(intent, kept: input.keptItems)
@@ -645,12 +645,15 @@ struct SolverSearch: Sendable {
     let anchorIDs: Set<String>
     /// The design profile the search works within; `nil` for none (`SolverInput.profile`).
     let profile: DesignProfile?
+    /// The ignored findings every layout carries; `nil` for none (`SolverInput.ignoredFindings`).
+    let ignoredFindings: [IgnoredFinding]?
 
     init(
         intent: DesignIntent, kept: [PlacedItem], room: PreparedRoom, options: SolverOptions, workers: Int,
-        provenance: LayoutProvenance, profile: DesignProfile? = nil
+        provenance: LayoutProvenance, profile: DesignProfile? = nil, ignoredFindings: [IgnoredFinding]? = nil
     ) {
         self.profile = profile
+        self.ignoredFindings = ignoredFindings
         self.intent = intent
         self.kept = kept
         self.room = room
@@ -670,7 +673,8 @@ struct SolverSearch: Sendable {
         let extra = items.filter { !keptIDs.contains($0.id) && !intentIDs.contains($0.id) }
         return Layout(
             id: "solution", roomID: room.room.id, name: "Solution", items: ordered + extra, zones: zones,
-            style: intent.style, rationale: intent.rationale, provenance: provenance)
+            style: intent.style, rationale: intent.rationale, provenance: provenance,
+            ignoredFindings: ignoredFindings)
     }
 
     /// Whether the search's profile `allowsAngledFurniture`, so `faces` and `facesFocalPoint` accept an item's

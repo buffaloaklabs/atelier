@@ -17,6 +17,10 @@ public struct SolverInput: Sendable {
     /// its deferrals apply throughout, and its fit enters what the search maximizes as a bounded term
     /// (`LayoutSolver`); with `nil` the search is the one it was before profiles existed, byte for byte.
     public var profile: DesignProfile?
+    /// The findings the layout being rearranged ignores, which every layout the search makes carries, so a kept item's
+    /// ignored failure is judged as it is in that layout (decision 1409). `nil`, as in every design solve, ignores
+    /// nothing, and the search is byte for byte the one it was before findings could be ignored.
+    public var ignoredFindings: [IgnoredFinding]?
 
     public init(
         room: PreparedRoom,
@@ -26,7 +30,8 @@ public struct SolverInput: Sendable {
         createdAt: Date,
         model: String? = nil,
         options: SolverOptions = SolverOptions(),
-        profile: DesignProfile? = nil
+        profile: DesignProfile? = nil,
+        ignoredFindings: [IgnoredFinding]? = nil
     ) {
         self.room = room
         self.intent = intent
@@ -36,5 +41,6 @@ public struct SolverInput: Sendable {
         self.model = model
         self.options = options
         self.profile = profile
+        self.ignoredFindings = ignoredFindings
     }
 }
