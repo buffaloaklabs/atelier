@@ -83,6 +83,27 @@ public enum ClosetRegions {
         guard room.closets?.isEmpty == false else { return [] }
         return layout.items.filter { closetID(of: $0, in: room) != nil }
     }
+
+    /// `layout` with each of `items`, the closet items a caller must keep, exactly as given, or with `locked` locked, so
+    /// repair leaves it where it stands: in the place of the layout's item of its ID, else after the others. A focal
+    /// point that names one is dropped, since a closet's item belongs to no zone (decision 1314). With no items it is
+    /// `layout` itself.
+    public static func keeping(_ items: [PlacedItem], in layout: Layout, locked: Bool) -> Layout {
+        var kept = layout
+        for original in items {
+            var item = original
+            if locked { item.locked = true }
+            if let index = kept.items.firstIndex(where: { $0.id == item.id }) {
+                kept.items[index] = item
+            } else {
+                kept.items.append(item)
+            }
+            for index in kept.zones.indices where kept.zones[index].focalPoint == .item(id: item.id) {
+                kept.zones[index].focalPoint = nil
+            }
+        }
+        return kept
+    }
 }
 
 extension Closet {

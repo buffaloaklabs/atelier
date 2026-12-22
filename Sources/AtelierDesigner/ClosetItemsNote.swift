@@ -34,6 +34,12 @@ public enum ClosetItemsNote {
         return (items.filter { !isSetApart($0, in: room) }, closetItems, note(for: closetItems))
     }
 
+    /// `layout` with the closet items a model was not shown as given, or with `locked` locked for a repair
+    /// (`ClosetRegions.keeping`).
+    static func keeping(_ closetItems: [PlacedItem], in layout: Layout, locked: Bool) -> Layout {
+        ClosetRegions.keeping(closetItems, in: layout, locked: locked)
+    }
+
     /// Whether `item` stands in a closet of `room`, so a model is told of it only by the note.
     static func isSetApart(_ item: PlacedItem, in room: Room) -> Bool {
         ClosetRegions.closetID(of: item, in: room) != nil

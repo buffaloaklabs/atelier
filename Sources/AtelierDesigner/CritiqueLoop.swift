@@ -509,7 +509,8 @@ private struct State {
         // Each converted operation's index among the revisions, so refusals are reported against what the critic wrote.
         var operations: [EditOperation] = []
         var revisionIndex: [Int] = []
-        let unshown = Set(ClosetItemsNote.shown(candidate.layout, in: room.room).closetItems.map(\.id))
+        let unshownItems = ClosetItemsNote.shown(candidate.layout, in: room.room).closetItems
+        let unshown = Set(unshownItems.map(\.id))
         var unknown: [RefusedEdit] = []
         for (position, revision) in review.revisions.enumerated() {
             let (operation, issue) = revision.converted()
@@ -548,8 +549,10 @@ private struct State {
             options.snapsRugs = !profile.allowsRugsOffDirections
             options.extraYaws = profile.allowsAngledFurniture
         }
-        let repaired = LayoutRepairer.repair(layout, in: room, options: options, profile: candidate.profile)
-        guard let fixed = repaired.layout else {
+        // The critic was not shown these items, so repair may not move them; each comes back as it was (decision 1317).
+        let held = ClosetItemsNote.keeping(unshownItems, in: layout, locked: true)
+        let repaired = LayoutRepairer.repair(held, in: room, options: options, profile: candidate.profile)
+        guard let fixed = repaired.layout.map({ ClosetItemsNote.keeping(unshownItems, in: $0, locked: false) }) else {
             record.repairRejection = repaired.rejection?.message ?? "Repair rejected the edited layout."
             return record
         }

@@ -252,7 +252,7 @@ public enum DesignJob {
             attempt.made = made
             let profile = profileID(index).flatMap { profiles[$0] }
             // Locked until it is saved, so repair leaves the closets' items where they stand.
-            var layout = keepingClosetItems(in: made, unlocked: false)
+            var layout = ClosetRegions.keeping(request.closetItems, in: made, locked: true)
             var report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, profile: profile)
             if !report.isValid {
                 await hooks.beforeRepair?(index)
@@ -272,7 +272,9 @@ public enum DesignJob {
                     }
                 }
             }
-            switch save(keepingClosetItems(in: layout, unlocked: true), profileID: profileID(index)) {
+            // Each as the active layout has it, its own `locked` included (decision 1325).
+            let kept = ClosetRegions.keeping(request.closetItems, in: layout, locked: false)
+            switch save(kept, profileID: profileID(index)) {
             case .success(let variant):
                 attempt.variant = variant
                 attempt.ending = report.isValid ? .saved : .savedInvalid
@@ -285,26 +287,6 @@ public enum DesignJob {
                 end(attempt)
                 progress(.failed(attempt: index, failure))
             }
-        }
-
-        /// `layout` with each of the request's closet items as the active layout has it, locked, or with `unlocked` its
-        /// own `locked`: in the place of the result's item of its ID, else after the others (decision 1325). A focal
-        /// point that names one is dropped, since a closet's item belongs to no zone (decision 1314).
-        private func keepingClosetItems(in layout: Layout, unlocked: Bool) -> Layout {
-            var kept = layout
-            for original in request.closetItems {
-                var item = original
-                if !unlocked { item.locked = true }
-                if let index = kept.items.firstIndex(where: { $0.id == item.id }) {
-                    kept.items[index] = item
-                } else {
-                    kept.items.append(item)
-                }
-                for index in kept.zones.indices where kept.zones[index].focalPoint == .item(id: item.id) {
-                    kept.zones[index].focalPoint = nil
-                }
-            }
-            return kept
         }
 
         /// Saves `layout` under a new name, taking the next suffix while a name is taken.

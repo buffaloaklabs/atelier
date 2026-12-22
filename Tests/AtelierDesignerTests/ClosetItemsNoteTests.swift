@@ -326,6 +326,30 @@ struct ClosetItemsNoteTests {
         #expect(second.contains("Revision 0 names 'dresser-9', which is not in the layout."))
     }
 
+    /// Two dressers overlap in the closet, which repair alone would part: the critic never saw them, so its revision's
+    /// repair is refused instead, and each stays where it stood, unlocked.
+    @Test func aCritiquesRepairMovesNoClosetItem() async throws {
+        let room = try PreparedRoom(Self.hall())
+        let dressers = [1.0, 1.6].enumerated().map { index, z in
+            Self.dresser("dresser-\(index + 8)", at: Vec2(x: 7.895, z: z), yaw: 270)
+        }
+        let layout = try Self.layout([Self.roomDresser] + dressers, in: room.room)
+        #expect(LayoutRepairer.repair(layout, in: room).layout != nil)
+        let model = ScriptedLanguageModel(responses: [
+            ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move("dresser-1", 3.1, 2.775)),
+            ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.choose("a"),
+        ])
+        let outcome = await CritiqueLoop.scripted(model).run(
+            room: room, brief: Self.brief(keeping: []),
+            candidates: [CritiqueCandidate(id: "a", layout: layout, profile: nil)], playbook: nil)
+        let review = try #require(outcome.rounds.first?.reviews.first)
+        #expect(review.applied == [0])
+        #expect(review.revisedLayout == nil && !review.revisionKept)
+        #expect(review.repairRejection?.hasPrefix("In closet-1: ") == true, "\(review.repairRejection ?? "nil")")
+        #expect(outcome.candidates.first?.layout == layout)
+    }
+
     /// A closet finding is known by the closet item it names, whatever its message says, and one naming no item by
     /// Core's prefix; the room's findings are left as they are.
     @Test func aDrawnReportFindsClosetFindingsByTheirItems() throws {
