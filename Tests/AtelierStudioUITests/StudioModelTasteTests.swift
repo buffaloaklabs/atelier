@@ -175,6 +175,70 @@
             #expect(names(log.appended) == ["kept"])
         }
 
+        /// A result edited by hand before the sweep's turn is recorded as the run made it, not as edited.
+        @Test func aSweepBehindAnEditDoesNotMeasureTheEdit() async throws {
+            try addResult(endedHoursAgo: 48)
+            let gate = Gate()
+            defer { gate.open() }
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant(Self.result)
+            let made = TasteSnapshot.digest(of: try #require(model.session?.layout))
+            model.taste = SlowTaste(log: log, gate: gate)
+            // Holds the sweep back until the edit has landed.
+            model.setPieceStyleChoice(typical: ["japandi"], compatible: [], of: "harbor-sofa")
+            model.queueKeptSweep()
+            await model.apply(.move(itemID: "armchair-1", position: Self.openSpot))
+            gate.open()
+            await model.waitForTasteWrites()
+            #expect(names(log.appended) == ["pieceStyleChosen", "kept"])
+            #expect(snapshot(log.appended.last)?.digest == made)
+        }
+
+        /// While a commit is queued the sweep records nothing, and the result is due the next time.
+        @Test func aSweepRecordsNothingWhileACommitIsQueued() async throws {
+            try addResult(endedHoursAgo: 48)
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.taste = log
+            let gate = Gate()
+            defer { gate.open() }
+            let commit = Task {
+                await model.commit { _ throws(EditSessionError) in
+                    gate.wait()
+                    return nil
+                }
+            }
+            while model.queuedCommitCount == 0 { await Task.yield() }
+            await model.sweepKeptResults()
+            #expect(log.appended.isEmpty)
+            gate.open()
+            _ = await commit.value
+            await model.sweepKeptResults()
+            #expect(names(log.appended) == ["kept"])
+        }
+
+        /// A quit stops the sweep, so the events behind it are not held up; its results stay due.
+        @Test func aQuitStopsTheSweep() async throws {
+            try addResult(endedHoursAgo: 48)
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            let gate = Gate()
+            defer { gate.open() }
+            model.taste = SlowTaste(log: log, gate: gate)
+            model.setPieceStyleChoice(typical: ["japandi"], compatible: [], of: "harbor-sofa")
+            model.queueKeptSweep()
+            await model.finishTaste(bound: .milliseconds(50))
+            gate.open()
+            await model.waitForTasteWrites()
+            #expect(names(log.appended) == ["pieceStyleChosen"])
+            await model.sweepKeptResults()
+            #expect(names(log.appended) == ["pieceStyleChosen", "kept"])
+        }
+
         // MARK: Hand edits
 
         @Test func aFirstHandEditKeepsAndSwitchingAwayRecordsTheEdit() async throws {
@@ -252,6 +316,46 @@
             #expect(snapshot(log.appended.first)?.digest == TasteSnapshot.digest(of: repaired))
             guard case .handEdited(let edit) = log.appended.last?.kind else { return }
             #expect(edit.operations == ["lock"] && edit.itemKinds == [.sofa])
+        }
+
+        /// A repair accepted after a hand edit ends the session before it, so the person's part has its own readings;
+        /// the next hand edit starts another, and the result is kept once.
+        @Test func aRepairEndsTheSessionBeforeIt() async throws {
+            try addResult(copying: "chair-in-door-swing")
+            let model = await open(Self.result, taste: log)
+            await model.apply(.move(itemID: "coffee-table-1", position: Vec2(x: 1.8, z: 3.18)))
+            let edited = try #require(model.session)
+            await model.proposeRepair()
+            #expect(model.repairProposal?.layout != nil)
+            await model.acceptRepair()
+            #expect(model.session?.undoName == "Repair")
+            #expect(model.tasteState.handEdits == nil)
+            model.selectVariant("good")
+            await model.waitForTasteWrites()
+            #expect(names(log.appended) == ["kept", "handEdited"])
+            guard case .handEdited(let edit) = log.appended.last?.kind else { return }
+            #expect(edit.operations == ["move"])
+            #expect(edit.after == TendencyReadings.measure(edited.layout, in: edited.room))
+
+            model.selectVariant(Self.result)
+            await model.apply(.lock(itemID: "sofa-1"))
+            await model.endHandEditSession()
+            #expect(names(log.appended) == ["kept", "handEdited", "handEdited"])
+        }
+
+        /// The edits are recorded under the type the room has when they end.
+        @Test func aRoomTypeChangedDuringASessionIsItsRoomType() async throws {
+            try addResult()
+            let model = await open(Self.result, taste: log)
+            await model.apply(.move(itemID: "armchair-1", position: Self.openSpot))
+            await model.commit { session throws(EditSessionError) in
+                _ = try session.setRoomType(.bedroom)
+                return nil
+            }
+            await model.endHandEditSession()
+            #expect(names(log.appended) == ["kept", "handEdited"])
+            #expect(log.appended.first?.roomType != .bedroom)
+            #expect(log.appended.last?.roomType == .bedroom)
         }
 
         /// Neither a style nor a room type is an edit of the items.
@@ -379,6 +483,58 @@
             await model.waitForTasteWrites()
             #expect(!model.variants.contains { $0.id == Self.result })
             #expect(model.notice == nil)
+        }
+
+        /// The failure leaves another notice up, and is told the next time.
+        @Test func aFailureBehindAnotherNoticeIsToldLater() async throws {
+            let model = await open("good", taste: SlowTaste(log: log, fails: true))
+            model.notice = StudioModel.Notice(message: "Made-up notice")
+            model.setPieceStyleChoice(typical: ["japandi"], compatible: [], of: "harbor-sofa")
+            await model.waitForTasteWrites()
+            #expect(model.notice?.message == "Made-up notice")
+            #expect(model.tasteProblem?.contains("the disk is full") == true)
+            model.notice = nil
+            model.setPieceStyleChoice(typical: ["modern"], compatible: [], of: "harbor-sofa")
+            await model.waitForTasteWrites()
+            #expect(model.notice?.message.hasPrefix("Drawing Room could not record your choice: ") == true)
+        }
+
+        /// The window goes to another house: the next model waits for the last one's writes.
+        @Test func anotherHouseWaitsForTheLastOnesWrites() async throws {
+            try addResult()
+            let gate = Gate()
+            defer { gate.open() }
+            let store = SlowTaste(log: log, gate: gate)
+            let first = await open(Self.result, taste: store)
+            await first.apply(.move(itemID: "armchair-1", position: Self.openSpot))
+            first.tearDownForSwitch()
+            let second = StudioModel(house: house, playbook: nil)
+            second.taste = store
+            #expect(!second.hasTasteToWrite)
+            second.continueTaste(from: first)
+            // Long enough for a write of its own to end, if it did not wait.
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(second.hasTasteToWrite)
+            #expect(log.appended.isEmpty)
+            gate.open()
+            await second.waitForTasteWrites()
+            #expect(!second.hasTasteToWrite)
+            #expect(names(log.appended) == ["kept", "handEdited"])
+        }
+
+        @Test func aFailureToldIsNotToldAgainInAnotherHouse() async throws {
+            let store = SlowTaste(log: log, fails: true)
+            let first = await open("good", taste: store)
+            first.setPieceStyleChoice(typical: ["japandi"], compatible: [], of: "harbor-sofa")
+            await first.waitForTasteWrites()
+            #expect(first.notice != nil)
+            let second = StudioModel(house: house, playbook: nil)
+            second.taste = store
+            second.continueTaste(from: first)
+            second.setPieceStyleChoice(typical: ["modern"], compatible: [], of: "harbor-sofa")
+            await second.waitForTasteWrites()
+            #expect(second.tasteProblem != nil)
+            #expect(second.notice == nil)
         }
 
         /// Quits, and returns once the quit is answered. `bound` is long unless the test is of the bound itself, so a

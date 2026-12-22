@@ -57,6 +57,11 @@
             var otherSteps: Set<String> = []
             /// Whether a failed write has been told this launch.
             var toldProblem = false
+            /// The layouts edited by hand this launch, by `StudioModel.key`. Their first edit records them as kept, so
+            /// the sweep passes them over.
+            var editedByHand: Set<String> = []
+            /// Goes up when a quit begins, which stops the sweeps queued before it.
+            var sweepGeneration = 0
         }
 
         // MARK: Writing
@@ -74,7 +79,7 @@
         }
 
         /// Queues `work` behind every write queued before it and runs it off the main actor; nothing with no store.
-        private func writeTaste(_ work: @escaping @Sendable (any TasteRecording) throws -> Void) {
+        private func writeTaste(_ work: @escaping @Sendable (any TasteRecording) async throws -> Void) {
             guard let taste else { return }
             let previous = tasteState.writes
             tasteState.pendingWrites += 1
@@ -82,7 +87,7 @@
                 await previous?.value
                 let problem = await Task.detached(priority: .utility) { () -> String? in
                     do {
-                        try work(taste)
+                        try await work(taste)
                         return nil
                     } catch {
                         return String(describing: error)
@@ -96,8 +101,8 @@
             tasteState.pendingWrites -= 1
             guard let problem else { return }
             tasteProblem = problem
-            // A notice that offers to read the layout again is never replaced by this one.
-            guard !tasteState.toldProblem, notice?.offersReload != true else { return }
+            // It never replaces another notice. A failure not told is told the next time.
+            guard !tasteState.toldProblem, notice == nil else { return }
             tasteState.toldProblem = true
             notice = Notice(message: "Drawing Room could not record your choice: \(problem)")
         }
@@ -183,21 +188,27 @@
         }
 
         /// Queues the sweep, as a room's evaluation does when it ends. A layout that cannot be read or measured is
-        /// passed over, and is due again the next time.
+        /// passed over, and is due again the next time. So is one edited by hand, or any while a commit is queued, so
+        /// that `kept` never measures an edit as the layout a run made; and a quit stops the sweep, so that the events
+        /// behind it are written.
         func queueKeptSweep() {
             guard taste != nil, let openRoom else { return }
             let room = openRoom.room.room
             let store = openRoom.store
             let place = tastePlace(room: openRoom.slug, type: room.roomType)
             let library = DesignRunLibrary(house: house)
-            writeTaste { taste in
+            let generation = tasteState.sweepGeneration
+            writeTaste { [weak self] taste in
                 let records = library.records(forRoom: place.room).records
                 guard !records.isEmpty, let manifest = try? store.manifest() else { return }
                 let due = TasteSweep.due(
                     records: records, variants: Set(manifest.variants.map(\.name)), events: try taste.events().events,
                     house: place.house, room: place.room, since: try taste.learned().historyDeletedAt, now: place.date)
                 for result in due {
+                    guard await self?.tasteState.sweepGeneration == generation else { return }
+                    // Asked after the file is read: an edit that lands later is not in what was read.
                     guard let layout = try? store.layout(variant: result.variant),
+                        await self?.isUneditedByHand(result.variant, room: place.room) == true,
                         let snapshot = try? TasteSnapshot.make(room: room, layout: layout)
                     else { continue }
                     try taste.append(place.event(.kept(snapshot, run: result.run), variant: result.variant))
@@ -205,15 +216,23 @@
             }
         }
 
+        private func isUneditedByHand(_ variant: String, room slug: String) -> Bool {
+            queuedCommitCount == 0 && !tasteState.editedByHand.contains(StudioModel.key(slug, variant))
+        }
+
         // MARK: Hand edits
 
         /// A commit to `variant` landed, taking `before` to `after`. The first hand edit records the result as kept, as
         /// it was before the edit, and starts the layout's session of hand edits, which goes on until another layout is
-        /// shown (`layoutShown()`), the window closes or the app quits.
+        /// shown (`layoutShown()`), a repair or another commit that is not a hand edit lands, the window closes or the
+        /// app quits.
         func tasteCommitted(
             from before: EditSession, to after: EditSession, room slug: String, variant: String, source: CommitSource
         ) {
-            guard taste != nil, before.layout != after.layout else { return }
+            guard taste != nil else { return }
+            // A change of the room's type leaves the layout as it is, and the session is measured in the room it ends in.
+            if tasteState.handEdits?.slug == slug { tasteState.handEdits?.room = after.room }
+            guard before.layout != after.layout else { return }
             let isByHand: Bool
             switch source {
             case .hand: isByHand = true
@@ -224,13 +243,13 @@
             case .redo: isByHand = before.redoName.map(tasteState.otherSteps.contains) != true
             }
             if var edits = tasteState.handEdits, edits.slug == slug, edits.variant == variant {
-                if edits.latest == before.layout {
+                if isByHand, edits.latest == before.layout {
                     edits.latest = after.layout
-                    edits.room = after.room
                     tasteState.handEdits = edits
                     return
                 }
-                // The layout was read again meanwhile, changed on another Mac: that change is not this person's.
+                // This commit is not a hand edit, or the layout was read again meanwhile, changed on another Mac.
+                // Neither change is this person's own, so the session ends before it.
                 closeHandEdits()
             }
             guard isByHand, before.layout.items != after.layout.items else { return }
@@ -249,6 +268,7 @@
         /// The layout edited by hand is kept, as it was before the edit, when a run made it and neither `kept` nor
         /// `discarded` is recorded for it.
         private func recordFirstEdit(_ edits: HandEditSession, in room: Room) {
+            tasteState.editedByHand.insert(StudioModel.key(edits.slug, edits.variant))
             let place = tastePlace(room: edits.slug, type: room.roomType)
             let library = DesignRunLibrary(house: house)
             writeTaste { taste in
@@ -336,8 +356,10 @@
             taste != nil && (tasteState.handEdits != nil || tasteState.pendingWrites > 0 || queuedCommitCount > 0)
         }
 
-        /// `endHandEditSession()` for a quit, given up after `bound`, so a slow disk does not hold the app open.
+        /// `endHandEditSession()` for a quit, given up after `bound`, so a slow disk does not hold the app open. A
+        /// sweep under way stops at its next result, and what it did not reach stays due.
         func finishTaste(bound: Duration = .seconds(2)) async {
+            tasteState.sweepGeneration += 1
             guard hasTasteToWrite else { return }
             // Not a task group, which would wait for the writes however long they take (decision 381).
             let (ended, signal) = AsyncStream.makeStream(of: Void.self)
