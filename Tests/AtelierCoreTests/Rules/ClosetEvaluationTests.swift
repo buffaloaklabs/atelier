@@ -102,6 +102,17 @@ struct ClosetEvaluationTests {
         #expect(prepared.closets.first?.isWalkIn == true)
     }
 
+    /// A layout whose items all stand in closets is not one with no items, and the room's rules say so.
+    @Test func aRoomWithItemsOnlyInItsClosetsSaysSo() throws {
+        let words = "The room has no items outside its closets."
+        let report = try evaluate([walkInDresser])
+        #expect(findings(report, "balance").map(\.message) == [words])
+        #expect(!report.findings.contains { $0.message == "The layout has no items." })
+        #expect(findings(try evaluate([walkInDresser], mode: .scores), "balance").map(\.message) == [""])
+        #expect(try evaluate([]).findings.allSatisfy { $0.message == "The layout has no items." })
+        #expect(!(try evaluate([roomDresser, walkInDresser])).findings.contains { $0.message == words })
+    }
+
     // MARK: - Hard rules in a closet
 
     @Test func aDresserInAWalkInIsValid() throws {

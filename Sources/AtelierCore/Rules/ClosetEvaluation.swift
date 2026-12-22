@@ -57,7 +57,7 @@ enum ClosetEvaluation {
         var run: RuleCatalog.RuleRun
         var deferrals: [RuleDeferral] = []
         if roomLayout.items.isEmpty {
-            run = catalog.emptyRun(mode: mode)
+            run = catalog.emptyRun(mode: mode, message: "The room has no items outside its closets.")
         } else {
             let context = RuleContext(
                 prepared: prepared, layout: roomLayout, buildsDetail: mode.buildsDetail,

@@ -126,9 +126,10 @@ public struct RuleCatalog: Sendable {
     }
 
     /// What a layout with no items finds: one `notApplicable` finding per rule the mode runs.
-    func emptyRun(mode: EvaluationMode) -> RuleRun {
+    /// `message` is each finding's when the mode builds detail.
+    func emptyRun(mode: EvaluationMode, message: String = "The layout has no items.") -> RuleRun {
         let run = rules.filter { mode.runsSoftRules || $0.severity == .hard }
-        let empty = run.map { rule in [rule.notApplicable(mode.buildsDetail ? "The layout has no items." : "")] }
+        let empty = run.map { rule in [rule.notApplicable(mode.buildsDetail ? message : "")] }
         return RuleRun(rules: run, findings: empty, stopped: false)
     }
 
