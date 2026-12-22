@@ -170,7 +170,8 @@
             var nudge: Task<Void, Never>?
             model.afterRoomFound = {
                 nudge = Task { _ = await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.3, z: 3.4))) }
-                while model.queuedCommitCount == 0 { await Task.yield() }
+                // Or already landed: a loop that saw only the count could miss the commit and never end.
+                while model.queuedCommitCount == 0, model.session?.canUndo == false { await Task.yield() }
             }
             await model.addPieceToRoom("reading-lounge-chair")
             await nudge?.value
