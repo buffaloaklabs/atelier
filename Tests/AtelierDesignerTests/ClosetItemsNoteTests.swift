@@ -390,6 +390,8 @@ struct ClosetItemsNoteTests {
         #expect(!lines("In closet-1: nothing clears dresser-9.").joined().contains("closet-1"))
         let joint = "\(ClosetRegions.jointRepairOpening) would lower the soft score from 0.80 to 0.70."
         #expect(!lines(joint).joined().contains("closets"))
+        let region = "1 move that clears it was not made, because it would take an item \(ClosetRegions.regionChange)."
+        #expect(!lines(region).joined().contains("closet"))
         #expect(lines("Nothing clears dresser-1.").joined().contains(": Nothing clears dresser-1."))
     }
 

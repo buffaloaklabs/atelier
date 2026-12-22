@@ -67,10 +67,10 @@ public enum ClosetItemsNote {
     }
 
     /// Whether `text`, a finding's message or repair's reason, is about a closet, by the words Core writes
-    /// (`ClosetRegions.messagePrefix(_:)` and `jointRepairOpening`).
+    /// (`ClosetRegions.messagePrefix(_:)`, `jointRepairOpening` and `regionChange`).
     static func namesCloset(_ text: String, in room: Room) -> Bool {
         guard let closets = room.closets, !closets.isEmpty else { return false }
-        return text.contains(ClosetRegions.jointRepairOpening)
+        return text.contains(ClosetRegions.jointRepairOpening) || text.contains(ClosetRegions.regionChange)
             || closets.contains { text.contains(ClosetRegions.messagePrefix($0.id)) }
     }
 

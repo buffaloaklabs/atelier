@@ -89,6 +89,24 @@ struct ClosetRepairTests {
         let result = LayoutRepairer.repair(layout, in: prepared)
         #expect(result.layout == nil)
         #expect(result.rejection?.itemIDs.contains("plant-1") == true)
+        // The person did not refuse it, so the words say what did.
+        let message = try #require(result.rejection?.message)
+        #expect(message.contains(" not made, because "), "\(message)")
+        #expect(message.contains("would take an item into or out of a closet."), "\(message)")
+        #expect(!message.contains("refused by the caller"), "\(message)")
+    }
+
+    /// A caller's own refusals keep their words, in a room with closets too.
+    @Test func aCallersRefusalsKeepTheirWords() throws {
+        let benches = [3.0, 3.6].enumerated().map { index, x in
+            RepairFixtures.item("bench-\(index + 1)", .bench, width: 1.2, depth: 0.4, x: x, z: 2.7, yaw: 180)
+        }
+        let room = ClosetSamples.hallWithCloset()
+        let (result, _) = LayoutRepairer.repairCounting(
+            ClosetSolving.layout(room, benches), in: try PreparedRoom(room), accepting: { _ in false })
+        let message = try #require(result.rejection?.message)
+        #expect(message.contains("refused by the caller."), "\(message)")
+        #expect(!message.contains(ClosetRegions.regionChange), "\(message)")
     }
 
     /// The parts share the caller's evaluation cap.

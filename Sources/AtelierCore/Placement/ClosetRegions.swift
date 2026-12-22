@@ -42,6 +42,9 @@ public enum ClosetRegions {
     /// or still break a hard rule (decision 1316).
     public static let jointRepairOpening = "The room and its closets repaired together"
 
+    /// What repair says of a move it does not make because an item would change regions (decision 1316).
+    public static let regionChange = "into or out of a closet"
+
     /// The closet the item stands in: the first whose polygon contains its footprint's center; nil in the room.
     public static func closetID(of item: PlacedItem, in room: Room) -> String? {
         guard let closets = room.closets, !closets.isEmpty else { return nil }

@@ -260,6 +260,8 @@ struct RepairSession {
     let keepsRegions: (@Sendable (Layout) -> Bool)?
     /// Clearing candidates the predicate refused for the failure being cleared, for the message.
     var refusedByPredicate = 0
+    /// Clearing candidates not taken for the failure being cleared because an item would change regions.
+    var refusedByRegion = 0
 
     init(
         layout: Layout, prepared: PreparedRoom, options: RepairOptions, budgets: RepairBudgets,
@@ -497,7 +499,7 @@ struct RepairSession {
             return RepairResult.Rejection(
                 reason: .noMoveWithinLimit, ruleID: target.ruleID, itemIDs: target.itemIDs,
                 message: "\(setting) but breaks \(rules)" + none + message(of: target))
-        case .accepted, .rejected, .setAside:
+        case .accepted, .rejected, .setAside, .leavesRegion:
             return RepairResult.Rejection(
                 reason: .noMoveWithinLimit, ruleID: target.ruleID, itemIDs: target.itemIDs,
                 message: "Setting \(item.name) on \(onto) breaks another hard rule" + none + message(of: target))
@@ -660,6 +662,7 @@ struct RepairSession {
         // Refused moves are counted for this failure only.
         strandedMoves = [:]
         refusedByPredicate = 0
+        refusedByRegion = 0
         let context = RuleContext(prepared: prepared, layout: current)
         let moves = candidateMoves(for: target, report: report, context: context)
         var bestUnderFloor: Double?
@@ -720,6 +723,8 @@ struct RepairSession {
                     setAside.append((spent, candidate))
                 case .refused:
                     refusedByPredicate += 1
+                case .leavesRegion:
+                    refusedByRegion += 1
                 case .newFailures, .rejected:
                     record(outcome, candidate, order: spent)
                 }
@@ -807,6 +812,8 @@ struct RepairSession {
                     if nearestRefusal == nil { nearestRefusal = loss }
                 case .refused:
                     refusedByPredicate += 1
+                case .leavesRegion:
+                    refusedByRegion += 1
                 default:
                     break
                 }
@@ -876,6 +883,8 @@ struct RepairSession {
         case setAside
         /// It would be taken, and the caller's predicate refuses the layout it makes.
         case refused
+        /// It would be taken, and it moves an item into or out of a closet (`RepairSession.keepsRegions`).
+        case leavesRegion
     }
 
     /// The hard rules that measure geometry alone, without routes: cheap to run before the full hard evaluation.
@@ -905,6 +914,8 @@ struct RepairSession {
         let profile: DesignProfile?
         /// The caller's predicate on the layout a candidate that would be taken makes (`RepairSession.accepting`).
         var accepting: (@Sendable (Layout) -> Bool)? = nil
+        /// Whether every item of a layout stands in the region it started in (`RepairSession.keepsRegions`).
+        var keepsRegions: (@Sendable (Layout) -> Bool)? = nil
 
         /// Whether `candidate` clears `target`, adds no hard failure, takes no soft finding from above 0 in the input
         /// to 0, and keeps the soft score at the floor.
@@ -940,6 +951,7 @@ struct RepairSession {
                     guard let then = RepairSession.counterpart(of: now.finding, in: passingFindings) else { continue }
                     return .zeroes(RepairSession.loss(now.finding, from: then, to: now.score).description)
                 }
+                if let keepsRegions, !keepsRegions(layout) { return .leavesRegion }
                 if let accepting, !accepting(layout) { return .refused }
                 return .accepted
             }
@@ -980,7 +992,7 @@ struct RepairSession {
             passingFindings: Dictionary(
                 Self.softFindings(in: inputReport).filter { $0.score > 1e-9 }.map { ($0.key, $0.score) },
                 uniquingKeysWith: { first, _ in first }),
-            evaluations: evaluations, profile: profile, accepting: accepting)
+            evaluations: evaluations, profile: profile, accepting: accepting, keepsRegions: keepsRegions)
     }
 
     /// A soft finding's identity across two reports: its rule and what it names.
@@ -1597,11 +1609,20 @@ struct RepairSession {
         return resized
     }
 
-    /// " 3 moves were not made because they would leave tv-1 no longer over tv-stand-1.", or nothing.
+    /// " 3 moves that clear it were refused by the caller." and " 3 moves that clear it were not made, because they would
+    /// take an item into or out of a closet.", each only when there are any.
     private func refusedSentence() -> String {
-        guard refusedByPredicate > 0 else { return "" }
-        return " \(refusedByPredicate) move\(refusedByPredicate == 1 ? " that clears it was" : "s that clear it were") "
-            + "refused by the caller."
+        func moves(_ count: Int) -> String {
+            " \(count) move\(count == 1 ? " that clears it was" : "s that clear it were") "
+        }
+        var text = ""
+        if refusedByPredicate > 0 { text += moves(refusedByPredicate) + "refused by the caller." }
+        if refusedByRegion > 0 {
+            text +=
+                moves(refusedByRegion) + "not made, because \(refusedByRegion == 1 ? "it" : "they") would take an item "
+                + "\(ClosetRegions.regionChange)."
+        }
+        return text
     }
 
     private func strandedSentence() -> String {
