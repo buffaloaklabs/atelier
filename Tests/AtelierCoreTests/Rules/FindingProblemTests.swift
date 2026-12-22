@@ -200,9 +200,10 @@ struct FindingProblemTests {
     }
 
     /// Made-up findings of rules whose measurements name what they read: another door, table, wall or nightstand is
-    /// another problem at the same value, and one short by less than the score tolerance brings nothing back.
+    /// another problem at the same value, and one short by less than the score tolerance brings nothing back. Another
+    /// entry is not, where the policy leaves openings unread.
     @Test(arguments: [
-        ("sofaBackToEntry", "clear behind sofa-1 to the approach of door-1", "backGap under door-1 sofa-1"),
+        ("sofaBackToEntry", "clear behind sofa-1 to the approach of door-1", "backGap under sofa-1"),
         (
             "seatSidesClear", "clear beside the left side of sofa-1 to coffee-table-1",
             "sideGap under left coffee-table-1 sofa-1"
@@ -210,7 +211,7 @@ struct FindingProblemTests {
         ("nightstandPairing", "gap between side-table-1 and the bed", "gap under side-table-1"),
         (
             "groupOpensToEntry", "near side of zone 'media' closed by seat backs from door-1",
-            "closedShare under door-1 media"
+            "closedShare under media"
         ),
         ("furnitureScale", "share of wall-1 it spans", "sofaToWall under wall-1"),
         (

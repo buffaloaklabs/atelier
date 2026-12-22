@@ -3,7 +3,8 @@ import Foundation
 /// One thing wrong that a finding reports, for a rule whose findings can report several (decision 1406).
 public struct FindingProblem: Sendable, Equatable {
     /// The problem in stable words separated by single spaces, IDs among them, such as `noCeilingLight` or
-    /// `sideClearance under left`. An ignore stores these, so a reworded message or measurement name changes none.
+    /// `sideClearance under left`. An ignore stores these, so a reworded message changes none. For
+    /// most rules the side and the IDs are read from a measurement's name, so rewording a name does change them.
     public var words: String
     /// What is wrong now, as a clause for a person with no period, such as "the room now has no ceiling light".
     public var clause: String
@@ -55,7 +56,10 @@ public enum FindingProblems {
     private static func shortfalls(_ finding: RuleFinding, _ room: PreparedRoom, _ layout: Layout) -> [FindingProblem] {
         var ids = Set(layout.items.map(\.id)).union(layout.zones.map(\.id))
         ids.formUnion(room.room.walls.map(\.id))
-        ids.formUnion(room.room.openings.map(\.id))
+        // Where the policy leaves openings unread, the entry the rule measures from may change with nothing worse: it is
+        // the nearest one when the room has no main entry.
+        let policy = FindingIdentityPolicy.policy(for: finding.ruleID, key: finding.tellingMeasurement?.key ?? "")
+        if policy?.openings != .unread { ids.formUnion(room.room.openings.map(\.id)) }
         ids.formUnion(room.room.fixedFeatures.map(\.id))
         // A narrow bed and a crib are read on whichever side is more open, so which one it is says nothing.
         let readsOneSide =
