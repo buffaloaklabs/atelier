@@ -103,13 +103,13 @@ struct PlacementGuidanceTests {
     @Test func measuringShowsThePromptAndWhyAPinchWasRefused() throws {
         var session = try session([art()])
         session.measure()
-        #expect(try guidance(session).lines == ["Pinch the top-left corner."])
+        #expect(try guidance(session).lines == ["Pinch the real piece's top-left corner."])
         session.pinched(SIMD3(0.5, 1.9, 3), at: now)
-        #expect(try guidance(session).lines == ["Pinch the bottom-right corner."])
+        #expect(try guidance(session).lines == ["Pinch its bottom-right corner."])
         session.pinched(SIMD3(0, 1.3, 1.8), at: now)
         #expect(
             try guidance(session).lines == [
-                "That pinch was off the wall. Pinch the piece's corners.", "Pinch the top-left corner.",
+                "That pinch was off the wall. Pinch the piece's corners.", "Pinch the real piece's top-left corner.",
             ])
     }
 
@@ -187,7 +187,7 @@ struct PlacementGuidanceTests {
         #expect(try guidance(session).notes == [PlacementText.mismatch(0.0762)])
         session.measure()
         for corner in corners.reversed() { session.pinched(SIMD3(corner.x, 0, corner.z), at: now) }
-        #expect(try guidance(session).notes == [PlacementText.orderInDoubt])
+        #expect(try guidance(session).notes == [PlacementText.orderInDoubt(.floor)])
     }
 
     @Test func aLampHasACenterAndNoFill() throws {
@@ -196,7 +196,7 @@ struct PlacementGuidanceTests {
         let made = try guidance(session)
         #expect(made.measuredOutline == [SIMD3(2.2, 0.01, 2)] && made.covered.isEmpty && made.fill == nil)
         #expect(made.lines == ["Slide 8″ left."] && made.sourceLine == "From your pinch, just now")
-        #expect(!made.offersRound && made.arc == nil)
+        #expect(made.offersRound && made.arc == nil)
     }
 
     @Test func aSquareTableOffersRound() throws {
@@ -206,6 +206,18 @@ struct PlacementGuidanceTests {
         try measure(&session)
         let made = try guidance(session)
         #expect(made.offersRound && made.lines == ["Placed. Within 1″."] && abs((made.fill ?? 0) - 1) < 1e-9)
+    }
+
+    /// Pinched at its pot's rim, a plant's one pinch is off by the pot's radius; across, it is not.
+    @Test func aPlantOffersTwoPinchesAcross() throws {
+        var session = try session([placementItem("plant-1", .plant, width: 0.5, depth: 0.5, x: 2, z: 2)])
+        #expect(try session.method == .base && guidance(session).offersRound)
+        session.setRound(true)
+        #expect(try session.method == .across && ghost(session, "plant-1").marks.count == 2)
+        try measure(&session)
+        #expect(session.grades["plant-1"] == .placed)
+        session.setRound(false)
+        #expect(session.method == .base)
     }
 
     @Test func aSentBackPieceSaysSo() throws {
@@ -218,6 +230,66 @@ struct PlacementGuidanceTests {
         let made = try guidance(session)
         #expect(made.notes == ["The design moved since you placed this."])
         #expect(made.lines == ["Slide 10″ right."])
+    }
+
+    /// A rug looks the same from either end, so a turn of 180° is none.
+    @Test func aRugReadsTheSameFromBothEnds() throws {
+        let rug = placementItem("rug-1", .rug, width: 2, depth: 1.5, height: 0.02, x: 2, z: 2.4)
+        var session = try session([rug])
+        for end in [0.0, 180] {
+            try measure(&session, turn: end)
+            let made = try guidance(session)
+            #expect(made.grade == .placed && made.arc == nil && abs((made.fill ?? 0) - 1) < 1e-9)
+            #expect(made.lines == ["Placed. Within 1″ and 1°."])
+            try measure(&session, turn: end + 12)
+            let turned = try guidance(session)
+            #expect(turned.lines == ["Turn 12° clockwise."] && turned.grade == .far)
+            let arc = try #require(turned.arc)
+            #expect(abs(arc.degrees + 12) < 1e-9 && arc.corner == turned.measuredOutline[0])
+        }
+        // Read from the far end, its record is held against an edit by the same turn, and so is one with no reading.
+        for measures in [true, false] {
+            if measures { try measure(&session, turn: 180) }
+            session.confirm(at: now)
+            var edited = rug
+            edited.position.x += 0.02
+            edited.yawDegrees = measures ? 0 : 180
+            session.update(layout: try placementLayout([edited]), room: try placementRoom(), snaps: [])
+            #expect(session.state(of: "rug-1") == .placed && session.sentBack.isEmpty)
+            session = try self.session([rug])
+        }
+        // A sofa's front matters.
+        var sofaSession = try self.session([sofa])
+        try measure(&sofaSession, turn: 180)
+        #expect(sofaSession.grades["sofa-1"] == .far)
+    }
+
+    // MARK: Surface pieces
+
+    @Test func aSurfacePieceIsDrawnAtItsOwnHeight() throws {
+        let table = placementItem("table-1", .sideTable, width: 0.6, depth: 0.5, height: 0.6, x: 2, z: 2)
+        let lamp = placementItem(
+            "lamp-1", .tableLamp, width: 0.3, depth: 0.3, height: 0.5, x: 2, z: 2, elevation: 0.6, mount: .surface)
+        var session = try session([table, lamp], active: "lamp-1")
+        try measure(&session, offset: Vec2(x: 0.2, z: 0))
+        let made = try guidance(session)
+        #expect(made.measuredOutline.count == 1 && made.measuredOutline.allSatisfy { abs($0.y - 0.61) < 1e-9 })
+        let arrow = try #require(made.arrow)
+        #expect(abs(arrow.from.y - 0.61) < 1e-9 && abs(arrow.to.y - 0.61) < 1e-9)
+
+        let stand = placementItem("stand-1", .tvStand, width: 1.6, depth: 0.45, height: 0.5, x: 2, z: 2)
+        let tv = placementItem(
+            "tv-1", .tv, width: 1.2, depth: 0.3, height: 0.7, x: 2, z: 2, elevation: 0.5, mount: .surface)
+        var second = try self.session([stand, tv], active: "tv-1")
+        try measure(&second, offset: Vec2(x: 0.1, z: 0), turn: 8)
+        let turned = try guidance(second)
+        #expect(turned.covered.count >= 3 && turned.measuredOutline.count == 4)
+        #expect((turned.covered + turned.measuredOutline).allSatisfy { abs($0.y - 0.51) < 1e-9 })
+        #expect(abs(try #require(turned.arc).corner.y - 0.51) < 1e-9)
+        // What it stands on is drawn on the floor.
+        second.activate("stand-1")
+        try measure(&second, offset: Vec2(x: 0.1, z: 0))
+        #expect(try guidance(second).measuredOutline.allSatisfy { $0.y == 0.01 })
     }
 
     // MARK: Ceiling pieces
@@ -317,7 +389,7 @@ struct PlacementGuidanceTests {
         }
         let made = try guidance(session)
         #expect(made.grade == .far && made.lines == ["Measure it again."])
-        #expect(made.notes == [PlacementText.orderInDoubt, PlacementText.hangingHeight(target: target)])
+        #expect(made.notes == [PlacementText.orderInDoubt(.wall), PlacementText.hangingHeight(target: target)])
         #expect(made.arc == nil && made.arrow == nil)
     }
 
@@ -372,6 +444,19 @@ struct PlacementGuidanceTests {
         // 7″ out from the new wall, inside `maximumOffWall`: the quarter turn tells.
         let made = try guidance(session)
         #expect(made.lines == ["Measure it again on its new wall."] && made.arrow == nil && made.arc == nil)
+    }
+
+    @Test func aFramePinchedOnItsOtherDiagonalAsksForItsCorners() throws {
+        var session = try session([art(width: 1.5, height: 1.2)])
+        session.measure()
+        // Top-right, then bottom-left: the viewer's right is −z.
+        session.pinched(SIMD3(0, 2.5, 1.65), at: now)
+        session.pinched(SIMD3(0, 1.3, 3.15), at: now)
+        let made = try guidance(session)
+        #expect(
+            made.notes.first
+                == "The corners may be the wrong way round. Pinch the top-left corner first, then the bottom-right.")
+        #expect(made.lines == ["Measure it again."] && made.arc == nil)
     }
 
     // MARK: Never at a loss for words
@@ -589,6 +674,24 @@ struct PlacementGuidanceTests {
         // The guidance's own notes say it then.
         session.activate("sofa-1")
         #expect(session.rows().compactMap(\.note).isEmpty)
+    }
+
+    @Test func aRowMeasuredBeforeANewAlignmentSaysSoUntilItIsMeasured() throws {
+        let table = placementItem("table-1", .sideTable, width: 0.5, depth: 0.6, height: 0.5, x: 3, z: 3)
+        var first = try session([sofa, table], active: "sofa-1")
+        try measure(&first)
+        first.confirm(at: now)
+        var session = PlacementSession(
+            layout: try placementLayout([sofa, table]), room: try placementRoom(), snaps: [],
+            records: Array(first.records.values), alignedAgain: true)
+        #expect(session.records.isEmpty && session.readings.isEmpty && session.alignedAgain == ["sofa-1"])
+        session.activate("table-1")
+        #expect(session.rows().compactMap(\.note) == [PlacementText.alignedAgain])
+        session.activate("sofa-1")
+        #expect(session.rows().compactMap(\.note).isEmpty)
+        #expect(try guidance(session).notes == [PlacementText.alignedAgain])
+        try measure(&session)
+        #expect(try session.alignedAgain.isEmpty && guidance(session).notes.isEmpty)
     }
 
     @Test func theCardFloatsOverAPieceAndUnderACeilingLight() throws {

@@ -94,11 +94,21 @@ public enum CornerRegistration {
         }
     }
 
-    /// Whether the panel offers `.across`: a piece `method(for:)` reads by `.twoCorners` (a floor or surface piece
-    /// other than a floor lamp, table lamp or plant, which keep their one pinch) whose width and depth differ by
+    /// Whether the panel offers `.across`: a floor or surface piece whose width and depth differ by
     /// `roundSizeDifference` or less.
+    ///
+    /// A piece `method(for:)` reads by one pinch keeps it, and is offered `.across` only when it is a plant or stands on
+    /// the floor, and when a pinch at its rim instead of its middle would be out of tolerance: half its width past
+    /// `placedSlide`.
     public static func mayBeRound(_ target: PlacementTarget) -> Bool {
-        guard method(for: target) == .twoCorners else { return false }
+        switch method(for: target) {
+        case .twoCorners: break
+        case .base:
+            guard target.kind == .plant || target.placementClass == .floor,
+                target.size.width / 2 > PlacementConstants.placedSlide
+            else { return false }
+        case .plumb, .diagonal, .across: return false
+        }
         return abs(target.size.width - target.size.depth) <= PlacementConstants.roundSizeDifference + 1e-12
     }
 
@@ -207,7 +217,9 @@ public enum CornerRegistration {
     }
 
     private static func grade(_ pose: PlacementPose, against target: PlacementTarget) -> PlacementGrade {
-        PlacementGrade.of(PlacementError.between(target: target.pose, measured: pose), class: target.placementClass)
+        PlacementGrade.of(
+            PlacementError.between(target: target.pose, measured: pose, symmetry: target.yawSymmetry),
+            class: target.placementClass)
     }
 
     private static func box(of target: PlacementTarget) -> OrientedBox {

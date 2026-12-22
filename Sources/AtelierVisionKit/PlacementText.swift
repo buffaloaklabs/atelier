@@ -99,25 +99,36 @@ public enum PlacementText {
 
     // MARK: Measuring
 
-    /// What to pinch next, `count` pinches already taken.
+    /// What to pinch next, `count` pinches already taken. The marks stand on the ghost, so the words name the real piece:
+    /// the ghost's own corners, pinched, would read as placed.
     public static func prompt(method: TouchMethod, count: Int) -> String {
         let isFirst = count == 0
         switch method {
-        case .twoCorners: return isFirst ? "Pinch corner 1." : "Pinch corner 2."
-        case .across: return isFirst ? "Pinch one side of the piece at its widest." : "Pinch the other side."
-        case .base: return "Pinch the piece at its base."
+        case .twoCorners: return "Pinch corner \(isFirst ? 1 : 2) on the real piece."
+        case .across:
+            return isFirst
+                ? "Pinch one side of the real piece at its widest." : "Pinch the other side of the real piece."
+        case .base: return "Pinch the middle of the real piece at its base, at its pole or stem."
         case .plumb: return "Pinch the floor straight under the fixture, or under its box."
-        case .diagonal: return isFirst ? "Pinch the top-left corner." : "Pinch the bottom-right corner."
+        case .diagonal:
+            return isFirst ? "Pinch the real piece's top-left corner." : "Pinch its bottom-right corner."
         }
     }
 
     /// `difference` is `TouchGeometry.lengthDifference`: positive when the pinches are too far apart.
     public static func mismatch(_ difference: Double) -> String {
-        "Your pinches are \(length(difference)) \(difference > 0 ? "farther apart" : "closer together") than the piece. "
-            + "Check that you pinched the marked corners."
+        "Your pinches are \(length(difference)) \(difference > 0 ? "farther apart" : "closer together") than the "
+            + "piece. Check that you pinched the real piece's corners that match the marks."
     }
 
-    public static let orderInDoubt = "The corners may be the wrong way round. Pinch corner 1 first, then corner 2."
+    /// A wall piece's corners are asked for by name, the others' by number.
+    public static func orderInDoubt(_ placementClass: PlacementClass) -> String {
+        let order =
+            placementClass == .wall
+            ? "Pinch the top-left corner first, then the bottom-right."
+            : "Pinch corner 1 on the real piece first, then corner 2."
+        return "The corners may be the wrong way round. \(order)"
+    }
 
     public static func touchError(_ error: TouchError) -> String {
         switch error {

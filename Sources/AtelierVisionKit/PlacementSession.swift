@@ -389,7 +389,8 @@ public struct PlacementSession: Sendable, Equatable {
                 }
             } else {
                 // The record keeps the pose it was confirmed at, so small edits add up.
-                let error = PlacementError.between(target: target.designed, measured: record.designed)
+                let error = PlacementError.between(
+                    target: target.designed, measured: record.designed, symmetry: target.yawSymmetry)
                 if PlacementGrade.of(error, class: target.placementClass, previous: .placed) == .placed { continue }
             }
             records[target.itemID] = nil
@@ -429,7 +430,8 @@ public struct PlacementSession: Sendable, Equatable {
     /// A wall piece's slide is taken along its wall, unless the reading lies more than `maximumOffWall` out from it: that
     /// reading was taken on another wall, and the whole slide is left to do. Two snaps of one wall lie nearer than that.
     private static func error(of measured: PlacementPose, against target: PlacementTarget) -> PlacementError {
-        var error = PlacementError.between(target: target.pose, measured: measured)
+        var error = PlacementError.between(
+            target: target.pose, measured: measured, symmetry: target.yawSymmetry)
         if target.placementClass == .wall {
             let right = WallPieceFace(target: target).viewerRight
             let along = right * error.slide.dot(right)

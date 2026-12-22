@@ -79,25 +79,30 @@ struct PlacementTextTests {
     }
 
     @Test func promptsPerMethod() {
-        #expect(PlacementText.prompt(method: .twoCorners, count: 0) == "Pinch corner 1.")
-        #expect(PlacementText.prompt(method: .twoCorners, count: 1) == "Pinch corner 2.")
-        #expect(PlacementText.prompt(method: .across, count: 0) == "Pinch one side of the piece at its widest.")
-        #expect(PlacementText.prompt(method: .across, count: 1) == "Pinch the other side.")
-        #expect(PlacementText.prompt(method: .base, count: 0) == "Pinch the piece at its base.")
+        #expect(PlacementText.prompt(method: .twoCorners, count: 0) == "Pinch corner 1 on the real piece.")
+        #expect(PlacementText.prompt(method: .twoCorners, count: 1) == "Pinch corner 2 on the real piece.")
+        #expect(
+            PlacementText.prompt(method: .across, count: 0) == "Pinch one side of the real piece at its widest.")
+        #expect(PlacementText.prompt(method: .across, count: 1) == "Pinch the other side of the real piece.")
+        #expect(
+            PlacementText.prompt(method: .base, count: 0)
+                == "Pinch the middle of the real piece at its base, at its pole or stem.")
         #expect(
             PlacementText.prompt(method: .plumb, count: 0)
                 == "Pinch the floor straight under the fixture, or under its box.")
-        #expect(PlacementText.prompt(method: .diagonal, count: 0) == "Pinch the top-left corner.")
-        #expect(PlacementText.prompt(method: .diagonal, count: 1) == "Pinch the bottom-right corner.")
+        #expect(PlacementText.prompt(method: .diagonal, count: 0) == "Pinch the real piece's top-left corner.")
+        #expect(PlacementText.prompt(method: .diagonal, count: 1) == "Pinch its bottom-right corner.")
     }
 
     @Test func aMismatchSaysWhichWay() {
         #expect(
             PlacementText.mismatch(0.0762)
-                == "Your pinches are 3″ farther apart than the piece. Check that you pinched the marked corners.")
+                == "Your pinches are 3″ farther apart than the piece. Check that you pinched the real piece's corners "
+                + "that match the marks.")
         #expect(
             PlacementText.mismatch(-0.0762)
-                == "Your pinches are 3″ closer together than the piece. Check that you pinched the marked corners.")
+                == "Your pinches are 3″ closer together than the piece. Check that you pinched the real piece's corners "
+                + "that match the marks.")
     }
 
     @Test func refusalsSayWhatToDo() {
@@ -142,11 +147,16 @@ struct PlacementTextTests {
         #expect(PlacementText.aboutLevel == "About level — check with a level.")
         #expect(PlacementText.sentBack == "The design moved since you placed this.")
         #expect(
+            PlacementText.alignedAgain == "The room was aligned again since you placed this. Measure it again.")
+        #expect(
             PlacementText.entry
                 == "Placing follows the room's alignment. Check the outline against two walls you can see.")
         #expect(
-            PlacementText.orderInDoubt
-                == "The corners may be the wrong way round. Pinch corner 1 first, then corner 2.")
+            PlacementText.orderInDoubt(.floor)
+                == "The corners may be the wrong way round. Pinch corner 1 on the real piece first, then corner 2.")
+        #expect(
+            PlacementText.orderInDoubt(.wall)
+                == "The corners may be the wrong way round. Pinch the top-left corner first, then the bottom-right.")
         #expect(
             PlacementText.ceilingCaveat
                 == "Drawing Room measures the floor point you pinch. It does not measure the fixture's height or "

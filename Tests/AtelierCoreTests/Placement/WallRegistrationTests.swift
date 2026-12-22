@@ -111,6 +111,27 @@ struct WallRegistrationTests {
         #expect(!found.needsCheck)
     }
 
+    /// Wide, square and tall: only top-left then bottom-right reads without a flag.
+    @Test(arguments: [(1.2, 0.6), (0.6, 0.6), (0.6, 1.2)])
+    func eitherOrderOfTheOtherDiagonalIsFlagged(width: Double, height: Double) throws {
+        var target = try artTarget()
+        target.size.width = width
+        target.size.height = height
+        let face = WallPieceFace(target: target)
+        let top = 1.3 + height
+        let topLeft = face.point(s: -width / 2, h: top)
+        let topRight = face.point(s: width / 2, h: top)
+        let bottomLeft = face.point(s: -width / 2, h: 1.3)
+        let bottomRight = face.point(s: width / 2, h: 1.3)
+        func inDoubt(_ points: [SIMD3<Double>]) throws -> Bool {
+            try WallRegistration.pose(from: points, target: target).orderInDoubt
+        }
+        #expect(try !inDoubt([topLeft, bottomRight]))
+        #expect(try inDoubt([bottomRight, topLeft]))
+        #expect(try inDoubt([topRight, bottomLeft]))
+        #expect(try inDoubt([bottomLeft, topRight]))
+    }
+
     @Test func aWrongDiagonalIsFlaggedByItsLength() throws {
         let target = try artTarget()
         // The real diagonal is √(1.2² + 0.6²); pinch 0.1 m short of it along the same line.

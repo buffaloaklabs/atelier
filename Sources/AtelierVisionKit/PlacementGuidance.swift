@@ -65,7 +65,7 @@ public struct PlacementGhost: Sendable, Equatable {
     }
 }
 
-/// The way toward the target, drawn on the floor or in the plane of a wall piece's front.
+/// The way toward the target, drawn on the floor, on a surface piece's support or in the plane of a wall piece's front.
 public struct PlacementArrow: Sendable, Equatable {
     public var from: SIMD3<Double>
     public var to: SIMD3<Double>
@@ -104,8 +104,8 @@ public struct PlacementGuidance: Sendable, Equatable {
     /// Whether the owner may say the piece is round.
     public var offersRound: Bool
 
-    /// How high above the floor outlines and arrows on it are drawn: 0.01 m (about ⅜″), clear of the floor's own
-    /// surface. Source: the spec, "The ghost".
+    /// How high above the floor, or a surface piece's support, outlines and arrows are drawn: 0.01 m (about ⅜″), clear
+    /// of its own surface. Source: the spec, "The ghost".
     static let floorLift = 0.01
 
     /// The active piece's guidance; nil when no piece is active. `facing` is where the owner faces, in the room's
@@ -187,11 +187,13 @@ private struct Measured {
     // MARK: Drawing
 
     func draw(on guidance: inout PlacementGuidance) {
-        if isWall { drawOnWall(&guidance) } else { drawOnFloor(&guidance) }
+        if isWall { drawOnWall(&guidance) } else { drawLevel(&guidance) }
     }
 
-    private func drawOnFloor(_ guidance: inout PlacementGuidance) {
-        func point(_ plan: Vec2) -> SIMD3<Double> { SIMD3(plan.x, PlacementGuidance.floorLift, plan.z) }
+    /// On the floor, or for a surface piece at the height of what it stands on, which would hide it from there.
+    private func drawLevel(_ guidance: inout PlacementGuidance) {
+        let bottom = target.placementClass == .surface ? target.pose.elevation ?? 0 : 0
+        func point(_ plan: Vec2) -> SIMD3<Double> { SIMD3(plan.x, bottom + PlacementGuidance.floorLift, plan.z) }
         if reading.method.pinchCount == 1 {
             guidance.measuredOutline = [point(pose.center)]
         } else {
@@ -288,7 +290,7 @@ private struct Measured {
         if geometry.needsCheck, let difference = geometry.lengthDifference {
             notes.append(PlacementText.mismatch(difference))
         }
-        if geometry.orderInDoubt { notes.append(PlacementText.orderInDoubt) }
+        if geometry.orderInDoubt { notes.append(PlacementText.orderInDoubt(target.placementClass)) }
         if isWall, !resolvesTilt, !geometry.orderInDoubt {
             if let tiltWords {
                 // The tilt does not grade a piece this small, so a placed one still says it here.

@@ -59,6 +59,11 @@ public enum PlacementConstants {
     /// something else and is refused. Source: the spec.
     public static let maximumOffWall = 12 * Length.metersPerInch
 
+    /// The tilt past which two pinches on a wall piece are taken for the wrong corners (`TouchGeometry.orderInDoubt`):
+    /// 45°. Nobody hangs a piece so far off level, the corners swapped read about 180°, and the other diagonal reads 50°
+    /// to 130° on a piece up to twice as long one way as the other. Source: interpretation (decision 1297).
+    public static let orderTiltDegrees = 45.0
+
     // MARK: Shared
 
     /// The slide at which, and beyond which, the far color is at its coldest blue: 3 m (about 10 feet). Source:

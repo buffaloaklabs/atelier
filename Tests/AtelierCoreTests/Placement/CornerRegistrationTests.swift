@@ -187,6 +187,7 @@ struct CornerRegistrationTests {
         #expect(targets.map(CornerRegistration.mayBeRound) == [true, false, false, false])
     }
 
+    /// One wide enough for its rim to be out of tolerance may be read across too.
     @Test func aSquareLampOrPlantKeepsItsOnePinch() throws {
         let room = try placementRoom()
         let items = [
@@ -195,9 +196,14 @@ struct CornerRegistrationTests {
             placementItem("side-table", .sideTable, width: 0.5, depth: 0.5, x: 3.5, z: 3.5),
             placementItem(
                 "table-lamp", .tableLamp, width: 0.3, depth: 0.3, x: 3.5, z: 3.5, elevation: 0.6, mount: .surface),
+            // Its rim is 2″ from its middle, and a wide one that is not round.
+            placementItem("slim-plant", .plant, width: 0.1, depth: 0.1, x: 0.5, z: 3),
+            placementItem("trough", .plant, width: 0.9, depth: 0.3, x: 2, z: 3),
         ]
         let targets = PlacementTargets.make(layout: try placementLayout(items), room: room, snaps: [])
-        #expect(targets.map(CornerRegistration.mayBeRound) == [false, false, true, false])
+        #expect(targets.map(CornerRegistration.mayBeRound) == [true, true, true, false, false, false])
+        #expect(
+            targets.map(CornerRegistration.method) == [.base, .base, .twoCorners, .base, .base, .base])
     }
 
     @Test func basePinchIsTheCenter() throws {
