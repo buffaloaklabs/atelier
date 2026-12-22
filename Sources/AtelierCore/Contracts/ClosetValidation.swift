@@ -158,6 +158,24 @@ extension Room {
             && min(first.area, second.area) > 0
     }
 
+    /// What a closet's outline reaches into, as validation judges it (decision 1311).
+    public enum ClosetConflict: Sendable, Equatable {
+        case room
+        case closet(id: String)
+    }
+
+    /// What `outline` would reach into as a closet of this room, the closet `replacing` left out: the room first, then
+    /// each closet in the room's order; `nil` for nothing, or for an outline with no area (decision 1436).
+    public func closetConflict(of outline: [Vec2], replacing closetID: String?) -> ClosetConflict? {
+        let polygon = Polygon(vertices: outline).normalized()
+        guard polygon.vertices.count >= 3 else { return nil }
+        let tolerance = RuleConstants.standard.containmentTolerance
+        if Self.reachesInto(polygon, outlinePolygon.normalized(), tolerance: tolerance) { return .room }
+        return (closets ?? [])
+            .first { $0.id != closetID && Self.reachesInto(polygon, $0.polygon.normalized(), tolerance: tolerance) }
+            .map { .closet(id: $0.id) }
+    }
+
     /// The fraction along `edge` at which it meets `other`, when the two lines are not parallel.
     private static func crossing(_ edge: Segment, _ other: Segment) -> Double? {
         let d = edge.b - edge.a
