@@ -52,7 +52,7 @@
                 }
                 Text(SuggestionSheetText.subtitle(item: state.item, profile: state.profile))
                     .foregroundStyle(.secondary)
-                if let line = SuggestionSheetText.piecesStyleLine(state.piecesProfile?.title) {
+                if let line = SuggestionSheetText.piecesStyleLine(state.piecesProfile) {
                     Text(line).font(.caption).foregroundStyle(.secondary)
                 }
             }

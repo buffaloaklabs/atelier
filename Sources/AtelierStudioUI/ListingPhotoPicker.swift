@@ -46,8 +46,7 @@
                     } label: {
                         VStack(spacing: 2) {
                             thumbnail(url)
-                                .frame(width: 96, height: 96)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                .croppedThumbnail(width: 96, height: 96, cornerRadius: 6)
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 6)
                                         .stroke(
@@ -74,6 +73,7 @@
                                 .lineLimit(2).multilineTextAlignment(.center)
                                 .frame(width: 96, height: 26, alignment: .top)
                         }
+                        .contentShape([.interaction, .focusEffect], RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
                     .help(help(index))

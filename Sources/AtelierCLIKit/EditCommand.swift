@@ -14,12 +14,13 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
         abstract: "Read a request about a layout, such as \"swap this for something smaller\", and propose edits.",
         discussion: """
             Asks --model to read the request, then each --fallback-model in turn until one can (by default \
-            claude-code:claude-sonnet-5-5; --no-fallback asks none). Each model is listed once and all are resolved \
+            claude-code:claude-sonnet-5-6; --no-fallback asks none). Each model is listed once and all are resolved \
             before any call; each call is counted in the ledger under its own model's name. Core turns the edits read \
             into proposals, computing every position and size, and prints the edits, then each proposal with its \
             operations, notes, score before and after and changed findings, or the question or refusal. A swap looks \
             through --pieces and, when there is one, the suggestion index in the data directory; an index that \
-            cannot be read is left out with a warning. --output writes the layout of proposal --choose; a proposal to import a product applies nothing, so none is written for it. \
+            cannot be read is left out with a warning. --output writes the layout of proposal --choose; a proposal \
+            to import a product applies nothing, so none is written for it. \
             pcc runs only through the signed CLI (`just edit`).
 
             Exits 0 with a proposal; 1 with a question, a refusal or no proposal, or when --choose names none; 2 on a \

@@ -16,7 +16,7 @@
     struct EditCommandTests {
         private struct Unknown: Error {}
 
-        static let fallback = "claude-code:claude-sonnet-5-5"
+        static let fallback = "claude-code:claude-sonnet-5-6"
         private static let move =
             #"{"edits": [{"type": "move", "itemID": "armchair-1", "direction": "towardItem", "#
             + #""targetID": "coffee-table-1", "distance": "six inches"}]}"#

@@ -51,8 +51,7 @@
                     .fixedSize(horizontal: false, vertical: true)
                 if let image = offer.prompt.image, let picture = NSImage(contentsOf: image) {
                     Image(nsImage: picture).resizable().scaledToFill()
-                        .frame(width: 64, height: 64)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .croppedThumbnail(width: 64, height: 64, cornerRadius: 6)
                         .accessibilityLabel("The page's image of the fabric")
                 }
                 Text(RetextureText.priceLine(offer))

@@ -24,7 +24,7 @@ extension EvalCommand {
                 usage limit stopped it; and 130 when interrupted.
                 """)
 
-        @Option(help: "The model's name, such as claude-code:claude-sonnet-5-5.")
+        @Option(help: "The model's name, such as claude-code:claude-sonnet-5-6.")
         var model: String
 
         @Option(help: "The file of cases; by default the repo's Evals/edit-requests/cases.json.")
