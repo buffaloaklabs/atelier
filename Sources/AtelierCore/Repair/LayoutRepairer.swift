@@ -12,6 +12,10 @@ import Foundation
 /// finding it lowered (`RepairResult.softLosses`). When it cannot repair a layout it rejects it and names the rule, the
 /// items and the reason.
 ///
+/// **Ignored findings.** Every candidate carries the input's `ignoredFindings`, and every evaluation reads them, so a
+/// hard failure the owner ignored is no failure and no item moves to clear it. A move that makes it worse brings it back
+/// as a new failure, which turns the move down. The result keeps the ignores (decision 1409).
+///
 /// **Order of work.**
 /// 1. A room with no door or passage is rejected at once (`doorlessRoom`), since the rule engine reports an empty
 ///    layout valid there and every other layout invalid.

@@ -195,6 +195,24 @@ struct IgnoredReportTests {
         #expect(try Self.encoded(report) == Self.encoded(hardOnly))
     }
 
+    /// An ignored failure does not stop the run, and an uncovered one after it still does, as the report's last finding.
+    @Test func firstHardFailureStopsAtAnUncoveredFailureAfterAnIgnoredOne() throws {
+        let (room, swing) = try Self.livingRect("chair-in-door-swing")
+        let plain = try RepairIgnoreTests.overlappingTheSofa(swing)
+        let ignore = try Self.ignore("noOverlap", in: room, plain) { $0.status == .fail }
+        var layout = plain
+        layout.ignoredFindings = [ignore]
+        let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .firstHardFailure)
+        #expect(!report.isValid)
+        #expect(report.isValidWithoutIgnores == false)
+        #expect(report.finding(ignore.identity)?.status == .ignored)
+        #expect(report.failingHardRules == ["doorSwingClear"])
+        #expect(report.findings.last?.ruleID == "doorSwingClear")
+        #expect(report.findings.last?.status == .fail)
+        #expect(report.summaries.last?.ruleID == "doorSwingClear")
+        #expect(report.summaries.count < RuleCatalog.standard.rules.filter { $0.severity == .hard }.count)
+    }
+
     @Test func theSameInputGivesTheSameBytes() throws {
         let (room, layout, _) = try Self.ignoredSwing()
         let first = RuleCatalog.standard.evaluate(prepared: room, layout: layout)
