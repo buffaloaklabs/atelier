@@ -8,6 +8,9 @@ import Foundation
 /// inches with meters beside it. For a model (`Units.meters`) every length is in meters alone, as the model answers in
 /// them: a finding's message, which states its lengths in feet and inches, is left out, and the finding names the
 /// items, openings and features it is about instead, so the only numbers are its score and measurements.
+///
+/// A finding the owner ignored is neither a failure nor score lost. For a model, one line each names them after the
+/// deferral lines (`acceptedLines(_:)`), with no measurement, note or date (decision 1410).
 public enum ReportFormatter {
     /// How lengths are written.
     public enum Units: Sendable {
@@ -34,16 +37,23 @@ public enum ReportFormatter {
         for deferral in report.deferrals ?? [] {
             lines.append(deferralLine(deferral))
         }
+        if units == .meters { lines += acceptedLines(report) }
 
+        // An ignored finding is listed only to a person who asks for every finding.
+        let listsIgnored = verbose && units == .feetAndInches
         lines.append("")
         lines.append("Hard rules:")
         let hardSummaries = report.summaries.filter { $0.severity == .hard }
         let hardFailures = report.findings.filter { $0.severity == .hard && $0.status == .fail }
         if hardFailures.isEmpty && !verbose {
-            lines.append("  Every hard rule passes.")
+            let ignored = report.findings.contains { $0.severity == .hard && $0.status == .ignored }
+            let aside = units == .meters ? "what the owner accepted" : "what is ignored"
+            lines.append("  Every hard rule passes\(ignored ? " but for \(aside)" : "").")
         }
         for summary in hardSummaries {
-            let findings = report.findings.filter { $0.ruleID == summary.ruleID }
+            let findings = report.findings.filter {
+                $0.ruleID == summary.ruleID && (listsIgnored || $0.status != .ignored)
+            }
             let shown = verbose ? findings : findings.filter { $0.status == .fail }
             guard !shown.isEmpty else { continue }
             if verbose {
@@ -82,6 +92,9 @@ public enum ReportFormatter {
             if summary.status == .deferred, summary.score == nil {
                 // Every applicable finding was left to the profile, so the rule has no score and lost none.
                 lines.append("  \(summary.ruleID)  \(summary.name): deferred × weight \(number(weight)), lost 0.00")
+            } else if summary.status == .ignored {
+                // Every applicable finding is ignored, so the rule has no score and lost none.
+                lines.append("  \(summary.ruleID)  \(summary.name): ignored × weight \(number(weight)), lost 0.00")
             } else if summary.status == .deferred, let score = summary.score, let share {
                 // Deferred in part: the rule counts at its weight times the share not deferred.
                 let kept = weight * (1 - share)
@@ -95,7 +108,9 @@ public enum ReportFormatter {
                     "  \(summary.ruleID)  \(summary.name): score \(score) × weight \(number(weight)), lost "
                         + String(format: "%.2f", lost))
             }
-            let findings = report.findings.filter { $0.ruleID == summary.ruleID }
+            let findings = report.findings.filter {
+                $0.ruleID == summary.ruleID && (listsIgnored || $0.status != .ignored)
+            }
             let shown = verbose ? findings : findings.filter { ($0.score ?? 1) < 0.99995 }
             for finding in shown {
                 let score = finding.score.map { " (\(String(format: "%.2f", $0)))" } ?? ""
@@ -115,6 +130,12 @@ public enum ReportFormatter {
         if let score = deferral.score { line += ", scored \(String(format: "%.2f", score))" }
         if let share = deferral.share { line += ", \(deferral.ruleID) deferred \(percent(share))" }
         return line
+    }
+
+    /// "The owner accepted: <rule name> on <IDs>" for each ignored finding, for a model, which is never shown the
+    /// owner's note (decision 1410).
+    static func acceptedLines(_ report: RuleReport) -> [String] {
+        CandidateComparison.acceptedLines(report)
     }
 
     /// A share as a whole percentage, `40%`.

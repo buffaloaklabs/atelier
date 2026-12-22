@@ -11,6 +11,10 @@ import Foundation
 /// `maximumLineLength` characters whenever its ID is at most `maximumIDLength`: when a line would be longer, the title
 /// is cut with `…` first, down to `minimumNameLength`, then the rule IDs among the lowest scores, then the deferred
 /// rules' IDs. The ID is never cut, so a longer ID makes a longer line.
+///
+/// A finding the owner ignored is out of its candidate's `valid`, `soft` and `plain`. When any candidate has one, a blank
+/// line and then one line per ignored finding follow the rows, naming the candidate, the rule and what the finding is
+/// about, with no number, date or note (decision 1410).
 public enum CandidateComparison {
     /// One candidate's line: what Core measured on it.
     public struct Row: Sendable {
@@ -44,9 +48,28 @@ public enum CandidateComparison {
     /// The column names, in order.
     public static let header = "candidate  profile  valid  soft  plain  fit  lowest soft rules  deferred  items"
 
-    /// The header, then one line per row in the order given, each ending in a newline.
+    /// The header, then one line per row in the order given, then, when any row has one, a blank line and each row's
+    /// `acceptedLines`, each line ending in a newline.
     public static func table(_ rows: [Row]) -> String {
-        ([header] + rows.map(line)).map { $0 + "\n" }.joined()
+        let accepted = rows.flatMap(acceptedLines)
+        return ([header] + rows.map(line) + (accepted.isEmpty ? [] : [""] + accepted)).map { $0 + "\n" }.joined()
+    }
+
+    /// The row's `acceptedLines(_:)` of its report, each after its ID: "a: The owner accepted: Door swing clear on
+    /// door-1".
+    static func acceptedLines(_ row: Row) -> [String] {
+        acceptedLines(row.report).map { "\(row.id): \($0)" }
+    }
+
+    /// "The owner accepted: <rule name> on <subject IDs>", or "… for the layout" with no subject, for each finding the
+    /// report leaves out as ignored, in its order: what a model is told of them. A finding that got worse is judged as
+    /// written and has no line.
+    public static func acceptedLines(_ report: RuleReport) -> [String] {
+        (report.ignores ?? []).filter { $0.outcome == .ignored }.map { ignore in
+            let subject = ignore.identity.subjectIDs
+            return "The owner accepted: \(RuleCatalog.displayName(of: ignore.identity.ruleID)) "
+                + (subject.isEmpty ? "for the layout" : "on \(subject.joined(separator: ", "))")
+        }
     }
 
     /// One row's line.

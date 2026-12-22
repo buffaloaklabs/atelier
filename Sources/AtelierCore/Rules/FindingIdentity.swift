@@ -31,6 +31,9 @@ public struct FindingIdentity: Codable, Sendable, Hashable {
         self.occurrence = occurrence
     }
 
+    /// The subject's IDs: items, then openings, then features; empty for a finding about the whole layout.
+    public var subjectIDs: [String] { itemIDs + openingIDs + featureIDs }
+
     /// The identity of `finding` at occurrence 0: `nil` when it is not applicable or its rule has no policy.
     init?(subjectOf finding: RuleFinding) {
         guard finding.status != .notApplicable else { return nil }
