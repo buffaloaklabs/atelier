@@ -259,6 +259,34 @@ struct TasteLogTests {
         }
     }
 
+    /// `ratings.json` holds the owner's notes, so it and `learned.json` are the owner's alone to read, as the log is, also
+    /// over a file an earlier build wrote for all to read; and no temporary file stays behind.
+    @Test func filesWrittenWholeAreTheOwnersAlone() throws {
+        let folder = try temporaryDirectory()
+        let names = ["learned.json", "ratings.json"]
+        let log = TasteLog(directory: folder)
+        func write(_ stars: Int) throws {
+            try log.setRating(Self.entry(stars), forKey: "key")
+            try log.writeLearned(LearnedTargets())
+        }
+        func modes() throws -> [Int?] {
+            try names.map {
+                try FileManager.default.attributesOfItem(atPath: folder.appending(path: $0).path)[.posixPermissions]
+                    as? Int
+            }
+        }
+        try write(3)
+        #expect(try modes() == [0o600, 0o600])
+        for name in names {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o644], ofItemAtPath: folder.appending(path: name).path)
+        }
+        try write(4)
+        #expect(try modes() == [0o600, 0o600])
+        #expect(try log.ratings().ratings["key"]?.stars == 4)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == [".lock"] + names)
+    }
+
     @Test func concurrentRatingsLoseNone() async throws {
         let log = TasteLog(directory: try missingFolder())
         try await withThrowingTaskGroup(of: Void.self) { group in

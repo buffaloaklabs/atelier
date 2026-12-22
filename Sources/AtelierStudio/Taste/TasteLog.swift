@@ -5,7 +5,8 @@ import Foundation
 /// `ratings.json` and `learned.json`.
 ///
 /// Every write holds an exclusive `flock` on `taste/.lock`, so the studio and the CLI never lose each other's. An event
-/// is one appended line, flushed to disk; the other two files are written whole through a temporary file and a rename.
+/// is one appended line, flushed to disk; the other two files are written whole through a flushed temporary file and a
+/// rename. The owner alone can read what is written.
 /// A missing file reads as empty, and reading creates nothing.
 public struct TasteLog: TasteRecording {
     private let directory: URL
@@ -254,12 +255,39 @@ public struct TasteLog: TasteRecording {
         if let version, version > current { throw .newer(path: file.path) }
     }
 
+    /// Writes `value` whole over `file` as `ProjectStore` writes its files: to a hidden temporary file beside it, flushed,
+    /// renamed over it, and the directory flushed so the rename survives a crash. Only the owner can read it, as the log.
     private func replace(_ file: URL, with value: some Encodable) throws(TasteStoreError) {
+        let data: Data
         do {
-            let data = try ContractCoding.encoder.encode(value) + Data([0x0A])
-            try data.write(to: file, options: .atomic)
+            data = try ContractCoding.encoder.encode(value) + Data([0x0A])
         } catch {
             throw .unwritable(path: file.path, reason: error.localizedDescription)
+        }
+        func failure(_ code: Int32) -> TasteStoreError {
+            .unwritable(path: file.path, reason: String(cString: strerror(code)))
+        }
+        let temporary = directory.appending(path: ".\(file.lastPathComponent).\(UUID().uuidString).tmp")
+        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw failure(errno) }
+        var problem: TasteStoreError?
+        var written = 0
+        while problem == nil, written < data.count {
+            let count = data.withUnsafeBytes { write(descriptor, $0.baseAddress! + written, $0.count - written) }
+            if count < 0, errno == EINTR { continue }
+            if count > 0 { written += count } else { problem = failure(count < 0 ? errno : ENOSPC) }
+        }
+        if problem == nil, fsync(descriptor) != 0 { problem = failure(errno) }
+        close(descriptor)
+        if problem == nil, rename(temporary.path, file.path) != 0 { problem = failure(errno) }
+        if let problem {
+            unlink(temporary.path)
+            throw problem
+        }
+        let folder = open(directory.path, O_RDONLY | O_CLOEXEC)
+        if folder >= 0 {
+            _ = fsync(folder)
+            close(folder)
         }
     }
 
