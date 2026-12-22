@@ -78,11 +78,11 @@ public enum DirectLayoutPrompt {
         keptPieces: [String: KeptPieceStyle] = [:]
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
-        if !brief.keptItems.isEmpty {
-            sections.append(
-                PromptSection(id: "kept", title: "Items the person is keeping", body: kept(brief.keptItems)))
+        let shown = ClosetItemsNote.shown(brief.keptItems, in: room)
+        if let section = keptSection(shown.items.isEmpty ? nil : kept(shown.items), note: shown.note) {
+            sections.append(section)
         }
-        if let styles = keptStyles(brief.keptItems.map(\.id), notes: keptPieces, closing: keptStylesClosing) {
+        if let styles = keptStyles(shown.items.map(\.id), notes: keptPieces, closing: keptStylesClosing) {
             sections.append(styles)
         }
         sections += [
@@ -158,6 +158,15 @@ public enum DirectLayoutPrompt {
             body: "The person owns or has chosen these kept pieces, in these styles. Each name in quotation marks is a "
                 + "product's name as its page gives it.\n" + lines.joined(separator: "\n")
                 + "\n" + closing)
+    }
+
+    /// The section `kept`: `list`, what the prompt says of the kept items it shows, then `note`, the line naming the
+    /// kept items it does not (`ClosetItemsNote`, decision 1317), on a line of its own; `nil` with neither.
+    static func keptSection(_ list: String?, note: String?) -> PromptSection? {
+        let parts = [list, note].compactMap { $0 }
+        guard !parts.isEmpty else { return nil }
+        return PromptSection(
+            id: "kept", title: "Items the person is keeping", body: parts.joined(separator: "\n\n"))
     }
 
     static func kept(_ items: [PlacedItem]) -> String {

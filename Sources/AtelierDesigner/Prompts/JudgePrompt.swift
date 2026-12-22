@@ -148,17 +148,21 @@ public enum JudgePrompt {
         let sections = [
             PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room)),
             PromptSection(id: "brief", title: "The brief", body: brief.text),
-            PromptSection(id: "layouts", title: "The layouts", body: layoutsText(layouts)),
+            PromptSection(id: "layouts", title: "The layouts", body: layoutsText(layouts, in: room)),
             PromptSection(id: "labels", title: "The design directions", body: labelsText(labels)),
             PromptSection(id: "procedure", title: "How to answer", body: procedure(count: layouts.count)),
         ]
         return (instructions, PromptSection.render(sections))
     }
 
-    /// The layouts part: an introduction, then each layout's placement table under its letter.
-    public static func layoutsText(_ layouts: [(letter: String, layout: Layout)]) -> String {
-        ([layoutsIntroduction] + layouts.map { "### Layout \($0.letter)\n\n" + table($0.layout) })
-            .joined(separator: "\n\n")
+    /// The layouts part: an introduction, then each layout's placement table under its letter, followed by the note on
+    /// the items it does not show, when there are any (`ClosetItemsNote`, decision 1317).
+    public static func layoutsText(_ layouts: [(letter: String, layout: Layout)], in room: Room) -> String {
+        let entries = layouts.map { letter, layout in
+            let shown = ClosetItemsNote.shown(layout, in: room)
+            return "### Layout \(letter)\n\n" + table(shown.layout) + (shown.note.map { "\n\n" + $0 } ?? "")
+        }
+        return ([layoutsIntroduction] + entries).joined(separator: "\n\n")
     }
 
     /// The directions part: an introduction, then each direction by its ID, with its title, summary and arrangement

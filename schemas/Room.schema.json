@@ -36,6 +36,59 @@
       ],
       "type" : "object"
     },
+    "Closet" : {
+      "additionalProperties" : false,
+      "description" : "A closet behind one of its room's walls, in the room's frame, reached through the room's openings it names (decision 1310).",
+      "properties" : {
+        "ceilingHeight" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "openingIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "origin" : {
+          "description" : "Where the element came from: detected by the capture, inferred by the extractor, or annotated (entered or confirmed) by a person. Absent when unknown. Nothing that measures reads it.",
+          "enum" : [
+            "detected",
+            "inferred",
+            "annotated"
+          ],
+          "type" : "string"
+        },
+        "outline" : {
+          "items" : {
+            "$ref" : "#/$defs/Vec2"
+          },
+          "minItems" : 3,
+          "type" : "array"
+        },
+        "sourceUID" : {
+          "description" : "The source's own ID for the closet.",
+          "pattern" : "\\S",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "ceilingHeight",
+        "id",
+        "openingIDs",
+        "outline"
+      ],
+      "type" : "object"
+    },
     "CoveringProduct" : {
       "additionalProperties" : false,
       "description" : "An entry of the owner's covering catalog taken onto a covering: a label.",
@@ -977,6 +1030,13 @@
       "description" : "The room's highest point under a vault, in meters; at least ceilingHeight. Absent for a flat ceiling.",
       "exclusiveMinimum" : 0,
       "type" : "number"
+    },
+    "closets" : {
+      "items" : {
+        "$ref" : "#/$defs/Closet"
+      },
+      "minItems" : 1,
+      "type" : "array"
     },
     "coverings" : {
       "items" : {

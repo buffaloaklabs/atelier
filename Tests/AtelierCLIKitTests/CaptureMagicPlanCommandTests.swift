@@ -148,6 +148,175 @@ struct CaptureMagicPlanCommandTests {
         ])
         #expect(throws: ExitCode(2)) { try command.run() }
     }
+
+    // MARK: Closets (decision 1325)
+
+    /// Every line the command prints for the rooms of the plan in `folder`.
+    private func printed(_ folder: URL) throws -> [String] {
+        try MagicPlanImporterForTests.run(folder).flatMap {
+            CaptureCommand.Magicplan.lines($0, stem: $0.extracted.room.id)
+        }
+    }
+
+    /// The room files written from `plan` into `output`, by name.
+    private func roomFiles(_ plan: URL, into output: URL, _ extra: [String] = []) throws -> [String: Room] {
+        var command = try AtelierCommand.parseAsRoot(
+            ["capture", "magicplan", plan.path, "--output", output.path] + extra)
+        try command.run()
+        var rooms: [String: Room] = [:]
+        for name in try FileManager.default.contentsOfDirectory(atPath: output.path) where name.hasSuffix(".room.json")
+        {
+            rooms[name] = try ContractCoding.decoder.decode(
+                Room.self, from: Data(contentsOf: output.appending(path: name)))
+        }
+        return rooms
+    }
+
+    @Test func theImportPrintsEachRoomsClosets() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try synthesize(into: directory, traps: true)
+        let lines = try printed(directory)
+        let hall = try #require(lines.firstIndex { $0.hasPrefix("Made-up Hall (") })
+        let closet = try #require(lines.firstIndex { $0.hasPrefix("Closet (") })
+        let rows = lines.indices.filter { lines[$0].hasPrefix("  Closet · ") }
+        #expect(rows.count == 1 && hall < rows[0] && rows[0] < closet)
+        let doors = try #require(
+            try MagicPlanImporterForTests.run(directory).first { $0.extracted.room.name == "Made-up Hall" }
+        ).adjoining[0].closet.openingIDs
+        #expect(lines[rows[0]] == "  Closet · 9′ 10″ × 6′ 6½″ · through \(doors.joined(separator: ", "))")
+        #expect(!lines.contains("  " + ClosetText.unconnectedNote))
+    }
+
+    @Test func aClosetNoDoorLeadsToIsNotedOnce() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // A closet standing 3 m from the living room.
+        var export = SyntheticMagicPlanExport.row(of: [
+            try FixtureCatalog(root: fixtures).room("living-rect").validated()
+        ])
+        export.floors[0].rooms.append(
+            .init(
+                type: "Closet", label: "Made-up Closet", origin: Vec2(x: 20, z: 0),
+                points: [Vec2(x: 0, z: 0), Vec2(x: 2, z: 0), Vec2(x: 2, z: 1), Vec2(x: 0, z: 1)], ceilingHeight: 2.4,
+                items: []))
+        try export.write(to: directory)
+        let lines = try printed(directory)
+        #expect(lines.filter { $0.contains(ClosetText.unconnectedNote) } == ["  " + ClosetText.unconnectedNote])
+        // With no room to go into, it keeps its own file.
+        let files = try roomFiles(directory, into: directory.appending(path: "rooms"), ["--attach-closets"])
+        #expect(files["made-up-closet.room.json"] != nil && files.count == 2)
+    }
+
+    @Test func attachClosetsWritesTheClosetInsideItsRoom() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let plan = directory.appending(path: "plan")
+        try synthesize(into: plan, traps: true)
+        let without = try roomFiles(plan, into: directory.appending(path: "without"))
+        let with = try roomFiles(plan, into: directory.appending(path: "with"), ["--attach-closets", "--log"])
+        #expect(without["made-up-hall.room.json"]?.closets == nil && without["closet.room.json"] != nil)
+        let hall = try #require(with["made-up-hall.room.json"])
+        #expect(hall.closets?.map(\.id) == ["closet-1"] && hall.schemaVersion == 10)
+        #expect(Set(without.keys).subtracting(with.keys) == ["closet.room.json"])
+        #expect(
+            !FileManager.default.fileExists(atPath: directory.appending(path: "with/closet.log.json").path))
+        // Every other room is written as before, but for the time each run read the plan.
+        func bytes(_ room: Room) throws -> Data {
+            var room = room
+            room.provenance.capturedAt = Date(timeIntervalSince1970: 1_790_000_000)
+            return try ContractCoding.encoder.encode(room)
+        }
+        for (name, room) in with where name != "made-up-hall.room.json" {
+            #expect(try bytes(room) == bytes(try #require(without[name])), "\(name)")
+        }
+    }
+
+    @Test func aClosetInsideItsRoomSaysWhose() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try synthesize(into: directory, traps: true)
+        let rooms = try MagicPlanImporterForTests.run(directory)
+        let inside = CaptureCommand.Magicplan.ClosetsInRooms(rooms)
+        let closet = try #require(rooms.firstIndex { $0.extracted.room.name == "Closet" })
+        #expect(inside.parents == [closet: ["Made-up Hall"]] && inside.refusals.isEmpty)
+        let lines = CaptureCommand.Magicplan.lines(
+            rooms[closet], stem: "closet", insideRooms: inside.parents[closet])
+        #expect(lines.contains("  Closet of Made-up Hall") && !lines.contains { $0.contains("closet.room.json") })
+    }
+
+    @Test func aClosetARoomCannotTakeKeepsItsFile() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try synthesize(into: directory, traps: true)
+        var rooms = try MagicPlanImporterForTests.run(directory)
+        let hall = try #require(rooms.firstIndex { $0.extracted.room.name == "Made-up Hall" })
+        rooms[hall].adjoining[0].closet.openingIDs = ["door-99"]
+        let inside = CaptureCommand.Magicplan.ClosetsInRooms(rooms)
+        #expect(inside.parents.isEmpty && inside.rooms.isEmpty)
+        #expect(inside.refusals == [hall: ["Closet was not attached: The room has no 'door-99'."]])
+    }
+
+    @Test func twoClosetsThatOpenIntoEachOtherDoNotBothVanish() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Two closets side by side, one door between them and no other room.
+        let points = [Vec2(x: 0, z: 0), Vec2(x: 2, z: 0), Vec2(x: 2, z: 2), Vec2(x: 0, z: 2)]
+        func closet(_ label: String, x: Double, wall: Int) -> SyntheticMagicPlanExport.RoomSpec {
+            .init(
+                type: "Closet", label: label, origin: Vec2(x: x, z: 0), points: points, ceilingHeight: 2.4,
+                items: [.init(element: .door, symbolID: "doorhinged", wallIndex: wall, u: 0.5, width: 0.8)])
+        }
+        try SyntheticMagicPlanExport(floors: [
+            .init(
+                floorType: 0, rooms: [closet("Made-up East", x: 0, wall: 1), closet("Made-up West", x: 2.12, wall: 3)])
+        ]).write(to: directory)
+        let files = try roomFiles(directory, into: directory.appending(path: "rooms"), ["--attach-closets"])
+        #expect(files.count == 1)
+        #expect(files.values.first?.closets?.count == 1)
+    }
+
+    @Test func attachClosetsWithUpdateIsAUsageError() {
+        #expect {
+            _ = try AtelierCommand.parseAsRoot([
+                "capture", "magicplan", "/nonexistent/plan", "--update", "--house", "/nonexistent/house",
+                "--attach-closets",
+            ])
+        } throws: { error in
+            AtelierCommand.exitStatus(for: error) == 2
+                && AtelierCommand.message(for: error).contains("--attach-closets")
+        }
+    }
+
+    @Test func synthesizeClosetsWritesABedroomWithAReachIn() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let plan = directory.appending(path: "plan")
+        var command = try AtelierCommand.parseAsRoot([
+            "capture", "synthesize-magicplan", "--room", "bedroom-rect", "--closets", "--output", plan.path,
+            "--fixtures", fixtures.path,
+        ])
+        try command.run()
+        let rooms = try MagicPlanImporterForTests.run(plan)
+        #expect(rooms.map(\.extracted.room.name) == ["Bedroom", "Made-up Reach-in"])
+        #expect(rooms[0].adjoining.map(\.closet.name) == ["Made-up Reach-in"])
+        let files = try roomFiles(plan, into: directory.appending(path: "rooms"), ["--attach-closets"])
+        #expect(Array(files.keys) == ["bedroom.room.json"])
+        #expect(files["bedroom.room.json"]?.closets?.map(\.name) == ["Made-up Reach-in"])
+    }
+
+    @Test(arguments: [["--traps"], ["--after", "/nonexistent/b"]])
+    func closetsWithTrapsIsAUsageError(other: [String]) {
+        #expect {
+            _ = try AtelierCommand.parseAsRoot(
+                [
+                    "capture", "synthesize-magicplan", "--room", "bedroom-rect", "--output", "/nonexistent/a",
+                    "--closets",
+                ] + other)
+        } throws: { error in
+            AtelierCommand.exitStatus(for: error) == 2 && AtelierCommand.message(for: error).contains("--closets")
+        }
+    }
 }
 
 /// The importer's result for a folder, for the printing tests.

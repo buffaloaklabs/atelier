@@ -136,6 +136,10 @@
         /// `--delete-room <slug>`: ask to delete a room of the house, as its row's Delete Room… does, so a screenshot
         /// shows the confirmation; nothing is deleted (decision 722).
         var deleteRoom: String?
+        /// `--attach-room <slug>`: open Attach to a Room as a Closet… for a room of the house, as its row's menu does;
+        /// nothing is attached. With `--import` the room is one `--add-found` adds, and the import mode ends first
+        /// (decision 1325).
+        var attachRoom: String?
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if
         /// a model had proposed it, so a screenshot shows the marks without a model call.
         var pieceProposal: URL?
@@ -143,9 +147,17 @@
         var importPath: URL?
         /// `--select-found <index>`: select that found room of the import shown.
         var selectFound: Int?
-        /// `--add-found <index>=<name>`: add that found room with the file's ceiling height and no type, and show its
-        /// checklist.
-        var addFound: FoundChoice?
+        /// `--add-sheet`: with `--select-found`, open that room's Add to House… sheet; nothing is added (decision 1325).
+        var addSheet = false
+        /// `--add-found <index>=<name>`: add that found room with the file's ceiling height and no type, the closets
+        /// MagicPlan names attached, and show its checklist. Given more than once, each room is added in turn and the
+        /// last one's checklist shown.
+        var addFound: [FoundChoice] = []
+        /// `--no-closets`: with `--add-found`, add each room without its closets (decision 1325).
+        var noClosets = false
+        /// `--attach-found <index>=<slug>`: attach that found room to the house room as a closet, after `--add-found`,
+        /// and show that room's checklist (decision 1325).
+        var attachFound: FoundChoice?
         /// `--annotate <slug>`: show that house room's checklist.
         var annotate: String?
         /// `--update-from <plan>`: with `--add-found`, save `SyntheticMagicPlanUpdate`'s made-up layouts into the room
@@ -427,6 +439,26 @@
             self.screenshot = screenshot
         }
 
+        /// The closet options (decision 1325) write rooms of the house or ask to, so each needs `--fixture-house`,
+        /// never `--house`; `--no-closets` needs `--add-found`, and `--attach-found` `--import`.
+        func checkClosetOptions() throws(ParseError) {
+            let flags = [
+                (noClosets, "--no-closets"), (attachFound != nil, "--attach-found"),
+                (attachRoom != nil, "--attach-room"),
+            ]
+            for (isSet, name) in flags where isSet && (house != nil || fixtureHouse == nil) {
+                throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
+            }
+            if noClosets && addFound.isEmpty { throw .conflicting("--no-closets", "without --add-found") }
+            guard attachFound != nil else { return }
+            if importPath == nil { throw .conflicting("--attach-found", "without --import") }
+            let others = [
+                (selectFound != nil, "--select-found"), (selectFurniture, "--select-furniture"),
+                (addFurniture, "--add-furniture"), (updateFrom != nil, "--update-from"),
+            ]
+            if let other = others.first(where: \.0) { throw .conflicting("--attach-found", other.1) }
+        }
+
         /// The import mode's options (decision 363): `--import` and `--annotate` exclude each other and every other
         /// mode or sheet; `--room` and `--layout` say which room is selected underneath an import, and conflict with
         /// `--annotate`; `--select-found` and `--add-found` need `--import`; `--answer-row` needs `--annotate` or
@@ -440,6 +472,7 @@
                     (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
                     (deletePiece != nil, "--delete-piece"), (deleteRoom != nil, "--delete-room"),
+                    (attachRoom != nil && addFound.isEmpty, "--attach-room"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (roomType != nil, "--room-type"),
                     (selectItem != nil, "--select-item"), (selectItems != nil, "--select-items"),
@@ -458,20 +491,22 @@
                 if layout != nil { throw .conflicting("--annotate", "--layout") }
             }
             if selectFound != nil && importPath == nil { throw .conflicting("--select-found", "without --import") }
-            if addFound != nil && importPath == nil { throw .conflicting("--add-found", "without --import") }
-            if selectFound != nil && addFound != nil { throw .conflicting("--select-found", "--add-found") }
+            if !addFound.isEmpty && importPath == nil { throw .conflicting("--add-found", "without --import") }
+            if selectFound != nil && !addFound.isEmpty { throw .conflicting("--select-found", "--add-found") }
+            if addSheet && selectFound == nil { throw .conflicting("--add-sheet", "without --select-found") }
             for (isSet, name) in [(selectFurniture, "--select-furniture"), (addFurniture, "--add-furniture")]
             where isSet {
                 if importPath == nil { throw .conflicting(name, "without --import") }
                 if selectFound != nil { throw .conflicting(name, "--select-found") }
-                if addFound != nil { throw .conflicting(name, "--add-found") }
+                if !addFound.isEmpty { throw .conflicting(name, "--add-found") }
             }
             if selectFurniture && addFurniture { throw .conflicting("--select-furniture", "--add-furniture") }
-            if answerRow != nil && annotate == nil && addFound == nil {
-                throw .conflicting("--answer-row", "without --annotate or --add-found")
+            if answerRow != nil && annotate == nil && addFound.isEmpty && attachFound == nil {
+                throw .conflicting("--answer-row", "without --annotate, --add-found or --attach-found")
             }
             if previewSwing != nil && answerRow == nil { throw .conflicting("--preview-swing", "without --answer-row") }
-            if updateFrom != nil && addFound == nil { throw .conflicting("--update-from", "without --add-found") }
+            if updateFrom != nil && addFound.isEmpty { throw .conflicting("--update-from", "without --add-found") }
+            if updateFrom != nil && attachRoom != nil { throw .conflicting("--update-from", "--attach-room") }
             if updateFrom != nil && answerRow != nil { throw .conflicting("--update-from", "--answer-row") }
             if applyUpdate && updateFrom == nil { throw .conflicting("--apply-update", "without --update-from") }
         }
@@ -493,6 +528,7 @@
                     (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
                     (deletePiece != nil, "--delete-piece"), (deleteRoom != nil, "--delete-room"),
+                    (attachRoom != nil, "--attach-room"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (importPath != nil, "--import"),
                     (annotate != nil, "--annotate"),
@@ -536,7 +572,7 @@
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                 (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
-                (deleteRoom != nil, "--delete-room"),
+                (deleteRoom != nil, "--delete-room"), (attachRoom != nil, "--attach-room"),
                 (pieceProposal != nil, "--piece-proposal"),
                 (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
                 (annotate != nil, "--annotate"),
@@ -564,7 +600,7 @@
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                 (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
-                (deleteRoom != nil, "--delete-room"),
+                (deleteRoom != nil, "--delete-room"), (attachRoom != nil, "--attach-room"),
                 (pieceProposal != nil, "--piece-proposal"),
                 (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
                 (annotate != nil, "--annotate"),
@@ -680,7 +716,7 @@
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                 (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
-                (deleteRoom != nil, "--delete-room"),
+                (deleteRoom != nil, "--delete-room"), (attachRoom != nil, "--attach-room"),
                 (pieceProposal != nil, "--piece-proposal"),
                 (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
                 (annotate != nil, "--annotate"),
@@ -814,6 +850,7 @@
                 case "--piece-search": options.pieceSearch = try value(for: argument)
                 case "--delete-piece": options.deletePiece = try value(for: argument)
                 case "--delete-room": options.deleteRoom = try value(for: argument)
+                case "--attach-room": options.attachRoom = try value(for: argument)
                 case "--add":
                     let text = try value(for: argument)
                     guard let add = Add(text) else { throw .invalidValue(argument, text) }
@@ -840,13 +877,22 @@
                     let text = try value(for: argument)
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
                     options.selectFound = index
+                case "--add-sheet": options.addSheet = true
                 case "--add-found":
                     let text = try value(for: argument)
                     let parts = text.split(separator: "=", maxSplits: 1).map(String.init)
                     guard parts.count == 2, let index = Int(parts[0]), index >= 0, !parts[1].isEmpty else {
                         throw .invalidValue(argument, text)
                     }
-                    options.addFound = FoundChoice(index: index, name: parts[1])
+                    options.addFound.append(FoundChoice(index: index, name: parts[1]))
+                case "--no-closets": options.noClosets = true
+                case "--attach-found":
+                    let text = try value(for: argument)
+                    let parts = text.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard parts.count == 2, let index = Int(parts[0]), index >= 0, !parts[1].isEmpty else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.attachFound = FoundChoice(index: index, name: parts[1])
                 case "--annotate": options.annotate = try value(for: argument)
                 case "--update-from": options.updateFrom = try fileURL(for: argument)
                 case "--apply-update": options.applyUpdate = true
@@ -1019,6 +1065,7 @@
             }
             try options.checkIgnoreOptions()
             try options.checkImportOptions()
+            try options.checkClosetOptions()
             try options.checkFinishOptions()
             try options.checkCoveringOptions()
             if options.showsRoom3D {
@@ -1029,6 +1076,11 @@
             }
             if options.deleteRoom != nil && options.deletePiece != nil {
                 throw .conflicting("--delete-room", "--delete-piece")
+            }
+            if options.attachRoom != nil {
+                if options.deleteRoom != nil { throw .conflicting("--attach-room", "--delete-room") }
+                if options.deletePiece != nil { throw .conflicting("--attach-room", "--delete-piece") }
+                if options.compareAll { throw .conflicting("--attach-room", "--compare-all") }
             }
             // `--reshow-sidebar` acts only before a screenshot is written (decision 416).
             if options.reshowsSidebar && options.screenshot == nil {

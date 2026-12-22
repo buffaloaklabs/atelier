@@ -49,36 +49,56 @@ extension SceneBuilder {
     mutating func addBlueprintOpeningLabels() {
         for opening in room.openings {
             guard let span = opening.segment(in: room), let inward = opening.inwardNormal(in: room) else { continue }
-            let text = SceneBuilder.openingText(opening)
             let outward = -inward
             let orientation = SceneBuilder.orientation(of: span.direction)
+            // An opening into a closet is labeled inside the closet, or beyond it, clear of what stands there, and
+            // without the kind's word, which the closet around the label says (decision 1318).
+            let standard =
+                orientation == .angled ? SceneBuilder.angledOpeningLabelOffset : SceneBuilder.openingLabelOffset
+            let closetOffsets = closetLabelOffsets(for: opening, standard: standard)
+            let text =
+                closetOffsets == nil
+                ? SceneBuilder.openingText(opening) : "\(opening.id) · \(Length.feetAndInches(opening.width))"
+            let offsets = closetOffsets ?? [standard]
+            // Into a closet, clear of a door's swing first, then over one.
+            let passes = closetOffsets == nil ? [false] : [false, true]
+            let tries = passes.flatMap { hardOnly in offsets.map { (hardOnly: hardOnly, offset: $0) } }
             var placed = false
-            sizes: for size in labelSizes {
-                let candidates: [LabelPlacer.Candidate]
-                if orientation == .angled {
-                    candidates = outsideCandidates(
-                        [text], size: size, middle: span.midpoint, along: span.direction, outward: outward,
-                        slides: [0, 0.25, -0.25, 0.5, -0.5], offsets: [SceneBuilder.angledOpeningLabelOffset])
-                } else {
-                    candidates = [0, 0.25, -0.25, 0.5, -0.5].map { slide in
-                        let center = px(
-                            span.midpoint + span.direction * slide + outward * SceneBuilder.openingLabelOffset)
-                        return LabelPlacer.Candidate(
-                            lines: [text], position: point(center), anchor: .middle, fontSize: size, cost: 0,
-                            monospaced: true, vertical: orientation == .vertical)
+            tries: for (hardOnly, offset) in tries {
+                for size in labelSizes {
+                    let candidates: [LabelPlacer.Candidate]
+                    if orientation == .angled {
+                        candidates = outsideCandidates(
+                            [text], size: size, middle: span.midpoint, along: span.direction, outward: outward,
+                            slides: [0, 0.25, -0.25, 0.5, -0.5], offsets: [offset])
+                    } else {
+                        candidates = [0, 0.25, -0.25, 0.5, -0.5].map { slide in
+                            let center = px(span.midpoint + span.direction * slide + outward * offset)
+                            return LabelPlacer.Candidate(
+                                lines: [text], position: point(center), anchor: .middle, fontSize: size, cost: 0,
+                                monospaced: true, vertical: orientation == .vertical)
+                        }
                     }
-                }
-                // The first clear spot, nearest first.
-                if let chosen = candidates.first(where: { placer.isFree($0.box) }) {
-                    addLabel(chosen, subject: opening.id, style: .dimension)
-                    placed = true
-                    break sizes
+                    // The first clear spot, nearest first.
+                    if let chosen = candidates.first(where: {
+                        placer.isFree($0.box)
+                            && (closetOffsets == nil
+                                || placer.penalty(for: $0.box, ignoring: nil, hardOnly: hardOnly) == 0)
+                    }) {
+                        addLabel(chosen, subject: opening.id, style: .dimension)
+                        placed = true
+                        break tries
+                    }
                 }
             }
             if !placed {
+                // Out from the closet's far face, or from the wall when there is no closet or the room is past it.
+                let places = closetLabelPlaces([text], for: opening) ?? (0, SceneBuilder.outsideOffsets)
                 placeOutside(
-                    [text], subject: opening.id, middle: span.midpoint, along: span.direction, outward: outward,
-                    slides: [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.2, -1.2], style: .dimension)
+                    [text], subject: opening.id, middle: span.midpoint + outward * places.reach,
+                    along: span.direction, outward: outward,
+                    slides: [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.2, -1.2], offsets: places.offsets,
+                    style: .dimension)
             }
         }
     }
@@ -93,12 +113,16 @@ extension SceneBuilder {
             if options.showDimensions, let line = dimensionLineByWall[wall.id], ridesItsLine(wall, line: line) {
                 continue
             }
+            let lines = options.showDimensions ? [wall.id, length] : [wall.id]
+            // Beyond the closet behind the wall, when there is one (decision 1318).
+            let places = wallLabelPlaces(
+                lines, beyond: wall,
+                offsets: options.showDimensions ? SceneBuilder.beyondDimensionOffsets : SceneBuilder.outsideOffsets)
             let limit = wall.length / 2
             let slides = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3, 1.8, -1.8].filter { abs($0) <= limit }
             placeOutside(
-                options.showDimensions ? [wall.id, length] : [wall.id], subject: wall.id,
-                middle: wall.segment.midpoint, along: wall.segment.direction, outward: outward, slides: slides,
-                offsets: options.showDimensions ? SceneBuilder.beyondDimensionOffsets : SceneBuilder.outsideOffsets)
+                lines, subject: wall.id, middle: wall.segment.midpoint + outward * places.reach,
+                along: wall.segment.direction, outward: outward, slides: slides, offsets: places.offsets)
         }
     }
 

@@ -88,14 +88,15 @@ struct CoveringContractTests {
             let data = try Data(contentsOf: catalog.roomURL(name))
             let room = try ContractCoding.decoder.decode(Room.self, from: data)
             #expect(room.coverings == nil)
-            #expect(room.schemaVersion < 6, "\(name)")
+            // `bedroom-closets` is version 10 for its closets alone.
+            #expect(name == "bedroom-closets" ? room.schemaVersion == 10 : room.schemaVersion < 6, "\(name)")
             let text = String(decoding: try ContractCoding.encoder.encode(room), as: UTF8.self)
             #expect(!text.contains("coverings") && !text.contains("glazed") && !text.contains("sourceUID"))
         }
     }
 
     @Test func coveringsGlassAndASourceUIDEachMakeVersionSix() throws {
-        #expect(Room.currentSchemaVersion == 9)
+        #expect(Room.currentSchemaVersion == 10)
         #expect(Samples.room.schemaVersion == 1)
         let covered = Self.covered([OpeningCovering(openingID: "window-1", covering: Self.honeycomb)])
         #expect(try covered.validated().schemaVersion == 6)

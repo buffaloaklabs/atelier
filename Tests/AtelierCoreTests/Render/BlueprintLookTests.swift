@@ -12,7 +12,7 @@ struct BlueprintLookTests {
     ]
 
     static let blueprintOnlyClasses: Set<PlanScene.StyleClass> = [
-        .ceilingFixture, .dimensionBreak, .violationTag, .softViolationTag, .selection,
+        .closetFloor, .closetWall, .ceilingFixture, .dimensionBreak, .violationTag, .softViolationTag, .selection,
     ]
 
     @Test func everyStyleClassHasAnEntryInEveryTheme() {

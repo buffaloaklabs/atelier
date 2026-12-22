@@ -102,21 +102,36 @@ public struct RuleCatalog: Sendable {
     ) -> RuleReport {
         let ignored = Self.ignoredFindings(of: layout, policy: ignores)
         guard !layout.items.isEmpty else { return emptyReport(mode: mode, profile: profile, ignored: ignored) }
+        // A room with closets evaluates each closet's items against the closet as a small room (decision 1315); a
+        // layout with nothing in a closet takes the path below, byte for byte.
+        if !prepared.closets.isEmpty,
+            let report = ClosetEvaluation.evaluate(
+                self, prepared: prepared, layout: layout, mode: mode, profile: profile, ignored: ignored)
+        {
+            return report
+        }
         let context = RuleContext(
             prepared: prepared, layout: layout, buildsDetail: mode.buildsDetail, runsSoftRules: mode.runsSoftRules)
-        return run(context, mode: mode, profile: profile, ignored: ignored)
+        return report(
+            run(context, mode: mode, ignored: ignored), context: context, mode: mode, profile: profile,
+            ignored: ignored)
     }
 
     /// Runs the rules `mode` asks for on `context`. A context built with `RuleContext.init(prepared:layout:)` builds
     /// messages and overlays; `.scores` removes them from the report. `profile` and `ignores` are as in
     /// `evaluate(prepared:layout:mode:profile:ignores:)`.
+    ///
+    /// A context checks every item against the room, so an item in a closet fails here as outside it. When one may
+    /// stand in a closet, call `evaluate(prepared:layout:mode:profile:ignores:)`, which checks it in its closet.
     public func evaluate(
         context: RuleContext, mode: EvaluationMode = .full, profile: DesignProfile? = nil,
         ignores: IgnorePolicy = .layout
     ) -> RuleReport {
         let ignored = Self.ignoredFindings(of: context.layout, policy: ignores)
         guard !context.layout.items.isEmpty else { return emptyReport(mode: mode, profile: profile, ignored: ignored) }
-        return run(context, mode: mode, profile: profile, ignored: ignored)
+        return report(
+            run(context, mode: mode, ignored: ignored), context: context, mode: mode, profile: profile,
+            ignored: ignored)
     }
 
     /// The ignores an evaluation of `layout` reads under `policy`.
@@ -130,9 +145,9 @@ public struct RuleCatalog: Sendable {
     /// The report on a layout with no items: one `notApplicable` finding per rule the mode runs, so nothing defers
     /// and nothing ignored matches.
     private func emptyReport(mode: EvaluationMode, profile: DesignProfile?, ignored: [IgnoredFinding]) -> RuleReport {
-        let run = rules.filter { mode.runsSoftRules || $0.severity == .hard }
-        let empty = run.map { rule in [rule.notApplicable(mode.buildsDetail ? "The layout has no items." : "")] }
-        var report = RuleReport(rules: run, findings: empty, scoresSoftRules: mode.runsSoftRules, profile: profile)
+        let empty = emptyRun(mode: mode)
+        var report = RuleReport(
+            rules: empty.rules, findings: empty.findings, scoresSoftRules: mode.runsSoftRules, profile: profile)
         if !ignored.isEmpty {
             report.ignores = []
             report.softScoreWithoutIgnores = report.softScore
@@ -141,39 +156,80 @@ public struct RuleCatalog: Sendable {
         return report
     }
 
-    private func run(
-        _ context: RuleContext, mode: EvaluationMode, profile: DesignProfile?, ignored: [IgnoredFinding]
-    ) -> RuleReport {
+    /// The rules run and what each found, in catalog order; `stopped` when `.firstHardFailure` stopped at a failure.
+    struct RuleRun {
+        var rules: [any DesignRule]
+        var findings: [[RuleFinding]]
+        var stopped: Bool
+    }
+
+    /// What a layout with no items finds: one `notApplicable` finding per rule the mode runs.
+    /// `message` is each finding's when the mode builds detail.
+    func emptyRun(mode: EvaluationMode, message: String = "The layout has no items.") -> RuleRun {
+        let run = rules.filter { mode.runsSoftRules || $0.severity == .hard }
+        let empty = run.map { rule in [rule.notApplicable(mode.buildsDetail ? message : "")] }
+        return RuleRun(rules: run, findings: empty, stopped: false)
+    }
+
+    /// Runs the rules `mode` asks for on `context`, in catalog order, a rule that finds nothing reporting
+    /// `notApplicable`; in `.firstHardFailure`, up to the first failing finding none of `ignored` covers.
+    func run(_ context: RuleContext, mode: EvaluationMode, ignored: [IgnoredFinding]) -> RuleRun {
         var run: [any DesignRule] = []
         var findings: [[RuleFinding]] = []
         for rule in rules where mode.runsSoftRules || rule.severity == .hard {
             var found = rule.evaluate(context)
             if found.isEmpty { found = [rule.notApplicable("Nothing to check.")] }
-            if !mode.buildsDetail {
-                found = found.map { finding in
-                    var finding = finding
-                    finding.message = ""
-                    finding.overlays = []
-                    return finding
-                }
-            }
+            if !mode.buildsDetail { found = found.map(Self.withoutDetail) }
             run.append(rule)
             if mode == .firstHardFailure,
                 let failure = IgnoredFindings.firstUncoveredFailure(
                     in: found, ignores: ignored, room: context.prepared, layout: context.layout)
             {
                 findings.append(Array(found[...failure]))
-                break
+                return RuleRun(rules: run, findings: findings, stopped: true)
             }
             findings.append(found)
         }
-        var deferrals: [RuleDeferral] = []
-        if let profile, mode.runsSoftRules {
-            deferrals = Deferral.apply(
-                to: &findings, profile: profile, layout: context.layout, room: context.prepared)
-        }
+        return RuleRun(rules: run, findings: findings, stopped: false)
+    }
+
+    /// `finding` without its message and overlays, as `.scores` reports it.
+    static func withoutDetail(_ finding: RuleFinding) -> RuleFinding {
+        var finding = finding
+        finding.message = ""
+        finding.overlays = []
+        return finding
+    }
+
+    /// The report on `run`, its soft findings deferred under `profile` (with `context`'s layout and room) first.
+    private func report(
+        _ run: consuming RuleRun, context: RuleContext, mode: EvaluationMode, profile: DesignProfile?,
+        ignored: [IgnoredFinding]
+    ) -> RuleReport {
+        var run = run
+        let deferrals = Self.defer(&run, layout: context.layout, room: context.prepared, mode: mode, profile: profile)
+        return report(
+            run, mode: mode, profile: profile, deferrals: deferrals, ignored: ignored, room: context.prepared,
+            layout: context.layout)
+    }
+
+    /// Defers `run`'s soft findings under `profile` (`Deferral`); none with no profile or no soft rule run.
+    static func `defer`(
+        _ run: inout RuleRun, layout: Layout, room: PreparedRoom, mode: EvaluationMode, profile: DesignProfile?
+    ) -> [RuleDeferral] {
+        guard let profile, mode.runsSoftRules else { return [] }
+        return Deferral.apply(to: &run.findings, profile: profile, layout: layout, room: room)
+    }
+
+    /// The report built from `run`, a closet's findings joined: the one place a report is made from findings, and the
+    /// one place `ignored` is applied to them, in `room` and `layout`.
+    func report(
+        _ run: RuleRun, mode: EvaluationMode, profile: DesignProfile?, deferrals: [RuleDeferral],
+        ignored: [IgnoredFinding], room: PreparedRoom, layout: Layout
+    ) -> RuleReport {
+        var findings = run.findings
         let plain = RuleReport(
-            rules: run, findings: findings, scoresSoftRules: mode.runsSoftRules, profile: profile,
+            rules: run.rules, findings: findings, scoresSoftRules: mode.runsSoftRules, profile: profile,
             deferrals: deferrals)
         guard !ignored.isEmpty else { return plain }
         // `deferrals` holds one record per deferred finding, in order; an ignore wins over a deferral, so the record of
@@ -181,10 +237,11 @@ public struct RuleCatalog: Sendable {
         let deferred = findings.indices.flatMap { rule in
             findings[rule].indices.filter { findings[rule][$0].status == .deferred }.map { (rule: rule, index: $0) }
         }
-        let ignores = IgnoredFindings.apply(ignored, to: &findings, in: context.prepared, layout: context.layout)
+        let ignores = IgnoredFindings.apply(ignored, to: &findings, in: room, layout: layout)
         let kept = zip(deferrals, deferred).filter { findings[$0.1.rule][$0.1.index].status == .deferred }.map(\.0)
         var report = RuleReport(
-            rules: run, findings: findings, scoresSoftRules: mode.runsSoftRules, profile: profile, deferrals: kept)
+            rules: run.rules, findings: findings, scoresSoftRules: mode.runsSoftRules, profile: profile,
+            deferrals: kept)
         report.ignores = ignores
         report.softScoreWithoutIgnores = plain.softScore
         report.isValidWithoutIgnores = plain.isValid

@@ -336,6 +336,7 @@
                             .disabled(!model.canChangeRoomType)
                     }
                 }
+                if let layout = model.session?.layout { ClosetsRow(room: room, layout: layout) }
                 // What the floor and walls are finished in (decision 768).
                 FinishRow(
                     title: "Floor", color: room.surfaces?.floor?.shownColor,
@@ -533,6 +534,12 @@
         @State private var yawEntry = YawFieldEntry()
         @FocusState private var focusedField: String?
 
+        /// "In closet-1" for an item in one of the room's closets; `nil` for one in the room (decision 1325).
+        static func closetPlace(of item: PlacedItem, in room: Room?) -> String? {
+            guard let room, let id = ClosetRegions.closetID(of: item, in: room) else { return nil }
+            return room.closet(id).map(ClosetText.itemPlace)
+        }
+
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeading("Selected")
@@ -588,6 +595,12 @@
                     GridRow {
                         Text("Position").foregroundStyle(.secondary)
                         Text(InspectorText.position(item.position)).monospacedDigit()
+                    }
+                    if let place = SelectedItemView.closetPlace(of: item, in: model.session?.room.room) {
+                        GridRow {
+                            Text("Place").foregroundStyle(.secondary)
+                            Text(place)
+                        }
                     }
                     GridRow {
                         Text("Yaw").foregroundStyle(.secondary)

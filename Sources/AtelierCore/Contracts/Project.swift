@@ -61,9 +61,10 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// version 8 (decision 860), a door's answer that makes the opening a passage, with no swing, version 9 (decision 862)
 /// and a coverings line (a `coverings` or `glazed` answer or a `setCoverings` edit) version 10 (decision 883), a
 /// coverings line holding a drapery over a covering version 11 (decision 902), a room update's line version 12
-/// (decision 1047), a finishes line holding a floor image or a tiled image version 13 (decision 1184) and an
-/// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), so an older build refuses any of them as written
-/// by a newer version rather than as malformed.
+/// (decision 1047), a finishes line holding a floor image or a tiled image version 13 (decision 1184), a closet's
+/// answer (`addCloset`, `setCloset` or `removeCloset`) version 16 (decision 1312; 14 and 15 are held by other branches)
+/// and an `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), so an older build refuses any of them as
+/// written by a newer version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
     public static let currentSchemaVersion = 17
@@ -95,6 +96,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let roomUpdateSchemaVersion = 12
     /// The version a finishes line holding a floor image or a tiled image is written at (decision 1184).
     public static let tiledSurfacesSchemaVersion = 13
+    /// The version a closet's answer is written at: `addCloset`, `setCloset` or `removeCloset` (decision 1312).
+    public static let closetSchemaVersion = 16
     /// The version an `ignoreFinding` or `restoreFinding` line is written at (decision 1404).
     public static let ignoredFindingsSchemaVersion = 17
 
@@ -201,9 +204,12 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The lowest version that holds `answer`: `tiledSurfacesSchemaVersion` for `surfaces` holding a floor image or a
     /// tiled image, `surfaceImageSchemaVersion` for other `surfaces` holding an image,
     /// `roomSurfacesSchemaVersion` for other `surfaces`, `doorLeavesSchemaVersion` for a `door` whose swing says its
-    /// `leaves`, `passageAnswerSchemaVersion` for a `door` with no swing (a passage), else `roomAnswerSchemaVersion`.
+    /// `leaves`, `passageAnswerSchemaVersion` for a `door` with no swing (a passage), `closetSchemaVersion` for a closet's
+    /// answer, else `roomAnswerSchemaVersion`.
     public static func schemaVersion(for answer: RoomAnswer) -> Int {
         switch answer {
+        case .addCloset, .setCloset, .removeCloset:
+            closetSchemaVersion
         case .surfaces(let surfaces) where surfaces?.hasFloorImageOrTile == true:
             tiledSurfacesSchemaVersion
         case .surfaces(let surfaces):

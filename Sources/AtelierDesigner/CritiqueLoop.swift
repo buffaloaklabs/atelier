@@ -174,6 +174,11 @@ public enum CritiqueStopReason: String, Sendable, Equatable {
 /// `keep` true has its revisions ignored, counted in `CandidateReviewRecord.ignoredRevisions`, and is not reviewed
 /// again.
 ///
+/// The critic is shown each candidate as `ClosetItemsNote.shown` leaves it (decision 1317): its placement, its rule
+/// report, measured on the items shown, and the table's item count. A revision naming an item the note names is refused
+/// as `unknownItem`. Revisions apply to the full layout, and the table's scores, the floor and validity are the full
+/// layout's, so every such item stays in every result.
+///
 /// Before each call the loop checks for cancellation and asks `accounting` to count the call; when the task is
 /// canceled, or `accounting` refuses, it makes no further call and chooses nothing (`CritiqueOutcome.stopped` and
 /// `stopReason`). A call is settled as `EvalRunner` settles one: released (`nil`) when it failed before reaching the
@@ -253,6 +258,9 @@ public struct CritiqueLoop: Sendable {
             return state.outcome(stopped: CritiqueHalt(.invalidCandidates, "There is no candidate to review."))
         }
 
+        let unshown = Set(
+            candidates.flatMap { ClosetItemsNote.shown($0.layout, in: room.room).closetItems.map(\.id) })
+        let keptPieces = keptPieces.filter { !unshown.contains($0.key) }
         var active = candidates.map(\.id)
         var feedback: [String: [String]] = [:]
         for number in 1...maximumRounds where !active.isEmpty {
@@ -269,7 +277,8 @@ public struct CritiqueLoop: Sendable {
                 let prompt = CritiquePrompt.review(
                     room: room.room, brief: brief,
                     candidate: CritiquePrompt.Candidate(
-                        id: id, layout: candidate.layout, report: state.reports[index], feedback: feedback[id] ?? []),
+                        id: id, layout: candidate.layout, report: state.shownReport(index),
+                        feedback: feedback[id] ?? []),
                     comparison: comparison,
                     selection: Self.selection(brief: brief, profile: candidate.profile, playbook: playbook),
                     keptPieces: keptPieces)
@@ -295,7 +304,8 @@ public struct CritiqueLoop: Sendable {
                 if record.proposed > 0 {
                     next.append(id)
                     feedback[id] = Self.feedback(
-                        on: record, rejection: rejection, report: state.reports[index], revisions: answer.revisions)
+                        on: record, rejection: rejection, report: state.reports[index], revisions: answer.revisions,
+                        room: room.room)
                 }
             }
             state.rounds.append(CritiqueRound(number: number, reviews: reviews))
@@ -355,7 +365,7 @@ public struct CritiqueLoop: Sendable {
     /// What became of a review's revisions, one line each, for the candidate's next review. `rejection` is repair's
     /// rejection in words a critic may read (`rejectionText`), which can differ from the record's, written for a person.
     static func feedback(
-        on record: CandidateReviewRecord, rejection: String?, report: RuleReport, revisions: [ProposedEdit]
+        on record: CandidateReviewRecord, rejection: String?, report: RuleReport, revisions: [ProposedEdit], room: Room
     ) -> [String] {
         var lines: [String] = []
         for (index, revision) in revisions.enumerated() {
@@ -375,8 +385,10 @@ public struct CritiqueLoop: Sendable {
                 "The edited layout is invalid, so the candidate stays as it was: "
                     + edited.map(\.description).joined(separator: "; "))
         } else if let rejection {
-            lines.append(
-                "Repair could not make the edited layout valid, so the candidate stays as it was: \(rejection)")
+            // A reason about items the critic is not shown is left out; the record's own words tell which it is.
+            let about = record.repairRejection ?? rejection
+            let reason = ClosetItemsNote.namesCloset(about, in: room) ? "." : ": \(rejection)"
+            lines.append("Repair could not make the edited layout valid, so the candidate stays as it was" + reason)
         } else if let worse = record.worsenedIgnore?.identity {
             // The rule and items alone, without how it got worse (decision 1410).
             let items = worse.subjectIDs.joined(separator: ", ")
@@ -500,13 +512,22 @@ private struct State {
         reports[index].softScoreWithoutDeferrals ?? reports[index].softScore
     }
 
+    /// The report a review of the candidate carries: on the items the critic is shown, so no finding names another.
+    func shownReport(_ index: Int) -> RuleReport {
+        let shown = ClosetItemsNote.shown(candidates[index].layout, in: room.room)
+        guard !shown.closetItems.isEmpty else { return reports[index] }
+        return RuleCatalog.standard.evaluate(
+            prepared: room, layout: shown.layout, mode: .full, profile: candidates[index].profile)
+    }
+
     /// The comparison table of the candidates as they stand.
     func table() -> String {
         CandidateComparison.table(
             candidates.indices.map { index in
                 CandidateComparison.Row(
                     id: candidates[index].id, profileTitle: candidates[index].profile?.title, report: reports[index],
-                    fit: fits[index], itemCount: candidates[index].layout.items.count)
+                    fit: fits[index],
+                    itemCount: ClosetItemsNote.shown(candidates[index].layout, in: room.room).layout.items.count)
             })
     }
 
@@ -540,9 +561,17 @@ private struct State {
         // Each converted operation's index among the revisions, so refusals are reported against what the critic wrote.
         var operations: [EditOperation] = []
         var revisionIndex: [Int] = []
+        let unshownItems = ClosetItemsNote.shown(candidate.layout, in: room.room).closetItems
+        let unshown = Set(unshownItems.map(\.id))
+        var unknown: [RefusedEdit] = []
         for (position, revision) in review.revisions.enumerated() {
             let (operation, issue) = revision.converted()
-            if let operation {
+            if operation != nil, unshown.contains(revision.itemID) {
+                unknown.append(
+                    RefusedEdit(
+                        index: position, reason: .unknownItem,
+                        message: "Revision \(position) names '\(revision.itemID)', which is not in the layout."))
+            } else if let operation {
                 operations.append(operation)
                 revisionIndex.append(position)
             } else if let issue {
@@ -560,6 +589,7 @@ private struct State {
                 ? "Revision \(revision) " + refusal.message.dropFirst(prefix.count) : refusal.message
             return RefusedEdit(index: revision, reason: refusal.reason, message: message)
         }
+        if !unknown.isEmpty { record.refused = (record.refused + unknown).sorted { $0.index < $1.index } }
         guard !edited.applied.isEmpty else { return (record, nil) }
         guard let layout = edited.layout else {
             record.issues += edited.issues
@@ -571,8 +601,10 @@ private struct State {
             options.snapsRugs = !profile.allowsRugsOffDirections
             options.extraYaws = profile.allowsAngledFurniture
         }
-        let repaired = LayoutRepairer.repair(layout, in: room, options: options, profile: candidate.profile)
-        guard let fixed = repaired.layout else {
+        // The critic was not shown these items, so repair may not move them; each comes back as it was (decision 1317).
+        let held = ClosetItemsNote.keeping(unshownItems, in: layout, locked: true)
+        let repaired = LayoutRepairer.repair(held, in: room, options: options, profile: candidate.profile)
+        guard let fixed = repaired.layout.map({ ClosetItemsNote.keeping(unshownItems, in: $0, locked: false) }) else {
             let none = "Repair rejected the edited layout."
             record.repairRejection = repaired.rejection?.message ?? none
             return (record, repaired.rejection.map { CritiqueLoop.rejectionText($0, of: layout) } ?? none)

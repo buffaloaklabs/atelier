@@ -117,9 +117,15 @@ public enum PlanSceneBuilder {
 /// The builder's working state. Geometry is converted to scene units first and placed there.
 struct SceneBuilder {
     let room: Room
+    /// The layout and the report drawn: the classic look leaves out what stands in a closet and the findings about it
+    /// (decision 1318).
     let layout: Layout?
     let report: RuleReport?
+    /// The report as given, whose verdict and score the line under the title states.
+    let verdict: RuleReport?
     let options: PlanOptions
+    /// The closets drawn: the room's in the blueprint look, none in the classic one (decision 1318).
+    let closets: [Closet]
     /// Room meters to scene units: `PlanFrame` holds the origin, the margin actually used and the scale.
     let frame: PlanFrame
     var origin: Vec2 { frame.origin }
@@ -143,6 +149,8 @@ struct SceneBuilder {
     var tags: [BlueprintTag] = []
     /// Each wall's dimension line in scene units, by wall ID.
     var dimensionLineByWall: [String: Segment] = [:]
+    /// The closets drawn, in scene units, in the order of `closets`.
+    var closetShapes: [ClosetShape] = []
 
     /// The label sizes to try, largest first, before placing a label where it overlaps: 10, 9 and 8 in the classic
     /// look, 10.5, 9.5 and 8.5 in the blueprint one's monospaced text (decision 407).
@@ -175,6 +183,8 @@ struct SceneBuilder {
         var raisedItems: [PlanScene.Element] = []
         /// Floor items' front markers, above surface items and ceiling-light symbols so nothing covers them.
         var fronts: [PlanScene.Element] = []
+        /// Closets' outlines, over the fixed features and under the walls.
+        var closetWalls: [PlanScene.Element] = []
         var walls: [PlanScene.Element] = []
         /// Wall-mounted items, drawn above the walls so the wall stroke does not hide them.
         var wallItems: [PlanScene.Element] = []
@@ -190,17 +200,24 @@ struct SceneBuilder {
         var text: [PlanScene.Element] = []
 
         var all: [PlanScene.Element] {
-            floor + clearances + rugs + items + features + raisedItems + fronts + walls + wallItems + walkways
-                + softViolations + violations + dimensions + annotations + leaders + text
+            floor + clearances + rugs + items + features + closetWalls + raisedItems + fronts + walls + wallItems
+                + walkways + softViolations + violations + dimensions + annotations + leaders + text
         }
     }
 
     init(room: Room, layout: Layout?, report: RuleReport?, options: PlanOptions) {
         self.room = room
-        self.layout = layout
-        self.report = report
+        self.verdict = report
         self.options = options
-        let box = room.outlinePolygon.boundingBox
+        if options.look == .blueprint {
+            self.layout = layout
+            self.report = report
+            self.closets = room.closets ?? []
+        } else {
+            (self.layout, self.report) = SceneBuilder.withoutClosets(layout, report, in: room)
+            self.closets = []
+        }
+        let box = PlanFrame.drawnBox(of: room, look: options.look)
         let frame = PlanFrame(room: room, options: options)
         self.frame = frame
         self.bounds = PlanScene.Size(
@@ -232,6 +249,7 @@ struct SceneBuilder {
         let outline = room.outline.map(px)
         layers.floor.append(PlanScene.Element(.polygon(outline.map(point)), style: .floor))
         placer.barriers += polygonEdges(outline)
+        addClosets()
 
         addTitleScaleBarAndAxisMarker()
         if options.showCoordinateTicks { addCoordinateTicks() }
@@ -253,6 +271,7 @@ struct SceneBuilder {
         // Items before features: a feature is large and can take its label wherever an item's leader leaves room,
         // while a wall-mounted item over it (a TV over a fireplace) has only one way out.
         addItemLabels()
+        addClosetLabels()
         addFeatureLabels()
         for annotation in annotationLabels {
             placeLeader(
@@ -278,7 +297,7 @@ struct SceneBuilder {
         if options.showTitle {
             addFixedText([title], at: PlanScene.Point(x: left, y: 0.25 * scale), anchor: .start, size: 13, bold: true)
         }
-        if options.showTitle, let report {
+        if options.showTitle, let report = verdict {
             let failing = orderedUnique(
                 report.findings.filter { $0.severity == .hard && $0.status == .fail }.map {
                     RuleCatalog.displayName(of: $0.ruleID)
@@ -350,9 +369,9 @@ struct SceneBuilder {
             maxX: xLabelBox.maxX, maxY: zLabelBox.maxY)
     }
 
-    /// Rulers in room meters along the top and the left of the room's bounding box, and a marker at the room origin.
+    /// Rulers in room meters along the top and the left of the box drawn, and a marker at the room origin.
     mutating func addCoordinateTicks() {
-        let box = room.outlinePolygon.boundingBox
+        let box = PlanFrame.drawnBox(of: room, look: options.look)
         let topY = px(box.min).z - PlanFrame.topRulerOffset * scale
         let leftX = px(box.min).x - PlanFrame.leftRulerOffset * scale
         let startX = px(Vec2(x: box.min.x, z: box.min.z)).x
@@ -923,14 +942,14 @@ struct SceneBuilder {
     }
 
     /// How far outside its wall a dimension line runs: 0.15 m in the classic look, 0.45 m in the blueprint one, whose
-    /// wall labels ride the line (decision 408).
+    /// wall labels ride the line (decision 408); beyond the closet behind the wall, when there is one (decision 1318).
     var dimensionOffset: Double { isBlueprint ? 0.45 : 0.15 }
 
     mutating func addDimensionLines() {
         if options.showDimensions {
             for wall in room.walls {
                 let outward = -wall.inwardNormal
-                let offset = outward * dimensionOffset
+                let offset = outward * (closetReach(beyond: wall, for: dimensionBand) + dimensionOffset)
                 let tick = outward * 0.06
                 let a = wall.start + offset
                 let b = wall.end + offset
@@ -1188,7 +1207,7 @@ struct SceneBuilder {
     ///
     /// When another leader already starts from this item's center (a ceiling light over a coffee table), this one
     /// starts elsewhere in its own footprint, on the far side from the other label (on the circle, for a ceiling
-    /// light), and prefers the opposite side for its label.
+    /// light), and prefers the opposite side for its label. `start`, in scene units, starts the leader there instead.
     mutating func placeLeader(
         _ lines: [String],
         subject: String,
@@ -1196,16 +1215,16 @@ struct SceneBuilder {
         isCircle: Bool = false,
         style: PlanScene.StyleClass = .label,
         sizes: [Double]? = nil,
-        bold: Bool = false
+        bold: Bool = false,
+        start: Vec2? = nil
     ) {
         let sizes = sizes ?? labelSizes
         let center = px(box.center)
-        var anchor = center
-        var avoid: Vec2?
-        if let shared = leaderOrigins.first(where: { $0.center.distance(to: center) < 3 }) {
-            avoid = shared.direction
+        var anchor = start ?? center
+        let avoid = sharedLeaderDirection(at: center)
+        if let avoid, start == nil {
             let reach = isCircle ? min(box.width, box.depth) / 2 : min(box.width, box.depth) * 0.3
-            anchor = center - shared.direction * (reach * scale)
+            anchor = center - avoid * (reach * scale)
         }
         var fallback: LabelPlacer.Candidate?
         for size in sizes {
@@ -1220,6 +1239,11 @@ struct SceneBuilder {
         guard let fallback else { return }
         unplacedLabels.append(subject)
         addLeader(fallback, subject: subject, from: anchor, center: center, style: style, bold: bold)
+    }
+
+    /// The direction of a leader already drawn from within 3 scene units of `center`, which a second one avoids.
+    func sharedLeaderDirection(at center: Vec2) -> Vec2? {
+        leaderOrigins.first { $0.center.distance(to: center) < 3 }?.direction
     }
 
     mutating func addLeader(
@@ -1268,11 +1292,14 @@ struct SceneBuilder {
             .padded(by: padding)
         let halfWidth = (estimate.maxX - estimate.minX) / 2
         let halfHeight = (estimate.maxY - estimate.minY) / 2
-        let room = Polygon(vertices: self.room.outline.map(px))
+        // In a closet, that closet is the room: a leader may leave through its outline, at a dimension line's cost.
+        let closet = closetShape(of: subject, at: center)
+        let room = closet?.polygon ?? Polygon(vertices: self.room.outline.map(px))
+        let closetEdges = closet?.polygon.edges ?? []
         let alongLimit = 0.15 * scale
         // A leader may cross a dimension line (at a cost), but never a wall or a ruler.
         let dimensionLines = Set(placer.dimensionLines)
-        let walls = placer.barriers.filter { !dimensionLines.contains($0) }
+        let walls = placer.barriers.filter { !dimensionLines.contains($0) && !closetEdges.contains($0) }
         var candidates: [LabelPlacer.Candidate] = []
         var unfiltered: [LabelPlacer.Candidate] = []
         for gap in [0.08, 0.2, 0.35, 0.55, 0.8, 1.1, 1.5, 2.0] {
@@ -1299,6 +1326,7 @@ struct SceneBuilder {
                 }
                 guard !runsAlong else { continue }
                 candidate.cost += 30 * Double(placer.dimensionLines.filter { leader.intersects($0) }.count)
+                candidate.cost += 30 * Double(closetEdges.filter { leader.intersects($0) }.count)
                 if !room.contains(Vec2(x: labelBox.center.x, z: labelBox.center.y)) {
                     candidate.cost += 60
                     if placer.dimensionLines.contains(where: { LabelPlacer.distance($0, labelBox) < 0.25 * scale }) {
@@ -1330,8 +1358,8 @@ struct SceneBuilder {
     // MARK: Halos
 
     /// Gives each text of the blueprint look the surface under the center of its box, topmost first: an item other
-    /// than a rug or a ceiling light, a fixed feature, a rug, the floor, else the ground (decision 407). A text that
-    /// already has one (a tag's `.none`) keeps it.
+    /// than a rug or a ceiling light, a fixed feature, a rug, the floor, a closet's floor, else the ground
+    /// (decision 407). A text that already has one (a tag's `.none`) keeps it.
     mutating func setHalos() {
         let items = (layout?.items ?? []).filter { $0.kind != .rug && $0.kind != .ceilingLight }.map {
             ConvexShape(vertices: drawnBox(of: $0).corners.map(px))
@@ -1363,6 +1391,8 @@ struct SceneBuilder {
                 surface = .rug
             } else if floor.contains(point) {
                 surface = .floor
+            } else if closetShapes.contains(where: { $0.polygon.contains(point) }) {
+                surface = .closetFloor
             } else {
                 surface = .ground
             }

@@ -166,6 +166,24 @@ struct CheckCommandTests {
         #expect(result.output.isEmpty)
     }
 
+    /// A room with closets needs no flag: a dresser in one is checked where it stands (decision 1325).
+    @Test func checkReportsAClosetItem() throws {
+        let good = try check(["bedroom-closets", "dresser-in-walk-in"])
+        #expect(good.status == 0 && good.output.hasPrefix("VALID"))
+        #expect(!good.output.contains("FAIL"), "\(good.output)")
+
+        let file = fixturesRoot.appendingPathComponent("layouts/bedroom-closets/dresser-in-walk-in.layout.json")
+        var layout = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: file))
+        let index = try #require(layout.items.firstIndex { $0.id == "dresser-2" })
+        layout.items[index].position = Vec2(x: 1.55, z: -1.35)
+        let moved = try temporaryDirectory().appendingPathComponent("moved.layout.json")
+        defer { try? FileManager.default.removeItem(at: moved.deletingLastPathComponent()) }
+        try ContractCoding.encoder.encode(layout).write(to: moved)
+        let result = try check(["bedroom-closets", moved.path])
+        #expect(result.status == 1)
+        #expect(result.output.contains("In closet-2:"), "\(result.output)")
+    }
+
     // MARK: - Ignored findings
 
     /// `chair-in-door-swing` with its door-swing failure ignored at 02:00 UTC on 2026-12-22, which is still the 21st in

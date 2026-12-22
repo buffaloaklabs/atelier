@@ -31,7 +31,8 @@ struct RoomSurfacesTests {
         let validated = try room.validated()
         #expect(validated.schemaVersion == room.schemaVersion)
         let pair = room.openings.contains { $0.swing?.leaves != nil }
-        #expect(validated.schemaVersion == (pair ? 5 : room.ceilingPeakHeight == nil ? 1 : 2))
+        let withoutClosets = pair ? 5 : room.ceilingPeakHeight == nil ? 1 : 2
+        #expect(validated.schemaVersion == (name == "bedroom-closets" ? 10 : withoutClosets))
     }
 
     @Test func aRoomWithSurfacesIsVersionThree() throws {
@@ -54,10 +55,10 @@ struct RoomSurfacesTests {
     @Test func aVersionTwoBuildRefusesSurfaces() {
         var room = Samples.room
         room.surfaces = RoomSurfaces(floor: Self.oak)
-        room.schemaVersion = 10
+        room.schemaVersion = 11
         #expect(
             room.normalized().issues.contains {
-                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 9")
+                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 10")
             })
     }
 

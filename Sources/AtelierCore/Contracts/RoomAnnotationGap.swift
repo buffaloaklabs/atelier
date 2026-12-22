@@ -62,13 +62,13 @@ extension Room {
     /// The order is stable: the room's type, a missing way in, an unchosen main entry, then each inferred wall, then
     /// each opening in file order (inferred, then without a swing), then each inferred fixed feature. Entries are
     /// the doors and passages a person walks through (`Opening.isWayIn`); closet doors, windows and pass-throughs are
-    /// not (decision 631).
+    /// not (decision 631), and neither is a passage into a closet (`waysIn`, decision 1313).
     public var annotationGaps: [RoomAnnotationGap] {
         var gaps: [RoomAnnotationGap] = []
         if roomType == .unspecified {
             gaps.append(.roomTypeUnspecified)
         }
-        let entries = openings.filter { $0.isWayIn() }
+        let entries = waysIn()
         if entries.isEmpty {
             gaps.append(.noDoorOrPassage)
         } else if entries.count > 1 && mainEntryID == nil {

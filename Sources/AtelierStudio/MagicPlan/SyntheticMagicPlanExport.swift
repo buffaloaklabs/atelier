@@ -187,6 +187,9 @@ public struct SyntheticMagicPlanExport: Sendable {
         }
     }
 
+    /// The plan's interior wall width, as every made-up plan writes it, in meters.
+    static let interiorWallWidth = 0.12
+
     public var floors: [FloorSpec]
 
     public init(floors: [FloorSpec]) {
@@ -231,6 +234,38 @@ public struct SyntheticMagicPlanExport: Sendable {
             x += width + 1
         }
         return SyntheticMagicPlanExport(floors: [FloorSpec(floorType: 0, rooms: specs)])
+    }
+
+    /// `row(of:)`, and behind the first closet door of the first bedroom among `rooms` a reach-in as MagicPlan writes
+    /// one: a room of type `Closet`, labeled "Made-up Reach-in", with the bedroom's ceiling as its own, 0.61 m deep and
+    /// 0.15 m wider than the door on each side, its near face the plan's interior wall width behind the bedroom's wall,
+    /// listing the door as an automatic twin (decision 1321). Without such a door, `row(of:)` alone.
+    public static func withClosets(_ rooms: [AtelierCore.Room]) -> SyntheticMagicPlanExport {
+        var export = row(of: rooms)
+        for (index, room) in rooms.enumerated() where room.roomType == .bedroom {
+            // The bedroom's items are its openings on known walls, in order.
+            let openings = room.openings.filter { room.wall($0.wallID) != nil }
+            guard let position = openings.firstIndex(where: { $0.kind == .closetDoor }),
+                let door = openings[position].segment(in: room), let inward = openings[position].inwardNormal(in: room)
+            else { continue }
+            let spec = export.floors[0].rooms[index]
+            let minimum = Vec2(x: room.outline.map(\.x).min() ?? 0, z: room.outline.map(\.z).min() ?? 0)
+            let toFloor = spec.origin - minimum - inward * interiorWallWidth
+            let near = [door.a - door.direction * 0.15 + toFloor, door.b + door.direction * 0.15 + toFloor]
+            // Along the wall and back: clockwise on the page, since the room lies on the other side of its wall.
+            let corners = near + near.reversed().map { $0 - inward * 0.61 }
+            let origin = Vec2(x: corners.map(\.x).min() ?? 0, z: corners.map(\.z).min() ?? 0)
+            var twin = spec.items[position]
+            twin.wallIndex = 0
+            twin.u = 0.5
+            twin.autoCreated = true
+            export.floors[0].rooms.append(
+                RoomSpec(
+                    type: "Closet", label: "Made-up Reach-in", origin: origin, points: corners.map { $0 - origin },
+                    ceilingHeight: room.ceilingHeight, items: [twin]))
+            break
+        }
+        return export
     }
 
     /// `row(of:)` with the real file's traps added, for the importer's tests and the screenshots. The first floor,
@@ -427,7 +462,9 @@ private struct Writer {
         line(
             0,
             "<plan name=\"Made-up House\" deviceName=\"Made-up Device\" mpVersion=\"2026.45.0\" "
-                + "compatVersion=\"1\" interiorWallWidth=\"0.1200\" exteriorWallWidth=\"0.2500\" "
+                + "compatVersion=\"1\" "
+                + "interiorWallWidth=\"\(number(SyntheticMagicPlanExport.interiorWallWidth))\" "
+                + "exteriorWallWidth=\"0.2500\" "
                 + "id=\"made-up-plan\" uid=\"\(uid())\" type=\"0\" currentFloor=\"0\">")
         line(1, values([("date", "2026-12-05"), ("statistics.interiorWalls", "1")]))
         line(1, "<EmbeddedSymbols>")

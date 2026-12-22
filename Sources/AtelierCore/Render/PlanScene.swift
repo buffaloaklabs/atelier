@@ -75,6 +75,10 @@ public struct PlanScene: Sendable, Equatable {
     public enum StyleClass: String, Sendable, CaseIterable {
         /// The room's floor inside its outline.
         case floor
+        /// A closet's floor, paler than the room's (the blueprint look; decision 1318).
+        case closetFloor
+        /// A closet's outline, thinner than a wall (the blueprint look; decision 1318).
+        case closetWall
         case wall
         /// A door leaf, a sliding panel, or a passage's threshold.
         case opening
@@ -142,6 +146,7 @@ public struct PlanScene: Sendable, Equatable {
     public enum HaloSurface: String, Sendable, Hashable, CaseIterable {
         case ground
         case floor
+        case closetFloor
         case rug
         case feature
         case item
