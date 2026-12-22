@@ -280,8 +280,7 @@
                         Image(decorative: image, scale: 1).resizable().scaledToFill()
                     }
                 }
-                .frame(width: Self.thumbnailSide, height: Self.thumbnailSide)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .croppedThumbnail(width: Self.thumbnailSide, height: Self.thumbnailSide, cornerRadius: 4)
         }
 
         private var dropWell: some View {

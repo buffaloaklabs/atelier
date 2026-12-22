@@ -312,20 +312,107 @@ final class PieceStyleJudgingTests {
         #expect(PieceStyleText.emptyReason(unread)?.hasPrefix("None of the 2 placed pieces") == true)
     }
 
-    @Test func readingWords() {
-        let judged = PieceStyle(
+    private static func judged(
+        typical: [String], compatible: [String] = [], origin: PieceStyle.Origin = .modelRender,
+        model: String = "claude-code:claude-sonnet-5-5", choice: PieceStyle.Choice? = nil,
+        profiles: [DesignProfile] = PieceStyleJudgingTests.profiles
+    ) -> PieceStyle {
+        PieceStyle(
+            choice: choice,
             judged: PieceStyle.Judged(
-                origin: .modelRender,
+                origin: origin,
                 judgment: StandInPieceStyleJudge.judgment(
-                    typical: ["japandi"], compatible: ["modern", "retro"], profiles: Self.profiles),
-                model: "stand-in", promptVersion: 2, sourceSHA256: String(repeating: "a", count: 64), date: Self.date))
+                    typical: typical, compatible: compatible, profiles: profiles),
+                model: model, promptVersion: 2, sourceSHA256: String(repeating: "a", count: 64), date: Self.date))
+    }
+
+    /// The STYLE section over a judged reading: the result, where it came from and that nothing is needed, and quiet
+    /// controls (decision 1399).
+    @Test func readingWords() {
+        let judged = Self.judged(typical: ["japandi"], compatible: ["modern", "retro"])
+        #expect(PieceStyleText.headline(judged, profiles: Self.profiles) == "Japandi")
+        #expect(PieceStyleText.alsoLine(judged, profiles: Self.profiles) == "Also goes with Modern and Retro")
         #expect(
-            PieceStyleText.verdicts(judged, profiles: Self.profiles)
-                == "Typical of Japandi; compatible with Modern and Retro")
-        #expect(PieceStyleText.origin(judged) == "Judged from a picture of its model by stand-in.")
-        let owner = PieceStyle(choice: PieceStyle.Choice(typical: ["retro"], date: Self.date))
-        #expect(PieceStyleText.origin(owner) == "Your choice.")
-        #expect(PieceStyleText.verdicts(owner, profiles: Self.profiles) == "Typical of Retro")
+            PieceStyleText.origin(judged)
+                == "Judged from a picture of its model by Claude Sonnet 5.5. Already in use; change it only if it's wrong."
+        )
+        #expect(PieceStyleText.changeLabel(judged) == "Change…")
+        #expect(PieceStyleText.clearLabel(judged) == nil)
+        #expect(PieceStyleText.judgeLabel(judged, asksForModel: false) == "Judge Again")
+        #expect(PieceStyleText.judgeLabel(judged, asksForModel: true) == "Judge Again…")
+        let photo = Self.judged(typical: ["japandi", "retro"], origin: .photo, model: "stand-in")
+        #expect(PieceStyleText.headline(photo, profiles: Self.profiles) == "Japandi and Retro")
+        #expect(PieceStyleText.alsoLine(photo, profiles: Self.profiles) == nil)
+        #expect(PieceStyleText.origin(photo).hasPrefix("Judged from its photo by stand-in. Already in use"))
+    }
+
+    @Test func readingWordsWithNoTypicalStyle() {
+        let compatible = Self.judged(typical: [], compatible: ["japandi", "modern", "retro"])
+        #expect(PieceStyleText.headline(compatible, profiles: Self.profiles) == "Not typical of any style")
+        #expect(PieceStyleText.alsoLine(compatible, profiles: Self.profiles) == "Goes with Japandi, Modern and Retro")
+        let off = Self.judged(typical: [])
+        #expect(PieceStyleText.headline(off, profiles: Self.profiles) == "Fits none of the styles")
+        #expect(PieceStyleText.alsoLine(off, profiles: Self.profiles) == nil)
+    }
+
+    @Test func ownersChoiceWords() {
+        let choice = PieceStyle.Choice(typical: ["retro"], date: Self.date)
+        let owner = PieceStyle(choice: choice)
+        #expect(PieceStyleText.headline(owner, profiles: Self.profiles) == "Retro")
+        #expect(PieceStyleText.origin(owner) == "Set by you.")
+        #expect(PieceStyleText.changeLabel(owner) == "Change…")
+        #expect(PieceStyleText.clearLabel(owner) == "Clear My Choice")
+        #expect(PieceStyleText.judgeLabel(owner, asksForModel: false) == "Judge Style")
+        let over = Self.judged(typical: ["japandi"], choice: choice)
+        #expect(PieceStyleText.headline(over, profiles: Self.profiles) == "Retro")
+        #expect(PieceStyleText.origin(over) == "Set by you, in place of the judge's reading.")
+        #expect(PieceStyleText.clearLabel(over) == "Use the Judge's Reading")
+        #expect(PieceStyleText.judgeLabel(over, asksForModel: false) == "Judge Again")
+    }
+
+    @Test func noReadingWords() {
+        #expect(PieceStyleText.noStyle == "No style yet.")
+        #expect(PieceStyleText.changeLabel(nil) == "Set It Myself…")
+        #expect(PieceStyleText.clearLabel(nil) == nil)
+        #expect(PieceStyleText.judgeLabel(nil, asksForModel: false) == "Judge Style")
+        #expect(PieceStyleText.judgeLabel(nil, asksForModel: true) == "Judge Style…")
+    }
+
+    /// The personal profile is "your taste" to the owner wherever the studio speaks of a piece's style, and keeps its
+    /// own title in prompts (decision 1399).
+    @Test func thePersonalProfileIsYourTaste() {
+        var personal = Self.profiles[0]
+        personal.id = "owner"
+        personal.title = "The made-up owner's taste"
+        personal.kind = .personal
+        let profiles = Self.profiles + [personal]
+        #expect(PieceStyleText.title(of: personal, starts: true) == "Your taste")
+        #expect(PieceStyleText.title(of: personal, starts: false) == "your taste")
+        #expect(PieceStyleText.title(of: Self.profiles[0], starts: false) == "Japandi")
+        let alone = Self.judged(typical: ["owner"], compatible: ["modern"], profiles: profiles)
+        #expect(PieceStyleText.headline(alone, profiles: profiles) == "Your taste")
+        let both = Self.judged(typical: ["japandi", "owner"], profiles: profiles)
+        #expect(PieceStyleText.headline(both, profiles: profiles) == "Japandi and your taste")
+        let compatible = Self.judged(typical: ["japandi"], compatible: ["modern", "owner"], profiles: profiles)
+        #expect(PieceStyleText.alsoLine(compatible, profiles: profiles) == "Also goes with Modern and your taste")
+        #expect(
+            SuggestionSheetText.piecesStyleLine(personal)
+                == "Ranked partly by your taste, the style closest to your pieces.")
+        #expect(SuggestionSheetText.piecesStyleLine(nil) == nil)
+        #expect(personal.title == "The made-up owner's taste")
+    }
+
+    @Test(arguments: [
+        ("claude-code:claude-sonnet-5-5", "Claude Sonnet 5.5"), ("claude-api:claude-haiku-5-5", "Claude Haiku 5.5"),
+        ("claude-fable-6", "Claude Fable 6"), ("claude-code:claude-opus-4-1-20250805", "Claude Opus 4.1"),
+        ("codex:gpt-6-astra", "GPT-6 Astra"), ("codex:gpt-6.1", "GPT-6.1"),
+        ("antigravity:gemini-4-neon-high", "Gemini 4 Neon High"), ("pcc", "pcc"), ("stand-in", "stand-in"),
+        ("claude-code:claude", "claude-code:claude"),
+        ("claude-code:claude-sonnet-5-5[1m]", "claude-code:claude-sonnet-5-5[1m]"),
+        ("codex:other-model-2", "codex:other-model-2"), ("", ""),
+    ])
+    func modelNamesAreReadable(name: String, words: String) {
+        #expect(ModelNameText.readable(name) == words)
     }
 
     @Test func scriptAppliesReadings() throws {

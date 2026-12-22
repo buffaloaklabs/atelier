@@ -3,7 +3,7 @@ import Foundation
 /// A transport that runs a plugin's requests under the host's policy (decision 916), over any other transport: GET
 /// only, except that a feed which asks for it (`allowsPost`) may POST a body of at most 64 KiB, and a POST is never
 /// followed through a redirect. Every hop (the first request and each redirect) is judged by the `URLGate` and paced,
-/// the body capped, and one total deadline covers all hops. Secret headers are dropped when a redirect changes the
+/// the body capped, and one total deadline covers all hops, not counting the waits for the pacer's turn (decision 1392). Secret headers are dropped when a redirect changes the
 /// host, and every failure's text passes through the redactor. The base transport is asked to report redirects, never
 /// follow them, so no hop escapes the gate.
 public struct PolicedTransport: HTTPTransport {
@@ -60,18 +60,23 @@ public struct PolicedTransport: HTTPTransport {
         let timeout = min(request.timeoutSeconds ?? timeoutSeconds, timeoutSeconds)
         var current = request
         let started = clock()
+        var paced = Duration.zero
         for hop in 0...PluginCeilings.maximumRedirects {
             if case .refused(let why) = gate.verdict(forFetching: current.url) { throw refusal(why) }
             if hop > 0, let hopCheck, let why = await hopCheck.refusal(forHop: current.url, hop: hop) {
                 throw refusal(why)
             }
+            let queued = clock()
             do {
                 try await pacer.wait()
             } catch {
                 throw .canceled
             }
-            // One deadline covers every hop and the pacing between them: a hop gets what is left of it.
-            let elapsed = started.duration(to: clock())
+            paced += queued.duration(to: clock())
+            // One deadline covers every hop: a hop gets what is left of it. A wait for the pacer's turn is the host's
+            // own politeness and does not count, or a pace slower than the deadline would time out every request after
+            // the first (decision 1392).
+            let elapsed = started.duration(to: clock()) - paced
             let spent = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
             let remaining = timeout - spent
             guard remaining > 0 else { throw .timedOut }
