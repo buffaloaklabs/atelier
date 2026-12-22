@@ -260,7 +260,8 @@
             model.selection = ItemSelection(["sofa-1", "plant-1"])
             let lock = Task { await model.apply(.lock(itemID: "plant-1")) }
             // The lock is queued before the removal is asked for.
-            while model.queuedCommitCount == 0 { await Task.yield() }
+            // Or already landed: a loop that saw only the count could miss the commit and never end.
+            while model.queuedCommitCount == 0, model.session?.canUndo == false { await Task.yield() }
             await model.removeSelected()
             await lock.value
             let after = try #require(model.session?.layout)

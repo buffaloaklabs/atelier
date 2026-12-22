@@ -153,7 +153,7 @@ struct SuggestionStoreTests {
         line.append(0x0A)
         let half = line.count / 2
         _ = line.prefix(half).withUnsafeBytes { write(other, $0.baseAddress, $0.count) }
-        let appending = Task.detached { try store.appendJudgment(Self.judgment("p2")) }
+        let appending = Task { try await onItsOwnThread { try store.appendJudgment(Self.judgment("p2")) } }
         try await Task.sleep(for: .milliseconds(200))
         _ = line.dropFirst(half).withUnsafeBytes { write(other, $0.baseAddress, $0.count) }
         #expect(flock(other, LOCK_UN) == 0)
@@ -173,7 +173,7 @@ struct SuggestionStoreTests {
         #expect(old >= 0)
         defer { close(old) }
         #expect(flock(old, LOCK_EX) == 0)
-        let appending = Task.detached { try store.appendJudgment(Self.judgment("p2")) }
+        let appending = Task { try await onItsOwnThread { try store.appendJudgment(Self.judgment("p2")) } }
         try await Task.sleep(for: .milliseconds(200))
         var kept = try JSONLines.compactEncoder.encode(Self.judgment("p1"))
         kept.append(0x0A)
