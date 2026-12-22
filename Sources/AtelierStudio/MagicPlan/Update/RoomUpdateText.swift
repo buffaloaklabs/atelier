@@ -100,28 +100,113 @@ public enum RoomUpdateText {
     }
 
     public static func features(_ plan: RoomUpdatePlan) -> [String] {
-        let byID = Dictionary(plan.proposals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var parts: [String] = []
-        for outcome in plan.features {
+        let parts =
+            plan.features.compactMap { feature($0, in: plan) } + lowered(plan)
+            + notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
+        return parts.isEmpty ? ["none"] : parts
+    }
+
+    /// The lines of `features(_:)` the sheet shows beside its boxes: what is about neither a proposal nor a removal the
+    /// owner may uncheck.
+    public static func featuresWithoutBoxes(_ plan: RoomUpdatePlan) -> [String] {
+        let kept = plan.features.filter { outcome in
             switch outcome {
-            case .added(let featureID, let proposal):
-                let place = byID[proposal].map { " \(self.place(of: $0.feature, in: plan.room))" } ?? ""
-                parts.append("+ \(byID[proposal]?.words ?? featureID) as \(featureID)\(place)")
-            case .moved(let featureID, let proposal, let by):
-                parts.append(
-                    "\(featureID) (\(byID[proposal]?.words ?? "feature")) moved \(Length.feetAndInches(by)) to "
-                        + "MagicPlan's place")
-            case .notBroughtIn(let proposal):
-                guard let found = byID[proposal] else { continue }
-                let why = whyNotBroughtIn(found.placement)
-                let place = found.placement == .placed ? " \(self.place(of: found.feature, in: plan.room))" : ""
-                parts.append("\(found.words)\(matchNote(found).map { " (\($0))" } ?? "")\(place): \(why)")
-            case .onlyInDrawingRoom(let featureID):
-                parts.append("\(featureID) only in Drawing Room, kept")
+            case .added, .moved, .notBroughtIn, .removed: false
+            case .keptThoughGone(_, let variants): !variants.isEmpty
+            case .onlyInDrawingRoom, .keptUnplaced: true
             }
         }
-        parts += notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
-        return parts.isEmpty ? ["none"] : parts
+        return kept.compactMap { feature($0, in: plan) } + lowered(plan)
+            + notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
+    }
+
+    /// The features gone from the plan that the owner may take out or keep, in the room's order, each with whether it is
+    /// taken out.
+    public static func removals(_ plan: RoomUpdatePlan) -> [(featureID: String, isRemoved: Bool)] {
+        plan.features.compactMap { outcome in
+            switch outcome {
+            case .removed(let id): (id, true)
+            case .keptThoughGone(let id, let variants) where variants.isEmpty: (id, false)
+            default: nil
+            }
+        }
+    }
+
+    /// "Remove baseCabinet-3, finished in Hale Navy: no longer in the plan", a removal's box.
+    public static func removal(of featureID: String, in plan: RoomUpdatePlan) -> String {
+        "Remove \(named(featureID, in: plan)): no longer in the plan"
+    }
+
+    /// What applying the update would take out of the room, for a dry run: "Would remove baseCabinet-3, finished in Hale
+    /// Navy". `nil` when nothing.
+    public static func wouldRemove(_ plan: RoomUpdatePlan) -> String? {
+        let ids = removals(plan).filter(\.isRemoved).map(\.featureID)
+        return ids.isEmpty ? nil : "Would remove " + ids.map { named($0, in: plan) }.joined(separator: "; ")
+    }
+
+    /// "in the room as baseCabinet-1", or with how far the plan has it from there when it is more than half a centimeter;
+    /// `nil` for a proposal that is no feature of the room.
+    public static func alreadyInRoom(_ proposal: FeatureProposal, in plan: RoomUpdatePlan) -> String? {
+        guard let id = plan.matchedFeatures[proposal.id], let feature = plan.before.fixedFeature(id) else { return nil }
+        let distance = feature.footprint.center.distance(to: proposal.feature.footprint.center)
+        return "in the room as \(id)"
+            + (distance > RoomUpdatePlan.unchanged ? ", \(Length.feetAndInches(distance)) from the plan's place" : "")
+    }
+
+    /// "takes its run's finish, Hale Navy", for an added feature that does.
+    public static func finishTaken(by featureID: String, in plan: RoomUpdatePlan) -> String? {
+        plan.finishesTaken[featureID].map { "takes its run's finish, \($0)" }
+    }
+
+    private static func feature(_ outcome: RoomUpdatePlan.FeatureOutcome, in plan: RoomUpdatePlan) -> String? {
+        let found = { (id: String) in plan.proposals.first { $0.id == id } }
+        switch outcome {
+        case .added(let id, let proposal):
+            let place = found(proposal).map { " \(self.place(of: $0.feature, in: plan.room))" } ?? ""
+            return "+ \(found(proposal)?.words ?? id) as \(id)\(place)"
+                + (finishTaken(by: id, in: plan).map { "; \($0)" } ?? "")
+        case .moved(let id, let proposal, let by):
+            let subject = "\(id) (\(found(proposal)?.words ?? "feature"))"
+            if plan.before.fixedFeature(id)?.origin == .annotated { return "\(subject) kept where you confirmed it" }
+            return by <= RoomUpdatePlan.unchanged
+                ? "\(subject) is where MagicPlan has it"
+                : "\(subject) moved \(Length.feetAndInches(by)) to MagicPlan's place"
+        case .notBroughtIn(let id):
+            guard let proposal = found(id) else { return nil }
+            if let place = alreadyInRoom(proposal, in: plan) { return "\(proposal.words): \(place), left as it is" }
+            let place = proposal.placement == .placed ? " \(self.place(of: proposal.feature, in: plan.room))" : ""
+            return "\(proposal.words)\(matchNote(proposal).map { " (\($0))" } ?? "")\(place): "
+                + whyNotBroughtIn(proposal.placement)
+        case .onlyInDrawingRoom(let id):
+            return "\(id) only in Drawing Room, kept"
+        case .removed(let id):
+            return "\(named(id, in: plan)): no longer in the plan, removed"
+        case .keptThoughGone(let id, let variants):
+            let why = variants.isEmpty ? "" : " because \(list(variants)) \(variants.count == 1 ? "faces" : "face") it"
+            return "\(id): no longer in the plan, kept\(why)"
+        case .keptUnplaced(let id, let placement):
+            let why =
+                switch placement {
+                case .outsideRoom: "the plan now has it outside the room"
+                case .noPosition: "the plan gives no position for it"
+                case .placed, nil: "the plan still has it, but not as a fixed object Drawing Room can place"
+                }
+            return "\(id) kept as it is: \(why)"
+        }
+    }
+
+    /// "wallCabinet-1 lowered to fit under the ceiling: its bottom at 4′ 4″, 3′ 6″ tall".
+    private static func lowered(_ plan: RoomUpdatePlan) -> [String] {
+        plan.lowered.compactMap { plan.room.fixedFeature($0) }.map {
+            "\($0.id) lowered to fit under the ceiling: its bottom at \(Length.feetAndInches($0.bottom)), "
+                + "\(Length.feetAndInches($0.height)) tall"
+        }
+    }
+
+    /// An old feature's ID, with its finish when it has one: "baseCabinet-3, finished in Hale Navy".
+    private static func named(_ featureID: String, in plan: RoomUpdatePlan) -> String {
+        let finish = plan.before.fixedFeature(featureID).flatMap(FinishText.finish(of:))
+        return featureID + (finish.map { ", finished in \($0)" } ?? "")
     }
 
     /// Why a proposal is not in the room: "outside the room, so not brought in".

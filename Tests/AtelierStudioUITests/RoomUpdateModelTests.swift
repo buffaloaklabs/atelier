@@ -83,6 +83,28 @@
             #expect(model.roomUpdate?.review?.plan.room.ceilingHeight == ceiling.old)
         }
 
+        @Test func anUncheckedRemovalReachesTheReview() async throws {
+            let folder = try temporaryDirectory()
+            let pair = try SyntheticMagicPlanUpdate.pair(
+                of: try fixtureCatalog.room("living-rect").validated(), cabinets: true)
+            try pair.before.write(to: folder.appending(path: "before"))
+            try pair.after.write(to: folder.appending(path: "after"))
+            let library = ImportLibrary(house: house)
+            let record = try library.create(from: folder.appending(path: "before"))
+            let gone = SyntheticMagicPlanUpdate.CabinetUID.gone
+            let slug = try library.add(
+                0, of: record.id, name: "Made-up Living", ceilingHeight: 2.44, roomType: .livingRoom, features: [gone]
+            ).slug
+            let model = StudioModel(house: house, playbook: nil)
+            await model.importFile(at: folder.appending(path: "after"))
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.isEmpty == true)
+            model.setRoomUpdateRemoval("baseCabinet-1", removed: false)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.map(\.id) == ["baseCabinet-1"])
+        }
+
         @Test func aRoomChangedMeanwhileKeepsTheSheetAndSaysSo() async throws {
             let (model, slug) = try await importing()
             model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)

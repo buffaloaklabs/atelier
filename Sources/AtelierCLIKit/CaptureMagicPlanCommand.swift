@@ -29,7 +29,9 @@ extension CaptureCommand {
                 objects, pieces, answers carried and dropped, finishes and what happens to each layout) and, without \
                 --dry-run, applies it: the room replaced in place, a layout that no longer passes repaired into a new \
                 variant beside the old, the room's furniture added to the catalog. Fixed objects are brought in only \
-                with --accept-features. Where a value you set and MagicPlan's number conflict, the command keeps \
+                with --accept-features. A fixed object that came from MagicPlan and is gone from the plan is taken out \
+                of the room, unless a layout faces it; the review names each, and --dry-run says what an update would \
+                remove. Where a value you set and MagicPlan's number conflict, the command keeps \
                 yours unless --take-magicplan is given, and prints each; the app's review instead selects \
                 MagicPlan's when MagicPlan changed its number, so a --dry-run may differ from what the review proposes. \
                 A room matched only by name is updated only with --room naming it or --accept-name-matches. Exit 0 when updated or nothing to update; 1 when an update is refused or fails; \
@@ -287,7 +289,10 @@ extension CaptureCommand {
                             + "yours \(Length.feetAndInches(conflict.old)), MagicPlan's \(Length.feetAndInches(conflict.new))"
                             + (conflict.keepsOld ? " (--take-magicplan takes MagicPlan's)" : ""))
                 }
-                guard !dryRun else { continue }
+                guard !dryRun else {
+                    if let removals = RoomUpdateText.wouldRemove(review.plan) { print("  \(removals).") }
+                    continue
+                }
                 guard review.canApply else {
                     print("  Not updated: the updated room would not validate.", to: &standardError)
                     failed = true

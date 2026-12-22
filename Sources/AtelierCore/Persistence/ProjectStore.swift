@@ -506,10 +506,17 @@ public struct ProjectStore: Sendable {
     /// Every variant's layout as its file holds it, read without validation, so a layout an earlier update left invalid
     /// is read too; a file that does not decode is left out. For the IDs an update must not reuse (decision 1054).
     public func rawLayouts() -> [Layout] {
+        rawLayoutsByVariant().map(\.layout)
+    }
+
+    /// `rawLayouts()`, each with its variant's name, in manifest order.
+    public func rawLayoutsByVariant() -> [(variant: String, layout: Layout)] {
         guard let manifest = try? manifest() else { return [] }
         return manifest.variants.compactMap { info in
-            guard let file = try? checkedFile(info) else { return nil }
-            return try? read(Layout.self, from: file, supported: Layout.currentSchemaVersion)
+            guard let file = try? checkedFile(info),
+                let layout = try? read(Layout.self, from: file, supported: Layout.currentSchemaVersion)
+            else { return nil }
+            return (info.name, layout)
         }
     }
 

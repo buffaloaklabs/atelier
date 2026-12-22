@@ -1,17 +1,24 @@
 import AtelierCore
 import Foundation
 
-/// What the owner decides on a room update's review (decisions 1043 and 1052): for each conflicting value, whether to
-/// keep theirs, where they changed the default; and which proposed features to bring in. Empty means every default.
+/// What the owner decides on a room update's review (decisions 1043, 1052 and 1375): for each conflicting value, whether
+/// to keep theirs, where they changed the default; which proposed features to bring in; and which features gone from the
+/// plan to take out. Empty means every default.
 public struct RoomUpdateChoices: Sendable, Equatable {
     /// A value, by the updated room's IDs, to whether the owner's old value is kept over MagicPlan's new one.
     public var keepOld: [UnconfirmedValue: Bool]
     /// A feature proposal's ID to whether it is brought in, where the owner changed its box.
     public var features: [String: Bool]
+    /// The ID of a feature gone from the plan to whether it is taken out, where the owner changed its box; true by
+    /// default.
+    public var removals: [String: Bool]
 
-    public init(keepOld: [UnconfirmedValue: Bool] = [:], features: [String: Bool] = [:]) {
+    public init(
+        keepOld: [UnconfirmedValue: Bool] = [:], features: [String: Bool] = [:], removals: [String: Bool] = [:]
+    ) {
         self.keepOld = keepOld
         self.features = features
+        self.removals = removals
     }
 
     public static let defaults = RoomUpdateChoices()
@@ -83,12 +90,30 @@ public struct RoomUpdatePlan: Sendable {
     }
 
     /// What happens to a feature: a proposal brought in as a new feature, an old feature moved to MagicPlan's place, a
-    /// proposal left out, or an old feature MagicPlan lacks.
+    /// proposal left out, an old feature that never came from MagicPlan, or one that did and is no longer placed there
+    /// (decision 1375).
     public enum FeatureOutcome: Sendable, Equatable {
         case added(featureID: String, proposal: String)
         case moved(featureID: String, proposal: String, by: Double)
         case notBroughtIn(proposal: String)
         case onlyInDrawingRoom(featureID: String)
+        /// It came from MagicPlan, is gone from the plan, and is taken out.
+        case removed(featureID: String)
+        /// It is gone from the plan and kept: the owner unchecked its removal, or the variants `namedBy` face it.
+        case keptThoughGone(featureID: String, namedBy: [String])
+        /// The plan still has it but cannot place it, so it is kept: `placement` is its proposal's, `nil` when it is no
+        /// longer read as a fixed object.
+        case keptUnplaced(featureID: String, placement: FeatureProposal.Placement?)
+
+        /// The room's feature it is about; `nil` for a proposal left out.
+        public var featureID: String? {
+            switch self {
+            case .added(let id, _), .moved(let id, _, _), .onlyInDrawingRoom(let id), .removed(let id),
+                .keptThoughGone(let id, _), .keptUnplaced(let id, _):
+                id
+            case .notBroughtIn: nil
+            }
+        }
     }
 
     /// The first rule that matched the rooms.
@@ -108,6 +133,12 @@ public struct RoomUpdatePlan: Sendable {
     public var proposals: [FeatureProposal]
     public var accepted: Set<String>
     public var features: [FeatureOutcome]
+    /// Each placed proposal that is a feature the room already has, to that feature's ID, brought in or not.
+    public var matchedFeatures: [String: String]
+    /// An added feature's ID to the finish it took from its run, in words (decision 1375).
+    public var finishesTaken: [String: String]
+    /// The features lowered, or cut to the ceiling's height, to fit under the updated room's ceiling.
+    public var lowered: [String]
     /// Wall- and ceiling-mounted objects not brought over.
     public var wallMounted: Int
     /// Placed symbols the table does not name, counted and not brought over.
@@ -139,12 +170,13 @@ public struct RoomUpdatePlan: Sendable {
     /// `oldUnconfirmed`, the values the old room's import record still lists as unmeasured, `previous`, what MagicPlan
     /// said at that import, `reading`, the found room's fixed objects, `usedIDs`, every ID the room, its variants'
     /// references and its earlier rooms have used, which no new element takes (decision 1054), `closetItems`, how many
-    /// items stand in each closet by its ID, and the owner's `choices`.
+    /// items stand in each closet by its ID, `facing`, the variants with a focal point on each feature, by its ID, and
+    /// the owner's `choices`.
     public static func make(
         old: Room, oldUnconfirmed: [UnconfirmedValue], previous previousImport: PreviousImport? = nil,
         found: FoundRoom,
         reading: FeatureReading, match: RoomUpdateMatch, usedIDs: Set<String> = [],
-        closetItems: [String: Int] = [:], choices: RoomUpdateChoices = .defaults
+        closetItems: [String: Int] = [:], facing: [String: [String]] = [:], choices: RoomUpdateChoices = .defaults
     ) -> RoomUpdatePlan {
         let correspondence = RoomCorrespondence.make(old: old, new: found.room, usedIDs: usedIDs)
         var room = correspondence.aligned
@@ -336,64 +368,12 @@ public struct RoomUpdatePlan: Sendable {
             room.surfaces = kept.isEmpty ? nil : kept.sorted(by: room.walls)
         }
 
-        // Fixed features (decision 1045).
-        var features = old.fixedFeatures
-        var outcomes: [FeatureOutcome] = []
-        var accepted = Set<String>()
-        var claimed = Set<String>()
-        var proposals = reading.proposals
-        var numbers = FeatureNumbers(room: old, usedIDs: usedIDs)
-        for index in proposals.indices {
-            proposals[index].feature.footprint.center = proposals[index].feature.footprint.center + correspondence.shift
-            let proposal = proposals[index]
-            let isIn = proposal.placement == .placed && (choices.features[proposal.id] ?? proposal.isCheckedByDefault)
-            // Only a placed proposal can be an old feature (decision 1055).
-            let twin = features.indices.filter { proposal.placement == .placed && !claimed.contains(features[$0].id) }
-                .filter {
-                    features[$0].kind == proposal.feature.kind
-                        && features[$0].footprint.center.distance(to: proposal.feature.footprint.center) <= sameFeature
-                }.min {
-                    features[$0].footprint.center.distance(to: proposal.feature.footprint.center)
-                        < features[$1].footprint.center.distance(to: proposal.feature.footprint.center)
-                }
-            if let twin { claimed.insert(features[twin].id) }
-            guard isIn else {
-                outcomes.append(.notBroughtIn(proposal: proposal.id))
-                continue
-            }
-            accepted.insert(proposal.id)
-            if let twin {
-                let distance = features[twin].footprint.center.distance(to: proposal.feature.footprint.center)
-                // A feature the owner confirmed keeps its footprint, height and origin (decision 1055).
-                if features[twin].origin != .annotated {
-                    features[twin].footprint = proposal.feature.footprint
-                    features[twin].height = proposal.feature.height
-                    features[twin].origin = proposal.feature.origin
-                }
-                outcomes.append(.moved(featureID: features[twin].id, proposal: proposal.id, by: distance))
-            } else {
-                let feature = numbers.named(proposal.feature)
-                features.append(feature)
-                outcomes.append(.added(featureID: feature.id, proposal: proposal.id))
-            }
-        }
-        for feature in old.fixedFeatures where !claimed.contains(feature.id) {
-            outcomes.append(.onlyInDrawingRoom(featureID: feature.id))
-        }
-        let outline = room.outlinePolygon
-        room.fixedFeatures = features.filter { feature in
-            guard outline.contains(feature.footprint.shape, tolerance: 0.01) else {
-                dropped.append(DroppedAnswer(what: feature.id, why: "the new outline no longer holds it"))
-                outcomes.removeAll {
-                    switch $0 {
-                    case .onlyInDrawingRoom(let id), .added(let id, _), .moved(let id, _, _): id == feature.id
-                    case .notBroughtIn: false
-                    }
-                }
-                return false
-            }
-            return true
-        }
+        // Fixed features (decisions 1045 and 1375), under the ceiling settled above.
+        let features = FeatureUpdate.make(
+            old: old, room: room, reading: reading, shift: correspondence.shift, usedIDs: usedIDs, facing: facing,
+            choices: choices)
+        room.fixedFeatures = features.features
+        dropped += features.dropped
 
         // MagicPlan's proposals, by the updated room's IDs, for doors still without a swing.
         var magicPlanProposals = MagicPlanProposals(roomType: found.proposals.roomType, swings: [:])
@@ -419,8 +399,9 @@ public struct RoomUpdatePlan: Sendable {
         return RoomUpdatePlan(
             match: match, correspondence: correspondence, before: old, room: normalized, issues: issues,
             walls: wallChanges(old: old, correspondence: correspondence), ceiling: ceiling, openings: openingChanges,
-            proposals: proposals, accepted: accepted, features: outcomes, wallMounted: reading.wallMounted,
-            otherObjects: reading.others,
+            proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
+            matchedFeatures: features.matches, finishesTaken: features.finishesTaken, lowered: features.lowered,
+            wallMounted: reading.wallMounted, otherObjects: reading.others,
             conflicts: conflicts, carried: carried, dropped: dropped, closetsCarried: closetsCarried,
             finishesCarried: finishesCarried, finishesDropped: finishesDropped, unconfirmed: unconfirmed,
             magicPlanProposals: magicPlanProposals,

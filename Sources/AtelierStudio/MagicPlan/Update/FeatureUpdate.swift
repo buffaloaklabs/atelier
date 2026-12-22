@@ -1,0 +1,222 @@
+import AtelierCore
+import Foundation
+
+extension FixedFeature.Kind {
+    /// The kinds of old feature a proposal of this kind may be (decision 1375): a built-in and the cabinet kinds are one
+    /// family, since cabinets came in as `builtIn` before they had kinds; any other kind is alone.
+    var updateFamily: Set<FixedFeature.Kind> {
+        self == .builtIn || isCabinetry ? Set(Self.allCases.filter { $0 == .builtIn || $0.isCabinetry }) : [self]
+    }
+}
+
+/// What a room update does with the room's fixed features (decisions 1045, 1055 and 1375).
+struct FeatureUpdate {
+    /// The updated room's features: the old ones kept, in their order, then those added.
+    var features: [FixedFeature]
+    /// The proposals in the updated room's frame and under its ceiling.
+    var proposals: [FeatureProposal]
+    var accepted = Set<String>()
+    var outcomes: [RoomUpdatePlan.FeatureOutcome] = []
+    /// A proposal's ID to the ID of the old feature it is.
+    var matches: [String: String] = [:]
+    var finishesTaken: [String: String] = [:]
+    var lowered: [String] = []
+    var dropped: [DroppedAnswer] = []
+
+    /// The features of `old` updated from `reading`, whose proposals `shift` moves into the old frame, for `room`, the
+    /// updated room with its outline, walls and ceiling settled. `facing` holds the variants with a focal point on each
+    /// feature.
+    static func make(
+        old: Room, room: Room, reading: FeatureReading, shift: Vec2, usedIDs: Set<String>,
+        facing: [String: [String]], choices: RoomUpdateChoices
+    ) -> FeatureUpdate {
+        var update = FeatureUpdate(features: old.fixedFeatures, proposals: reading.proposals)
+        for index in update.proposals.indices {
+            update.proposals[index].feature.footprint.center = update.proposals[index].feature.footprint.center + shift
+            _ = fit(&update.proposals[index].feature, under: room.ceilingHeight)
+        }
+        let twins = twins(of: update.proposals, among: old.fixedFeatures, inPlan: reading.furnitureUIDs)
+        update.bringIn(
+            twins: twins, numbers: FeatureNumbers(room: old, usedIDs: usedIDs), inPlan: reading.furnitureUIDs,
+            choices: choices)
+        update.settleUnmatched(
+            of: old, claimed: Set(twins.values), reading: reading, facing: facing, choices: choices)
+        update.dropOutside(of: room.outlinePolygon)
+        update.takeRunFinishes(walls: room.walls)
+        for index in update.features.indices where fit(&update.features[index], under: room.openingLimit) {
+            update.lowered.append(update.features[index].id)
+        }
+        return update
+    }
+
+    // MARK: Matching
+
+    /// The old feature each placed proposal is, both by index: the one with its uid; then, of the pairs left, the
+    /// nearest first, an old feature of the proposal's `updateFamily` within `RoomUpdatePlan.sameFeature` whose own uid,
+    /// if any, is gone from the plan. A cabinet that hangs is never one that stands: the one is over the other.
+    private static func twins(
+        of proposals: [FeatureProposal], among old: [FixedFeature], inPlan uids: Set<String>
+    ) -> [Int: Int] {
+        // Only a placed proposal can be an old feature (decision 1055).
+        let placed = proposals.indices.filter { proposals[$0].placement == .placed }
+        var twins: [Int: Int] = [:]
+        for index in placed {
+            guard let uid = proposals[index].feature.sourceUID else { continue }
+            if let twin = old.firstIndex(where: { $0.sourceUID == uid }) { twins[index] = twin }
+        }
+        var claimed = Set(twins.values)
+        var pairs: [(distance: Double, proposal: Int, feature: Int)] = []
+        for index in placed where twins[index] == nil {
+            let proposal = proposals[index].feature
+            for (candidate, feature) in old.enumerated() where !claimed.contains(candidate) {
+                guard proposal.kind.updateFamily.contains(feature.kind), sharesLevel(proposal, feature),
+                    feature.sourceUID.map({ !uids.contains($0) }) ?? true
+                else { continue }
+                let distance = feature.footprint.center.distance(to: proposal.footprint.center)
+                if distance <= RoomUpdatePlan.sameFeature { pairs.append((distance, index, candidate)) }
+            }
+        }
+        for pair in pairs.sorted(by: { ($0.distance, $0.proposal, $0.feature) < ($1.distance, $1.proposal, $1.feature) }
+        )
+        where twins[pair.proposal] == nil && !claimed.contains(pair.feature) {
+            twins[pair.proposal] = pair.feature
+            claimed.insert(pair.feature)
+        }
+        return twins
+    }
+
+    /// Whether both hang or both stand, for a proposal of the cabinet family; true when the old one does not say, and
+    /// for every other kind.
+    private static func sharesLevel(_ proposal: FixedFeature, _ old: FixedFeature) -> Bool {
+        guard proposal.kind.updateFamily.count > 1 else { return true }
+        func hangs(_ feature: FixedFeature) -> Bool { feature.kind == .wallCabinet || feature.isOverhead }
+        if old.kind == .builtIn, !old.blocksFloor, old.elevation == nil { return true }
+        return hangs(proposal) == hangs(old)
+    }
+
+    // MARK: Outcomes
+
+    /// Adds each accepted proposal or gives its place to the old feature it is.
+    private mutating func bringIn(
+        twins: [Int: Int], numbers: FeatureNumbers, inPlan uids: Set<String>, choices: RoomUpdateChoices
+    ) {
+        var numbers = numbers
+        for (index, proposal) in proposals.enumerated() {
+            let twin = twins[index]
+            if let twin { matches[proposal.id] = features[twin].id }
+            guard proposal.placement == .placed, choices.features[proposal.id] ?? proposal.isCheckedByDefault else {
+                outcomes.append(.notBroughtIn(proposal: proposal.id))
+                continue
+            }
+            accepted.insert(proposal.id)
+            if let twin {
+                let distance = features[twin].footprint.center.distance(to: proposal.feature.footprint.center)
+                features[twin] = Self.updated(features[twin], from: proposal.feature, inPlan: uids)
+                outcomes.append(.moved(featureID: features[twin].id, proposal: proposal.id, by: distance))
+            } else {
+                let feature = numbers.named(proposal.feature)
+                features.append(feature)
+                outcomes.append(.added(featureID: feature.id, proposal: proposal.id))
+            }
+        }
+    }
+
+    /// `old` as `proposal` gives it, with its ID and finishes. One the owner confirmed keeps its place, size, level and
+    /// origin (decision 1055).
+    private static func updated(
+        _ old: FixedFeature, from proposal: FixedFeature, inPlan uids: Set<String>
+    ) -> FixedFeature {
+        var feature = old
+        if feature.kind == .builtIn, proposal.kind.isCabinetry,
+            feature.counterFinish == nil || proposal.kind.takesCounter
+        {
+            feature.kind = proposal.kind
+        }
+        // A uid gone from the plan names nothing any more.
+        if feature.sourceUID.map({ !uids.contains($0) }) ?? true {
+            feature.sourceUID = proposal.sourceUID ?? feature.sourceUID
+        }
+        guard feature.origin != .annotated else { return feature }
+        feature.footprint = proposal.footprint
+        feature.height = proposal.height
+        feature.blocksFloor = proposal.blocksFloor
+        feature.elevation = proposal.elevation
+        feature.origin = proposal.origin
+        return feature
+    }
+
+    /// Takes out each old feature no proposal is and whose uid no furniture of the found room has, unless the owner
+    /// keeps it or a layout faces it; the others stay, each with why. A reading with no proposal takes out nothing.
+    private mutating func settleUnmatched(
+        of old: Room, claimed: Set<Int>, reading: FeatureReading, facing: [String: [String]],
+        choices: RoomUpdateChoices
+    ) {
+        var removed = Set<String>()
+        for (index, feature) in old.fixedFeatures.enumerated() where !claimed.contains(index) {
+            guard let uid = feature.sourceUID, !reading.proposals.isEmpty else {
+                outcomes.append(.onlyInDrawingRoom(featureID: feature.id))
+                continue
+            }
+            if reading.furnitureUIDs.contains(uid) {
+                let proposal = reading.proposals.first { $0.feature.sourceUID == uid }
+                outcomes.append(.keptUnplaced(featureID: feature.id, placement: proposal?.placement))
+            } else if let variants = facing[feature.id], !variants.isEmpty {
+                outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: variants))
+            } else if choices.removals[feature.id] ?? true {
+                outcomes.append(.removed(featureID: feature.id))
+                removed.insert(feature.id)
+            } else {
+                outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: []))
+            }
+        }
+        features.removeAll { removed.contains($0.id) }
+    }
+
+    /// Drops and names each feature the new outline no longer holds.
+    private mutating func dropOutside(of outline: Polygon) {
+        let outside = features.filter { !outline.contains($0.footprint.shape, tolerance: 0.01) }
+        guard !outside.isEmpty else { return }
+        for feature in outside {
+            let finish = FinishText.finish(of: feature).map { ", finished in \($0)" } ?? ""
+            dropped.append(DroppedAnswer(what: feature.id + finish, why: "the new outline no longer holds it"))
+        }
+        let ids = Set(outside.map(\.id))
+        features.removeAll { ids.contains($0.id) }
+        outcomes.removeAll { $0.featureID.map(ids.contains) ?? false }
+    }
+
+    /// Gives each added feature the finishes that every other member of its kind in its run had before the update, when
+    /// they all have the same.
+    private mutating func takeRunFinishes(walls: [Wall]) {
+        let added = Set(
+            outcomes.compactMap { outcome -> String? in
+                if case .added(let id, _) = outcome { id } else { nil }
+            })
+        guard !added.isEmpty else { return }
+        let runs = CabinetRuns.find(among: features, walls: walls)
+        for index in features.indices where added.contains(features[index].id) {
+            let feature = features[index]
+            guard let run = runs.first(where: { $0.memberIDs.contains(feature.id) }) else { continue }
+            let others = features.filter {
+                run.memberIDs.contains($0.id) && !added.contains($0.id) && $0.kind == feature.kind
+            }
+            guard let first = others.first,
+                others.allSatisfy({ $0.bodyFinish == first.bodyFinish && $0.counterFinish == first.counterFinish })
+            else { continue }
+            features[index].bodyFinish = first.bodyFinish
+            features[index].counterFinish = first.counterFinish
+            finishesTaken[feature.id] = FinishText.finish(of: features[index])
+        }
+    }
+
+    // MARK: The ceiling
+
+    /// Lowers `feature`, one with an elevation, until its top is at `ceiling`, and cuts it to the ceiling's height when
+    /// it is taller than the room. False when it fits already, to the 1 cm `Room.validated()` allows.
+    private static func fit(_ feature: inout FixedFeature, under ceiling: Double) -> Bool {
+        guard feature.elevation != nil, feature.top > ceiling + 0.01 else { return false }
+        feature.height = min(feature.height, ceiling)
+        feature.elevation = ceiling - feature.height
+        return true
+    }
+}

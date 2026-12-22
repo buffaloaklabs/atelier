@@ -94,7 +94,8 @@
             }
         }
 
-        /// A box per proposal MagicPlan places, checked as the plan brings it in; then the rest of the section.
+        /// A box per proposal MagicPlan places, checked as the plan brings it in, and one per feature gone from the plan,
+        /// checked when it is taken out; then the rest of the section.
         @ViewBuilder
         private func features(_ review: RoomUpdateReview) -> some View {
             ForEach(review.plan.proposals) { proposal in
@@ -103,24 +104,36 @@
                         get: { review.plan.accepted.contains(proposal.id) },
                         set: { model.setRoomUpdateFeature(proposal.id, included: $0) })
                 ) {
-                    Text(featureLabel(proposal))
+                    Text(featureLabel(proposal, in: review.plan))
                         .foregroundStyle(colors.text)
                 }
                 .disabled(proposal.placement != .placed || state.isChecking)
             }
-            lines(
-                RoomUpdateText.features(review.plan).filter { part in
-                    part.contains("only in Drawing Room") || part.hasSuffix("not brought over")
-                })
+            ForEach(RoomUpdateText.removals(review.plan), id: \.featureID) { removal in
+                Toggle(
+                    isOn: Binding(
+                        get: { removal.isRemoved },
+                        set: { model.setRoomUpdateRemoval(removal.featureID, removed: $0) })
+                ) {
+                    Text(RoomUpdateText.removal(of: removal.featureID, in: review.plan))
+                        .foregroundStyle(colors.text)
+                }
+                .disabled(state.isChecking)
+            }
+            lines(RoomUpdateText.featuresWithoutBoxes(review.plan))
         }
 
-        private func featureLabel(_ proposal: FeatureProposal) -> String {
+        private func featureLabel(_ proposal: FeatureProposal, in plan: RoomUpdatePlan) -> String {
             var label =
                 "\(proposal.words), \(Length.feetAndInches(proposal.feature.footprint.width)) × "
                 + "\(Length.feetAndInches(proposal.feature.footprint.depth))"
             if let note = RoomUpdateText.matchNote(proposal) { label += " · \(note)" }
-            if proposal.placement == .placed, let room = state.review?.plan.room {
-                label += " · " + RoomUpdateText.place(of: proposal.feature, in: room)
+            if proposal.placement == .placed {
+                label += " · " + RoomUpdateText.place(of: proposal.feature, in: plan.room)
+            }
+            if let inRoom = RoomUpdateText.alreadyInRoom(proposal, in: plan) { label += " · \(inRoom)" }
+            for case .added(let id, proposal.id) in plan.features {
+                if let finish = RoomUpdateText.finishTaken(by: id, in: plan) { label += " · \(finish)" }
             }
             switch proposal.placement {
             case .placed: if !proposal.heightFromFile { label += " · height to confirm" }

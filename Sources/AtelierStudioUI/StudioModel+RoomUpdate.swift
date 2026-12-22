@@ -64,6 +64,13 @@
             readRoomUpdate()
         }
 
+        /// Takes the feature `id`, gone from the plan, out of the room or keeps it, and reads the review again.
+        func setRoomUpdateRemoval(_ id: String, removed: Bool) {
+            guard roomUpdate != nil else { return }
+            roomUpdate!.choices.removals[id] = removed
+            readRoomUpdate()
+        }
+
         /// Keeps the owner's old `value` over MagicPlan's, or not, and reads the review again.
         func setRoomUpdateKeepsOld(_ value: UnconfirmedValue, _ keepsOld: Bool) {
             guard roomUpdate != nil else { return }

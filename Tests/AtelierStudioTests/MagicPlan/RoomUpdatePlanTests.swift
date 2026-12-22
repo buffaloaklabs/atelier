@@ -300,7 +300,9 @@ struct RoomUpdatePlanTests {
         setup.old.fixedFeatures = [old]
         setup.reading.proposals[index].placement = .noPosition
         let plan = plan(setup, choices: accepting(setup))
-        #expect(plan.features.contains(.onlyInDrawingRoom(featureID: "fireplace-1")))
+        // The plan still has it, so it stays and the review says why (decision 1375).
+        #expect(plan.features.contains(.keptUnplaced(featureID: "fireplace-1", placement: .noPosition)))
+        #expect(plan.room.fixedFeature("fireplace-1") == old)
     }
 
     // MARK: Order and IDs (decisions 1053 and 1054)

@@ -118,7 +118,7 @@ public enum RoomUpdater {
             old: old, oldUnconfirmed: pending.unconfirmed,
             previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,
             reading: reading, match: match, usedIDs: usedIDs(store),
-            closetItems: closetItems(store, in: old), choices: choices)
+            closetItems: closetItems(store, in: old), facing: variantsFacingFeatures(store), choices: choices)
         let layouts = checkingLayouts ? RoomUpdateLayouts.check(store: store, plan: plan) : []
         var review = RoomUpdateReview(
             recordID: record.id, importedAt: record.importedAt, found: found, plan: plan, layouts: layouts,
@@ -161,6 +161,19 @@ public enum RoomUpdater {
             ids.formUnion((room.closets ?? []).map(\.id))
         }
         return ids
+    }
+
+    /// The variants whose layout has a zone with its focal point on a fixed feature, valid or not, by the feature's ID, in
+    /// manifest order (decision 1375).
+    static func variantsFacingFeatures(_ store: ProjectStore) -> [String: [String]] {
+        var facing: [String: [String]] = [:]
+        for (variant, layout) in store.rawLayoutsByVariant() {
+            let ids = layout.zones.compactMap { zone -> String? in
+                if case .feature(let id) = zone.focalPoint { id } else { nil }
+            }
+            for id in Set(ids) { facing[id, default: []].append(variant) }
+        }
+        return facing
     }
 
     /// How many items stand in each closet of `room`, by the closet's ID: an item in several of the room's layouts, by its

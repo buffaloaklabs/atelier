@@ -20,6 +20,9 @@ import Foundation
 ///   outlet among the wall items;
 /// - a sofa and an armchair, for the catalog.
 ///
+/// With `cabinets`, the before plan also has three base cabinets along the south wall, and in the after plan one is where
+/// it was, one moved 1 m to stand beside it, one is gone, and a new one ends the run (decision 1375).
+///
 /// The room's uid and each kept opening's instance uid are the same in both plans.
 public enum SyntheticMagicPlanUpdate {
     /// The room's made-up `floorRoom` uid in both plans.
@@ -37,8 +40,17 @@ public enum SyntheticMagicPlanUpdate {
         }
     }
 
-    /// The before and after plans of `room`, a validated rectangle laid out as `living-rect` is.
-    public static func pair(of room: Room) throws(PairError) -> (
+    /// The made-up uids of the cabinets `cabinets` adds.
+    public enum CabinetUID {
+        public static let kept = "a17e0201.00000201"
+        public static let moved = "a17e0202.00000202"
+        public static let gone = "a17e0203.00000203"
+        public static let added = "a17e0204.00000204"
+    }
+
+    /// The before and after plans of `room`, a validated rectangle laid out as `living-rect` is, with cabinets when
+    /// `cabinets`.
+    public static func pair(of room: Room, cabinets: Bool = false) throws(PairError) -> (
         before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport
     ) {
         let xs = room.outline.map(\.x)
@@ -141,6 +153,24 @@ public enum SyntheticMagicPlanUpdate {
                 "armchair", width: 0.85, depth: 0.8, height: 0.95, at: local(minX + 1, minZ + 2),
                 uid: "a17e0104.00000104"),
         ]
+        if cabinets {
+            // Along the south wall west of the jog, each 0.5 m wide with its center `x` along it.
+            func cabinet(_ uid: String, x: Double, from corner: Vec2) -> SyntheticMagicPlanExport.FurnitureSpec {
+                .plain(
+                    "basecabinet", width: 0.5, depth: 0.6, height: 0.9, at: Vec2(x: minX + x, z: maxZ - 0.3) - corner,
+                    angle: .pi, uid: uid)
+            }
+            let beforeCorner = Vec2(x: minX, z: minZ)
+            before.furniture = [
+                cabinet(CabinetUID.kept, x: 0.45, from: beforeCorner),
+                cabinet(CabinetUID.moved, x: 1.95, from: beforeCorner),
+                cabinet(CabinetUID.gone, x: 3.45, from: beforeCorner),
+            ]
+            after.furniture += [
+                cabinet(CabinetUID.kept, x: 0.45, from: corner), cabinet(CabinetUID.moved, x: 0.95, from: corner),
+                cabinet(CabinetUID.added, x: 1.45, from: corner),
+            ]
+        }
         let name = "Made-up Floor"
         return (
             SyntheticMagicPlanExport(floors: [.init(floorType: 0, floorName: name, rooms: [before])]),
