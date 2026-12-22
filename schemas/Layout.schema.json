@@ -50,6 +50,56 @@
       ],
       "type" : "object"
     },
+    "FindingIdentity" : {
+      "additionalProperties" : false,
+      "description" : "Which finding: its rule, its telling key, its subject's IDs, sorted, the closet it is about, absent for the room's own, and its place among findings of the rule about the same subject, absent when 0.",
+      "properties" : {
+        "closetID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "featureIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "itemIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "key" : {
+          "description" : "The telling measurement's key; empty for a finding with no measurement.",
+          "type" : "string"
+        },
+        "occurrence" : {
+          "type" : "integer"
+        },
+        "openingIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "ruleID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "featureIDs",
+        "itemIDs",
+        "key",
+        "openingIDs",
+        "ruleID"
+      ],
+      "type" : "object"
+    },
     "FocalPoint" : {
       "oneOf" : [
         {
@@ -127,6 +177,68 @@
           "type" : "object"
         }
       ]
+    },
+    "IgnoredFinding" : {
+      "additionalProperties" : false,
+      "description" : "A finding the owner chose to ignore in this layout, and what it was when they did.",
+      "properties" : {
+        "acceptedItemIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
+        "acceptedOpeningIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
+        "identity" : {
+          "$ref" : "#/$defs/FindingIdentity"
+        },
+        "ignoredAt" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "note" : {
+          "description" : "The owner's words, at most 500 characters.",
+          "type" : "string"
+        },
+        "problems" : {
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
+        "score" : {
+          "description" : "A soft finding's score when ignored.",
+          "type" : "number"
+        },
+        "unit" : {
+          "enum" : [
+            "meters",
+            "degrees",
+            "ratio"
+          ],
+          "type" : "string"
+        },
+        "value" : {
+          "description" : "The keyed measurement's value when ignored.",
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "identity",
+        "ignoredAt"
+      ],
+      "type" : "object"
     },
     "ItemSize" : {
       "additionalProperties" : false,
@@ -1019,11 +1131,18 @@
   },
   "$schema" : "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties" : false,
-  "description" : "One design for a room: the items placed in it and the zones they serve, and any floor and wall finishes and window coverings it proposes instead of the room's.",
+  "description" : "One design for a room: the items placed in it and the zones they serve, any floor and wall finishes and window coverings it proposes instead of the room's, and the rule findings the owner chose to ignore in it.",
   "properties" : {
     "id" : {
       "pattern" : "^\\S+$",
       "type" : "string"
+    },
+    "ignoredFindings" : {
+      "items" : {
+        "$ref" : "#/$defs/IgnoredFinding"
+      },
+      "minItems" : 1,
+      "type" : "array"
     },
     "items" : {
       "items" : {

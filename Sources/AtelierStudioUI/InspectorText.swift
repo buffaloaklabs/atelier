@@ -116,12 +116,13 @@
             var namesRule: Bool
         }
 
-        /// The findings the inspector lists, split in two: those that need attention (failing, or changed by the last
-        /// edit), in `ReportDelta`'s order or with no delta failing first in catalog order; and the rest, passing or
-        /// deferred, which the inspector folds into a count. Findings not applicable on both sides are left out. In
-        /// each part a rule's findings stand together where its first one stands, and only the first names the rule.
+        /// The findings the inspector lists, split in three: those that need attention (failing, or changed by the last
+        /// edit), in `ReportDelta`'s order or with no delta failing first in catalog order; the rest, passing or
+        /// deferred, which the inspector folds into a count; and those ignored now, which the Ignored group lists
+        /// (decision 1413). Findings not applicable on both sides are left out, as is one that was ignored and is gone.
+        /// In each part a rule's findings stand together where its first one stands, and only the first names the rule.
         static func findings(_ report: RuleReport, delta: ReportDelta?)
-            -> (attention: [FindingLine], passing: [FindingLine])
+            -> (attention: [FindingLine], passing: [FindingLine], ignored: [FindingLine])
         {
             let all: [ReportDelta.FindingChange]
             if let delta {
@@ -129,15 +130,36 @@
                     (change.after ?? change.before)?.status != .notApplicable || change.change != .unchanged
                 }
             } else {
-                let shown = report.findings.filter { $0.status != .notApplicable }
-                let failing = shown.filter { $0.status == .fail }
-                let rest = shown.filter { $0.status != .fail }
-                all = (failing + rest).map { ReportDelta.FindingChange(change: .unchanged, before: $0, after: $0) }
+                let shown = zip(report.findings, report.findingIdentities).filter { $0.0.status != .notApplicable }
+                let failing = shown.filter { $0.0.status == .fail }
+                let rest = shown.filter { $0.0.status != .fail }
+                all = (failing + rest).map { finding, identity in
+                    ReportDelta.FindingChange(change: .unchanged, before: finding, after: finding, identity: identity)
+                }
             }
             let needsAttention = { (change: ReportDelta.FindingChange) in
                 change.change != .unchanged || (change.after ?? change.before)?.status == .fail
             }
-            return (grouped(all.filter(needsAttention)), grouped(all.filter { !needsAttention($0) }))
+            let judged = all.filter { ($0.after ?? $0.before)?.status != .ignored }
+            return (
+                grouped(judged.filter(needsAttention)), grouped(judged.filter { !needsAttention($0) }),
+                grouped(all.filter { $0.after?.status == .ignored })
+            )
+        }
+
+        /// The help on the score card's "2 ignored": "Without them: 0.77, invalid". `nil` for a report that ignores
+        /// nothing, or that did not score, as during a drag.
+        static func withoutIgnores(_ report: RuleReport) -> String? {
+            guard let score = report.softScoreWithoutIgnores, let isValid = report.isValidWithoutIgnores else {
+                return nil
+            }
+            return "Without them: \(InspectorText.score(score)), \(isValid ? "valid" : "invalid")"
+        }
+
+        /// How an ignored finding got worse, for its row: "Worse than when you ignored it: it was 0′ 5½″ and is now
+        /// 0′ 8½″.", as the finding's message says it.
+        static func worse(_ reason: String) -> String {
+            "Worse than when you ignored it: \(reason)."
         }
 
         /// Gathers each rule's findings where its first one stands, keeping their order, and names the rule once.

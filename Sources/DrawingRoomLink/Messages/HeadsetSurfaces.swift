@@ -4,12 +4,14 @@ import Foundation
 /// What the anchored viewer is sent of a room's and a layout's finishes (decision 1186). The headset never draws the
 /// floor and stretches every image it draws, and a headset running an older build refuses a room at version 9 or a
 /// layout at version 7 and reads a floor's image as missing; so the Mac sends a copy with every floor image removed and
-/// every tiled image removed from its finish, the color kept.
+/// every tiled image removed from its finish, the color kept. The layout's ignored findings, which the headset never
+/// reads, are removed too, since they raise a layout to `Layout.ignoredFindingsSchemaVersion` (decision 1403).
 public enum HeadsetSurfaces {
     /// `room` and `layout` with every floor image removed and every tiled image removed from its finish, its color kept;
     /// a finish whose source was `.image` becomes `.lab` with no color (its kind's default, which the headset does not
-    /// paint, `isPainted` false). Both validated again, so their versions fall to the lowest that holds them. When no
-    /// image is removed, `room` and `layout` are returned as given and `changed` is false.
+    /// paint, `isPainted` false); and the layout's ignored findings removed. Both validated again, so their versions
+    /// fall to the lowest that holds them. When nothing is removed, `room` and `layout` are returned as given and
+    /// `changed` is false.
     ///
     /// The room never has closets (`HeadsetClosets.stripped`, decision 1320) or cabinetry (`HeadsetCabinetry.stripped`,
     /// decision 1370), neither of which `changed` counts, since the headset shows the same without them; the layout
@@ -27,6 +29,10 @@ public enum HeadsetSurfaces {
         }
         if let proposed = layout.proposedSurfaces, let stripped = strip(proposed) {
             copyLayout.proposedSurfaces = stripped
+            changed = true
+        }
+        if layout.ignoredFindings != nil {
+            copyLayout.ignoredFindings = nil
             changed = true
         }
         guard changed else { return (room, layout, false) }

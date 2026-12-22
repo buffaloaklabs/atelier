@@ -214,8 +214,8 @@ struct ShoppingListTests {
         #expect(line.hasSuffix(" Data from Example Furniture"))
     }
 
-    /// An owned piece counts in the total (decision 1226), so the list says it is owned.
-    @Test func anOwnedPieceIsMarkedOwnedAndCounted() throws {
+    /// An owned piece stays on the list, marked, and out of its total (decision 1420).
+    @Test func anOwnedPieceIsMarkedOwnedAndNotCounted() throws {
         func owned(price: Money?) -> ProductPlanRow {
             let piece = Piece(
                 id: "own-stand", name: "Made-Up Own Stand", kind: .tvStand,
@@ -225,7 +225,8 @@ struct ShoppingListTests {
                 content: .piece(pieceID: piece.id, piece: piece))
         }
         let list = try Self.list(Self.plan(extraRows: [owned(price: Self.usd("300"))]))
-        #expect(list.total.pieces == Self.usd("2199"))
+        #expect(list.total.amount == Self.plan().total.amount)
+        #expect(list.markdown(timeZone: Self.utc).contains("- 1 item you own is left out of the total."))
         #expect(list.markdown(timeZone: Self.utc).contains(" | 1 | Owned, $300 |  |  |  |"))
         #expect(list.csv(timeZone: Self.utc).contains(",1,300.00,USD,owned,,,\r\n"))
         let unpriced = try Self.list(Self.plan(extraRows: [owned(price: nil)]))

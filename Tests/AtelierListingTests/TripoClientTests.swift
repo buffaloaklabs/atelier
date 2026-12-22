@@ -120,7 +120,8 @@
             let silent = StandInTransport([
                 Self.files: Self.response("upload"), Self.create: .body(Data(#"{"code": 0, "data": {}}"#.utf8)),
             ])
-            await #expect(throws: GenerationError.outcomeUnknown("Tripo accepted the request but named no task")) {
+            let noTask = "Tripo accepted the request but named no task: its answer has no `data.task_id`"
+            await #expect(throws: GenerationError.outcomeUnknown(noTask)) {
                 _ = try await client(silent).submit(photo: photo, options: GenerationOptions())
             }
         }
@@ -235,6 +236,45 @@
             #expect(twice.requests.count == 2)
         }
 
+        /// A 429 is waited out as `Retry-After` says, which a full category sends, else until the rate limit's reset,
+        /// else for 5 s, and never longer than a minute (decision 1341).
+        @Test func theWaitAfterA429IsWhatTripoAsks() {
+            let now = Date(timeIntervalSince1970: 1000)
+            func seconds(_ headers: [String: String]) -> Double { TripoClient.retryDelay(headers, now: now) }
+            #expect(seconds(["retry-after": "20", "X-RateLimit-Reset": "1002"]) == 20)
+            #expect(seconds(["X-RateLimit-Reset": "1012"]) == 12)
+            #expect(seconds(["Retry-After": "Tue, 22 Dec 2026 10:00:00 GMT", "X-RateLimit-Reset": "1012"]) == 12)
+            #expect(seconds([:]) == 5)
+            #expect(seconds(["Retry-After": "600"]) == 60 && seconds(["Retry-After": "0"]) == 1)
+            #expect(seconds(["Retry-After": "nan"]) == 5)
+        }
+
+        /// Code 2000 on the create request is the account's limit, whatever the status: nothing was charged. After a 429
+        /// the request is sent once more, which is harmless, since a refused one started nothing (decision 1341).
+        @Test(arguments: [200, 400, 429])
+        func aBusyAccountIsBusyAndNotCharged(status: Int) async throws {
+            let reset = String(Int(Date().timeIntervalSince1970))
+            let busy = StandInTransport.Stub.body(
+                Data(#"{"code": 2000, "message": "You have exceeded the limit of generation"}"#.utf8), status: status,
+                headers: ["X-RateLimit-Reset": reset])
+            let transport = StandInTransport([Self.files: Self.response("upload"), Self.create: busy])
+            await #expect(throws: GenerationError.busy) {
+                _ = try await client(transport).submit(photo: try photo(), options: GenerationOptions())
+            }
+            #expect(transport.requests.filter { $0.url.absoluteString == Self.create }.count == (status == 429 ? 2 : 1))
+            #expect(!GenerationError.busy.wasCharged)
+            #expect(GenerationError.busy.description.contains("nothing was charged"))
+            // Once a task runs, the same code says nothing about its charge.
+            let polling = StandInTransport([Self.task: busy])
+            await #expect(
+                throws: GenerationError.rejected(code: 2000, message: "You have exceeded the limit of generation")
+            ) {
+                _ = try await client(polling).wait(
+                    for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
+                ) { _ in }
+            }
+        }
+
         @Test func cancelStopsPolling() async throws {
             let transport = StandInTransport([Self.task: Self.response("running")])
             let client = client(transport)
@@ -284,6 +324,89 @@
             let upload = String(decoding: transport.requests[0].body ?? Data(), as: UTF8.self)
             #expect(upload.contains("Content-Type: image/jpeg"))
             #expect(upload.contains("filename=\"photo.jpg\""))
+        }
+
+        /// A 60 by 40 image, its left half red and its right half blue as stored, with an EXIF orientation, if any.
+        private func drawn(_ type: UTType, orientation: Int?, name: String) throws -> URL {
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: space,
+                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 30, height: 40))
+            context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+            context.fill(CGRect(x: 30, y: 0, width: 30, height: 40))
+            let url = folder.appending(path: name)
+            let destination = try #require(
+                CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(
+                destination, try #require(context.makeImage()),
+                orientation.map { [kCGImagePropertyOrientation: $0] as CFDictionary })
+            try #require(CGImageDestinationFinalize(destination))
+            return url
+        }
+
+        private func orientation(_ data: Data) throws -> Int {
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            return (properties?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        }
+
+        /// Whether the stored pixel at a fraction of the width and height, from the top left, is more red than blue.
+        private func isRed(_ data: Data, x: Double, y: Double) throws -> Bool {
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            try pixels.withUnsafeMutableBytes { buffer in
+                let context = try #require(
+                    CGContext(
+                        data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                        bytesPerRow: image.width * 4, space: space,
+                        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            let index = (Int(y * Double(image.height)) * image.width + Int(x * Double(image.width))) * 4
+            return pixels[index] > pixels[index + 2]
+        }
+
+        /// A turned photo is sent as it is shown, with no turn left to apply, whatever its format: a made-up TIFF
+        /// standing in for an iPhone's HEIC, a JPEG and a PNG, at a half turn and both quarter turns (decision 1338).
+        @Test(
+            arguments: [UTType.tiff, .jpeg, .png],
+            [(3, 60, 40, 0.75, 0.5), (6, 40, 60, 0.5, 0.25), (8, 40, 60, 0.5, 0.75)])
+        func aTurnedPhotoIsSentUpright(type: UTType, turned: (Int, Int, Int, Double, Double)) throws {
+            let (turn, width, height, redX, redY) = turned
+            let file = try drawn(type, orientation: turn, name: "turned")
+            try #require(try orientation(Data(contentsOf: file)) == turn)
+            let photo = try TripoClient.photo(at: file)
+            #expect(photo.mime == "image/jpeg")
+            #expect(photo.ext == "jpg")
+            #expect(try orientation(photo.data) == 1)
+            let source = try #require(CGImageSourceCreateWithData(photo.data as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            #expect(image.width == width && image.height == height)
+            #expect(try isRed(photo.data, x: redX, y: redY))
+            #expect(try !isRed(photo.data, x: 1 - redX, y: 1 - redY))
+        }
+
+        /// A TIFF with no turn is converted as it is stored.
+        @Test func anUnturnedTIFFIsConverted() throws {
+            let photo = try TripoClient.photo(at: try drawn(.tiff, orientation: 1, name: "photo.tiff"))
+            #expect(photo.mime == "image/jpeg")
+            #expect(try isRed(photo.data, x: 0.25, y: 0.5))
+            #expect(try !isRed(photo.data, x: 0.75, y: 0.5))
+        }
+
+        /// A JPEG or PNG with no turn, tagged 1 or not tagged at all, is sent byte for byte.
+        @Test(arguments: [UTType.jpeg, .png], [1, nil])
+        func anUnturnedJPEGOrPNGIsSentAsItIs(type: UTType, turn: Int?) throws {
+            let file = try drawn(type, orientation: turn, name: "photo")
+            let photo = try TripoClient.photo(at: file)
+            #expect(photo.data == (try Data(contentsOf: file)))
+            #expect(photo.mime == (type == .jpeg ? "image/jpeg" : "image/png"))
         }
     }
 #endif

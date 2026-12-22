@@ -32,7 +32,7 @@ struct TiledSurfaceVersionTests {
     }
 
     @Test func aProposedFloorImageOrTileRaisesTheLayoutToSeven() throws {
-        #expect(Layout.currentSchemaVersion == 7)
+        #expect(Layout.currentSchemaVersion == Layout.ignoredFindingsSchemaVersion)
         for proposed in [Self.floorImage, Self.wallTile] {
             var layout = Samples.layout
             layout.proposedSurfaces = proposed
@@ -63,6 +63,7 @@ struct TiledSurfaceVersionTests {
 
     @Test func historyLinesWithAFloorImageOrTileAreThirteen() {
         #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.featureFinishesSchemaVersion)
+        #expect(HistoryEntry.tiledSurfacesSchemaVersion <= HistoryEntry.currentSchemaVersion)
         #expect(HistoryEntry.tiledSurfacesSchemaVersion == 13)
         for surfaces in [Self.floorImage, Self.wallTile] {
             #expect(HistoryEntry.schemaVersion(for: RoomAnswer.surfaces(surfaces)) == 13)

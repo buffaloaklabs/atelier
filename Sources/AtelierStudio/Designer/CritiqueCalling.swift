@@ -61,6 +61,9 @@ public struct CritiqueSummary: Codable, Sendable, Equatable {
         public var proposed: Int
         public var applied: Int
         public var refused: [String]
+        /// Why each revision that made no operation was not applied, such as an add nowhere takes, in Core's words with
+        /// any of the critic's quoted ones cleaned and capped (decision 1217); `nil` in a record written before.
+        public var notApplied: [String]?
         /// The candidate's plain score before the review and the revised layout's after, Core's.
         public var plainScoreBefore: Double
         public var plainScoreAfter: Double?
@@ -69,7 +72,8 @@ public struct CritiqueSummary: Codable, Sendable, Equatable {
 
         public init(
             candidate: String, keep: Bool, rationale: String, proposed: Int, applied: Int, refused: [String],
-            plainScoreBefore: Double, plainScoreAfter: Double?, revisionKept: Bool, failure: DesignFailure? = nil
+            plainScoreBefore: Double, plainScoreAfter: Double?, revisionKept: Bool, failure: DesignFailure? = nil,
+            notApplied: [String]? = nil
         ) {
             self.candidate = candidate
             self.keep = keep
@@ -81,6 +85,7 @@ public struct CritiqueSummary: Codable, Sendable, Equatable {
             self.plainScoreAfter = plainScoreAfter
             self.revisionKept = revisionKept
             self.failure = failure
+            self.notApplied = notApplied
         }
     }
 

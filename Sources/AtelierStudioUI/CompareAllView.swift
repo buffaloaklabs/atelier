@@ -443,11 +443,19 @@
         var body: some View {
             let text = CompareText.cell(cell, severity: severity)
             VStack(alignment: .trailing, spacing: 1) {
-                Text(text.primary)
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(primaryColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                HStack(spacing: 4) {
+                    if let mark = text.ignoredMark {
+                        Image(systemName: "eye.slash")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(mark)
+                    }
+                    Text(text.primary)
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(primaryColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
                 if let secondary = text.secondary {
                     Text(secondary)
                         .font(.caption.monospacedDigit())
@@ -473,6 +481,8 @@
         private var primaryColor: Color {
             switch cell.status {
             case .fail: severity == .hard ? colors.hard : colors.soft
+            // An ignored hard cell reads "Pass", in a pass's color; a soft one's "–" stays quiet.
+            case .ignored: severity == .hard ? .primary : .secondary
             case .deferred, .notApplicable: .secondary
             case .pass: .primary
             }
@@ -486,9 +496,19 @@
     /// The table's text, apart from the views so it can be tested. Values and scores are Core's own.
     enum CompareText {
         /// A cell's two lines: the measured value over the score for a soft rule, over "Pass" or "Fail" for a hard one;
-        /// "–" when not applicable.
-        static func cell(_ cell: ComparisonTable.Cell, severity: Severity) -> (primary: String, secondary: String?) {
+        /// "–" when not applicable. A cell whose findings are ignored reads as a pass does, and "–" for a soft rule,
+        /// which has no score then. `ignoredMark` is "1 ignored" when the rule ignores a finding, whatever the cell's
+        /// status (decision 1414).
+        static func cell(_ cell: ComparisonTable.Cell, severity: Severity)
+            -> (primary: String, secondary: String?, ignoredMark: String?)
+        {
+            let (primary, secondary) = lines(cell, severity: severity)
+            return (primary, secondary, IgnoredFindingText.ringLine(count: cell.ignoredCount))
+        }
+
+        private static func lines(_ cell: ComparisonTable.Cell, severity: Severity) -> (String, String?) {
             if cell.status == .notApplicable { return ("–", nil) }
+            if cell.status == .ignored { return (severity == .hard ? "Pass" : "–", nil) }
             let verdict: String
             switch cell.status {
             case .fail: verdict = cell.failureCount > 1 ? "\(cell.failureCount) fail" : "Fail"
@@ -508,11 +528,14 @@
             return (value, score)
         }
 
-        /// The worst finding in plain words and its message, for a cell's help text.
+        /// The worst finding in plain words and its message, for a cell's help text, after "1 ignored" when the rule
+        /// ignores a finding.
         static func help(_ cell: ComparisonTable.Cell) -> String? {
-            guard let finding = cell.finding else { return nil }
-            let measured = InspectorText.measured(finding).map { $0 + "\n" } ?? ""
-            return measured + finding.message
+            let worst = cell.finding.map { finding in
+                (InspectorText.measured(finding).map { $0 + "\n" } ?? "") + finding.message
+            }
+            let parts = [IgnoredFindingText.ringLine(count: cell.ignoredCount), worst].compactMap(\.self)
+            return parts.isEmpty ? nil : parts.joined(separator: "\n")
         }
     }
 
@@ -637,6 +660,7 @@
             case (.fail, .hard): Image(systemName: "xmark.octagon.fill").foregroundStyle(colors.hard)
             case (.fail, _): Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(colors.soft)
             case (.deferred, _): Image(systemName: "arrow.uturn.down.circle").foregroundStyle(.secondary)
+            case (.ignored, _): Image(systemName: "eye.slash").foregroundStyle(.secondary)
             case (.pass, _): Image(systemName: "checkmark.circle").foregroundStyle(colors.done)
             case (.notApplicable, _): Image(systemName: "minus.circle").foregroundStyle(.tertiary)
             }

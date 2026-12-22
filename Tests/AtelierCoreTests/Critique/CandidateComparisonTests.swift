@@ -138,4 +138,65 @@ struct CandidateComparisonTests {
             #expect(line.count <= CandidateComparison.maximumLineLength, "\(line.count): \(line)")
         }
     }
+
+    /// `layout` as candidate `id`, evaluated as it stands with no profile.
+    private func row(_ id: String, _ room: PreparedRoom, _ layout: Layout) -> CandidateComparison.Row {
+        CandidateComparison.Row(
+            id: id, profileTitle: nil, report: RuleCatalog.standard.evaluate(prepared: room, layout: layout),
+            fit: ProfileFit.measure(layout, in: room, profile: nil), itemCount: layout.items.count)
+    }
+
+    /// With nothing ignored the table is the header and one line per row, as it was before ignores existed; the same
+    /// when an ignore matches nothing.
+    @Test func aTableWithoutIgnoresIsUnchanged() throws {
+        let plain = try rows()
+        let expected = ([CandidateComparison.header] + plain.map(CandidateComparison.line)).map { $0 + "\n" }.joined()
+        #expect(CandidateComparison.table(plain) == expected)
+        #expect(plain.flatMap(CandidateComparison.acceptedLines).isEmpty)
+
+        let (room, ignored, _) = try IgnoredReportTests.ignoredSwing()
+        var dormant = ignored
+        let chair = try #require(dormant.items.firstIndex { $0.id == "armchair-1" })
+        dormant.items[chair].position.z += 0.5
+        #expect(
+            CandidateComparison.table([row("a", room, dormant)])
+                == CandidateComparison.table([row("a", room, dormant.withoutIgnoredFindings())]))
+    }
+
+    @Test func anAcceptedFindingIsListedUnderTheTable() throws {
+        let (room, layout, _) = try IgnoredReportTests.ignoredSwing()
+        let accepted = row("a", room, layout)
+        let other = row("b", room, layout.withoutIgnoredFindings())
+        let table = CandidateComparison.table([accepted, other])
+        #expect(
+            table == """
+                \(CandidateComparison.header)
+                \(CandidateComparison.line(accepted))
+                \(CandidateComparison.line(other))
+
+                a: The owner accepted: Door swing clear on door-1
+
+                """)
+        #expect(CandidateComparison.line(accepted).contains("  valid  "))
+        #expect(CandidateComparison.line(other).contains("  INVALID  "))
+    }
+
+    /// A finding with no subject is the layout's, and one that came back worse is not accepted.
+    @Test func acceptedLinesNameTheLayoutAndLeaveOutAWorseFinding() throws {
+        let (room, plain) = try IgnoredReportTests.livingRect("no-lamps")
+        var layout = plain
+        layout.ignoredFindings = [try IgnoredReportTests.ignore("lightingLayers", in: room, plain)]
+        let name = RuleCatalog.displayName(of: "lightingLayers")
+        #expect(
+            CandidateComparison.acceptedLines(row("a", room, layout))
+                == ["a: The owner accepted: \(name) for the layout"])
+
+        let (swingRoom, ignored, _) = try IgnoredReportTests.ignoredSwing()
+        var swing = ignored
+        let chair = try #require(swing.items.firstIndex { $0.id == "armchair-1" })
+        swing.items[chair].position.z -= 0.08
+        let worse = row("a", swingRoom, swing)
+        #expect(worse.report.ignores?.map(\.outcome) == [.worse])
+        #expect(CandidateComparison.acceptedLines(worse).isEmpty)
+    }
 }

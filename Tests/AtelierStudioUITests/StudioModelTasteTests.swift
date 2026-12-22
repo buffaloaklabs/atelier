@@ -319,6 +319,32 @@
             #expect(edit.operations == ["lock"] && edit.itemKinds == [.sofa])
         }
 
+        /// A proposal kept from the designer conversation is not a hand edit, as a repair accepted is not (decision
+        /// 1214).
+        @Test func aKeptProposalIsNoHandEdit() async throws {
+            try addResult()
+            let model = await open(Self.result, taste: log)
+            let words = "Slide the coffee table four inches to its left"
+            model.editParser = ScriptedEditParser(
+                script: ConversationScript(entries: [
+                    .init(
+                        words: words,
+                        parsed: .edits(
+                            [.move(itemID: "coffee-table-1", direction: .left, distance: 0.1)], dropped: []))
+                ]))
+            model.ask(words)
+            await model.waitForAsking()
+            guard case .proposals(let proposals) = model.conversation.turns.last?.answer else {
+                Issue.record("Expected proposals")
+                return
+            }
+            let proposal = try #require(proposals.first)
+            await model.keep(proposal)
+            await model.waitForTasteWrites()
+            #expect(model.proposalState(proposal) == .kept)
+            #expect(log.appended.isEmpty && model.tasteState.handEdits == nil)
+        }
+
         /// A repair accepted after a hand edit ends the session before it, so the person's part has its own readings;
         /// the next hand edit starts another, and the result is kept once.
         @Test func aRepairEndsTheSessionBeforeIt() async throws {

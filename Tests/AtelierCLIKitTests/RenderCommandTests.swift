@@ -42,6 +42,35 @@ struct RenderCommandTests {
         #expect(svg.contains("class=\"violation\""))
     }
 
+    /// An ignored failure is not drawn; `--no-ignores` draws the plan of the layout with nothing ignored.
+    @Test func noIgnoresDrawsAnIgnoredFailure() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let catalog = FixtureCatalog(root: fixturesRoot)
+        let room = try catalog.room("living-rect")
+        var layout = try catalog.layout(room: "living-rect", variant: "chair-in-door-swing")
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+        layout.ignoredFindings = zip(report.findings, report.findingIdentities).compactMap { finding, identity in
+            guard finding.ruleID == "doorSwingClear", finding.status == .fail, let identity else { return nil }
+            return IgnoredFinding(finding, identity: identity, note: nil, at: Date(timeIntervalSince1970: 0))
+        }
+        #expect(layout.ignoredFindings?.count == 1)
+        layout.schemaVersion = Layout.ignoredFindingsSchemaVersion
+        let file = directory.appendingPathComponent("layout.json")
+        try ContractCoding.encoder.encode(layout).write(to: file)
+        func svg(_ layout: String, _ flags: [String]) throws -> String {
+            let url = directory.appendingPathComponent("plan.svg")
+            _ = try render(["living-rect", layout, "--output", url.path] + flags)
+            return try String(contentsOf: url, encoding: .utf8)
+        }
+        #expect(try !svg(file.path, ["--report"]).contains("class=\"violation\""))
+        #expect(
+            try svg(file.path, ["--report", "--no-ignores"]) == svg("chair-in-door-swing", ["--report"]))
+        #expect(throws: (any Error).self) {
+            try RenderCommand.parse(["living-rect", "good", "--output", "plan.svg", "--no-ignores"])
+        }
+    }
+
     @Test func renderTakesALook() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

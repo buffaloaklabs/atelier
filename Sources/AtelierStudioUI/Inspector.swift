@@ -6,7 +6,8 @@
 
     /// The right-hand panel (decision 414), on the palette's inspector color: the score card with its ring, counts and,
     /// when invalid, the first hard failure in words with Repair; the style and the room in one card; the notice; the
-    /// findings as cards, changed first after an edit, the passing ones folded; the style fit (decision 286); the
+    /// findings as cards, changed first after an edit, the passing ones folded and the ignored ones in a group of their
+    /// own (decision 1413); the style fit (decision 286); the
     /// selected item; and Add Item.
     struct Inspector: View {
         @Bindable var model: StudioModel
@@ -21,6 +22,10 @@
                         ScrollView {
                             VStack(alignment: .leading, spacing: 14) {
                                 ScoreCard(model: model, report: report, session: session)
+                                // The proposal beside the layout (decision 1214).
+                                if let proposal = model.shownProposal {
+                                    ProposalSection(model: model, proposal: proposal)
+                                }
                                 Card(padding: 0) {
                                     VStack(spacing: 0) {
                                         InspectorRow(title: "Style") { StylePicker(model: model) }
@@ -43,6 +48,7 @@
                                     NoticeView(notice: notice, model: model)
                                 }
                                 findings(report)
+                                    .id(InspectorSection.findings)
                                 StyleFitSection(model: model)
                                 if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
                                     SelectedItemView(model: model, item: item)
@@ -62,6 +68,13 @@
                                 }
                             }
                             .padding(14)
+                        }
+                        .onChange(of: model.inspectorScrollTarget) { _, target in
+                            switch target {
+                            case .findings: proxy.scrollTo(InspectorSection.findings, anchor: .top)
+                            case .ignored: proxy.scrollTo(InspectorSection.ignored, anchor: .bottom)
+                            case nil: break
+                            }
                         }
                     }
                     AddItemBar(model: model)
@@ -94,13 +107,15 @@
                     }
                 }
                 ForEach(cards.indices, id: \.self) { index in
-                    FindingCard(lines: cards[index])
+                    FindingCard(model: model, lines: cards[index])
                 }
                 if !rows.passing.isEmpty {
                     DisclosureGroup(isExpanded: $showsPassing) {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(rows.passing.indices, id: \.self) { index in
-                                FindingRow(change: rows.passing[index].change, namesRule: rows.passing[index].namesRule)
+                                FindingRow(
+                                    model: model, change: rows.passing[index].change,
+                                    namesRule: rows.passing[index].namesRule)
                             }
                         }
                         .padding(.top, 4)
@@ -110,7 +125,14 @@
                             .foregroundStyle(colors.secondaryText)
                     }
                 }
+                IgnoredGroup(model: model)
+                    .id(InspectorSection.ignored)
             }
+            // The popover asks about the layout it opened over, so any change of it, another layout shown or a drag
+            // closes it.
+            .onChange(of: model.session?.layout) { model.ignoreRequest = nil }
+            .onChange(of: model.canIgnoreFindings) { model.ignoreRequest = nil }
+            .onDisappear { model.ignoreRequest = nil }
         }
     }
 
@@ -179,15 +201,22 @@
                                     .font(.system(size: 12))
                                     .foregroundStyle(trendColor(line.trend))
                             }
-                            HStack(spacing: 8) {
-                                if counts.hard > 0 {
-                                    Text("\(counts.hard) hard").foregroundStyle(colors.hard)
-                                }
-                                if counts.soft > 0 {
-                                    Text("\(counts.soft) soft").foregroundStyle(colors.soft)
-                                }
-                                if counts.passing > 0 {
-                                    Text("\(counts.passing) passing").foregroundStyle(colors.secondaryText)
+                            Group {
+                                if let ignored = IgnoredFindingText.ringLine(count: counts.ignored) {
+                                    // Four counts do not fit beside the ring at the inspector's usual width, so the
+                                    // ignored one goes under the others rather than each count breaking in two.
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(spacing: 8) {
+                                            judgedCounts(counts).fixedSize()
+                                            ignoredCount(ignored)
+                                        }
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            judgedCounts(counts).fixedSize()
+                                            ignoredCount(ignored)
+                                        }
+                                    }
+                                } else {
+                                    judgedCounts(counts)
                                 }
                             }
                             .font(.system(size: 12, weight: .semibold))
@@ -215,6 +244,30 @@
                     }
                 }
             }
+        }
+
+        /// "1 hard  2 soft  62 passing", zero kinds left out.
+        private func judgedCounts(_ counts: FindingCounts) -> some View {
+            HStack(spacing: 8) {
+                if counts.hard > 0 {
+                    Text("\(counts.hard) hard").foregroundStyle(colors.hard)
+                }
+                if counts.soft > 0 {
+                    Text("\(counts.soft) soft").foregroundStyle(colors.soft)
+                }
+                if counts.passing > 0 {
+                    Text("\(counts.passing) passing").foregroundStyle(colors.secondaryText)
+                }
+            }
+        }
+
+        /// "2 ignored", its help the score and validity without them, from the session's report, since a drag's scores
+        /// nothing.
+        private func ignoredCount(_ text: String) -> some View {
+            Text(text)
+                .foregroundStyle(colors.secondaryText)
+                .fixedSize()
+                .help(InspectorText.withoutIgnores(session.report) ?? "")
         }
 
         private func trendColor(_ trend: InspectorText.Trend) -> Color {

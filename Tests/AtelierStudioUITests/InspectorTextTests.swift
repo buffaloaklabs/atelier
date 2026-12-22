@@ -51,7 +51,7 @@
         }
 
         @Test func passingFindingsFoldIntoACount() throws {
-            let (attention, passing) = InspectorText.findings(try report("walkway-20-inches"), delta: nil)
+            let (attention, passing, _) = InspectorText.findings(try report("walkway-20-inches"), delta: nil)
             #expect(!attention.isEmpty)
             #expect(attention.allSatisfy { $0.change.after?.status == .fail })
             #expect(!passing.isEmpty)
@@ -62,7 +62,7 @@
         /// (decision 296).
         @Test func eachRuleIsNamedOnce() throws {
             for variant in ["walkway-20-inches", "good", "everything-on-one-side"] {
-                let (attention, passing) = InspectorText.findings(try report(variant), delta: nil)
+                let (attention, passing, _) = InspectorText.findings(try report(variant), delta: nil)
                 for lines in [attention, passing] {
                     let rules = lines.map { $0.change.after?.ruleID }
                     let named = lines.filter(\.namesRule).map { $0.change.after?.ruleID }
@@ -89,7 +89,7 @@
             let before = RuleCatalog.standard.evaluate(room: room, layout: good)
             let after = RuleCatalog.standard.evaluate(room: room, layout: blocked)
             for delta in [nil, ReportDelta(before: before, after: after)] {
-                let (attention, passing) = InspectorText.findings(after, delta: delta)
+                let (attention, passing, _) = InspectorText.findings(after, delta: delta)
                 let lines = attention + passing
                 let reachable = lines.filter { $0.change.after?.ruleID.rawValue == "passageConnectivity" }
                 #expect(reachable.count > 1)
@@ -101,6 +101,50 @@
         @Test func aSizeIsWidthByDepthByHeight() {
             let sofa = ItemSize(width: 2.1336, depth: 0.9144, height: 0.8128)
             #expect(InspectorText.size(sofa) == "7′ 0″ × 3′ 0″ × 2′ 8″")
+        }
+
+        /// `chair-in-door-swing` with its door-swing failure ignored, and its report.
+        private func ignoredSwing() throws -> (plain: RuleReport, ignored: RuleReport) {
+            let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+            var layout = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
+            let plain = RuleCatalog.standard.evaluate(prepared: room, layout: layout)
+            let index = try #require(
+                plain.findings.firstIndex { $0.ruleID == "doorSwingClear" && $0.status == .fail })
+            let identity = try #require(plain.findingIdentities[index])
+            layout.ignoredFindings = [
+                try #require(IgnoredFinding(plain.findings[index], identity: identity, note: nil, at: Date()))
+            ]
+            return (plain, RuleCatalog.standard.evaluate(prepared: room, layout: layout))
+        }
+
+        @Test func ignoredFindingsAreTheirOwnPart() throws {
+            let (plain, ignored) = try ignoredSwing()
+            #expect(InspectorText.findings(plain, delta: nil).ignored.isEmpty)
+            for delta in [nil, ReportDelta(before: plain, after: ignored)] {
+                let parts = InspectorText.findings(ignored, delta: delta)
+                #expect((parts.attention + parts.passing).allSatisfy { $0.change.after?.status != .ignored })
+                #expect(parts.ignored.count == 1)
+                #expect(parts.ignored.first?.change.after?.ruleID == "doorSwingClear")
+            }
+            // One that was ignored and is gone after an edit is in no part.
+            var gone = ignored
+            gone.findings.removeAll { $0.status == .ignored }
+            let parts = InspectorText.findings(gone, delta: ReportDelta(before: ignored, after: gone))
+            #expect(parts.ignored.isEmpty)
+            #expect((parts.attention + parts.passing).allSatisfy { $0.change.before?.status != .ignored })
+        }
+
+        @MainActor
+        @Test func theRingsLabelCountsIgnored() throws {
+            let (plain, ignored) = try ignoredSwing()
+            let label = ScoreRing.label(FindingCounts(report: ignored))
+            #expect(label.contains(" passing") && label.hasSuffix(", 1 ignored"))
+            #expect(!ScoreRing.label(FindingCounts(report: plain)).contains("ignored"))
+            // The line's help says what the layout would be without the ignore.
+            #expect(
+                InspectorText.withoutIgnores(ignored)
+                    == "Without them: \(InspectorText.score(plain.softScore)), invalid")
+            #expect(InspectorText.withoutIgnores(plain) == nil)
         }
     }
 #endif

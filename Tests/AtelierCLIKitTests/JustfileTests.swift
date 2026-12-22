@@ -97,6 +97,21 @@
                 ])
         }
 
+        /// `just edit` runs the signed CLI's `edit`, a request with spaces as one argument (decision 1215).
+        @Test(.enabled(if: JustfileTests.just != nil, "just is not on the path"))
+        func editRunsTheSignedCLI() throws {
+            let result = try run("edit", ["living-rect", "good", "--request", "swap this"])
+            #expect(result.status == 0, "\(result.output)")
+            #expect(
+                result.output.hasPrefix("playbook=\(Self.root.appending(path: "Playbook").path)\n"), "\(result.output)")
+            let arguments = result.output.split(separator: "\n").filter { $0.hasPrefix("argument=") }
+            #expect(
+                arguments == [
+                    "argument=edit", "argument=living-rect", "argument=good", "argument=--request",
+                    "argument=swap this",
+                ])
+        }
+
         /// `just mac-app` generates the app's project from `Apps/AtelierMac/project.yml`; printed, not run.
         @Test(.enabled(if: JustfileTests.just != nil, "just is not on the path"))
         func macAppGeneratesTheProject() throws {

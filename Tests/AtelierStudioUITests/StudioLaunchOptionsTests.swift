@@ -842,7 +842,7 @@
             }
             #expect(
                 throws: StudioLaunchOptions.ParseError.conflicting(
-                    "--now", "without --design-script, --listing-inbox or --import")
+                    "--now", "without --design-script, --listing-inbox, --import or --ignore-finding")
             ) {
                 try StudioLaunchOptions.parse(["app", "--now", "2026-12-05T22:32:00Z"])
             }
@@ -866,6 +866,96 @@
             #expect(
                 StudioLaunchOptions.ParseError.designScriptNeedsFixtureHouse.description.contains("--fixture-house"))
             _ = try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"])
+        }
+
+        // MARK: The designer conversation (decision 1218)
+
+        /// The script adds made-up pieces to the house it opens, and `--lock` saves a layout, so each needs the fixture
+        /// house.
+        @Test func conversationScriptNeedsTheFixtureHouse() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--conversation-script", "/tmp/c.json",
+                "--lock", "sofa-1",
+            ])
+            #expect(options.conversationScript == URL(fileURLWithPath: "/tmp/c.json"))
+            #expect(options.lock == "sofa-1")
+            for flag in [["--conversation-script", "/tmp/c.json"], ["--lock", "sofa-1"]] {
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "without --fixture-house")) {
+                    try StudioLaunchOptions.parse(["app", "--room", "living-rect"] + flag)
+                }
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "--house")) {
+                    try StudioLaunchOptions.parse(["app", "--house", "/tmp/h", "--room", "living-rect"] + flag)
+                }
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--lock", "without --room")) {
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--lock", "sofa-1"])
+            }
+        }
+
+        @Test func askNeedsAConversationScript() throws {
+            let room = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect"]
+            let script = ["--conversation-script", "/tmp/c.json"]
+            let options = try StudioLaunchOptions.parse(room + script + ["--ask", "One made-up", "--ask", "Another"])
+            #expect(options.asks == ["One made-up", "Another"])
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--ask", "without --conversation-script")) {
+                try StudioLaunchOptions.parse(room + ["--ask", "One made-up"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--ask", "without --room")) {
+                try StudioLaunchOptions.parse(
+                    ["app", "--fixture-house", "/tmp/h"] + script + ["--ask", "One made-up"])
+            }
+            // Each holds the field, so the request would never be asked.
+            for other in [["--compare-all"], ["--improve"], ["--edit-piece", "grand-sofa"], ["--style-gallery"]] {
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting("--ask", other[0])) {
+                    try StudioLaunchOptions.parse(room + script + ["--ask", "One made-up"] + other)
+                }
+            }
+        }
+
+        @Test func keepProposalNeedsAsk() throws {
+            let script = [
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--conversation-script", "/tmp/c.json",
+            ]
+            let kept = try StudioLaunchOptions.parse(script + ["--ask", "One made-up", "--keep-proposal", "2"])
+            #expect(kept.keepProposal == 2)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--keep-proposal", "without --ask")) {
+                try StudioLaunchOptions.parse(script + ["--keep-proposal", "1"])
+            }
+            // Proposals are counted from 1.
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--keep-proposal", "0")) {
+                try StudioLaunchOptions.parse(script + ["--ask", "One made-up", "--keep-proposal", "0"])
+            }
+        }
+
+        /// The launch's parser replays the checked-in script under the made-up model's name and never asks the app's own,
+        /// which only a plain launch takes; no other launch from the command line has one.
+        @MainActor
+        @Test func theScriptedParserMakesNoModel() async throws {
+            struct LiveParser: EditParsing {
+                var choices: [String] { ["live"] }
+                func chain(chosen: String?) -> [String] { choices }
+                func parse(_ request: EditParseRequest, chosen: String?) async -> EditParseResult {
+                    Issue.record("The app's own parser was asked.")
+                    return EditParseResult(parsed: nil, modelName: nil, attempts: [], failure: "asked")
+                }
+            }
+            let url = repoRoot.appending(path: "Fixtures/studio/conversation-script.json")
+            let house = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect"]
+            let options = try StudioLaunchOptions.parse(house + ["--conversation-script", url.path])
+            let parser = try #require(try StudioLaunch.editParser(for: options, live: LiveParser()))
+            #expect(parser is ScriptedEditParser)
+            #expect(parser.chain(chosen: nil) == [ScriptedDesignService.modelName])
+            let catalog = try FixtureCatalog()
+            let request = EditParseRequest(
+                room: try PreparedRoom(catalog.room("living-rect")),
+                layout: try catalog.layout(room: "living-rect", variant: "good"), selectedItemID: nil, profiles: [],
+                housePieces: [], turns: [], words: "Move the sofa left a foot")
+            let result = await parser.parse(request, chosen: nil)
+            #expect(result.parsed == .edits([.move(itemID: "sofa-1", direction: .left, distance: 0.3048)], dropped: []))
+            #expect(result.modelName == ScriptedDesignService.modelName)
+
+            #expect(try StudioLaunch.editParser(for: StudioLaunchOptions.parse(house), live: LiveParser()) == nil)
+            #expect(try StudioLaunch.editParser(for: StudioLaunchOptions(), live: LiveParser()) is LiveParser)
         }
 
         @Test func theDesignerOptionsConflictWithOtherModes() throws {
@@ -1016,6 +1106,70 @@
             #expect(throws: StudioLaunchOptions.ParseError.missingHouse("--import-capture")) {
                 try StudioLaunchOptions.parse(["app", "--import-capture", "/tmp/c", "--capture-processor", "done"])
             }
+        }
+
+        /// The ignored findings' flags (decision 1415).
+        @Test func ignoreFlagsParse() throws {
+            let layout = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            let options = try StudioLaunchOptions.parse(
+                layout + [
+                    "--ignore-finding", "doorSwingClear@never used, see me@home", "--ignore-finding", "rugSizing",
+                    "--show-ignored",
+                ])
+            #expect(
+                options.ignoreFindings == [
+                    IgnoreFindingLaunch(ruleID: "doorSwingClear", note: "never used, see me@home"),
+                    IgnoreFindingLaunch(ruleID: "rugSizing"),
+                ])
+            #expect(options.showIgnored && options.ignorePopover == nil)
+            let popover = try StudioLaunchOptions.parse(
+                layout + ["--ignore-popover", "doorSwingClear", "--ignore-finding", "rugSizing"])
+            #expect(popover.ignorePopover == "doorSwingClear")
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--ignore-finding", "@a note")) {
+                try StudioLaunchOptions.parse(layout + ["--ignore-finding", "@a note"])
+            }
+        }
+
+        @Test(arguments: [
+            ["--ignore-finding", "doorSwingClear"], ["--ignore-popover", "doorSwingClear"], ["--show-ignored"],
+        ])
+        func ignoreFlagsNeedTheFixtureHouse(flag: [String]) {
+            let layout = ["--room", "living-rect", "--layout", "good"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app"] + layout + flag)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/made-up/house"] + layout + flag)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "without --layout")) {
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--room", "living-rect"] + flag)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag[0], "--drag")) {
+                try StudioLaunchOptions.parse(
+                    ["app", "--fixture-house", "/tmp/h"] + layout + flag + ["--drag", "armchair-1@3.35,0.75"])
+            }
+        }
+
+        @Test func nowDatesAnIgnoreMadeAtLaunch() throws {
+            let layout = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            let now = ["--now", "2026-12-21T20:00:00Z"]
+            let options = try StudioLaunchOptions.parse(layout + ["--ignore-finding", "doorSwingClear"] + now)
+            #expect(options.now != nil)
+            #expect(throws: StudioLaunchOptions.ParseError.self) {
+                try StudioLaunchOptions.parse(layout + ["--show-ignored"] + now)
+            }
+        }
+
+        @Test func anIgnoredFindingHasNoPopover() throws {
+            let layout = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--ignore-popover", "--ignore-finding")) {
+                try StudioLaunchOptions.parse(
+                    layout + ["--ignore-popover", "doorSwingClear", "--ignore-finding", "doorSwingClear"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--show-ignored", "--compare-all")) {
+                try StudioLaunchOptions.parse(layout + ["--show-ignored", "--compare-all"])
+            }
+            _ = try StudioLaunchOptions.parse(layout + ["--ignore-finding", "doorSwingClear", "--compare-all"])
         }
 
         /// Made-up stars are only ever shown over a made-up house (decision 1251).

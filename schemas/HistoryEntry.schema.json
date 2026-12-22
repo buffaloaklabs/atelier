@@ -543,8 +543,139 @@
             "type"
           ],
           "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "ignore" : {
+              "$ref" : "#/$defs/IgnoredFinding"
+            },
+            "type" : {
+              "const" : "ignoreFinding"
+            }
+          },
+          "required" : [
+            "ignore",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "finding" : {
+              "$ref" : "#/$defs/FindingIdentity"
+            },
+            "type" : {
+              "const" : "restoreFinding"
+            }
+          },
+          "required" : [
+            "finding",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "purpose" : {
+              "enum" : [
+                "conversation",
+                "media",
+                "sleeping",
+                "work",
+                "dining",
+                "reading",
+                "storage",
+                "entry"
+              ],
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "setZonePurpose"
+            },
+            "zoneID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "purpose",
+            "type",
+            "zoneID"
+          ],
+          "type" : "object"
         }
       ]
+    },
+    "EditRequestRecord" : {
+      "additionalProperties" : false,
+      "description" : "The owner's request a step from the designer conversation came from (decision 1202).",
+      "properties" : {
+        "requested" : {
+          "$ref" : "#/$defs/EditOperation"
+        },
+        "words" : {
+          "description" : "The owner's words, whitespace folded to single spaces, at most 500 characters.",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "requested",
+        "words"
+      ],
+      "type" : "object"
+    },
+    "FindingIdentity" : {
+      "additionalProperties" : false,
+      "description" : "Which finding: its rule, its telling key, its subject's IDs, sorted, the closet it is about, absent for the room's own, and its place among findings of the rule about the same subject, absent when 0.",
+      "properties" : {
+        "closetID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "featureIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "itemIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "key" : {
+          "description" : "The telling measurement's key; empty for a finding with no measurement.",
+          "type" : "string"
+        },
+        "occurrence" : {
+          "type" : "integer"
+        },
+        "openingIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "ruleID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "featureIDs",
+        "itemIDs",
+        "key",
+        "openingIDs",
+        "ruleID"
+      ],
+      "type" : "object"
     },
     "FinishChange" : {
       "oneOf" : [
@@ -589,6 +720,68 @@
           "type" : "object"
         }
       ]
+    },
+    "IgnoredFinding" : {
+      "additionalProperties" : false,
+      "description" : "A finding the owner chose to ignore in this layout, and what it was when they did.",
+      "properties" : {
+        "acceptedItemIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
+        "acceptedOpeningIDs" : {
+          "items" : {
+            "pattern" : "^\\S+$",
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
+        "identity" : {
+          "$ref" : "#/$defs/FindingIdentity"
+        },
+        "ignoredAt" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "note" : {
+          "description" : "The owner's words, at most 500 characters.",
+          "type" : "string"
+        },
+        "problems" : {
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
+        "score" : {
+          "description" : "A soft finding's score when ignored.",
+          "type" : "number"
+        },
+        "unit" : {
+          "enum" : [
+            "meters",
+            "degrees",
+            "ratio"
+          ],
+          "type" : "string"
+        },
+        "value" : {
+          "description" : "The keyed measurement's value when ignored.",
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "identity",
+        "ignoredAt"
+      ],
+      "type" : "object"
     },
     "ItemIntent" : {
       "additionalProperties" : false,
@@ -2016,6 +2209,9 @@
         },
         "operation" : {
           "$ref" : "#/$defs/EditOperation"
+        },
+        "request" : {
+          "$ref" : "#/$defs/EditRequestRecord"
         },
         "schemaVersion" : {
           "type" : "integer"

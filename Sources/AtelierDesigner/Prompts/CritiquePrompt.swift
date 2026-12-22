@@ -45,10 +45,11 @@ public enum CritiquePrompt {
         "The attached image is the plan of the candidate under review, seen from above, with the same IDs."
 
     /// The instructions and prompt for one review of `candidate`, with `comparison` the table of every candidate and
-    /// `selection` the playbook's part for the candidate's profile (`nil` for none).
+    /// `selection` the playbook's part for the candidate's profile (`nil` for none). `allowAdds` tells the critic it
+    /// may also add an item (decision 1217); without it the text is what it was before a critic could.
     public static func review(
         room: Room, brief: DesignBrief, candidate: Candidate, comparison: String, selection: PlaybookSelection?,
-        keptPieces: [String: KeptPieceStyle] = [:]
+        keptPieces: [String: KeptPieceStyle] = [:], allowAdds: Bool = false
     ) -> (instructions: String, prompt: String) {
         var sections = shared(
             room: room, brief: brief, comparison: comparison, selection: selection, candidateID: candidate.id,
@@ -78,16 +79,17 @@ public enum CritiquePrompt {
         }
         sections.append(
             PromptSection(
-                id: "procedure", title: "How to review", body: reviewProcedure(room, profile: selection?.profile)))
+                id: "procedure", title: "How to review",
+                body: reviewProcedure(room, profile: selection?.profile, allowAdds: allowAdds)))
         return (instructions, PromptSection.render(sections))
     }
 
     /// The instructions and prompt for the choice among the candidates: `comparison` is the table of every candidate,
     /// `rationales` each candidate's last review rationale by ID in the table's order, and `selection` the playbook's
-    /// part for the brief (`nil` for none).
+    /// part for the brief (`nil` for none). `allowAdds` says that the reviews could add items.
     public static func choice(
         room: Room, brief: DesignBrief, comparison: String, rationales: [(id: String, rationale: String)],
-        selection: PlaybookSelection?, keptPieces: [String: KeptPieceStyle] = [:]
+        selection: PlaybookSelection?, keptPieces: [String: KeptPieceStyle] = [:], allowAdds: Bool = false
     ) -> (instructions: String, prompt: String) {
         var sections = shared(
             room: room, brief: brief, comparison: comparison, selection: selection, candidateID: nil,
@@ -96,14 +98,17 @@ public enum CritiquePrompt {
         sections.append(
             PromptSection(
                 id: "rationales", title: "Your last review of each candidate", body: lines.joined(separator: "\n")))
-        sections.append(PromptSection(id: "procedure", title: "How to choose", body: choiceProcedure))
+        sections.append(
+            PromptSection(id: "procedure", title: "How to choose", body: choiceProcedure(allowAdds: allowAdds)))
         return (instructions, PromptSection.render(sections))
     }
 
     /// The candidate's layout as `ContractCoding.encoder` writes it, without the finishes and coverings it proposes:
-    /// the critic sees neither (decisions 765 and 885).
+    /// the critic sees neither (decisions 765 and 885). Nor does it hold the owner's ignored findings, whose notes are not
+    /// for a model: the table and the report name them (decision 1410).
     static func placement(_ layout: Layout) -> String {
-        guard let data = try? ContractCoding.encoder.encode(layout.withoutProposals()) else { return "{}" }
+        guard let data = try? ContractCoding.encoder.encode(layout.withoutProposals().withoutIgnoredFindings())
+        else { return "{}" }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -186,20 +191,33 @@ public enum CritiquePrompt {
             + "a surface or a wall), one of the room's directions (\(roomYaws))"
     }
 
-    private static func reviewProcedure(_ room: Room, profile: DesignProfile?) -> String {
+    private static func reviewProcedure(_ room: Room, profile: DesignProfile?, allowAdds: Bool) -> String {
         let floor = PromptFormat.percent(RepairOptions.standard.softScoreFloor)
         let rugs =
             profile?.allowsRugsOffDirections == true
             ? " Under this candidate's profile a rug may take any yaw." : ""
+        let revisions =
+            allowAdds
+            ? """
+            Each one moves an item (a new footprint center, x and z), rotates it (a new yaw), removes it, or adds a \
+            new one. A move, rotation or removal names the item by its ID in the placement above, and each item may be \
+            moved once and rotated once. An add names a kind of furniture and a zone of the placement above by its \
+            ID, never a size or a position: the design rules choose the size and find the place, in the layout the \
+            revisions before it leave, and an add that fits nowhere without breaking a hard rule is refused. Add only \
+            what the brief or the report shows is missing. No revision may swap or resize an item, and none may name \
+            a kept item: a locked item is never changed.
+            """
+            : """
+            Each one moves an item (a new footprint center, x and z), rotates it (a new yaw) or removes it, and names \
+            the item by its ID in the placement above. Each item may be moved once and rotated once. No revision may \
+            add, swap or resize an item, and none may name a kept item: a locked item is never changed.
+            """
         return """
             1. Read the brief, the playbook and the profile, then the candidate's rule report: hard failures first, \
             then the soft rules that lost the most score.
             2. Decide whether the candidate needs changes. If it does not, answer keep true with no revisions: that \
             means no change is wanted, and any revisions given with keep true are ignored.
-            3. Otherwise answer keep false and list the revisions, applied in order. Each one moves an item (a new \
-            footprint center, x and z), rotates it (a new yaw) or removes it, and names the item by its ID in the \
-            placement above. Each item may be moved once and rotated once. No revision may add, swap or resize an \
-            item, and none may name a kept item: a locked item is never changed.
+            3. Otherwise answer keep false and list the revisions, applied in order. \(revisions)
             4. A rotation must land on a yaw the item may take: \(yawsText(room, profile: profile)).\(rugs) A move \
             must keep the item's center inside the room.
             5. Each revision is applied, then repair clears any hard failure the revisions cause by the nearest \
@@ -216,6 +234,10 @@ public enum CritiquePrompt {
             """
     }
 
+    private static func choiceProcedure(allowAdds: Bool) -> String {
+        choiceProcedure + (allowAdds ? "\n4. The table's number of items counts any your reviews added." : "")
+    }
+
     private static let choiceProcedure = """
         1. Choose the one candidate that best serves the person in the brief, judged by the brief, the playbook and \
         the table. A candidate marked INVALID breaks a hard rule.
@@ -229,11 +251,13 @@ extension CritiquePrompt {
     /// Everything a critique call tells the model that depends on no case: the instructions, the image note, the
     /// comparison table's introduction, the choice's procedure and the two answer formats' schemas. An eval run of the
     /// critique (`atelier eval critique`) stores it, with its digest, so runs made with different prompts can be told
-    /// apart.
-    public static var templateText: String {
+    /// apart. With `allowAdds`, the review's schema and the choice's procedure are those of a critic that may add.
+    public static func templateText(allowAdds: Bool = false) -> String {
         "=== instructions ===\n\(instructions)\n=== image note ===\n\(imageNote)\n"
-            + "=== comparison ===\n\(comparisonIntroduction)\n=== choice procedure ===\n\(choiceProcedure)\n"
-            + "=== review schema ===\n\(schemaText(CandidateReview.self))\n"
+            + "=== comparison ===\n\(comparisonIntroduction)\n"
+            + "=== choice procedure ===\n\(choiceProcedure(allowAdds: allowAdds))\n"
+            + "=== review schema ===\n"
+            + (allowAdds ? schemaText(CandidateReviewWithAdds.self) : schemaText(CandidateReview.self)) + "\n"
             + "=== choice schema ===\n\(schemaText(CandidateChoice.self))\n"
     }
 
@@ -241,12 +265,15 @@ extension CritiquePrompt {
     /// in its table and no rationale (the room, the kept items, the brief and the playbook's selection for the brief's
     /// room type with no profile), and the review procedure with no profile. Each round's prompts add the candidates,
     /// which come from the source run, so a case's text and the source run together fix every prompt the loop sends.
-    public static func caseText(room: Room, brief: DesignBrief, playbook: Playbook?) -> String {
+    public static func caseText(
+        room: Room, brief: DesignBrief, playbook: Playbook?, allowAdds: Bool = false
+    ) -> String {
         let selection = CritiqueLoop.selection(brief: brief, profile: nil, playbook: playbook)
         let (instructions, prompt) = choice(
-            room: room, brief: brief, comparison: "", rationales: [], selection: selection)
+            room: room, brief: brief, comparison: "", rationales: [], selection: selection,
+            allowAdds: allowAdds)
         return "=== instructions ===\n\(instructions)\n=== choice prompt without candidates ===\n\(prompt)\n"
-            + "=== review procedure ===\n\(reviewProcedure(room, profile: nil))\n"
+            + "=== review procedure ===\n\(reviewProcedure(room, profile: nil, allowAdds: allowAdds))\n"
     }
 
     /// `type`'s generation schema with sorted keys, as `DirectLayoutPrompt.schemaText` writes its own.

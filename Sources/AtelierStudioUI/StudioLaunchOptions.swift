@@ -174,6 +174,18 @@
         /// `--preview-swing <hinged|sliding|pocket|bifold>[,<left|right>,<in|out>]`: with `--answer-row` on a door,
         /// draw that swing on the plan in place of the editor's starting one.
         var previewSwing: DoorSwing?
+        // The designer conversation (decision 1218).
+
+        /// `--conversation-script <file.json>`: the pane over `ScriptedEditParser` and this made-up script, whose pieces
+        /// are added to the fixture house, so no model is called.
+        var conversationScript: URL?
+        /// `--ask <words>`, repeatable: with `--conversation-script`, ask each request in order as the pane's Send would.
+        var asks: [String] = []
+        /// `--keep-proposal <n>`: with `--ask`, keep the last answer's n-th proposal, counted from 1.
+        var keepProposal: Int?
+        /// `--lock <item-id>`: lock the item at launch, as the inspector would, before `--ask`.
+        var lock: String?
+
         /// `--design-script <file.json>`: replace the designer, the critic and the ledger's tally with
         /// `ScriptedDesignService` over this made-up script, and the piece extraction with none, so no model is called.
         var designScript: URL?
@@ -187,7 +199,7 @@
         var designStyles: [String?]?
         /// `--design-method <intent|direct>`
         var designMethod: DesignPath?
-        /// `--now <ISO 8601>`: the clock a run names its layouts by.
+        /// `--now <ISO 8601>`: the clock a run names its layouts by, and the date of `--ignore-finding`'s ignores.
         var now: Date?
         /// `--critique <variant,variant,…>`: start a critique of these layouts at launch.
         var critique: [String]?
@@ -215,6 +227,13 @@
         /// `--show-selected`: with `--select-item`, scroll the inspector to the selected item's section, so a screenshot
         /// shows its fields (decision 1398).
         var showSelected = false
+        /// `--ignore-finding <rule-id>[@<note>]`, repeatable: ignore the rule's first finding that can be ignored, as the
+        /// popover's Ignore would, before `--move` (decision 1415).
+        var ignoreFindings: [IgnoreFindingLaunch] = []
+        /// `--ignore-popover <rule-id>`: open the Ignore… popover on the rule's first failing finding, and ignore nothing.
+        var ignorePopover: String?
+        /// `--show-ignored`: open the inspector's Ignored group and scroll to it.
+        var showIgnored = false
         /// `--select-items <id,id,…>`: select several items of the layout after it opens, as Shift-clicks would; with
         /// `--drag` on one of them, the drag moves them together (decision 624).
         var selectItems: [String]?
@@ -240,6 +259,9 @@
         /// `--listing-own-photo`: with an offer, add a made-up photo of the owner's, drawn at launch, as Your Photo…
         /// would (decision 1280).
         var listingOwnPhoto = false
+        /// `--listing-instruction <text>`: with `--listing-stop offer`, `prepared` or `edited`, these words in the chosen
+        /// photo's box, as the owner would type them, in place of the script's reading (decision 1336).
+        var listingInstruction: String?
         /// `--finish-off <upholstery|legs>`: in the placing step, turn that part's finish off (decision 547).
         var finishOff: AppliedFinish.Part?
         /// `--listing-inbox <folder>`: a folder of made-up queue files collected in place of Send to Drawing Room's
@@ -331,6 +353,14 @@
             case reading
             case review
             case offer
+            /// The offer's chosen photo prepared from the words in its box, Generate offered again (decision 1336).
+            case prepared
+            /// The offer's chosen photo edited by the script's stand-in editor, Generate offered again (decision 1339).
+            case edited
+            /// The same, with other words typed since, so the edit is out of view and offered back (decision 1339).
+            case editKept = "edit-kept"
+            /// The edit confirmed and waiting in line behind a made-up one of another import (decision 1341).
+            case editWaiting = "edit-waiting"
             case generating
             case placing
             /// The placing step's Retexture with Tripo…, its price asked (decision 568).
@@ -536,8 +566,8 @@
             }
             if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
             if critiqueResult && critique == nil { throw .conflicting("--critique-result", "without --critique") }
-            if now != nil && designScript == nil && listingInbox == nil && importPath == nil {
-                throw .conflicting("--now", "without --design-script, --listing-inbox or --import")
+            if now != nil && designScript == nil && listingInbox == nil && importPath == nil && ignoreFindings.isEmpty {
+                throw .conflicting("--now", "without --design-script, --listing-inbox, --import or --ignore-finding")
             }
         }
 
@@ -699,6 +729,12 @@
             }
             if listingPhoto != nil && listingURL == nil {
                 throw .conflicting("--listing-photo", "without --listing-url")
+            }
+            if listingInstruction != nil {
+                if listingScript == nil { throw .conflicting("--listing-instruction", "without --listing-script") }
+                if listingStop != .offer && listingStop != .prepared && listingStop != .edited {
+                    throw .conflicting("--listing-instruction", "without --listing-stop offer, prepared or edited")
+                }
             }
             if finishOff != nil
                 && listingStop.map({ [.placing, .retextureOffer, .retextureCompare].contains($0) }) != true
@@ -896,6 +932,13 @@
                     let text = try value(for: argument)
                     guard let swing = StudioLaunchOptions.swing(text) else { throw .invalidValue(argument, text) }
                     options.previewSwing = swing
+                case "--conversation-script": options.conversationScript = try fileURL(for: argument)
+                case "--ask": options.asks.append(try value(for: argument))
+                case "--keep-proposal":
+                    let text = try value(for: argument)
+                    guard let number = Int(text), number >= 1 else { throw .invalidValue(argument, text) }
+                    options.keepProposal = number
+                case "--lock": options.lock = try value(for: argument)
                 case "--design-script": options.designScript = try fileURL(for: argument)
                 case "--designer-sheet": options.designerSheet = true
                 case "--design": options.design = true
@@ -941,6 +984,12 @@
                 case "--reduce-transparency": options.reduceTransparency = true
                 case "--select-item": options.selectItem = try value(for: argument)
                 case "--show-selected": options.showSelected = true
+                case "--ignore-finding":
+                    let text = try value(for: argument)
+                    guard let finding = IgnoreFindingLaunch(text) else { throw .invalidValue(argument, text) }
+                    options.ignoreFindings.append(finding)
+                case "--ignore-popover": options.ignorePopover = try value(for: argument)
+                case "--show-ignored": options.showIgnored = true
                 case "--select-items":
                     let text = try value(for: argument)
                     let ids = text.split(separator: ",", omittingEmptySubsequences: false).map {
@@ -1012,6 +1061,7 @@
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
                     options.listingPhoto = index
                 case "--listing-own-photo": options.listingOwnPhoto = true
+                case "--listing-instruction": options.listingInstruction = try value(for: argument)
                 case "--finish-off":
                     let text = try value(for: argument)
                     guard let part = AppliedFinish.Part(rawValue: text) else { throw .invalidValue(argument, text) }
@@ -1050,6 +1100,7 @@
                 if options.layout == nil { throw .conflicting("--select-items", "without --layout") }
                 if options.compareAll { throw .conflicting("--select-items", "--compare-all") }
             }
+            try options.checkIgnoreOptions()
             try options.checkImportOptions()
             try options.checkClosetOptions()
             try options.checkFinishOptions()
@@ -1081,11 +1132,40 @@
             try options.checkListingOptions()
             try options.checkProductsOptions()
             try options.checkSuggestionOptions()
+            try options.checkConversationOptions()
             return options
         }
     }
 
     extension StudioLaunchOptions {
+        /// The ignored findings' options (decision 1415). `--ignore-finding` saves an ignore in the layout, so each needs
+        /// `--fixture-house`, never `--house`, and `--layout`, the layout it is about; the popover and the group are the
+        /// inspector's, which Compare All replaces. `--drag` holds an item mid-drag, when nothing can be ignored and the
+        /// group shows the layout before the drag. A finding ignored has no popover, so `--ignore-popover` does not go
+        /// with `--ignore-finding` of its rule.
+        func checkIgnoreOptions() throws(ParseError) {
+            let flags = [
+                (!ignoreFindings.isEmpty, "--ignore-finding"), (ignorePopover != nil, "--ignore-popover"),
+                (showIgnored, "--show-ignored"),
+            ]
+            for (isSet, name) in flags where isSet {
+                if house != nil || fixtureHouse == nil {
+                    throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
+                }
+                if layout == nil { throw .conflicting(name, "without --layout") }
+                if importPath != nil { throw .conflicting(name, "--import") }
+                if annotate != nil { throw .conflicting(name, "--annotate") }
+                if drag != nil { throw .conflicting(name, "--drag") }
+            }
+            if compareAll {
+                if ignorePopover != nil { throw .conflicting("--ignore-popover", "--compare-all") }
+                if showIgnored { throw .conflicting("--show-ignored", "--compare-all") }
+            }
+            if let ignorePopover, ignoreFindings.contains(where: { $0.ruleID == ignorePopover }) {
+                throw .conflicting("--ignore-popover", "--ignore-finding")
+            }
+        }
+
         /// The finish options (decisions 768, 829 and 1192): each needs `--room`, the room whose finishes they show, and
         /// they exclude Compare All, whose inspector has no Room section. `--surface-page` needs the sheet and reads
         /// through the loader `--paint-page` would, so not both; `--tile-correction` needs `--surface-page`; and
@@ -1128,6 +1208,39 @@
             }
         }
 
+        /// The conversation options (decision 1218): `--conversation-script` and `--lock` write to the house, so each
+        /// needs `--fixture-house`, never `--house`; `--ask` needs the script and `--room`, and `--keep-proposal` needs
+        /// `--ask`; and `--ask` excludes each mode, sheet, run and drag that holds the field, which would leave the
+        /// request unasked. Suggest… is one, but not `--suggestion-script`, whose index a swap reads.
+        func checkConversationOptions() throws(ParseError) {
+            for (isSet, name) in [(conversationScript != nil, "--conversation-script"), (lock != nil, "--lock")]
+            where isSet && (house != nil || fixtureHouse == nil) {
+                throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
+            }
+            if lock != nil && room == nil { throw .conflicting("--lock", "without --room") }
+            if keepProposal != nil && asks.isEmpty { throw .conflicting("--keep-proposal", "without --ask") }
+            guard !asks.isEmpty else { return }
+            if conversationScript == nil { throw .conflicting("--ask", "without --conversation-script") }
+            if room == nil { throw .conflicting("--ask", "without --room") }
+            let others: [(Bool, String)] = [
+                (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                (drag != nil, "--drag"), (hoverPiece != nil, "--hover-piece"),
+                (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
+                (deleteRoom != nil, "--delete-room"), (pieceProposal != nil, "--piece-proposal"),
+                (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
+                (annotate != nil, "--annotate"), (designerSheet, "--designer-sheet"), (design, "--design"),
+                (critique != nil, "--critique"), (sendToVisionPro, "--send-to-vision-pro"),
+                (renameHouse, "--rename-house"), (generationSettings, "--generation-settings"),
+                (accountSettings, "--account-settings"), (importCapture != nil, "--import-capture"),
+                (listingURL != nil, "--listing-url"), (openWaiting != nil, "--open-waiting"),
+                (finishSheet != nil, "--finish-sheet"), (useSentPage != nil, "--use-sent-page"),
+                (coveringSheet != nil, "--covering-sheet"), (artPhoto != nil, "--art-photo"),
+                (suggest != nil, "--suggest"), (judgeAllStyles != nil, "--judge-all-styles"),
+                (catalogsPane, "--catalogs-pane"), (products.opens, "--products"),
+            ]
+            if let other = others.first(where: \.0) { throw .conflicting("--ask", other.1) }
+        }
+
         /// The finish file `--finishes` reads: the room's finishes and the layout's proposal, each optional.
         struct FinishScript: Codable, Sendable, Equatable {
             var room: RoomSurfaces?
@@ -1156,6 +1269,24 @@
             static func read(from url: URL) throws -> CoveringScript {
                 try ContractCoding.decoder.decode(CoveringScript.self, from: Data(contentsOf: url))
             }
+        }
+    }
+
+    /// `--ignore-finding`'s value: a rule's ID and, after the first `@`, the owner's note.
+    struct IgnoreFindingLaunch: Sendable, Equatable {
+        var ruleID: String
+        var note: String
+
+        init(ruleID: String, note: String = "") {
+            self.ruleID = ruleID
+            self.note = note
+        }
+
+        /// `nil` when no rule is named.
+        init?(_ text: String) {
+            let parts = text.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard let rule = parts.first, !rule.isEmpty else { return nil }
+            self.init(ruleID: rule, note: parts.count > 1 ? parts[1] : "")
         }
     }
 

@@ -53,6 +53,9 @@
         /// What reads the Claude account the app's Claude calls bill to, for Settings' Accounts pane (decision 1181):
         /// `claude auth status --json`, from `AtelierStudioModels`; `nil` says no reader is linked.
         public var claudeAccount: (any ClaudeAccountReading)?
+        /// What reads a request to the designer (decision 1212): the on-device model, then the owner's chosen one, over
+        /// the launch's budget, from `AtelierStudioModels`; `nil` leaves the window without the conversation's pane.
+        public var editParser: (any EditParsing)?
         /// Where the owner's choices are recorded (decision 1246): `TasteLog` over the data directory, from
         /// `AtelierStudioModels`; `nil` records nothing.
         public var taste: (any TasteRecording)?
@@ -69,9 +72,11 @@
             makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
             appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
             plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil,
-            claudeAccount: (any ClaudeAccountReading)? = nil, taste: (any TasteRecording)? = nil
+            claudeAccount: (any ClaudeAccountReading)? = nil, taste: (any TasteRecording)? = nil,
+            editParser: (any EditParsing)? = nil
         ) {
             self.taste = taste
+            self.editParser = editParser
             self.claudeAccount = claudeAccount
             self.pieceStyleJudge = pieceStyleJudge
             self.plugins = plugins
@@ -126,6 +131,7 @@
             guard
                 scripted || arguments.contains("--screenshot") || arguments.contains("--listing-inbox")
                     || arguments.contains("--catalogs-demo") || arguments.contains("--suggestion-script")
+                    || arguments.contains("--conversation-script")
             else {
                 return services
             }
@@ -195,10 +201,20 @@
             .commands { StudioCommands(launch: StudioLaunch.shared) }
             Settings {
                 TabView {
+                    let instructionSetting = StudioLaunch.shared.photoInstructionSetting
                     GenerationSettingsView(
                         dataDirectory: DataDirectory.url(), spending: StudioLaunch.services.listing?.spending,
                         secrets: StudioLaunch.secrets,
-                        styleJudgeModels: StudioLaunch.services.pieceStyleJudge?.modelNames ?? []
+                        styleJudgeModels: StudioLaunch.services.pieceStyleJudge?.modelNames ?? [],
+                        // Where no choice would be kept, none is offered.
+                        instructionModels: instructionSetting.keepsChoice
+                            ? StudioLaunch.services.listing?.instructor?.modelNames ?? [] : [],
+                        instructionSetting: instructionSetting,
+                        // As for the photo instructions: a scripted launch offers and keeps no choice (decision 1218).
+                        editParserModels: StudioLaunch.shared.keepsEditParserChoice
+                            ? StudioLaunch.services.editParser?.choices ?? [] : [],
+                        editParserSetting: StudioLaunch.shared.keepsEditParserChoice
+                            ? EditParserSetting(defaults: .standard) : .none
                     )
                     .tabItem { Label("Generation", systemImage: "wand.and.stars") }
                     CatalogsView(model: StudioLaunch.shared.model?.catalogs() ?? StudioLaunch.catalogs())
@@ -277,6 +293,8 @@
         static var scriptedRows: [(services: ScriptedListingServices, url: URL, stop: String)] = []
 
         let options: StudioLaunchOptions
+        /// Whether the command line parsed; `options` are the plain launch's when it did not.
+        private let isParsed: Bool
         private(set) var model: StudioModel?
         private(set) var failure: String?
         /// The edit `--move` asked for, until it has committed.
@@ -285,8 +303,10 @@
         init(arguments: [String]) {
             do {
                 options = try StudioLaunchOptions.parse(arguments)
+                isParsed = true
             } catch {
                 options = StudioLaunchOptions()
+                isParsed = false
                 failure = error.description
                 return
             }
@@ -317,6 +337,23 @@
                 failure = "The house could not be opened: \(error)"
             }
         }
+
+        /// Where a launch keeps the model that reads photo instructions: the owner's choice on a plain launch only, so
+        /// no launch from the command line reads or writes it (decisions 1335 and 1336).
+        static func photoInstructionSetting(for options: StudioLaunchOptions) -> PhotoInstructionSetting {
+            options.readsHouseLocation ? PhotoInstructionSetting(defaults: .standard) : .none
+        }
+
+        /// This launch's setting, which the Settings window shows and writes: the model's, a listing script's in-memory
+        /// one included, and before a house is open what the launch would give it; none for a command line that does
+        /// not parse.
+        var photoInstructionSetting: PhotoInstructionSetting {
+            model?.photoInstructionSetting ?? (isParsed ? Self.photoInstructionSetting(for: options) : .none)
+        }
+
+        /// Whether the Settings window shows and writes the owner's model for the designer conversation: on a plain
+        /// launch only, as the model reads it, and never for a command line that does not parse (decision 1218).
+        var keepsEditParserChoice: Bool { isParsed && options.readsHouseLocation }
 
         /// Whether the house in the chosen folder is being downloaded from iCloud before the window opens over it.
         private(set) var isDownloading = false
@@ -424,9 +461,39 @@
             if let itemID = options.selectItem { model.selectedItemID = itemID }
             model.inspectorShowsSelection = options.showSelected
             if let itemIDs = options.selectItems { model.selection = ItemSelection(itemIDs) }
+            model.showsIgnoredFindings = options.showIgnored
+            // Ignored before `--move`, so a move can bring one back (decision 1415).
+            if !options.ignoreFindings.isEmpty {
+                pendingEdit = Task { await model.ignoreAtLaunch(options.ignoreFindings, at: options.now ?? Date()) }
+            }
             if let move = options.move {
                 model.selectedItemID = move.itemID
-                pendingEdit = Task { await model.apply(.move(itemID: move.itemID, position: move.position)) }
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.apply(.move(itemID: move.itemID, position: move.position))
+                }
+            }
+            if options.showIgnored {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    // Once the inspector has drawn the group the edits above leave.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.inspectorScrollTarget = .ignored
+                }
+            }
+            if let rule = options.ignorePopover {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    // Once the inspector has its line on screen, which the popover is anchored to.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.inspectorScrollTarget = .findings
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.requestIgnoreAtLaunch(ofRule: rule)
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
             }
             if let drag = options.drag, let item = model.session?.layout.item(drag.itemID) {
                 model.beginDrag(itemID: drag.itemID, at: item.position)
@@ -857,6 +924,16 @@
                     await StudioLaunch.runListing(nil, options: options, model: model, waiting: index)
                 }
             }
+            // The designer conversation over the made-up script, after every edit above (decision 1218).
+            if options.lock != nil || !options.asks.isEmpty {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    if let id = options.lock { await model.apply(.lock(itemID: id)) }
+                    await model.askAtLaunch(options.asks, keeping: options.keepProposal)
+                }
+            }
             if options.compareAll {
                 let rule = options.rule.map(RuleID.init(rawValue:))
                 let previous = pendingEdit
@@ -879,10 +956,22 @@
                 return ListingQueue(
                     inbox: made, queue: ListingQueue.queueURL(catalog: folder.appending(path: "catalog")))
             }
-            guard options.screenshot == nil, options.listingScript == nil, options.listingRows == nil else {
+            guard options.screenshot == nil, options.listingScript == nil, options.listingRows == nil,
+                options.conversationScript == nil
+            else {
                 return nil
             }
             return ListingQueue(inbox: inbox, queue: ListingQueue.queueURL(catalog: LocalProductCatalog.standardURL()))
+        }
+
+        /// A new temporary folder for a scripted launch's suggestion index and plugins, so it neither reads nor writes
+        /// the owner's (decisions 873, 954 and 1218); `nil` for every other launch.
+        static func temporaryDataFolder(for options: StudioLaunchOptions) -> URL? {
+            guard options.suggestionScript != nil || options.catalogsDemo || options.conversationScript != nil else {
+                return nil
+            }
+            return FileManager.default.temporaryDirectory.appending(
+                path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
         }
 
         /// The made-up swatches a launch that reads a surface page downloads in place of the network
@@ -949,8 +1038,35 @@
             }
             if options.listingOwnPhoto { await addOwnListingPhoto(row: id, model: model) }
             switch stop {
+            case .prepared:
+                model.openListingRow(id)
+                guard model.showsListingInstructions else {
+                    model.notice = .init(message: "The listing script names no parts, so no photo was prepared.")
+                    return
+                }
+                await fillListingBox(row: id, words: options.listingInstruction, model: model)
+                guard case .prepare = model.listingOfferButton else {
+                    model.notice = .init(message: "The box holds no instructions, so no photo was prepared.")
+                    return
+                }
+                await prepareListingPhoto(model)
+            case .edited, .editKept, .editWaiting:
+                model.openListingRow(id)
+                await fillListingBox(row: id, words: options.listingInstruction, model: model)
+                guard model.canEditListingPhoto else {
+                    model.notice = .init(message: "The listing script offers no edit of the photo, so none was made.")
+                    return
+                }
+                // The line's one place is taken by an import that is not there, so the edit waits and none is made.
+                if stop == .editWaiting { _ = model.photoEditLine.request(UUID()) }
+                model.editListingPhoto()
+                guard stop != .editWaiting else { break }
+                await waitForPreparedListingPhoto(model)
+                if stop == .editKept { model.setListingInstruction("Remove the plant.") }
             case .generating:
                 model.openListingRow(id)
+                await fillListingBox(row: id, words: nil, model: model)
+                await prepareListingPhoto(model)
                 model.confirmGeneration()
                 for _ in 0..<200 {
                     if case .generating(let progress)? = model.listingRow(id)?.phase, progress.fraction > 0 { break }
@@ -961,6 +1077,8 @@
                 // From an offer, the made-up generation runs first, as the owner's consent would start it.
                 if case .offer? = model.listingRow(id)?.phase {
                     model.openListingRow(id)
+                    await fillListingBox(row: id, words: nil, model: model)
+                    await prepareListingPhoto(model)
                     model.confirmGeneration()
                     await model.waitForListing(id)
                 }
@@ -987,9 +1105,39 @@
                 model.openListingRow(id)
                 model.continueToPlacing()
                 await model.waitForPieceSheetArtPreview()
-            case .reading, .review, .offer, .failed:
+            case .offer:
+                model.openListingRow(id)
+                await fillListingBox(row: id, words: options.listingInstruction, model: model)
+            case .reading, .review, .failed:
                 model.openListingRow(id)
             }
+        }
+
+        /// The open offer's box filled as far as it fills on its own, then `words` typed over it when given (decision
+        /// 1336). Does nothing where there is no box, as in every script without `subjects`.
+        @MainActor private static func fillListingBox(row id: UUID, words: String?, model: StudioModel) async {
+            guard model.showsListingInstructions else { return }
+            await model.waitForListingPrompt(id)
+            if let words { model.setListingInstruction(words) }
+        }
+
+        /// Prepare Photo pressed when the open offer's box holds words, and waited for until Generate can be pressed:
+        /// the sheet has drawn the prepared image and the owner's pause has passed (decision 1335). A preparation that
+        /// failed shows its reason in the sheet.
+        @MainActor private static func prepareListingPhoto(_ model: StudioModel) async {
+            guard case .prepare = model.listingOfferButton else { return }
+            model.prepareListingPhoto()
+            await waitForPreparedListingPhoto(model)
+        }
+
+        /// Waits until the prepared or edited image can be generated from, or its failure shows.
+        @MainActor private static func waitForPreparedListingPhoto(_ model: StudioModel) async {
+            for _ in 0..<1000 {
+                if case .failed = model.listingPreparation { return }
+                if case .generate = model.listingOfferButton { return }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            model.notice = .init(message: "The sheet did not draw the prepared photo within 10 seconds.")
         }
 
         /// `--listing-own-photo`: a made-up photo of the owner's, drawn at launch, added to the row's offer as Your
@@ -1087,6 +1235,18 @@
             options.screenshot == nil ? SendOptionMemory(defaults: defaults) : SendOptionMemory()
         }
 
+        /// What reads a launch's requests to the designer: `--conversation-script`'s made-up parser, which makes no model
+        /// call and no ledger entry (decision 1218); the app's own on a plain launch; none on any other launch from the
+        /// command line, whose window has no pane (decision 1214).
+        static func editParser(for options: StudioLaunchOptions, live: (any EditParsing)?) throws
+            -> (any EditParsing)?
+        {
+            if let url = options.conversationScript {
+                return ScriptedEditParser(script: try ConversationScript.load(from: url))
+            }
+            return options.readsHouseLocation ? live : nil
+        }
+
         /// The model over the house `source` names. A plain launch's house is written through the services' file
         /// coordinator (decision 753).
         private static func open(_ options: StudioLaunchOptions, source: StudioLaunchOptions.HouseSource) throws
@@ -1127,6 +1287,7 @@
                 services.calls = scripted
                 services.pieceExtractor = nil
                 services.pieceStyleJudge = nil
+                services.editParser = nil
                 StudioLaunch.services = services
             }
             // A listing script that names its page's kind reads it through a made-up extraction, under the one model
@@ -1173,10 +1334,25 @@
             if options.readsHouseLocation {
                 model.pieceStyleJudge = services.pieceStyleJudge
                 model.pieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
+                // The model that reads a generation's photo instructions, the first that can see until the owner
+                // chooses one or Off (decisions 1333 and 1335).
+                model.photoInstructionSetting = StudioLaunch.photoInstructionSetting(for: options)
+                // The model chosen for the designer conversation, on a plain launch only for the same reason (decision
+                // 1214).
+                model.editParserSetting = EditParserSetting(defaults: .standard)
                 // Reading sizes from pages on its own, on unless the owner turned it off (decision 1130).
                 let autoSizeRead = SuggestionAutoSizeReadSetting(defaults: .standard)
                 model.autoSizeReadSetting = autoSizeRead
                 model.autoReadsSizes = autoSizeRead.isOn
+            }
+            do {
+                model.editParser = try StudioLaunch.editParser(for: options, live: services.editParser)
+                if let url = options.conversationScript {
+                    try ConversationScript.load(from: url).addPieces(to: model.pieceCatalog)
+                    model.reloadPieces(readingPlacements: false)
+                }
+            } catch {
+                model.notice = .init(message: "The conversation script could not be read: \(error)")
             }
             // Vision reads a Nix reading's image; `--nix-reading` sets a stand-in when the sheet opens (decision 859).
             model.scanTextReader = services.scanText
@@ -1202,6 +1378,18 @@
                     StudioLaunch.scriptedListing = scriptedListing
                     let scripted = scriptedListing.services
                     model.listingServices = scripted
+                    // A scripted reading's stand-in is the model chosen, never the owner's choice; the registration
+                    // domain is never written to disk, and a choice an earlier scripted launch's Settings window left
+                    // in this suite is cleared (decision 1336).
+                    if scripted.instructor != nil {
+                        let suite = "atelier-screenshot-photo-instruction"
+                        let defaults = UserDefaults(suiteName: suite)
+                        defaults?.removePersistentDomain(forName: suite)
+                        defaults?.register(defaults: [
+                            PhotoInstructionSetting.key: ScriptedListingServices.modelName
+                        ])
+                        model.photoInstructionSetting = PhotoInstructionSetting(defaults: defaults)
+                    }
                     // Settings reads the script's spending and a made-up key held in memory, never the Keychain.
                     StudioLaunch.services.listing = scripted
                 } catch {
@@ -1230,12 +1418,9 @@
             // The suggestion index (decisions 872 and 873): under `--suggestion-script` a made-up one in a temporary
             // folder, so no launch from the command line reads or writes the owner's; otherwise the data directory's.
             // `--catalogs-demo` adds two made-up catalog plugins to a temporary folder, the script's when it has one
-            // (decision 954).
-            var dataFolder: URL?
-            if options.suggestionScript != nil || options.catalogsDemo {
-                dataFolder = FileManager.default.temporaryDirectory.appending(
-                    path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
-            }
+            // (decision 954). `--conversation-script` alone gets an empty one, since a swap reads the index (decision
+            // 1218).
+            let dataFolder = StudioLaunch.temporaryDataFolder(for: options)
             if let script = options.suggestionScript, let folder = dataFolder {
                 do {
                     let store = SuggestionStore(dataDirectory: folder)

@@ -68,6 +68,7 @@ struct TasteGuardTests {
         "Sources/AtelierDesigner", "Sources/AtelierCore/Critique", "Sources/AtelierCore/Profiles",
         "Sources/AtelierEvals",
         "Sources/AtelierStudio/Designer", "Sources/AtelierStudio/Suggestions", "Sources/AtelierStudio/PieceStyles",
+        "Sources/AtelierStudio/Conversation",
     ]
 
     /// The taste log's own folder, which the finish guard covers and this one cannot (decision 1365).

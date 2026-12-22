@@ -14,8 +14,8 @@
         /// child processes ended on quit, a shared house's iCloud downloads, file coordination and folder watcher
         /// (decisions 753 to 755), the app's own iCloud Drive folder (decision 810), and Vision reading a Nix reading's
         /// image (decision 859), the Catalogs pane's network, Keychain and git (decisions 950 and 955), and the style
-        /// judge over the launch budget (decision 1063), and the Claude account Settings shows (decision 1181), and the
-        /// owner's taste log (decision 1246).
+        /// judge over the launch budget (decision 1063), the Claude account Settings shows (decision 1181), the owner's
+        /// taste log (decision 1246), and the designer conversation's parser over the launch budget (decision 1212).
         public static func services() -> StudioServices {
             StudioServices(
                 pieceExtractor: StudioPieceExtractor(budget: .shared), designer: StudioDesigner(),
@@ -29,7 +29,7 @@
                 plugins: PluginServices(
                     transport: URLSessionTransport(), secrets: KeychainPluginSecrets(), fetcher: GitCheckout()),
                 pieceStyleJudge: StudioPieceStyleJudge(budget: .shared), claudeAccount: LiveClaudeAccountReader(),
-                taste: TasteLog.live())
+                taste: TasteLog.live(), editParser: StudioEditParser(budget: .shared))
         }
 
         /// The anchored viewer over the live link (decision 526): Bonjour, TLS over the local network and the login
@@ -51,14 +51,14 @@
         }
 
         /// Add from Product Page's live services (decision 448): the offscreen page loader, the network, the catalog
-        /// under the data directory, the model preparer, Tripo generating and retexturing with the key read from the
-        /// Keychain at each call (decisions 447 and 569), the ledger's spending and the photo sampler, with the piece
-        /// extraction over the launch budget.
+        /// under the data directory, the model preparer, Tripo generating, retexturing and editing photos with the key
+        /// read from the Keychain at each call (decisions 447, 569 and 1340), the ledger's spending and the photo
+        /// sampler, with the piece extraction over the launch budget.
         public static func listingServices(
             environment: [String: String] = ProcessInfo.processInfo.environment
         ) -> ListingServices {
             let transport = URLSessionTransport()
-            // One client generates and retextures (Retexture with Tripo…; decision 569).
+            // One client generates, retextures (Retexture with Tripo…; decision 569) and edits a photo (decision 1340).
             let tripo = TripoClient.live()
             return ListingServices(
                 pageLoader: OffscreenPageLoader.live, transport: transport,
@@ -68,7 +68,8 @@
                 spending: LedgerGenerationSpending.live(environment: environment), photos: PhotoSampler(),
                 extractor: StudioPieceExtractor(budget: .shared),
                 datasets: LocalDatasetLookup(dataDirectory: DataDirectory.url(environment: environment)),
-                photoContent: VisionPhotoChecker(), finisher: ListingModelFinisher(), retexturer: tripo)
+                photoContent: VisionPhotoChecker(), finisher: ListingModelFinisher(), retexturer: tripo,
+                subjects: VisionSubjectIsolator(), instructor: StudioPhotoInstructor(budget: .shared), editor: tripo)
         }
 
         /// Ends every CLI of every scope and waits until none is left: SIGTERM, up to 2 s, then SIGKILL. The quit path

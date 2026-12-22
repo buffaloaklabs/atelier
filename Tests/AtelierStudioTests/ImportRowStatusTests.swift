@@ -12,6 +12,10 @@ struct ImportRowStatusTests {
         #expect(ImportRowText.hint(.generating(fraction: nil)) == "Generating…")
         #expect(ImportRowText.hint(.retexturing(fraction: 1.4)) == "Retexturing · 100%")
         #expect(ImportRowText.hint(.waitingToGenerate) == "Waiting to generate")
+        #expect(ImportRowText.hint(.waitingToEdit) == "Waiting to edit")
+        #expect(
+            ImportRowText.accessibilityLabel(name: "Chair", status: .waitingToEdit, detail: nil)
+                == "Chair, Waiting to edit")
         #expect(ImportRowText.hint(.needsYou(.choosePhoto)) == "Choose a photo to generate from")
         #expect(ImportRowText.hint(.needsYou(.readyToPlace)) == "Ready to place")
         #expect(ImportRowText.hint(.failed(hint: "Couldn't read the page", reason: "x")) == "Couldn't read the page")

@@ -564,6 +564,18 @@ final class ListingJobTests {
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
     }
 
+    /// A busy service started nothing: the price is given back and no record is left (decision 1341).
+    @Test func aBusyServiceReleasesTheReservationAndLeavesNoRecord() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()), generator: .busy)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        await #expect(throws: ListingFailure.generation(.busy)) { _ = try await job.generate(consent) }
+        #expect(setup.spending.released == 1 && setup.spending.settled.isEmpty)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
     @Test func nothingIsSubmittedWhenThePendingRecordCannotBeWritten() async throws {
         let setup = try setup(page: .success(try pageWithoutModel()))
         let job = job(setup)
@@ -1172,6 +1184,14 @@ private struct RecordingCatalog: ProductCatalogStoring {
     func removePending(taskID: String) throws(CatalogError) {
         calls.record("removePending")
         try base.removePending(taskID: taskID)
+    }
+    func keepInput(_ file: URL, sha256: String) throws(CatalogError) {
+        calls.record("keepInput")
+        try base.keepInput(file, sha256: sha256)
+    }
+    func input(sha256: String) -> URL? {
+        calls.record("input")
+        return base.input(sha256: sha256)
     }
     func pendingRetextures(of entryID: String, now: Date) throws(CatalogError) -> [PendingGeneration] {
         calls.record("pendingRetextures")

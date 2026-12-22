@@ -122,13 +122,13 @@ struct CritiquedRunTests {
         defer { try? FileManager.default.removeItem(at: harness.directory) }
         let (_, store, _) = try await critique(harness, critic: critic())
         let record = try #require(try store.runInfo().prompts.last)
-        #expect(record.templateDigest == PromptRecord.digest(CritiquePrompt.templateText))
+        #expect(record.templateDigest == PromptRecord.digest(CritiquePrompt.templateText()))
         let evalCase = try #require(try suiteCases([movieNights]).first)
         let text = CritiquePrompt.caseText(
             room: try fixtures.room("living-rect"), brief: evalCase.brief, playbook: try shippedPlaybook())
         #expect(record.caseDigests == [movieNights: PromptRecord.digest(text)])
         let template = try String(contentsOf: store.promptTemplateURL(for: record), encoding: .utf8)
-        #expect(template == CritiquePrompt.templateText)
+        #expect(template == CritiquePrompt.templateText())
         let stored = try String(
             contentsOf: store.casePromptURL(caseID: movieNights, digest: PromptRecord.digest(text)), encoding: .utf8)
         #expect(stored == text)

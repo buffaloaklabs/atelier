@@ -17,13 +17,9 @@ public struct DeskGlareRule: DesignRule {
         let windows = context.room.openings.filter { $0.kind == .window }
         guard !desks.isEmpty, !windows.isEmpty else { return [notApplicable("No desk with a window in the room.")] }
         return desks.compactMap { desk in
-            let forward = desk.footprint.forward
-            let angles = windows.compactMap { window -> (window: Opening, angle: Double)? in
-                guard let center = window.segment(in: context.room)?.midpoint else { return nil }
-                let direction = (center - desk.position).normalized
-                return (window, acos(min(abs(direction.dot(forward)), 1)) * 180 / .pi)
+            guard let worst = Self.windowAngles(from: desk, in: context.room).min(by: { $0.angle < $1.angle }) else {
+                return nil
             }
-            guard let worst = angles.min(by: { $0.angle < $1.angle }) else { return nil }
             let measurement = RuleMeasurement(
                 key: "windowAngle", name: "angle to \(worst.window.id) off the desk's axis", value: worst.angle,
                 unit: .degrees,
@@ -41,6 +37,19 @@ public struct DeskGlareRule: DesignRule {
 }
 
 extension DeskGlareRule {
+    /// Each window of `room`, in its order: how far it lies off `desk`'s front-to-back axis, in degrees from the desk's
+    /// center, and whether it is on the side the desk faces.
+    static func windowAngles(
+        from desk: PlacedItem, in room: Room
+    ) -> [(window: Opening, angle: Double, isAhead: Bool)] {
+        let forward = desk.footprint.forward
+        return room.openings.filter { $0.kind == .window }.compactMap { window in
+            guard let center = window.segment(in: room)?.midpoint else { return nil }
+            let along = (center - desk.position).normalized.dot(forward)
+            return (window, acos(min(abs(along), 1)) * 180 / .pi, along > 0)
+        }
+    }
+
     public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
         [
             RuleThreshold(

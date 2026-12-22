@@ -21,6 +21,40 @@ struct LayoutDiffTests {
         #expect(LayoutDiff.operations(from: layout, to: layout).isEmpty)
     }
 
+    /// A zone whose purpose differs is a `setZonePurpose`, after `setCoverings` (decision 1201).
+    @Test func aZonePurposeChangeIsDiffed() throws {
+        let before = try good()
+        var after = before
+        let index = try #require(after.zones.firstIndex { $0.id == "media" })
+        after.zones[index].purpose = .reading
+        #expect(LayoutDiff.operations(from: before, to: after) == [.setZonePurpose(zoneID: "media", purpose: .reading)])
+        after.proposedCoverings = []
+        after.provenance.profileID = "japandi"
+        let operations = LayoutDiff.operations(from: before, to: after)
+        #expect(operations.last == .setZonePurpose(zoneID: "media", purpose: .reading))
+        #expect(operations.first == .setProfile(profileID: "japandi"))
+    }
+
+    /// Zones' purposes, then what is no longer ignored, then what is, whatever else differs (decisions 1201 and 1404).
+    @Test func ignoresComeAfterTheZonesPurposes() throws {
+        let (room, plain) = try IgnoredFixture.livingRect("chair-in-door-swing")
+        let swing = try IgnoredFixture.ignore("doorSwingClear", in: room, plain)
+        var other = swing
+        other.identity.openingIDs = ["made-up-door"]
+        var before = plain
+        before.ignoredFindings = [other]
+        var after = edit(plain, "plant-1") { $0.position = Vec2(x: 1.2, z: 1) }
+        after.ignoredFindings = [swing]
+        after.provenance.profileID = "japandi"
+        for index in after.zones.indices { after.zones[index].purpose = .storage }
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [
+                .move(itemID: "plant-1", position: Vec2(x: 1.2, z: 1)), .setProfile(profileID: "japandi"),
+            ] + after.zones.map { .setZonePurpose(zoneID: $0.id, purpose: .storage) } + [
+                .restoreFinding(other.identity), .ignoreFinding(swing),
+            ])
+    }
+
     @Test func zonesStyleAndProvenanceAreNotCompared() throws {
         let before = try good()
         var after = before
@@ -183,5 +217,59 @@ struct LayoutDiffTests {
         after.proposedSurfaces = surfaces
         #expect(
             LayoutDiff.operations(from: before, to: after) == [.setSurfaces(surfaces), .setCoverings(coverings)])
+    }
+
+    // MARK: Ignored findings (decision 1404)
+
+    private static func ignore(_ opening: String, note: String? = nil) -> IgnoredFinding {
+        IgnoredFinding(
+            identity: FindingIdentity(
+                ruleID: "doorSwingClear", key: "swingReach", itemIDs: [], openingIDs: [opening], featureIDs: []),
+            acceptedItemIDs: ["armchair-1"], value: 0.14, unit: .meters,
+            ignoredAt: Date(timeIntervalSince1970: 1_800_000_000), note: note)
+    }
+
+    @Test func theDiffOfAnIgnoreIsOneOperation() throws {
+        let before = try good()
+        var after = before
+        after.ignoredFindings = [Self.ignore("door-1")]
+        #expect(LayoutDiff.operations(from: before, to: after) == [.ignoreFinding(Self.ignore("door-1"))])
+        #expect(LayoutDiff.operations(from: after, to: after).isEmpty)
+    }
+
+    @Test func theDiffOfARestoreIsOneOperation() throws {
+        let after = try good()
+        var before = after
+        before.ignoredFindings = [Self.ignore("door-1")]
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [.restoreFinding(Self.ignore("door-1").identity)])
+    }
+
+    @Test func aChangedNoteIsOneIgnoreOperation() throws {
+        var before = try good()
+        var after = before
+        before.ignoredFindings = [Self.ignore("door-1"), Self.ignore("door-2")]
+        after.ignoredFindings = [Self.ignore("door-1", note: "It opens halfway."), Self.ignore("door-2")]
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [
+                .ignoreFinding(Self.ignore("door-1", note: "It opens halfway."))
+            ])
+    }
+
+    /// Restores come before ignores, both after a `setCoverings`; ignores follow the later layout's order.
+    @Test func ignoresComeLastRestoresFirst() throws {
+        var before = try good()
+        var after = before
+        before.ignoredFindings = [Self.ignore("door-1")]
+        after.ignoredFindings = [Self.ignore("door-3"), Self.ignore("door-2")]
+        let coverings = [
+            OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .honeycomb, source: .lab))
+        ]
+        after.proposedCoverings = coverings
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [
+                .setCoverings(coverings), .restoreFinding(Self.ignore("door-1").identity),
+                .ignoreFinding(Self.ignore("door-3")), .ignoreFinding(Self.ignore("door-2")),
+            ])
     }
 }

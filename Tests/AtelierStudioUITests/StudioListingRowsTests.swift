@@ -118,6 +118,75 @@
             await model.waitForListing()
         }
 
+        /// The quit cancels the generation that runs, and starts none of those behind it: nothing more is reserved or
+        /// submitted (decisions 611 and 1341).
+        @Test func quittingStartsNoWaitingGeneration() async throws {
+            let chair = try chairGenerating()
+            let table = try tableGenerating()
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = chair.services
+            model.generationLine = GenerationLine(limit: 1)
+            let first = try #require(model.startListing(url: Self.chair))
+            let second = try #require(model.startListing(url: Self.table, services: table.services))
+            await model.waitForListing()
+            confirm(model, first)
+            try await waitFor { chair.generator?.submitCount == 1 }
+            confirm(model, second)
+            try await waitFor { model.generationLine.waiting == [second] }
+            await model.stopEverything(endChildProcesses: {})
+            // One that did start would be a task of its own, which the stop does not wait for.
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(chair.generator?.submitCount == 1 && chair.spending.reservations == 1)
+            #expect(table.generator?.submitCount == 0 && table.spending.reservations == 0)
+        }
+
+        /// The same while a request to the designer is being read: the question names the charge first, the request is
+        /// stopped too, and the generation in line never starts (decisions 1214 and 1341).
+        @Test func quittingWhileARequestIsReadStartsNoWaitingGeneration() async throws {
+            let chair = try chairGenerating()
+            let table = try tableGenerating()
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = chair.services
+            model.generationLine = GenerationLine(limit: 1)
+            let first = try #require(model.startListing(url: Self.chair))
+            let second = try #require(model.startListing(url: Self.table, services: table.services))
+            await model.waitForListing()
+            let asking = Task<Void, Never> { try? await Task.sleep(for: .seconds(600)) }
+            model.askTask = asking
+            #expect(model.quitQuestion == "A request to the designer is being read. Stop it and quit?")
+            confirm(model, first)
+            try await waitFor { chair.generator?.submitCount == 1 }
+            confirm(model, second)
+            try await waitFor { model.generationLine.waiting == [second] }
+            #expect(model.quitQuestion?.hasPrefix("A model is being generated.") == true)
+            await model.stopEverything(endChildProcesses: {})
+            #expect(asking.isCancelled)
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(chair.generator?.submitCount == 1 && chair.spending.reservations == 1)
+            #expect(table.generator?.submitCount == 0 && table.spending.reservations == 0)
+        }
+
+        /// A confirmation caught by the quit before it reached the line, or just after it took a place, reserves and
+        /// submits nothing.
+        @Test(arguments: [false, true])
+        func quittingStopsAConfirmationMidway(tookAPlace: Bool) async throws {
+            let chair = try chairGenerating()
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = chair.services
+            let id = try #require(model.startListing(url: Self.chair))
+            await model.waitForListing()
+            confirm(model, id)
+            if tookAPlace {
+                // The confirmation's task takes the place and starts another, which has not run yet.
+                for _ in 0..<10_000 where model.generationLine.running.isEmpty { await Task.yield() }
+                #expect(model.generationLine.running == [id])
+            }
+            #expect(chair.spending.reservations == 0)
+            await model.stopEverything(endChildProcesses: {})
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(chair.generator?.submitCount == 0 && chair.spending.reservations == 0)
+        }
+
         @Test func aSecondRowOfOneProductWaitsAndNeverPaysTwice() async throws {
             let chair = try chairGenerating()
             let model = StudioModel(house: house, playbook: nil)

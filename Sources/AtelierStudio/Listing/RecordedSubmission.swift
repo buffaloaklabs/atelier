@@ -40,16 +40,20 @@ public enum RecordedSubmission {
         public var productURL: String
         /// The hand the photo's words name (decision 543).
         public var photoHand: Handedness?
+        /// How the photo sent was prepared, when it was (decision 1334): the photo sent is the prepared image, which
+        /// is kept in the catalog before the pending record is written.
+        public var input: GenerationInput?
 
         public init(
             identifiers: [ProductIdentifier], name: String, maker: String?, productURL: String,
-            photoHand: Handedness? = nil
+            photoHand: Handedness? = nil, input: GenerationInput? = nil
         ) {
             self.identifiers = identifiers
             self.name = name
             self.maker = maker
             self.productURL = productURL
             self.photoHand = photoHand
+            self.input = input
         }
     }
 
@@ -70,16 +74,20 @@ public enum RecordedSubmission {
     ) async throws(SubmissionFailure) -> (pending: PendingGeneration, reservation: SpendingReservation) {
         try await submit(
             service: generator.service, imageName: photo.lastPathComponent, estimate: estimate, product: product,
-            spending: spending, catalog: catalog, now: now
+            preparedPhoto: product.input == nil ? nil : photo, spending: spending, catalog: catalog, now: now
         ) { () async throws(GenerationError) -> SubmittedGeneration in
             try await generator.submit(photo: photo, options: options)
         }
     }
 
-    /// The same for any paid task `create` starts, a generation's or a retexture's (decision 568).
+    /// The same for any paid task `create` starts, a generation's or a retexture's (decision 568). With
+    /// `product.input`, `preparedPhoto` is the prepared image sent, kept in the catalog under its digest immediately
+    /// before the pending record naming it is written, so no removal of another record can slip between them
+    /// (decision 1334); when it cannot be kept, nothing is recorded or submitted and the reservation is released.
     public static func submit(
         service: String, imageName: String, estimate: Money, product: Product, retexture: Retexture? = nil,
-        spending: any GenerationSpending, catalog: any ProductCatalogStoring, now: Date = Date(),
+        preparedPhoto: URL? = nil, spending: any GenerationSpending, catalog: any ProductCatalogStoring,
+        now: Date = Date(),
         create: () async throws(GenerationError) -> SubmittedGeneration
     ) async throws(SubmissionFailure) -> (pending: PendingGeneration, reservation: SpendingReservation) {
         let reservation: SpendingReservation
@@ -92,6 +100,7 @@ public enum RecordedSubmission {
         func marked(_ record: PendingGeneration) -> PendingGeneration {
             var record = record
             record.photoHand = product.photoHand
+            record.input = product.input
             if let retexture {
                 record.purpose = .retexture
                 record.entryID = retexture.entryID
@@ -103,7 +112,13 @@ public enum RecordedSubmission {
             PendingGeneration.unconfirmed(
                 reservation: reservation.id, service: service, identifiers: product.identifiers, name: product.name,
                 maker: product.maker, productURL: product.productURL, photoURL: imageName, estimate: estimate, at: now))
-        do {
+        do throws(CatalogError) {
+            if let input = product.input {
+                guard let preparedPhoto else {
+                    throw CatalogError.invalid("the prepared photo to keep was not given")
+                }
+                try catalog.keepInput(preparedPhoto, sha256: input.preparedSHA256)
+            }
             try catalog.addPending(placeholder)
         } catch {
             await spending.release(reservation)

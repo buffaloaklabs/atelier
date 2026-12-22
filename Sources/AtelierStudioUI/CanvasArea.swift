@@ -4,9 +4,10 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The edited plan, and the reference plan beside it when one is chosen. Both are the same room drawn with the same
-    /// options in panes of the same size, each fitted to the part of the plan both draw (`StudioModel.canvasRegion`,
-    /// decision 298), so they share a scale. The edited plan takes clicks, drags and keys.
+    /// The edited plan, and beside it the designer conversation's proposal shown (decision 1214), else the reference
+    /// plan when one is chosen. Both are the same room drawn with the same options in panes of the same size, each
+    /// fitted to the part of the plan both draw (`StudioModel.canvasRegion`, decision 298), so they share a scale. The
+    /// edited plan takes clicks, drags and keys.
     struct CanvasArea: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -25,10 +26,10 @@
                     Rectangle().fill(colors.border).frame(width: 1)
                     ProductsView(model: model, state: products)
                         .frame(minWidth: ProductsView.width.minimum, maxWidth: ProductsView.width.maximum)
-                } else if let reference = model.referenceVariant {
+                } else if let reference = model.canvasReference {
                     Rectangle().fill(colors.border).frame(width: 1)
                     Group {
-                        if let scene = model.planScene(for: reference) {
+                        if let scene = model.referenceScene {
                             GeometryReader { geometry in
                                 PlanCanvas(scene: scene, region: model.canvasRegion)
                                     .overlay(alignment: .bottomTrailing) {
@@ -40,7 +41,12 @@
                         }
                     }
                     .overlay(alignment: .topLeading) {
-                        PaneTitle(title: reference, caption: "Reference").padding(14)
+                        switch reference {
+                        case .variant(let name): PaneTitle(title: name, caption: "Reference").padding(14)
+                        case .proposal(let proposal):
+                            // Its card and the inspector carry the title; here it would cover the plan's dimensions.
+                            PaneTitle(title: "Proposal", caption: nil, help: proposal.title).padding(14)
+                        }
                     }
                 }
             }
@@ -52,6 +58,8 @@
     struct PaneTitle: View {
         let title: String
         let caption: String?
+        /// The help over the pill; the title when absent.
+        var help: String?
         @Environment(\.studioColors) private var colors
 
         var body: some View {
@@ -68,7 +76,7 @@
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(title)
+                        .help(help ?? title)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -130,6 +138,9 @@
                                 wall: wall,
                                 mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         }
+                        IgnoredTags(
+                            itemIDs: model.ignoredTagItemIDs, layout: model.session?.layout,
+                            mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         if let hover = model.pieceDropHover {
                             PieceDropOverlay(
                                 hover: hover,
@@ -414,6 +425,44 @@
             .stroke(colors.accent.opacity(0.85), style: StrokeStyle(lineWidth: 7, lineCap: .round))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+        }
+    }
+
+    /// "ignored" over each selected item an ignored finding is about (decision 1414): the studio's chrome, drawn over the
+    /// plan and never by the renderer, so no plan a model reads or a golden holds it.
+    struct IgnoredTags: View {
+        let itemIDs: [String]
+        let layout: AtelierCore.Layout?
+        let mapping: PlanMapping
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            ForEach(itemIDs, id: \.self) { id in
+                if let item = layout?.item(id),
+                    let anchor = Self.anchor(item.footprint.corners.compactMap(mapping.viewPoint))
+                {
+                    CanvasPill {
+                        Text(IgnoredFindingText.canvasTag)
+                            .font(.caption)
+                            .foregroundStyle(colors.secondaryText)
+                    }
+                    .fixedSize()
+                    .position(anchor)
+                }
+            }
+            .allowsHitTesting(false)
+            // The Ignored group says it in words.
+            .accessibilityHidden(true)
+        }
+
+        /// The pill's center: over the middle of the box's top edge, clear of it, or under its top edge when the pill
+        /// would leave the canvas there.
+        static func anchor(_ corners: [CGPoint]) -> CGPoint? {
+            guard let left = corners.map(\.x).min(), let right = corners.map(\.x).max(),
+                let top = corners.map(\.y).min()
+            else { return nil }
+            let above = top - 16
+            return CGPoint(x: (left + right) / 2, y: above < 12 ? top + 16 : above)
         }
     }
 

@@ -619,6 +619,29 @@
             #expect(gate.calls == 1)
         }
 
+        /// A proposal kept from the designer conversation changes the run's layout, so its card's line is built again
+        /// (decisions 1214 and 1234).
+        @Test func theLineFollowsAKeptProposal() async throws {
+            let model = try await savedRun()
+            let before = try #require(model.designRun?.cards.first?.products)
+            model.selectVariant(Self.japandi)
+            model.editParser = ScriptedEditParser(
+                script: ConversationScript(entries: [
+                    .init(words: "Take out the sofa", parsed: .edits([.remove(itemID: "sofa-1")], dropped: []))
+                ]))
+            model.ask("Take out the sofa")
+            await model.waitForAsking()
+            guard case .proposals(let proposals) = model.conversation.turns.last?.answer else {
+                Issue.record("Expected proposals")
+                return
+            }
+            await model.keep(try #require(proposals.first))
+            await model.waitForCardProducts()
+            let kept = try await currentLine(model)
+            #expect(kept != before)
+            #expect(model.designRun?.cards.first?.products == kept)
+        }
+
         /// The line follows a layout edited with Products closed: an edit, an undo, and the file read again.
         @Test func theLineFollowsEditsMadeOutsideProducts() async throws {
             let model = try await savedRun()

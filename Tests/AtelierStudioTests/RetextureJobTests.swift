@@ -115,6 +115,15 @@ final class RetextureJobTests {
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
     }
 
+    /// A busy service started nothing: the price is given back and no record is left (decision 1341).
+    @Test func aBusyServiceReleasesTheReservation() async throws {
+        let spending = StandInSpending()
+        let (job, _) = try job(try entry(), .busy, spending: spending)
+        await #expect(throws: ListingFailure.generation(.busy)) { try await job.run(try await job.offer()) }
+        #expect(spending.released == 1 && spending.settled.isEmpty)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
     /// A model the service cannot be sent is refused before any money is reserved (decision 605).
     @Test func aModelTooLargeReservesNothing() async throws {
         let spending = StandInSpending()

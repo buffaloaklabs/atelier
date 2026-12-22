@@ -9,12 +9,14 @@ struct ProductPlanTextTests {
     static func usd(_ amount: Decimal) -> Money { Money(amount: amount, currency: "USD") }
 
     static func total(
-        amount: Decimal = 0, unpriced: Int = 0, withoutProposal: Int = 0, expired: Int = 0, budget: Money? = nil
+        amount: Decimal = 0, unpriced: Int = 0, withoutProposal: Int = 0, expired: Int = 0, owned: Int = 0,
+        budget: Money? = nil
     ) -> ProductPlanTotal {
         let excess = budget.flatMap { amount > $0.amount ? usd(amount - $0.amount) : nil }
         return ProductPlanTotal(
             amount: usd(amount), proposed: usd(amount), pieces: usd(0), unpricedItems: unpriced,
-            itemsWithoutProposal: withoutProposal, expiredProposals: expired, budget: budget, excess: excess)
+            itemsWithoutProposal: withoutProposal, expiredProposals: expired, ownedItems: owned, budget: budget,
+            excess: excess)
     }
 
     static func row(
@@ -49,6 +51,11 @@ struct ProductPlanTextTests {
 
     @Test func totalNotesSayWhatWasLeftOut() {
         #expect(ProductPlanText.totalNotes(Self.total()) == [])
+        #expect(
+            ProductPlanText.totalNotes(Self.total(unpriced: 1, owned: 1)) == [
+                "1 item you own is left out of the total.", "1 item has no current price.",
+            ])
+        #expect(ProductPlanText.totalNotes(Self.total(owned: 2)) == ["2 items you own are left out of the total."])
         #expect(
             ProductPlanText.totalNotes(Self.total(unpriced: 1, withoutProposal: 1, expired: 1)) == [
                 "1 item has no current price.", "1 item has no proposal.",

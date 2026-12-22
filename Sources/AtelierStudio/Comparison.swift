@@ -39,17 +39,22 @@ public struct ComparisonTable: Sendable {
         public var value: String?
         public var failureCount: Int
         /// The worst finding: a failing hard finding first, else the lowest-scored soft finding, else the first
-        /// applicable one, passing over deferred findings unless all are; nil when not applicable.
+        /// applicable one, passing over deferred and ignored findings while there is another; nil when not
+        /// applicable.
         public var finding: RuleFinding?
+        /// The rule's findings with status `ignored`.
+        public var ignoredCount: Int
 
         public init(
-            status: RuleFinding.Status, score: Double?, value: String?, failureCount: Int, finding: RuleFinding? = nil
+            status: RuleFinding.Status, score: Double?, value: String?, failureCount: Int, finding: RuleFinding? = nil,
+            ignoredCount: Int = 0
         ) {
             self.status = status
             self.score = score
             self.value = value
             self.failureCount = failureCount
             self.finding = finding
+            self.ignoredCount = ignoredCount
         }
     }
 
@@ -90,6 +95,7 @@ public struct ComparisonTable: Sendable {
         report.findings = report.findings.filter { $0.ruleID == rule }
         report.summaries = report.summaries.filter { $0.ruleID == rule }
         report.deferrals = report.deferrals?.filter { $0.ruleID == rule }
+        report.ignores = report.ignores?.filter { $0.identity.ruleID == rule }
         return report
     }
 }
@@ -120,22 +126,24 @@ public enum Comparison {
         guard let summary = report.summaries.first(where: { $0.ruleID == rule }) else {
             return ComparisonTable.Cell(status: .notApplicable, score: nil, value: nil, failureCount: 0, finding: nil)
         }
-        let worst =
-            summary.status == .notApplicable ? nil : worstFinding(report.findings.filter { $0.ruleID == rule })
+        let findings = report.findings.filter { $0.ruleID == rule }
+        let worst = summary.status == .notApplicable ? nil : worstFinding(findings)
         return ComparisonTable.Cell(
             status: summary.status, score: summary.score,
             value: worst.flatMap(FindingText.tellingMeasurement(of:)).map(FindingText.value),
-            failureCount: summary.failureCount, finding: worst)
+            failureCount: summary.failureCount, finding: worst,
+            ignoredCount: findings.filter { $0.status == .ignored }.count)
     }
 
     /// A failing hard finding first, else the lowest-scored soft finding, else the first applicable one. A deferred
-    /// finding counts only when every applicable finding of the rule is deferred, since the others are what the score
-    /// reads (decision 265).
+    /// finding counts only when no other applicable finding is left, since the others are what the score reads (decision
+    /// 265), and an ignored one only when every applicable finding is ignored (decision 1412).
     static func worstFinding(_ findings: [RuleFinding]) -> RuleFinding? {
         if let hard = findings.first(where: { $0.severity == .hard && $0.status == .fail }) { return hard }
         let applicable = findings.filter { $0.status != .notApplicable }
-        let counted = applicable.filter { $0.status != .deferred }
-        let candidates = counted.isEmpty ? applicable : counted
+        let judged = applicable.filter { $0.status != .ignored }
+        let counted = judged.filter { $0.status != .deferred }
+        let candidates = [counted, judged, applicable].first { !$0.isEmpty } ?? []
         let scored = candidates.filter { $0.score != nil }
         if let lowest = scored.min(by: { ($0.score ?? 1) < ($1.score ?? 1) }) { return lowest }
         return candidates.first

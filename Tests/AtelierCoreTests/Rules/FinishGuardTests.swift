@@ -121,7 +121,11 @@ struct FinishGuardTests {
         "Sources/AtelierEvals",
         "Sources/AtelierStudio/Designer", "Sources/AtelierStudio/Taste", "Sources/AtelierStudio/Suggestions",
         "Sources/AtelierStudio/PieceStyles",
+        "Sources/AtelierStudio/Conversation",
     ]
+    /// The studio's calls to the designer, the critic and the request parser. `TasteGuardTests` repeats `guardedFolders`
+    /// and cannot hold this one, which opens the taste log.
+    static let modelsFolder = "Sources/AtelierStudioModels"
     static let surfaceForbidden = [
         "RoomSurfaces", "SurfaceFinish", "proposedSurfaces", ".surfaces", "SurfaceImage", "surfaceImage", "drawnImage",
         "imageKinds", "bodyFinish", "counterFinish", "featureFinishes",
@@ -142,7 +146,7 @@ struct FinishGuardTests {
     @Test func noReaderNamesFinishes() throws {
         let repo = fixturesRoot.deletingLastPathComponent()
         var found: [String] = []
-        for folder in Self.guardedFolders {
+        for folder in Self.guardedFolders + [Self.modelsFolder] {
             let folderURL = repo.appending(path: folder)
             let enumerator = FileManager.default.enumerator(at: folderURL, includingPropertiesForKeys: nil)
             while let url = enumerator?.nextObject() as? URL {

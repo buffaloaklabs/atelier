@@ -102,6 +102,43 @@ struct HeadsetSurfacesTests {
         #expect(!floor.isPainted)
     }
 
+    /// `living-rect/good` ignoring a made-up door-swing finding (decision 1403).
+    static func ignoringLayout() throws -> (Room, Layout) {
+        let room = try linkFixtures.room("living-rect")
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good")
+        layout.ignoredFindings = [
+            IgnoredFinding(
+                identity: FindingIdentity(
+                    ruleID: "doorSwingClear", key: "swingReach", itemIDs: [], openingIDs: ["door-1"], featureIDs: []),
+                acceptedItemIDs: ["armchair-1"], value: 0.135, unit: .meters,
+                ignoredAt: Date(timeIntervalSince1970: 1_790_000_000), note: "Made-up note.")
+        ]
+        return (room, try layout.validated(in: room))
+    }
+
+    @Test func theHeadsetsCopyCarriesNoIgnores() throws {
+        let (room, layout) = try Self.ignoringLayout()
+        #expect(layout.schemaVersion == Layout.ignoredFindingsSchemaVersion)
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.changed)
+        #expect(stripped.layout.ignoredFindings == nil)
+        #expect(stripped.layout.schemaVersion < Layout.ignoredFindingsSchemaVersion)
+        #expect(stripped.layout == layout.withoutIgnoredFindings())
+        #expect(stripped.room == room)
+    }
+
+    @Test func aSceneWithoutItsIgnoresAddsNoTiledNote() async throws {
+        let (room, layout) = try Self.ignoringLayout()
+        let made = try await SceneMessage.make(
+            room: room, layout: layout, layoutName: "living-rect – good", invalidSummary: nil, pieceModels: [:],
+            digests: ModelDigests())
+        #expect(!made.notes.contains(SceneMessage.tiledFinishesNote))
+        #expect(made.scene.layout.ignoredFindings == nil)
+        let text = String(decoding: try ContractCoding.encoder.encode(made.scene), as: UTF8.self)
+        #expect(!text.contains("ignoredFindings"))
+        #expect(!text.contains("Made-up note."))
+    }
+
     @Test func aStrippedSceneDecodesAndValidatesAtTheOlderVersions() async throws {
         let (room, layout) = try Self.tiledRoomAndLayout()
         let made = try await SceneMessage.make(

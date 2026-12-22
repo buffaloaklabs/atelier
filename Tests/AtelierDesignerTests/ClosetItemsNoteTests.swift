@@ -326,6 +326,27 @@ struct ClosetItemsNoteTests {
         #expect(second.contains("Revision 0 names 'dresser-9', which is not in the layout."))
     }
 
+    /// A critic that may add is held to the same items: its move of a closet's item is refused, and its add goes on.
+    @Test func aCritiqueThatMayAddCannotMoveAClosetItem() async throws {
+        let room = try PreparedRoom(Self.hall())
+        var dresser = Self.closetDresser
+        dresser.locked = false
+        let layout = try Self.layout([Self.roomDresser, dresser], in: room.room)
+        let model = ScriptedLanguageModel(responses: [
+            ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.remove("dresser-9")),
+            ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.choose("a"),
+        ])
+        var loop = CritiqueLoop.scripted(model)
+        loop.addPlacer = ClosureCriticAddPlacer { _, _, _, _, _ in nil }
+        let outcome = await loop.run(
+            room: room, brief: Self.brief(keeping: []),
+            candidates: [CritiqueCandidate(id: "a", layout: layout, profile: nil)], playbook: nil)
+        let review = try #require(outcome.rounds.first?.reviews.first)
+        #expect(review.applied.isEmpty && review.refused.map(\.reason) == [.unknownItem])
+        #expect(outcome.chosen?.item("dresser-9") == layout.item("dresser-9"))
+    }
+
     /// Two dressers overlap in the closet, which repair alone would part: the critic never saw them, so its revision's
     /// repair is refused instead, and each stays where it stood, unlocked.
     @Test func aCritiquesRepairMovesNoClosetItem() async throws {
@@ -385,7 +406,8 @@ struct ClosetItemsNoteTests {
                 on: CandidateReviewRecord(
                     candidateID: "a", keep: false, rationale: "", proposed: 1, applied: [0], refused: [], issues: [],
                     repairRejection: rejection, softScoreBefore: 0.8, softScoreAfter: nil, revisionKept: false),
-                report: report, revisions: [ProposedEdit(operation: "remove", itemID: "dresser-1")], room: room)
+                rejection: rejection, report: report,
+                revisions: [.edit(ProposedEdit(operation: "remove", itemID: "dresser-1"))], room: room)
         }
         #expect(!lines("In closet-1: nothing clears dresser-9.").joined().contains("closet-1"))
         let joint = "\(ClosetRegions.jointRepairOpening) would lower the soft score from 0.80 to 0.70."
