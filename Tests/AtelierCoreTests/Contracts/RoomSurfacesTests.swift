@@ -31,8 +31,13 @@ struct RoomSurfacesTests {
         let validated = try room.validated()
         #expect(validated.schemaVersion == room.schemaVersion)
         let pair = room.openings.contains { $0.swing?.leaves != nil }
-        let withoutClosets = pair ? 5 : room.ceilingPeakHeight == nil ? 1 : 2
-        #expect(validated.schemaVersion == (name == "bedroom-closets" ? 10 : withoutClosets))
+        let expected =
+            switch name {
+            case "bedroom-closets": 10
+            case "dining-cabinets": Room.cabinetrySchemaVersion
+            default: pair ? 5 : room.ceilingPeakHeight == nil ? 1 : 2
+            }
+        #expect(validated.schemaVersion == expected)
     }
 
     @Test func aRoomWithSurfacesIsVersionThree() throws {

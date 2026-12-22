@@ -59,7 +59,7 @@ Apps/AtelierVision/      XcodeGen spec and sources for Drawing Room for Vision P
 Tests/                   Swift Testing suites for each library
 Evals/cases/             Sixteen eval cases: a fixture room, a brief, a minimum soft score and what the brief requires
 Evals/reference/         A hand-authored layout per eval case that passes it
-Fixtures/rooms/          Ten made-up fixture rooms; `bedroom-closets` holds two closets
+Fixtures/rooms/          Eleven made-up fixture rooms; `bedroom-closets` holds two closets, `dining-cabinets` a cabinet run and an island
 Fixtures/layouts/        Made-up layouts, good and deliberately broken, and solver-made style samples
 Fixtures/expected/       Golden rule reports for every fixture layout, and golden SVG plans for some
 Fixtures/intents/        A hand-written design intent per eval case, named as the case

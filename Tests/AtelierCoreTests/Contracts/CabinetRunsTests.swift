@@ -184,6 +184,15 @@ struct CabinetRunsTests {
         }
     }
 
+    /// The fixture's cabinets are one run and its island another (decision 1367).
+    @Test func theFixturesRunsAreFound() throws {
+        let runs = CabinetRuns.find(in: try fixtureCatalog.room("dining-cabinets"))
+        #expect(runs.map(\.id) == ["run:baseCabinet-1", "run:island-1"])
+        #expect(runs[0].memberIDs.count == 8 && runs[0].memberIDs.contains("tallCabinet-1"))
+        #expect(runs[0].wallIDs == ["wall-1"])
+        #expect(close(runs[0].length, 3))
+    }
+
     @Test func aRoomWithoutCabinetryHasNoRuns() {
         #expect(CabinetRuns.find(in: Samples.room).isEmpty)
         #expect(CabinetRuns.run(of: "nothing", in: Samples.room) == nil)

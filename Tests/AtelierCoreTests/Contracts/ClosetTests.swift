@@ -15,7 +15,9 @@ struct ClosetTests {
         #expect(encoded == again)
         let object = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
         #expect(object?["closets"] == nil)
-        #expect(try room.validated().schemaVersion < 10)
+        // `dining-cabinets` is at a later version for its cabinets alone.
+        let version = try room.validated().schemaVersion
+        #expect(name == "dining-cabinets" ? version == Room.cabinetrySchemaVersion : version < 10)
     }
 
     @Test func aRoomWithClosetsIsVersionTenAndAnOlderReaderRefusesIt() throws {

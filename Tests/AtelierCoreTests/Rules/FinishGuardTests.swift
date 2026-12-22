@@ -92,7 +92,7 @@ struct FinishGuardTests {
         }
     }
 
-    /// The fixture rooms hold no cabinetry, so each kind of feature is checked in a made-up room as well.
+    /// The fixture rooms do not hold every kind of feature, so each is checked in a made-up room as well.
     @Test(arguments: FixedFeature.Kind.allCases)
     func noRuleOrPlanReadsTheFinishOfAnyKind(kind: FixedFeature.Kind) throws {
         var feature = CabinetryContractTests.feature(kind)

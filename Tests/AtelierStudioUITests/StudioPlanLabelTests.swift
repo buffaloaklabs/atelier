@@ -25,6 +25,8 @@
                 "bedroom-bay/dresser-before-closet": ["dresser-1"],
                 "bedroom-bay/good": ["ceiling-light-1"],
                 "bedroom-rect/bed-25-cm-from-wall": ["bed-1"],
+                // The aisle between the run and the island is narrower than the run's label at this scale (decision 1367).
+                "dining-cabinets/good": ["run:baseCabinet-1"],
                 "dining-french/good": ["built-in-1"],
                 "dining-rect/good": ["rug-1", "ceiling-light-1", "built-in-1"],
                 "dining-rect/table-too-close-to-wall": ["built-in-1"],

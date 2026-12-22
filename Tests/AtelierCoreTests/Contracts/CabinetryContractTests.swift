@@ -32,7 +32,7 @@ struct CabinetryContractTests {
             .replacingOccurrences(of: #"\.0(?!\d)"#, with: "", options: .regularExpression)
     }
 
-    @Test(arguments: fixtureCatalog.rooms())
+    @Test(arguments: fixtureRoomsWithoutCabinetry)
     func aRoomWithTodaysFeaturesEncodesAsBefore(name: String) throws {
         let data = try Data(contentsOf: fixtureCatalog.roomURL(name))
         let room = try ContractCoding.decoder.decode(Room.self, from: data)
@@ -41,6 +41,26 @@ struct CabinetryContractTests {
         #expect(Self.compact(try ContractCoding.encoder.encode(room)) == Self.compact(data))
         #expect(room.lowestSchemaVersion == room.schemaVersion)
         #expect(try room.validated().schemaVersion == room.schemaVersion)
+    }
+
+    /// The fixture (decision 1367): what the exporter's and the studio's tests read of it.
+    @Test func theFixtureRoomHasCabinetsWithFinishes() throws {
+        let data = try Data(contentsOf: fixtureCatalog.roomURL("dining-cabinets"))
+        let room = try ContractCoding.decoder.decode(Room.self, from: data)
+        #expect(Self.compact(try ContractCoding.encoder.encode(room)) == Self.compact(data))
+        #expect(try room.validated().schemaVersion == Room.cabinetrySchemaVersion)
+        #expect(room.fixedFeatures.allSatisfy { $0.kind.isCabinetry && $0.origin == .annotated })
+        #expect(room.fixedFeatures.allSatisfy { $0.isOverhead == ($0.kind == .wallCabinet) })
+        for feature in room.fixedFeatures {
+            let kind: SurfaceKind? =
+                switch feature.kind {
+                case .baseCabinet: .paint
+                case .island: .wood
+                default: nil
+                }
+            #expect(feature.bodyFinish?.kind == kind, "\(feature.id)")
+            #expect(feature.counterFinish == nil && feature.sourceUID == nil)
+        }
     }
 
     @Test(arguments: FixedFeature.Kind.allCases)

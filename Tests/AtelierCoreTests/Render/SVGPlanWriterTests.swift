@@ -10,6 +10,7 @@ struct SVGPlanWriterTests {
         ("bedroom-closets", "good"),
         ("bedroom-closets", "dresser-in-walk-in"),
         ("bedroom-rect", "good"),
+        ("dining-cabinets", "good"),
         ("dining-french", "good"),
         ("dining-rect", "good"),
         ("living-dining-open", "good"),
