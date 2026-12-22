@@ -31,6 +31,12 @@ struct ColorWordsTests {
         (50, 5.99, 0, "medium gray"), (50, 6, 0, "medium muted red"),
         (50, 14.99, 0, "medium muted red"), (50, 15, 0, "medium red"),
         (50, 34.99, 0, "medium red"), (50, 35, 0, "medium vivid red"),
+        // From a lightness of 90 a color is near white up to a wider chroma, with a tint or without.
+        (90, 6, 0, "near white"), (90, 9.99, 0, "near white"), (90, 10, 0, "very light muted red"),
+        (90, 0, 9.99, "near white, slightly warm"), (90, 0, 10, "beige"),
+        (90, 0, -9.99, "near white, slightly cool"), (90, 0, -10, "very light muted blue"),
+        (89.99, 6, 0, "very light muted red"), (89.99, 0, 5.99, "very light gray, slightly warm"),
+        (89.99, 0, 6, "beige"), (89.99, 0, -6, "very light muted blue"),
         // A neutral's tint.
         (50, 0, 1.99, "medium gray"), (50, 0, 2, "medium gray, slightly warm"),
         (50, 0, -1.99, "medium gray"), (50, 0, -2, "medium gray, slightly cool"),
@@ -71,6 +77,11 @@ struct ColorWordsTests {
     ])
     func brownAndBeigeAtTheirEdges(l: Double, chroma: Double, hue: Double, words: String) {
         #expect(ColorWords.describe(Self.color(l: l, chroma: chroma, hue: hue)) == words)
+    }
+
+    @Test(arguments: ["#F5EFE0", "#FFFFF0"])
+    func aCreamyWhiteIsNearWhite(hex: String) throws {
+        #expect(ColorWords.describe(try #require(LabColor(srgbHex: hex))) == "near white, slightly warm")
     }
 
     @Test func lrvIsTheComputedOne() {

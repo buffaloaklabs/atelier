@@ -7,6 +7,9 @@ import Foundation
 public enum ColorWords {
     /// Chroma below which a color is a neutral, "near white", "near black" or a gray, with no hue word.
     public static let neutralChroma = 6.0
+    /// Chroma below which a color from `nearWhiteLightness` up is "near white": wider than `neutralChroma`, so a
+    /// creamy white paint does not read beige.
+    public static let nearWhiteChroma = 10.0
     /// Chroma from which a neutral is "slightly warm" or "slightly cool", when its hue is in either range.
     public static let tintChroma = 2.0
     /// Chroma below which a color that is not a neutral is "muted".
@@ -14,7 +17,7 @@ public enum ColorWords {
     /// Chroma from which a color is "vivid".
     public static let vividChroma = 35.0
 
-    /// Lightness from which a neutral is "near white".
+    /// Lightness from which a color of a chroma below `nearWhiteChroma` is "near white".
     public static let nearWhiteLightness = 90.0
     /// Lightness below which a neutral is "near black".
     public static let nearBlackLightness = 15.0
@@ -50,7 +53,8 @@ public enum ColorWords {
     public static func describe(_ color: LabColor) -> String {
         let chroma = (color.a * color.a + color.b * color.b).squareRoot()
         let hue = hueDegrees(of: color)
-        if chroma < neutralChroma { return neutral(lightness: color.l, chroma: chroma, hue: hue) }
+        let neutralLimit = color.l >= nearWhiteLightness ? nearWhiteChroma : neutralChroma
+        if chroma < neutralLimit { return neutral(lightness: color.l, chroma: chroma, hue: hue) }
 
         let isBrownHue = brownHues.contains(hue)
         if isBrownHue, color.l >= beigeLightness, chroma < beigeChroma { return "beige" }
