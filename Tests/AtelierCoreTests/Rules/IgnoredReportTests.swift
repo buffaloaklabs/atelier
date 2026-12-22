@@ -216,6 +216,25 @@ struct IgnoredReportTests {
         #expect(report.summaries.count < RuleCatalog.standard.rules.filter { $0.severity == .hard }.count)
     }
 
+    /// The same within one rule: the plant's overlap is found after the ignored one and still stops the run.
+    @Test func firstHardFailureStopsAtAnUncoveredFailureOfTheIgnoredRule() throws {
+        let (room, plain) = try Self.livingRect("table-overlaps-sofa")
+        let ignore = try Self.ignore("noOverlap", in: room, plain) { $0.status == .fail }
+        var layout = plain
+        layout.ignoredFindings = [ignore]
+        let covered = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .firstHardFailure)
+        #expect(covered.finding(ignore.identity)?.status == .ignored)
+        #expect(!covered.failingHardRules.contains("noOverlap"))
+        let shelf = try #require(layout.item("bookshelf-1"))
+        let plant = try #require(layout.items.firstIndex { $0.id == "plant-1" })
+        layout.items[plant].position = shelf.position
+        let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .firstHardFailure)
+        #expect(!report.isValid)
+        #expect(report.finding(ignore.identity)?.status == .ignored)
+        #expect(report.failingHardRules == ["noOverlap"])
+        #expect(report.summaries.last?.ruleID == "noOverlap")
+    }
+
     @Test func theSameInputGivesTheSameBytes() throws {
         let (room, layout, _) = try Self.ignoredSwing()
         let first = RuleCatalog.standard.evaluate(prepared: room, layout: layout)

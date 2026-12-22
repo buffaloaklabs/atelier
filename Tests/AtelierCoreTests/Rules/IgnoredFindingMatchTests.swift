@@ -94,12 +94,10 @@ struct IgnoredFindingMatchTests {
         let (_, out) = try Self.layout { try Self.move("armchair-1", in: &$0, z: 0.5) }
         let away = try Self.finding("doorSwingClear", in: room, out)
         #expect(away.finding.status == .pass)
-        if let identity = away.identity {
-            #expect(
-                IgnoredFindings.verdict(
-                    ignore, on: away.finding, identity: identity, problems: [], constants: .standard)
-                    == .unrelated)
-        }
+        let identity = try #require(away.identity)
+        #expect(
+            IgnoredFindings.verdict(ignore, on: away.finding, identity: identity, problems: [], constants: .standard)
+                == .unrelated)
         let (_, back) = try Self.layout { layout in
             try Self.move("armchair-1", in: &layout, z: 0.5)
             try Self.move("armchair-1", in: &layout, z: -0.5)
