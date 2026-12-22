@@ -173,6 +173,24 @@ final class HeadsetPaintTests {
         #expect(model.paintLines.contains(PaintText.notFound("wall-2")))
     }
 
+    /// The app reports no place for an anchor that is not tracked; the panels keep their places through the loss, so the
+    /// paint is not redrawn on the plan's lines and back (decision 1303).
+    @Test func thePaintKeepsItsPlaceThroughALostAnchor() async throws {
+        let model = rig.model()
+        _ = try await received(model, try await scene(proposed: Self.wallTwo(Self.green)))
+        try await confirm(model)
+        model.alignment.accept()
+        model.roomAnchorPlaced(AlignmentSessionTests.truth, floorHeight: 0)
+        let panels = model.panels
+        #expect(panels.map(\.snapped) == [true])
+        model.roomAnchorPlaced(nil, floorHeight: nil)
+        model.alignment.anchorTracked(false)
+        #expect(model.panels == panels)
+        model.roomAnchorPlaced(AlignmentSessionTests.truth, floorHeight: 0)
+        model.alignment.anchorTracked(true)
+        #expect(model.panels == panels)
+    }
+
     /// A damaged image is dropped and named on the panel in place of the missing-images line; the wall keeps its
     /// color (decision 843, as amended).
     @Test func aDamagedImageIsNamed() async throws {

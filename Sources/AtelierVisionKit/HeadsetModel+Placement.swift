@@ -21,16 +21,17 @@ extension HeadsetModel {
         makePlacement()
     }
 
-    /// Ends the mode; what was placed stays recorded.
+    /// Ends the mode; what was placed stays recorded, and records a save lost are tried once more.
     public func stopPlacing() {
         guard placement != nil else { return }
+        retrySaving()
         placement = nil
         placementLayoutID = nil
-        placementProblem = nil
+        placementIsUnsaved = false
     }
 
-    /// Whether the mode goes on in `phase`: anchored, or its tracking lost for now.
-    static func keepsPlacing(_ phase: AlignmentSession.Phase) -> Bool {
+    /// Whether the room stands on its anchor in `phase`, its tracking lost for now or not: the mode goes on only then.
+    static func standsOnAnchor(_ phase: AlignmentSession.Phase) -> Bool {
         switch phase {
         case .anchored, .trackingLost: true
         default: false
@@ -71,7 +72,7 @@ extension HeadsetModel {
     /// Starts taking pinches; one already held does not count.
     public func placementMeasure() {
         changePlacement { $0.measure() }
-        touch.arm()
+        if placement?.isMeasuring == true { touch.arm() }
     }
 
     public func placementCancelMeasuring() {
@@ -116,6 +117,8 @@ extension HeadsetModel {
     func updatePlacement() {
         guard placement != nil, let message = scene?.message else { return }
         guard message.layout.id == placementLayoutID else {
+            // The scene is another layout's now, but of the same room, so the records still go under their own key.
+            retrySaving()
             makePlacement()
             return
         }
@@ -127,28 +130,39 @@ extension HeadsetModel {
     private func makePlacement() {
         guard let message = scene?.message else { return }
         placementLayoutID = message.layout.id
+        placementIsUnsaved = false
         placement = PlacementSession(
             layout: message.layout, room: message.room, snaps: snaps,
             records: placementMemory.records(forRoom: message.room.id, layout: message.layout.id))
     }
 
-    /// Applies `change`, and saves the records when it changed them. A save that fails says so and the mode goes on;
-    /// the next change saves them all again.
+    /// Applies `change`, and saves the records when it changed them.
     private func changePlacement(at time: Date = Date(), _ change: (inout PlacementSession) -> Void) {
-        guard let earlier = placement, let roomID = scene?.message.room.id, let layoutID = placementLayoutID else {
-            return
-        }
+        guard let earlier = placement else { return }
         var session = earlier
         change(&session)
         // The walls seen come twice a second; views redraw only for a session that changed.
         guard session != earlier else { return }
         placement = session
-        guard session.records != earlier.records else { return }
+        if session.records != earlier.records { savePlacement(at: time) }
+    }
+
+    /// Before the session goes: its records, if the last save of them failed.
+    private func retrySaving() {
+        if placementIsUnsaved { savePlacement(at: Date()) }
+    }
+
+    /// Saves all of the session's records. A save that fails says so and the mode goes on; the next change saves them
+    /// all again.
+    private func savePlacement(at time: Date) {
+        guard let placement, let roomID = scene?.message.room.id, let layoutID = placementLayoutID else { return }
         do {
-            let records = session.records.values.sorted { $0.itemID < $1.itemID }
+            let records = placement.records.values.sorted { $0.itemID < $1.itemID }
             try placementMemory.save(records, forRoom: roomID, layout: layoutID, at: time)
+            placementIsUnsaved = false
             placementProblem = nil
         } catch {
+            placementIsUnsaved = true
             placementProblem = PlacementText.notSaved
         }
     }

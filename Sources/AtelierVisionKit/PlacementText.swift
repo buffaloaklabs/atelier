@@ -191,7 +191,7 @@ public enum PlacementText {
     }
 
     public static let notSaved =
-        "Your placements could not be saved. They will be lost when you stop placing or close Drawing Room."
+        "Some placements could not be saved. They may be missing the next time you place this layout's pieces."
 
     public static let handsDenied =
         "Drawing Room cannot see your hands. Allow hand tracking in Settings, or place by eye and choose Placed."

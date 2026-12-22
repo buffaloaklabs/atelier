@@ -36,6 +36,8 @@ public final class HeadsetModel {
     private(set) var anchorFloorHeight: Double?
     /// The layout `placement` was made from, so another layout of the same room is told from an edit.
     @ObservationIgnored var placementLayoutID: String?
+    /// Whether the last save of `placement`'s records failed.
+    @ObservationIgnored var placementIsUnsaved = false
     @ObservationIgnored let placementMemory: PlacementMemory
     /// Reads the held pinches while measuring.
     @ObservationIgnored var touch = TouchRegistration()
@@ -57,7 +59,7 @@ public final class HeadsetModel {
             // Another room's line holds until that room is anchored (decision 533).
             if case .anchored = alignment.phase { anotherRoomLine = nil }
             // Before the paint, which would move the ghosts of a mode that is over.
-            if !Self.keepsPlacing(alignment.phase) { stopPlacing() }
+            if !Self.standsOnAnchor(alignment.phase) { stopPlacing() }
             if alignment.outlineTransform != oldValue.outlineTransform
                 || alignment.detectedWalls != oldValue.detectedWalls || alignment.phase != oldValue.phase
             {
@@ -83,7 +85,8 @@ public final class HeadsetModel {
     public private(set) var anotherRoomLine: String?
     /// The placement mode, while the owner places the real pieces (decision 1303).
     public internal(set) var placement: PlacementSession?
-    /// Why the last placement was not saved, for the panel; nil once a save succeeds or the mode starts or ends.
+    /// Why placements were not saved, for the panel; nil once a save succeeds or the mode starts. It outlasts the mode,
+    /// or the layout, whose records were lost.
     public internal(set) var placementProblem: String?
     /// Whether a Mac is connected now.
     public private(set) var isConnected = false
@@ -292,9 +295,10 @@ public final class HeadsetModel {
         placePaint()
     }
 
-    /// Where the room's remembered anchor is in the world and its floor's height there, once tracked. The app reports
-    /// them so the paint and the placement ghosts are snapped to the walls seen while the room stands on its anchor
-    /// (decision 845), and so a pinch in the world is put in the room's frame (decision 1303).
+    /// Where the room's remembered anchor is in the world and its floor's height there, nil while it is not tracked, so
+    /// the paint and the placement ghosts are snapped to the walls seen while the room stands on its anchor (decision
+    /// 845) and a pinch in the world is put in the room's frame (decision 1303). The app reports a place before it tells
+    /// the alignment that the anchor is tracked.
     public func roomAnchorPlaced(_ transform: AlignmentTransform?, floorHeight: Double?) {
         if floorHeight != anchorFloorHeight { anchorFloorHeight = floorHeight }
         guard transform != anchorTransform else { return }
@@ -315,14 +319,17 @@ public final class HeadsetModel {
         }
     }
 
-    /// Slides the scene's walls onto the walls seen. While placing, a room whose place is not known keeps the slides it
-    /// has, so a lost anchor does not move the ghosts or change a grade (decision 1303).
+    /// Slides the scene's walls onto the walls seen. While placing, a lost room keeps the slides it has, whatever place
+    /// was last reported for its anchor, so losing it moves no ghost and changes no grade or record (decision 1303). A
+    /// room on its anchor whose place is not known keeps them too, painting or placing, so the paint is not drawn on
+    /// the plan's lines for a moment when the anchor comes back.
     func snapWalls() {
         guard let room = scene?.message.room else { return }
+        if placement != nil, case .trackingLost = alignment.phase { return }
         if let transform = paintTransform {
             snaps = WallSnap.snap(
                 room: room, transform: transform, detected: alignment.detectedWalls, previous: snaps)
-        } else if placement == nil {
+        } else if !Self.standsOnAnchor(alignment.phase) {
             snaps = []
         }
     }

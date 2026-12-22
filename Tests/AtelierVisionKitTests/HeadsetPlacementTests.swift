@@ -234,6 +234,45 @@ final class HeadsetPlacementTests {
         #expect(model.placementGhosts == before)
     }
 
+    /// A lost anchor's place and the walls seen meanwhile are not to be trusted: here either alone would move the
+    /// sofa's ghost past the leave tolerance, and an edit would then send the sofa back.
+    @Test func nothingMovesWhileTrackingIsLost() async throws {
+        let (model, session) = try await placing()
+        let seen = try walls(wallTwoOutward: 0.10)
+        model.wallsDetected(seen)
+        try placeSofa(model)
+        let placed = try #require(model.placement)
+        let ghosts = model.placementGhosts
+        let records = saved()
+
+        model.alignment.anchorTracked(false)
+        let truth = AlignmentSessionTests.truth
+        let drifted = truth.slid(by: Vec2(x: 0, z: 0.09).rotated(byDegrees: truth.yawDegrees))
+        model.roomAnchorPlaced(drifted, floorHeight: Self.floorHeight)
+        #expect(model.placement == placed)
+        model.wallsDetected(try walls(wallTwoOutward: 0.01))
+        #expect(model.placement == placed && model.placementGhosts == ghosts)
+        #expect(saved() == records)
+
+        let edited = try movingSofa(goodLayout(), by: Vec2(x: 0.02, z: 0))
+        try await send(edited, over: session, to: model)
+        #expect(model.placement?.state(of: "sofa-1") == .placed)
+        #expect(model.placement?.sentBack.isEmpty == true)
+        #expect(saved().map(\.itemID) == ["sofa-1"])
+        let afterEdit = try #require(model.placement)
+
+        // The app reports the place before it says the anchor is tracked again.
+        model.wallsDetected(seen)
+        model.roomAnchorPlaced(truth, floorHeight: Self.floorHeight)
+        #expect(model.placement == afterEdit)
+        model.alignment.anchorTracked(true)
+        #expect(model.placement == afterEdit)
+        // Tracked again, the ghosts ride the walls seen as before.
+        model.wallsDetected(try walls(wallTwoOutward: 0.06))
+        let center = try #require(model.placement?.target("sofa-1")).pose.center
+        #expect(abs(center.z - (4.405 + 0.06)) < 1e-9)
+    }
+
     /// The sofa stands against a real wall 10 cm outside the plan's, past the leave tolerance from an unsnapped ghost,
     /// so this holds only when the walls are snapped before the records are read.
     @Test func aRecordOnASnappedGhostSurvivesASmallEditAndARelaunch() async throws {
@@ -316,7 +355,49 @@ final class HeadsetPlacementTests {
         #expect(saved().map(\.itemID) == ["rug-1", "sofa-1"])
     }
 
+    /// Records a save lost are tried once more before their session goes, and never dropped without a word.
+    @Test func unsavedRecordsAreTriedAgainBeforeTheirSessionGoes() async throws {
+        let (model, session) = try await placing()
+        let folder = rig.supportFolder
+        func block() throws {
+            try? FileManager.default.removeItem(at: folder)
+            try Data("not a folder".utf8).write(to: folder)
+        }
+        try block()
+        try placeSofa(model)
+        #expect(model.placementProblem == PlacementText.notSaved)
+        try FileManager.default.removeItem(at: folder)
+        let other = try goodLayout("no-lamps")
+        try await send(other, over: session, to: model)
+        #expect(model.placementProblem == nil)
+        #expect(saved().map(\.itemID) == ["sofa-1"] && saved(layout: other.id).isEmpty)
+
+        try block()
+        model.placementActivate("rug-1")
+        model.placementConfirm(at: now)
+        model.stopPlacing()
+        #expect(model.placement == nil && model.placementProblem == PlacementText.notSaved)
+        try FileManager.default.removeItem(at: folder)
+        model.startPlacing()
+        #expect(model.placementProblem == nil)
+        model.placementActivate("rug-1")
+        try block()
+        model.placementConfirm(at: now)
+        try FileManager.default.removeItem(at: folder)
+        model.stopPlacing()
+        #expect(model.placementProblem == nil)
+        #expect(saved(layout: other.id).map(\.itemID) == ["rug-1"])
+    }
+
     // MARK: Ending
+
+    @Test func alignAgainEndsPlacingAndKeepsTheRecords() async throws {
+        let (model, _) = try await placing()
+        try placeSofa(model)
+        model.realign()
+        #expect(model.placement == nil && !model.canPlacePieces)
+        #expect(saved().map(\.itemID) == ["sofa-1"])
+    }
 
     @Test func aSceneOfAnotherRoomEndsPlacing() async throws {
         let (model, session) = try await placing()
