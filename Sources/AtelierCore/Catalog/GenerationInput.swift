@@ -18,6 +18,7 @@ public struct GenerationInput: Codable, Sendable, Equatable {
         public var service: String
         public var model: String
         public var requestID: String
+        /// What the service charged: zero when it charged nothing, never below.
         public var cost: Money
 
         public init(service: String, model: String, requestID: String, cost: Money) {
@@ -122,7 +123,7 @@ public struct GenerationInput: Codable, Sendable, Equatable {
             if !Money.isCurrencyCode(edit.cost.currency) {
                 issues.add("\(path)/edit/cost/currency", "is '\(edit.cost.currency)', not three uppercase letters")
             }
-            if edit.cost.amount <= 0 { issues.add("\(path)/edit/cost/amount", "is not above zero") }
+            if edit.cost.amount < 0 { issues.add("\(path)/edit/cost/amount", "is below zero") }
         case (.cutOut, nil):
             break
         }

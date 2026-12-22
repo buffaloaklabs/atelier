@@ -31,6 +31,8 @@ struct PhotoPreparationState: Sendable {
     var markedCount = 0
     var preparedCount = 0
     var editedCount = 0
+    /// The consents to a paid edit already used, by ID, so each pays for at most one (decision 1337).
+    var usedEditConsents: Set<UUID> = []
 }
 
 extension ListingJob {

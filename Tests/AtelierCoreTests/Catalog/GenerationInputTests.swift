@@ -83,6 +83,10 @@ struct GenerationInputTests {
     @Test func aGoodInputHasNoIssues() {
         #expect(GenerationInputTests.cutOut().issues(at: "/input") == [])
         #expect(GenerationInputTests.edit().issues(at: "/input") == [])
+        // A service may charge nothing for an edit (decision 1337).
+        var free = GenerationInputTests.edit()
+        free.edit?.cost = Money(amount: 0, currency: "USD")
+        #expect(free.issues(at: "/input") == [])
         var hand = GenerationInputTests.cutOut()
         hand.instruction = nil
         hand.instructionModel = nil
@@ -101,7 +105,7 @@ struct GenerationInputTests {
 
         var edit = GenerationInputTests.edit()
         edit.sourceURL = "https://images.example.com/chair-1.jpg"
-        edit.edit?.cost = Money(amount: 0, currency: "usd")
+        edit.edit?.cost = Money(amount: -1, currency: "usd")
         edit.edit?.requestID = ""
         let editPaths = Set(edit.issues(at: "").map(\.path))
         #expect(editPaths == ["/sourceURL", "/edit/cost/amount", "/edit/cost/currency", "/edit/requestID"])

@@ -163,6 +163,10 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
     /// A paid edit of the photo gave no image (decision 1337). `submitted` says the service has, or may have, the task;
     /// a cancel before that is `canceled`.
     case photoEdit(GenerationError, submitted: Bool)
+    /// A consent to a paid edit was used already, so nothing more is reserved or sent (decision 1337).
+    case photoEditRepeated
+    /// A paid edit's image arrived and could not be read; its cost is settled (decision 1337).
+    case editedPhotoUnreadable
 
     /// What a page with no product to read leaves the owner, which `noProduct` says after its reason.
     public static let fallback =
@@ -183,6 +187,8 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
         case .alreadyGenerating:
             "A model of this product is being generated already; Drawing Room uses it rather than pay again."
         case .photoEdit(let error, let submitted): PhotoInstructionText.editFailure(error, submitted: submitted)
+        case .photoEditRepeated: PhotoInstructionText.editRepeatedLine
+        case .editedPhotoUnreadable: PhotoInstructionText.editUnreadableLine
         }
     }
 }

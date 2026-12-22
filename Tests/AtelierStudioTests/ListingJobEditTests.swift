@@ -240,10 +240,7 @@ final class ListingJobEditTests {
         let missing = EditedPhoto(
             file: folder.appending(path: "missing.png"), taskID: "made-up-edit-1", cost: Self.dollars("0.07"))
         let offered = try await offered(ScriptedEditor(result: missing))
-        guard case .photoEdit(.downloadFailed, submitted: true) = try await failure(of: offered) else {
-            Issue.record("expected an unreadable image")
-            return
-        }
+        #expect(try await failure(of: offered) == .editedPhotoUnreadable)
         #expect(offered.spending.released == 0)
         #expect(offered.spending.settled == [Self.dollars("0.07")])
     }
@@ -305,6 +302,33 @@ final class ListingJobEditTests {
         #expect(await offered.job.confirmEdit(photo: 99, instruction: "Remove the books.") == nil)
     }
 
+    /// One consent pays for one edit, whether the first finished or its answer was lost.
+    @Test(arguments: [true, false])
+    func aConsentUsedAgainReservesAndSendsNothing(firstFinishes: Bool) async throws {
+        let editor = firstFinishes ? try finishing() : StandInPhotoEditor(.losesItsAnswer)
+        let offered = try await offered(editor)
+        let consent = try #require(await offered.job.confirmEdit(photo: 0, instruction: "Remove the books."))
+        _ = try? await offered.job.edit(consent)
+        await #expect(throws: ListingFailure.photoEditRepeated) { _ = try await offered.job.edit(consent) }
+        #expect(editor.submissions.count == 1)
+        #expect(offered.spending.reservations == 1)
+        #expect(try await offered.spending.monthToDate() == Self.dollars("0.05"))
+    }
+
+    /// A second use while the first edit is still running is refused at once.
+    @Test func aConsentUsedTwiceAtOnceMakesOneEdit() async throws {
+        let (begun, began) = AsyncStream.makeStream(of: Void.self)
+        let offered = try await offered(ScriptedEditor(runsInWait: true, began: { began.finish() }))
+        let consent = try #require(await offered.job.confirmEdit(photo: 0, instruction: "Remove the books."))
+        let first = Task { try await offered.job.edit(consent) }
+        for await _ in begun {}
+        await #expect(throws: ListingFailure.photoEditRepeated) { _ = try await offered.job.edit(consent) }
+        #expect(offered.spending.reservations == 1)
+        first.cancel()
+        _ = await first.result
+        #expect(offered.spending.released == 0)
+    }
+
     @Test func withNoEditorThereIsNoPriceAndNoConsent() async throws {
         let offered = try await offered(nil)
         #expect(await offered.job.editEstimate() == nil)
@@ -348,8 +372,9 @@ final class ListingJobEditTests {
     @Test func editingAgainKeepsTheEarlierImage() async throws {
         let offered = try await offered(try finishing())
         let consent = try #require(await offered.job.confirmEdit(photo: 0, instruction: "Remove the books."))
+        let again = try #require(await offered.job.confirmEdit(photo: 0, instruction: "Remove the books."))
         let first = try await offered.job.edit(consent)
-        let second = try await offered.job.edit(consent)
+        let second = try await offered.job.edit(again)
         #expect(first.file != second.file)
         #expect(FileManager.default.fileExists(atPath: first.file.path))
     }
@@ -368,6 +393,16 @@ final class ListingJobEditTests {
         #expect(try Data(contentsOf: kept) == Data(contentsOf: edited.file))
         // The edit and the generation are two charges.
         #expect(offered.spending.settled == [Self.dollars("0.05"), Self.dollars("0.30")])
+    }
+
+    /// An edit the service charged nothing for is generated from like any other.
+    @Test func generatingFromAFreeEditCatalogsIt() async throws {
+        let offered = try await offered(try finishing(cost: Self.dollars("0")))
+        let editConsent = try #require(await offered.job.confirmEdit(photo: 0, instruction: "Remove the books."))
+        let edited = try await offered.job.edit(editConsent)
+        let consent = try #require(await offered.job.confirm(photo: 0, prepared: edited))
+        let entry = try await offered.job.generate(consent)
+        #expect(entry.generationInput?.edit?.cost == Self.dollars("0"))
     }
 
     // MARK: The words
@@ -389,8 +424,12 @@ final class ListingJobEditTests {
         let free: [ListingFailure] = [
             .photoEdit(.ended(status: "failed"), submitted: true),
             .photoEdit(.rejected(code: 2010, message: "made-up"), submitted: false),
-            .photoEdit(.timedOut, submitted: false),
+            .photoEdit(.timedOut, submitted: false), .photoEdit(.downloadFailed("made-up"), submitted: false),
         ]
+        #expect(ListingFailure.editedPhotoUnreadable.description.contains("counted as charged"))
+        #expect(
+            ListingFailure.photoEdit(.downloadFailed("made-up reason"), submitted: false).description
+                .contains("made-up reason"))
         for failure in free { #expect(failure.description.contains("Nothing was charged"), "\(failure)") }
     }
 }

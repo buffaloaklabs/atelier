@@ -1,8 +1,8 @@
 import AtelierCore
 import Foundation
 
-/// A photo prepared for a generation, cut out or edited: the photo chosen, the image to send, the instruction and the parts kept, and
-/// the record a generation stores of it (`GenerationInput`).
+/// A photo prepared for a generation, cut out or edited: the photo chosen, the image to send, the instruction and the
+/// parts kept, and the record a generation stores of it (`GenerationInput`).
 public struct PreparedPhoto: Sendable, Equatable {
     /// The photo chosen, downloaded or the owner's own.
     public var source: URL

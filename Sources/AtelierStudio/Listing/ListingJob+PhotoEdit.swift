@@ -3,13 +3,15 @@ import Foundation
 
 /// The owner's consent to one paid edit of one photo at one price, given before its result exists. Only
 /// `ListingJob.confirmEdit(photo:instruction:)` makes one, so nothing is edited without the owner's press of a priced
-/// button (decision 1337).
+/// button, and each pays for at most one edit: `ListingJob.edit` refuses one already used (decision 1337).
 public struct PhotoEditConsent: Sendable, Equatable {
     /// The photo chosen, never a cut-out of it.
     public let photo: URL
     /// The owner's words, cleaned, without `PhotoInstructionText.editSuffix`.
     public let instruction: String
     public let estimate: Money
+    /// This press of the button, so two consents to the same edit are two and one is never paid for twice.
+    let id = UUID()
 
     fileprivate init(photo: URL, instruction: String, estimate: Money) {
         self.photo = photo
@@ -26,8 +28,8 @@ extension ListingJob {
         services.editor?.estimate()
     }
 
-    /// The owner's consent to edit photo `index` of the last offer from `instruction`, at the editor's price; `nil` when
-    /// there is no editor, no such photo or no words.
+    /// The owner's consent to edit photo `index` of the last offer from `instruction`, at the editor's price, for one
+    /// edit; `nil` when there is no editor, no such photo or no words.
     public func confirmEdit(photo index: Int, instruction: String) -> PhotoEditConsent? {
         guard let estimate = editEstimate(), let offer = lastOffer, offer.photos.indices.contains(index) else {
             return nil
@@ -43,7 +45,8 @@ extension ListingJob {
     /// cancel before the request was sent, releases it; an edit that ended without an image settles at zero, and one
     /// whose image expired at the estimate; a lost answer, a cancel while waiting and any other failed wait leave it
     /// reserved, which the month counts at the estimate. Unlike a generation, an edit leaves no pending record, so it
-    /// never stops a later offer and is never fetched again.
+    /// never stops a later offer and is never fetched again. A consent is used once it reaches the reservation,
+    /// whatever comes of it; using it again, even at the same time, reserves and sends nothing and throws `.photoEditRepeated`.
     public func edit(_ consent: PhotoEditConsent) async throws(ListingFailure) -> PreparedPhoto {
         guard let editor = services.editor, let spending = services.spending else {
             throw .photoEdit(.noKey(.missing(.tripo)), submitted: false)
@@ -52,6 +55,8 @@ extension ListingJob {
         guard digest(of: consent.photo) != nil else {
             throw .photoEdit(.unsuitablePhoto(PhotoPreparationError.unreadable.description), submitted: false)
         }
+        // Before the first suspension, so a second call with this consent finds it used however close behind it is.
+        guard photoPreparation.usedEditConsents.insert(consent.id).inserted else { throw .photoEditRepeated }
         let reservation: SpendingReservation
         do {
             reservation = try await spending.reserve(estimate: consent.estimate, service: editor.service)
@@ -88,7 +93,7 @@ extension ListingJob {
                 from: consent.photo, prepared: edited.file, method: .edit, instruction: consent.instruction,
                 edit: GenerationInput.Edit(
                     service: editor.service, model: editor.model, requestID: edited.taskID, cost: edited.cost))
-        else { throw .photoEdit(.downloadFailed("the image could not be read"), submitted: true) }
+        else { throw .editedPhotoUnreadable }
         return PreparedPhoto(
             source: consent.photo, file: edited.file, instruction: consent.instruction,
             notes: [PhotoInstructionText.editedLine], input: input)

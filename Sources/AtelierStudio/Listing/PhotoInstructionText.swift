@@ -28,6 +28,13 @@ public enum PhotoInstructionText {
         + "as they are."
     /// Shown under an edited photo.
     public static let editedLine = "Edited by Tripo. Check that the product itself is unchanged."
+    /// Shown when one press of the edit's button would pay twice.
+    public static let editRepeatedLine =
+        "This edit was already started, so it was not sent or charged again. To pay for another, press the button "
+        + "again."
+    /// Shown when a paid edit's image arrived and could not be read.
+    public static let editUnreadableLine =
+        "The edit is counted as charged, but the image Tripo sent could not be read."
 
     /// Whether the photo needs an instruction: Vision finds two or more objects, decision 544's check calls it busy,
     /// or it is not clean by decision 445's measure. What is unknown counts against none of them.
@@ -73,7 +80,11 @@ public enum PhotoInstructionText {
             case .noKey, .unsuitablePhoto: return error.description
             case .rejected(let code, let message):
                 return "Nothing was charged: Tripo refused the edit (\(code)): \(message)"
-            default: return "The edit could not be sent. Nothing was charged for it."
+            case .downloadFailed(let reason), .outcomeUnknown(let reason), .ended(let reason):
+                return "Nothing was charged: the edit could not be sent (\(reason))."
+            case .timedOut: return "Nothing was charged: the edit could not be sent (it took too long)."
+            case .expired: return "Nothing was charged: the edit could not be sent (its files were deleted)."
+            case .canceled: return "Nothing was charged: the edit was canceled before it was sent."
             }
         }
         let counted = "It is counted as charged."
