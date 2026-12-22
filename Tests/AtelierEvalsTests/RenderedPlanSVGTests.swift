@@ -83,5 +83,10 @@ struct RenderedPlanSVGTests {
         #expect(drawing(svg) == drawing(expected))
         #expect(svg.contains(String(format: "soft score %.2f", report.softScore)))
         #expect(!svg.contains("dresser-9") && !svg.contains("closet-1"))
+        // The classic look leaves the same things out by itself (decision 1318).
+        #expect(
+            SVGPlanWriter.svg(
+                PlanSceneBuilder.build(room: room, layout: layout, report: report, options: RenderedPlanSVG().options))
+                == svg)
     }
 }

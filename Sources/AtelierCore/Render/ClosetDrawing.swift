@@ -1,0 +1,161 @@
+import Foundation
+
+/// A room's closets in the blueprint look (decision 1318): each one's floor and outline, its label, and the room the
+/// wall labels and dimension lines leave for it. The classic look draws neither a closet nor an item standing in one.
+extension SceneBuilder {
+    /// A closet's outline in scene units.
+    struct ClosetShape {
+        var id: String
+        var polygon: Polygon
+    }
+
+    // MARK: The classic look
+
+    /// What the classic look draws of `layout` and `report`: the room's items alone, and no finding about a closet.
+    /// The report's verdict and score are read apart from this, so the line under the title stays the whole layout's,
+    /// as a plan made from `ClosetItemsNote`'s layout and report has it (decision 1317).
+    static func withoutClosets(
+        _ layout: Layout?, _ report: RuleReport?, in room: Room
+    ) -> (layout: Layout?, report: RuleReport?) {
+        guard let closets = room.closets, !closets.isEmpty else { return (layout, report) }
+        let closetItemIDs = Set((layout.map { ClosetRegions.closetItems(of: $0, in: room) } ?? []).map(\.id))
+        // A finding about a closet's door or its walkway names no item; its message starts with the closet
+        // (decision 1315).
+        let prefixes = closets.map { "In \($0.id): " }
+        var shown = report
+        shown?.findings.removeAll { finding in
+            (!finding.itemIDs.isEmpty && finding.itemIDs.allSatisfy(closetItemIDs.contains))
+                || prefixes.contains { finding.message.hasPrefix($0) }
+        }
+        return (layout.map { ClosetRegions.split($0, in: room).room }, shown)
+    }
+
+    // MARK: The space
+
+    /// Draws each closet's floor just over the room's and its outline under the walls. The strip between the room's
+    /// wall and the closet stays page. No label may cross the outline, as none may cross a wall.
+    mutating func addClosets() {
+        for closet in closets {
+            let outline = closet.outline.map(px)
+            closetShapes.append(ClosetShape(id: closet.id, polygon: Polygon(vertices: outline)))
+            layers.floor.append(
+                PlanScene.Element(.polygon(outline.map(point)), style: .closetFloor, subject: closet.id))
+            layers.closetWalls.append(
+                PlanScene.Element(.polygon(outline.map(point)), style: .closetWall, subject: closet.id))
+            placer.barriers += polygonEdges(outline)
+        }
+    }
+
+    /// The closet a leader starts in: its own when `subject` is a closet, else the one holding `start`, in scene units.
+    /// Its leader may cross that closet's outline, which a narrow closet's labels cannot do without.
+    func closetShape(of subject: String, at start: Vec2) -> ClosetShape? {
+        closetShapes.first { $0.id == subject } ?? closetShapes.first { $0.polygon.contains(start) }
+    }
+
+    /// How far outside `wall` the part of `closet` straight out from it starts and ends, in meters; `nil` when none of
+    /// it is there, or it starts too far away (`Closet.maximumWallGap`) to be behind this wall.
+    func reach(of closet: Closet, beyond wall: Wall) -> (near: Double, far: Double)? {
+        let outward = -wall.inwardNormal
+        // Farther out than any room is wide.
+        let away = outward * 1000
+        let part = closet.polygon.clipped(toConvex: [wall.start, wall.end, wall.end + away, wall.start + away])
+        guard part.area > 1e-6 else { return nil }
+        let distances = part.vertices.map { ($0 - wall.start).dot(outward) }
+        guard let near = distances.min(), let far = distances.max(), near <= Closet.maximumWallGap + 1e-6 else {
+            return nil
+        }
+        return (near, far)
+    }
+
+    /// How far the closets behind `wall` reach outside it, in meters: 0 with none.
+    func closetReach(beyond wall: Wall) -> Double {
+        closets.compactMap { reach(of: $0, beyond: wall)?.far }.max() ?? 0
+    }
+
+    /// `reach(of:beyond:)` for the closet `opening` leads into; `nil` for one that leads into none.
+    func closetReach(behind opening: Opening) -> (near: Double, far: Double)? {
+        guard let closet = closets.first(where: { $0.openingIDs.contains(opening.id) }),
+            let wall = room.wall(opening.wallID)
+        else { return nil }
+        return reach(of: closet, beyond: wall)
+    }
+
+    // MARK: The label
+
+    /// The closet's name, else its ID, and its inside size along and across its door's wall.
+    static func closetLabel(_ closet: Closet, in room: Room) -> (name: String, size: String?) {
+        let size = closet.size(in: room).map {
+            "\(Length.feetAndInches($0.along)) × \(Length.feetAndInches($0.across))"
+        }
+        return (closet.name ?? closet.id, size)
+    }
+
+    /// Labels each closet inside itself where the text fits clear of its items and every label, on one line, turned
+    /// when the closet is narrow, then on two; else beside it with a leader.
+    mutating func addClosetLabels() {
+        for (closet, shape) in zip(closets, closetShapes) {
+            let label = SceneBuilder.closetLabel(closet, in: room)
+            let line = ([label.name] + [label.size].compactMap { $0 }).joined(separator: " · ")
+            let variants = [[line]] + (label.size.map { [[label.name, $0]] } ?? [])
+            let spots = SceneBuilder.interiorSpots(of: shape.polygon)
+            if placeInside(closet, shape: shape, variants: variants, spots: spots) { continue }
+            // The leader starts on the closet's floor, not on an item or a label, so it points at the closet.
+            let start = spots.first(where: isBareFloor) ?? spots.first ?? point(shape.polygon.centroid)
+            let bounds = closet.polygon.boundingBox
+            placeLeader(
+                [line], subject: closet.id,
+                box: OrientedBox(center: bounds.center, width: bounds.width, depth: bounds.depth, yawDegrees: 0),
+                start: Vec2(x: start.x, z: start.y))
+        }
+    }
+
+    /// Whether nothing stands at `spot` and no label covers it, with room for a leader's dot.
+    private func isBareFloor(_ spot: PlanScene.Point) -> Bool {
+        let dot = PlanScene.Rect(minX: spot.x, minY: spot.y, maxX: spot.x, maxY: spot.y).expanded(by: 4)
+        return placer.penalty(for: dot, ignoring: nil, hardOnly: true) == 0
+            && !placer.placed.contains { $0.intersects(dot) }
+    }
+
+    /// Points of the polygon on a grid over its bounding box, nearest the box's center first.
+    static func interiorSpots(of polygon: Polygon) -> [PlanScene.Point] {
+        let box = polygon.boundingBox
+        let steps = [0.0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8]
+        let spots = steps.flatMap { u in
+            steps.map { v in
+                box.center + Vec2(x: u * box.width / 2, z: v * box.depth / 2)
+            }
+        }
+        return spots.filter(polygon.contains).enumerated()
+            .sorted {
+                let first = $0.element.distance(to: box.center)
+                let second = $1.element.distance(to: box.center)
+                return first != second ? first < second : $0.offset < $1.offset
+            }
+            .map { PlanScene.Point(x: $0.element.x, y: $0.element.z) }
+    }
+
+    private mutating func placeInside(
+        _ closet: Closet, shape: ClosetShape, variants: [[String]], spots: [PlanScene.Point]
+    ) -> Bool {
+        for lines in variants {
+            for size in labelSizes {
+                for vertical in [false, true] {
+                    for spot in spots {
+                        let candidate = LabelPlacer.Candidate(
+                            lines: lines, position: spot, anchor: .middle, fontSize: size, cost: 0, monospaced: true,
+                            vertical: vertical)
+                        // `isFree` keeps the box off the outline, so a box whose center is inside is inside.
+                        guard placer.isFree(candidate.box),
+                            shape.polygon.contains(
+                                Vec2(x: candidate.box.center.x, z: candidate.box.center.y)),
+                            placer.penalty(for: candidate.box, ignoring: closet.id, hardOnly: true) == 0
+                        else { continue }
+                        addLabel(candidate, subject: closet.id)
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+}
