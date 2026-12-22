@@ -736,6 +736,14 @@
         /// does not cancel theirs (decision 1032).
         @ObservationIgnored let savedSuggestionThumbnails = SuggestionThumbnailCache()
 
+        // MARK: Taste (`StudioModel+Taste`, decision 1246)
+
+        /// Where the owner's choices are recorded; `nil`, until the app's launch sets it, records nothing.
+        @ObservationIgnored var taste: (any TasteRecording)?
+        /// Why the last write that failed did.
+        var tasteProblem: String?
+        @ObservationIgnored var tasteState = TasteState()
+
         // MARK: Designer runs (`StudioModel+Designer`)
 
         /// The services' designer, critic and ledger tally, or `nil` (tests, and no models linked; decision 376).
@@ -1022,6 +1030,7 @@
             liveCheck = nil
             lastDelta = nil
             activeVariant = nil
+            layoutShown()
             anchoredSelectionChanged()
         }
 
@@ -1080,6 +1089,7 @@
             selectedItemID = nil
             lastDelta = nil
             showLatestRelease()
+            layoutShown()
             anchoredSelectionChanged()
         }
 
@@ -1368,12 +1378,14 @@
                 notice = Notice(message: ProjectStoreError.activeVariant(name: name).description)
                 return
             }
+            let deletion = tasteDeletion(of: name, in: openRoom)
             do {
                 try openRoom.store.removeVariant(named: name)
             } catch {
                 notice = Notice(message: error.description)
                 return
             }
+            recordDeletion(deletion)
             sessions[key] = nil
             scenes[key] = nil
             sessionGenerations[key, default: 0] += 1
@@ -1486,6 +1498,7 @@
                         self.updateEntry(from: session, room: slug)
                     }
                 }
+                self.queueKeptSweep()
             }
         }
 
@@ -1693,7 +1706,9 @@
                     return (target, self.planRoomStep(undo: undo, at: target))
                 }
             }
-            let task = enqueueCommit(resolving: resolve, showsDroppedStep: true) { session throws(EditSessionError) in
+            let task = enqueueCommit(
+                resolving: resolve, source: undo ? .undo : .redo, showsDroppedStep: true
+            ) { session throws(EditSessionError) in
                 if undo { try session.undo() } else { try session.redo() }
                 return nil
             }
@@ -1804,7 +1819,7 @@
                 return
             }
             dismissRepair()
-            _ = await commit { session throws(EditSessionError) in
+            _ = await commit(source: .other) { session throws(EditSessionError) in
                 try session.replace(with: repaired, named: "Repair", actor: .solver)
             }
         }
@@ -1870,7 +1885,7 @@
                 return
             }
             dismissImprovement()
-            _ = await commit { session throws(EditSessionError) in
+            _ = await commit(source: .other) { session throws(EditSessionError) in
                 try session.replace(with: proposal.layout, named: "Improve", actor: .solver)
             }
         }
@@ -1894,19 +1909,22 @@
         /// variant's badge when its room is shown, and sets the notice and the delta only when that variant is still
         /// the one shown.
         /// `target` names the room and variant to commit to, for an edit asked for before the call, such as a drag's
-        /// release (decision 302); without it, the active one.
+        /// release (decision 302); without it, the active one. `source` says whether it is the person's own edit, for
+        /// the taste log (decision 1246).
         @discardableResult
-        func commit(to target: CommitTarget? = nil, _ work: @escaping Work) async -> EditOutcome? {
+        func commit(
+            to target: CommitTarget? = nil, source: CommitSource = .hand, _ work: @escaping Work
+        ) async -> EditOutcome? {
             // The variant active when the edit was asked for, whatever is selected by the time it runs.
             guard let target = target ?? activeTarget else { return nil }
-            return await enqueueCommit(resolving: { (target, nil) }, work).value
+            return await enqueueCommit(resolving: { (target, nil) }, source: source, work).value
         }
 
         /// Queues `work` behind every commit queued before it and returns its task. `resolve`, called when its turn
         /// comes, names the room and variant to commit to and any plan for a room-type step (decision 330); `nil`
         /// commits nothing. `showsDroppedStep` shows a dropped room-type step's notice, for an undo or a redo.
         private func enqueueCommit(
-            resolving resolve: @escaping @MainActor () -> (CommitTarget, RoomStepPlan?)?,
+            resolving resolve: @escaping @MainActor () -> (CommitTarget, RoomStepPlan?)?, source: CommitSource,
             showsDroppedStep: Bool = false, _ work: @escaping Work
         ) -> Task<EditOutcome?, Never> {
             let previous = commits
@@ -1935,6 +1953,8 @@
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
+                self.tasteCommitted(
+                    from: session, to: updated, room: selectedRoom, variant: activeVariant, source: source)
                 // The selection never names an item the layout shown no longer holds (decision 620).
                 if self.selectedRoom == selectedRoom && self.activeVariant == activeVariant {
                     self.selection.keep(in: updated.layout)

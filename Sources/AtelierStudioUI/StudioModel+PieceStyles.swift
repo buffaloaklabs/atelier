@@ -67,6 +67,7 @@
             do {
                 try pieceCatalog.setStyleChoice(choice, of: id)
                 pieceStyleNotes[id] = nil
+                recordStyleChoice(choice, of: id)
             } catch {
                 pieceStyleNotes[id] = error.description
             }

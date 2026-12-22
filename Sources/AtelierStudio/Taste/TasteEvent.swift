@@ -110,7 +110,7 @@ public struct TasteEvent: Codable, Sendable, Equatable {
     public var date: Date
     /// `TasteHouseKey.of(houseName:)`, or `TasteHouseKey.evalRuns`.
     public var house: String
-    /// The room's slug.
+    /// The room's slug; empty for a piece's style chosen with no room open.
     public var room: String
     public var roomType: RoomType
     /// The layout's variant name for `kept` and `discarded`, whose names the designer makes, and an outcome's key for a

@@ -14,7 +14,8 @@
         /// child processes ended on quit, a shared house's iCloud downloads, file coordination and folder watcher
         /// (decisions 753 to 755), the app's own iCloud Drive folder (decision 810), and Vision reading a Nix reading's
         /// image (decision 859), the Catalogs pane's network, Keychain and git (decisions 950 and 955), and the style
-        /// judge over the launch budget (decision 1063), and the Claude account Settings shows (decision 1181).
+        /// judge over the launch budget (decision 1063), and the Claude account Settings shows (decision 1181), and the
+        /// owner's taste log (decision 1246).
         public static func services() -> StudioServices {
             StudioServices(
                 pieceExtractor: StudioPieceExtractor(budget: .shared), designer: StudioDesigner(),
@@ -27,7 +28,8 @@
                 appCloudContainer: SystemAppCloudContainer(), scanText: VisionScanTextReader(),
                 plugins: PluginServices(
                     transport: URLSessionTransport(), secrets: KeychainPluginSecrets(), fetcher: GitCheckout()),
-                pieceStyleJudge: StudioPieceStyleJudge(budget: .shared), claudeAccount: LiveClaudeAccountReader())
+                pieceStyleJudge: StudioPieceStyleJudge(budget: .shared), claudeAccount: LiveClaudeAccountReader(),
+                taste: TasteLog.live())
         }
 
         /// The anchored viewer over the live link (decision 526): Bonjour, TLS over the local network and the login

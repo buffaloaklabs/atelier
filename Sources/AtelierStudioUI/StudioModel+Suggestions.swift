@@ -319,6 +319,7 @@
                 suggestionSheet = state
                 return
             }
+            recordDismissal(of: productID, in: state)
             if state.sizeUnknown.contains(where: { $0.product.id == productID }) {
                 state.sizeUnknown.removeAll { $0.product.id == productID }
                 state.hidden.sizeUnknown -= 1
@@ -449,6 +450,7 @@
             else { return }
             let operations = SuggestionUse.operations(item: item, piece: piece)
             let outcome = await apply(operations, named: SuggestionUse.stepName(itemID: item.id))
+            if case .applied = outcome { recordUse(of: piece) }
             if outcome != nil {
                 savedSuggestions.removeAll { $0.id == id }
                 releaseSavedThumbnailsIfDone()

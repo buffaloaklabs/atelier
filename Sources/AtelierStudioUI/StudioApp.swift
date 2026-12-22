@@ -53,6 +53,9 @@
         /// What reads the Claude account the app's Claude calls bill to, for Settings' Accounts pane (decision 1181):
         /// `claude auth status --json`, from `AtelierStudioModels`; `nil` says no reader is linked.
         public var claudeAccount: (any ClaudeAccountReading)?
+        /// Where the owner's choices are recorded (decision 1246): `TasteLog` over the data directory, from
+        /// `AtelierStudioModels`; `nil` records nothing.
+        public var taste: (any TasteRecording)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -66,8 +69,9 @@
             makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
             appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
             plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil,
-            claudeAccount: (any ClaudeAccountReading)? = nil
+            claudeAccount: (any ClaudeAccountReading)? = nil, taste: (any TasteRecording)? = nil
         ) {
+            self.taste = taste
             self.claudeAccount = claudeAccount
             self.pieceStyleJudge = pieceStyleJudge
             self.plugins = plugins
@@ -112,8 +116,11 @@
         /// The services a launch keeps: under `--listing-script`, secrets in memory with a made-up key in place of the
         /// given store, set before any scene reads them, so a scripted launch never reaches the Keychain (decision 451).
         /// Neither a scripted nor a screenshot launch collects Send to Drawing Room's live inbox, so neither moves the
-        /// owner's waiting products into a made-up data directory (decision 502).
+        /// owner's waiting products into a made-up data directory (decision 502). Only a launch the owner acts in alone
+        /// keeps the taste log (`recordsTaste(arguments:)`).
         static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
+            var services = services
+            if !recordsTaste(arguments: arguments) { services.taste = nil }
             // A screenshot launch never reads the owner's Keychain either: Settings shows no key (the review's M11).
             let scripted = arguments.contains("--listing-script") || arguments.contains("--listing-rows")
             guard
@@ -135,6 +142,20 @@
                 replaced.listingInbox = URL(fileURLWithPath: arguments[index + 1])
             }
             return replaced
+        }
+
+        /// The options of a launch that records the owner's choices: they say which house, room and layout to open and
+        /// how the window looks, and do nothing in the owner's place.
+        private nonisolated static let optionsThatRecordTaste: Set<String> = [
+            "--house", "--room", "--layout", "--reference", "--hide-sidebar", "--appearance", "--increase-contrast",
+            "--reduce-transparency",
+        ]
+
+        /// Whether a launch records in the taste log (decision 1246): only on the owner's own house, with no option
+        /// that takes a screenshot, opens made-up data or edits by itself. An option added later records nothing until
+        /// it is listed.
+        nonisolated static func recordsTaste(arguments: [String]) -> Bool {
+            arguments.dropFirst().filter { $0.hasPrefix("--") }.allSatisfy(optionsThatRecordTaste.contains)
         }
 
         /// The name of AppKit's default that makes a launch neither read the saved window state nor write over it: the
@@ -341,6 +362,7 @@
         /// window watches its house's folder for another Mac's changes and may move or switch the house (decisions
         /// 754 and 755); a launch that names a house or takes a screenshot does neither.
         private func start(_ model: StudioModel, location: HouseLocation) {
+            model.continueTaste(from: self.model)
             self.model = model
             if options.readsHouseLocation {
                 let services = StudioLaunch.services
@@ -1044,6 +1066,7 @@
             let model = StudioModel(
                 house: house, playbook: try? loaded?.get(), pieceExtractor: services.pieceExtractor,
                 designer: services.designer, critic: services.critic, calls: services.calls)
+            model.taste = services.taste
             if let now = options.now {
                 model.designClock = { now }
                 model.waitingListingsClock = { now }

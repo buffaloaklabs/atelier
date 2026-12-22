@@ -970,5 +970,26 @@
                 try StudioLaunchOptions.parse(["app", "--import-capture", "/tmp/c", "--capture-processor", "done"])
             }
         }
+
+        /// Only a launch on the owner's own house, with nothing done in the owner's place, records in the taste log
+        /// (decision 1246).
+        @Test func screenshotAndFixtureLaunchesDropTheStore() {
+            let services = StudioServices(taste: StandInTasteLog())
+            func keeps(_ arguments: [String]) -> Bool {
+                StudioApp.servicesForLaunch(services, arguments: ["app"] + arguments).taste != nil
+            }
+            #expect(keeps([]))
+            #expect(keeps(["--house", "/h"]))
+            #expect(keeps(["--house", "/h", "--room", "den", "--layout", "good", "--appearance", "dark"]))
+            #expect(keeps(["-NSDocumentRevisionsDebugMode", "YES"]))
+            for dropped in [
+                ["--screenshot", "/a.png"], ["--house", "/h", "--screenshot", "/a.png"], ["--fixture-house", "/h"],
+                ["--fixture-house", "/h", "--listing-script", "/s.json"], ["--listing-script", "/s.json"],
+                ["--catalogs-demo"], ["--suggestion-script", "/s.json"], ["--design-script", "/s.json"],
+                ["--house", "/h", "--move", "sofa-1@1,1"], ["--made-up-later-option"],
+            ] {
+                #expect(!keeps(dropped), "\(dropped)")
+            }
+        }
     }
 #endif
