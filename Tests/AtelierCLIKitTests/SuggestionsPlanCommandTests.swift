@@ -62,6 +62,51 @@
             #expect(captured.outputText.contains(markdown.path), "\(captured.outputText)")
         }
 
+        /// The CSV is written beside the Markdown, so a `.csv` output would put both in one file.
+        @Test(arguments: ["living.csv", "living.CSV"]) func aCSVOutputIsRefused(name: String) async throws {
+            let data = try SuggestionsForCommandTests.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let list = data.appending(path: name)
+            await #expect(throws: ExitCode(2)) {
+                _ = try await Self.run(["plan", "living-rect", "good", "--output", list.path], data: data)
+            }
+            #expect(!FileManager.default.fileExists(atPath: list.path))
+        }
+
+        /// A row's nearest product is printed with the credit its source's terms ask for.
+        @Test func theNearestProductIsCredited() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            let folder = store.sourceFolder("example-furniture")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let credit = "Data from Example Furniture"
+            let header =
+                #"{"type":"header","formatVersion":1,"source":"example-furniture","termsVersion":"2026-12-01","#
+                + #""complete":true,"terms":{"mayStoreProducts":true,"mayKeepPhotos":true,"mayKeepModels":false,"#
+                + #""mayShowInApp":true,"automatedAccess":"feed","attribution":"\#(credit)"}}"#
+            try Data((header + "\n").utf8).write(to: folder.appending(path: "2026-12-01.catalog.jsonl"))
+            try store.write(products: [
+                SuggestionProduct(
+                    id: "far-sofa", sources: [ProductSourceRef(source: "example-furniture", itemID: "far")],
+                    identifiers: [], name: "Made-Up Far Sofa", maker: nil, category: nil, kindReading: .kind(.sofa),
+                    size: ProductSize(width: 3.2, depth: 0.9, height: 0.8, readFrom: .fields), prices: [],
+                    pageURL: "https://example.com/far-sofa", photoURL: nil)
+            ])
+            let captured = CapturedConsole()
+            let environment = BakeoffCommandSupport.environment(
+                data: data,
+                resolveModel: { name in throw ArgumentParser.ValidationError("No model may be made here: \(name)") })
+            await #expect(throws: ExitCode(1)) {
+                try await CommandEnvironment.$current.withValue(environment) {
+                    try await SuggestionsCommand.execute(["plan", "living-rect", "good"], console: captured.console)
+                }
+            }
+            let lines = captured.outputText.split(separator: "\n").map(String.init)
+            let index = try #require(lines.firstIndex { $0.contains("The nearest is Made-Up Far Sofa") }, "\(lines)")
+            #expect(lines[index + 1] == "   \(credit)")
+        }
+
         @Test func noIndexExitsTwo() async throws {
             let data = try temporaryDirectory()
             defer { try? FileManager.default.removeItem(at: data) }

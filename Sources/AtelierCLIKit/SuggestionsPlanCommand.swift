@@ -18,7 +18,8 @@ extension SuggestionsCommand {
                 a shopping list; expired products within their grace may be listed as last seen. Dismissals are read; \
                 pins and budgets are not, since they are kept per house in the studio (decision 1230). --pieces names \
                 a house's pieces/ folder; without it the layout's items name no piece in the catalog. --output writes \
-                the shopping list as Markdown there and as CSV beside it, with .csv (decision 1229). Makes no model \
+                the shopping list as Markdown there and as CSV beside it, with .csv, so it may not end in .csv \
+                (decision 1229). Makes no model \
                 call and reads no page. Exit 0 with at least one proposal, 1 with none, 2 on a usage or load error or \
                 with no index.
                 """
@@ -49,6 +50,11 @@ extension SuggestionsCommand {
         public func run() async throws { try execute(console: .standard) }
 
         func execute(console: Console) throws {
+            // The CSV goes beside the Markdown with this extension, so both would be written to one file.
+            if let output, URL(fileURLWithPath: output).pathExtension.lowercased() == "csv" {
+                console.error("--output is the Markdown file, such as list.md; the CSV is written beside it.")
+                throw ExitCode(2)
+            }
             let loader = InputLoader(fixturesRoot: CommandEnvironment.current.fixturesRoot)
             let loadedRoom: Room
             let loadedLayout: Layout
@@ -125,6 +131,11 @@ extension SuggestionsCommand {
                     console.output("   \(product.pageURL)")
                 case .gap(let gap):
                     console.output("\(items): \(ProductPlanText.gap(gap, row: row))")
+                    if case .noneWithinTolerance(let nearest) = gap {
+                        let credits = SuggestionAttribution.credits(
+                            for: nearest.product, registry: registry, now: now, includeExpired: true)
+                        for credit in credits { console.output("   \(credit)") }
+                    }
                 }
             }
             console.output("")

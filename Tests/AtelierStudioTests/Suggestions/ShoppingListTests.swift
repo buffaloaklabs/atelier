@@ -187,6 +187,70 @@ struct ShoppingListTests {
         }
     }
 
+    static func nearestRow(_ product: SuggestionProduct) -> ProductPlanRow {
+        ProductPlanRow(
+            itemIDs: ["table-lamp-1"], kind: .tableLamp, itemSize: ItemSize(width: 0.3, depth: 0.3, height: 0.5),
+            content: .gap(.noneWithinTolerance(nearest: SuggestionTextTests.candidate(product))))
+    }
+
+    /// The nearest product of a row still to find is named only under its source's terms, with the credit they ask.
+    @Test func theNearestProductFollowsItsSourcesTerms() throws {
+        func lamp(source: String) -> SuggestionProduct {
+            Self.product(
+                "far-lamp", name: "Made-Up Far Lamp", maker: "Made-Up Secret Maker", kind: .tableLamp,
+                inches: (30, 30, 50), price: "75", seen: "2026-12-10", source: source)
+        }
+        let hidden = try Self.list(Self.plan(extraRows: [Self.nearestRow(lamp(source: "example-hidden"))]))
+        #expect(
+            hidden.lines.first { $0.itemIDs == ["table-lamp-1"] }?.note == "No product can be shown for this item.")
+        #expect(!hidden.markdown(timeZone: Self.utc).contains("Far Lamp"))
+        #expect(!hidden.csv(timeZone: Self.utc).contains("Far Lamp"))
+        #expect(hidden.total.itemsWithoutProposal == Self.plan().total.itemsWithoutProposal + 1)
+
+        let credited = try Self.list(Self.plan(extraRows: [Self.nearestRow(lamp(source: "example-furniture"))]))
+        let markdown = credited.markdown(timeZone: Self.utc)
+        let line = try #require(markdown.split(separator: "\n").first { $0.hasPrefix("- table-lamp-1") })
+        #expect(line.contains("The nearest is Made-Up Far Lamp"))
+        #expect(line.hasSuffix(" Data from Example Furniture"))
+    }
+
+    /// An owned piece counts in the total (decision 1226), so the list says it is owned.
+    @Test func anOwnedPieceIsMarkedOwnedAndCounted() throws {
+        func owned(price: Money?) -> ProductPlanRow {
+            let piece = Piece(
+                id: "own-stand", name: "Made-Up Own Stand", kind: .tvStand,
+                size: ItemSize(width: 1.6, depth: 0.4, height: 0.5), status: .owned, price: price)
+            return ProductPlanRow(
+                itemIDs: ["tv-stand-1"], kind: .tvStand, itemSize: piece.size,
+                content: .piece(pieceID: piece.id, piece: piece))
+        }
+        let list = try Self.list(Self.plan(extraRows: [owned(price: Self.usd("300"))]))
+        #expect(list.total.pieces == Self.usd("2199"))
+        #expect(list.markdown(timeZone: Self.utc).contains(" | 1 | Owned, $300 |  |  |  |"))
+        #expect(list.csv(timeZone: Self.utc).contains(",1,300.00,USD,owned,,,\r\n"))
+        let unpriced = try Self.list(Self.plan(extraRows: [owned(price: nil)]))
+        #expect(unpriced.markdown(timeZone: Self.utc).contains(" | 1 | Owned, no price |  |  |  |"))
+        #expect(unpriced.csv(timeZone: Self.utc).contains(",1,,,owned,,,\r\n"))
+        // A piece only chosen is not marked.
+        #expect(list.lines.first { $0.itemIDs == ["sofa-1"] }?.priceStatus == .current)
+    }
+
+    /// A spreadsheet reads a field that starts with one of these as a formula; the amounts stay numbers.
+    @Test func aTextFieldThatReadsAsAFormulaIsQuoted() throws {
+        let names = ["=HYPERLINK(1)", "+1 Chair", "-Chair", "@Chair"]
+        let list = ShoppingList(
+            roomSlug: "living-rect", variant: "good", madeAt: Self.now,
+            lines: names.map { name in
+                ShoppingList.Line(
+                    section: .proposed, itemIDs: ["sofa-1"], kind: .sofa, name: name, maker: "=Maker", count: 1,
+                    unitPrice: Self.usd("-5"), priceStatus: .current, page: "=page", credit: "@credit")
+            }, total: Self.plan().total)
+        let records = list.csv(timeZone: Self.utc).components(separatedBy: "\r\n").dropFirst().prefix(4)
+        #expect(
+            Array(records)
+                == names.map { "proposed,sofa-1,sofa,'\($0),'=Maker,,1,-5.00,USD,current,,'=page,'@credit" })
+    }
+
     @Test func theCreditIsPrintedWhereTheTermsAskForIt() throws {
         let list = try Self.list()
         #expect(list.lines.first { $0.itemIDs == ["rug-1"] }?.credit == "Data from Example Furniture")

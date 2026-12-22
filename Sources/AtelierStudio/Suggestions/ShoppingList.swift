@@ -3,9 +3,9 @@ import Foundation
 
 /// A layout's shopping list (decision 1229): what is decided (placed pieces), what is only proposed (the plan's
 /// products) and what is still to find, written as Markdown and CSV for the owner. Links are the plain page, never an
-/// affiliate link; a product whose source may not be shown never appears, its items listed still to find; an expired product is listed "as last seen"
-/// and left out of the total (decisions 913 and 952). The file is the owner's own, which counts as display to the owner
-/// under each source's terms.
+/// affiliate link; a product whose source may not be shown never appears, its items listed still to find; an expired
+/// product is listed "as last seen" and left out of the total (decisions 913 and 952). The file is the owner's own,
+/// which counts as display to the owner under each source's terms.
 public struct ShoppingList: Sendable, Equatable {
     public enum Section: String, Sendable {
         case decided, proposed
@@ -14,6 +14,8 @@ public struct ShoppingList: Sendable, Equatable {
     public enum PriceStatus: String, Sendable {
         case current
         case asLastSeen = "as last seen"
+        /// A piece the owner has already: its price is what it cost, and counts in the total (decision 1226).
+        case owned
         case none
     }
 
@@ -83,22 +85,24 @@ public struct ShoppingList: Sendable, Equatable {
         var rows: [ProductPlanRow] = []
         var lines: [Line] = []
         var hiddenItems = 0
+        func isShown(_ product: SuggestionProduct) -> Bool {
+            !SuggestionSources.showable([product], registry: registry, now: now, includeExpired: true).isEmpty
+        }
+        func hidden(_ row: ProductPlanRow) -> Line {
+            Line(
+                section: .toFind, itemIDs: row.itemIDs, kind: row.kind, count: row.count,
+                note: row.count == 1
+                    ? "No product can be shown for this item." : "No product can be shown for these items.")
+        }
         for row in plan.rows {
             switch row.content {
             case .piece(let pieceID, let piece):
                 lines.append(pieceLine(row: row, pieceID: pieceID, piece: piece))
             case .proposal(let proposal):
                 let product = proposal.chosen.product
-                guard
-                    !SuggestionSources.showable([product], registry: registry, now: now, includeExpired: true).isEmpty
-                else {
+                guard isShown(product) else {
                     // Listed still to find, with no word of the product, and counted without a proposal.
-                    lines.append(
-                        Line(
-                            section: .toFind, itemIDs: row.itemIDs, kind: row.kind, count: row.count,
-                            note: row.count == 1
-                                ? "No product can be shown for this item." : "No product can be shown for these items.")
-                    )
+                    lines.append(hidden(row))
                     hiddenItems += row.count
                     continue
                 }
@@ -113,11 +117,21 @@ public struct ShoppingList: Sendable, Equatable {
                         unitPrice: sighting?.price,
                         priceStatus: sighting == nil ? .none : (proposal.isExpired ? .asLastSeen : .current),
                         priceSeen: sighting?.seenAt, page: product.pageURL, credit: credit))
+            case .gap(.noneWithinTolerance(let nearest)) where !isShown(nearest.product):
+                lines.append(hidden(row))
             case .gap(let gap):
+                var note = ProductPlanText.gap(gap, row: row)
+                // The nearest product is named, so its source is credited beside it, as a proposal's is.
+                if case .noneWithinTolerance(let nearest) = gap,
+                    let credit = SuggestionAttribution.credits(
+                        for: nearest.product, registry: registry, now: now, includeExpired: true
+                    ).first
+                {
+                    note += " \(credit)"
+                }
                 lines.append(
                     Line(
-                        section: .toFind, itemIDs: row.itemIDs, kind: row.kind, count: row.count,
-                        note: ProductPlanText.gap(gap, row: row)))
+                        section: .toFind, itemIDs: row.itemIDs, kind: row.kind, count: row.count, note: note))
             }
             rows.append(row)
         }
@@ -135,7 +149,8 @@ public struct ShoppingList: Sendable, Equatable {
         return Line(
             section: .decided, itemIDs: row.itemIDs, kind: row.kind, name: piece.name, maker: piece.maker,
             size: SuggestionText.size(piece.size), count: row.count, unitPrice: piece.price,
-            priceStatus: piece.price == nil ? .none : .current, page: piece.productURL)
+            priceStatus: piece.status == .owned ? .owned : (piece.price == nil ? .none : .current),
+            page: piece.productURL)
     }
 
     // MARK: Markdown
@@ -195,9 +210,12 @@ public struct ShoppingList: Sendable, Equatable {
     }
 
     static func priceWords(_ line: Line) -> String {
-        guard let price = line.unitPrice else { return "No price" }
-        let words = ProductPlanText.money(price)
-        return line.priceStatus == .asLastSeen ? "\(words), as last seen" : words
+        let price = line.unitPrice.map(ProductPlanText.money)
+        return switch line.priceStatus {
+        case .owned: "Owned, \(price ?? "no price")"
+        case .asLastSeen: price.map { "\($0), as last seen" } ?? "No price"
+        case .current, .none: price ?? "No price"
+        }
     }
 
     static func tableRow(_ cells: [String]) -> String { "| " + cells.joined(separator: " | ") + " |" }
@@ -220,19 +238,30 @@ public struct ShoppingList: Sendable, Equatable {
     ]
 
     /// The list as CSV under RFC 4180: CRLF line ends, a field holding a comma, a quote or a line end quoted, its
-    /// quotes doubled; items joined with a space and `price_seen` as `yyyy-MM-dd`.
+    /// quotes doubled; items joined with a space and `price_seen` as `yyyy-MM-dd`. A text field a spreadsheet would
+    /// read as a formula starts with an apostrophe; the count and the amounts are written as they are.
     public func csv(timeZone: TimeZone = .current) -> String {
         var records = [Self.csvHeader]
         for line in lines {
-            records.append([
+            let numbers = [String(line.count), line.unitPrice.map(Self.plainAmount) ?? ""]
+            let before = [
                 line.section.rawValue, line.itemIDs.joined(separator: " "), line.kind.rawValue, line.name ?? "",
-                line.maker ?? "", line.size ?? "", String(line.count), line.unitPrice.map(Self.plainAmount) ?? "",
+                line.maker ?? "", line.size ?? "",
+            ]
+            let after = [
                 line.unitPrice?.currency ?? "", line.priceStatus.rawValue,
                 line.priceSeen.map { Self.date($0, format: "yyyy-MM-dd", timeZone: timeZone) } ?? "", line.page ?? "",
                 line.credit ?? "",
-            ])
+            ]
+            records.append(before.map(Self.plainText) + numbers + after.map(Self.plainText))
         }
         return records.map { $0.map(Self.csvField).joined(separator: ",") + "\r\n" }.joined()
+    }
+
+    /// `text` with an apostrophe before it when it starts as a formula does.
+    static func plainText(_ text: String) -> String {
+        guard let first = text.first, "=+-@".contains(first) else { return text }
+        return "'" + text
     }
 
     static func csvField(_ text: String) -> String {
