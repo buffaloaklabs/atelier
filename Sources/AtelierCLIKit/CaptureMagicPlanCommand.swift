@@ -451,6 +451,13 @@ extension CaptureCommand {
         @Flag(help: "Add a reach-in closet behind the first bedroom's first closet door, as MagicPlan draws one.")
         var closets = false
 
+        @Flag(
+            help: """
+                Add made-up kitchen cabinets to the first room, along its longest wall without an opening: five base \
+                cabinets, three wall cabinets, an island and an object named only by an ID.
+                """)
+        var cabinets = false
+
         @Option(help: "Also write the room's made-up after plan into this folder; needs exactly one --room.")
         var after: String?
 
@@ -467,6 +474,7 @@ extension CaptureCommand {
             if after != nil {
                 guard rooms.count == 1 else { throw ValidationError("--after takes exactly one --room.") }
                 guard !traps else { throw ValidationError("--after cannot be used with --traps.") }
+                guard !cabinets else { throw ValidationError("--after cannot be used with --cabinets.") }
             }
         }
 
@@ -487,7 +495,7 @@ extension CaptureCommand {
                 print("Wrote a made-up MagicPlan plan.xml of \(rooms[0]) to \(output) and its after plan to \(after)")
                 return
             }
-            let export =
+            var export =
                 if traps {
                     SyntheticMagicPlanExport.withTraps(fixtureRooms)
                 } else if closets {
@@ -495,6 +503,13 @@ extension CaptureCommand {
                 } else {
                     SyntheticMagicPlanExport.row(of: fixtureRooms)
                 }
+            if cabinets {
+                do {
+                    try export.addCabinets()
+                } catch {
+                    throw ValidationError("\(rooms[0]): \(error.description)")
+                }
+            }
             let folder = URL(fileURLWithPath: output)
             try export.write(to: folder)
             print("Wrote a made-up MagicPlan plan.xml of \(rooms.joined(separator: ", ")) to \(folder.path)")

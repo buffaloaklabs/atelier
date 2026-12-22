@@ -76,4 +76,62 @@ struct SyntheticMagicPlanExportTests {
         #expect(
             SyntheticMagicPlanExport.withClosets(rooms).planXML() == SyntheticMagicPlanExport.row(of: rooms).planXML())
     }
+
+    // MARK: Cabinets (decision 1373)
+
+    @Test(arguments: ["living-rect", "dining-rect", "living-l-shaped"])
+    func theMadeUpCabinetsReadAsOneRunAnIslandAndAnUnmappedObject(name: String) throws {
+        var export = SyntheticMagicPlanExport.row(of: [try fixture(name)])
+        try export.addCabinets()
+        let data = Data(export.planXML().utf8)
+        let floor = try MagicPlanPlanFile(data: data).floors[0]
+        let found = try MagicPlanImporter(capturedAt: Date()).importPlan(planXML: data).rooms[0].extracted.room
+        let reading = FeatureReading.read(floor: floor, room: floor.rooms[0], found: found)
+
+        #expect(reading.proposals.map(\.id) == (1...9).map { "mu-cab-\($0)" })
+        #expect(reading.others == 1 && reading.furnitureUIDs.contains("mu-cab-10"))
+        #expect(reading.proposals.allSatisfy { $0.isRecommended })
+        let slid = reading.proposals.compactMap(\.slid)
+        #expect(slid.count == 1 && abs((slid.first ?? 0) - 0.02) < 1e-3)
+        #expect(reading.proposals.filter { !$0.heightFromFile }.map(\.feature.kind) == [.baseCabinet])
+
+        let features = reading.proposals.map { proposal in
+            var feature = proposal.feature
+            feature.id = proposal.id
+            return feature
+        }
+        let runs = CabinetRuns.find(among: features, walls: found.walls)
+        #expect(runs.map { Set($0.memberIDs) } == [Set((1...8).map { "mu-cab-\($0)" }), ["mu-cab-9"]])
+        #expect(runs[0].wallIDs.count == 1 && abs(runs[0].length - 2.286) < 1e-3)
+
+        var room = found
+        room.fixedFeatures = features
+        room.schemaVersion = room.lowestSchemaVersion
+        #expect(room.normalized().issues.isEmpty)
+    }
+
+    @Test(arguments: [
+        // Every wall too short; a wall long enough with no depth for the island; the one long pair with openings.
+        (Vec2(x: 2, z: 2), false), (Vec2(x: 4, z: 1.5), false), (Vec2(x: 4, z: 2.8), true),
+    ])
+    func aRoomTooSmallForARunIsRefused(size: Vec2, hasOpenings: Bool) {
+        let points = [Vec2(x: 0, z: 0), Vec2(x: size.x, z: 0), size, Vec2(x: 0, z: size.z)]
+        let items = [0, 2].map {
+            SyntheticMagicPlanExport.ItemSpec(
+                element: .window, symbolID: "windowhung", wallIndex: $0, u: 0.5, width: 1)
+        }
+        var export = SyntheticMagicPlanExport(floors: [
+            .init(
+                floorType: 0,
+                rooms: [
+                    .init(
+                        type: "Kitchen", label: "Made-up Galley", origin: .zero, points: points,
+                        items: hasOpenings ? items : [])
+                ])
+        ])
+        let before = export.planXML()
+        let error = #expect(throws: SyntheticMagicPlanExport.CabinetsError.self) { try export.addCabinets() }
+        #expect(error?.description.contains("Made-up Galley") == true)
+        #expect(export.planXML() == before)
+    }
 }

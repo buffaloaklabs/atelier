@@ -317,6 +317,51 @@ struct CaptureMagicPlanCommandTests {
             AtelierCommand.exitStatus(for: error) == 2 && AtelierCommand.message(for: error).contains("--closets")
         }
     }
+
+    // MARK: --cabinets (decision 1373)
+
+    private func synthesizeCabinets(_ room: String, into folder: URL) throws {
+        var command = try AtelierCommand.parseAsRoot([
+            "capture", "synthesize-magicplan", "--room", room, "--cabinets", "--output", folder.path, "--fixtures",
+            fixtures.path,
+        ])
+        try command.run()
+    }
+
+    @Test func synthesizeCabinetsWritesThem() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try synthesizeCabinets("dining-rect", into: directory)
+        let xml = try String(contentsOf: directory.appending(path: "plan.xml"), encoding: .utf8)
+        for symbol in ["basecabinet15.us", "basecabinetfiller.us", "islandkitchen"] {
+            #expect(xml.components(separatedBy: "symbol=\"\(symbol)\"").count == 2)
+        }
+        #expect(xml.components(separatedBy: "symbol=\"wallcabinet\"").count == 4)
+        #expect(try MagicPlanImporterForTests.run(directory).allSatisfy { $0.issues.isEmpty })
+    }
+
+    @Test func cabinetsInARoomWithNoFreeWallIsAUsageError() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        #expect {
+            try synthesizeCabinets("living-dining-open", into: directory)
+        } throws: { error in
+            AtelierCommand.exitStatus(for: error) == 2
+                && AtelierCommand.message(for: error).contains("living-dining-open")
+        }
+        #expect(!FileManager.default.fileExists(atPath: directory.appending(path: "plan.xml").path))
+    }
+
+    @Test func cabinetsWithAfterIsAUsageError() {
+        #expect {
+            _ = try AtelierCommand.parseAsRoot([
+                "capture", "synthesize-magicplan", "--room", "living-rect", "--cabinets", "--output",
+                "/nonexistent/a", "--after", "/nonexistent/b",
+            ])
+        } throws: { error in
+            AtelierCommand.exitStatus(for: error) == 2 && AtelierCommand.message(for: error).contains("--cabinets")
+        }
+    }
 }
 
 /// The importer's result for a folder, for the printing tests.

@@ -82,4 +82,13 @@ struct OwnersPlanFurnitureTests {
         print("features: \(features); with a position: \(positioned)")
         print("  inside their room read room-relative: \(roomRelative); read floor-relative: \(floorRelative)")
     }
+
+    /// Which way a room's `rotation` turns its furniture (`FurnitureFrame.sign`), and what else decision 1372 left to a
+    /// real plan: `CabinetPlanCounts`, printed. Counts, MagicPlan's symbol names, and attribute names and value keys.
+    @Test(.enabled(if: OwnersPlanTests.isAvailable)) func theNamedPlansCabinetsAreCounted() throws {
+        let url = try #require(OwnersPlanTests.plan)
+        let counts = try CabinetPlanCounts(planXML: MagicPlanImporter.planData(at: url))
+        for line in counts.lines { print(line) }
+        for tally in counts.all.values { #expect(tally.positioned + counts.withoutPosition == counts.cabinets) }
+    }
 }
