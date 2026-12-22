@@ -97,9 +97,15 @@
                             }
                         }
                     } label: {
-                        Text(group.title)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(colors.secondaryText)
+                        HStack(spacing: 5) {
+                            // One width for every symbol, so the titles line up; the title names the kind (decision 1418).
+                            Image(systemName: FurnitureKindSymbol.name(for: group.kind))
+                                .frame(width: 18)
+                                .accessibilityHidden(true)
+                            Text(group.title)
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(colors.secondaryText)
                     }
                     .padding(.horizontal, 8)
                     .padding(.top, 6)
