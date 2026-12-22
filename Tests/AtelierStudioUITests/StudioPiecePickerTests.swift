@@ -13,7 +13,8 @@
         var calls: Int { state.withLock { $0.calls } }
         func open() { state.withLock { $0.open = true } }
 
-        /// A checker that counts each call and, unless the gate is open, waits for it (at most five seconds).
+        /// A checker that counts each call and, unless the gate is open, waits for it: at most five minutes, so a
+        /// slow machine never lets a held cell through, and a failed test still ends.
         func checker(holding: Bool) -> PieceFitChecker {
             { piece, layout, variant, room, profile, preferred in
                 let count = self.state.withLock { state -> Int in
@@ -21,7 +22,7 @@
                     return state.calls
                 }
                 if holding, count > 1 {
-                    let deadline = Date().addingTimeInterval(5)
+                    let deadline = Date().addingTimeInterval(300)
                     while !self.state.withLock({ $0.open }), Date() < deadline { usleep(5_000) }
                 }
                 return PieceFitCell(
@@ -114,7 +115,7 @@
             model.selectedItemID = "sofa-1"
             model.openPiecePicker()
             // Let the first cell through, then close while the second waits.
-            for _ in 0..<200 where model.piecePicker?.cells.isEmpty != false {
+            for _ in 0..<12_000 where model.piecePicker?.cells.isEmpty != false {
                 try await Task.sleep(for: .milliseconds(10))
             }
             #expect(model.piecePicker?.cells.count == 1)
@@ -131,7 +132,7 @@
             model.pieceFitChecker = gate.checker(holding: true)
             model.selectedItemID = "sofa-1"
             model.openPiecePicker()
-            for _ in 0..<200 where model.piecePicker?.cells.isEmpty != false {
+            for _ in 0..<12_000 where model.piecePicker?.cells.isEmpty != false {
                 try await Task.sleep(for: .milliseconds(10))
             }
             // The second cell, `good` with `harbor-sofa` (columns by name), is held; move an item of `good` before it
