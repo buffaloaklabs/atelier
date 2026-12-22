@@ -1,11 +1,11 @@
 #if os(macOS)
     import AppKit
     import AtelierCore
-    import AtelierStudio
     import Foundation
     import Synchronization
     import Testing
 
+    @testable import AtelierStudio
     @testable import AtelierStudioUI
 
     /// Designer and critique runs in the window's model, over stand-in services: no model is called (decision 376).
@@ -426,6 +426,424 @@
             #expect(extractor.sawCancel)
             #expect(model.extractionTask == nil)
             #expect(model.quitQuestion == nil)
+        }
+
+        // MARK: A saved card's products (decision 1234)
+
+        private static let japandi = "japandi-20261205-1432"
+
+        /// `open` with the made-up suggestion index installed and a stand-in fit check.
+        private func openWithIndex(_ designer: StandIn) async throws -> StudioModel {
+            let model = await open(designer: designer)
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = store
+            model.pieceFitChecker = StudioProductsTests.fits
+            return model
+        }
+
+        /// A finished run with one saved card, its products built.
+        private func savedRun() async throws -> StudioModel {
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            await model.waitForCardProducts()
+            return model
+        }
+
+        @Test func aSavedCardShowsItsProductsWhenTheIndexIsSet() async throws {
+            let model = try await openWithIndex(
+                StandIn(["japandi": .layout("style-japandi"), "none": .layout("good")]))
+            await start(model, styles: ["japandi", nil])
+            await model.waitForRun()
+            await model.waitForCardProducts()
+            let cards = try #require(model.designRun?.cards)
+            #expect(cards.count == 2)
+            for card in cards {
+                let variant = try #require(card.variant)
+                #expect(card.products?.hasPrefix("Products: ") == true)
+                let plan = try #require(await model.productPlanSummary(room: "living-rect", variant: variant))
+                #expect(plan.coveredItemCount > 0)
+                #expect(card.products == ProductPlanText.summary(plan))
+                // The run's card gives way to the layout's own, which carries the line.
+                #expect(model.productsCard(forVariant: variant)?.id == card.id)
+            }
+            #expect(model.runCards.isEmpty)
+            #expect(model.showsCardProducts)
+            // The run is over, so nothing else holds the strip at its layouts (decision 1235).
+            #expect(model.runStripAnchor == nil)
+            let first = try #require(model.variants.first { entry in cards.contains { $0.variant == entry.id } })
+            #expect(model.cardProductsAnchor == .variant(first.id))
+            #expect(model.productsCard(forVariant: "good") == nil)
+            #expect(model.mode == .edit && model.activeVariant == "good")
+        }
+
+        @Test func noIndexNoLine() async throws {
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            for store in [nil, SuggestionStore(dataDirectory: try temporaryDirectory())] {
+                model.suggestionStore = store
+                await start(model, styles: ["japandi"])
+                await model.waitForRun()
+                await model.waitForCardProducts()
+                let card = try #require(model.designRun?.cards.first)
+                #expect(card.variant != nil && card.products == nil)
+                #expect(!model.showsCardProducts)
+            }
+        }
+
+        @Test func theSummaryReadsNoPage() async throws {
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            var services = try ScriptedListingServices(
+                script: ListingScript(page: "listings/pages/jsonld-product-3dmodel.page.json"),
+                fixtures: try FixtureCatalog(),
+                assets: try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets")),
+                catalogURL: try temporaryDirectory().appending(path: "catalog")
+            ).services
+            let loader = StudioProductsTests.CountingPageLoader()
+            services.pageLoader = loader
+            model.listingServices = services
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products != nil)
+            #expect(loader.loads == 0)
+            #expect(model.listingRows.isEmpty)
+        }
+
+        @Test func clickingTheLineOpensProductsOnThatVariant() async throws {
+            let model = try await savedRun()
+            #expect(model.activeVariant == "good")
+            model.openCardProducts(0)
+            #expect(model.activeVariant == Self.japandi)
+            #expect(model.mode == .products)
+            #expect(model.products?.variant == Self.japandi)
+            await model.waitForProductPlan()
+            #expect(model.products?.plan.map(ProductPlanText.summary) == model.designRun?.cards.first?.products)
+
+            // With Products open on another layout, the click moves it; on the same one, it stays as it is.
+            model.selectVariant("no-lamps")
+            model.openCardProducts(0)
+            #expect(model.mode == .products && model.products?.variant == Self.japandi)
+            await model.waitForProductPlan()
+            let generation = model.productsGeneration
+            model.openCardProducts(0)
+            #expect(model.productsGeneration == generation)
+        }
+
+        /// The line is the layout's own even when the owner changed rooms: the click goes back to its room.
+        @Test func aCardOfAnotherRoomIsBuiltAndOpensThere() async throws {
+            let designer = StandIn(["japandi": .gated])
+            let model = try await openWithIndex(designer)
+            await start(model, styles: ["japandi"])
+            try await designer.waitForCalls(1)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            designer.openGate()
+            await model.waitForRun()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products?.hasPrefix("Products: ") == true)
+            #expect(model.selectedRoom == "bedroom-rect" && !model.showsCardProducts)
+            #expect(model.cardProductsAnchor == nil)
+            model.openCardProducts(0)
+            #expect(model.selectedRoom == "living-rect" && model.activeVariant == Self.japandi)
+            #expect(model.mode == .products && model.products?.roomSlug == "living-rect")
+            await model.waitForVariants()
+            #expect(model.productsCard(forVariant: Self.japandi) != nil)
+        }
+
+        /// Products never opens on a layout other than the card's: not when it cannot be read, and nothing changes
+        /// while a sheet holds the window.
+        @Test func aClickThatCannotOpenTheLayoutOpensNoProducts() async throws {
+            let model = try await savedRun()
+            model.showsStyleGallery = true
+            model.openCardProducts(0)
+            #expect(model.activeVariant == "good" && model.mode == .edit && model.products == nil)
+            model.showsStyleGallery = false
+            // Deleted by another Mac, the layout is still listed here.
+            try house.store(forRoom: "living-rect").removeVariant(named: Self.japandi)
+            model.openCardProducts(0)
+            #expect(model.activeVariant == "good" && model.mode == .edit && model.products == nil)
+            #expect(model.notice != nil)
+        }
+
+        /// A build still under way when its run is dismissed or replaced writes to no card, the next run's included.
+        @Test(arguments: [false, true]) func aBuildOutlivingItsRunIsDropped(replaced: Bool) async throws {
+            let model = try await openWithIndex(
+                StandIn(["japandi": .layout("style-japandi"), "none": .layout("good")]))
+            let gate = StudioProductsTests.FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await start(model, styles: ["japandi", nil])
+            await model.waitForRun()
+            // The build runs on its own; a loaded machine may take a while to reach its first check.
+            for _ in 0..<6_000 where gate.calls == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(gate.calls == 1)
+            let build = try #require(model.cardProductsTask)
+            model.dismissRun()
+            #expect(model.designRun == nil && model.cardProductsTask == nil)
+            if replaced {
+                // The next run builds no products of its own.
+                model.suggestionStore = nil
+                await start(model, styles: ["japandi", nil])
+                await model.waitForRun()
+            }
+            gate.open()
+            await build.value
+            // The check under way was the last: neither the rest of that plan nor the second card's was built.
+            #expect(gate.calls == 1)
+            #expect(model.designRun?.cards.allSatisfy { $0.variant != nil && $0.products == nil } ?? !replaced)
+        }
+
+        /// Products builds the layout's plan again after each change, and the card's line follows it.
+        @Test func theLineFollowsProducts() async throws {
+            let model = try await savedRun()
+            let before = try #require(model.designRun?.cards.first?.products)
+            model.openCardProducts(0)
+            await model.waitForProductPlan()
+            await model.apply(.remove(itemID: "sofa-1"))
+            await model.waitForProductPlan()
+            let plan = try #require(model.products?.plan)
+            #expect(ProductPlanText.summary(plan) != before)
+            #expect(model.designRun?.cards.first?.products == ProductPlanText.summary(plan))
+        }
+
+        /// The products of the card's layout as it is now, in the line's words.
+        private func currentLine(_ model: StudioModel) async throws -> String {
+            ProductPlanText.summary(
+                try #require(await model.productPlanSummary(room: "living-rect", variant: Self.japandi)))
+        }
+
+        private func waitForChecks(_ gate: StudioProductsTests.FitGate) async throws {
+            for _ in 0..<6_000 where gate.calls == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(gate.calls == 1)
+        }
+
+        /// A proposal kept from the designer conversation changes the run's layout, so its card's line is built again
+        /// (decisions 1214 and 1234).
+        @Test func theLineFollowsAKeptProposal() async throws {
+            let model = try await savedRun()
+            let before = try #require(model.designRun?.cards.first?.products)
+            model.selectVariant(Self.japandi)
+            model.editParser = ScriptedEditParser(
+                script: ConversationScript(entries: [
+                    .init(words: "Take out the sofa", parsed: .edits([.remove(itemID: "sofa-1")], dropped: []))
+                ]))
+            model.ask("Take out the sofa")
+            await model.waitForAsking()
+            guard case .proposals(let proposals) = model.conversation.turns.last?.answer else {
+                Issue.record("Expected proposals")
+                return
+            }
+            await model.keep(try #require(proposals.first))
+            await model.waitForCardProducts()
+            let kept = try await currentLine(model)
+            #expect(kept != before)
+            #expect(model.designRun?.cards.first?.products == kept)
+        }
+
+        /// The line follows a layout edited with Products closed: an edit, an undo, and the file read again.
+        @Test func theLineFollowsEditsMadeOutsideProducts() async throws {
+            let model = try await savedRun()
+            let before = try #require(model.designRun?.cards.first?.products)
+            model.selectVariant(Self.japandi)
+            await model.apply(.remove(itemID: "sofa-1"))
+            // The strip keeps the line's place while the line is built again.
+            #expect(model.showsCardProducts)
+            await model.waitForCardProducts()
+            let edited = try await currentLine(model)
+            #expect(edited != before)
+            #expect(model.designRun?.cards.first?.products == edited)
+            await model.undo()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products == before)
+
+            let store = try house.store(forRoom: "living-rect")
+            var written = try store.layout(variant: Self.japandi)
+            written.items.removeAll { $0.id == "sofa-1" }
+            try store.save(layout: written, variant: Self.japandi)
+            model.reloadActiveVariant()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products == edited)
+
+            var room = try #require(model.openRoom?.room.room)
+            room.ceilingHeight += 0.25
+            await model.roomChanged(to: try PreparedRoom(room), slug: "living-rect")
+            #expect(model.cardProductsTask != nil)
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+        }
+
+        /// A summary of the layout as it was before an edit is never shown, and quick edits wait as one build.
+        @Test func anEditDuringTheBuildDropsItsLine() async throws {
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            let gate = StudioProductsTests.FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            try await waitForChecks(gate)
+            model.selectVariant(Self.japandi)
+            await model.apply(.remove(itemID: "sofa-1"))
+            await model.apply(.remove(itemID: "rug-1"))
+            #expect(model.cardProductsQueue.count == 1)
+            #expect(model.designRun?.cards.first?.products == nil)
+            gate.open()
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+        }
+
+        /// A deleted layout's run card comes back to the strip with no products, those still being built included.
+        @Test func aDeletedLayoutsCardHasNoProducts() async throws {
+            let model = try await savedRun()
+            #expect(model.showsCardProducts)
+            await model.deleteVariant(Self.japandi)
+            #expect(model.runCards.map(\.id) == [0])
+            #expect(model.designRun?.cards.first?.products == nil && !model.showsCardProducts)
+
+            let gate = StudioProductsTests.FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            try await waitForChecks(gate)
+            let variant = try #require(model.designRun?.cards.first?.variant)
+            await model.deleteVariant(variant)
+            gate.open()
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products == nil && !model.showsCardProducts)
+        }
+
+        // MARK: Changes that come back through the house's watcher (decision 1234)
+
+        /// Counts the fit checks and the ceiling heights of the rooms they were made in.
+        private func countChecks(_ model: StudioModel) -> StudioProductsTests.Mutexed<[Double]> {
+            let checks = StudioProductsTests.Mutexed<[Double]>([])
+            model.pieceFitChecker = { piece, layout, variant, room, profile, preferred in
+                checks.mutate { $0.append(room.room.ceilingHeight) }
+                return StudioProductsTests.fits(piece, layout, variant, room, profile, preferred)
+            }
+            return checks
+        }
+
+        private func post(_ changes: [HouseChange], to model: StudioModel, _ watcher: StandInHouseWatcher) async {
+            for change in changes { watcher.post(change) }
+            await Task.yield()
+            await model.waitForHouseChanges()
+        }
+
+        /// This window's own writes, read back, build nothing again: neither a line shown nor one being built.
+        @Test func aCardIsNotBuiltAgainForTheWindowsOwnWrites() async throws {
+            let watcher = StandInHouseWatcher()
+            let model = try await savedRun()
+            model.watchHouse(with: watcher)
+            let line = try #require(model.designRun?.cards.first?.products)
+            let checks = countChecks(model)
+            let changes: [HouseChange] = [
+                .room(slug: "living-rect"), .variant(slug: "living-rect", variant: Self.japandi),
+            ]
+            await post(changes, to: model, watcher)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            await post(changes, to: model, watcher)
+            #expect(model.cardProductsTask == nil && model.designRun?.cards.first?.products == line)
+            #expect(checks.value.isEmpty)
+
+            // Products' own landing knows what it was built from too.
+            model.openCardProducts(0)
+            await model.waitForProductPlan()
+            model.leaveProducts()
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            await post(changes, to: model, watcher)
+            #expect(model.cardProductsTask == nil && model.designRun?.cards.first?.products == line)
+
+            // Another Mac's change is another matter.
+            let store = try house.store(forRoom: "living-rect")
+            var layout = try store.layout(variant: Self.japandi)
+            layout.items.removeAll { $0.id == "sofa-1" }
+            try store.save(layout: layout, variant: Self.japandi)
+            await post(changes, to: model, watcher)
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products != line)
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+        }
+
+        @Test func aCardBeingBuiltIsNotStartedAgainForTheWindowsOwnWrites() async throws {
+            let watcher = StandInHouseWatcher()
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            model.watchHouse(with: watcher)
+            let gate = StudioProductsTests.FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            try await waitForChecks(gate)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            await post(
+                [.room(slug: "living-rect"), .variant(slug: "living-rect", variant: Self.japandi)], to: model, watcher)
+            #expect(model.cardProductsQueue.isEmpty)
+            #expect(model.cardProductsBuilding == 0)
+            gate.open()
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+        }
+
+        /// A room changed while the import mode holds the window leaves the open room as it was read; the card is built
+        /// in the room as it is now.
+        @Test func aCardIsBuiltInTheRoomOnDiskNotTheOneOpenBefore() async throws {
+            let watcher = StandInHouseWatcher()
+            let model = try await savedRun()
+            model.watchHouse(with: watcher)
+            let store = try house.store(forRoom: "living-rect")
+            var room = try store.room()
+            room.ceilingHeight += 0.25
+            model.mode = .importing
+            let checks = countChecks(model)
+            try ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+            await post([.room(slug: "living-rect")], to: model, watcher)
+            #expect(model.openRoom?.room.room.ceilingHeight != room.ceilingHeight)
+            await model.waitForCardProducts()
+            #expect(Set(checks.value) == [room.ceilingHeight])
+            #expect(model.designRun?.cards.first?.products != nil)
+            // The room read again is the one the line was built in.
+            model.mode = .edit
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            await post([.room(slug: "living-rect")], to: model, watcher)
+            #expect(model.cardProductsTask == nil)
+        }
+
+        /// The catalogs and the house's pieces are in every line, so a change of either builds them again.
+        @Test func aCardFollowsTheCatalogsAndThePieces() async throws {
+            let model = try await savedRun()
+            model.invalidateSourceRegistry()
+            #expect(model.cardProductsTask != nil)
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+            var piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            piece.price = Money(amount: 4321, currency: "USD")
+            try model.pieceCatalog.update(piece)
+            model.reloadPieces()
+            #expect(model.cardProductsTask != nil)
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+            #expect(model.productCache.isEmpty)
+        }
+
+        /// The strip stays at the cards that carry products once their run has ended: when the sidebar moves, and when
+        /// a layout is added, but not when the room is opened again (decision 389).
+        @Test func theStripStaysAtTheProductsWhenItWidensOrGrows() async throws {
+            let model = try await savedRun()
+            let anchor = try #require(model.cardProductsAnchor)
+            let count = model.variants.count
+            #expect(model.runStripAnchor == nil)
+            #expect(model.stripRunAnchor == anchor)
+            #expect(model.stripAnchor(countFrom: count - 1, to: count) == anchor)
+            #expect(model.stripAnchor(countFrom: 0, to: count) == nil)
+            #expect(model.stripAnchor(countFrom: count + 1, to: count) == nil)
+            #expect(model.stripAnchor(countFrom: count, to: count) == nil)
         }
 
         /// Waits until `condition` holds, a turn of the main actor at a time, for at most two seconds.

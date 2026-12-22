@@ -46,7 +46,7 @@
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // The buttons under the whole row, so the thumbnail leaves them their full width.
                 HStack(spacing: 6) {
-                    Button("Use for \(saved.target.itemID)") { Task { await model.useSaved(saved.id) } }
+                    Button(model.useSavedTitle(saved)) { Task { await model.useSaved(saved.id) } }
                         .disabled(!model.canUseSaved(saved))
                         .help(model.useSavedHelp(saved))
                     Button("Done") { model.forgetSaved(saved.id) }

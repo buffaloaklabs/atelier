@@ -336,6 +336,29 @@
             #expect(parser.requests.isEmpty)
         }
 
+        /// Products stands where a proposal is drawn: it hides the one shown and holds the field and Keep until it is left
+        /// (decisions 1214 and 1233).
+        @Test func productsHidesTheProposalAndHoldsThePane() async throws {
+            let model = await open()
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = store
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            #expect(model.shownProposal?.id == proposal.id && model.shownPlans.count == 2)
+            model.requestFieldHasFocus = true
+            #expect(model.isTyping)
+            model.enterProducts()
+            #expect(model.mode == .products && model.shownProposal == nil && model.shownPlans.count == 1)
+            #expect(model.askBlock == "Leave Products first." && !model.canKeep(proposal) && !model.isTyping)
+            model.show(proposal)
+            #expect(model.shownProposal == nil)
+            model.leaveProducts()
+            #expect(model.canAsk && model.canKeep(proposal))
+            model.show(proposal)
+            #expect(model.shownProposal?.id == proposal.id)
+        }
+
         @Test func noCallWhileTyping() async throws {
             let parser = StandInParser(.question("Which made-up chair?"))
             let model = await open(parser: parser)

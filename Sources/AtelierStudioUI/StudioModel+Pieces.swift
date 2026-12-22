@@ -76,6 +76,7 @@
 
         /// Reads the catalog again and checks its models off the main actor; the placements are read off it too.
         func reloadPieces(readingPlacements: Bool = true) {
+            let before = pieces
             do {
                 pieces = try pieceCatalog.pieces()
             } catch {
@@ -90,6 +91,11 @@
             refreshModelChecks()
             pieceThumbnails.invalidate(keeping: Set(pieces.map(\.id)))
             if readingPlacements { readPlacements() }
+            // A piece's price is in the products' total and its maker in their ranking (decision 1231).
+            if pieces != before {
+                rebuildProductPlan()
+                rebuildCardProducts()
+            }
         }
 
         /// Every room's placements, read off the main actor (the plan review's M10).

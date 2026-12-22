@@ -43,7 +43,12 @@
 
         /// What else holds the window, from a request and from Keep alike: another mode, a sheet, a drag.
         private var conversationHold: String? {
-            if mode != .edit { return "Leave \(mode == .compareAll ? "Compare All" : "the import") first." }
+            switch mode {
+            case .edit: break
+            case .compareAll: return "Leave Compare All first."
+            case .importing: return "Leave the import first."
+            case .products: return "Leave Products first."
+            }
             if let block = sheetBlock(besides: nil) { return block }
             return isPresentingSheet || editsAreOff ? "Close the open sheet first." : nil
         }

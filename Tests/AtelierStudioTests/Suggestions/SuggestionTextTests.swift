@@ -38,6 +38,19 @@ struct SuggestionTextTests {
         #expect(SuggestionText.why(candidate, profile: nil) == "Matches by size")
     }
 
+    /// Only a product of a known size, within the tolerances, is said to match by size (decision 1235).
+    @Test func aProductThatDoesNotMatchBySizeIsNotSaidTo() {
+        for product in [
+            SuggestionMatcherTests.product("a", width: nil, depth: nil),
+            SuggestionMatcherTests.product("a", heldOut: true),
+        ] {
+            let unknown = Self.candidate(product, style: .noProfile, materials: [])
+            #expect(SuggestionText.why(unknown, profile: nil) == "Matches by kind")
+        }
+        let nearest = Self.candidate(SuggestionMatcherTests.product("a"), style: .noProfile, materials: [])
+        #expect(SuggestionText.why(nearest, profile: nil, isNearest: true) == "Matches by kind")
+    }
+
     @Test func differenceInInches() {
         let candidate = Self.candidate(SuggestionMatcherTests.product("a", width: 2.2508, depth: 0.92, height: 0.85))
         #expect(
