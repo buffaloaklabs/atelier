@@ -268,8 +268,44 @@ struct TasteCommandTests {
         #expect(elsewhere.status == 0 && elsewhere.output.contains("ρ 1.00 (95% 1.00 to 1.00), 3 layouts, 0 rescored"))
         let nowhere = try run(["agreement", "--house", data.appending(path: "no-house").path], data: data)
         #expect(nowhere.status == 0 && nowhere.output == elsewhere.output)
-        #expect(nowhere.errors.contains("could not be read as a house"))
+        #expect(nowhere.errors.contains("could not be read as a house") && !nowhere.errors.contains("--house"))
         #expect(try contents(of: data) == before)
+
+        // The ratings' house was not the one read: one line says how to name it, and with the house moved away from
+        // the default folder too.
+        #expect(elsewhere.errors.contains(other.path) && elsewhere.errors.contains("--house"), "\(elsewhere.errors)")
+        #expect(elsewhere.errors.split(separator: "\n").count == 1)
+        let moved = data.appending(path: "moved-house")
+        try FileManager.default.moveItem(at: data.appending(path: "house"), to: moved)
+        let missing = try run(["agreement", "--json"], data: data)
+        #expect(missing.errors.contains("--house") && missing.errors.split(separator: "\n").count == 1)
+        #expect(!missing.output.contains("--house"))
+        #expect(try run(["agreement", "--house", moved.path], data: data).errors.isEmpty)
+    }
+
+    /// An eval run's ratings need no house, so nothing asks for one.
+    @Test func importedRatingsAskForNoHouseAndPrintAsJSON() throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let store = try makeRun(in: data, variants: ["good", "no-lamps", "style-none"])
+        try write([rating("good", 4), rating("no-lamps", 2), rating("style-none", 3)], to: store)
+        _ = try run(["import-eval-ratings", store.root.path], data: data)
+        let result = try run(["agreement", "--json"], data: data)
+        #expect(result.status == 0 && result.errors.isEmpty, "\(result.errors)")
+
+        let measured = TasteAgreement.measure(events: try log(in: data).events().events) { _ in nil }
+        let object = try #require(
+            try JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [String: Any])
+        let agreement = try #require(object["agreement"] as? [String: Any])
+        #expect(agreement["count"] as? Int == 3 && agreement["recomputed"] as? Int == 3)
+        #expect(agreement["rho"] as? Double == (try #require(measured.rho)))
+        let interval = try #require(agreement["interval"] as? [String: Any])
+        #expect(interval["lower"] as? Double == measured.interval?.lower)
+        #expect(interval["upper"] as? Double == measured.interval?.upper)
+        let rules = try #require(agreement["rules"] as? [[String: Any]])
+        #expect(!rules.isEmpty && rules.compactMap { $0["ruleID"] as? String } == measured.rules.map(\.ruleID))
+        #expect(rules.compactMap { $0["rho"] as? Double } == measured.rules.map(\.rho))
+        #expect(rules.compactMap { $0["count"] as? Int } == measured.rules.map(\.count))
     }
 
     @Test func agreementPrintsJSON() throws {
@@ -373,8 +409,25 @@ struct TasteCommandTests {
 
     // MARK: - The guard
 
+    /// The names in `text` with which a test file other than this one would run the command past its helper: the
+    /// import's, and `taste` as the first argument of the root command.
+    private static func otherRuns(in text: String) throws -> [String] {
+        let importing = "import-eval" + "-ratings"
+        let asArgument = try Regex(#"AtelierCommand\s*\.\s*\w+\(\s*\[\s*"taste""#)
+        return (text.contains(importing) ? [importing] : [])
+            + (text.firstMatch(of: asArgument) == nil ? [] : ["taste, through the root command"])
+    }
+
+    @Test func theGuardCatchesTheRootCommand() throws {
+        let root = "Atelier" + "Command"
+        #expect(try Self.otherRuns(in: "try \(root).parseAsRoot([\"taste\", \"agreement\"])").count == 1)
+        #expect(try Self.otherRuns(in: "await \(root).start(\n    [\n        \"taste\", \"proposals\",").count == 1)
+        #expect(try Self.otherRuns(in: "let arguments = [\"import-eval" + "-ratings\", run.path]").count == 1)
+        #expect(try Self.otherRuns(in: "try \(root).parseAsRoot([\"eval\", \"taste\"])").isEmpty)
+    }
+
     /// Every test file that runs the command does it once, in a helper that names the data directory first, and no
-    /// test builds a subcommand on its own.
+    /// test builds a subcommand on its own or reaches the command through the root one.
     @Test func everyTasteCommandTestSetsADataDirectory() throws {
         let tests = Self.repo.appending(path: "Tests")
         let runs = "TasteCommand" + ".parse"
@@ -386,6 +439,9 @@ struct TasteCommandTests {
         for path in try FileManager.default.subpathsOfDirectory(atPath: tests.path) where path.hasSuffix(".swift") {
             let text = try String(contentsOf: tests.appending(path: path), encoding: .utf8)
             for name in subcommands where text.contains(name) { found.append("\(path): \(name)") }
+            if !path.hasSuffix("/TasteCommandTests.swift") {
+                found += try Self.otherRuns(in: text).map { "\(path): \($0)" }
+            }
             let parts = text.components(separatedBy: runs)
             guard parts.count > 1 else { continue }
             running += 1

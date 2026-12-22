@@ -668,7 +668,10 @@
             #expect(window.makeFirstResponder(field))
             let editor = try #require(field.currentEditor() as? NSTextView)
             editor.insertText("Made-up note", replacementRange: NSRange(location: 0, length: 0))
-            try await Task.sleep(for: .milliseconds(100))
+            // The field has taken focus and the text once the view has told the model and been laid out again.
+            for _ in 0..<500 where !model.isEditingNote { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(model.isEditingNote && field.stringValue == "Made-up note")
+            host.layoutSubtreeIfNeeded()
             host.rootView = RatingRow(model: other).frame(width: 300, height: 100)
             host.layoutSubtreeIfNeeded()
             for _ in 0..<200 where model.ratingNote(ofLayout: "living-rect/good").isEmpty {

@@ -172,10 +172,19 @@ public struct TasteCommand: ParsableCommand {
             let folder =
                 house.map { URL(fileURLWithPath: $0) } ?? House.standardURL(environment: environment.variables)
             var layouts = RatedLayouts(house: folder, environment: environment)
-            if house != nil, !layouts.hasHouse {
-                print("\(folder.path) could not be read as a house; its layouts keep the scores logged.", to: &errors)
+            // The houses the layouts rated in the studio are in, by their keys.
+            var ratedHouses: Set<String> = []
+            let agreement = TasteAgreement.measure(events: read.events) { event in
+                if case .rated(let rating) = event.kind, rating.evalRun == nil { ratedHouses.insert(event.house) }
+                return layouts.snapshot(for: event)
             }
-            let agreement = TasteAgreement.measure(events: read.events) { layouts.snapshot(for: $0) }
+            if house != nil, layouts.houseKey == nil {
+                print("\(folder.path) could not be read as a house; its layouts keep the scores logged.", to: &errors)
+            } else if !ratedHouses.isEmpty, !ratedHouses.contains(where: { $0 == layouts.houseKey }) {
+                print(
+                    "The house you rated layouts in is not at \(folder.path), or has another name now, so its layouts "
+                        + "keep the scores logged; name its folder with --house.", to: &errors)
+            }
             if json {
                 print(
                     try TasteCommand.json(Document(agreement: agreement, skippedLines: read.skipped)), to: &output)
@@ -409,7 +418,8 @@ private struct RatedLayouts {
         fixtures = try? environment.fixtures()
     }
 
-    var hasHouse: Bool { house != nil }
+    /// The key of the house read; `nil` when none could be.
+    var houseKey: String? { house?.key }
 
     /// The layout `event` rated, measured again; `nil` when it is not found as it was rated.
     mutating func snapshot(for event: TasteEvent) -> TasteSnapshot? {
