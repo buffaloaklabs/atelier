@@ -5,8 +5,8 @@ import UIKit
 
 /// The active piece's guidance as entities in the room's frame (decision 1304): where it was measured, how much of its
 /// place it covers, and the way and the turn still to make, each where the guidance's points say, on the floor, on what
-/// a surface piece stands on or on a wall piece's front. Nothing hides them but the covered part of a floor piece, which
-/// the real furniture hides as it does the ghost's fill.
+/// a surface piece stands on or on a wall piece's front. Nothing hides them but the covered part of a floor piece,
+/// which the real furniture hides as it does the ghost's fill.
 @MainActor
 enum GuidanceEntities {
     static let outlineThickness: Float = 0.003

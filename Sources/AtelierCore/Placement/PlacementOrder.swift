@@ -95,8 +95,9 @@ public enum TwinAssignment {
     /// names the targets left over.
     ///
     /// As many pairs are made as the fewer of the two; each target takes at most one reading. Equal totals go to the
-    /// assignment that gives the earlier reading the earlier target, so the answer is the same every time. Nearest-first
-    /// takes the closest remaining pair each step, the earlier reading and then the earlier target on a tie.
+    /// assignment that gives the earlier reading the earlier target, so the answer is the same every time.
+    /// Nearest-first takes the closest remaining pair each step, the earlier reading and then the earlier target on a
+    /// tie.
     public static func assign(measured: [Vec2], to targets: [(itemID: String, center: Vec2)]) -> [String?] {
         guard !measured.isEmpty, !targets.isEmpty else { return Array(repeating: nil, count: measured.count) }
         let indices =

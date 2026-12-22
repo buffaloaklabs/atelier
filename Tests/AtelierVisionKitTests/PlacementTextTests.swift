@@ -97,12 +97,12 @@ struct PlacementTextTests {
     @Test func aMismatchSaysWhichWay() {
         #expect(
             PlacementText.mismatch(0.0762)
-                == "Your pinches are 3″ farther apart than the piece. Check that you pinched the real piece's corners "
-                + "that match the marks.")
+                == "Your pinches are 3″ farther apart than the piece. Check that you pinched the real piece's "
+                + "corners that match the marks.")
         #expect(
             PlacementText.mismatch(-0.0762)
-                == "Your pinches are 3″ closer together than the piece. Check that you pinched the real piece's corners "
-                + "that match the marks.")
+                == "Your pinches are 3″ closer together than the piece. Check that you pinched the real piece's "
+                + "corners that match the marks.")
     }
 
     @Test func refusalsSayWhatToDo() {

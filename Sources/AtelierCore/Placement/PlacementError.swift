@@ -84,7 +84,8 @@ public enum PlacementGrade: String, Codable, Sendable, Comparable {
 
 extension PlacementGrade {
     /// The worst of the slide's, the turn's, the rise's and the tilt's grades; a nil part does not grade. With
-    /// `previous == .placed` the leave tolerances stand in for the placed ones. `gradesTilt: false` leaves the tilt out.
+    /// `previous == .placed` the leave tolerances stand in for the placed ones. `gradesTilt: false` leaves the tilt
+    /// out.
     ///
     /// A floor or surface piece grades its slide and turn, a wall piece its slide (along the wall, projected by the
     /// caller), turn, rise and tilt, and a ceiling piece its slide alone. Any non-finite part grades far.

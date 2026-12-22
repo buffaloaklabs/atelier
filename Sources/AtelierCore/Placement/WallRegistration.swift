@@ -84,8 +84,8 @@ public enum WallRegistration {
     /// `offTheWall`, and two pinches nearer each other in the plane than `minimumPinchSeparation` (`pointsTooClose`).
     /// Each pinch's depth out of the plane is then dropped. The yaw is the target's: the piece hangs on its wall.
     /// `lengthDifference` is the pinched distance in the plane less the piece's diagonal, and `needsCheck` is true
-    /// past `cornerMismatch`. `orderInDoubt` is true when the tilt is past `orderTiltDegrees`, as it is with the corners
-    /// swapped or the other diagonal pinched. `tiltPrecisionDegrees` is `tiltPrecisionDegrees(size:)`.
+    /// past `cornerMismatch`. `orderInDoubt` is true when the tilt is past `orderTiltDegrees`, as it is with the
+    /// corners swapped or the other diagonal pinched. `tiltPrecisionDegrees` is `tiltPrecisionDegrees(size:)`.
     public static func pose(from points: [SIMD3<Double>], target: PlacementTarget) throws -> TouchGeometry {
         guard points.count == 2 else { throw TouchError.wrongCount }
         guard points.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }) else {

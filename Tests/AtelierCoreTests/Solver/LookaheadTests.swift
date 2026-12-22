@@ -3,8 +3,8 @@ import Testing
 
 @testable import AtelierCore
 
-/// Made-up rooms and intents for the lookaheads (`SolverPlacementOrder.dependents`, `BeamSearch.roomFirst`), each of the
-/// shape of a failure M2's runs showed; the recorded intents are private data and never enter the repo.
+/// Made-up rooms and intents for the lookaheads (`SolverPlacementOrder.dependents`, `BeamSearch.roomFirst`), each of
+/// the shape of a failure M2's runs showed; the recorded intents are private data and never enter the repo.
 enum LookaheadFixtures {
     private typealias S = SolverFixtures
 

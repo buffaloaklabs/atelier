@@ -173,8 +173,8 @@ final class HeadsetPaintTests {
         #expect(model.paintLines.contains(PaintText.notFound("wall-2")))
     }
 
-    /// The app reports no place for an anchor that is not tracked; the panels keep their places through the loss, so the
-    /// paint is not redrawn on the plan's lines and back (decision 1303).
+    /// The app reports no place for an anchor that is not tracked; the panels keep their places through the loss, so
+    /// the paint is not redrawn on the plan's lines and back (decision 1303).
     @Test func thePaintKeepsItsPlaceThroughALostAnchor() async throws {
         let model = rig.model()
         _ = try await received(model, try await scene(proposed: Self.wallTwo(Self.green)))

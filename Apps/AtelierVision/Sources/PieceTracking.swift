@@ -15,8 +15,8 @@ final class PieceTracking {
     @ObservationIgnored private var session: ARKitSession?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
 
-    /// Reads the hands until `stop()`, asking for hand tracking the first time; returns once reading has started. Called
-    /// again after a refusal, it looks whether the owner has allowed it since; while reading it does nothing.
+    /// Reads the hands until `stop()`, asking for hand tracking the first time; returns once reading has started.
+    /// Called again after a refusal, it looks whether the owner has allowed it since; while reading it does nothing.
     func run(model: HeadsetModel) async {
         guard session == nil else { return }
         guard HandTrackingProvider.isSupported else {

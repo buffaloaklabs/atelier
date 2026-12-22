@@ -104,7 +104,8 @@ enum GhostEntities {
         return item
     }
 
-    /// An active floor piece's fill, which the real furniture hides as it covers it, and the triangle pointing out of its front edge, which nothing hides.
+    /// An active floor piece's fill, which the real furniture hides as it covers it, and the triangle pointing out of
+    /// its front edge, which nothing hides.
     private static func addFootprint(of ghost: PlacementGhost, color: UIColor, to item: Entity) {
         let width = Float(ghost.size.width)
         let depth = Float(ghost.size.depth)
@@ -135,7 +136,8 @@ enum GhostEntities {
         item.addChild(face)
     }
 
-    /// A placed piece's check: flat on the floor, upright on a wall piece's face, read from in front; none for the rest.
+    /// A placed piece's check: flat on the floor, upright on a wall piece's face, read from in front; none for the
+    /// rest.
     private static func addCheck(to item: Entity, ghost: PlacementGhost, color: UIColor) {
         let width = Float(ghost.size.width)
         let center: SIMD3<Float>
@@ -163,8 +165,8 @@ enum GhostEntities {
         }
     }
 
-    /// A ceiling piece's line from its box's center to the floor, while active or waiting, and the ring and cross at its
-    /// floor target, while active or placed.
+    /// A ceiling piece's line from its box's center to the floor, while active or waiting, and the ring and cross at
+    /// its floor target, while active or placed.
     private static func addPlumbLine(of ghost: PlacementGhost, color: UIColor, to root: Entity) {
         if ghost.strength == .active || ghost.strength == .waiting {
             let foot = SIMD3<Float>(Float(ghost.pose.translation.x), 0, Float(ghost.pose.translation.z))

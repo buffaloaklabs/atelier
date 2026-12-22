@@ -35,8 +35,8 @@ public enum PlacementConstants {
     // MARK: Wall pieces
 
     /// How far a wall piece's bottom may sit from its designed height and be placed: 1″ (2.54 cm). Height is measured
-    /// from the floor the room was anchored on, which the alignment's slide and turn do not enter, so it is held tighter
-    /// than along the wall, and a pair of sconces 2″ apart in height is noticed. Source: the spec.
+    /// from the floor the room was anchored on, which the alignment's slide and turn do not enter, so it is held
+    /// tighter than along the wall, and a pair of sconces 2″ apart in height is noticed. Source: the spec.
     public static let placedRise = 1 * Length.metersPerInch
 
     /// How far a wall piece's height may be off and be near: 4″ (10.16 cm). Source: interpretation.
@@ -60,8 +60,8 @@ public enum PlacementConstants {
     public static let maximumOffWall = 12 * Length.metersPerInch
 
     /// The tilt past which two pinches on a wall piece are taken for the wrong corners (`TouchGeometry.orderInDoubt`):
-    /// 45°. Nobody hangs a piece so far off level, the corners swapped read about 180°, and the other diagonal reads 50°
-    /// to 130° on a piece up to twice as long one way as the other. Source: interpretation (decision 1297).
+    /// 45°. Nobody hangs a piece so far off level, the corners swapped read about 180°, and the other diagonal reads
+    /// 50° to 130° on a piece up to twice as long one way as the other. Source: interpretation (decision 1297).
     public static let orderTiltDegrees = 45.0
 
     // MARK: Shared

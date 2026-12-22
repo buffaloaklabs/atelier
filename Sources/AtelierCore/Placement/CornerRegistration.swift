@@ -97,8 +97,8 @@ public enum CornerRegistration {
     /// Whether the panel offers `.across`: a floor or surface piece whose width and depth differ by
     /// `roundSizeDifference` or less.
     ///
-    /// A piece `method(for:)` reads by one pinch keeps it, and is offered `.across` only when it is a plant or stands on
-    /// the floor, and when a pinch at its rim instead of its middle would be out of tolerance: half its width past
+    /// A piece `method(for:)` reads by one pinch keeps it, and is offered `.across` only when it is a plant or stands
+    /// on the floor, and when a pinch at its rim instead of its middle would be out of tolerance: half its width past
     /// `placedSlide`.
     public static func mayBeRound(_ target: PlacementTarget) -> Bool {
         switch method(for: target) {
@@ -156,8 +156,8 @@ public enum CornerRegistration {
     /// midpoint in the box, turned, which for an edge is half the box's other dimension toward its inside.
     /// `lengthDifference` is the pinched distance less the pair's length in the box. `orderInDoubt` is true when the
     /// pose grades far against the target's ghost while the pose from the points swapped grades near or placed.
-    /// `.across` gives the midpoint, compared with `size.width`; `.base` and `.plumb` give the point. `.diagonal` throws
-    /// `wrongCount`: it is Task 5's.
+    /// `.across` gives the midpoint, compared with `size.width`; `.base` and `.plumb` give the point. `.diagonal`
+    /// throws `wrongCount`: it is Task 5's.
     public static func pose(
         from points: [Vec2], method: TouchMethod, pair: CornerPair, target: PlacementTarget
     ) throws -> TouchGeometry {

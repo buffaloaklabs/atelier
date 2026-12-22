@@ -122,8 +122,8 @@ final class RoomTracking {
         model.alignment.anchorTracked(anchor.tracked)
     }
 
-    /// Adjust, from the panel of either mode: the alignment goes back to confirming from where the room's anchor is in the
-    /// world, which ends placing.
+    /// Adjust, from the panel of either mode: the alignment goes back to confirming from where the room's anchor is in
+    /// the world, which ends placing.
     func adjustAlignment(of model: HeadsetModel) {
         let current = model.rememberedAnchorID.flatMap { anchors[$0] }.map {
             AnchorPose.transform(of: simd_double4x4($0.transform)).transform

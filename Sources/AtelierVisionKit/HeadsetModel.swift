@@ -36,8 +36,8 @@ public final class HeadsetModel {
     private(set) var anchorFloorHeight: Double?
     /// The layout `placement` was made from, so another layout of the same room is told from an edit.
     @ObservationIgnored var placementLayoutID: String?
-    /// The room's anchor `placement` began under, which its records are saved with: the room may have another by the time
-    /// a save is tried again.
+    /// The room's anchor `placement` began under, which its records are saved with: the room may have another by the
+    /// time a save is tried again.
     @ObservationIgnored var placementAnchorID: UUID?
     /// Whether the last save of `placement`'s records failed.
     @ObservationIgnored var placementIsUnsaved = false
@@ -300,8 +300,8 @@ public final class HeadsetModel {
 
     /// Where the room's remembered anchor is in the world and its floor's height there, nil while it is not tracked, so
     /// the paint and the placement ghosts are snapped to the walls seen while the room stands on its anchor (decision
-    /// 845) and a pinch in the world is put in the room's frame (decision 1303). The app reports a place before it tells
-    /// the alignment that the anchor is tracked.
+    /// 845) and a pinch in the world is put in the room's frame (decision 1303). The app reports a place before it
+    /// tells the alignment that the anchor is tracked.
     public func roomAnchorPlaced(_ transform: AlignmentTransform?, floorHeight: Double?) {
         if floorHeight != anchorFloorHeight { anchorFloorHeight = floorHeight }
         guard transform != anchorTransform else { return }

@@ -99,8 +99,8 @@ public enum PlacementText {
 
     // MARK: Measuring
 
-    /// What to pinch next, `count` pinches already taken. The marks stand on the ghost, so the words name the real piece:
-    /// the ghost's own corners, pinched, would read as placed.
+    /// What to pinch next, `count` pinches already taken. The marks stand on the ghost, so the words name the real
+    /// piece: the ghost's own corners, pinched, would read as placed.
     public static func prompt(method: TouchMethod, count: Int) -> String {
         let isFirst = count == 0
         switch method {

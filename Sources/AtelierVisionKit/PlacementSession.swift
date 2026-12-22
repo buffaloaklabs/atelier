@@ -96,9 +96,9 @@ public struct PlacementSession: Sendable, Equatable {
     /// A scene of the same room, or the walls seen changed.
     ///
     /// Pieces that are gone, resized or mounted another way lose their readings and records, each other record is held
-    /// against the new design (decision 1301), and the readings are graded again. An active piece that is gone gives way
-    /// to the next to place, and so does a placed one when the design changed; the walls seen changing alone leaves a
-    /// placed piece the owner chose active, so it can still be undone.
+    /// against the new design (decision 1301), and the readings are graded again. An active piece that is gone gives
+    /// way to the next to place, and so does a placed one when the design changed; the walls seen changing alone leaves
+    /// a placed piece the owner chose active, so it can still be undone.
     public mutating func update(layout: Layout, room: Room, snaps: [SnappedWall]) {
         let earlier = targets
         self.room = room
@@ -297,8 +297,8 @@ public struct PlacementSession: Sendable, Equatable {
             measured: taken.map { place($0.reading.geometry.pose) },
             to: ([active] + twins).map { ($0.itemID, place($0.pose)) })
 
-        // The active piece's earlier reading goes too, even when the new one lands on a twin; its grade stays, to hold a
-        // new reading that lands on it.
+        // The active piece's earlier reading goes too, even when the new one lands on a twin; its grade stays, to hold
+        // a new reading that lands on it.
         for entry in taken { readings[entry.from] = nil }
         for (entry, itemID) in zip(taken, assigned).reversed() {
             guard let itemID, let target = target(itemID) else { continue }
@@ -427,8 +427,9 @@ public struct PlacementSession: Sendable, Equatable {
         return target
     }
 
-    /// A wall piece's slide is taken along its wall, unless the reading lies more than `maximumOffWall` out from it: that
-    /// reading was taken on another wall, and the whole slide is left to do. Two snaps of one wall lie nearer than that.
+    /// A wall piece's slide is taken along its wall, unless the reading lies more than `maximumOffWall` out from it:
+    /// that reading was taken on another wall, and the whole slide is left to do. Two snaps of one wall lie nearer than
+    /// that.
     private static func error(of measured: PlacementPose, against target: PlacementTarget) -> PlacementError {
         var error = PlacementError.between(
             target: target.pose, measured: measured, symmetry: target.yawSymmetry)

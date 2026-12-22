@@ -36,9 +36,9 @@ public struct PlacementTarget: Sendable, Equatable {
         self.groupID = groupID
     }
 
-    /// The turns that leave the piece looking the same, so none is asked for: a half turn for a kind with no front, such
-    /// as a rug read from its other end (decision 1296). A wall piece's reading takes its wall's yaw, so a turn there
-    /// means another wall and always counts.
+    /// The turns that leave the piece looking the same, so none is asked for: a half turn for a kind with no front,
+    /// such as a rug read from its other end (decision 1296). A wall piece's reading takes its wall's yaw, so a turn
+    /// there means another wall and always counts.
     public var yawSymmetry: YawSymmetry {
         placementClass == .wall || kind.hasFront ? .none : .halfTurn
     }

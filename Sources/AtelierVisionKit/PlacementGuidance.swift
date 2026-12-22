@@ -316,8 +316,8 @@ public struct PlacementRow: Sendable, Equatable, Identifiable {
     public var isActive: Bool
     /// The piece choosing the row makes active: its first to place, or its first once all are settled.
     public var nextItemID: String
-    /// Why the row has pieces to place that the owner has dealt with before: sent back by an edit or by a new alignment,
-    /// or skipped. The active row leaves out the first two, which its guidance says.
+    /// Why the row has pieces to place that the owner has dealt with before: sent back by an edit or by a new
+    /// alignment, or skipped. The active row leaves out the first two, which its guidance says.
     public var note: String?
 
     public var isPlaced: Bool { placed == itemIDs.count }
