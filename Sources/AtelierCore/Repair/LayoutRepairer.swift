@@ -15,7 +15,8 @@ import Foundation
 /// **Ignored findings.** Every candidate carries the input's `ignoredFindings`, and every evaluation reads them, so a
 /// hard failure the owner ignored is no failure and no item moves to clear it. A move that makes it worse brings it back
 /// as a new failure, which turns the move down, and a move, settle or snap that makes an ignored soft finding worse is
-/// refused (`IgnoredFindings.worsened`). The result keeps the ignores (decision 1409).
+/// refused (`IgnoredFindings.worsened`). The result keeps the ignores (decision 1409). With items in closets, each part
+/// reads the ignores of its own region alone, and the joined layout keeps the input's list as it was (`ClosetRepair`).
 ///
 /// **Order of work.**
 /// 1. A room with no door or passage is rejected at once (`doorlessRoom`), since the rule engine reports an empty
@@ -1062,8 +1063,7 @@ struct RepairSession {
 
     /// "conversationDistance (armchair-1, sofa-1) worse (it was 6′ 11½″ and is now 7′ 1″)".
     static func worsening(_ ignore: RuleIgnore) -> String {
-        let names = ignore.identity.itemIDs + ignore.identity.openingIDs + ignore.identity.featureIDs
-        let subject = names.isEmpty ? "" : " (\(names.joined(separator: ", ")))"
+        let subject = ignore.identity.subjectText.map { " (\($0))" } ?? ""
         return "\(ignore.identity.ruleID)\(subject) worse" + (ignore.reason.map { " (\($0))" } ?? "")
     }
 
@@ -1955,6 +1955,10 @@ extension RuleCatalog {
 /// a clearing candidate makes. The parts are joined in the input's item order and judged once more in the room, where a
 /// hard failure rejects them (`jointRejection`); the first part rejected, the room's then each closet's in the room's
 /// order, rejects the whole, a closet's reason starting "In <closet-id>: ".
+///
+/// Each part holds the ignored findings of its own region alone, a closet's without the closet's ID, since the closet is
+/// the room there. So no part moves an item to clear a failure the owner ignored, and none makes an ignored finding
+/// worse; the joined layout is held to the same, and keeps the input's list as it was (decision 1409).
 struct ClosetRepair {
     let layout: Layout
     let prepared: PreparedRoom
@@ -1962,24 +1966,28 @@ struct ClosetRepair {
     let profile: DesignProfile?
     /// The room's items, and those of any closet that could not be prepared as a room, which the room checks.
     let roomLayout: Layout
-    /// Each prepared closet holding items, in the room's closet order.
-    let parts: [(closet: PreparedRoom.PreparedCloset, items: [PlacedItem])]
+    /// Each prepared closet holding items, in the room's closet order, with the layout of its items.
+    let parts: [(closet: PreparedRoom.PreparedCloset, layout: Layout)]
 
     /// `nil` when no item stands in a closet the room prepares, so the caller repairs as before.
     init?(layout: Layout, prepared: PreparedRoom, options: RepairOptions, profile: DesignProfile?) {
-        guard !prepared.closets.isEmpty else { return nil }
-        let split = ClosetRegions.split(layout, in: prepared.room)
-        guard !split.closets.isEmpty else { return nil }
-        var roomLayout = split.room
-        var parts: [(closet: PreparedRoom.PreparedCloset, items: [PlacedItem])] = []
-        for group in split.closets {
-            if let closet = prepared.closets.first(where: { $0.closetID == group.closetID }) {
-                parts.append((closet, group.items))
-            } else {
-                roomLayout = ClosetRegions.rejoin(roomLayout, group.items)
+        let regions = ClosetParts(layout, in: prepared)
+        guard !regions.closets.isEmpty else { return nil }
+        func ignores(of closetID: String?) -> [IgnoredFinding]? {
+            let own = (layout.ignoredFindings ?? []).filter { $0.identity.closetID == closetID }.map { ignore in
+                var ignore = ignore
+                ignore.identity.closetID = nil
+                return ignore
             }
+            return own.isEmpty ? nil : own
         }
-        guard !parts.isEmpty else { return nil }
+        var roomLayout = regions.room
+        roomLayout.ignoredFindings = ignores(of: nil)
+        let parts = regions.closets.map { part in
+            var closetLayout = part.layout
+            closetLayout.ignoredFindings = ignores(of: part.closet.closetID)
+            return (closet: part.closet, layout: closetLayout)
+        }
         self.layout = layout
         self.prepared = prepared
         self.options = options
@@ -2035,12 +2043,8 @@ struct ClosetRepair {
 
         let failing = Set(
             inputReport.findings.filter { $0.severity == .hard && $0.status == .fail }.flatMap(\.itemIDs))
-        for (closet, items) in parts where results.allSatisfy({ $0.result.rejection == nil }) {
-            guard items.contains(where: { failing.contains($0.id) }) else { continue }
-            var closetLayout = layout
-            closetLayout.roomID = closet.closetID
-            closetLayout.items = items
-            closetLayout.zones = []
+        for (closet, closetLayout) in parts where results.allSatisfy({ $0.result.rejection == nil }) {
+            guard closetLayout.items.contains(where: { failing.contains($0.id) }) else { continue }
             let closetCatalog = RuleCatalog(
                 rules: closet.isWalkIn
                     ? ClosetEvaluation.walkInRules(of: catalog) : ClosetEvaluation.reachInRules(of: catalog))
@@ -2106,7 +2110,10 @@ struct ClosetRepair {
         evaluations += 1
         // Each part kept the floor on its own score; the whole layout's is what a caller reads.
         let floor = options.softScoreFloor * inputReport.softScore
-        if let rejection = Self.jointRejection(of: report, from: inputReport.softScore, floor: floor) {
+        let worsened = IgnoredFindings.worsened(before: inputReport.ignores, after: report.ignores)
+        if let rejection = Self.jointRejection(
+            of: report, from: inputReport.softScore, floor: floor, worsened: worsened)
+        {
             return rejected(rejection)
         }
         return (
@@ -2121,11 +2128,11 @@ struct ClosetRepair {
         )
     }
 
-    /// Why the joined parts are no repair: `report`, the joined layout's in the room, still has a hard failure, or its
-    /// soft score is under `floor`; `nil` when they are one. No part leaves a hard failure of its own, so a first
-    /// rejection means the parts and the whole were judged differently.
+    /// Why the joined parts are no repair: `report`, the joined layout's in the room, still has a hard failure, makes the
+    /// ignored finding `worsened` worse, or has a soft score under `floor`; `nil` when they are one. No part leaves a hard
+    /// failure of its own, so a first rejection means the parts and the whole were judged differently.
     static func jointRejection(
-        of report: RuleReport, from before: Double, floor: Double
+        of report: RuleReport, from before: Double, floor: Double, worsened: RuleIgnore? = nil
     ) -> RepairResult.Rejection? {
         guard report.isValid else {
             let failure = RepairFailure.all(in: report).first
@@ -2133,6 +2140,12 @@ struct ClosetRepair {
                 reason: .noMoveWithinLimit, ruleID: failure?.ruleID, itemIDs: failure?.itemIDs ?? [],
                 message: ClosetRegions.jointRepairOpening + " still break a hard rule: "
                     + (failure?.finding.message ?? "the original is kept."))
+        }
+        if let worsened {
+            return RepairResult.Rejection(
+                reason: .zeroedSoftFinding, ruleID: worsened.identity.ruleID, itemIDs: worsened.identity.itemIDs,
+                message: ClosetRegions.jointRepairOpening
+                    + " would make the ignored \(RepairSession.worsening(worsened)); the original is kept.")
         }
         guard report.softScore >= floor - 1e-9 else {
             return RepairResult.Rejection(

@@ -251,7 +251,96 @@ struct ClosetIgnoreTests {
         #expect(Self.report(room, without).ignores?.map(\.outcome) == [.ignored])
     }
 
-    // MARK: - Improve and solve
+    // MARK: - Repair, improve and solve
+
+    /// A nightstand against the closet's far wall, overlapping `dresser-2` of `throughTheWall`.
+    private static func nightstand() -> PlacedItem {
+        RepairFixtures.item("nightstand-1", .nightstand, width: 0.5, depth: 0.4, x: 7.9, z: 2.55, yaw: 270)
+    }
+
+    /// `others` and `dresser-2`, which reaches through the closet's far wall, that failure ignored.
+    private static func throughTheWall(_ others: [PlacedItem], in room: PreparedRoom) throws -> Layout {
+        try ignoring(layout([dresser("dresser-2", x: 8.0, z: 1.97)] + others), in: room) {
+            $0.ruleID == "containment" && $0.itemIDs == ["dresser-2"]
+        }
+    }
+
+    @Test func repairKeepsTheListWhateverMoves() throws {
+        let room = try Self.hall()
+        let benches = [3.0, 3.6].enumerated().map { index, x in
+            RepairFixtures.item("bench-\(index + 1)", .bench, width: 1.2, depth: 0.4, x: x, z: 2.7, yaw: 180)
+        }
+        // Nothing to clear; the room's part alone; and the closet's alone, where the ignored dresser stays put.
+        for (others, moves) in [([], false), (benches, true), ([Self.nightstand()], true)] {
+            var layout = try Self.throughTheWall(others, in: room)
+            let dormant = IgnoredFinding(
+                identity: FindingIdentity(
+                    ruleID: "containment", key: "outside", itemIDs: ["dresser-2"], openingIDs: [], featureIDs: []),
+                ignoredAt: IgnoredReportTests.date)
+            layout.ignoredFindings?.insert(dormant, at: 0)
+            #expect(Self.report(room, layout).isValid != moves)
+            let result = LayoutRepairer.repair(layout, in: room)
+            let repaired = try #require(result.layout, "\(String(describing: result.rejection))")
+            #expect(repaired.ignoredFindings == layout.ignoredFindings)
+            #expect((result.itemsMoved > 0) == moves)
+            #expect(repaired.item("dresser-2") == layout.item("dresser-2"))
+            #expect(result.report.isValid && result.report.ignores?.map(\.outcome) == [.ignored])
+        }
+    }
+
+    /// `nightstand-2` stands in the approach of `door-6` and the owner accepted it. The shortest move that parts
+    /// `nightstand-1` from the locked one takes it into that approach too: repair refuses that while the ignore does not
+    /// cover it, and makes the move once it does.
+    @Test func aClosetPartMakesNoIgnoredFindingWorse() throws {
+        let room = try PreparedRoom(ClosetSamples.hallWithCloset())
+        func item(_ id: String, x: Double, z: Double, yaw: Double) -> PlacedItem {
+            RepairFixtures.item(id, .nightstand, width: 0.5, depth: 0.4, x: x, z: z, yaw: yaw)
+        }
+        let nightstand = item("nightstand-1", x: 7.09, z: 2.0, yaw: 270)
+        let accepted = item("nightstand-2", x: 6.6, z: 2.6, yaw: 180)
+        var fixed = item("nightstand-3", x: 7.49, z: 2.0, yaw: 180)
+        fixed.locked = true
+        let layout = try Self.ignoring(Self.layout([accepted, nightstand, fixed]), in: room) {
+            $0.ruleID == "doorApproachClear"
+        }
+        #expect(layout.ignoredFindings?.map(\.acceptedItemIDs) == [["nightstand-2"]])
+        var pushed = layout
+        pushed.items[1].position.x -= 0.05
+        let worse = Self.report(room, pushed)
+        #expect(!worse.findings.contains { $0.ruleID == "noOverlap" && $0.status == .fail })
+        #expect(worse.ignores?.map(\.outcome) == [.worse])
+        let refused = LayoutRepairer.repair(layout, in: room)
+        #expect(refused.layout == nil)
+        #expect(refused.rejection?.ruleID == "noOverlap")
+        #expect(refused.rejection?.message.hasPrefix("In closet-1: ") == true)
+
+        var both = layout
+        both.ignoredFindings?[0].acceptedItemIDs = ["nightstand-1", "nightstand-2"]
+        let result = LayoutRepairer.repair(both, in: room)
+        let repaired = try #require(result.layout, "\(String(describing: result.rejection))")
+        #expect(try #require(repaired.item("nightstand-1")).position.x < nightstand.position.x - 0.04)
+        #expect(repaired.item("nightstand-2") == accepted)
+        #expect(repaired.ignoredFindings == both.ignoredFindings)
+        #expect(result.report.isValid && result.report.ignores?.map(\.outcome) == [.ignored])
+    }
+
+    @Test func aJoinedLayoutThatWorsensAnIgnoredFindingIsNoRepair() throws {
+        let room = try Self.hall()
+        let valid = Self.report(room, Self.layout([Self.dresser("dresser-2", x: 7.88, z: 2.2)]))
+        #expect(valid.isValid)
+        let worse = RuleIgnore(
+            identity: FindingIdentity(
+                ruleID: "frontIsOpen", key: "clearInFront", itemIDs: ["dresser-2"], openingIDs: [], featureIDs: [],
+                closetID: "closet-1"),
+            outcome: .worse, score: 0.2, reason: "it scored 0.40 and now scores 0.20")
+        let rejection = try #require(
+            ClosetRepair.jointRejection(of: valid, from: valid.softScore, floor: 0, worsened: worse))
+        #expect(rejection.ruleID == "frontIsOpen" && rejection.itemIDs == ["dresser-2"])
+        #expect(
+            rejection.message == ClosetRegions.jointRepairOpening
+                + " would make the ignored frontIsOpen (closet-1 · dresser-2) worse (it scored 0.40 and now scores "
+                + "0.20); the original is kept.")
+    }
 
     /// Two dressers overlapping in the walk-in stop Improve until the owner ignores that; then it raises the room's score,
     /// leaves them where they stand and returns the list as it was.
