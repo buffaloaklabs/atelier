@@ -200,6 +200,8 @@
 
         /// The score, or its change: "0.80 → 0.62"; a hard finding has no score and shows its status.
         private func trailing(_ finding: RuleFinding) -> String {
+            // Before the score, which an ignored finding has and which counts for nothing.
+            if finding.status == .ignored { return "ignored" }
             if let before = change.before?.score, let after = change.after?.score, change.change != .unchanged {
                 return "\(InspectorText.score(before)) → \(InspectorText.score(after))"
             }

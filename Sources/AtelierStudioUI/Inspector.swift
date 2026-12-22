@@ -198,6 +198,12 @@
                                 if counts.passing > 0 {
                                     Text("\(counts.passing) passing").foregroundStyle(colors.secondaryText)
                                 }
+                                if let ignored = IgnoredFindingText.ringLine(count: counts.ignored) {
+                                    // The session's report, since a drag's scores nothing.
+                                    Text(ignored)
+                                        .foregroundStyle(colors.secondaryText)
+                                        .help(InspectorText.withoutIgnores(session.report) ?? "")
+                                }
                             }
                             .font(.system(size: 12, weight: .semibold))
                         }

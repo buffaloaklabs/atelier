@@ -133,5 +133,17 @@
             #expect(parts.ignored.isEmpty)
             #expect((parts.attention + parts.passing).allSatisfy { $0.change.before?.status != .ignored })
         }
+
+        @Test func theRingsLabelCountsIgnored() throws {
+            let (plain, ignored) = try ignoredSwing()
+            let label = ScoreRing.label(FindingCounts(report: ignored))
+            #expect(label.contains(" passing") && label.hasSuffix(", 1 ignored"))
+            #expect(!ScoreRing.label(FindingCounts(report: plain)).contains("ignored"))
+            // The line's help says what the layout would be without the ignore.
+            #expect(
+                InspectorText.withoutIgnores(ignored)
+                    == "Without them: \(InspectorText.score(plain.softScore)), invalid")
+            #expect(InspectorText.withoutIgnores(plain) == nil)
+        }
     }
 #endif

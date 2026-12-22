@@ -64,6 +64,19 @@
             })
         }
 
+        /// The selected items that are a subject of, or accepted in, a finding ignored in force; empty during a drag. The
+        /// canvas tags them "ignored" (decision 1414).
+        var ignoredTagItemIDs: [String] {
+            guard let session, mode == .edit, !isDragging, dragPreview == nil, !selection.itemIDs.isEmpty else {
+                return []
+            }
+            let ignored = Set(
+                ignoredRows.filter { $0.state == .ignored }
+                    .flatMap { $0.ignore.identity.itemIDs + $0.ignore.acceptedItemIDs })
+            let selected = Set(selection.itemIDs)
+            return session.layout.items.map(\.id).filter { selected.contains($0) && ignored.contains($0) }
+        }
+
         static let findingGoneNotice = Notice(message: "That finding no longer applies.")
     }
 #endif

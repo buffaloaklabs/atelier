@@ -145,6 +145,15 @@
             )
         }
 
+        /// The help on the score card's "2 ignored": "Without them: 0.77, invalid". `nil` for a report that ignores
+        /// nothing, or that did not score, as during a drag.
+        static func withoutIgnores(_ report: RuleReport) -> String? {
+            guard let score = report.softScoreWithoutIgnores, let isValid = report.isValidWithoutIgnores else {
+                return nil
+            }
+            return "Without them: \(InspectorText.score(score)), \(isValid ? "valid" : "invalid")"
+        }
+
         /// How an ignored finding got worse, for its row: "Worse than when you ignored it: it was 0′ 5½″ and is now
         /// 0′ 8½″.", as the finding's message says it.
         static func worse(_ reason: String) -> String {
