@@ -83,8 +83,8 @@ extension CandidateReviewRecord {
     /// coffeeTableGap (coffee-table-1, sofa-1) worse: it was 2′ 0″ and is now 2′ 4″"; `nil` when none did.
     public var worsenedIgnoreSentence: String? {
         worsenedIgnore.map { worse in
-            let items = worse.identity.subjectIDs.joined(separator: ", ")
-            return "it makes the ignored \(worse.identity.ruleID.rawValue)\(items.isEmpty ? "" : " (\(items))") worse"
+            let subject = worse.identity.subjectText.map { " (\($0))" } ?? ""
+            return "it makes the ignored \(worse.identity.ruleID.rawValue)\(subject) worse"
                 + (worse.reason.map { ": \($0)" } ?? "")
         }
     }
@@ -390,11 +390,12 @@ public struct CritiqueLoop: Sendable {
             let reason = ClosetItemsNote.namesCloset(about, in: room) ? "." : ": \(rejection)"
             lines.append("Repair could not make the edited layout valid, so the candidate stays as it was" + reason)
         } else if let worse = record.worsenedIgnore?.identity {
-            // The rule and items alone, without how it got worse (decision 1410).
+            // The rule and items alone, without how it got worse (decision 1410); neither for items not shown.
             let items = worse.subjectIDs.joined(separator: ", ")
+            let name = ", \(worse.ruleID.rawValue)\(items.isEmpty ? "" : " for \(items)")"
             lines.append(
-                "The revised layout was not kept: it makes a finding the owner accepted worse, \(worse.ruleID.rawValue)"
-                    + "\(items.isEmpty ? "" : " for \(items)"), so the candidate stays as it was.")
+                "The revised layout was not kept: it makes a finding the owner accepted worse"
+                    + "\(ClosetItemsNote.isShown(worse) ? name : ""), so the candidate stays as it was.")
         } else if let after = record.softScoreAfter {
             let new = String(format: "%.2f", after)
             if record.revisionKept {

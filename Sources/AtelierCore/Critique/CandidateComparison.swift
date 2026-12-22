@@ -63,9 +63,9 @@ public enum CandidateComparison {
 
     /// "The owner accepted: <rule name> on <subject IDs>", or "… for the layout" with no subject, for each finding the
     /// report leaves out as ignored, in its order: what a model is told of them. A finding that got worse is judged as
-    /// written and has no line.
+    /// written and has no line, and neither has a closet's, since a model does not see closets (decision 1317).
     public static func acceptedLines(_ report: RuleReport) -> [String] {
-        (report.ignores ?? []).filter { $0.outcome == .ignored }.map { ignore in
+        (report.ignores ?? []).filter { $0.outcome == .ignored && $0.identity.closetID == nil }.map { ignore in
             let subject = ignore.identity.subjectIDs
             return "The owner accepted: \(RuleCatalog.displayName(of: ignore.identity.ruleID)) "
                 + (subject.isEmpty ? "for the layout" : "on \(subject.joined(separator: ", "))")

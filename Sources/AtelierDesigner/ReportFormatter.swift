@@ -150,7 +150,7 @@ public enum ReportFormatter {
             let now = finding.flatMap { finding in
                 stored.flatMap { IgnoredFinding(finding, identity: identity, note: nil, at: $0.ignoredAt) }
             }
-            let subject = identity.subjectIDs.isEmpty ? "the layout" : identity.subjectIDs.joined(separator: ", ")
+            let subject = identity.subjectText ?? "the layout"
             let hits = (now?.acceptedItemIDs ?? []) + (now?.acceptedOpeningIDs ?? [])
             let about =
                 "\(identity.ruleID) (\(RuleCatalog.displayName(of: identity.ruleID))): \(subject)"
