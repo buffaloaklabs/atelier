@@ -181,6 +181,32 @@
             #expect(try room("upper-hall").closets?.count == 1)
         }
 
+        // MARK: Placing by hand
+
+        @Test func aDragIntoTheWallCommitsAndFails() async throws {
+            let model = await model(room: "bedroom-closets", variant: "good")
+            let start = try #require(model.session?.layout.item("dresser-1")).position
+            model.beginDrag(itemID: "dresser-1", at: start)
+            model.drag(to: inWalkIn)
+            #expect(model.displayedLayout?.item("dresser-1")?.position == inWalkIn)
+            model.drag(to: inWall)
+            await model.endDrag()
+            #expect(model.notice == nil)
+            let landed = try #require(model.session?.layout.item("dresser-1")).position
+            #expect((landed - inWall).length < 1e-9)
+            let report = try #require(model.session?.report)
+            #expect(!report.isValid)
+            #expect(report.findings.contains { $0.ruleID == "containment" && $0.status == .fail })
+        }
+
+        @Test func aPieceDroppedInAClosetIsAdded() async throws {
+            let model = await model(room: "bedroom-closets", variant: "good")
+            let piece = try #require(model.pieces.first { $0.id == "reading-lounge-chair" })
+            await model.dropPiece(piece.id, at: Vec2(x: 0.7, z: -1.1))
+            #expect(model.notice == nil)
+            #expect(model.session?.layout.items.contains { $0.pieceID == piece.id && $0.position.z < -1 } == true)
+        }
+
         // MARK: The inspector and the sidebar
 
         @Test func theSidebarOffersAttachOnlyForMagicPlanRooms() async throws {
@@ -242,6 +268,43 @@
             #expect(model.notice?.message.isEmpty == false)
             #expect(try room("upper-hall").closets == nil)
             #expect(try house.manifest().rooms.contains("closet"))
+        }
+
+        // MARK: The designer
+
+        /// A run keeps an item in a closet, locked or not, whatever the designer answers (decision 1325).
+        @Test func aDesignerRunKeepsAnUnlockedClosetItem() async throws {
+            let script = try temporaryDirectory().appending(path: "script.json")
+            try """
+            {"schemaVersion": 1, "models": [{"name": "made-up:model", "billing": "subscription", "concurrency": 3}],
+             "tally": {"subscription": 0, "privateCloudCompute": 0, "api": 0, "sinceLaunch": 0, "launchCap": 100},
+             "attempts": {"none": {"layout": "bedroom-closets/good"}},
+             "critique": {"chooses": "good", "rationale": "Made up.", "review": "Made up."}}
+            """.write(to: script, atomically: true, encoding: .utf8)
+            let service = try ScriptedDesignService(scriptAt: script, fixtures: fixtureCatalog)
+            let model = StudioModel(
+                house: house, playbook: try Playbook.load(from: repoRoot.appending(path: "Playbook")),
+                designer: service, critic: service, calls: service)
+            model.selectRoom("bedroom-closets")
+            model.selectVariant("dresser-in-walk-in")
+            await model.waitForVariants()
+            let dresser = try #require(model.session?.layout.item("dresser-2"))
+            #expect(!dresser.locked)
+            model.openDesigner()
+            await model.refreshTally()
+            #expect(model.designerSheet?.lockedItems.isEmpty == true)
+            #expect(model.designerSheet?.closetItems == [dresser])
+            model.designerSheet?.brief = "A quiet bedroom."
+            for index in model.designerSheet?.styles.indices ?? 0..<0 {
+                let profileID = model.designerSheet?.styles[index].profileID
+                model.designerSheet?.styles[index].isChecked = profileID == nil
+            }
+            let store = try house.store(forRoom: "bedroom-closets")
+            let before = Set(try store.manifest().variants.map(\.name))
+            await model.startDesign()
+            await model.waitForRun()
+            let made = try #require(try store.manifest().variants.first { !before.contains($0.name) }?.name)
+            #expect(try store.layout(variant: made).item("dresser-2") == dresser)
         }
 
         /// A click inside a closet on the checklist's plan names it.

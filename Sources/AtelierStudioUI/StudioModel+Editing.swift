@@ -190,7 +190,8 @@
                 drag = state
                 return
             }
-            let result = EditApplier.apply(operations, to: state.base, in: session.room, profile: session.profile)
+            let result = EditApplier.apply(
+                operations, to: state.base, in: session.room, profile: session.profile, placesInClosets: true)
             if let refusal = result.refused.first {
                 state.refusal = refusal
                 drag = state
@@ -293,7 +294,7 @@
             var layout = session.layout
             for release in pendingReleases where release.key == key {
                 let result = EditApplier.apply(
-                    release.operations, to: layout, in: session.room, profile: session.profile)
+                    release.operations, to: layout, in: session.room, profile: session.profile, placesInClosets: true)
                 if let moved = result.layout, result.refused.isEmpty { layout = moved }
             }
             return layout

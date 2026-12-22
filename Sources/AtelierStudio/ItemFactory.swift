@@ -48,16 +48,19 @@ public enum ItemFactory {
     /// With `size`, a catalog piece's (decision 491), the item takes that size instead, and a ceiling light keeps the
     /// piece's height, its bottom at the same drop unless its top would then pass the ceiling, when it hangs flush
     /// with the ceiling (never below the floor).
+    ///
+    /// A click in a closet hangs on the closet's nearest wall, or under its ceiling (decision 1325).
     public static func mountedItem(
         kind: FurnitureKind, at point: Vec2, in layout: Layout, room: PreparedRoom, size: ItemSize? = nil
     ) -> Result<PlacedItem, MountedRefusal> {
         var item = ItemFactory.item(kind: kind, at: point, in: layout)
         if let size { item.size = size }
         let constants = room.constants
+        let region = ItemFactory.region(at: point, in: room.room)
         func hang() -> PlacedItem {
-            let wall = MountedPlacement.nearestWall(to: point, in: room.room)
+            let wall = MountedPlacement.nearestWall(to: point, in: region)
             let pose = MountedPlacement.onWall(
-                wall, near: point, size: item.size, kind: kind, constants: constants, in: room.room)
+                wall, near: point, size: item.size, kind: kind, constants: constants, in: region)
             var hung = item
             hung.position = pose.position
             hung.yawDegrees = pose.yawDegrees
@@ -70,9 +73,9 @@ public enum ItemFactory {
             return .success(hang())
         case .ceilingLight:
             let drop = MountedPlacement.ceilingLight(
-                typicalHeight: kind.typicalSize.height, ceilingHeight: room.room.ceilingHeight, constants: constants)
+                typicalHeight: kind.typicalSize.height, ceilingHeight: region.ceilingHeight, constants: constants)
             if let size {
-                item.elevation = max(0, min(drop.elevation, room.room.ceilingHeight - size.height))
+                item.elevation = max(0, min(drop.elevation, region.ceilingHeight - size.height))
             } else {
                 item.size.height = drop.height
                 item.elevation = drop.elevation
@@ -94,6 +97,15 @@ public enum ItemFactory {
         default:
             return .success(item)
         }
+    }
+
+    /// The closet of `room` that holds `point`, as a room in the same frame (`Closet.asRoom(in:)`), else `room`: the
+    /// walls, directions and ceiling an item added there takes (decision 1325).
+    static func region(at point: Vec2, in room: Room) -> Room {
+        guard !room.outlinePolygon.contains(point),
+            let closet = room.closets?.first(where: { $0.polygon.contains(point) })
+        else { return room }
+        return closet.asRoom(in: room) ?? room
     }
 
     /// `coffeeTable` → `coffee-table`.

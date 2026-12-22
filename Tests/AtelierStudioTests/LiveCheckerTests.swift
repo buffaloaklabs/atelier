@@ -41,6 +41,27 @@ struct LiveCheckerTests {
         self.layouts = layouts
     }
 
+    /// A drag into a closet is checked by the closet's own rules, and one into the wall before it fails (decision 1325).
+    @Test func aDragIntoAClosetIsCheckedLive() async throws {
+        let room = try PreparedRoom(fixtureCatalog.room("bedroom-closets"))
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in")
+        func check(_ position: Vec2) async throws -> RuleReport {
+            let moved = EditApplier.apply(
+                [.move(itemID: "dresser-2", position: position)], to: layout, in: room, placesInClosets: true)
+            let dragged = try #require(moved.layout)
+            let checker = LiveChecker(room: room, profile: nil)
+            checker.submit(dragged, generation: 1)
+            checker.finish()
+            var last: LiveChecker.Check?
+            for await check in checker.checks { last = check }
+            return try #require(last).hard
+        }
+        #expect(try await check(Vec2(x: 1.375, z: -1.3)).isValid)
+        let inWall = try await check(Vec2(x: 1.375, z: -0.05))
+        #expect(!inWall.isValid)
+        #expect(inWall.findings.contains { $0.ruleID == "containment" && $0.status == .fail })
+    }
+
     @Test func theLastCheckIsForTheLastLayout() async throws {
         let gate = Gate()
         let room = room

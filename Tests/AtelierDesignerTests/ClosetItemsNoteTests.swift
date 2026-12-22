@@ -273,6 +273,27 @@ struct ClosetItemsNoteTests {
         #expect(layout.item("dresser-9") == Self.closetDresser)
     }
 
+    /// A critic that moves a room item into a closet is refused as it would be anywhere outside the room, and the refusal
+    /// names no closet (decision 1325).
+    @Test func aCritiqueCannotMoveAnItemIntoACloset() async throws {
+        let room = try PreparedRoom(Self.hall())
+        let layout = try Self.layout([Self.roomDresser], in: room.room)
+        let model = ScriptedLanguageModel(responses: [
+            ScriptedCritiqueAnswers.revise(
+                ScriptedCritiqueAnswers.move(
+                    "dresser-1", Self.closetDresser.position.x, Self.closetDresser.position.z)),
+            ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.choose("a"),
+        ])
+        let outcome = await CritiqueLoop.scripted(model).run(
+            room: room, brief: Self.brief(keeping: []),
+            candidates: [CritiqueCandidate(id: "a", layout: layout, profile: nil)], playbook: nil)
+        let review = try #require(outcome.rounds.first?.reviews.first)
+        #expect(review.refused.map(\.reason) == [.outsideRoom])
+        #expect(review.refused.allSatisfy { !$0.message.lowercased().contains("closet") })
+        #expect(outcome.chosen?.item("dresser-1") == Self.roomDresser)
+    }
+
     @Test func aCritiqueCannotMoveAClosetItem() async throws {
         let room = try PreparedRoom(Self.hall())
         var dresser = Self.closetDresser

@@ -128,9 +128,9 @@ public struct EditSession: Sendable {
     }
 
     /// What `operation` would make of the current layout; changes nothing. A person's turn keeps the yaw asked
-    /// (`turnsFreely`, decision 1398).
+    /// (`turnsFreely`, decision 1398), and a person's move may put an item in a closet (decision 1325).
     public func preview(_ operation: EditOperation) -> EditResult {
-        EditApplier.apply([operation], to: layout, in: room, profile: profile, turnsFreely: true)
+        EditApplier.apply([operation], to: layout, in: room, profile: profile, turnsFreely: true, placesInClosets: true)
     }
 
     /// Applies one operation; on success saves the layout, appends one `HistoryEntry` holding `operation`, pushes an
@@ -154,7 +154,8 @@ public struct EditSession: Sendable {
         _ operations: [EditOperation], named name: String, actor: HistoryEntry.Actor = .user, at date: Date = Date()
     ) throws(EditSessionError) -> EditOutcome {
         if operations.count == 1 { return try apply(operations[0], actor: actor, at: date) }
-        let result = EditApplier.apply(operations, to: layout, in: room, profile: profile, turnsFreely: true)
+        let result = EditApplier.apply(
+            operations, to: layout, in: room, profile: profile, turnsFreely: true, placesInClosets: true)
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }
         guard !operations.isEmpty else { return .applied(ReportDelta(before: report, after: report)) }

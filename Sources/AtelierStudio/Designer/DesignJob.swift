@@ -13,6 +13,9 @@ public struct DesignRequest: Sendable, Equatable {
     public var path: DesignPath
     /// The active layout's locked items the owner keeps: placed by the user, and locked.
     public var keptItems: [PlacedItem]
+    /// The active layout's items that stand in the room's closets, locked or not: every result keeps each at its pose,
+    /// with its own `locked` (decision 1325). A model is told only their names (decision 1317).
+    public var closetItems: [PlacedItem]
     /// Whether the plan's image goes to a model that can see it.
     public var attachPlanImage: Bool
     /// Whether to ask the model to propose window coverings.
@@ -22,9 +25,10 @@ public struct DesignRequest: Sendable, Equatable {
 
     public init(
         roomSlug: String, briefText: String, profileIDs: [String?], modelName: String, path: DesignPath = .intent,
-        keptItems: [PlacedItem] = [], attachPlanImage: Bool = true, includeCoverings: Bool = false,
-        keptPieces: [String: KeptPieceStyle] = [:]
+        keptItems: [PlacedItem] = [], closetItems: [PlacedItem] = [], attachPlanImage: Bool = true,
+        includeCoverings: Bool = false, keptPieces: [String: KeptPieceStyle] = [:]
     ) {
+        self.closetItems = closetItems
         self.keptPieces = keptPieces
         self.roomSlug = roomSlug
         self.briefText = briefText
@@ -64,7 +68,8 @@ public enum DesignJob {
 
     /// Runs `request` in `room` (prepared from the store's room) and saves each result into `store`.
     ///
-    /// Each style's brief is the text with the room's type, `profileID` the style and `keptItems` the request's.
+    /// Each style's brief is the text with the room's type, `profileID` the style and `keptItems` the request's, its
+    /// closet items after them (decision 1325).
     /// Calls start in the request's order, up to `designer.concurrency(forModel:)` at once. A refusal ends the run's
     /// calls: those not yet made are `refused` with its words, those in flight finish. A `limit` failure does the same
     /// for the model. Each result is rescored under its profile; an invalid one is repaired (decision 373); then saved
@@ -95,7 +100,7 @@ public enum DesignJob {
         let startedAt = now()
         let brief = DesignBrief(
             text: request.briefText, roomType: room.room.roomType, requiredZones: [], requiredKinds: [],
-            keptItems: request.keptItems)
+            keptItems: request.keptItems + request.closetItems)
         let record = DesignRunRecord(
             id: library.newID(kind: .design, at: startedAt), kind: .design, room: request.roomSlug, brief: brief,
             model: request.modelName, path: request.path, profileIDs: request.profileIDs, startedAt: startedAt)
@@ -246,8 +251,9 @@ public enum DesignJob {
             }
             attempt.made = made
             let profile = profileID(index).flatMap { profiles[$0] }
-            var layout = made
-            var report = RuleCatalog.standard.evaluate(prepared: room, layout: made, profile: profile)
+            // Locked until it is saved, so repair leaves the closets' items where they stand.
+            var layout = keepingClosetItems(in: made, unlocked: false)
+            var report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, profile: profile)
             if !report.isValid {
                 await hooks.beforeRepair?(index)
                 if stopped.isSet {
@@ -258,7 +264,7 @@ public enum DesignJob {
                     let options = RepairOptions(
                         batchSize: 2, snapsRugs: profile?.allowsRugsOffDirections != true,
                         extraYaws: profile?.allowsAngledFurniture == true)
-                    let repaired = LayoutRepairer.repair(made, in: room, options: options, profile: profile)
+                    let repaired = LayoutRepairer.repair(layout, in: room, options: options, profile: profile)
                     attempt.repair = RepairSummaryText(repaired)
                     if let fixed = repaired.layout {
                         layout = fixed
@@ -266,7 +272,7 @@ public enum DesignJob {
                     }
                 }
             }
-            switch save(layout, profileID: profileID(index)) {
+            switch save(keepingClosetItems(in: layout, unlocked: true), profileID: profileID(index)) {
             case .success(let variant):
                 attempt.variant = variant
                 attempt.ending = report.isValid ? .saved : .savedInvalid
@@ -279,6 +285,26 @@ public enum DesignJob {
                 end(attempt)
                 progress(.failed(attempt: index, failure))
             }
+        }
+
+        /// `layout` with each of the request's closet items as the active layout has it, locked, or with `unlocked` its
+        /// own `locked`: in the place of the result's item of its ID, else after the others (decision 1325). A focal
+        /// point that names one is dropped, since a closet's item belongs to no zone (decision 1314).
+        private func keepingClosetItems(in layout: Layout, unlocked: Bool) -> Layout {
+            var kept = layout
+            for original in request.closetItems {
+                var item = original
+                if !unlocked { item.locked = true }
+                if let index = kept.items.firstIndex(where: { $0.id == item.id }) {
+                    kept.items[index] = item
+                } else {
+                    kept.items.append(item)
+                }
+                for index in kept.zones.indices where kept.zones[index].focalPoint == .item(id: item.id) {
+                    kept.zones[index].focalPoint = nil
+                }
+            }
+            return kept
         }
 
         /// Saves `layout` under a new name, taking the next suffix while a name is taken.

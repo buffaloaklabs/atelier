@@ -100,7 +100,8 @@
         let detail: PlanCanvas.Detail
         let theme: PlanTheme
         let drag: PlanCanvas.Drag?
-        /// The bounds of the floor's outline, which the builder always draws first.
+        /// The bounds of the floor's outline, which the builder always draws first, and of any closet's floor (decision
+        /// 1325).
         let floorBounds: PlanScene.Rect?
         /// The part of a full plan fitted to the view, in place of the whole canvas (decision 298).
         let fitted: PlanScene.Rect?
@@ -127,7 +128,7 @@
             self.selectedItemIDs = selectedItemIDs
             self.tiles = tiles
             self.backingScale = backingScale
-            let floor = scene.elements.filter { $0.style == .floor }.compactMap { PlanPainter.bounds($0.shape) }
+            let floor = scene.elements.filter(PlanPainter.isFloor).compactMap { PlanPainter.bounds($0.shape) }
             floorBounds = floor.dropFirst().reduce(floor.first) { union, next in
                 union.map {
                     PlanScene.Rect(
@@ -135,6 +136,11 @@
                         maxY: max($0.maxY, next.maxY))
                 }
             }
+        }
+
+        /// Whether `element` is the room's floor or a closet's, which the grid is drawn over.
+        static func isFloor(_ element: PlanScene.Element) -> Bool {
+            element.style == .floor || element.style == .closetFloor
         }
 
         /// The style classes that are annotations rather than the plan: left out without `.annotations`.
@@ -219,11 +225,11 @@
             context.translateBy(x: -region.minX, y: -region.minY)
 
             let drawn = scene.elements.filter(includes)
-            for element in drawn where element.style == .floor {
+            for element in drawn where PlanPainter.isFloor(element) {
                 drawMoving(element, in: &context)
             }
             if detail == .full { drawGrid(in: &grid, size: size, viewport: viewport) }
-            for element in drawn where element.style != .floor {
+            for element in drawn where !PlanPainter.isFloor(element) {
                 drawMoving(element, in: &context)
             }
         }
