@@ -130,6 +130,47 @@ struct AppearancePromptTests {
         }
     }
 
+    /// `room` with made-up finishes and a covering, validated.
+    private static func dressed(_ room: Room) throws -> Room {
+        var room = room
+        room.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(
+                kind: .wood, color: LabColor(l: 30, a: 10, b: 25), name: "Made-up Walnut", source: .lab),
+            walls: SurfaceFinish(kind: .paint, color: LabColor(l: 55, a: -20, b: 15), source: .hex))
+        room.coverings = [
+            OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .honeycomb, source: .lab))
+        ]
+        return try room.validated()
+    }
+
+    /// A room with finishes and coverings tells a prompt nothing of them unless it is asked.
+    @Test(arguments: Asked.allCases)
+    func aFinishedRoomIsNotDescribedUnasked(_ asked: Asked) throws {
+        let (room, brief) = try movieNights()
+        let finished = try Self.dressed(room)
+        #expect(!AppearanceNotes.make(room: finished, layout: nil).isEmpty)
+        let plain = Self.text(try build(asked, room: room, brief: brief))
+        #expect(Self.text(try build(asked, room: finished, brief: brief)) == plain)
+        #expect(Self.text(try build(asked, room: finished, brief: brief, appearance: .some(nil))) == plain)
+    }
+
+    @Test func theGeneratorsDoNotDescribeAFinishedRoomUnasked() async throws {
+        let (room, brief) = try movieNights()
+        let finished = try Self.dressed(room)
+        let model = ScriptedLanguageModel([.failure(Boom()), .failure(Boom())])
+        let intentModel = ScriptedLanguageModel([.failure(Boom()), .failure(Boom())])
+        for each in [room, finished] {
+            _ = await DirectLayoutGenerator(modelName: "scripted", model: model, attachPlanImage: false)
+                .generate(room: each, brief: brief)
+            _ = await IntentGenerator(modelName: "scripted", model: intentModel, attachPlanImage: false)
+                .generate(room: each, brief: brief)
+        }
+        for requests in [model.requests, intentModel.requests] {
+            #expect(requests.count == 2)
+            #expect(requests.first?.prompt == requests.last?.prompt)
+        }
+    }
+
     @Test func theSectionComesBeforeTheBrief() throws {
         let (room, brief) = try movieNights()
         let notes = Self.finished(room)

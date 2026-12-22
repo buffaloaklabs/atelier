@@ -98,8 +98,9 @@ struct FinishGuardTests {
         "Sources/AtelierDesigner/Wire/SurfaceConversion.swift",
     ]
 
-    /// The words of a room's appearance, which nothing that measures and not the blind judge may name.
-    static let appearanceWords = ["AppearanceNotes", "ColorWords", "CoveringWords"]
+    /// The words of a room's appearance and the section that prints them, which nothing that measures and not the blind
+    /// judge may name.
+    static let appearanceWords = ["AppearanceNotes", "ColorWords", "CoveringWords", "AppearancePromptSection"]
 
     /// Core's guarded folders, and the blind judge's prompt.
     static let appearanceGuarded =
