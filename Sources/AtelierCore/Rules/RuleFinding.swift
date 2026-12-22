@@ -204,6 +204,9 @@ public struct RuleFinding: Codable, Sendable, Equatable {
     }
 
     public var ruleID: RuleID
+    /// The closet whose items the finding is about, set where a closet's findings join the room's report
+    /// (`ClosetEvaluation`); `nil` for the room's own. JSON carries it only when set.
+    public var closetID: String?
     public var status: Status
     public var severity: Severity
     public var itemIDs: [String]

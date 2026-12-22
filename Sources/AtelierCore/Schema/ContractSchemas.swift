@@ -450,11 +450,13 @@ extension FindingIdentity: SchemaDescribed {
                 "itemIDs": .array(items: .identifier, minItems: nil),
                 "openingIDs": .array(items: .identifier, minItems: nil),
                 "featureIDs": .array(items: .identifier, minItems: nil),
+                "closetID": .identifier,
                 "occurrence": .integer,
             ],
-            optional: ["occurrence"],
-            description: "Which finding: its rule, its telling key, its subject's IDs, sorted, and its place among "
-                + "findings of the rule about the same subject, absent when 0.")
+            optional: ["closetID", "occurrence"],
+            description: "Which finding: its rule, its telling key, its subject's IDs, sorted, the closet it is about, "
+                + "absent for the room's own, and its place among findings of the rule about the same subject, absent "
+                + "when 0.")
     }
 }
 

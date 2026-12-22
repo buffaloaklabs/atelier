@@ -18,23 +18,37 @@ public struct FindingIdentity: Codable, Sendable, Hashable {
     public var openingIDs: [String]
     /// The subject's feature IDs, sorted.
     public var featureIDs: [String]
-    /// The finding's place, from 0, among the earlier findings of its report whose rule and subject IDs are the same,
-    /// whatever their key. JSON carries it only when above 0.
+    /// The closet the finding is about (`RuleFinding.closetID`), `nil` for the room's own findings: the same rule about
+    /// the room and about closet-1 is two identities, and an ignore of one never covers the other. JSON carries it only
+    /// when set.
+    public var closetID: String?
+    /// The finding's place, from 0, among the earlier findings of its report whose rule, closet and subject IDs are the
+    /// same, whatever their key. JSON carries it only when above 0.
     public var occurrence: Int
 
     public init(
-        ruleID: RuleID, key: String, itemIDs: [String], openingIDs: [String], featureIDs: [String], occurrence: Int = 0
+        ruleID: RuleID, key: String, itemIDs: [String], openingIDs: [String], featureIDs: [String],
+        closetID: String? = nil, occurrence: Int = 0
     ) {
         self.ruleID = ruleID
         self.key = key
         self.itemIDs = itemIDs
         self.openingIDs = openingIDs
         self.featureIDs = featureIDs
+        self.closetID = closetID
         self.occurrence = occurrence
     }
 
-    /// The subject's IDs: items, then openings, then features; empty for a finding about the whole layout.
+    /// The subject's IDs: items, then openings, then features; empty for a finding about the whole layout. A closet's ID
+    /// is not among them.
     public var subjectIDs: [String] { itemIDs + openingIDs + featureIDs }
+
+    /// What the finding is about, for a person: the subject's IDs, "door-1"; with a closet, its ID first, "closet-1 ·
+    /// shoe-rack-1", or alone with no subject; `nil` for the room's whole layout.
+    public var subjectText: String? {
+        let parts = [closetID, subjectIDs.isEmpty ? nil : subjectIDs.joined(separator: ", ")].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
     /// The identity of `finding` at occurrence 0: `nil` when it is not applicable or its rule has no policy.
     public init?(subjectOf finding: RuleFinding) {
@@ -50,7 +64,7 @@ public struct FindingIdentity: Codable, Sendable, Hashable {
         self.init(
             ruleID: finding.ruleID, key: key, itemIDs: items.sorted(),
             openingIDs: policy.openings == .subject ? finding.openingIDs.sorted() : [],
-            featureIDs: policy.features == .subject ? finding.featureIDs.sorted() : [])
+            featureIDs: policy.features == .subject ? finding.featureIDs.sorted() : [], closetID: finding.closetID)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -59,6 +73,7 @@ public struct FindingIdentity: Codable, Sendable, Hashable {
         case itemIDs
         case openingIDs
         case featureIDs
+        case closetID
         case occurrence
     }
 
@@ -69,6 +84,7 @@ public struct FindingIdentity: Codable, Sendable, Hashable {
         self.itemIDs = try container.decode([String].self, forKey: .itemIDs)
         self.openingIDs = try container.decode([String].self, forKey: .openingIDs)
         self.featureIDs = try container.decode([String].self, forKey: .featureIDs)
+        self.closetID = try container.decodeIfPresent(String.self, forKey: .closetID)
         self.occurrence = try container.decodeIfPresent(Int.self, forKey: .occurrence) ?? 0
     }
 
@@ -79,6 +95,7 @@ public struct FindingIdentity: Codable, Sendable, Hashable {
         try container.encode(itemIDs, forKey: .itemIDs)
         try container.encode(openingIDs, forKey: .openingIDs)
         try container.encode(featureIDs, forKey: .featureIDs)
+        try container.encodeIfPresent(closetID, forKey: .closetID)
         if occurrence > 0 { try container.encode(occurrence, forKey: .occurrence) }
     }
 }
@@ -177,8 +194,8 @@ extension RuleReport {
         var seen: [FindingIdentity: Int] = [:]
         return findings.map { finding in
             guard var identity = FindingIdentity(subjectOf: finding) else { return nil }
-            // Occurrences count by rule and subject alone, so a later finding's number does not move when an earlier
-            // one's key changes.
+            // Occurrences count by rule, closet and subject alone, so a finding of the room never moves a closet's, and a
+            // later finding's number does not move when an earlier one's key changes.
             var subject = identity
             subject.key = ""
             identity.occurrence = seen[subject, default: 0]

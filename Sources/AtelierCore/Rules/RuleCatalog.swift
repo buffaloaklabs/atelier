@@ -183,7 +183,7 @@ public struct RuleCatalog: Sendable {
             run.append(rule)
             if mode == .firstHardFailure,
                 let failure = IgnoredFindings.firstUncoveredFailure(
-                    in: found, ignores: ignored, room: context.prepared, layout: context.layout)
+                    in: found, ignores: ignored, parts: ClosetParts(undivided: context.layout, in: context.prepared))
             {
                 findings.append(Array(found[...failure]))
                 return RuleRun(rules: run, findings: findings, stopped: true)
@@ -209,8 +209,8 @@ public struct RuleCatalog: Sendable {
         var run = run
         let deferrals = Self.defer(&run, layout: context.layout, room: context.prepared, mode: mode, profile: profile)
         return report(
-            run, mode: mode, profile: profile, deferrals: deferrals, ignored: ignored, room: context.prepared,
-            layout: context.layout)
+            run, mode: mode, profile: profile, deferrals: deferrals, ignored: ignored,
+            parts: ClosetParts(undivided: context.layout, in: context.prepared))
     }
 
     /// Defers `run`'s soft findings under `profile` (`Deferral`); none with no profile or no soft rule run.
@@ -222,10 +222,11 @@ public struct RuleCatalog: Sendable {
     }
 
     /// The report built from `run`, a closet's findings joined: the one place a report is made from findings, and the
-    /// one place `ignored` is applied to them, in `room` and `layout`.
+    /// one place `ignored` is applied to them, each in its region of `parts`. `softScoreWithoutIgnores` and
+    /// `isValidWithoutIgnores` are the joined findings' before it, closets included.
     func report(
         _ run: RuleRun, mode: EvaluationMode, profile: DesignProfile?, deferrals: [RuleDeferral],
-        ignored: [IgnoredFinding], room: PreparedRoom, layout: Layout
+        ignored: [IgnoredFinding], parts: ClosetParts
     ) -> RuleReport {
         var findings = run.findings
         let plain = RuleReport(
@@ -237,7 +238,7 @@ public struct RuleCatalog: Sendable {
         let deferred = findings.indices.flatMap { rule in
             findings[rule].indices.filter { findings[rule][$0].status == .deferred }.map { (rule: rule, index: $0) }
         }
-        let ignores = IgnoredFindings.apply(ignored, to: &findings, in: room, layout: layout)
+        let ignores = IgnoredFindings.apply(ignored, to: &findings, in: parts)
         let kept = zip(deferrals, deferred).filter { findings[$0.1.rule][$0.1.index].status == .deferred }.map(\.0)
         var report = RuleReport(
             rules: run.rules, findings: findings, scoresSoftRules: mode.runsSoftRules, profile: profile,

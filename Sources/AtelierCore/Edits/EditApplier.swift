@@ -155,7 +155,7 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case pieceMismatch
         /// An `ignoreFinding` names a rule no finding can be ignored under.
         case unknownRule
-        /// An `ignoreFinding` is about an item the layout lacks, or an opening or feature the room lacks.
+        /// An `ignoreFinding` is about an item the layout lacks, or an opening, feature or closet the room lacks.
         case unknownSubject
         /// A `restoreFinding` names a finding the layout does not ignore.
         case notIgnored
@@ -396,6 +396,9 @@ private struct Editing {
     /// The first ID of `identity`'s subject that names nothing, in words for a refusal; `nil` when each names an item of
     /// the layout or an opening or fixed feature of the room.
     private func unknownSubject(of identity: FindingIdentity) -> String? {
+        if let id = identity.closetID, room.room.closets?.contains(where: { $0.id == id }) != true {
+            return "the closet '\(id)', which is not in the room"
+        }
         if let id = identity.itemIDs.first(where: { layout.item($0) == nil }) {
             return "'\(id)', which is not in the layout"
         }

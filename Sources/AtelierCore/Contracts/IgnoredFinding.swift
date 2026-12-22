@@ -152,8 +152,9 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         try container.encodeIfPresent(note, forKey: .note)
     }
 
-    /// Problems with this ignore, under `path`: a rule with no policy, a list not sorted, a negative occurrence, a
-    /// non-finite value or score, a value without a unit, a note too long. An ID that names nothing is not one.
+    /// Problems with this ignore, under `path`: a rule with no policy, an empty closet ID, a list not sorted, a negative
+    /// occurrence, a non-finite value or score, a value without a unit, a note too long. An ID that names nothing is not
+    /// one.
     func check(at path: String, into issues: inout IssueList) {
         if FindingIdentityPolicy.policy(for: identity.ruleID, key: identity.key) == nil {
             issues.add("\(path)/identity/ruleID", "is '\(identity.ruleID)', a rule no finding can be ignored under")
@@ -165,6 +166,7 @@ public struct IgnoredFinding: Codable, Sendable, Equatable {
         ] where ids != ids.sorted() {
             issues.add("\(path)/\(name)", "is not sorted")
         }
+        if let closetID = identity.closetID { issues.checkID(closetID, at: "\(path)/identity/closetID") }
         if identity.occurrence < 0 {
             issues.add("\(path)/identity/occurrence", "is \(identity.occurrence); it must be at least 0")
         }

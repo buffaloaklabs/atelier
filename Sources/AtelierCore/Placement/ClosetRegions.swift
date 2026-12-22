@@ -108,12 +108,12 @@ public enum ClosetRegions {
         return kept
     }
 
-    /// The closets of `room` whose items fail a hard rule in `report`, a `.full` report, in the room's order: each
-    /// closet finding's message starts with its closet's prefix.
+    /// The closets of `room` whose items fail a hard rule in `report`, in the room's order. A failure the owner ignored is
+    /// none.
     public static func failingClosets(in report: RuleReport, of room: Room) -> [Closet] {
         (room.closets ?? []).filter { closet in
             report.findings.contains {
-                $0.severity == .hard && $0.status == .fail && $0.message.hasPrefix(messagePrefix(closet.id))
+                $0.severity == .hard && $0.status == .fail && $0.closetID == closet.id
             }
         }
     }

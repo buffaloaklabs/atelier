@@ -26,8 +26,24 @@ public enum FindingProblems {
     /// findings each report one problem, which the identity names already.
     ///
     /// They are read from the finding, the room and the layout, never from the message, which some modes leave out.
+    /// `room` and `layout` are the whole ones; a finding is judged in the region it is about, the room without its
+    /// closets' items or `identity.closetID`'s closet as a small room.
     public static func problems(
         of finding: RuleFinding, identity: FindingIdentity, in room: PreparedRoom, layout: Layout
+    ) -> [FindingProblem] {
+        problems(of: finding, identity: identity, in: ClosetParts(layout, in: room))
+    }
+
+    /// `problems(of:identity:in:layout:)` with the layout already split; empty for a closet `parts` does not hold.
+    static func problems(
+        of finding: RuleFinding, identity: FindingIdentity, in parts: ClosetParts
+    ) -> [FindingProblem] {
+        guard let (room, layout) = parts.region(identity.closetID) else { return [] }
+        return problems(of: finding, identity: identity, inRegion: room, layout: layout)
+    }
+
+    private static func problems(
+        of finding: RuleFinding, identity: FindingIdentity, inRegion room: PreparedRoom, layout: Layout
     ) -> [FindingProblem] {
         switch finding.ruleID.rawValue {
         case "containment": containment(finding, room.room, layout)

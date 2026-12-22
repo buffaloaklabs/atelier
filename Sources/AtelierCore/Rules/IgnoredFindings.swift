@@ -64,8 +64,11 @@ public enum IgnoredFindings {
     /// back, and returns one record per ignore that matched a finding, in the order of `findings` (one list per rule, as
     /// the catalog runs them). An ignore whose verdict is `unrelated` everywhere has no record. A finding with an empty
     /// message, as in `EvaluationMode.scores`, keeps it empty (decision 1405).
+    ///
+    /// Each finding is judged in its own region of `parts`: a closet's in the closet as a small room, with its items
+    /// alone, and the room's without them.
     static func apply(
-        _ ignores: [IgnoredFinding], to findings: inout [[RuleFinding]], in room: PreparedRoom, layout: Layout
+        _ ignores: [IgnoredFinding], to findings: inout [[RuleFinding]], in parts: ClosetParts
     ) -> [RuleIgnore] {
         let byIdentity = Dictionary(ignores.map { ($0.identity, $0) }, uniquingKeysWith: { first, _ in first })
         var records: [RuleIgnore] = []
@@ -75,9 +78,9 @@ public enum IgnoredFindings {
             for (index, identity) in identities.enumerated() {
                 guard let identity, let ignore = byIdentity[identity] else { continue }
                 let finding = findings[ruleIndex][index]
-                let problems = FindingProblems.problems(of: finding, identity: identity, in: room, layout: layout)
+                let problems = FindingProblems.problems(of: finding, identity: identity, in: parts)
                 switch verdict(
-                    ignore, on: finding, identity: identity, problems: problems, constants: room.constants)
+                    ignore, on: finding, identity: identity, problems: problems, constants: parts.prepared.constants)
                 {
                 case .covered:
                     findings[ruleIndex][index].status = .ignored
@@ -107,15 +110,16 @@ public enum IgnoredFindings {
         }
     }
 
-    /// The index of the first failing finding in `findings`, one rule's, that no ignore covers; `nil` with none.
+    /// The index of the first failing finding in `findings`, one rule's in one region of `parts`, that no ignore covers;
+    /// `nil` with none.
     static func firstUncoveredFailure(
-        in findings: [RuleFinding], ignores: [IgnoredFinding], room: PreparedRoom, layout: Layout
+        in findings: [RuleFinding], ignores: [IgnoredFinding], parts: ClosetParts
     ) -> Int? {
         guard !ignores.isEmpty, findings.contains(where: { $0.status == .fail }) else {
             return findings.firstIndex { $0.status == .fail }
         }
         var marked = [findings]
-        _ = apply(ignores, to: &marked, in: room, layout: layout)
+        _ = apply(ignores, to: &marked, in: parts)
         return marked[0].firstIndex { $0.status == .fail }
     }
 
