@@ -260,8 +260,8 @@ struct BeamSearch {
             pitch: search.room.constants.diningChairPitch, lowFirst: lowFirst)
     }
 
-    /// `candidates` with those that leave a pose for every dependent of `item` (`SolverPlacementOrder.dependents`) moved to
-    /// the front, in order, until `wanted` of them are found; the rest follow in their order, and those that leave a
+    /// `candidates` with those that leave a pose for every dependent of `item` (`SolverPlacementOrder.dependents`) moved
+    /// to the front, in order, until `wanted` of them are found; the rest follow in their order, and those that leave a
     /// dependent no pose go last, never dropped, so the beam can still place something; how many go last comes back
     /// with them, and the states they make rank after the others with as many hard failures (`roomyFirst`). A lamp that stays beside its
     /// chair, or nightstands that flank their bed, have nowhere else to go, so a chair in a corner with no room beside

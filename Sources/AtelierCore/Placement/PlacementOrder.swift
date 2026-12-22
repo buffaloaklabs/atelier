@@ -87,8 +87,12 @@ public enum TwinAssignment {
     /// first. Six is the spec's (six dining chairs, 720 assignments).
     public static let exhaustiveLimit = 6
 
-    /// For each measured center, the target it is assigned, minimizing the total distance: every assignment tried
-    /// up to `exhaustiveLimit` targets, nearest-first beyond. More measured than targets leaves the farthest nil.
+    /// For each measured center, the target it is assigned, minimizing the total distance: every assignment is tried
+    /// while the readings and the targets both number `exhaustiveLimit` or fewer; with more of either, nearest-first.
+    ///
+    /// With more readings than targets, the readings left over get nil: those that make the total least when left out,
+    /// or nearest-first those still unpaired once every target is taken. With more targets than readings, no element
+    /// names the targets left over.
     ///
     /// As many pairs are made as the fewer of the two; each target takes at most one reading. Equal totals go to the
     /// assignment that gives the earlier reading the earlier target, so the answer is the same every time. Nearest-first

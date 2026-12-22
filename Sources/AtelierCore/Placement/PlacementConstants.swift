@@ -35,8 +35,8 @@ public enum PlacementConstants {
     // MARK: Wall pieces
 
     /// How far a wall piece's bottom may sit from its designed height and be placed: 1″ (2.54 cm). Height is measured
-    /// from the floor the headset sees, which the room's alignment does not enter, so it is held tighter than along
-    /// the wall, and a pair of sconces 2″ apart in height is noticed. Source: the spec.
+    /// from the floor the room was anchored on, which the alignment's slide and turn do not enter, so it is held tighter
+    /// than along the wall, and a pair of sconces 2″ apart in height is noticed. Source: the spec.
     public static let placedRise = 1 * Length.metersPerInch
 
     /// How far a wall piece's height may be off and be near: 4″ (10.16 cm). Source: interpretation.

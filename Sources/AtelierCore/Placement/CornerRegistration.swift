@@ -116,8 +116,9 @@ public enum CornerRegistration {
     /// on a tie the earliest of (0, 1), (1, 2), (2, 3), (3, 0).
     ///
     /// A corner's clearance is its distance to the nearest wall segment or other floor target's footprint at its
-    /// ghost's pose, 0 inside one. A rug is no obstacle: the owner stands and pinches on it. A pair's clearance is the lesser of its two corners', and pairs within 1e-9 m of
-    /// each other tie, so a piece in the open takes its front edge.
+    /// ghost's pose, 0 inside one. A rug is no obstacle: the owner stands and pinches on it. A pair's clearance is the
+    /// lesser of its two corners', and pairs within 1e-9 m of each other tie, so a piece in the open takes its front
+    /// edge.
     public static func pair(for target: PlacementTarget, among targets: [PlacementTarget], in room: Room) -> CornerPair
     {
         let corners = box(of: target).corners

@@ -6,9 +6,10 @@ import Foundation
 /// 1. A room with no door or passage returns no layout and says so in `roomProblem`: the rule engine reports an empty
 ///    layout valid in every room and every other layout invalid in that one, so nothing could be returned. An intent
 ///    that does not validate returns no layout and names each problem.
-/// 2. `BeamSearch` places the items one at a time in `SolverPlacementOrder`, keeping the best `beamWidth` partial layouts,
-///    scored in `.scores` mode. When every partial layout ends at a required item and optional items were placed before
-///    it, the search runs again with the optional items placed last, so they are dropped when they leave no room.
+/// 2. `BeamSearch` places the items one at a time in `SolverPlacementOrder`, keeping the best `beamWidth` partial
+///    layouts, scored in `.scores` mode. When every partial layout ends at a required item and optional items were
+///    placed before it, the search runs again with the optional items placed last, so they are dropped when they leave
+///    no room.
 /// 3. Every complete layout is evaluated in `.full`; one that fails a hard rule goes through `LayoutRepairer` with
 ///    `RepairOptions.standard` and a predicate that skips any clearing move breaking a relation's sense that held
 ///    before the repair, so repair tries the next move; a repaired layout that still breaks one is discarded with its

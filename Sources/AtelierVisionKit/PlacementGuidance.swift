@@ -18,8 +18,8 @@ public struct PlacementColor: Sendable, Equatable {
     public static let near = PlacementColor(red: 1.0, green: 0.72, blue: 0.2)
     public static let placed = PlacementColor(red: 0.25, green: 0.85, blue: 0.45)
 
-    /// `far` blended toward `near` by `warmth` (`PlacementGrade.warmth(of:class:gradesTilt:)`) while far; else the grade's own, and
-    /// `far` with no grade.
+    /// `far` blended toward `near` by `warmth` (`PlacementGrade.warmth(of:class:gradesTilt:)`) while far; else the
+    /// grade's own, and `far` with no grade.
     public static func of(_ grade: PlacementGrade?, warmth: Double) -> PlacementColor {
         switch grade {
         case nil: return far
