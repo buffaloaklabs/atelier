@@ -55,25 +55,26 @@ public enum ClosetAdjacency {
         switch find(other, behind: parent, reach: reach) {
         case .closet(let closet, let gap): (closet, gap, nil)
         case .noOpening: (nil, 0, "No door or passage of \(parent.name) opens into \(other.name).")
-        case .refused(let reason): (nil, 0, reason)
+        case .refused(let reason, _): (nil, 0, reason)
         }
     }
 
     enum Finding {
         case closet(Closet, gap: Double)
         case noOpening
-        case refused(String)
+        /// Why it cannot be a closet, and whether the search also found that no door leads to it.
+        case refused(String, foundNoDoor: Bool)
     }
 
     static func find(_ other: Room, behind parent: Room, reach: Double) -> Finding {
         guard let otherOrigin = translation(of: other), let parentOrigin = translation(of: parent) else {
             return .refused(
                 "\(other.name) and \(parent.name) do not both record where they stand on their floor, so their "
-                    + "positions cannot be compared.")
+                    + "positions cannot be compared.", foundNoDoor: false)
         }
         let outline = other.outline.map { MagicPlanImporter.round($0 + otherOrigin - parentOrigin) }
         guard isUsable(outline), isUsable(parent.outline) else {
-            return .refused("The outline of \(other.name) or \(parent.name) cannot be used.")
+            return .refused("The outline of \(other.name) or \(parent.name) cannot be used.", foundNoDoor: false)
         }
         let edges = Polygon(vertices: outline).edges
         var openingIDs: [String] = []
@@ -92,16 +93,22 @@ public enum ClosetAdjacency {
                 $0.path.hasPrefix("/closets")
             }
         } catch {
-            return .refused("\(other.name) cannot be a closet of \(parent.name): \(error.description)")
+            return .refused(
+                "\(other.name) cannot be a closet of \(parent.name): \(error.description)",
+                foundNoDoor: openingIDs.isEmpty)
         }
         // An overlap explains a door that finds no edge, so it is looked for first.
         if let issue = issues.first(where: { $0.path.hasSuffix("/outline") }) {
-            return .refused("\(other.name) cannot be a closet of \(parent.name): its outline \(issue.problem).")
+            return .refused(
+                "\(other.name) cannot be a closet of \(parent.name): its outline \(issue.problem).",
+                foundNoDoor: openingIDs.isEmpty)
         }
         guard !openingIDs.isEmpty else { return .noOpening }
         if let issue = issues.first {
             let subject = issue.path.hasSuffix("/ceilingHeight") ? "its ceiling height" : "it"
-            return .refused("\(other.name) cannot be a closet of \(parent.name): \(subject) \(issue.problem).")
+            return .refused(
+                "\(other.name) cannot be a closet of \(parent.name): \(subject) \(issue.problem).",
+                foundNoDoor: false)
         }
         return .closet(closet, gap: (gap * 10_000).rounded() / 10_000)
     }
@@ -116,7 +123,7 @@ public enum ClosetAdjacency {
             let other = found.extracted.room
             guard let childBox = boxes[child - range.lowerBound] else { continue }
             var ties: [Tie] = []
-            var refusals: [String] = []
+            var refusals: [(reason: String, foundNoDoor: Bool)] = []
             for parent in range where parent != child {
                 guard let parentBox = boxes[parent - range.lowerBound], parentBox.meets(childBox, within: reach) else {
                     continue
@@ -133,14 +140,14 @@ public enum ClosetAdjacency {
                     ties += closet.openingIDs.compactMap { room.opening($0) }.compactMap { Tie($0, in: room) }
                 case .noOpening:
                     break
-                case .refused(let reason):
-                    refusals.append(reason)
+                case .refused(let reason, let foundNoDoor):
+                    refusals.append((reason, foundNoDoor))
                 }
             }
             guard found.isCloset else { continue }
             var entries: [ExtractionLog.Entry] = []
             if !ties.isEmpty {
-                entries += refusals.map { .info("closet", $0) }
+                entries += refusals.map { .info("closet", $0.reason) }
                 let left = other.openings.filter { opening in
                     guard opening.kind != .window, let own = Tie(opening, in: other) else { return true }
                     return !ties.contains { $0.isSameDoorway(as: own, reach: reach) }
@@ -152,19 +159,16 @@ public enum ClosetAdjacency {
                             "A closet keeps only the doors of the room it belongs to, so attaching this one leaves out "
                                 + "\(left.map(\.id).joined(separator: ", "))."))
                 }
-            } else if refusals.isEmpty {
-                entries.append(.warning("closet", noParentNote))
             } else {
-                entries += refusals.map {
-                    .warning("closet", "\($0) Add it as a room, or draw it on its room by hand.")
-                }
+                // Each reason, then what to do about it, once.
+                entries += refusals.map { .warning("closet", $0.reason) }
+                let foundNoDoor = refusals.allSatisfy(\.foundNoDoor)
+                entries.append(
+                    .warning("closet", foundNoDoor ? ClosetText.unconnectedNote : ClosetText.unattachedAdvice))
             }
             rooms[child].extracted.log.entries += entries
         }
     }
-
-    static let noParentNote =
-        "No door to another room was found. Add it as a room, or draw it on its room by hand."
 
     // MARK: - Geometry
 

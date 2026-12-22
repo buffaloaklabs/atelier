@@ -2,15 +2,17 @@ import AtelierCore
 import Foundation
 
 /// One import: the file read and the rooms found in it, `<house>/imports/<id>/import.json` (decision 360). The studio's
-/// own file, like the style photo library's index, with no schema in `schemas/`: written at version 1, or 2 when a found
-/// room updated a house room (`FoundRoom.Status.updated`, decision 1041), so an older build refuses that record as newer
-/// rather than as malformed.
+/// own file, like the style photo library's index, with no schema in `schemas/`: written at version 1, 2 when a found
+/// room updated a house room (`FoundRoom.Status.updated`, decision 1041), or 3 when one is attached to a house room as a
+/// closet (`FoundRoom.attachments`, decision 1322), so an older build refuses that record as newer rather than reading
+/// it as malformed or dropping what it does not know.
 public struct ImportRecord: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
     /// The lowest version that holds `rooms`.
     public static func schemaVersion(for rooms: [FoundRoom]) -> Int {
-        rooms.contains { if case .updated = $0.status { true } else { false } } ? 2 : 1
+        if rooms.contains(where: { $0.attachments?.isEmpty == false }) { return 3 }
+        return rooms.contains { if case .updated = $0.status { true } else { false } } ? 2 : 1
     }
 
     public var schemaVersion: Int
@@ -150,20 +152,32 @@ public struct ImportLibrary: Sendable {
     /// a room already added and one that does not validate. The room's `name` becomes `name` and its `id` the slug the
     /// house gives its package, so two rooms of one label carry different ids. A ceiling different from the one found
     /// is no longer unconfirmed.
+    ///
+    /// The proposals `closets` names, indices into the found room's `adjoining`, are attached to the room before it is
+    /// written (decision 1322): every recognized one by default, none for `[]`. Each attached closet's own found room
+    /// gains a `ClosetAttachment` and keeps its status. One that cannot be attached is left out, and the room's log
+    /// says why.
     @discardableResult
     public func add(
-        _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType
+        _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil
     ) throws(ImportLibraryError) -> HouseRoom {
         var record = try record(id)
         guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
         var found = record.rooms[index]
         guard !found.isAdded else { throw .alreadyAdded(index) }
         if let first = found.issues.first { throw .roomDoesNotValidate(first) }
+        let proposals = try found.closetProposals(closets)
         var room: Room
         do throws(RoomAnswerError) {
             room = try found.room.answering(.ceilingHeight(ceilingHeight))
         } catch {
             throw .answer(error)
+        }
+        let attaching = Self.attaching(proposals, to: room)
+        room = attaching.room
+        for refusal in attaching.refused {
+            let name = refusal.proposal.closet.name ?? record.name(ofRoom: refusal.proposal.foundIndex)
+            found.log.entries.append(.warning("closet", "\(name) was not attached: \(refusal.reason)"))
         }
         if abs(ceilingHeight - found.room.ceilingHeight) > 1e-9 { found.unconfirmed.removeAll { $0 == .ceiling } }
         let slug: String
@@ -183,6 +197,10 @@ public struct ImportLibrary: Sendable {
         }
         found.status = .added(slug: added.slug)
         record.rooms[index] = found
+        for (proposal, closetID) in attaching.attached where record.rooms.indices.contains(proposal.foundIndex) {
+            record.rooms[proposal.foundIndex].attach(
+                ClosetAttachment(slug: added.slug, closetID: closetID, ceilingUnconfirmed: proposal.ceilingUnconfirmed))
+        }
         try write(record)
         return added
     }
@@ -227,14 +245,21 @@ public struct ImportLibrary: Sendable {
     }
 
     /// The proposals and unconfirmed values of the house room `slug`, from the newest record that added it; empty when
-    /// none did.
+    /// none did. The ceilings still to measure of the closets attached to it follow, whichever record's found rooms they
+    /// came from (decision 1322).
     public func pending(forRoom slug: String) -> (proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]) {
-        guard let found = adding(slug) else { return (.none, []) }
-        return Self.pending(of: found.record.rooms[found.index])
+        let closets = closetCeilings(forRoom: slug)
+        guard let found = adding(slug) else { return (.none, closets) }
+        let pending = Self.pending(of: found.record.rooms[found.index])
+        return (pending.proposals, pending.unconfirmed + closets)
     }
 
-    /// Drops `value` from the record that added `slug`, after the answer that confirmed or corrected it was written.
+    /// Drops `value` from the record that added `slug`, after the answer that confirmed or corrected it was written; a
+    /// closet's ceiling from the attachment that holds it.
     public func confirm(_ value: UnconfirmedValue, forRoom slug: String) throws(ImportLibraryError) {
+        if case .closetCeiling(let closetID) = value {
+            return try confirmClosetCeiling(closetID, forRoom: slug)
+        }
         guard let found = adding(slug) else { return }
         var record = found.record
         let index = found.index
@@ -250,16 +275,22 @@ public struct ImportLibrary: Sendable {
     }
 
     /// The proposals and unconfirmed values of the house room `slug` in the record `id`; empty when it did not add it.
+    /// The ceilings of its closets come from any record, as in `pending(forRoom:)`.
     public func pending(forRoom slug: String, in id: String) -> (
         proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]
     ) {
+        let closets = closetCeilings(forRoom: slug)
         guard let record = try? record(id), let found = record.rooms.first(where: { $0.status.slug == slug })
-        else { return (.none, []) }
-        return Self.pending(of: found)
+        else { return (.none, closets) }
+        let pending = Self.pending(of: found)
+        return (pending.proposals, pending.unconfirmed + closets)
     }
 
-    /// Drops `value` from the record `id`, which added `slug`.
+    /// Drops `value` from the record `id`, which added `slug`; a closet's ceiling from the attachment that holds it.
     public func confirm(_ value: UnconfirmedValue, forRoom slug: String, in id: String) throws(ImportLibraryError) {
+        if case .closetCeiling(let closetID) = value {
+            return try confirmClosetCeiling(closetID, forRoom: slug)
+        }
         var record = try record(id)
         guard let index = record.rooms.firstIndex(where: { $0.status.slug == slug }),
             Self.pending(of: record.rooms[index]).unconfirmed.contains(value)
@@ -283,12 +314,17 @@ public struct ImportLibrary: Sendable {
         }
     }
 
-    /// Whether `answer` confirms or corrects `value`.
-    public static func answer(_ answer: RoomAnswer, settles value: UnconfirmedValue) -> Bool {
+    /// Whether `answer` confirms or corrects `value`. A `setCloset` settles its closet's ceiling when it gives another
+    /// than the closet has in `room`, the room before the answer, so a new name alone settles nothing (decision 1322).
+    public static func answer(_ answer: RoomAnswer, settles value: UnconfirmedValue, in room: Room? = nil) -> Bool {
         switch (answer, value) {
         case (.ceilingHeight, .ceiling): true
         case (.measurement(let id, let sill, _), .sill(let other)): id == other && sill != nil
         case (.measurement(let id, _, let height), .height(let other)): id == other && height != nil
+        case (.setCloset(let closet), .closetCeiling(let other)):
+            closet.id == other
+                && room?.closet(other).map { abs($0.ceilingHeight - closet.ceilingHeight) > 1e-9 } == true
+        case (.removeCloset(let id), .closetCeiling(let other)): id == other
         default: false
         }
     }
@@ -296,7 +332,7 @@ public struct ImportLibrary: Sendable {
     // MARK: Files
 
     /// The newest record that added `slug`, and the room's index in it.
-    private func adding(_ slug: String) -> (record: ImportRecord, index: Int)? {
+    func adding(_ slug: String) -> (record: ImportRecord, index: Int)? {
         for record in records().records {
             if let index = record.rooms.firstIndex(where: { $0.status.slug == slug }) {
                 return (record, index)
@@ -359,6 +395,10 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
     case roomDoesNotValidate(ValidationIssue)
     case answer(RoomAnswerError)
     case house(HouseError)
+    /// The found room does not adjoin the room it was to be attached to, or any (decision 1322).
+    case notAdjoining(Int)
+    /// A door of the plan's room that leads into the closet has no match in the house room (decision 1322).
+    case closetDoorNotInHouseRoom(String, room: String)
 
     public var description: String {
         switch self {
@@ -371,6 +411,9 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
         case .roomDoesNotValidate(let issue): "Fix the room's problems first: \(issue.problem)"
         case .answer(let error): error.description
         case .house(let error): error.description
+        case .notAdjoining: "That room does not adjoin a room through a door."
+        case .closetDoorNotInHouseRoom(let door, let room):
+            "\(door) is not in \(room) as it is in the house. Update the room from this plan first."
         }
     }
 }

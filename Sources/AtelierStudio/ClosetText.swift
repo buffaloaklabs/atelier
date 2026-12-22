@@ -1,0 +1,73 @@
+import AtelierCore
+import Foundation
+
+/// Every word about a room's closets that a person reads (decision 1322). Sizes are the plan label's own
+/// (`Closet.sizeText(in:)`), along the door's wall by across it.
+public enum ClosetText {
+    /// The closet's name, else its ID: "Linen closet", "closet-1".
+    public static func title(_ closet: Closet) -> String {
+        closet.name ?? closet.id
+    }
+
+    /// "9′ 10″ × 6′ 6½″".
+    public static func size(_ closet: Closet, in room: Room) -> String {
+        closet.sizeText(in: room) ?? "Size unknown"
+    }
+
+    /// "9′ 10″ × 6′ 6½″ · through door-6, door-7".
+    public static func detail(_ closet: Closet, in room: Room) -> String {
+        "\(size(closet, in: room)) · through \(closet.openingIDs.joined(separator: ", "))"
+    }
+
+    /// A proposal under the found room it opens from: "Closet · 9′ 10″ × 6′ 6½″ · through door-6, door-7".
+    public static func foundRow(_ proposal: ClosetProposal, in parent: Room) -> String {
+        "Closet · \(detail(proposal.closet, in: parent))"
+    }
+
+    /// "Closet of Made-up Hall".
+    public static func closetOf(_ parentName: String) -> String {
+        "Closet of \(parentName)"
+    }
+
+    /// How many closets and their floor area together, in whole square feet: "2 · 77 sq ft".
+    public static func summary(_ closets: [Closet]) -> String {
+        let squareMeters = closets.map(\.area).reduce(0, +)
+        let squareFeet = squareMeters / (Length.metersPerFoot * Length.metersPerFoot)
+        return "\(closets.count) · \(Int(squareFeet.rounded())) sq ft"
+    }
+
+    /// The row of an opening into the closet: "Closet door, into closet-1", or "Passage, into closet-1" for one with no
+    /// door.
+    public static func doorDetail(_ closet: Closet, through kind: Opening.Kind = .closetDoor) -> String {
+        "\(kind == .passage ? "Passage" : "Closet door"), into \(title(closet))"
+    }
+
+    /// Where an item stands: "In closet-1".
+    public static func itemPlace(_ closet: Closet) -> String {
+        "In \(title(closet))"
+    }
+
+    /// Why the closet cannot be removed: "closet-1 holds 2 items. Move them into the room before removing it."
+    public static func holdsItems(_ closet: Closet, _ count: Int) -> String {
+        count == 1
+            ? "\(title(closet)) holds 1 item. Move it into the room before removing it."
+            : "\(title(closet)) holds \(count) items. Move them into the room before removing it."
+    }
+
+    /// The checklist's row for a ceiling MagicPlan did not have, as the room's own ceiling's row says it.
+    static func ceilingToMeasure(_ closet: Closet) -> String {
+        "Ceiling \(Length.feetAndInches(closet.ceilingHeight)) is not the closet's own in MagicPlan; measure it"
+    }
+
+    public static let noWayInWarning =
+        "With these closets attached the room has no door or passage left. Add the way in after adding the room."
+    public static let separateRoomNote = "It will be a separate room, not part of another room's plan."
+    /// What to do with a closet no room takes.
+    static let unattachedAdvice = "Add it as a room, or draw it on its room by hand."
+    public static let unconnectedNote = "No door to another room was found. \(unattachedAdvice)"
+
+    /// "Already attached to Made-up Hall as closet-1."
+    public static func alreadyAttached(_ closetID: String, _ roomName: String) -> String {
+        "Already attached to \(roomName) as \(closetID)."
+    }
+}

@@ -121,7 +121,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           read from `index.json`), `MagicPlan/` (`MagicPlanPlanFile`, MagicPlan's `plan.xml` read;
                           `MagicPlanDefaults`; `MagicPlanImporter`, its rooms found with proposals and unconfirmed
                           values; `ClosetAdjacency`, `ClosetProposal` and `MagicPlanClosetTypes`, the rooms a room's doors open
-                          into, as closets of it; decision 1321; `SyntheticMagicPlanExport`, made-up plans for tests and screenshots; `MagicPlanFurniture`,
+                          into, as closets of it; decision 1321; `ClosetAttachment` and `ClosetAttachTarget` (`ClosetAttach.swift`: a found closet attached to its room; decision 1322); `SyntheticMagicPlanExport`, made-up plans for tests and screenshots; `MagicPlanFurniture`,
                           `MagicPlanFurnitureKinds` and `FurnitureImportPlan`, a plan's furniture as owned pieces,
                           decisions 570 to 578; `Update/`, a house room updated from a newer plan, decisions 1040 to
                           1050: `RoomUpdateMatcher` and `RoomUpdateMatch` (a found room to the house room it updates),
@@ -134,7 +134,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `RoomImport` (a
                           plan or capture file to `FoundRoom`s), `ImportLibrary` (`<house>/imports/`, `ImportRecord`),
                           `SurfaceImageLibrary` (`<house>/images/`: an entered image stored by its digest, `SurfaceImagePreparing` and its stand-in; decision 822), `RugImagePlacement` (where a rug's image lies on the plan; decision 828), `AnnotationChecklist` and `AnnotationMarks` (a room's questions and the plan's marks),
-                          `DoorText` (a hinge in words, from inside the room), `LengthEntry` (a typed length kept exact
+                          `DoorText` (a hinge in words, from inside the room), `ClosetText` (every word about a closet; decision 1322), `LengthEntry` (a typed length kept exact
                           until edited), `SourceFile` (a file read for import: regular, links resolved, capped),
                           `VisionExport` (what Send to Vision Pro writes: `<house>/exports/<room>/<variant>.usdz`, a
                           ceiling, the pieces' models, the invalid summary), and the blueprint redesign's logic:

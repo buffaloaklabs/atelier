@@ -209,6 +209,7 @@ public enum RoomUpdateText {
         case .ceiling: "the ceiling"
         case .sill(let id): "\(id)'s sill"
         case .height(let id): "\(id)'s height"
+        case .closetCeiling(let id): "\(id)'s ceiling"
         }
     }
 

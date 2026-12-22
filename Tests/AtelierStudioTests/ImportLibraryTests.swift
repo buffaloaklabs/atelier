@@ -241,11 +241,11 @@ struct ImportLibraryTests {
         try library.create(from: plan, at: date)
         let newer = library.url.appending(path: "20990101-000000")
         try FileManager.default.createDirectory(at: newer, withIntermediateDirectories: true)
-        try Data(#"{"schemaVersion": 3}"#.utf8).write(to: newer.appending(path: "import.json"))
+        try Data(#"{"schemaVersion": 4}"#.utf8).write(to: newer.appending(path: "import.json"))
         let listing = library.records()
         #expect(listing.records.count == 1)
         #expect(listing.problems.count == 1)
-        #expect(listing.problems[0].contains("newer than version 2"))
+        #expect(listing.problems[0].contains("newer than version 3"))
     }
 
     @Test func aFixKeepsTheProblemsFoundWhileReading() throws {

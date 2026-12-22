@@ -349,6 +349,8 @@ extension CaptureCommand {
                 "\(id) sill \(room.opening(id).map { Length.feetAndInches($0.sillHeight) } ?? "?")"
             case .height(let id):
                 "\(id) height \(room.opening(id).map { Length.feetAndInches($0.height) } ?? "?")"
+            case .closetCeiling(let id):
+                "\(id) ceiling height \(room.closet(id).map { Length.feetAndInches($0.ceilingHeight) } ?? "?")"
             }
         }
     }

@@ -138,10 +138,7 @@ extension SceneBuilder {
 
     /// The closet's name, else its ID, and its inside size along and across its door's wall.
     static func closetLabel(_ closet: Closet, in room: Room) -> (name: String, size: String?) {
-        let size = closet.size(in: room).map {
-            "\(Length.feetAndInches($0.along)) × \(Length.feetAndInches($0.across))"
-        }
-        return (closet.name ?? closet.id, size)
+        (closet.name ?? closet.id, closet.sizeText(in: room))
     }
 
     /// Labels each closet inside itself where the text fits clear of its items and every label, on one line, turned
@@ -240,5 +237,13 @@ extension SceneBuilder {
             }
         }
         return nil
+    }
+}
+
+extension Closet {
+    /// "9′ 10″ × 6′ 6½″": its inside size along by across its door's wall, as its label on the plan says it; `nil` when
+    /// its first opening is unknown. The studio's words read it too, so the two never differ (decision 1322).
+    public func sizeText(in room: Room) -> String? {
+        size(in: room).map { "\(Length.feetAndInches($0.along)) × \(Length.feetAndInches($0.across))" }
     }
 }

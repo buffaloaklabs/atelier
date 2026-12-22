@@ -1,0 +1,57 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// Every word about a closet that a person reads (decisions 1322 and 1323).
+struct ClosetTextTests {
+    private let closet = ClosetSamples.hallCloset()
+
+    @Test func aClosetIsNamedMeasuredAndPlaced() throws {
+        let room = try ClosetSamples.hallWithCloset()
+        #expect(ClosetText.title(ClosetSamples.hallCloset(name: "Linen closet")) == "Linen closet")
+        #expect(ClosetText.title(closet) == "closet-1")
+        #expect(ClosetText.size(closet, in: room) == "9′ 10″ × 6′ 6½″")
+        #expect(ClosetText.detail(closet, in: room) == "9′ 10″ × 6′ 6½″ · through door-6, door-7")
+        #expect(ClosetText.itemPlace(closet) == "In closet-1")
+        #expect(ClosetText.doorDetail(closet) == "Closet door, into closet-1")
+        #expect(ClosetText.doorDetail(closet, through: .passage) == "Passage, into closet-1")
+    }
+
+    @Test func aProposalSaysWhatItIs() {
+        let proposal = ClosetProposal(
+            foundIndex: 3, closet: closet, recognized: true, ceilingUnconfirmed: false, gap: 0.12)
+        #expect(
+            ClosetText.foundRow(proposal, in: ClosetSamples.hall())
+                == "Closet · 9′ 10″ × 6′ 6½″ · through door-6, door-7")
+        #expect(ClosetText.closetOf("Made-up Hall") == "Closet of Made-up Hall")
+        #expect(
+            ClosetText.alreadyAttached("closet-1", "Made-up Hall") == "Already attached to Made-up Hall as closet-1.")
+    }
+
+    @Test func theSummaryIsInWholeSquareFeet() {
+        var reachIn = closet
+        reachIn.outline = [Vec2(x: 0, z: 0), Vec2(x: 0, z: 0.6), Vec2(x: 1.92, z: 0.6), Vec2(x: 1.92, z: 0)]
+        #expect(ClosetText.summary([closet, reachIn]) == "2 · 77 sq ft")
+    }
+
+    @Test func aClosetHoldingItemsSaysSo() {
+        #expect(
+            ClosetText.holdsItems(closet, 2)
+                == "closet-1 holds 2 items. Move them into the room before removing it.")
+        #expect(
+            ClosetText.holdsItems(closet, 1) == "closet-1 holds 1 item. Move it into the room before removing it.")
+    }
+
+    @Test func theNotesReadAsWritten() {
+        #expect(
+            ClosetText.noWayInWarning
+                == "With these closets attached the room has no door or passage left. Add the way in after adding the "
+                + "room.")
+        #expect(ClosetText.separateRoomNote == "It will be a separate room, not part of another room's plan.")
+        #expect(
+            ClosetText.unconnectedNote
+                == "No door to another room was found. Add it as a room, or draw it on its room by hand.")
+    }
+}

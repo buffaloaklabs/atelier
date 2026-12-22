@@ -462,7 +462,9 @@ private struct Writer {
         line(
             0,
             "<plan name=\"Made-up House\" deviceName=\"Made-up Device\" mpVersion=\"2026.45.0\" "
-                + "compatVersion=\"1\" interiorWallWidth=\"\(number(SyntheticMagicPlanExport.interiorWallWidth))\" exteriorWallWidth=\"0.2500\" "
+                + "compatVersion=\"1\" "
+                + "interiorWallWidth=\"\(number(SyntheticMagicPlanExport.interiorWallWidth))\" "
+                + "exteriorWallWidth=\"0.2500\" "
                 + "id=\"made-up-plan\" uid=\"\(uid())\" type=\"0\" currentFloor=\"0\">")
         line(1, values([("date", "2026-12-05"), ("statistics.interiorWalls", "1")]))
         line(1, "<EmbeddedSymbols>")

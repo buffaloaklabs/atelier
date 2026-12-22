@@ -561,6 +561,9 @@ public enum UnconfirmedValue: Codable, Sendable, Hashable {
     case ceiling
     case sill(openingID: String)
     case height(openingID: String)
+    /// An attached closet's ceiling, by the closet's ID in its house room (decision 1322). Never stored: it is read
+    /// from `ClosetAttachment.ceilingUnconfirmed`.
+    case closetCeiling(closetID: String)
 }
 
 /// A MagicPlan plan's rooms, found.

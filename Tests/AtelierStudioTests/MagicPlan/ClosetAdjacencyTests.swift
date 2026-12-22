@@ -159,6 +159,52 @@ struct ClosetAdjacencyTests {
         #expect(closetNotes(closet).contains { $0.level == .warning && $0.message.contains("reaches into the room") })
     }
 
+    /// Two rooms a closet overlaps are two reasons, and the advice once, which says no door was found (decision 1322).
+    @Test func eachRefusalIsNotedAndTheAdviceOnce() throws {
+        let result = try run(plan([room("Bedroom", x: 0), room("Closet", x: 2.5), room("Office", x: 5)]))
+        let notes = closetNotes(result.rooms[1])
+        #expect(notes.count == 3)
+        #expect(notes.allSatisfy { $0.level == .warning })
+        #expect(notes[0].message.hasPrefix("Closet cannot be a closet of Bedroom: its outline reaches into the room"))
+        #expect(notes[1].message.hasPrefix("Closet cannot be a closet of Office: its outline reaches into the room"))
+        #expect(notes[2].message == ClosetText.unconnectedNote)
+    }
+
+    /// One door opens into the closet; the other's center does too, but its end runs past the closet's edge.
+    @Test func aDoorPastTheClosetsEdgeIsTheReason() throws {
+        let doors = [0.2, 0.6].map {
+            Export.ItemSpec(element: .door, symbolID: "doorhinged", wallIndex: 1, u: $0, width: 0.8)
+        }
+        var closet = room("Closet", x: 3.12, width: 1)
+        closet.points = [Vec2(x: 0, z: 0), Vec2(x: 1, z: 0), Vec2(x: 1, z: 2), Vec2(x: 0, z: 2)]
+        let result = try run(plan([room("Bedroom", x: 0, items: doors), closet]))
+        #expect(result.rooms[0].adjoining.isEmpty)
+        let bedroom = result.rooms[0].extracted.room
+        let past = try #require(
+            bedroom.openings.first { opening in
+                opening.segment(in: bedroom).map { max($0.a.z, $0.b.z) > 2 } == true
+            })
+        let notes = closetNotes(result.rooms[1])
+        #expect(
+            notes.map(\.message) == [
+                "Closet cannot be a closet of Bedroom: it names opening '\(past.id)' on wall '\(past.wallID)', which does "
+                    + "not face the closet: no edge of the closet parallel to the wall lies behind the whole opening, at "
+                    + "most 0.60 m from it.",
+                "Add it as a room, or draw it on its room by hand.",
+            ])
+    }
+
+    /// An opening over a counter leads nowhere a person walks (decision 631), so it ties no closet.
+    @Test func aPassThroughTiesNoCloset() throws {
+        let passThrough = Export.ItemSpec(
+            element: .door, symbolID: "dooropening", wallIndex: 1, u: 0.5, width: 0.8, height: 1, sill: 1)
+        let result = try run(plan([room("Bedroom", x: 0, items: [passThrough]), room("Closet", x: 3.12, width: 1)]))
+        let opening = try #require(result.rooms[0].extracted.room.openings.first)
+        #expect(opening.kind == .passage && !opening.isWalkable())
+        #expect(result.rooms[0].adjoining.isEmpty)
+        #expect(closetNotes(result.rooms[1]).map(\.message) == [ClosetText.unconnectedNote])
+    }
+
     @Test func aRoomWithNoPositionHasNoCloset() throws {
         let result = try run(try trapsExport())
         let hall = result.rooms[try index(result, "Made-up Hall")].extracted.room

@@ -154,6 +154,8 @@ public struct RoomUpdatePlan: Sendable {
             case .ceiling: .ceiling
             case .sill(let id): correspondence.openingIDs[id].map { .sill(openingID: $0) }
             case .height(let id): correspondence.openingIDs[id].map { .height(openingID: $0) }
+            // A closet's is kept with its attachment, never in a found room's list.
+            case .closetCeiling: nil
             }
         }
         var unconfirmed = found.unconfirmed.compactMap(final)
