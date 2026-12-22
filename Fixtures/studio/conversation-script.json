@@ -61,7 +61,7 @@
       }
     },
     {
-      "words": "Push armchair-1 up against the coffee table",
+      "words": "Push armchair-1 three feet toward the coffee table",
       "parsed": {
         "type": "edits",
         "edits": [
