@@ -10,7 +10,14 @@
             var roomSlug: String
             var variant: String
             var plan: ProductPlan?
+            /// Whether a build is under way, for the view's words; what may be acted on is `awaitsPlan`'s.
             var isBuilding = true
+            /// Whether the plan shown is older than the layout or the owner's last choice, so Import All and Resize to
+            /// Fit It wait for the next one. A build after a size read alone leaves it off: the plan shown still holds
+            /// (decision 1232).
+            var awaitsPlan = true
+            /// A size was kept while a build was under way: one more build follows it (decision 1232).
+            var rebuildsForSizes = false
             var problem: String?
             var selectedRowID: String?
             /// The rows whose alternates are shown.
@@ -29,6 +36,24 @@
             /// The credit each product shown requires, by product ID (decision 951): the plan's proposals' credits, and
             /// those of the nearest products and the size-unknown ones, which the plan does not credit.
             var credits: [String: [String]] = [:]
+        }
+
+        /// One import Import All asks about: the product proposed for a row's items when the question was asked.
+        struct ImportAllItem: Sendable {
+            var roomSlug: String
+            var variant: String
+            var rowID: String
+            var itemIDs: [String]
+            var candidate: SuggestionCandidate
+            var thumbnail: SuggestionThumbnailRequest?
+        }
+
+        /// Why the plan is built again.
+        enum ProductPlanRebuild {
+            /// The layout, the room, or a pin, dismissal or budget changed: the build under way is out of date.
+            case change
+            /// A size was read from a page: the plan shown still holds, and so does the build under way.
+            case sizeRead
         }
 
         /// What one build reads and makes, off the main actor.
@@ -96,11 +121,12 @@
             }
         }
 
-        /// The active layout changed (a committed edit, an undo or a redo, or another variant chosen): the plan is built
-        /// again for it.
+        /// The active layout or its room changed (a committed edit, an undo or a redo, another variant chosen, the
+        /// layout read again from disk, or the room answered or read again): the plan is built again for it. With no
+        /// session left to build from, Products is left.
         func productsLayoutChanged() {
             guard mode == .products, products != nil else { return }
-            guard let openRoom, let activeVariant else { return leaveProducts() }
+            guard let openRoom, let activeVariant, session != nil else { return leaveProducts() }
             products?.roomSlug = openRoom.slug
             products?.variant = activeVariant
             // Another layout is another opening: its reads start when its plan lands (decision 1232).
@@ -113,15 +139,22 @@
         }
 
         /// Builds the plan off the main actor; it lands only for the same generation, room and variant. On landing, the
-        /// pins the plan could not honor are deleted.
-        func rebuildProductPlan() {
+        /// pins the plan could not honor are deleted. A change cancels the build under way; a size read waits for it,
+        /// so sizes kept faster than plans build never keep every plan from landing (decision 1232).
+        func rebuildProductPlan(after cause: ProductPlanRebuild = .change) {
             guard var state = products, let store = suggestionStore, let openRoom, let layout = session?.layout,
                 openRoom.slug == state.roomSlug, activeVariant == state.variant
             else { return }
+            if cause == .sizeRead, state.isBuilding {
+                products?.rebuildsForSizes = true
+                return
+            }
             productsTask?.cancel()
             productsGeneration += 1
             let generation = productsGeneration
             state.isBuilding = true
+            state.rebuildsForSizes = false
+            if cause == .change { state.awaitsPlan = true }
             products = state
             let context = productPlanContext(
                 room: openRoom.room, slug: openRoom.slug, variant: state.variant, layout: layout, store: store,
@@ -129,7 +162,8 @@
             productsTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let built: Result<ProductPlanBuild, SuggestionStoreError>
                 do throws(SuggestionStoreError) {
-                    built = .success(try StudioModel.buildProductPlan(context))
+                    guard let build = try StudioModel.buildProductPlan(context) else { return }
+                    built = .success(build)
                 } catch {
                     built = .failure(error)
                 }
@@ -140,7 +174,8 @@
             }
         }
 
-        private func receiveProductPlan(
+        /// Takes a build that ended, dropped unless it is the latest one asked for, over the room and variant shown.
+        func receiveProductPlan(
             _ built: Result<ProductPlanBuild, SuggestionStoreError>, generation: Int, slug: String, variant: String,
             itemIDs: Set<String>
         ) {
@@ -148,6 +183,7 @@
                 state.variant == variant
             else { return }
             state.isBuilding = false
+            state.awaitsPlan = false
             switch built {
             case .success(let build):
                 state.plan = build.plan
@@ -184,6 +220,7 @@
             // The plan's size-unknown products are read on their own, one page at a time; a run under way goes on,
             // and products it already considered are not planned again (decision 1232).
             startAutoSizeReads()
+            if products?.rebuildsForSizes == true { rebuildProductPlan(after: .sizeRead) }
         }
 
         /// Waits until the plan's build ends, a build started meanwhile included; for tests and screenshots.
@@ -232,10 +269,11 @@
         }
 
         /// Reads what `refreshSuggestions` reads, for every item at once, and builds the plan (decision 1225). Reads
-        /// the index only: no page, no model.
+        /// the index only: no page, no model. `nil` when its task was canceled, checked before each fit check.
         nonisolated static func buildProductPlan(_ context: ProductPlanContext) throws(SuggestionStoreError)
-            -> ProductPlanBuild
+            -> ProductPlanBuild?
         {
+            guard !Task.isCancelled else { return nil }
             let store = context.store
             let registry = SourceRegistry.loadInstalled(store: store)
             let now = Date()
@@ -259,6 +297,7 @@
                     roomBudget: try store.roomBudget(for: layoutKey), pins: try store.pins(for: layoutKey),
                     registry: registry, now: now),
                 fitCheck: context.fitCheck)
+            guard !Task.isCancelled else { return nil }
             var build = ProductPlanBuild(plan: plan, pageSizesProblem: pageSizesProblem, now: now)
             var shown: [SuggestionProduct] = []
             var seen: Set<String> = []
@@ -315,7 +354,7 @@
             let context = productPlanContext(
                 room: room, slug: slug, variant: variant, layout: layout, store: store, thumbnails: false)
             return await Task.detached(priority: .utility) {
-                try? StudioModel.buildProductPlan(context).plan
+                try? StudioModel.buildProductPlan(context)?.plan
             }.value
         }
 
@@ -392,50 +431,74 @@
         /// does; Use for… then puts the saved piece on every one of them. The mode stays open.
         func importProduct(_ productID: String, row rowID: String) {
             guard let state = products, let row = productRow(rowID),
-                let candidate = StudioModel.candidates(of: row).first(where: { $0.product.id == productID }),
-                let url = URL(string: candidate.product.pageURL)
+                let candidate = StudioModel.candidates(of: row).first(where: { $0.product.id == productID })
             else { return }
+            startImport(
+                ImportAllItem(
+                    roomSlug: state.roomSlug, variant: state.variant, rowID: rowID, itemIDs: row.itemIDs,
+                    candidate: candidate, thumbnail: state.thumbnails[productID]), now: state.now)
+        }
+
+        private func startImport(_ item: ImportAllItem, now: Date) {
+            guard let url = URL(string: item.candidate.product.pageURL) else { return }
             guard listingServices != nil else {
                 notice = Notice(message: "Importing a product needs Drawing Room's listing services.")
                 return
             }
             let target = SuggestionTarget(
-                roomSlug: state.roomSlug, variant: state.variant, itemID: row.itemIDs[0],
-                otherItemIDs: Array(row.itemIDs.dropFirst()))
-            let origin = SuggestionOrigin.make(from: candidate, registry: sourceRegistry(), now: state.now)
-            let thumbnail = state.thumbnails[productID]
-            guard let id = startListing(url: url, name: candidate.product.name) else { return }
+                roomSlug: item.roomSlug, variant: item.variant, itemID: item.itemIDs[0],
+                otherItemIDs: Array(item.itemIDs.dropFirst()))
+            let origin = SuggestionOrigin.make(from: item.candidate, registry: sourceRegistry(), now: now)
+            guard let id = startListing(url: url, name: item.candidate.product.name) else { return }
             updateListingRow(id) {
                 $0.target = target
                 $0.origin = origin
-                $0.thumbnail = thumbnail
+                $0.thumbnail = item.thumbnail
             }
         }
 
-        /// The proposal rows Import All would start: each row whose product is not already importing for its items. A
-        /// row with a piece has no proposal.
-        var importAllRows: [(row: ProductPlanRow, productID: String)] {
-            guard let state = products, let plan = state.plan, !state.isBuilding else { return [] }
+        /// Whether `item`'s product is already importing for its first item: the same page, by its canonical address
+        /// (`ProductIdentifier.canonicalURL`), in a row that has not failed.
+        private func isImporting(_ item: ImportAllItem) -> Bool {
+            guard let page = ProductIdentifier.canonicalURL(item.candidate.product.pageURL) else { return false }
+            return listingRows.contains { listing in
+                if case .failed = listing.phase { return false }
+                guard let target = listing.target, target.roomSlug == item.roomSlug, target.variant == item.variant,
+                    target.itemIDs.contains(item.itemIDs[0])
+                else { return false }
+                // Unwrapped: compared directly, the name would mean the enum's case, which normalizes nothing.
+                guard let started = ProductIdentifier.canonicalURL(listing.url.absoluteString) else { return false }
+                return started == page
+            }
+        }
+
+        /// The proposal rows Import All would start, which the view keeps while it asks: each row whose product is not
+        /// already importing for its items. A row with a piece has no proposal. None while the plan shown is out of
+        /// date; a build after a size read leaves them as they are (decision 1232).
+        var importAllRows: [ImportAllItem] {
+            guard let state = products, let plan = state.plan, !state.awaitsPlan else { return [] }
             return plan.rows.compactMap { row in
                 guard case .proposal(let proposal) = row.content else { return nil }
-                let product = proposal.chosen.product
-                let importing = listingRows.contains { listing in
-                    if case .failed = listing.phase { return false }
-                    guard let target = listing.target, target.roomSlug == state.roomSlug,
-                        target.variant == state.variant, target.itemIDs.contains(row.itemIDs[0])
-                    else { return false }
-                    return listing.url.absoluteString == product.pageURL
-                }
-                return importing ? nil : (row, product.id)
+                let item = ImportAllItem(
+                    roomSlug: state.roomSlug, variant: state.variant, rowID: row.id, itemIDs: row.itemIDs,
+                    candidate: proposal.chosen, thumbnail: state.thumbnails[proposal.chosen.product.id])
+                return isImporting(item) ? nil : item
             }
         }
 
         var importAllCount: Int { importAllRows.count }
 
-        /// Import All, called only after the view's one question: one import per proposed product. Each paid generation
-        /// inside it is still confirmed with its price, at most three at once (`GenerationLine`).
-        func importAllProducts() {
-            for (row, productID) in importAllRows { importProduct(productID, row: row.id) }
+        /// Import All, called only after the view's one question, with the rows it asked about (`importAllRows` then):
+        /// one import per product asked about, whatever the plan proposes since, for the items still in the layout with
+        /// no piece, and none already importing (decision 1231). Each paid generation inside it is still confirmed with
+        /// its price, at most three at once (`GenerationLine`).
+        func importAllProducts(_ asked: [ImportAllItem]) {
+            guard let state = products, let layout = session?.layout else { return }
+            for var item in asked where item.roomSlug == state.roomSlug && item.variant == state.variant {
+                item.itemIDs.removeAll { id in layout.item(id).map { $0.pieceID != nil } ?? true }
+                guard !item.itemIDs.isEmpty, !isImporting(item) else { continue }
+                startImport(item, now: state.now)
+            }
         }
 
         /// The step's name: "Resize armchair-1 and reading-chair-1 to Made-Up Chair".
@@ -451,9 +514,10 @@
         }
 
         /// Resize to Fit It, only on the owner's click: the row's offered resizes as one undoable step (decision 1228),
-        /// named for the product; a single item's keeps `EditSession`'s own name for one operation (decision 622).
+        /// named for the product; a single item's keeps `EditSession`'s own name for one operation (decision 622). It
+        /// waits for the plan of a changed layout, not for a build after a size read.
         func resizeToProduct(row rowID: String) async {
-            guard let state = products, !state.isBuilding, let row = productRow(rowID),
+            guard let state = products, !state.awaitsPlan, let row = productRow(rowID),
                 case .offered(let operations, _, _)? = row.resize,
                 case .gap(.noneWithinTolerance(let nearest)) = row.content
             else { return }

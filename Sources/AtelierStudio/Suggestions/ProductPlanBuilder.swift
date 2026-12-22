@@ -18,6 +18,8 @@ public enum ProductPlanBuilder {
             piece, in: layout, variant: variant, room: room, profile: profile, preferring: itemID, options: .standard)
     }
 
+    /// The plan of `input`. In a canceled task no further fit check is made and the plan is cut short, so a caller that
+    /// cancels its build drops what it returns.
     public static func build(_ input: ProductPlanInput, fitCheck: ProductFitChecking = standardFitCheck) -> ProductPlan
     {
         let products = input.products.filter { product in
@@ -189,9 +191,11 @@ private struct GroupWork {
     private mutating func check(
         _ candidate: SuggestionCandidate, input: ProductPlanInput, fitCheck: ProductFitChecking
     ) -> SuggestionCandidate? {
+        guard !Task.isCancelled else { return nil }
         checked += 1
         var firstCell: PieceFitCell?
         for member in members {
+            guard !Task.isCancelled else { return nil }
             let cell = fitCheck(
                 SuggestionMatcher.transientPiece(for: candidate, item: member), input.layout, input.variant,
                 input.room, input.profile, member.id)
@@ -222,7 +226,7 @@ private struct GroupWork {
                     chosen: chosen, alternates: alternates, isPinned: isPinned, isExpired: expired, credits: credits))
         } else {
             let gap = gap(input: input, products: products)
-            if case .noneWithinTolerance(let nearest) = gap {
+            if case .noneWithinTolerance(let nearest) = gap, !Task.isCancelled {
                 resize = ProductResize.check(
                     nearest: nearest, items: members, layout: input.layout, variant: input.variant, room: input.room,
                     profile: input.profile, fitCheck: fitCheck)

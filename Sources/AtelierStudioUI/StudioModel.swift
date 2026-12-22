@@ -1130,6 +1130,8 @@
             lastDelta = nil
             notice = nil
             if let session = sessions[key] { updateEntry(from: session, room: openRoom.slug) }
+            // Products' plan is of the layout read, not of the one it replaced (decision 1231).
+            productsLayoutChanged()
         }
 
         /// Opens the reference's session, so its plan can be drawn; clears the reference when it cannot be opened.
@@ -2041,6 +2043,8 @@
                 // Variants not open are scored again from disk against the new room.
                 let closed = variants.map(\.id).filter { sessions[StudioModel.key(slug, $0)] == nil }
                 if !closed.isEmpty { evaluateVariants(closed, store: openRoom.store, room: room, slug: slug) }
+                // Products checks its products in the new room (decision 1231).
+                productsLayoutChanged()
             }
             reloadRooms()
         }
@@ -2076,8 +2080,9 @@
         private func finish(
             _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession
         ) {
-            // Products' plan is built again after every committed edit, undo and redo (decision 1231).
-            if case .success = result { productsLayoutChanged() }
+            // Products' plan is built again after every edit, undo and redo that changed the layout; a refused one, or a
+            // room type, which no check reads, builds nothing (decision 1231).
+            if before.layout != after.layout { productsLayoutChanged() }
             switch result {
             case .success(.refused(let refusal)):
                 notice = Notice(message: refusal.message)

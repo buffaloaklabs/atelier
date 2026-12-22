@@ -51,6 +51,42 @@
             }
         }
 
+        /// A stand-in fit check that says every candidate fits as the layout is.
+        nonisolated private static let fits: ProductFitChecking = { piece, layout, variant, room, _, preferred in
+            PieceFitCell(
+                variant: variant, pieceID: piece.id, itemID: preferred, verdict: .fits(plainScore: 0.9),
+                layout: layout,
+                report: RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .hardOnly))
+        }
+
+        /// A fit check held at a gate, so a plan's build is under way for as long as a test needs it to be, however
+        /// loaded the machine. Builds run detached, so a check held blocks nothing on the main actor.
+        private final class FitGate: @unchecked Sendable {
+            private let condition = NSCondition()
+            private var isOpen = false
+            private var count = 0
+
+            /// The checks asked for, the one held included.
+            var calls: Int { condition.withLock { count } }
+
+            func open() {
+                condition.withLock {
+                    isOpen = true
+                    condition.broadcast()
+                }
+            }
+
+            var checker: ProductFitChecking {
+                { piece, layout, variant, room, profile, preferred in
+                    self.condition.withLock {
+                        self.count += 1
+                        while !self.isOpen { self.condition.wait() }
+                    }
+                    return StudioProductsTests.fits(piece, layout, variant, room, profile, preferred)
+                }
+            }
+        }
+
         /// The small fixture house on `living-rect/good`, a made-up index installed, a checker that says every
         /// candidate fits, and scripted listing services whose page loader counts its loads.
         private func openGood(
@@ -61,12 +97,7 @@
             try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
                 .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
             model.suggestionStore = store
-            model.pieceFitChecker = { piece, layout, variant, room, _, preferred in
-                PieceFitCell(
-                    variant: variant, pieceID: piece.id, itemID: preferred, verdict: .fits(plainScore: 0.9),
-                    layout: layout,
-                    report: RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .hardOnly))
-            }
+            model.pieceFitChecker = Self.fits
             let assets = try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets"))
             let scripted = try ScriptedListingServices(
                 script: ListingScript(page: "listings/pages/jsonld-product-3dmodel.page.json"),
@@ -126,6 +157,82 @@
             await model.waitForProductPlan()
             #expect(model.products?.variant == "no-lamps")
             #expect(model.products?.plan?.variant == "no-lamps")
+            model.selectVariant("good")
+            await model.waitForProductPlan()
+
+            // A build canceled as it lands still reaches the main actor: it is handed over here as it would be, over
+            // the same room and variant, so only its generation tells it is late.
+            let generation = model.productsGeneration
+            let context = model.productPlanContext(
+                room: try #require(model.openRoom).room, slug: "living-rect", variant: "good",
+                layout: try #require(model.session?.layout), store: try #require(model.suggestionStore),
+                thumbnails: false)
+            let late = try #require(try StudioModel.buildProductPlan(context))
+            #expect(late.plan.rows.contains { $0.id == "rug-1" })
+            await model.apply(.remove(itemID: "rug-1"))
+            await model.waitForProductPlan()
+            #expect(row(model, "rug-1") == nil)
+            model.receiveProductPlan(
+                .success(late), generation: generation, slug: "living-rect", variant: "good",
+                itemIDs: Set(context.layout.items.map(\.id)))
+            #expect(row(model, "rug-1") == nil)
+        }
+
+        /// Open Again, which another Mac's change to the layout runs too, reads another layout: its plan is built.
+        @Test func openAgainRebuildsThePlan() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            #expect(row(model, "rug-1") != nil)
+            var elsewhere = try #require(model.session?.layout)
+            elsewhere.items.removeAll { $0.id == "rug-1" }
+            try house.store(forRoom: "living-rect").save(layout: elsewhere, variant: "good")
+            model.reloadActiveVariant()
+            #expect(model.session?.layout.item("rug-1") == nil)
+            await model.waitForProductPlan()
+            #expect(row(model, "rug-1") == nil)
+        }
+
+        /// A room answered or changed on disk is another room to check every product in.
+        @Test func aChangedRoomRebuildsThePlan() async throws {
+            let (model, _, _) = try await openGood()
+            let heights = Mutex<Set<Double>>([])
+            model.pieceFitChecker = { piece, layout, variant, room, profile, preferred in
+                heights.withLock { _ = $0.insert(room.room.ceilingHeight) }
+                return StudioProductsTests.fits(piece, layout, variant, room, profile, preferred)
+            }
+            _ = try await enter(model)
+            var room = try #require(model.openRoom).room.room
+            room.ceilingHeight += 0.25
+            await model.roomChanged(to: try PreparedRoom(room), slug: "living-rect")
+            await model.waitForProductPlan()
+            #expect(heights.withLock { $0.contains(room.ceilingHeight) })
+        }
+
+        @Test func aRefusedEditBuildsNoPlan() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            let generation = model.productsGeneration
+            let outcome = await model.apply(.move(itemID: "sofa-1", position: Vec2(x: -5, z: -5)))
+            guard case .refused = outcome else {
+                Issue.record("expected a refusal, got \(String(describing: outcome))")
+                return
+            }
+            #expect(model.productsGeneration == generation)
+            #expect(model.products?.isBuilding == false)
+        }
+
+        /// A build superseded or left checks nothing more, so builds never pile up.
+        @Test func aCanceledBuildChecksNothingMore() async throws {
+            let (model, _, _) = try await openGood()
+            let gate = FitGate()
+            model.pieceFitChecker = gate.checker
+            model.enterProducts()
+            try await until { gate.calls == 1 }
+            let build = try #require(model.productsTask)
+            model.leaveProducts()
+            gate.open()
+            await build.value
+            #expect(gate.calls == 1)
         }
 
         @Test func anEditRebuildsThePlan() async throws {
@@ -216,9 +323,34 @@
             #expect(model.importAllCount == proposals.count - 1)
             let before = model.listingRows.count
             let expected = model.importAllCount
-            model.importAllProducts()
+            let asked = model.importAllRows
+            model.importAllProducts(asked)
             #expect(model.listingRows.count == before + expected)
+            // Each import remembers every item of its row, so Use for… puts the piece on all of them.
+            for item in asked {
+                let listing = model.listingRows.first { $0.url.absoluteString == item.candidate.product.pageURL }
+                #expect(listing?.target?.itemIDs == plan.rows.first { $0.id == item.rowID }?.itemIDs)
+            }
+            #expect(asked.contains { $0.itemIDs == ["armchair-1", "reading-chair-1"] })
             #expect(model.importAllCount == 0)
+            await model.waitForListing()
+        }
+
+        /// The page a product is imported from is known by its canonical address, whatever a link adds to it.
+        @Test func aPageImportedUnderAnotherSpellingIsNotImportedAgain() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            let item = try #require(model.importAllRows.first)
+            let count = model.importAllCount
+            let url = try #require(URL(string: item.candidate.product.pageURL + "?utm_source=made-up#sizes"))
+            let id = try #require(model.startListing(url: url))
+            #expect(model.importAllCount == count)
+            model.updateListingRow(id) {
+                $0.target = SuggestionTarget(
+                    roomSlug: "living-rect", variant: "good", itemID: item.itemIDs[0],
+                    otherItemIDs: Array(item.itemIDs.dropFirst()))
+            }
+            #expect(model.importAllCount == count - 1)
             await model.waitForListing()
         }
 
@@ -410,12 +542,7 @@
                 }
             }
             model.suggestionStore = store
-            model.pieceFitChecker = { piece, layout, variant, room, _, preferred in
-                PieceFitCell(
-                    variant: variant, pieceID: piece.id, itemID: preferred, verdict: .fits(plainScore: 0.9),
-                    layout: layout,
-                    report: RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .hardOnly))
-            }
+            model.pieceFitChecker = Self.fits
             let assets = try ListingScriptAssets.write(into: try temporaryDirectory().appending(path: "assets"))
             var services = try ScriptedListingServices(
                 script: ListingScript(page: "listings/pages/product-group.page.json"),
@@ -440,6 +567,11 @@
             await model.waitForAutoSizeReads()
             await model.waitForSizeReads()
             await model.waitForProductPlan()
+            // A landing may start another run, and a run's end another.
+            while model.isAutoReadingSizes || model.products?.isBuilding == true {
+                await model.waitForAutoSizeReads()
+                await model.waitForProductPlan()
+            }
         }
 
         /// Waits, without pacing anything, until `condition` holds.
