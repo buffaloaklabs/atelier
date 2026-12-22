@@ -389,13 +389,23 @@ public struct FeatureReading: Sendable, Equatable {
     /// it passes least when several would do, else from both walls of a corner, each passed by at most that; `nil` when
     /// neither brings it inside.
     private static func slidIn(_ fit: Fit, in room: Room) -> Fit? {
+        guard let by = slide(fit.box, into: room, upTo: FeatureDefaults.slideLimit) else { return nil }
+        var fit = fit
+        fit.box.center = fit.box.center + by
+        fit.moved = fit.moved + by
+        return fit
+    }
+
+    /// The move that brings `box` inside `room` as `slidIn(_:in:)` does, past each wall by at most `limit`: zero when it
+    /// is inside already, to the 1 cm `Room.validated()` allows; `nil` when none does.
+    static func slide(_ box: OrientedBox, into room: Room, upTo limit: Double) -> Vec2? {
         let outline = room.outlinePolygon
-        if outline.contains(fit.box.shape, tolerance: outlineTolerance) { return fit }
-        /// How far the footprint passes each wall it passes by at most `slideLimit`, by the wall's index.
+        if outline.contains(box.shape, tolerance: outlineTolerance) { return .zero }
+        /// How far the footprint passes each wall it passes by at most `limit`, by the wall's index.
         var past: [Int: Double] = [:]
         for (index, wall) in room.walls.enumerated() {
-            let distance = Self.distance(fit.box, past: wall)
-            if distance > 0, distance <= FeatureDefaults.slideLimit + roundingSlack { past[index] = distance }
+            let distance = Self.distance(box, past: wall)
+            if distance > 0, distance <= limit + roundingSlack { past[index] = distance }
         }
         let single = past.map { (index: $0.key, by: room.walls[$0.key].inwardNormal * $0.value) }
         let double = past.compactMap { index, distance -> (index: Int, by: Vec2)? in
@@ -409,15 +419,14 @@ public struct FeatureReading: Sendable, Equatable {
                 x: (distance * b.z - nextDistance * a.z) / determinant,
                 z: (nextDistance * a.x - distance * b.x) / determinant)
             // No farther than in a square corner, however flat or sharp this one is.
-            guard by.length <= FeatureDefaults.slideLimit * 2.0.squareRoot() + roundingSlack else { return nil }
+            guard by.length <= limit * 2.0.squareRoot() + roundingSlack else { return nil }
             return (index, by)
         }
         for slides in [single, double] {
             for slide in slides.sorted(by: { ($0.by.length, $0.index) < ($1.by.length, $1.index) }) {
-                var moved = fit
-                moved.box.center = fit.box.center + slide.by
-                moved.moved = fit.moved + slide.by
-                if outline.contains(moved.box.shape, tolerance: outlineTolerance) { return moved }
+                var moved = box
+                moved.center = box.center + slide.by
+                if outline.contains(moved.shape, tolerance: outlineTolerance) { return slide.by }
             }
         }
         return nil

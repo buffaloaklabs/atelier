@@ -287,7 +287,10 @@ struct CabinetUpdateTests {
         let setup = try setUp()
         let plan = plan(setup, removals: ["baseCabinet-3": false])
         #expect(plan.features.contains(.keptThoughGone(featureID: "baseCabinet-3", namedBy: [])))
-        #expect(plan.room.fixedFeature("baseCabinet-3") == setup.old.fixedFeature("baseCabinet-3"))
+        // It is the owner's from now on, so the next update does not ask again.
+        var kept = try #require(setup.old.fixedFeature("baseCabinet-3"))
+        kept.sourceUID = nil
+        #expect(plan.room.fixedFeature("baseCabinet-3") == kept)
         #expect(RoomUpdateText.wouldRemove(plan) == nil)
         #expect(RoomUpdateText.removals(plan).map(\.isRemoved) == [false])
     }
@@ -403,7 +406,219 @@ struct CabinetUpdateTests {
             })
     }
 
+    // MARK: A wall moved in, a ceiling lowered (decision 1375, fix round 1)
+
+    /// A made-up kitchen, 5 m by `depth`, read before and after a change in its plan: the house room holds every fixed
+    /// object of the before plan.
+    private func kitchen(
+        before: [SyntheticMagicPlanExport.FurnitureSpec], after: [SyntheticMagicPlanExport.FurnitureSpec],
+        depths: (Double, Double) = (4, 4), ceilings: (Double, Double) = (2.5, 2.5)
+    ) throws -> Setup {
+        func read(_ furniture: [SyntheticMagicPlanExport.FurnitureSpec], _ depth: Double, _ ceiling: Double) throws
+            -> (MagicPlanImport.Found, FeatureReading)
+        {
+            var spec = SyntheticMagicPlanExport.RoomSpec(
+                type: "Kitchen", label: "Made-up Kitchen", origin: Vec2(x: 2, z: 3),
+                points: [Vec2(x: 0, z: 0), Vec2(x: 5, z: 0), Vec2(x: 5, z: depth), Vec2(x: 0, z: depth)],
+                ceilingHeight: ceiling, furniture: furniture)
+            spec.uid = "made-up-kitchen"
+            let export = SyntheticMagicPlanExport(floors: [
+                .init(floorType: 0, floorName: "Made-up Floor", rooms: [spec])
+            ])
+            let data = Data(export.planXML().utf8)
+            let found = try MagicPlanImporter(capturedAt: Date(timeIntervalSince1970: 1_790_000_000))
+                .importPlan(planXML: data).rooms[0]
+            return (found, FeatureReading.read(planXML: data, rooms: [found])[0])
+        }
+        let (old, oldReading) = try read(before, depths.0, ceilings.0)
+        let (new, reading) = try read(after, depths.1, ceilings.1)
+        return Setup(
+            old: try oldReading.adding(Set(oldReading.proposals.map(\.id)), to: old.extracted.room).validated(),
+            found: FoundRoom(
+                name: new.extracted.room.name, floor: new.floor, proposals: new.proposals,
+                ceilingSource: new.ceilingSource, unconfirmed: new.unconfirmed, issues: new.issues,
+                room: new.extracted.room, log: new.extracted.log, status: .pending),
+            reading: reading)
+    }
+
+    /// A base cabinet backed onto the south wall of a kitchen `depth` deep.
+    private func base(_ uid: String, x: Double, depth: Double) -> SyntheticMagicPlanExport.FurnitureSpec {
+        .plain(
+            "basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: Vec2(x: x, z: depth - 0.3), angle: .pi, uid: uid)
+    }
+
+    /// A wall cabinet on the south wall of a kitchen 4 m deep.
+    private func hung(_ uid: String, height: Double = 0.762) -> SyntheticMagicPlanExport.FurnitureSpec {
+        .plain("wallcabinet", width: 0.6, depth: 0.3, height: height, at: Vec2(x: 2, z: 3.85), angle: .pi, uid: uid)
+    }
+
+    /// `plan` applied, then planned again from the same reading with the same choices: nothing is left to change.
+    private func expectNothingMore(
+        after plan: RoomUpdatePlan, _ setup: Setup, accepting: Set<String>? = nil,
+        keepOld: [UnconfirmedValue: Bool] = [:], sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(plan.issues.isEmpty, "\(plan.issues)", sourceLocation: sourceLocation)
+        var again = setup
+        again.old = plan.room
+        let second = self.plan(again, accepting: accepting, keepOld: keepOld)
+        #expect(second.room == plan.room, sourceLocation: sourceLocation)
+        #expect(second.walls.isEmpty && second.openings.isEmpty, sourceLocation: sourceLocation)
+        #expect(second.lowered.isEmpty && second.dropped.isEmpty, sourceLocation: sourceLocation)
+        #expect(RoomUpdateText.wouldRemove(second) == nil, sourceLocation: sourceLocation)
+        #expect(
+            !second.features.contains { if case .added = $0 { true } else { false } }, sourceLocation: sourceLocation)
+        #expect(
+            !RoomUpdateText.features(second).contains { $0.contains(" moved ") || $0.contains("slid") },
+            sourceLocation: sourceLocation)
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func aMatchedCabinetMovesInWithItsWall(isConfirmed: Bool, isChecked: Bool) throws {
+        var setup = try kitchen(
+            before: [base("mu-1", x: 2, depth: 4)], after: [base("mu-1", x: 2, depth: 3.96)], depths: (4, 3.96))
+        setup.old.fixedFeatures[0].bodyFinish = navy
+        setup.old.fixedFeatures[0].counterFinish = oak
+        setup.old.fixedFeatures[0].height = 0.95
+        setup.old.fixedFeatures[0].origin = isConfirmed ? .annotated : .inferred
+        let plan = plan(setup, accepting: isChecked ? nil : [])
+        #expect(plan.issues.isEmpty && plan.dropped.isEmpty, "\(plan.issues) \(plan.dropped)")
+        let kept = try #require(plan.room.fixedFeature("baseCabinet-1"))
+        #expect(abs(kept.footprint.center.z - 3.66) < 1e-6)
+        #expect(kept.bodyFinish == navy && kept.counterFinish == oak)
+        // The plan's height only for a cabinet that is brought in and that the owner did not confirm.
+        #expect(abs(kept.height - (isChecked && !isConfirmed ? 0.9 : 0.95)) < 1e-9)
+        #expect((kept.origin == .annotated) == isConfirmed)
+        let lines = RoomUpdateText.features(plan)
+        #expect(
+            lines.contains { $0.contains("baseCabinet-1") && $0.contains("moved 0′ 1½″ with its wall") }, "\(lines)")
+        #expect(!lines.contains { $0.contains("left as it is") })
+        expectNothingMore(after: plan, setup, accepting: isChecked ? nil : [])
+    }
+
+    @Test func aHandAddedCabinetIsSlidInWhenItsWallMovesIn() throws {
+        var setup = try kitchen(
+            before: [base("mu-1", x: 2, depth: 4)], after: [base("mu-2", x: 4, depth: 3.96)], depths: (4, 3.96))
+        setup.old.fixedFeatures[0].sourceUID = nil
+        setup.old.fixedFeatures[0].origin = .annotated
+        setup.old.fixedFeatures[0].bodyFinish = navy
+        let plan = plan(setup, accepting: [])
+        #expect(plan.issues.isEmpty && plan.dropped.isEmpty, "\(plan.issues) \(plan.dropped)")
+        let kept = try #require(plan.room.fixedFeature("baseCabinet-1"))
+        #expect(abs(kept.footprint.center.z - 3.66) < 1e-6 && kept.bodyFinish == navy && kept.origin == .annotated)
+        let line = "baseCabinet-1 slid 0′ 1½″ back inside the room"
+        #expect(RoomUpdateText.features(plan).contains(line), "\(RoomUpdateText.features(plan))")
+        #expect(RoomUpdateText.featuresWithoutBoxes(plan).contains(line))
+        expectNothingMore(after: plan, setup, accepting: [])
+    }
+
+    @Test func aHandAddedCabinetFarOutsideIsDroppedAndNamed() throws {
+        var setup = try kitchen(
+            before: [base("mu-1", x: 2, depth: 4)], after: [base("mu-2", x: 4, depth: 3.7)], depths: (4, 3.7))
+        setup.old.fixedFeatures[0].sourceUID = nil
+        setup.old.fixedFeatures[0].bodyFinish = navy
+        let plan = plan(setup, accepting: [])
+        #expect(plan.room.fixedFeatures.isEmpty)
+        #expect(plan.dropped.map(\.what) == ["baseCabinet-1, finished in Hale Navy"])
+        #expect(!RoomUpdateText.features(plan).contains { $0.contains("baseCabinet-1") })
+    }
+
+    /// Whether the lower ceiling is the plan's or the owner's, and whether the cabinet was in the room or is new.
+    @Test(arguments: [false, true], [false, true])
+    func everyLoweringIsOnTheReview(isKept: Bool, isMatched: Bool) throws {
+        let height = isKept && isMatched ? 0.5 : 0.762
+        var setup = try kitchen(
+            before: isMatched ? [hung("mu-w", height: height)] : [], after: [hung("mu-w")],
+            ceilings: (2.5, isKept ? 2.5 : 2.0))
+        if isKept {
+            setup.old.ceilingHeight = 2.0
+            for index in setup.old.walls.indices { setup.old.walls[index].height = 2.0 }
+        }
+        let keepOld: [UnconfirmedValue: Bool] = [.ceiling: isKept]
+        let plan = plan(setup, keepOld: keepOld)
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        let cabinet = try #require(plan.room.fixedFeature("wallCabinet-1"))
+        #expect(abs(cabinet.top - 2.0) < 1e-9 && abs(cabinet.height - 0.762) < 1e-9)
+        #expect(plan.lowered == ["wallCabinet-1"])
+        for lines in [RoomUpdateText.features(plan), RoomUpdateText.featuresWithoutBoxes(plan)] {
+            #expect(
+                lines.contains("wallCabinet-1 lowered to fit under the ceiling: its bottom at 4′ ½″, 2′ 6″ tall"),
+                "\(lines)")
+        }
+        // A new one is lowered only as it comes in, and one in the room only once.
+        expectNothingMore(after: plan, setup, keepOld: keepOld)
+    }
+
+    @Test func aWallCabinetHangsAtItsUsualHeightUnderAHigherCeilingTheOwnerKeeps() throws {
+        let setup = try kitchen(before: [], after: [hung("mu-w")], ceilings: (2.5, 2.0))
+        let plan = plan(setup, keepOld: [.ceiling: true])
+        #expect(plan.room.fixedFeature("wallCabinet-1")?.elevation == FeatureDefaults.wallCabinetElevation)
+        #expect(plan.lowered.isEmpty)
+    }
+
+    // MARK: Planned again
+
+    @Test func anAcceptedUpdatePlannedAgainChangesNothing() throws {
+        let setup = try setUp()
+        expectNothingMore(after: plan(setup), setup)
+        expectNothingMore(after: plan(setup, accepting: []), setup, accepting: [])
+    }
+
+    @Test func aKeptRemovalStaysKept() throws {
+        let setup = try setUp()
+        let plan = plan(setup, removals: ["baseCabinet-3": false])
+        #expect(plan.room.fixedFeature("baseCabinet-3")?.sourceUID == nil)
+        expectNothingMore(after: plan, setup)
+        // One a layout faces may still go once nothing faces it.
+        let faced = self.plan(setup, facing: ["baseCabinet-3": ["good"]])
+        #expect(faced.room.fixedFeature("baseCabinet-3")?.sourceUID == UID.gone)
+        var again = setup
+        again.old = faced.room
+        #expect(self.plan(again).features.contains(.removed(featureID: "baseCabinet-3")))
+    }
+
     // MARK: Over a house
+
+    @Test func aLayoutThatCannotBeReadRemovesNothing() throws {
+        let fixture = try CabinetUpdateHouse.make()
+        defer { fixture.remove() }
+        let store = try fixture.store
+        try store.addVariant(named: "good", copying: nil)
+        try Data("not a layout".utf8).write(to: store.url.appending(path: "designs/good.json"))
+        let review = try fixture.review()
+        #expect(review.plan.room.fixedFeature("baseCabinet-3")?.sourceUID == UID.gone)
+        let line = "baseCabinet-3: no longer in the plan, kept because good cannot be read and may face it"
+        #expect(RoomUpdateText.features(review.plan).contains(line), "\(RoomUpdateText.features(review.plan))")
+        #expect(RoomUpdateText.featuresWithoutBoxes(review.plan).contains(line))
+        #expect(RoomUpdateText.removals(review.plan).isEmpty)
+        // It does not stop the update.
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(try store.room().fixedFeature("baseCabinet-3") != nil)
+    }
+
+    /// A layout the update leaves alone, one it kept as valid and one already invalid, edited to face a cabinet about to
+    /// go.
+    @Test(arguments: [false, true])
+    func aLayoutThatNowFacesWhatIsRemovedRefusesTheUpdate(isInvalid: Bool) throws {
+        let fixture = try CabinetUpdateHouse.make()
+        defer { fixture.remove() }
+        let store = try fixture.store
+        var layout = SyntheticMagicPlanUpdate.sampleLayouts(for: try store.room())[0].layout
+        // The lamp on a cabinet that stays fails a hard rule before the update.
+        if isInvalid {
+            layout.items[0].position = try #require(store.room().fixedFeature("baseCabinet-1")).footprint.center
+        }
+        try store.addVariant(named: "good", layout: layout)
+        let review = try fixture.review()
+        let fate = try #require(review.layouts.first { $0.variant == "good" }).fate
+        #expect(fate == (isInvalid ? .alreadyInvalid : .kept))
+        layout.zones = [Zone(id: "view", purpose: .reading, focalPoint: .feature(id: "baseCabinet-3"))]
+        try store.save(layout: layout, variant: "good")
+        #expect(throws: RoomUpdateError.store(.variantsChanged)) { try RoomUpdater.apply(review, house: fixture.house) }
+        #expect(try store.room().fixedFeature("baseCabinet-3") != nil)
+        // The review run again keeps it.
+        #expect(
+            try fixture.review().plan.features.contains(.keptThoughGone(featureID: "baseCabinet-3", namedBy: ["good"])))
+    }
 
     @Test func anUpdateOfAHouseRoomRemovesAndKeepsWhatALayoutFaces() throws {
         for isFaced in [false, true] {

@@ -101,7 +101,7 @@ public enum RoomUpdateText {
 
     public static func features(_ plan: RoomUpdatePlan) -> [String] {
         let parts =
-            plan.features.compactMap { feature($0, in: plan) } + lowered(plan)
+            plan.features.compactMap { feature($0, in: plan) } + slidIn(plan) + lowered(plan)
             + notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
         return parts.isEmpty ? ["none"] : parts
     }
@@ -113,10 +113,10 @@ public enum RoomUpdateText {
             switch outcome {
             case .added, .moved, .notBroughtIn, .removed: false
             case .keptThoughGone(_, let variants): !variants.isEmpty
-            case .onlyInDrawingRoom, .keptUnplaced: true
+            case .onlyInDrawingRoom, .keptUnplaced, .keptUnread, .leftThoughGone: true
             }
         }
-        return kept.compactMap { feature($0, in: plan) } + lowered(plan)
+        return kept.compactMap { feature($0, in: plan) } + slidIn(plan) + lowered(plan)
             + notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
     }
 
@@ -144,10 +144,22 @@ public enum RoomUpdateText {
         return ids.isEmpty ? nil : "Would remove " + ids.map { named($0, in: plan) }.joined(separator: "; ")
     }
 
-    /// "in the room as baseCabinet-1", or with how far the plan has it from there when it is more than half a centimeter;
-    /// `nil` for a proposal that is no feature of the room.
+    /// The features gone from the plan that the update leaves undecided: "baseCabinet-3, finished in Hale Navy; island-1".
+    /// `nil` when none.
+    public static func leftThoughGone(_ plan: RoomUpdatePlan) -> String? {
+        let ids = plan.features.compactMap { outcome in
+            if case .leftThoughGone(let id) = outcome { id } else { nil }
+        }
+        return ids.isEmpty ? nil : ids.map { named($0, in: plan) }.joined(separator: "; ")
+    }
+
+    /// "in the room as baseCabinet-1", or with how far the plan has it from there when it is more than half a centimeter,
+    /// or with how far it moved when its wall did; `nil` for a proposal that is no feature of the updated room.
     public static func alreadyInRoom(_ proposal: FeatureProposal, in plan: RoomUpdatePlan) -> String? {
-        guard let id = plan.matchedFeatures[proposal.id], let feature = plan.before.fixedFeature(id) else { return nil }
+        guard let id = plan.matchedFeatures[proposal.id], plan.room.fixedFeature(id) != nil,
+            let feature = plan.before.fixedFeature(id)
+        else { return nil }
+        if let moved = movedWithWall(id, in: plan) { return "in the room as \(id), \(moved)" }
         let distance = feature.footprint.center.distance(to: proposal.feature.footprint.center)
         return "in the room as \(id)"
             + (distance > RoomUpdatePlan.unchanged ? ", \(Length.feetAndInches(distance)) from the plan's place" : "")
@@ -167,13 +179,17 @@ public enum RoomUpdateText {
                 + (finishTaken(by: id, in: plan).map { "; \($0)" } ?? "")
         case .moved(let id, let proposal, let by):
             let subject = "\(id) (\(found(proposal)?.words ?? "feature"))"
+            if let moved = movedWithWall(id, in: plan) { return "\(subject) \(moved)" }
             if plan.before.fixedFeature(id)?.origin == .annotated { return "\(subject) kept where you confirmed it" }
             return by <= RoomUpdatePlan.unchanged
                 ? "\(subject) is where MagicPlan has it"
                 : "\(subject) moved \(Length.feetAndInches(by)) to MagicPlan's place"
         case .notBroughtIn(let id):
             guard let proposal = found(id) else { return nil }
-            if let place = alreadyInRoom(proposal, in: plan) { return "\(proposal.words): \(place), left as it is" }
+            if let place = alreadyInRoom(proposal, in: plan) {
+                let hasMoved = plan.matchedFeatures[id].flatMap { plan.movedWithWall[$0] } != nil
+                return "\(proposal.words): \(place)" + (hasMoved ? "" : ", left as it is")
+            }
             let place = proposal.placement == .placed ? " \(self.place(of: proposal.feature, in: plan.room))" : ""
             return "\(proposal.words)\(matchNote(proposal).map { " (\($0))" } ?? "")\(place): "
                 + whyNotBroughtIn(proposal.placement)
@@ -184,6 +200,10 @@ public enum RoomUpdateText {
         case .keptThoughGone(let id, let variants):
             let why = variants.isEmpty ? "" : " because \(list(variants)) \(variants.count == 1 ? "faces" : "face") it"
             return "\(id): no longer in the plan, kept\(why)"
+        case .keptUnread(let id, let variants):
+            return "\(id): no longer in the plan, kept because \(list(variants)) cannot be read and may face it"
+        case .leftThoughGone(let id):
+            return "\(named(id, in: plan)): no longer in the plan, left in the room"
         case .keptUnplaced(let id, let placement):
             let why =
                 switch placement {
@@ -195,11 +215,26 @@ public enum RoomUpdateText {
         }
     }
 
-    /// "wallCabinet-1 lowered to fit under the ceiling: its bottom at 4′ 4″, 3′ 6″ tall".
+    /// "moved 0′ 1½″ with its wall", for a feature the updated outline no longer held where it was.
+    private static func movedWithWall(_ featureID: String, in plan: RoomUpdatePlan) -> String? {
+        plan.movedWithWall[featureID].map { "moved \(Length.feetAndInches($0)) with its wall" }
+    }
+
+    /// "baseCabinet-1 slid 0′ 1½″ back inside the room".
+    private static func slidIn(_ plan: RoomUpdatePlan) -> [String] {
+        plan.room.fixedFeatures.compactMap { feature in
+            plan.slidIn[feature.id].map { "\(feature.id) slid \(Length.feetAndInches($0)) back inside the room" }
+        }
+    }
+
+    /// "wallCabinet-1 lowered to fit under the ceiling: its bottom at 4′ 4″, 3′ 6″ tall", or "is lower or
+    /// shorter in the plan" for one that is clear of the ceiling.
     private static func lowered(_ plan: RoomUpdatePlan) -> [String] {
-        plan.lowered.compactMap { plan.room.fixedFeature($0) }.map {
-            "\($0.id) lowered to fit under the ceiling: its bottom at \(Length.feetAndInches($0.bottom)), "
-                + "\(Length.feetAndInches($0.height)) tall"
+        plan.lowered.compactMap { plan.room.fixedFeature($0) }.map { feature in
+            let isAtCeiling = feature.top > plan.room.ceilingHeight - 0.01
+            return
+                "\(feature.id) \(isAtCeiling ? "lowered to fit under the ceiling" : "is lower or shorter in the plan"): "
+                + "its bottom at \(Length.feetAndInches(feature.bottom)), \(Length.feetAndInches(feature.height)) tall"
         }
     }
 

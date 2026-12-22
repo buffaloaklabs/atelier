@@ -29,9 +29,9 @@ extension CaptureCommand {
                 objects, pieces, answers carried and dropped, finishes and what happens to each layout) and, without \
                 --dry-run, applies it: the room replaced in place, a layout that no longer passes repaired into a new \
                 variant beside the old, the room's furniture added to the catalog. Fixed objects are brought in only \
-                with --accept-features. A fixed object that came from MagicPlan and is gone from the plan is taken out \
-                of the room, unless a layout faces it; the review names each, and --dry-run says what an update would \
-                remove. Where a value you set and MagicPlan's number conflict, the command keeps \
+                with --accept-features, and so are those that came from MagicPlan and are gone from the plan taken out \
+                of the room, unless a layout faces one or cannot be read; without it the command says which it would \
+                take out, and leaves them. Where a value you set and MagicPlan's number conflict, the command keeps \
                 yours unless --take-magicplan is given, and prints each; the app's review instead selects \
                 MagicPlan's when MagicPlan changed its number, so a --dry-run may differ from what the review proposes. \
                 A room matched only by name is updated only with --room naming it or --accept-name-matches. Exit 0 when updated or nothing to update; 1 when an update is refused or fails; \
@@ -69,7 +69,11 @@ extension CaptureCommand {
         @Flag(help: "With --update, print the review and write nothing.")
         var dryRun = false
 
-        @Flag(help: "Bring in the recommended fixed objects: cabinets, and those MagicPlan names exactly.")
+        @Flag(
+            help: """
+                Bring in the recommended fixed objects: cabinets, and those MagicPlan names exactly. With --update, also \
+                take out those gone from the plan.
+                """)
         var acceptFeatures = false
 
         @Flag(help: "With --update, take MagicPlan's number where it conflicts with yours; without it, yours are kept.")
@@ -261,13 +265,14 @@ extension CaptureCommand {
                             + "--room \(match.slug), or pass --accept-name-matches.")
                     continue
                 }
-                var choices = RoomUpdateChoices.defaults
+                var choices = RoomUpdateChoices(removesGone: acceptFeatures)
                 let review: RoomUpdateReview
                 do {
                     // Fixed objects only with --accept-features, then the recommended ones (decision 1056); every
                     // conflicting value is the owner's unless --take-magicplan (decision 1052).
                     let first = try RoomUpdater.review(
-                        record: record, match: match, house: target, checkingLayouts: false, planXML: planXML)
+                        record: record, match: match, house: target, choices: choices, checkingLayouts: false,
+                        planXML: planXML)
                     choices.features = Dictionary(
                         first.plan.proposals.map { ($0.id, acceptFeatures && $0.isRecommended) },
                         uniquingKeysWith: { first, _ in first })
@@ -282,17 +287,15 @@ extension CaptureCommand {
                     failed = true
                     continue
                 }
-                for line in Self.reviewLines(review) { print(line) }
+                for line in Self.reviewLines(review) { Self.output(line) }
                 for conflict in review.plan.conflicts {
                     print(
                         "  Kept \(conflict.keepsOld ? "yours" : "MagicPlan's") for \(RoomUpdateText.value(conflict.value)): "
                             + "yours \(Length.feetAndInches(conflict.old)), MagicPlan's \(Length.feetAndInches(conflict.new))"
                             + (conflict.keepsOld ? " (--take-magicplan takes MagicPlan's)" : ""))
                 }
-                guard !dryRun else {
-                    if let removals = RoomUpdateText.wouldRemove(review.plan) { print("  \(removals).") }
-                    continue
-                }
+                for line in Self.removalLines(review.plan, dryRun: dryRun) { Self.output(line) }
+                guard !dryRun else { continue }
                 guard review.canApply else {
                     print("  Not updated: the updated room would not validate.", to: &standardError)
                     failed = true
@@ -313,6 +316,19 @@ extension CaptureCommand {
                 }
             }
             if failed { throw ExitCode.failure }
+        }
+
+        /// Prints a line of an update's review; a test binds its own.
+        @TaskLocal static var output: @Sendable (String) -> Void = { print($0) }
+
+        /// What an update takes out, for a dry run, and what it leaves that --accept-features would take out.
+        static func removalLines(_ plan: RoomUpdatePlan, dryRun: Bool) -> [String] {
+            var lines: [String] = []
+            if dryRun, let removals = RoomUpdateText.wouldRemove(plan) { lines.append("  \(removals).") }
+            if let left = RoomUpdateText.leftThoughGone(plan) {
+                lines.append("  Run again with --accept-features to remove \(left).")
+            }
+            return lines
         }
 
         /// The review of one room's update, as the command prints it.

@@ -12,10 +12,15 @@ public struct RoomUpdateChoices: Sendable, Equatable {
     /// The ID of a feature gone from the plan to whether it is taken out, where the owner changed its box; true by
     /// default.
     public var removals: [String: Bool]
+    /// Whether a feature gone from the plan that `removals` does not name is taken out. When false it stays undecided,
+    /// its uid with it, so a later update can still take it out.
+    public var removesGone: Bool
 
     public init(
-        keepOld: [UnconfirmedValue: Bool] = [:], features: [String: Bool] = [:], removals: [String: Bool] = [:]
+        keepOld: [UnconfirmedValue: Bool] = [:], features: [String: Bool] = [:], removals: [String: Bool] = [:],
+        removesGone: Bool = true
     ) {
+        self.removesGone = removesGone
         self.keepOld = keepOld
         self.features = features
         self.removals = removals
@@ -101,6 +106,10 @@ public struct RoomUpdatePlan: Sendable {
         case removed(featureID: String)
         /// It is gone from the plan and kept: the owner unchecked its removal, or the variants `namedBy` face it.
         case keptThoughGone(featureID: String, namedBy: [String])
+        /// It is gone from the plan and kept, because the layouts of the variants `unread` cannot be read and may face it.
+        case keptUnread(featureID: String, unread: [String])
+        /// It is gone from the plan and nobody decided to take it out (`RoomUpdateChoices.removesGone`).
+        case leftThoughGone(featureID: String)
         /// The plan still has it but cannot place it, so it is kept: `placement` is its proposal's, `nil` when it is no
         /// longer read as a fixed object.
         case keptUnplaced(featureID: String, placement: FeatureProposal.Placement?)
@@ -109,7 +118,7 @@ public struct RoomUpdatePlan: Sendable {
         public var featureID: String? {
             switch self {
             case .added(let id, _), .moved(let id, _, _), .onlyInDrawingRoom(let id), .removed(let id),
-                .keptThoughGone(let id, _), .keptUnplaced(let id, _):
+                .keptThoughGone(let id, _), .keptUnread(let id, _), .leftThoughGone(let id), .keptUnplaced(let id, _):
                 id
             case .notBroughtIn: nil
             }
@@ -137,7 +146,13 @@ public struct RoomUpdatePlan: Sendable {
     public var matchedFeatures: [String: String]
     /// An added feature's ID to the finish it took from its run, in words (decision 1375).
     public var finishesTaken: [String: String]
-    /// The features lowered, or cut to the ceiling's height, to fit under the updated room's ceiling.
+    /// A feature the updated outline no longer held, by its ID, to how far it moved to the plan's place with its wall.
+    public var movedWithWall: [String: Double]
+    /// A feature the plan does not place and the updated outline no longer held, by its ID, to how far it was slid back
+    /// inside.
+    public var slidIn: [String: Double]
+    /// The hung features that hang lower or are shorter than they were, and those added that the ceiling holds lower than
+    /// usual.
     public var lowered: [String]
     /// Wall- and ceiling-mounted objects not brought over.
     public var wallMounted: Int
@@ -170,13 +185,14 @@ public struct RoomUpdatePlan: Sendable {
     /// `oldUnconfirmed`, the values the old room's import record still lists as unmeasured, `previous`, what MagicPlan
     /// said at that import, `reading`, the found room's fixed objects, `usedIDs`, every ID the room, its variants'
     /// references and its earlier rooms have used, which no new element takes (decision 1054), `closetItems`, how many
-    /// items stand in each closet by its ID, `facing`, the variants with a focal point on each feature, by its ID, and
-    /// the owner's `choices`.
+    /// items stand in each closet by its ID, `facing`, the variants with a focal point on each feature, by its ID,
+    /// `unread`, the variants whose layout cannot be read, and the owner's `choices`.
     public static func make(
         old: Room, oldUnconfirmed: [UnconfirmedValue], previous previousImport: PreviousImport? = nil,
         found: FoundRoom,
         reading: FeatureReading, match: RoomUpdateMatch, usedIDs: Set<String> = [],
-        closetItems: [String: Int] = [:], facing: [String: [String]] = [:], choices: RoomUpdateChoices = .defaults
+        closetItems: [String: Int] = [:], facing: [String: [String]] = [:], unread: [String] = [],
+        choices: RoomUpdateChoices = .defaults
     ) -> RoomUpdatePlan {
         let correspondence = RoomCorrespondence.make(old: old, new: found.room, usedIDs: usedIDs)
         var room = correspondence.aligned
@@ -371,7 +387,7 @@ public struct RoomUpdatePlan: Sendable {
         // Fixed features (decisions 1045 and 1375), under the ceiling settled above.
         let features = FeatureUpdate.make(
             old: old, room: room, reading: reading, shift: correspondence.shift, usedIDs: usedIDs, facing: facing,
-            choices: choices)
+            unread: unread, choices: choices)
         room.fixedFeatures = features.features
         dropped += features.dropped
 
@@ -400,7 +416,8 @@ public struct RoomUpdatePlan: Sendable {
             match: match, correspondence: correspondence, before: old, room: normalized, issues: issues,
             walls: wallChanges(old: old, correspondence: correspondence), ceiling: ceiling, openings: openingChanges,
             proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
-            matchedFeatures: features.matches, finishesTaken: features.finishesTaken, lowered: features.lowered,
+            matchedFeatures: features.matches, finishesTaken: features.finishesTaken,
+            movedWithWall: features.movedWithWall, slidIn: features.slidIn, lowered: features.lowered,
             wallMounted: reading.wallMounted, otherObjects: reading.others,
             conflicts: conflicts, carried: carried, dropped: dropped, closetsCarried: closetsCarried,
             finishesCarried: finishesCarried, finishesDropped: finishesDropped, unconfirmed: unconfirmed,

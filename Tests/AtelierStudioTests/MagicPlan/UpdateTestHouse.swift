@@ -99,3 +99,48 @@ struct ClosetUpdateHouse {
         try? FileManager.default.removeItem(at: directory)
     }
 }
+
+/// A made-up house for the cabinets of a room update (decisions 1375 and 1376): the before plan of `living-rect` with its
+/// three cabinets imported and added as "Made-up Living", with the cabinets `features` names, and the after plan imported
+/// as a second record.
+struct CabinetUpdateHouse {
+    typealias UID = SyntheticMagicPlanUpdate.CabinetUID
+
+    let directory: URL
+    let house: House
+    let library: ImportLibrary
+    let beforeID: String
+    let afterRecord: ImportRecord
+    let slug: String
+
+    var store: ProjectStore { get throws { try house.store(forRoom: slug) } }
+
+    static func make(features: Set<String> = [UID.kept, UID.moved, UID.gone]) throws -> CabinetUpdateHouse {
+        let directory = try temporaryDirectory()
+        let pair = try SyntheticMagicPlanUpdate.pair(
+            of: try fixtureCatalog.room("living-rect").validated(), cabinets: true)
+        try pair.before.write(to: directory.appending(path: "before"))
+        try pair.after.write(to: directory.appending(path: "after"))
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "Made-up House")
+        let library = ImportLibrary(house: house)
+        let before = try library.create(from: directory.appending(path: "before"), at: UpdateTestHouse.beforeDate)
+        let slug = try library.add(
+            0, of: before.id, name: "Made-up Living", ceilingHeight: before.rooms[0].room.ceilingHeight,
+            roomType: .livingRoom, features: features
+        ).slug
+        return CabinetUpdateHouse(
+            directory: directory, house: house, library: library, beforeID: before.id,
+            afterRecord: try library.create(from: directory.appending(path: "after"), at: UpdateTestHouse.afterDate),
+            slug: slug)
+    }
+
+    func review(choices: RoomUpdateChoices = .defaults) throws -> RoomUpdateReview {
+        try RoomUpdater.review(
+            record: afterRecord, match: RoomUpdateMatch(foundIndex: 0, slug: slug, how: .sourceUID), house: house,
+            choices: choices)
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+}

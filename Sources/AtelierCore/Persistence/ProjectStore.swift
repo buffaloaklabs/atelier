@@ -326,7 +326,8 @@ public struct ProjectStore: Sendable {
     /// Refuses, writing nothing: `roomChanged` when `room.json` no longer holds `update.expected` (both compared
     /// validated; the file is read once, so the before file holds exactly the room compared); `variantsChanged` when the
     /// manifest's variants or active variant are no longer `update.expectedVariants` and `expectedActiveVariant`, or a
-    /// copied variant's layout is no longer the one its copy was made from; `invalid` when the new room does not
+    /// copied variant's layout is no longer the one its copy was made from, or a layout has come to face one of
+    /// `update.goneFeatures`, or can no longer be read while there are any; `invalid` when the new room does not
     /// validate, or a new variant's layout does not validate in it; `roomIDChanged` for another `id`; `wrongRoom` for a
     /// layout of another room; `variantExists` for a name the project or another new variant already has. Unlike
     /// `replaceRoom`, an existing variant whose layout no longer validates is allowed: it stays as it is, beside its
@@ -371,6 +372,19 @@ public struct ProjectStore: Sendable {
                     let stored = try? self.read(Layout.self, from: file, supported: Layout.currentSchemaVersion),
                     (try? stored.validated(in: current)) == (try? source.validated(in: current))
                 else { throw .variantsChanged }
+            }
+            if !update.goneFeatures.isEmpty {
+                for info in original.variants {
+                    guard let file = try? checkedFile(info),
+                        let layout = try? read(Layout.self, from: file, supported: Layout.currentSchemaVersion)
+                    else {
+                        guard update.unreadVariants.contains(info.name) else { throw .variantsChanged }
+                        continue
+                    }
+                    for case .feature(let id)? in layout.zones.map(\.focalPoint) {
+                        guard update.goneFeatures[id]?.contains(info.name) ?? true else { throw .variantsChanged }
+                    }
+                }
             }
             var names = Set(original.variants.map(\.name))
             var valid: [(name: String, layout: Layout)] = []
@@ -1023,6 +1037,11 @@ public struct RoomUpdateWrite: Sendable {
     public var expectedActiveVariant: String?
     /// Each copied variant's layout as it was read for the copy, by name; each must still be what its file holds.
     public var copiedFrom: [String: Layout]
+    /// Each fixed feature of `expected` that `room` lacks, by its ID, to the variants whose layouts faced it when the
+    /// update was planned; no other may face it now (decision 1375).
+    public var goneFeatures: [String: [String]] = [:]
+    /// The variants whose layouts could not be read when the update was planned.
+    public var unreadVariants: [String] = []
 
     public init(
         room: Room, expected: Room, variants: [NewVariant], activeVariant: String?, record: RoomUpdateRecord,

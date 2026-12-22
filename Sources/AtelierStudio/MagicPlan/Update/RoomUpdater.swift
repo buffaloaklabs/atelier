@@ -19,6 +19,10 @@ public struct RoomUpdateReview: Sendable {
     /// The variants' names, in manifest order, when the review was made; the update refuses when they changed
     /// (decision 1053).
     public var variantNames: [String] = []
+    /// The variants with a focal point on each feature, by its ID, and those whose layout could not be read, when the
+    /// review was made; the update refuses when a layout has come to face a feature it takes out (decision 1375).
+    public var facing: [String: [String]] = [:]
+    public var unread: [String] = []
 
     public var slug: String { plan.match.slug }
 
@@ -105,6 +109,9 @@ public enum RoomUpdater {
         } catch {
             throw .store(error)
         }
+        let layoutsRead = store.rawLayoutsByVariant()
+        let facing = variantsFacingFeatures(layoutsRead)
+        let unread = manifest.variants.map(\.name).filter { name in !layoutsRead.contains { $0.variant == name } }
         let library = ImportLibrary(house: house)
         let pending = library.pending(forRoom: match.slug)
         let data = planXML ?? library.planXML(of: record.id)
@@ -118,12 +125,14 @@ public enum RoomUpdater {
             old: old, oldUnconfirmed: pending.unconfirmed,
             previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,
             reading: reading, match: match, usedIDs: usedIDs(store),
-            closetItems: closetItems(store, in: old), facing: variantsFacingFeatures(store), choices: choices)
+            closetItems: closetItems(store, in: old), facing: facing, unread: unread, choices: choices)
         let layouts = checkingLayouts ? RoomUpdateLayouts.check(store: store, plan: plan) : []
         var review = RoomUpdateReview(
             recordID: record.id, importedAt: record.importedAt, found: found, plan: plan, layouts: layouts,
             furniture: furniture(planXML: data, found: found, house: house), activeVariant: manifest.activeVariant)
         review.variantNames = manifest.variants.map(\.name)
+        review.facing = facing
+        review.unread = unread
         return review
     }
 
@@ -170,11 +179,11 @@ public enum RoomUpdater {
         return ids
     }
 
-    /// The variants whose layout has a zone with its focal point on a fixed feature, valid or not, by the feature's ID, in
-    /// manifest order (decision 1375).
-    static func variantsFacingFeatures(_ store: ProjectStore) -> [String: [String]] {
+    /// The variants of `layouts` with a zone whose focal point is on a fixed feature, valid or not, by the feature's ID,
+    /// in the order given (decision 1375).
+    static func variantsFacingFeatures(_ layouts: [(variant: String, layout: Layout)]) -> [String: [String]] {
         var facing: [String: [String]] = [:]
-        for (variant, layout) in store.rawLayoutsByVariant() {
+        for (variant, layout) in layouts {
             let ids = layout.zones.compactMap { zone -> String? in
                 if case .feature(let id) = zone.focalPoint { id } else { nil }
             }
@@ -224,7 +233,8 @@ public enum RoomUpdater {
             throw .house(error)
         }
         let active = review.newActiveVariant
-        let write = RoomUpdateWrite(
+        let gone = review.plan.before.fixedFeatures.map(\.id).filter { review.plan.room.fixedFeature($0) == nil }
+        var write = RoomUpdateWrite(
             room: review.plan.room, expected: review.plan.before, variants: review.newVariants, activeVariant: active,
             record: RoomUpdateRecord(
                 importID: review.recordID, foundRoom: review.found.name, floor: review.found.floor,
@@ -235,6 +245,9 @@ public enum RoomUpdater {
             copiedFrom: Dictionary(
                 review.layouts.compactMap { outcome in outcome.original.map { (outcome.variant, $0) } },
                 uniquingKeysWith: { first, _ in first }))
+        write.goneFeatures = Dictionary(
+            gone.map { ($0, review.facing[$0] ?? []) }, uniquingKeysWith: { first, _ in first })
+        write.unreadVariants = review.unread
         let result: RoomUpdateResult
         do throws(ProjectStoreError) {
             result = try store.updateRoom(write)

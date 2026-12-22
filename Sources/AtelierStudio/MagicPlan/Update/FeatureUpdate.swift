@@ -20,32 +20,37 @@ struct FeatureUpdate {
     /// A proposal's ID to the ID of the old feature it is.
     var matches: [String: String] = [:]
     var finishesTaken: [String: String] = [:]
+    var movedWithWall: [String: Double] = [:]
+    var slidIn: [String: Double] = [:]
     var lowered: [String] = []
     var dropped: [DroppedAnswer] = []
 
     /// The features of `old` updated from `reading`, whose proposals `shift` moves into the old frame, for `room`, the
     /// updated room with its outline, walls and ceiling settled. `facing` holds the variants with a focal point on each
-    /// feature.
+    /// feature, and `unread` the variants whose layout cannot be read.
     static func make(
         old: Room, room: Room, reading: FeatureReading, shift: Vec2, usedIDs: Set<String>,
-        facing: [String: [String]], choices: RoomUpdateChoices
+        facing: [String: [String]], unread: [String], choices: RoomUpdateChoices
     ) -> FeatureUpdate {
         var update = FeatureUpdate(features: old.fixedFeatures, proposals: reading.proposals)
+        var fitted = Set<String>()
         for index in update.proposals.indices {
             update.proposals[index].feature.footprint.center = update.proposals[index].feature.footprint.center + shift
-            _ = fit(&update.proposals[index].feature, under: room.ceilingHeight)
+            hang(&update.proposals[index].feature, under: room.ceilingHeight)
+            if fit(&update.proposals[index].feature, under: room.ceilingHeight) {
+                fitted.insert(update.proposals[index].id)
+            }
         }
         let twins = twins(of: update.proposals, among: old.fixedFeatures, inPlan: reading.furnitureUIDs)
         update.bringIn(
             twins: twins, numbers: FeatureNumbers(room: old, usedIDs: usedIDs), inPlan: reading.furnitureUIDs,
             choices: choices)
         update.settleUnmatched(
-            of: old, claimed: Set(twins.values), reading: reading, facing: facing, choices: choices)
-        update.dropOutside(of: room.outlinePolygon)
+            of: old, claimed: Set(twins.values), reading: reading, facing: facing, unread: unread, choices: choices)
+        update.keepInside(room, old: old)
         update.takeRunFinishes(walls: room.walls)
-        for index in update.features.indices where fit(&update.features[index], under: room.openingLimit) {
-            update.lowered.append(update.features[index].id)
-        }
+        for index in update.features.indices { _ = fit(&update.features[index], under: room.openingLimit) }
+        update.noteLowered(old: old, ceiling: room.ceilingHeight, fitted: fitted)
         return update
     }
 
@@ -146,9 +151,11 @@ struct FeatureUpdate {
     }
 
     /// Takes out each old feature no proposal is and whose uid no furniture of the found room has, unless the owner
-    /// keeps it or a layout faces it; the others stay, each with why. A reading with no proposal takes out nothing.
+    /// keeps it, a layout faces it or a layout that cannot be read may; the others stay, each with why. One the owner
+    /// keeps is theirs from then on: it loses its uid, so the next update does not ask again. A reading with no proposal
+    /// takes out nothing.
     private mutating func settleUnmatched(
-        of old: Room, claimed: Set<Int>, reading: FeatureReading, facing: [String: [String]],
+        of old: Room, claimed: Set<Int>, reading: FeatureReading, facing: [String: [String]], unread: [String],
         choices: RoomUpdateChoices
     ) {
         var removed = Set<String>()
@@ -162,19 +169,42 @@ struct FeatureUpdate {
                 outcomes.append(.keptUnplaced(featureID: feature.id, placement: proposal?.placement))
             } else if let variants = facing[feature.id], !variants.isEmpty {
                 outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: variants))
-            } else if choices.removals[feature.id] ?? true {
+            } else if !unread.isEmpty {
+                outcomes.append(.keptUnread(featureID: feature.id, unread: unread))
+            } else if choices.removals[feature.id] ?? choices.removesGone {
                 outcomes.append(.removed(featureID: feature.id))
                 removed.insert(feature.id)
+            } else if choices.removals[feature.id] == nil {
+                outcomes.append(.leftThoughGone(featureID: feature.id))
             } else {
                 outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: []))
+                features[index].sourceUID = nil
             }
         }
         features.removeAll { removed.contains($0.id) }
     }
 
-    /// Drops and names each feature the new outline no longer holds.
-    private mutating func dropOutside(of outline: Polygon) {
-        let outside = features.filter { !outline.contains($0.footprint.shape, tolerance: 0.01) }
+    /// Brings each feature the new outline no longer holds back inside: one the plan places takes the plan's footprint,
+    /// brought in or not and confirmed or not, since its wall moved; any other is slid in when it is at most
+    /// `FeatureDefaults.wallSnap` outside; and one farther out is dropped and named.
+    private mutating func keepInside(_ room: Room, old: Room) {
+        func isInside(_ box: OrientedBox) -> Bool { FeatureReading.slide(box, into: room, upTo: 0) != nil }
+        let placed = Dictionary(
+            proposals.compactMap { proposal in matches[proposal.id].map { ($0, proposal.feature.footprint) } },
+            uniquingKeysWith: { first, _ in first })
+        for index in features.indices {
+            let id = features[index].id
+            guard let before = old.fixedFeature(id), !isInside(before.footprint) else { continue }
+            if let footprint = placed[id], isInside(footprint) {
+                features[index].footprint = footprint
+                movedWithWall[id] = before.footprint.center.distance(to: footprint.center)
+            } else if let by = FeatureReading.slide(before.footprint, into: room, upTo: FeatureDefaults.wallSnap) {
+                features[index].footprint = before.footprint
+                features[index].footprint.center = before.footprint.center + by
+                slidIn[id] = by.length
+            }
+        }
+        let outside = features.filter { !isInside($0.footprint) }
         guard !outside.isEmpty else { return }
         for feature in outside {
             let finish = FinishText.finish(of: feature).map { ", finished in \($0)" } ?? ""
@@ -183,6 +213,7 @@ struct FeatureUpdate {
         let ids = Set(outside.map(\.id))
         features.removeAll { ids.contains($0.id) }
         outcomes.removeAll { $0.featureID.map(ids.contains) ?? false }
+        matches = matches.filter { !ids.contains($0.value) }
     }
 
     /// Gives each added feature the finishes that every other member of its kind in its run had before the update, when
@@ -210,6 +241,33 @@ struct FeatureUpdate {
     }
 
     // MARK: The ceiling
+
+    /// Raises what hangs lower than usual, because the plan's ceiling is lower than the room's, to its usual height
+    /// (`FeatureDefaults.wallCabinetElevation`) or as near it as `ceiling` allows: the plan never gives that height.
+    private static func hang(_ feature: inout FixedFeature, under ceiling: Double) {
+        guard feature.isOverhead, let elevation = feature.elevation else { return }
+        feature.elevation = max(elevation, min(FeatureDefaults.wallCabinetElevation, ceiling - feature.height))
+    }
+
+    /// Lists in `lowered` each hung feature that hangs lower or is shorter than it was, and each added one that the
+    /// ceiling holds lower than usual or cut (`fitted`, the proposals cut or lowered to the owner's ceiling).
+    private mutating func noteLowered(old: Room, ceiling: Double, fitted: Set<String>) {
+        var added: [String: String] = [:]
+        for case .added(let id, let proposal) in outcomes { added[id] = proposal }
+        for feature in features where feature.elevation != nil {
+            if let before = old.fixedFeature(feature.id) {
+                guard before.elevation != nil else { continue }
+                if feature.bottom < before.bottom - RoomUpdatePlan.sameValue
+                    || feature.height < before.height - RoomUpdatePlan.sameValue
+                {
+                    lowered.append(feature.id)
+                }
+            } else if let proposal = added[feature.id], feature.isOverhead || fitted.contains(proposal) {
+                let isLow = feature.bottom < FeatureDefaults.wallCabinetElevation - RoomUpdatePlan.sameValue
+                if fitted.contains(proposal) || isLow && feature.top > ceiling - 0.01 { lowered.append(feature.id) }
+            }
+        }
+    }
 
     /// Lowers `feature`, one with an elevation, until its top is at `ceiling`, and cuts it to the ceiling's height when
     /// it is taller than the room. False when it fits already, to the 1 cm `Room.validated()` allows.
