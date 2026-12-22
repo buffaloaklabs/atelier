@@ -6,30 +6,59 @@ import Foundation
 /// What the owner's check counts of a MagicPlan plan's cabinets (decision 1373), apart from the test that prints it so
 /// made-up plans can test the counting. It holds counts, MagicPlan's symbol and attribute names and nothing else of the
 /// plan: no position, size, angle, room, uid or catalog name.
+///
+/// `FurnitureFrame.sign` sets two things, which way a position turns and how a yaw is read, and a plan may agree with it
+/// on one and not the other. So the two are judged apart, and a sign is named only when both fit it.
 struct CabinetPlanCounts {
-    /// The readings compared, by `FurnitureFrame`'s sign.
-    static let readings: [Double] = [0, 1, -1]
+    /// How many times a room's `rotation` turns a position, as `FurnitureFrame.position(_:rotation:sign:)` does.
+    static let turns: [Double] = [0, 1, -1]
+
+    /// A yaw as `direction` × the file's angle + `turn` × the room's `rotation`.
+    struct Yaw: Hashable {
+        var direction: Double
+        var turn: Double
+
+        static let all = [-1.0, 1].flatMap { direction in [0.0, 1, -1].map { Yaw(direction: direction, turn: $0) } }
+
+        /// The yaw `FurnitureFrame` reads under `sign`, 1 or -1.
+        static func frame(sign: Double) -> Yaw { Yaw(direction: -sign, turn: -sign) }
+
+        func degrees(angle: Double, rotation: Double) -> Double {
+            Angle.normalized((direction * angle + turn * rotation) * 180 / .pi)
+        }
+
+        var words: String {
+            let angle = direction < 0 ? "-angle" : "angle"
+            return "yaw = " + (turn == 0 ? angle : "\(angle) \(turn < 0 ? "-" : "+") rotation")
+        }
+    }
+
     /// A back this close to a wall, in meters, turned at most `backAngle` degrees from it, is against it.
     static let backDistance = 0.10
     static let backAngle = 10.0
 
-    /// How one reading places the cabinets, before anything is backed onto a wall or slid.
+    /// The cabinets with a position in turned rooms, or in the others, before anything is backed onto a wall or slid.
     struct Tally: Equatable {
-        /// The cabinets with a position.
         var positioned = 0
-        /// Those whose center is inside their room.
-        var inside = 0
-        /// Those with a position that back onto a wall: all but the islands.
+        /// Those that back onto a wall: all but the islands.
         var toBack = 0
-        /// Those of `toBack` whose back is against a wall at the file's own angle.
-        var backed = 0
+        /// Those whose center is inside their room, by the turn of the position.
+        var inside: [Double: Int] = [:]
+        /// Those of `toBack` whose back faces the way some wall of the room does, wherever they stand, by yaw.
+        var linedUp: [Yaw: Int] = [:]
+        /// Those of `toBack` whose back is against a wall, by the turn of the position and yaw.
+        var backed: [Double: [Yaw: Int]] = [:]
     }
 
     enum Verdict: Equatable {
-        /// The readings with the most cabinets inside and the most against a wall; several when they tie.
-        case best([Double])
-        /// No reading leads in both counts.
-        case disagree(inside: [Double], backed: [Double])
+        /// One turn and one yaw lead, and they are what `FurnitureFrame` reads under this sign, which backs most
+        /// cabinets.
+        case sign(Double)
+        /// One turn and one yaw lead, and no sign of `FurnitureFrame` reads both so.
+        case noSign(turn: Double, yaw: Yaw)
+        /// Too little evidence: a part has several leaders, or none that fits most cabinets. `signs` are those both parts
+        /// still allow and that back most cabinets.
+        case unsettled(turns: [Double], yaws: [Yaw], signs: [Double])
         case noCabinetInATurnedRoom
     }
 
@@ -37,9 +66,9 @@ struct CabinetPlanCounts {
     /// Rooms whose `rotation` is not a multiple of a full turn, and those of them with a cabinet.
     var turnedRooms = 0
     var turnedRoomsWithCabinets = 0
-    /// By reading, over every cabinet, and over those in turned rooms.
-    var all: [Double: Tally] = [:]
-    var turned: [Double: Tally] = [:]
+    var turned = Tally()
+    /// In a room that is not turned every turn is the same, so only a yaw's direction shows.
+    var unturned = Tally()
     /// Cabinet proposals, as `FeatureReading` makes them.
     var cabinets = 0
     var withoutPosition = 0
@@ -62,10 +91,6 @@ struct CabinetPlanCounts {
     init(planXML data: Data) throws {
         let file = try MagicPlanPlanFile(data: data)
         let found = try MagicPlanImporter(capturedAt: Date()).importPlan(planXML: data).rooms.map(\.extracted.room)
-        for reading in Self.readings {
-            all[reading] = Tally()
-            turned[reading] = Tally()
-        }
         var index = 0
         for floor in file.floors {
             count(floor.furniture, on: floor)
@@ -101,7 +126,7 @@ struct CabinetPlanCounts {
             let stem = MagicPlanFurnitureKinds.stem(of: Self.unedited(item.symbolID).lowercased())
             guard stem.contains("cabinet") else { continue }
             wallItems[Self.printable(item.symbolID), default: 0] += 1
-            for key in item.valueKeys { wallItemValueKeys[key, default: 0] += 1 }
+            for key in item.valueKeys { wallItemValueKeys[Self.printable(key: key), default: 0] += 1 }
         }
     }
 
@@ -130,20 +155,9 @@ struct CabinetPlanCounts {
                 withoutPosition += 1
                 continue
             }
-            let isIsland = proposal.feature.kind == .island
-            for reading in Self.readings {
-                let box = Self.box(
-                    proposal.feature.footprint, at: position, angle: furniture.angle ?? 0, room: room, found: found,
-                    sign: reading)
-                var tally = Tally(positioned: 1)
-                if found.outlinePolygon.contains(box.center) { tally.inside = 1 }
-                if !isIsland {
-                    tally.toBack = 1
-                    if Self.isAgainstAWall(box, in: found) { tally.backed = 1 }
-                }
-                all[reading, default: Tally()].add(tally)
-                if isTurned { turned[reading, default: Tally()].add(tally) }
-            }
+            let tally = Self.tally(
+                proposal.feature, at: position, angle: furniture.angle ?? 0, room: room, found: found)
+            if isTurned { turned.add(tally) } else { unturned.add(tally) }
             let own = FurnitureFrame.yawDegrees(angle: furniture.angle ?? 0, rotation: room.rotation)
             let turn = abs(remainder(proposal.feature.footprint.yawDegrees - own, 360))
             if turn >= 45 { turnedByBacking += 1 }
@@ -152,27 +166,30 @@ struct CabinetPlanCounts {
         if isTurned, hasCabinet { turnedRoomsWithCabinets += 1 }
     }
 
-    /// `footprint`'s size where the file places it, in the frame of `found`, under one reading. With no turn (0) the
-    /// room's `rotation` is left out of the angle too, and the angle runs as it does for 1.
-    private static func box(
-        _ footprint: OrientedBox, at position: Vec2, angle: Double, room: MagicPlanPlanFile.Room, found: Room,
-        sign: Double
-    ) -> OrientedBox {
+    /// One cabinet under every turn and yaw, at the size `feature` has and where the file places it.
+    private static func tally(
+        _ feature: FixedFeature, at position: Vec2, angle: Double, room: MagicPlanPlanFile.Room, found: Room
+    ) -> Tally {
         let world = found.provenance.worldFromRoom.map { Vec2(x: $0[12], z: $0[14]) } ?? .zero
-        return OrientedBox(
-            center: room.origin + FurnitureFrame.position(position, rotation: room.rotation, sign: sign) - world,
-            width: footprint.width, depth: footprint.depth,
-            yawDegrees: sign == 0
-                ? FurnitureFrame.yawDegrees(angle: angle, rotation: 0, sign: 1)
-                : FurnitureFrame.yawDegrees(angle: angle, rotation: room.rotation, sign: sign))
-    }
-
-    private static func isAgainstAWall(_ box: OrientedBox, in room: Room) -> Bool {
-        let back = box.backEdge.midpoint
-        return room.walls.contains { wall in
-            wall.segment.distance(to: back) <= backDistance
-                && box.forward.dot(wall.inwardNormal) >= cos(backAngle * .pi / 180)
+        let isIsland = feature.kind == .island
+        var tally = Tally(positioned: 1, toBack: isIsland ? 0 : 1)
+        var box = feature.footprint
+        for turn in turns {
+            box.center =
+                room.origin + FurnitureFrame.position(position, rotation: room.rotation, sign: turn) - world
+            if found.outlinePolygon.contains(box.center) { tally.inside[turn] = 1 }
+            guard !isIsland else { continue }
+            for yaw in Yaw.all {
+                box.yawDegrees = yaw.degrees(angle: angle, rotation: room.rotation)
+                let behind = found.walls.filter { box.forward.dot($0.inwardNormal) >= cos(backAngle * .pi / 180) }
+                if !behind.isEmpty { tally.linedUp[yaw] = 1 }
+                let back = box.backEdge.midpoint
+                if behind.contains(where: { $0.segment.distance(to: back) <= backDistance }) {
+                    tally.backed[turn, default: [:]][yaw] = 1
+                }
+            }
         }
+        return tally
     }
 
     // MARK: Names
@@ -191,47 +208,138 @@ struct CabinetPlanCounts {
         }
     }
 
-    /// `symbol` without its edit, when MagicPlan named it: the table has it, or it ends in a region as `.us` does. A
-    /// library object is only called one, and any other name may be the owner's own (decision 583).
-    private static func printable(_ symbol: String) -> String {
+    /// What may be printed of `symbol`, without its edit (decision 583): the whole of it when the table names it, or when
+    /// it is a name of the table's with a size and a region (`basecabinet15.us`); else the table's name alone, since
+    /// what follows may be the owner's own; else only that it is a library object or a custom type.
+    static func printable(_ symbol: String) -> String {
         let name = unedited(symbol).lowercased()
         if MagicPlanFurnitureKinds.isLibrarySymbol(name) { return "library object" }
-        let isNamed =
-            MagicPlanFurnitureKinds.entry(for: name) != nil || name.wholeMatch(of: /[a-z0-9]+\.[a-z]{2}/) != nil
-        return isNamed ? name : "custom type"
+        if MagicPlanFurnitureKinds.isExact(name) { return name }
+        let stem = MagicPlanFurnitureKinds.stem(of: name)
+        guard MagicPlanFurnitureKinds.isExact(stem) else { return "custom type" }
+        return name.dropFirst(stem.count).wholeMatch(of: /[0-9]{1,3}\.[a-z]{2}/) != nil ? name : stem
+    }
+
+    /// `key` when it is one camelCase word, as MagicPlan's are; any other may be a form field the owner named.
+    static func printable(key: String) -> String {
+        key.wholeMatch(of: /[a-z][a-zA-Z0-9]*/) != nil ? key : "custom key"
+    }
+
+    // MARK: Verdict
+
+    /// Whether `count` is more than half of `total`.
+    private static func isMost(_ count: Int, of total: Int) -> Bool { 2 * count > total }
+
+    /// Those of `readings` with the highest count; none when it is not most of `total`.
+    private static func leaders<Reading>(
+        _ readings: [Reading], of total: Int, by count: (Reading) -> Int
+    ) -> [Reading] {
+        let highest = readings.map(count).max() ?? 0
+        return isMost(highest, of: total) ? readings.filter { count($0) == highest } : []
+    }
+
+    /// The turns that put the most cabinets inside, in turned rooms.
+    var leadingTurns: [Double] {
+        Self.leaders(Self.turns, of: turned.positioned) { turned.inside[$0, default: 0] }
+    }
+
+    /// A yaw's direction as the rooms that are not turned show it, when one backs more cabinets than the other and most
+    /// of them.
+    var unturnedDirection: Double? {
+        let leaders = Self.leaders([-1.0, 1], of: unturned.toBack) { backedUnturned(direction: $0) }
+        return leaders.count == 1 ? leaders[0] : nil
+    }
+
+    private func backedUnturned(direction: Double) -> Int {
+        unturned.backed[0]?[Yaw(direction: direction, turn: 0)] ?? 0
+    }
+
+    /// The cabinets in turned rooms `yaw` backs onto a wall at the leading turn, the most when several lead.
+    private func backedAtBest(_ yaw: Yaw) -> Int {
+        leadingTurns.map { turned.backed[$0]?[yaw] ?? 0 }.max() ?? 0
+    }
+
+    /// The yaws that fit best in turned rooms, of the direction the other rooms show when they do: those that back the
+    /// most cabinets at the leading turn, or, when none backs most of them, those that line the most up with a wall
+    /// wherever they stand. Lining up alone cannot tell a yaw from its opposite or a quarter turn in a rectangular room.
+    var leadingYaws: [Yaw] {
+        let yaws = Yaw.all.filter { unturnedDirection == nil || $0.direction == unturnedDirection }
+        let backed = Self.leaders(yaws, of: turned.toBack, by: backedAtBest)
+        return backed.isEmpty
+            ? Self.leaders(yaws, of: turned.toBack) { turned.linedUp[$0, default: 0] } : backed
+    }
+
+    /// Over the turned rooms, with the direction the others show.
+    var verdict: Verdict {
+        guard turned.positioned > 0 else { return .noCabinetInATurnedRoom }
+        let (turns, yaws) = (leadingTurns, leadingYaws)
+        let signs = [1.0, -1].filter { sign in
+            let yaw = Yaw.frame(sign: sign)
+            return turns.contains(sign) && yaws.contains(yaw)
+                && Self.isMost(turned.backed[sign]?[yaw] ?? 0, of: turned.toBack)
+        }
+        guard turns.count == 1, yaws.count == 1, Self.isMost(backedAtBest(yaws[0]), of: turned.toBack) else {
+            return .unsettled(turns: turns, yaws: yaws, signs: signs)
+        }
+        return signs.first.map(Verdict.sign) ?? .noSign(turn: turns[0], yaw: yaws[0])
     }
 
     // MARK: Words
 
-    /// Over the turned rooms alone.
-    var verdict: Verdict {
-        guard turned.values.contains(where: { $0.positioned > 0 }) else { return .noCabinetInATurnedRoom }
-        func leaders(_ count: KeyPath<Tally, Int>) -> [Double] {
-            let most = Self.readings.map { turned[$0, default: Tally()][keyPath: count] }.max() ?? 0
-            return Self.readings.filter { turned[$0, default: Tally()][keyPath: count] == most }
-        }
-        let (inside, backed) = (leaders(\.inside), leaders(\.backed))
-        let both = inside.filter(backed.contains)
-        return both.isEmpty ? .disagree(inside: inside, backed: backed) : .best(both)
+    private static func words(turn: Double) -> String {
+        turn == 0 ? "unturned" : "turned \(words(sign: turn))"
     }
 
-    private static func words(_ reading: Double) -> String {
-        reading == 0 ? "unrotated" : reading > 0 ? "+1" : "-1"
+    private static func words(sign: Double) -> String { sign > 0 ? "+1" : "-1" }
+
+    private func insideWords(_ turn: Double) -> String {
+        "\(turned.inside[turn, default: 0]) of \(turned.positioned) inside"
     }
 
-    private static func words(_ readings: [Double]) -> String {
-        readings.map(words).joined(separator: " and ")
+    private func backedWords(_ yaw: Yaw) -> String {
+        "\(backedAtBest(yaw)) of \(turned.toBack) backed onto a wall"
+    }
+
+    /// Which part of `FurnitureFrame`'s reading under `sign` is not among the leaders.
+    private static func misfit(_ sign: Double, turns: [Double], yaws: [Yaw]) -> String {
+        let parts = [
+            turns.contains(sign) ? nil : "the position", yaws.contains(.frame(sign: sign)) ? nil : "the angle",
+        ].compactMap { $0 }
+        return "\(words(sign: sign)) does not fit \(parts.joined(separator: " or "))"
     }
 
     private var verdictWords: String {
         switch verdict {
-        case .best(let readings) where readings.count == 1:
-            "verdict: \(Self.words(readings)) fits best, in turned rooms"
-        case .best(let readings): "verdict: \(Self.words(readings)) tie, in turned rooms"
-        case .disagree(let inside, let backed):
-            "verdict: undecided, in turned rooms: \(Self.words(inside)) puts the most inside, "
-                + "\(Self.words(backed)) the most against a wall"
-        case .noCabinetInATurnedRoom: "verdict: the readings tie, since no cabinet with a position is in a turned room"
+        case .sign(let sign):
+            let yaw = Yaw.frame(sign: sign)
+            return "verdict: FurnitureFrame.sign \(Self.words(sign: sign)) fits both parts, in turned rooms: "
+                + "positions \(Self.words(turn: sign)), \(insideWords(sign)); \(yaw.words), \(backedWords(yaw))"
+        case .noSign(let turn, let yaw):
+            return "verdict: no FurnitureFrame.sign fits both parts, in turned rooms: positions "
+                + "\(Self.words(turn: turn)), \(insideWords(turn)); \(yaw.words), \(backedWords(yaw)); "
+                + [1.0, -1].map { Self.misfit($0, turns: [turn], yaws: [yaw]) }.joined(separator: "; ")
+        case .unsettled(let turns, let yaws, let signs):
+            let position =
+                turns.isEmpty
+                ? "no turn puts most of them inside"
+                : turns.map { "\(Self.words(turn: $0)), \(insideWords($0))" }.joined(separator: ", or ")
+            let angle =
+                turned.toBack == 0
+                ? "no cabinet but islands"
+                : yaws.isEmpty
+                    ? "no yaw lines most of them up with a wall"
+                    : yaws.map { "\($0.words), \(backedWords($0))" }.joined(separator: ", or ")
+            let left =
+                signs.isEmpty
+                ? "no FurnitureFrame.sign is shown to fit"
+                : "FurnitureFrame.sign \(signs.map(Self.words(sign:)).joined(separator: " and ")) still fits"
+            return "verdict: too little evidence, in turned rooms: positions: \(position); angles: \(angle); \(left)"
+        case .noCabinetInATurnedRoom:
+            let direction = unturnedDirection.map {
+                "; the others show only that it is \($0 < 0 ? "-angle" : "angle") in the yaw, "
+                    + "\(backedUnturned(direction: $0)) of \(unturned.toBack) backed onto a wall"
+            }
+            return "verdict: too little evidence, no cabinet with a position is in a turned room" + (direction ?? "")
         }
     }
 
@@ -239,13 +347,6 @@ struct CabinetPlanCounts {
     var lines: [String] {
         func list(_ counts: [String: Int]) -> [String] {
             counts.sorted { $0.key < $1.key }.map { "  \($0.key) × \($0.value)" }
-        }
-        func table(_ tallies: [Double: Tally]) -> [String] {
-            Self.readings.map { reading in
-                let tally = tallies[reading, default: Tally()]
-                return "  \(Self.words(reading)): \(tally.inside) of \(tally.positioned) inside their room; "
-                    + "\(tally.backed) of \(tally.toBack) with their back against a wall at the file's angle"
-            }
         }
         var lines = ["cabinet symbols: \(symbols.values.reduce(0, +))"] + list(symbols)
         lines.append("library objects the table does not name: \(unnamedLibraryObjects)")
@@ -255,12 +356,25 @@ struct CabinetPlanCounts {
         lines.append("cabinet proposals: \(cabinets); without a position: \(withoutPosition)")
         lines.append("proposals with a uid repeated in their room: \(repeatedUIDs)")
         lines.append(
-            "under the current reading, \(Self.words(FurnitureFrame.sign)): turned 45° or more by backing onto a wall: "
+            "under the current reading, \(Self.words(sign: FurnitureFrame.sign)): turned 45° or more by backing onto a wall: "
                 + "\(turnedByBacking), of them 135° or more: \(turnedAboutByBacking); slid in: \(slidIn); "
                 + "outside: \(outside)")
-        lines += ["every cabinet, by reading:"] + table(all)
         lines.append("rooms: \(rooms); turned: \(turnedRooms); turned with a cabinet: \(turnedRoomsWithCabinets)")
-        lines += ["cabinets in turned rooms, by reading:"] + table(turned)
+        lines.append(
+            "in rooms that are not turned: \(unturned.inside[0, default: 0]) of \(unturned.positioned) inside")
+        for direction in [-1.0, 1] {
+            lines.append(
+                "  \(Yaw(direction: direction, turn: 0).words): \(backedUnturned(direction: direction)) of "
+                    + "\(unturned.toBack) backed onto a wall")
+        }
+        lines.append("in turned rooms, the position:")
+        for turn in Self.turns { lines.append("  \(Self.words(turn: turn)): \(insideWords(turn))") }
+        lines.append("in turned rooms, the angle, backed at the position that leads:")
+        for yaw in Yaw.all {
+            lines.append(
+                "  \(yaw.words): \(turned.linedUp[yaw, default: 0]) of \(turned.toBack) line up with a wall; "
+                    + backedWords(yaw))
+        }
         lines.append(verdictWords)
         return lines
     }
@@ -269,8 +383,9 @@ struct CabinetPlanCounts {
 extension CabinetPlanCounts.Tally {
     fileprivate mutating func add(_ other: Self) {
         positioned += other.positioned
-        inside += other.inside
         toBack += other.toBack
-        backed += other.backed
+        inside.merge(other.inside, uniquingKeysWith: +)
+        linedUp.merge(other.linedUp, uniquingKeysWith: +)
+        backed.merge(other.backed) { $0.merging($1, uniquingKeysWith: +) }
     }
 }
