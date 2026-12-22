@@ -28,6 +28,8 @@ public struct ListingServices: Sendable {
     public var subjects: (any PhotoSubjectFinding)?
     /// What reads or writes a photo's instruction with a model (decision 1333); `nil` leaves the template.
     public var instructor: (any PhotoInstructing)?
+    /// What edits a photo from the owner's words, paid (decision 1337); `nil` offers no edit.
+    public var editor: (any PhotoEditing)?
 
     public init(
         pageLoader: any ProductPageLoading, transport: any HTTPTransport, catalog: any ProductCatalogStoring,
@@ -35,7 +37,8 @@ public struct ListingServices: Sendable {
         library: (any LibrarySearching)? = nil, photos: any PhotoSampling, extractor: (any PieceExtracting)?,
         datasets: (any DatasetLooking)? = nil, photoContent: (any PhotoContentChecking)? = nil,
         finisher: (any ModelFinishing)? = nil, retexturer: (any ModelRetexturing)? = nil,
-        subjects: (any PhotoSubjectFinding)? = nil, instructor: (any PhotoInstructing)? = nil
+        subjects: (any PhotoSubjectFinding)? = nil, instructor: (any PhotoInstructing)? = nil,
+        editor: (any PhotoEditing)? = nil
     ) {
         self.pageLoader = pageLoader
         self.transport = transport
@@ -52,6 +55,7 @@ public struct ListingServices: Sendable {
         self.retexturer = retexturer
         self.subjects = subjects
         self.instructor = instructor
+        self.editor = editor
     }
 }
 

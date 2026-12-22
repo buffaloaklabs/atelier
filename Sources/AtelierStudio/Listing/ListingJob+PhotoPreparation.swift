@@ -26,9 +26,11 @@ struct PhotoPreparationState: Sendable {
     var readings: [ReadingKey: PhotoReading] = [:]
     /// Each photo's SHA-256, computed once.
     var digests: [URL: String] = [:]
-    /// The marked photos and the prepared images written, which number the next file.
+    /// The marked photos and the prepared images written, and the edits submitted, which number the next file or
+    /// folder.
     var markedCount = 0
     var preparedCount = 0
+    var editedCount = 0
 }
 
 extension ListingJob {
@@ -86,8 +88,6 @@ extension ListingJob {
         guard let finder = services.subjects else { throw .unavailable }
         guard let offer = lastOffer, offer.photos.indices.contains(index) else { throw .unreadable }
         let photo = offer.photos[index]
-        let isOwn = offer.isOwnPhoto(index)
-        let address = isOwn ? nil : downloadedSources[photo]?.absoluteString
         guard let found = await subjects(of: photo) else { throw .unreadable }
         guard let largest = found.largest else { throw .noSubjects }
         let words = PhotoInstructionText.cleaned(instruction)
@@ -126,13 +126,10 @@ extension ListingJob {
         if shortSide < PhotoInstructionText.warningShortSide {
             notes.append(PhotoInstructionText.smallWarningLine(shortSide))
         }
-        guard let sourceDigest = digest(of: photo), let preparedBytes = try? Data(contentsOf: file) else {
-            throw .unreadable
-        }
-        let input = GenerationInput(
-            instruction: given, method: .cutOut, sourceSHA256: sourceDigest,
-            sourceURL: address.flatMap { Piece.isWebAddress($0) ? $0 : nil }, ownPhoto: isOwn,
-            preparedSHA256: SHA256Digest.hex(of: preparedBytes), instructionModel: model)
+        guard
+            let input = generationInput(
+                from: photo, prepared: file, method: .cutOut, instruction: given, instructionModel: model)
+        else { throw .unreadable }
         return PreparedPhoto(
             source: photo, file: file, instruction: given, subjects: found, kept: kept, needsEdit: needsEdit,
             notes: notes, input: input)
@@ -153,6 +150,21 @@ extension ListingJob {
     }
 
     // MARK: Helpers
+
+    /// What a generation records of `file`, prepared from an offer's `photo`: both digests, and the photo's address on
+    /// the page or, for a photo that was not downloaded from one, that it is the owner's own (decision 1280); `nil` when
+    /// either file cannot be read.
+    func generationInput(
+        from photo: URL, prepared file: URL, method: GenerationInput.Method, instruction: String?,
+        instructionModel: String? = nil, edit: GenerationInput.Edit? = nil
+    ) -> GenerationInput? {
+        guard let sourceDigest = digest(of: photo), let preparedBytes = try? Data(contentsOf: file) else { return nil }
+        let address = downloadedSources[photo]?.absoluteString
+        return GenerationInput(
+            instruction: instruction, method: method, sourceSHA256: sourceDigest,
+            sourceURL: address.flatMap { Piece.isWebAddress($0) ? $0 : nil }, ownPhoto: address == nil,
+            preparedSHA256: SHA256Digest.hex(of: preparedBytes), instructionModel: instructionModel, edit: edit)
+    }
 
     /// Whether photo `index` of `offer` needs an instruction, by its statistics, its content and its objects.
     private func needsInstruction(_ index: Int, in offer: GenerationOffer) async -> Bool {
@@ -217,7 +229,7 @@ extension ListingJob {
     }
 
     /// The photo's SHA-256, read and computed once; `nil` when it cannot be read.
-    private func digest(of photo: URL) -> String? {
+    func digest(of photo: URL) -> String? {
         if let known = photoPreparation.digests[photo] { return known }
         guard let bytes = try? Data(contentsOf: photo) else { return nil }
         let digest = SHA256Digest.hex(of: bytes)

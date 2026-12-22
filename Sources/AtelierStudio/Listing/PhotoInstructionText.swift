@@ -22,6 +22,13 @@ public enum PhotoInstructionText {
     /// Shown when Vision finds nothing in the photo.
     public static let nothingFoundLine = "Drawing Room found nothing to cut out in this photo."
 
+    /// Sent after the owner's words with every paid edit (decision 1337), never shown or recorded as theirs.
+    public static let editSuffix =
+        "Show only the product on a plain white background. Keep its shape, proportions, colors and materials exactly "
+        + "as they are."
+    /// Shown under an edited photo.
+    public static let editedLine = "Edited by Tripo. Check that the product itself is unchanged."
+
     /// Whether the photo needs an instruction: Vision finds two or more objects, decision 544's check calls it busy,
     /// or it is not clean by decision 445's measure. What is unknown counts against none of them.
     public static func needsInstruction(stats: PhotoStats?, content: PhotoContent?, subjects: PhotoSubjects?) -> Bool {
@@ -56,5 +63,33 @@ public enum PhotoInstructionText {
     /// `minimumShortSide` but under `warningShortSide` on its short side (decision 1334).
     public static func smallWarningLine(_ pixels: Int) -> String {
         "The part kept is only \(pixels) pixels across, so the model may lose detail."
+    }
+
+    /// Why a paid edit gave no image, and whether it was charged (decision 1337); `submitted` says the service has, or
+    /// may have, the task. An edit is never fetched later, so none of these says it is kept.
+    public static func editFailure(_ error: GenerationError, submitted: Bool) -> String {
+        guard submitted else {
+            switch error {
+            case .noKey, .unsuitablePhoto: return error.description
+            case .rejected(let code, let message):
+                return "Nothing was charged: Tripo refused the edit (\(code)): \(message)"
+            default: return "The edit could not be sent. Nothing was charged for it."
+            }
+        }
+        let counted = "It is counted as charged."
+        let unfinished = "The edit is counted as charged, but Drawing Room could not follow it to its end:"
+        switch error {
+        case .ended: return "The edit ended without an image. Nothing was charged for it."
+        case .outcomeUnknown(let reason):
+            return "Tripo may have accepted the edit, but its answer was lost (\(reason)). \(counted)"
+        case .canceled: return "Tripo finishes this edit, but Drawing Room no longer waits for it. \(counted)"
+        case .timedOut: return "The edit took too long, and Drawing Room no longer waits for it. \(counted)"
+        case .expired: return "The edited image was deleted before it was downloaded. \(counted)"
+        case .downloadFailed(let reason):
+            return "The edit is counted as charged, but its image could not be downloaded: \(reason)"
+        case .rejected(_, let message): return "\(unfinished) \(message)"
+        case .noKey(let reason): return "\(unfinished) \(reason.description)"
+        case .unsuitablePhoto: return "\(error.description) \(counted)"
+        }
     }
 }

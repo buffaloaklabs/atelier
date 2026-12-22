@@ -10,7 +10,8 @@ struct LiveListingServicesTests {
 
     /// The services the app leaves out on purpose, each with its reason.
     private static let leftOut: [String: String] = [
-        "library": "the owner's model library is searched by no live service yet"
+        "library": "the owner's model library is searched by no live service yet",
+        "editor": "a paid photo edit is not wired until the owner approves it (decision 1337)",
     ]
 
     /// The labels of `ListingServices.init`'s parameters.

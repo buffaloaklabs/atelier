@@ -160,6 +160,9 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
     case modelUnusable(String)
     /// A generation of this product is pending already, so none is submitted (decision 612): the search waits for it.
     case alreadyGenerating
+    /// A paid edit of the photo gave no image (decision 1337). `submitted` says the service has, or may have, the task;
+    /// a cancel before that is `canceled`.
+    case photoEdit(GenerationError, submitted: Bool)
 
     /// What a page with no product to read leaves the owner, which `noProduct` says after its reason.
     public static let fallback =
@@ -179,6 +182,7 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
         case .modelUnusable(let reason): reason
         case .alreadyGenerating:
             "A model of this product is being generated already; Drawing Room uses it rather than pay again."
+        case .photoEdit(let error, let submitted): PhotoInstructionText.editFailure(error, submitted: submitted)
         }
     }
 }

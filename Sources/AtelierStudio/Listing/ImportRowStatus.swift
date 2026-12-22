@@ -125,6 +125,7 @@ public enum ImportRowText {
         case .noProduct: "No product found on the page"
         case .capReached: "This month's cap is reached"
         case .generation: "Generation failed"
+        case .photoEdit: "The photo's edit failed"
         case .alreadyGenerating: "Already generating"
         case .canceledAfterCharge, .canceled: "Canceled"
         case .catalog: "Couldn't save to the catalog"
