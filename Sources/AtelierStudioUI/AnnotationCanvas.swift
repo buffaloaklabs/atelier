@@ -5,7 +5,8 @@
 
     /// The import mode's plan (decision 363): the room alone, with each wall and opening marked by where it came from
     /// and what is still open, the open rows numbered as in the checklist, the selected row's subject outlined, and a
-    /// door's proposed or previewed swing drawn dashed. A click within 0.3 m of a wall or opening selects its row.
+    /// door's proposed or previewed swing drawn dashed. A click within 0.3 m of a wall or opening, or inside a closet,
+    /// selects its row. A found room's checked closets are drawn dashed until it is added (decision 1325).
     struct AnnotationCanvas: View {
         @Bindable var model: StudioModel
 
@@ -19,7 +20,8 @@
                 plan(
                     scene: review.scene, room: review.found.room, marks: review.marks, checklist: review.checklist,
                     selected: nil, proposals: review.found.proposals, preview: nil, title: review.found.name,
-                    caption: review.found.floor.map { "Found on \($0)" } ?? "Found")
+                    caption: review.found.floor.map { "Found on \($0)" } ?? "Found",
+                    proposedClosets: review.closets)
             } else {
                 ContentUnavailableView("Nothing Imported", systemImage: "square.and.arrow.down")
             }
@@ -27,7 +29,8 @@
 
         private func plan(
             scene: PlanScene, room: Room, marks: AnnotationMarks, checklist: AnnotationChecklist, selected: String?,
-            proposals: MagicPlanProposals, preview: Room?, title: String, caption: String
+            proposals: MagicPlanProposals, preview: Room?, title: String, caption: String,
+            proposedClosets: [Closet] = []
         ) -> some View {
             VStack(spacing: 0) {
                 GeometryReader { geometry in
@@ -36,7 +39,7 @@
                         MarksLayer(
                             scene: scene, room: room, marks: marks, checklist: checklist,
                             selectedSubject: selected.flatMap { checklist.row($0)?.subject }, proposals: proposals,
-                            preview: preview, selectedRow: selected)
+                            preview: preview, selectedRow: selected, proposedClosets: proposedClosets)
                         VStack(alignment: .leading, spacing: 8) {
                             PaneTitle(title: title, caption: caption)
                             MarksLegend(marks: marks)
@@ -68,6 +71,8 @@
         let proposals: MagicPlanProposals
         let preview: Room?
         let selectedRow: String?
+        /// The closets a found room would be added with.
+        var proposedClosets: [Closet] = []
 
         @Environment(\.colorScheme) private var colorScheme
 
@@ -75,6 +80,13 @@
             Canvas { context, size in
                 guard let map = MarksLayer.mapping(size: size, scene: scene, colorScheme: colorScheme) else { return }
                 let numbers = MarksLayer.numbers(checklist)
+                let wall = colors.plan.style(.closetWall).stroke.map(StudioColors.color) ?? colors.secondaryText
+                for closet in proposedClosets {
+                    context.stroke(
+                        MarksLayer.path(closet, map: map), with: .color(wall),
+                        style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                }
+                for closet in room.closets ?? [] { draw(closet, number: numbers[closet.id], map: map, in: &context) }
                 for wall in room.walls {
                     draw(
                         segment: wall.segment, mark: marks[wall.id], id: wall.id, number: numbers[wall.id], map: map,
@@ -166,6 +178,30 @@
             }
         }
 
+        /// A closet's outline when its row is selected, and the number of its ceiling's row while that is to measure.
+        private func draw(
+            _ closet: Closet, number: Int?, map: (Vec2) -> CGPoint, in context: inout GraphicsContext
+        ) {
+            if closet.id == selectedSubject {
+                context.stroke(
+                    MarksLayer.path(closet, map: map), with: .color(.primary.opacity(0.35)),
+                    style: StrokeStyle(lineWidth: 10, lineJoin: .round))
+            }
+            guard let number, let corner = closet.outline.first else { return }
+            let point = map(corner)
+            context.fill(
+                Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18)),
+                with: .color(colors.soft))
+            context.draw(Text("\(number)").font(.system(size: 10, weight: .bold)).foregroundColor(.white), at: point)
+        }
+
+        static func path(_ closet: Closet, map: (Vec2) -> CGPoint) -> Path {
+            var path = Path()
+            path.addLines(closet.outline.map(map))
+            path.closeSubpath()
+            return path
+        }
+
         private func drawSwing(
             _ opening: Opening, swing: DoorSwing, map: (Vec2) -> CGPoint, in context: inout GraphicsContext,
             room: Room? = nil
@@ -218,7 +254,7 @@
             }
         }
 
-        /// The wall or opening within 0.3 m of a click: an opening before its wall.
+        /// The wall or opening within 0.3 m of a click, an opening before its wall; else the closet clicked in.
         static func subject(at location: CGPoint, size: CGSize, scene: PlanScene, room: Room) -> String? {
             guard let frame = scene.frame else { return nil }
             let painter = PlanPainter(scene: scene, detail: .full, theme: .light, drag: nil)
@@ -231,7 +267,7 @@
             if let nearest = openings.min(by: { $0.1 < $1.1 }), nearest.1 <= 0.3 { return nearest.0 }
             let walls = room.walls.map { ($0.id, $0.segment.distance(to: point)) }
             if let nearest = walls.min(by: { $0.1 < $1.1 }), nearest.1 <= 0.3 { return nearest.0 }
-            return nil
+            return room.closets?.first { $0.polygon.contains(point) }?.id
         }
     }
 

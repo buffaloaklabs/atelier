@@ -34,8 +34,9 @@
             return RoomUpdateMatcher.candidates(for: review.record.rooms[index], rooms: updatableRooms)
         }
 
-        /// Reads the house's MagicPlan rooms and the import shown's automatic matches again.
+        /// Reads the house's MagicPlan rooms, the import shown's automatic matches and its closets again.
         func refreshUpdateMatches() {
+            defer { refreshFoundClosets() }
             guard let review = importReview, review.record.kind == .magicPlan else {
                 updateMatches = []
                 updatableRooms = []

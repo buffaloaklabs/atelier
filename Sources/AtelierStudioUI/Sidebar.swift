@@ -5,7 +5,7 @@
 
     /// The house's rooms, each with how many things it still needs from a person, its pieces (`PiecesSection`) and its
     /// imports (`ImportsSection`). A room with things to fill in offers Fill In Room Details… on a secondary click, and every
-    /// room Delete Room… (decision 720).
+    /// room Delete Room… (decision 720); a MagicPlan room also Attach to a Room as a Closet… (decision 1325).
     struct Sidebar: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -85,6 +85,10 @@
                 Button("Fill In Room Details…") { model.annotateRoom(room.id) }
                     .disabled(room.problem != nil)
                 Divider()
+                if room.isMagicPlan {
+                    Button("Attach to a Room as a Closet…") { model.requestClosetAttach(room.id) }
+                        .disabled(!model.canDeleteRoom(room.id))
+                }
                 // Asks first; the room goes to the Trash (decisions 720 and 722).
                 Button("Delete Room…", role: .destructive) { model.requestRoomDeletion(room.id) }
                     .disabled(!model.canDeleteRoom(room.id))

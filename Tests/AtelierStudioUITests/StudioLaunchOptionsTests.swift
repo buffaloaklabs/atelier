@@ -651,6 +651,39 @@
             #expect(StudioLaunchOptions.swing("hinged,pair") == nil)
         }
 
+        /// The closet options write rooms, so each needs a fixture house (decision 1325).
+        @Test func theClosetFlagsNeedAFixtureHouse() throws {
+            let fixture = ["app", "--fixture-house", "/tmp/h"]
+            let importing = ["--import", "/tmp/plan"]
+            let adding = try StudioLaunchOptions.parse(
+                fixture + importing + [
+                    "--add-found", "2=Made-up-Hall", "--no-closets", "--attach-found", "3=made-up-hall",
+                ])
+            #expect(adding.noClosets)
+            #expect(adding.attachFound == .init(index: 3, name: "made-up-hall"))
+            #expect(try StudioLaunchOptions.parse(fixture + ["--attach-room", "closet"]).attachRoom == "closet")
+            let flags = [
+                importing + ["--add-found", "2=Made-up-Hall", "--no-closets"],
+                importing + ["--attach-found", "3=made-up-hall"], ["--attach-room", "closet"],
+            ]
+            for flag in flags {
+                for house in [[], ["--house", "/tmp/h"]] {
+                    #expect(throws: StudioLaunchOptions.ParseError.self, "\(house + flag)") {
+                        try StudioLaunchOptions.parse(["app"] + house + flag)
+                    }
+                }
+            }
+            for refused in [
+                ["--no-closets"], ["--attach-found", "3=hall"], importing + ["--attach-found", "hall"],
+                importing + ["--attach-room", "closet"], ["--attach-room", "closet", "--delete-room", "closet"],
+                importing + ["--attach-found", "3=hall", "--select-found", "1"],
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.self, "\(refused)") {
+                    try StudioLaunchOptions.parse(fixture + refused)
+                }
+            }
+        }
+
         @Test func refusesImportConflicts() {
             func refuses(_ arguments: [String]) {
                 #expect(throws: StudioLaunchOptions.ParseError.self, "\(arguments)") {

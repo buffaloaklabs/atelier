@@ -113,11 +113,13 @@
                     .padding(.bottom, 2)
                 ForEach(floor.indices, id: \.self) { index in
                     FoundRoomRow(
-                        found: review.record.rooms[index], isSelected: index == review.selectedRoom && !showsFurniture
+                        found: review.record.rooms[index], isSelected: index == review.selectedRoom && !showsFurniture,
+                        closetOf: model.foundClosets.marks[index]
                     )
                     .contentShape(Rectangle())
                     .onTapGesture { model.selectFoundRoom(index) }
                     .contextMenu { menu(for: index) }
+                    FoundClosetRows(found: review.record.rooms[index]) { model.selectFoundRoom($0) }
                 }
             }
             // A MagicPlan import's furniture, as owned pieces (decision 577).
@@ -138,21 +140,29 @@
             }
         }
 
-        /// A found room's menu on a right click: Add to House… and Skip for that room, which it selects first
-        /// (decision 590).
+        /// A found room's menu on a right click: Add to House…, Attach to… and Skip for that room, which it selects
+        /// first (decisions 590 and 1325). A closet of a house room already is not offered as a room to add.
         @ViewBuilder
         private func menu(for index: Int) -> some View {
             let found = review.record.rooms[index]
-            Button("Add to House…") {
-                model.selectFoundRoom(index)
-                adding = AddRoomForm(index: index, found: found)
+            if !model.foundClosets.attached.contains(index) {
+                Button("Add to House…") {
+                    model.selectFoundRoom(index)
+                    adding = AddRoomForm(index: index, found: found)
+                }
+                .disabled(!found.canAdd || model.isAnswering)
             }
-            .disabled(!found.canAdd || model.isAnswering)
+            AttachToMenu(model: model, index: index, add: openAddSheet)
             Button("Skip") {
                 model.selectFoundRoom(index)
                 model.skipFoundRoom(index)
             }
             .disabled(found.isAdded || found.status == .skipped)
+        }
+
+        private func openAddSheet(_ index: Int) {
+            guard review.record.rooms.indices.contains(index) else { return }
+            adding = AddRoomForm(index: index, found: review.record.rooms[index])
         }
 
         /// "Update a Room…": the house's MagicPlan rooms of the found room's floor, for the owner to choose (decision
@@ -199,8 +209,12 @@
                     }
                 }
                 HStack {
-                    Button("Add to House…") { adding = AddRoomForm(index: review.selectedRoom, found: found) }
-                        .disabled(!found.canAdd || model.isAnswering)
+                    if !model.foundClosets.attached.contains(review.selectedRoom) {
+                        Button("Add to House…") { adding = AddRoomForm(index: review.selectedRoom, found: found) }
+                            .disabled(!found.canAdd || model.isAnswering)
+                    }
+                    AttachToMenu(model: model, index: review.selectedRoom, add: openAddSheet)
+                        .fixedSize()
                     Button("Skip") { model.skipFoundRoom(review.selectedRoom) }
                         .disabled(found.isAdded || found.status == .skipped)
                     updateMenu(for: review.selectedRoom, found: found)
@@ -430,6 +444,8 @@
         @Environment(\.studioColors) private var colors
         let found: FoundRoom
         let isSelected: Bool
+        /// "Closet of Made-up Hall", for a room that is a closet or would be one (decision 1325).
+        var closetOf: String?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
@@ -443,6 +459,11 @@
                 Text(FoundRoomRow.summary(found))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let closetOf {
+                    Text(closetOf)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
@@ -480,7 +501,7 @@
         }
     }
 
-    /// Add to House: the name, the ceiling height with where it came from, and the type.
+    /// Add to House: the name, the ceiling height with where it came from, the type and the closets to attach.
     struct AddRoomSheet: View {
         @Bindable var model: StudioModel
         @State var form: AddRoomForm
@@ -503,6 +524,7 @@
                         ).tag(roomType)
                     }
                 }
+                AddRoomClosets(model: model, index: form.index)
                 HStack {
                     Spacer()
                     Button("Cancel") { dismiss() }
@@ -510,10 +532,12 @@
                     Button("Add to House") {
                         guard let height = form.ceiling.value else { return }
                         let form = form
+                        let closets = model.checkedClosets(forFound: form.index)
                         dismiss()
                         Task {
                             await model.addFoundRoom(
-                                form.index, name: form.name, ceilingHeight: height, roomType: form.roomType)
+                                form.index, name: form.name, ceilingHeight: height, roomType: form.roomType,
+                                closets: closets)
                         }
                     }
                     .keyboardShortcut(.defaultAction)

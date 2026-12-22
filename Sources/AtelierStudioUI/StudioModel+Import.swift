@@ -12,6 +12,8 @@
             var scene: PlanScene
             var marks: AnnotationMarks
             var checklist: AnnotationChecklist
+            /// The room's checked closets, drawn dashed until it is added (decision 1325).
+            var closets: [Closet] = []
 
             var found: FoundRoom { record.rooms[selectedRoom] }
         }
@@ -31,6 +33,8 @@
             var preview: Room?
             var scene: PlanScene
             var marks: AnnotationMarks
+            /// How many items stand in each closet, over all the room's layouts (decision 1325).
+            var closetItems: [String: Int] = [:]
         }
 
         /// Whether a file may be imported: no drag, repair or improvement under way, not in Compare All, and no import
@@ -39,6 +43,7 @@
             !isDragging && repairProposal == nil && improvementProposal == nil && mode != .compareAll
                 && !isReadingImport && piecePicker == nil && pieceSheet == nil && !showsStyleGallery
                 && sendState == nil && finishSheet == nil && coveringSheet == nil
+                && closetAttachRequest == nil
         }
 
         var importLibrary: ImportLibrary { ImportLibrary(house: house) }
@@ -88,7 +93,8 @@
             leaveEditing()
             annotation = nil
             mode = .importing
-            importReview = StudioModel.review(record, selecting: 0)
+            foundClosets = FoundClosets()
+            importReview = foundReview(record, selecting: 0)
             refreshUpdateMatches()
             if importFurniture?.recordID != record.id { importFurniture = nil }
             startReadingImportFurniture(record)
@@ -97,12 +103,16 @@
         /// Selects the found room `index` of the record shown.
         func selectFoundRoom(_ index: Int) {
             guard let review = importReview, review.record.rooms.indices.contains(index) else { return }
-            importReview = StudioModel.review(review.record, selecting: index)
+            importReview = foundReview(review.record, selecting: index)
             importFurniture?.isShown = false
         }
 
-        /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist.
-        func addFoundRoom(_ index: Int, name: String, ceilingHeight: Double, roomType: RoomType) async {
+        /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist. `closets` are the
+        /// adjoining rooms to attach, as indices into the found room's `adjoining`: the recognized ones for `nil`, none
+        /// for an empty list (decision 1322).
+        func addFoundRoom(
+            _ index: Int, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil
+        ) async {
             // A rename's write to `house.json` finishes first (decision 418).
             guard let review = importReview, !isAnswering, !isRenamingHouse else { return }
             isAnswering = true
@@ -111,7 +121,8 @@
             let id = review.record.id
             let result = await Task.detached(priority: .userInitiated) {
                 Result { () throws(ImportLibraryError) -> HouseRoom in
-                    try library.add(index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType)
+                    try library.add(
+                        index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType, closets: closets)
                 }
             }.value
             switch result {
@@ -131,7 +142,7 @@
                 try importLibrary.skip(index, of: review.record.id)
                 reloadImports()
                 if let record = try? importLibrary.record(review.record.id) {
-                    importReview = StudioModel.review(record, selecting: index)
+                    importReview = foundReview(record, selecting: index)
                 }
                 refreshUpdateMatches()
             } catch {
@@ -153,9 +164,10 @@
             case .success:
                 notice = nil
                 if let record = try? importLibrary.record(id) {
-                    importReview = StudioModel.review(record, selecting: index)
+                    importReview = foundReview(record, selecting: index)
                 }
                 reloadImports()
+                refreshUpdateMatches()
             case .failure(let error):
                 notice = Notice(message: error.description)
             }
@@ -178,7 +190,8 @@
             let pending = recordID.map { importLibrary.pending(forRoom: slug, in: $0) } ?? (.none, [])
             annotation = StudioModel.annotationState(
                 slug: slug, recordID: recordID, room: room, proposals: pending.proposals,
-                unconfirmed: pending.unconfirmed, selectedRow: nil, preview: nil)
+                unconfirmed: pending.unconfirmed, selectedRow: nil, preview: nil,
+                closetItems: closetItems(ofRoom: slug, in: room))
             if let row { selectRow(row) }
         }
 
@@ -188,7 +201,8 @@
             annotation = StudioModel.annotationState(
                 slug: state.slug, recordID: state.recordID, room: state.room, proposals: state.proposals,
                 unconfirmed: state.unconfirmed, selectedRow: id,
-                preview: StudioModel.proposedPreview(state.room, checklist: state.checklist, row: id))
+                preview: StudioModel.proposedPreview(state.room, checklist: state.checklist, row: id),
+                closetItems: state.closetItems)
         }
 
         /// The room with the proposal of the door row `id` applied, which the door editor opens on.
@@ -207,7 +221,8 @@
             let preview = answer.flatMap { try? state.room.answering($0) }
             annotation = StudioModel.annotationState(
                 slug: state.slug, recordID: state.recordID, room: state.room, proposals: state.proposals,
-                unconfirmed: state.unconfirmed, selectedRow: state.selectedRow, preview: preview)
+                unconfirmed: state.unconfirmed, selectedRow: state.selectedRow, preview: preview,
+                closetItems: state.closetItems)
         }
 
         /// Writes `answer` to the annotated room: `Room.answering`, then `ProjectStore.replaceRoom` off the main actor,
@@ -403,7 +418,8 @@
             }
             annotation = StudioModel.annotationState(
                 slug: slug, recordID: recordID, room: room, proposals: pending.proposals,
-                unconfirmed: pending.unconfirmed, selectedRow: rowStillThere, preview: nil)
+                unconfirmed: pending.unconfirmed, selectedRow: rowStillThere, preview: nil,
+                closetItems: closetItems(ofRoom: slug, in: room))
         }
 
         /// The variants of the room whose stored layouts fail a hard rule in `room`.
@@ -421,21 +437,40 @@
             showClearances: .none, showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false,
             showLegend: false, look: .blueprint)
 
-        static func review(_ record: ImportRecord, selecting index: Int) -> ImportReview {
+        /// The review of `record` with the found room `index` selected and its checked closets.
+        func foundReview(_ record: ImportRecord, selecting index: Int) -> ImportReview {
+            StudioModel.review(record, selecting: index, closets: shownClosets(of: index, in: record))
+        }
+
+        static func review(_ record: ImportRecord, selecting index: Int, closets: [Closet] = []) -> ImportReview {
             let found = record.rooms[index]
-            let scene = PlanSceneBuilder.build(
-                room: found.room, layout: nil, report: nil, options: annotationPlanOptions)
+            var options = annotationPlanOptions
+            options.margin = max(options.margin, reach(of: closets, past: found.room) + closetMargin)
+            let scene = PlanSceneBuilder.build(room: found.room, layout: nil, report: nil, options: options)
             return ImportReview(
                 record: record, selectedRoom: index, scene: scene,
                 marks: AnnotationMarks(
                     room: found.room, issues: found.issues, unconfirmed: found.unconfirmed, proposals: found.proposals),
                 checklist: AnnotationChecklist(
-                    room: found.room, issues: found.issues, unconfirmed: found.unconfirmed, proposals: found.proposals))
+                    room: found.room, issues: found.issues, unconfirmed: found.unconfirmed, proposals: found.proposals),
+                closets: closets)
+        }
+
+        /// The canvas kept past a closet drawn beside a found room, in meters.
+        nonisolated static let closetMargin = 0.4
+
+        /// How far `closets` reach past the box around `room`, in meters; 0 for none.
+        nonisolated static func reach(of closets: [Closet], past room: Room) -> Double {
+            let corners = closets.flatMap(\.outline)
+            guard let minX = room.outline.map(\.x).min(), let maxX = room.outline.map(\.x).max(),
+                let minZ = room.outline.map(\.z).min(), let maxZ = room.outline.map(\.z).max()
+            else { return 0 }
+            return corners.map { max(minX - $0.x, $0.x - maxX, minZ - $0.z, $0.z - maxZ) }.reduce(0, max)
         }
 
         static func annotationState(
             slug: String, recordID: String?, room: Room, proposals: MagicPlanProposals,
-            unconfirmed: [UnconfirmedValue], selectedRow: String?, preview: Room?
+            unconfirmed: [UnconfirmedValue], selectedRow: String?, preview: Room?, closetItems: [String: Int] = [:]
         ) -> AnnotationState {
             let drawn = preview ?? room
             return AnnotationState(
@@ -443,7 +478,8 @@
                 checklist: AnnotationChecklist(room: room, unconfirmed: unconfirmed, proposals: proposals),
                 selectedRow: selectedRow, preview: preview,
                 scene: PlanSceneBuilder.build(room: drawn, layout: nil, report: nil, options: annotationPlanOptions),
-                marks: AnnotationMarks(room: room, unconfirmed: unconfirmed, proposals: proposals))
+                marks: AnnotationMarks(room: room, unconfirmed: unconfirmed, proposals: proposals),
+                closetItems: closetItems)
         }
     }
 #endif

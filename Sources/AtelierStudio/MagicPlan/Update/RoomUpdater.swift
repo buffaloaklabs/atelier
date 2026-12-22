@@ -162,7 +162,7 @@ public enum RoomUpdater {
 
     /// How many items stand in each closet of `room`, by the closet's ID: an item in several of the room's layouts, by its
     /// ID, is one item (decision 1324).
-    static func closetItems(_ store: ProjectStore, in room: Room) -> [String: Int] {
+    public static func closetItems(_ store: ProjectStore, in room: Room) -> [String: Int] {
         guard room.closets?.isEmpty == false else { return [:] }
         var ids: [String: Set<String>] = [:]
         for layout in store.rawLayouts() {

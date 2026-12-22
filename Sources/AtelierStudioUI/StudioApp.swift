@@ -518,6 +518,13 @@
                     model.requestRoomDeletion(slug)
                 }
             }
+            if let slug = options.attachRoom {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.requestClosetAttach(slug)
+                }
+            }
             if let roomType = options.roomType {
                 let previous = pendingEdit
                 pendingEdit = Task {
@@ -651,7 +658,11 @@
                     {
                         await model.addFoundRoom(
                             choice.index, name: choice.name, ceilingHeight: rooms[choice.index].room.ceilingHeight,
-                            roomType: .unspecified)
+                            roomType: .unspecified, closets: options.noClosets ? [] : nil)
+                    }
+                    if let choice = options.attachFound {
+                        if model.importReview == nil, let id = model.imports.first?.id { model.openImport(id) }
+                        await model.attachFoundRoom(choice.index, toRoom: choice.name)
                     }
                     if let after = options.updateFrom {
                         await StudioLaunch.reviewUpdate(from: after, options, model: model)
