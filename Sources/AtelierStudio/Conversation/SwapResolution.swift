@@ -11,12 +11,14 @@ enum SwapResolution {
 
     /// The swap of `itemID` in `base`, the layout the request's direct edits make.
     ///
-    /// House pieces of the item's kind, other than the one already on it, are filtered by the size words (each a
+    /// House pieces of the item's kind on no item of `base` are filtered by the size words (each a
     /// ceiling, or a floor for "larger", from `constrainedItem`, at least 1 cm past the item's own size) and by the price
     /// ceiling when the piece records a US dollar price; each is checked with `PieceFit.check`, and one that fits, as it
     /// is or after repair moved others, becomes a `setPiece` with the moves. Index products follow, matched for the
-    /// constrained item with the ceiling (else the item's budget) as the budget and checked one by one on the item with
-    /// `SuggestionFitCheck.check`, at most `SuggestionConstants.shortlist` of them; one that fits becomes an import.
+    /// constrained item with the ceiling (else the item's budget) as the budget, bounded by the size words as the house's
+    /// pieces are, and checked one by one on the item with `SuggestionFitCheck.check`, at most
+    /// `SuggestionConstants.shortlist` of them; one that fits becomes an import. An import is shown over the session's
+    /// layout, so it is matched and checked there, with the locks the request changed.
     /// Within each group the request's other words rank whole-word matches in a name first; when there were such words
     /// and they tell the proposals apart nowhere, the first carries "Nothing else told these apart." (decision 1218).
     static func proposals(itemID: String, constraint: SwapConstraint, base: Layout, in context: EditResolverContext)
@@ -26,7 +28,7 @@ enum SwapResolution {
         if let locked = ConversationText.locked(itemID, in: base, room: context.room) { return .refusal(locked) }
         var ceiling: Money?
         if let text = constraint.priceCeiling?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
-            guard let amount = SuggestionSheetText.dollars(text) else {
+            guard let amount = DollarWords.amount(in: text) else {
                 return .question(ConversationText.unreadablePrice)
             }
             ceiling = Money(amount: amount, currency: "USD")
@@ -50,20 +52,33 @@ enum SwapResolution {
         }
 
         if made.count < maximumProposals, let snapshot = context.suggestions {
+            var shown = context.layout
+            for index in shown.items.indices {
+                if let now = base.item(shown.items[index].id) { shown.items[index].locked = now.locked }
+            }
+            let shownItem = shown.item(itemID) ?? item
+            let shownConstrained = constrainedItem(shownItem, constraint.sizeWords)
             let profile = constraint.profileID.flatMap { id in context.profiles.first { $0.id == id } } ?? fitProfile
             let list = SuggestionMatcher.candidates(
                 SuggestionQuery(
-                    item: constrained, profile: profile,
+                    item: shownConstrained, profile: profile,
                     budget: ceiling ?? snapshot.itemBudgets[itemID] ?? snapshot.budget,
                     dismissed: snapshot.dismissed, tastePieces: context.pieces),
                 products: snapshot.products, judgments: snapshot.judgments, pageSizes: snapshot.pageSizes)
-            let ranked = rankedByName(list.candidates, words: constraint.otherWords) { $0.product.name }
+            let sized = list.candidates.filter { candidate in
+                // A dimension the product does not give meets no size word that names it.
+                let size = candidate.orientedSize
+                return withinSize(
+                    ItemSize(width: size.width ?? .nan, depth: size.depth ?? .nan, height: size.height ?? .nan),
+                    item: shownItem.size, constrained: shownConstrained.size, words: constraint.sizeWords)
+            }
+            let ranked = rankedByName(sized, words: constraint.otherWords) { $0.product.name }
             let target = SuggestionTarget(roomSlug: context.roomSlug, variant: context.variant, itemID: itemID)
             for candidate in ranked.prefix(SuggestionConstants.shortlist) {
                 guard made.count < maximumProposals else { break }
                 let cell = SuggestionFitCheck.check(
-                    candidate, item: item, layout: base, variant: context.variant, room: context.room,
-                    profile: fitProfile)
+                    candidate, item: shownItem, layout: shown, variant: context.variant, room: context.room,
+                    profile: context.profile)
                 guard SuggestionFitCheck.fits(cell) else { continue }
                 made.append(
                     (
@@ -89,12 +104,12 @@ enum SwapResolution {
     }
 
     /// Each size word moves width (narrower), depth (shallower), height (lower), or width and depth (smaller, larger)
-    /// by one `resizeStepFraction` step. The result is the query's item for `SuggestionMatcher`, and a ceiling for
-    /// house pieces: a narrower piece must be at least 1 cm narrower.
+    /// by one `resizeStepFraction` step, in the words' order, the last to name an axis deciding it. The result is the
+    /// query's item for `SuggestionMatcher`, and a ceiling: a narrower piece must be at least 1 cm narrower.
     static func constrainedItem(_ item: PlacedItem, _ words: [SwapConstraint.SizeWord]) -> PlacedItem {
         let typical = item.kind.typicalSize
         var size = item.size
-        for word in Set(words) {
+        for word in words {
             switch word {
             case .narrower: size.width = DirectEdits.stepped(item.size.width, within: typical.width, smaller: true)
             case .shallower: size.depth = DirectEdits.stepped(item.size.depth, within: typical.depth, smaller: true)
@@ -116,8 +131,10 @@ enum SwapResolution {
         item: PlacedItem, constrained: PlacedItem, words: SwapConstraint, ceiling: Money?, base: Layout,
         profile: DesignProfile?, in context: EditResolverContext
     ) -> [(Piece, PieceFitCell)] {
+        // A piece is one object: one on any item of the layout, this one's included, is not offered.
+        let used = Set(base.items.compactMap(\.pieceID))
         let pieces = context.pieces.filter { piece in
-            piece.kind == item.kind && piece.id != item.pieceID
+            piece.kind == item.kind && !used.contains(piece.id)
                 && withinSize(piece.size, item: item.size, constrained: constrained.size, words: words.sizeWords)
                 && withinPrice(piece.price, ceiling: ceiling)
         }

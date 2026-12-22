@@ -2,8 +2,8 @@ import AtelierCore
 import Foundation
 
 /// A restyle resolved into proposals (decision 1208), over the house's pieces only, the planner's call, changeable: the
-/// profile alone, and the profile with each unlocked item whose piece reads `off` under it given the best-fitting house
-/// piece of its kind that reads `typical`. The owner keeps either. The instruction is the owner's words; Core reads none
+/// profile alone, and the profile with each unlocked item whose piece reads `off` under it given the best house piece of
+/// its kind that reads `typical` and fits there with nothing else moved. The owner keeps either. The instruction is the owner's words; Core reads none
 /// of it.
 enum RestyleResolution {
     static func proposals(profileID: String, instruction: String, base: Layout, in context: EditResolverContext)
@@ -32,12 +32,21 @@ enum RestyleResolution {
                 ConversationText.locked(item.id, in: current, room: context.room) == nil,
                 let placed = current.item(item.id)
             else { continue }
-            let replacement = bestTypical(
-                for: placed, profile: profile, excluding: used, in: current, context: context)
-            let added = replacement.map { SuggestionUse.operations(item: placed, piece: $0) } ?? []
+            let replacement: Piece
+            switch bestTypical(for: placed, profile: profile, excluding: used, in: current, context: context) {
+            case .success(let piece): replacement = piece
+            case .failure(let reason):
+                notes.append(reason.text)
+                continue
+            }
+            let added = SuggestionUse.operations(item: placed, piece: replacement)
             let applied = EditApplier.apply(operations + added, to: base, in: context.room, profile: profile)
-            guard let replacement, let next = applied.layout, applied.refused.isEmpty else {
-                notes.append(ConversationText.noTypicalPiece(item))
+            guard let next = applied.layout, applied.refused.isEmpty else {
+                notes.append(
+                    applied.refused.first.map {
+                        ConversationText.refusal(
+                            $0, of: (operations + added)[$0.index], in: current, room: context.room)
+                    } ?? ConversationText.invalid(applied.issues))
                 continue
             }
             operations += added
@@ -75,31 +84,32 @@ enum RestyleResolution {
         return .proposals(proposals)
     }
 
-    /// The house piece of `item`'s kind, not in `excluding`, that reads `typical` under `profile` and fits best on
-    /// `item` in `layout`: one that fits as it is before one that fits after repair moves others, then the higher
-    /// plain score, then name and ID. `nil` when none fits.
+    /// The house piece of `item`'s kind, not in `excluding`, that reads `typical` under `profile` and fits on `item` in
+    /// `layout` as it is, the highest plain score first, then name and ID; or why there is none. A piece that fits only
+    /// after repair moves others is passed over, since a restyle moves nothing and would fail a hard rule with it.
     private static func bestTypical(
         for item: PlacedItem, profile: DesignProfile, excluding: Set<String>, in layout: Layout,
         context: EditResolverContext
-    ) -> Piece? {
-        let ranked: [(piece: Piece, rank: Int, score: Double)] = context.pieces.compactMap { piece in
-            guard piece.kind == item.kind, !excluding.contains(piece.id),
-                piece.style?.verdict(for: profile.id) == .typical
-            else { return nil }
+    ) -> Result<Piece, EditResolver.Refusal> {
+        let typical = context.pieces.filter {
+            $0.kind == item.kind && $0.style?.verdict(for: profile.id) == .typical
+        }
+        guard !typical.isEmpty else { return .failure(.init(text: ConversationText.noTypicalPiece(item))) }
+        let free = typical.filter { !excluding.contains($0.id) }
+        guard !free.isEmpty else { return .failure(.init(text: ConversationText.typicalPiecesTaken(item))) }
+        let fitting: [(piece: Piece, score: Double)] = free.compactMap { piece in
             let cell = PieceFit.check(
                 piece, in: layout, variant: context.variant, room: context.room, profile: profile,
                 preferring: item.id)
-            switch cell.verdict {
-            case .fits(let score): return (piece, 0, score)
-            case .fitsAfterMoving(_, let score): return (piece, 1, score)
-            default: return nil
-            }
+            guard case .fits(let score) = cell.verdict else { return nil }
+            return (piece, score)
         }
-        return ranked.min { a, b in
-            if a.rank != b.rank { return a.rank < b.rank }
+        let best = fitting.min { a, b in
             if abs(a.score - b.score) > 1e-12 { return a.score > b.score }
             if a.piece.name != b.piece.name { return a.piece.name < b.piece.name }
             return a.piece.id < b.piece.id
-        }?.piece
+        }
+        guard let best else { return .failure(.init(text: ConversationText.noTypicalPieceFits(item))) }
+        return .success(best.piece)
     }
 }

@@ -277,11 +277,8 @@ struct AddResolutionTests {
         context.report = RuleCatalog.standard.evaluate(prepared: context.room, layout: context.layout)
         let (proposal, item) = try await proposal([add(.plant)], in: context)
         #expect(item.zoneID == nil)
-        guard case .add(let intent) = proposal.requested else {
-            Issue.record("\(proposal.requested)")
-            return
-        }
-        #expect(intent.zoneID == "")
+        // An add names its zone, so an item in none is recorded as the `place` it is.
+        #expect(proposal.requested == .place(item: item))
         #expect((try? proposal.layout.validated(in: context.room.room)) != nil)
     }
 
@@ -300,5 +297,49 @@ struct AddResolutionTests {
         #expect(
             await resolve([add(.armchair, piece: "made-up-flat-chair")], in: context)
                 == .refusal("made-up-flat-chair has no usable size. Open the piece and give it one."))
+    }
+
+    /// `living-rect/good` without its rug.
+    private func bare() throws -> EditResolverContext {
+        var context = try context()
+        context.layout.items.removeAll { $0.kind == .rug }
+        context.report = RuleCatalog.standard.evaluate(prepared: context.room, layout: context.layout)
+        return context
+    }
+
+    @Test func aRugLiesUnderItsZone() async throws {
+        let context = try bare()
+        let (proposal, rug) = try await proposal([add(.rug, zone: "media")], in: context)
+        #expect(rug.zoneID == "media")
+        #expect(proposal.title == "Add \(rug.id)" && proposal.notes.isEmpty)
+        // Under the seats and the coffee table, not beside them.
+        let table = try #require(context.layout.item("coffee-table-1"))
+        #expect(rug.footprint.shape.contains(table.position))
+        for id in ["sofa-1", "armchair-1"] {
+            let seat = try #require(context.layout.item(id))
+            #expect(rug.footprint.shape.distance(to: seat.footprint.shape) < 1e-9, "\(id)")
+        }
+        // A zone in the corner: as near under it as the walls allow.
+        let (_, reading) = try await self.proposal([add(.rug, zone: "reading")], in: context)
+        let chair = try #require(context.layout.item("reading-chair-1"))
+        #expect(reading.footprint.shape.contains(chair.position), "\(reading.position)")
+    }
+
+    @Test func theCriticsRugLiesWhereTheOwnersDoes() async throws {
+        let context = try bare()
+        let (_, rug) = try await proposal([add(.rug, zone: "media")], in: context)
+        #expect(
+            CriticAddPlacer().place(kind: .rug, zoneID: "media", in: context.layout, room: context.room, profile: nil)
+                == rug)
+    }
+
+    @Test func aLampOnTheItemIsNotBesideIt() async throws {
+        let (proposal, lamp) = try await proposal(
+            [add(.tableLamp, beside: "side-table-1")], in: try context(variant: "no-lamps"))
+        let supports = Resting.supports(
+            of: proposal.layout.items, tolerance: RuleConstants.standard.restingTolerance)
+        try #require(supports[lamp.id] == "side-table-1")
+        #expect(proposal.title == "Add \(lamp.id) on side-table-1")
+        #expect(proposal.notes.isEmpty)
     }
 }

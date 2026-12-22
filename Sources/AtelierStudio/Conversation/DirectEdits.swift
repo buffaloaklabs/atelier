@@ -23,13 +23,14 @@ enum DirectEdits {
     /// - `move`: toward a wall, the wall's inward normal reversed, refused when the footprint swept that way never meets
     ///   the wall's segment; toward or away from another item, along the line between their centers; left, right,
     ///   forward or back, along the item's own `right` or `forward`, negated for left and back. The request's distance,
-    ///   else `ConversationConstants.defaultMoveStep`, cut in every direction so the footprint stops at the first wall
+    ///   else `ConversationConstants.defaultMoveStep` with a note that says so, cut in every direction so the footprint stops at the first wall
     ///   whose segment it meets (`WallSweep`), touching its inner face, with a note naming that wall.
     /// - `rotate`: facing an item, an opening's middle or a wall's nearest point, the yaw `RoomDirections.facing` gives;
     ///   a quarter left adds 90°, a quarter right takes 90° away, a half turn adds 180°. `EditApplier` then takes the
     ///   nearest yaw the item may take, or refuses (decision 229).
     /// - `resize`: smaller or larger steps width and depth each by `resizeStepFraction` of the kind's typical span, held
-    ///   in that range and never past a dimension already outside it; a size given replaces only what it names.
+    ///   in that range and never past a dimension already outside it; a size given replaces only what it names, and is
+    ///   refused when a dimension it names is longer than the room's longer side, or higher than its ceiling.
     static func resolve(_ edit: RequestedEdit, in layout: Layout, room: PreparedRoom) -> Outcome {
         switch edit {
         case .move(let itemID, let direction, let distance):
@@ -40,7 +41,7 @@ enum DirectEdits {
             return rotate(item, target: target, in: layout, room: room)
         case .resize(let itemID, let request):
             guard let item = layout.item(itemID) else { return .refused(ConversationText.notInLayout(itemID)) }
-            return resize(item, request: request)
+            return resize(item, request: request, room: room.room)
         case .remove(let itemID):
             guard layout.item(itemID) != nil else { return .refused(ConversationText.notInLayout(itemID)) }
             return .resolved(Resolved(operation: .remove(itemID: itemID), title: "Remove \(itemID)", notes: []))
@@ -87,7 +88,7 @@ enum DirectEdits {
         case .back: unit = -box.forward
         }
         var moved = asked
-        var notes: [String] = []
+        var notes = distance == nil ? [ConversationText.defaultStep] : []
         if let stop = WallSweep.contact(
             of: box, along: unit, walls: room.room.walls, tolerance: room.constants.containmentTolerance),
             stop.distance < asked - 1e-9
@@ -142,7 +143,7 @@ enum DirectEdits {
                 title: ConversationText.turnTitle(item.id, target: target), notes: []))
     }
 
-    private static func resize(_ item: PlacedItem, request: ResizeRequest) -> Outcome {
+    private static func resize(_ item: PlacedItem, request: ResizeRequest, room: Room) -> Outcome {
         let size: ItemSize
         switch request {
         case .smaller, .larger:
@@ -156,6 +157,18 @@ enum DirectEdits {
             }
             size = ItemSize(width: width, depth: depth, height: item.size.height)
         case .size(let width, let depth, let height):
+            let box = room.outlinePolygon.boundingBox
+            let longest = max(box.width, box.depth) + ConversationConstants.boundTolerance
+            if let width, width > longest {
+                return .refused(ConversationText.tooLongForRoom(item.kind, width, "wide", room: box))
+            }
+            if let depth, depth > longest {
+                return .refused(ConversationText.tooLongForRoom(item.kind, depth, "deep", room: box))
+            }
+            let ceiling = room.ceilingPeakHeight ?? room.ceilingHeight
+            if let height, height > ceiling + ConversationConstants.boundTolerance {
+                return .refused(ConversationText.tooTallForRoom(item.kind, height, ceiling: ceiling))
+            }
             size = ItemSize(
                 width: width ?? item.size.width, depth: depth ?? item.size.depth, height: height ?? item.size.height)
             guard size != item.size else { return .refused(ConversationText.alreadyThatSize(item.id)) }

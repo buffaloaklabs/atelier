@@ -134,4 +134,25 @@ struct RestyleResolutionTests {
             [.restyle(profileID: "made-up-baroque", instruction: "")], in: try context(sofaPiece: nil, pieces: []))
         #expect(resolution == .refusal("made-up-baroque is not a style I know."))
     }
+
+    /// Every typical sofa is on another item, or none fits as it stands: the note says which.
+    @Test func theNoteGivesTheTrueReason() async throws {
+        let harbor = try Self.harbor(Self.judged(["japandi": .off]))
+        let low = Self.lowSofa(Self.chosen(typical: ["japandi"]))
+        var taken = try context(sofaPiece: harbor, pieces: [harbor, low])
+        let shelf = try #require(taken.layout.items.firstIndex { $0.id == "bookshelf-1" })
+        taken.layout.items[shelf].pieceID = low.id
+        taken.report = RuleCatalog.standard.evaluate(prepared: taken.room, layout: taken.layout)
+        #expect(
+            try await proposals(taken).first?.notes
+                == ["Every typical sofa in the house is already on another item, so sofa-1 stays as it is."])
+
+        // Grand Sofa fits sofa-1 only after repair moves side-table-1, which a restyle does not do.
+        var grand = try #require(try fixtureCatalog.pieces().pieces.first { $0.id == "grand-sofa" })
+        grand.style = Self.chosen(typical: ["japandi"])
+        let context = try context(sofaPiece: harbor, pieces: [harbor, grand])
+        let proposals = try await proposals(context)
+        #expect(proposals.count == 1)
+        #expect(proposals[0].notes == ["No typical sofa in the house fits as it is in sofa-1's place."])
+    }
 }

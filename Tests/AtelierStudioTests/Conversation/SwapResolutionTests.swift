@@ -21,9 +21,11 @@ struct SwapResolutionTests {
     }
 
     /// The made-up index `Fixtures/studio/suggestion-script.json` installs, read back as Suggest… reads it.
-    private func snapshot(budget: Money? = nil) throws -> SuggestionSnapshot {
+    private func snapshot(
+        budget: Money? = nil, script name: String = "suggestion-script.json"
+    ) throws -> SuggestionSnapshot {
         let store = SuggestionStore(dataDirectory: try temporaryDirectory())
-        let script = try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+        let script = try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/\(name)"))
         try script.install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
         return SuggestionSnapshot(
             products: try store.products(), judgments: try store.judgments(),
@@ -268,6 +270,78 @@ struct SwapResolutionTests {
             #expect(a.notes == b.notes)
             #expect(a.layout == b.layout)
             #expect(a.report == b.report)
+        }
+    }
+
+    /// A real model answers the ceiling as the owner wrote it, "under $800".
+    @Test func aCeilingInTheOwnersWordsFilters() async throws {
+        let snapshot = try snapshot()
+        let context = try context(pieces: try noArmchairs(), suggestions: snapshot)
+        for price in ["under $800", "$800 or less", "800 dollars"] {
+            let proposals = try await proposals(
+                [Self.swap("armchair-1", price: price, words: "under $800")], in: context)
+            for proposal in proposals {
+                #expect(try #require(proposal.suggestion?.product.usdPrice).amount <= 800, "\(price)")
+            }
+        }
+        let two = await EditResolver.resolve(
+            [Self.swap("armchair-1", price: "$300 to $400", words: "between $300 and $400")], in: context)
+        #expect(two == .question(ConversationText.unreadablePrice))
+    }
+
+    @Test func aPieceOnAnotherItemIsNotOffered() async throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let chair = try #require(try fixtureCatalog.pieces().pieces.first { $0.id == "reading-lounge-chair" })
+        let placed = try #require(
+            EditApplier.apply(
+                [.setPiece(itemID: "reading-chair-1", piece: PieceAssignment(chair))],
+                to: try fixtureCatalog.layout(room: "living-rect", variant: "good"), in: room
+            ).layout)
+        let edits = [Self.swap("armchair-1", words: "another chair")]
+        #expect(try await proposals(edits, in: try context(pieces: [chair])).count == 1)
+        guard case .refusal = await EditResolver.resolve(edits, in: try context(placed, pieces: [chair])) else {
+            Issue.record("The chair on reading-chair-1 was offered for armchair-1")
+            return
+        }
+    }
+
+    /// Size words bound a product as they bound a house piece: narrower than sofa-1's 2.2 m is at most 2.05 m.
+    @Test func sizeWordsBoundIndexProducts() async throws {
+        let edits = [Self.swap("sofa-1", sizeWords: [.narrower], words: "narrower")]
+        let context = try context(
+            pieces: [], suggestions: try snapshot(script: "conversation-suggestion-script.json"))
+        let proposals = try await proposals(edits, in: context)
+        #expect(proposals.contains { $0.title.hasPrefix("Import Example Loft") })
+        for proposal in proposals {
+            let size = try #require(proposal.suggestion).orientedSize
+            #expect(try #require(size.width) <= 2.05 + 1e-9, "\(proposal.title)")
+        }
+    }
+
+    /// An import is shown over the session's layout, so it is checked there, not where the request's direct edits put
+    /// the item.
+    @Test func anImportIsCheckedOnTheSessionsLayout() async throws {
+        let context = try context(pieces: [], suggestions: try snapshot())
+        let edits = [Self.swap("armchair-1", words: "another chair")]
+        let alone = try await proposals(edits, in: context)
+        let crowded = try await proposals(
+            [.move(itemID: "armchair-1", direction: .towardItem(itemID: "coffee-table-1"), distance: 1)] + edits,
+            in: context)
+        #expect(crowded.map(\.action) == alone.map(\.action))
+        // An item the request unlocks still finds its products.
+        var locked = context
+        let index = try #require(locked.layout.items.firstIndex { $0.id == "armchair-1" })
+        locked.layout.items[index].locked = true
+        let unlocked = try await proposals([.unlock(itemID: "armchair-1")] + edits, in: locked)
+        #expect(unlocked.map(\.action) == alone.map(\.action))
+    }
+
+    /// Words that name one axis twice take the last, the same on every run.
+    @Test func sizeWordsApplyInTheirOrder() throws {
+        let sofa = try #require(try fixtureCatalog.layout(room: "living-rect", variant: "good").item("sofa-1"))
+        for _ in 0..<20 {
+            #expect(abs(SwapResolution.constrainedItem(sofa, [.larger, .narrower]).size.width - 2.05) < 1e-9)
+            #expect(abs(SwapResolution.constrainedItem(sofa, [.narrower, .larger]).size.width - 2.35) < 1e-9)
         }
     }
 }

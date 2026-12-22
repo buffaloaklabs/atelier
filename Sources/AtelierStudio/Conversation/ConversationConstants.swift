@@ -11,6 +11,12 @@ public enum ConversationConstants {
     /// The least an alternative arrangement stands from the current layout and from each other, in meters, by
     /// `Diversity.difference`.
     public static let alternativeMinimumDifference = 0.5
+    /// What an alternative arrangement also does to at least one item it may move: move its center this far, in meters,
+    /// or turn it `alternativeMinimumTurn`. `Diversity.difference` adds 1 m for an anchor against another wall, which a
+    /// nudge of a few inches can do alone.
+    public static let alternativeMinimumMove = 0.5
+    /// In degrees.
+    public static let alternativeMinimumTurn = 45.0
     /// The least share of the current plain score an alternative arrangement keeps.
     public static let alternativeScoreShare = 0.95
     /// The most alternative arrangements one request offers.

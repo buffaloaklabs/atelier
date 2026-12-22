@@ -16,7 +16,8 @@ enum AlternativeResolution {
     /// Solves the derived intent with `context.solverOptions` and `context.alternativeSeed`, under the layout's profile.
     /// Offers up to `maximumAlternatives` layouts, in the solver's order, that are valid, score at least
     /// `alternativeScoreShare` of `base`'s plain score (`PieceFit.plainScore`), and stand at least
-    /// `alternativeMinimumDifference` from `base` and from each other (`difference(_:_:of:room:)`), each judged as
+    /// `alternativeMinimumDifference` from `base` and from each other (`difference(_:_:of:room:)`), with at least one
+    /// scoped item moved `alternativeMinimumMove` or turned `alternativeMinimumTurn` (`isRearranged`), each judged as
     /// `EditApplier` makes it from `base`. Each is `PoseOperations` for the scoped items, kept only when
     /// `PoseOperations.matches` holds and every other item stands exactly as it did.
     ///
@@ -39,7 +40,10 @@ enum AlternativeResolution {
                 arrangements, after: [], title: ConversationText.anotherArrangement(scope),
                 stepName: EditSession.stepName(requested), requested: requested, in: over)
             return made.isEmpty
-                ? .refusal(ConversationText.noAlternative(scope, isValid: over.report.isValid)) : .proposals(made)
+                ? .refusal(
+                    ConversationText.noAlternative(
+                        scope, isValid: over.report.isValid, sessionIsValid: context.report.isValid))
+                : .proposals(made)
         }
     }
 
@@ -75,7 +79,8 @@ enum AlternativeResolution {
                 arrangements, after: [setPurpose], title: "\(title) and rearrange it", stepName: stepName,
                 requested: requested, in: over)
             if !made.isEmpty { return .proposals(made) }
-            note = ConversationText.noArrangement(.zone(id: zoneID))
+            note = ConversationText.noArrangement(
+                .zone(id: zoneID), isValid: over.report.isValid, sessionIsValid: context.report.isValid)
         case .nothingToArrange(let words): note = words
         }
         switch EditResolver.proposal(
@@ -99,6 +104,17 @@ enum AlternativeResolution {
         return Diversity.difference(
             only(first), only(second), room: room,
             anchorIDs: Set(derived.intent.items.filter(\.isAnchor).map(\.id)))
+    }
+
+    /// Whether some item of `itemIDs` stands at least `alternativeMinimumMove` from where the other layout has it, or
+    /// is turned at least `alternativeMinimumTurn` from it.
+    static func isRearranged(_ first: Layout, _ second: Layout, itemIDs: [String]) -> Bool {
+        itemIDs.contains { id in
+            guard let a = first.item(id), let b = second.item(id) else { return false }
+            return a.position.distance(to: b.position) >= ConversationConstants.alternativeMinimumMove - 1e-9
+                || DirectEdits.turn(from: a.yawDegrees, to: b.yawDegrees)
+                    >= ConversationConstants.alternativeMinimumTurn - 1e-9
+        }
     }
 
     /// One arrangement that may be offered: the operations that make it, and the items they move or turn.
@@ -166,6 +182,7 @@ enum AlternativeResolution {
                 offered.allSatisfy({
                     difference(applied, $0, of: derived, room: room)
                         >= ConversationConstants.alternativeMinimumDifference
+                        && isRearranged(applied, $0, itemIDs: derived.scopedItemIDs)
                 })
             else { continue }
             let report = RuleCatalog.standard.evaluate(

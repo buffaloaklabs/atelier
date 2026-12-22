@@ -553,4 +553,82 @@ struct AlternativeResolutionTests {
             }
         }
     #endif
+
+    // MARK: - How far
+
+    /// Whether some item of `ids` moved at least 0.5 m or turned at least 45° from `base`.
+    private func moves(_ layout: Layout, from base: Layout, _ ids: [String]) throws -> Bool {
+        try ids.contains { id in
+            let before = try #require(base.item(id))
+            let after = try #require(layout.item(id))
+            return before.position.distance(to: after.position) >= 0.5 - 1e-9
+                || DirectEdits.turn(from: before.yawDegrees, to: after.yawDegrees) >= 45 - 1e-9
+        }
+    }
+
+    /// Four inches toward the wall changes which wall a chair stands against, and is no other arrangement.
+    @Test func aNudgeIsNotAnotherArrangement() async throws {
+        let context = try context()
+        let nudged = try changing(context.layout, "reading-chair-1") { $0.position.x -= 0.1016 }
+        let derived = try #require(
+            LayoutIntent.derive(
+                from: context.layout, scope: .item(id: "reading-chair-1"), in: context.room, profile: nil))
+        let report = RuleCatalog.standard.evaluate(prepared: context.room, layout: nudged)
+        #expect(report.isValid && PieceFit.plainScore(report) >= 0.95 * PieceFit.plainScore(context.report))
+        try #require(
+            AlternativeResolution.difference(context.layout, nudged, of: derived, room: context.room) >= 0.5)
+        guard
+            case .refusal = await alternatives(
+                .item(id: "reading-chair-1"), in: context, solve: returning([nudged], in: context.room))
+        else {
+            Issue.record("A nudge of 4 inches was offered")
+            return
+        }
+    }
+
+    @Test func everyArrangementMovesAnItemHalfAMeterOrTurnsItAnEighth() async throws {
+        let context = try context()
+        for (scope, ids) in [
+            (AlternativeScope.item(id: "reading-chair-1"), ["reading-chair-1"]),
+            (.zone(id: "reading"), ["reading-chair-1", "floor-lamp-1"]),
+        ] {
+            guard case .proposals(let made) = await alternatives(scope, in: context) else { continue }
+            for proposal in made {
+                #expect(try moves(proposal.layout, from: context.layout, ids), "\(scope)")
+            }
+        }
+    }
+
+    /// The layout is sound: the request's own move is what fails.
+    @Test func aFailureOfTheRequestsOwnIsNotTheLayouts() async throws {
+        let context = try context()
+        let crowd = RequestedEdit.move(
+            itemID: "armchair-1", direction: .towardItem(itemID: "coffee-table-1"), distance: 1)
+        let reason = "The rest of this request makes the layout fail a hard rule."
+        for (search, words) in [
+            (
+                RequestedEdit.tryAlternative(scope: .item(id: "plant-1")),
+                "No other arrangement of plant-1 scores within 5% of this one. \(reason)"
+            ),
+            (
+                .changeZoneIntent(zoneID: "reading", purpose: .work),
+                "No other arrangement of the reading zone scores within 5% of this one. \(reason)"
+            ),
+        ] {
+            let made = try proposals(
+                await EditResolver.resolve(
+                    [crowd, search], in: context, shouldStop: { false }, solve: returning([], in: context.room)))
+            #expect(made.first?.notes.last == words)
+        }
+        let failing = try self.context(fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing"))
+        let alone = try proposals(
+            await AlternativeResolution.changeZone(
+                zoneID: "reading", purpose: .work, base: failing.layout, in: failing, shouldStop: { false },
+                solve: returning([], in: failing.room)))
+        #expect(
+            alone.first?.notes == [
+                "No other arrangement of the reading zone scores within 5% of this one. This layout fails a hard rule; "
+                    + "repair it first."
+            ])
+    }
 }

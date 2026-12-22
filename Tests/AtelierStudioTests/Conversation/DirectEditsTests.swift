@@ -82,7 +82,7 @@ struct DirectEditsTests {
         #expect(abs(after.position.z - (3.2 - ConversationConstants.defaultMoveStep)) < 1e-9)
         #expect(abs(after.position.x - 1.8) < 1e-9)
         #expect(proposal.title == "Move coffee-table-1 6″ forward")
-        #expect(proposal.notes.isEmpty)
+        #expect(proposal.notes == ["With no length given, a move is 6″."])
     }
 
     @Test func aMoveTowardAWallStopsAtTheWall() async throws {
@@ -399,5 +399,38 @@ struct DirectEditsTests {
                 == .refusal(
                     "sofa-1 is locked. Unlock it first, or ask to unlock it. Found nothing for the swap of armchair-1. "
                         + "One request at a time: ask for the new floor lamp after keeping this."))
+    }
+
+    /// A size no room of this one holds is refused in words; living-rect is 4.27 m by 4.88 m under a 2.44 m ceiling.
+    @Test func aSizeTheRoomCannotHoldIsRefused() async throws {
+        let context = try context()
+        let cases: [(ResizeRequest, String)] = [
+            (
+                .size(width: 121.92, depth: nil, height: nil),
+                "The room is 14′ 0″ × 16′ 0″; a sofa 400′ 0″ wide does not fit."
+            ),
+            (.size(width: nil, depth: 6, height: nil), "The room is 14′ 0″ × 16′ 0″; a sofa 19′ 8″ deep does not fit."),
+            (.size(width: nil, depth: nil, height: 3), "The ceiling is 8′ 0″ high; a sofa 9′ 10″ tall does not fit."),
+        ]
+        for (request, words) in cases {
+            #expect(
+                await EditResolver.resolve([.resize(itemID: "sofa-1", request: request)], in: context)
+                    == .refusal(words))
+        }
+        // One dimension the owner did not name is not judged, and one the room holds is taken.
+        let tall = try self.context(try good(changing: "sofa-1") { $0.size.height = 3 })
+        let named = try await onlyProposal(
+            [.resize(itemID: "sofa-1", request: .size(width: 2.0, depth: nil, height: nil))], in: tall)
+        #expect(try item("sofa-1", in: named.layout).size.width == 2.0)
+    }
+
+    /// The note of a dropped second search is not lost when the first finds nothing and nothing was asked directly.
+    @Test func aDroppedSearchIsSaidWhenTheOtherFindsNothing() throws {
+        let context = try context()
+        let note = "One request at a time: ask for the new floor lamp after keeping this."
+        let resolution = EditResolver.finish(
+            .proposals([]), of: .tryAlternative(scope: .room), direct: EditResolver.directPart([], in: context),
+            dropped: [note], in: context)
+        #expect(resolution == .refusal("Found nothing for another arrangement of the room. \(note)"))
     }
 }

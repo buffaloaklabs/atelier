@@ -193,11 +193,13 @@ public enum PiecePlacing {
     /// offered the proposer's poses beside each of them (`Relationship.beside`, either side), then the plain search's
     /// poses, the nearest to any of them first; accepted places rank by the gap from the new footprint to the nearest
     /// of theirs, then by score. IDs the layout does not hold are passed over, and with none left the places rank by
-    /// score alone. Decision 492's acceptance stands either way. A size that is not finite and positive finds no
+    /// score alone. With `under`, a rug is instead first offered the middle of the rectangle those items want under them
+    /// (`SizeChooser.rugFrame`), squared to it both ways, and the nearest place to it inside the room's bounding box;
+    /// places then rank by how far the rug's center is from that middle. Decision 492's acceptance stands either way. A size that is not finite and positive finds no
     /// room, in the piece's bad-size words when `pieceID` is given.
     public static func findRoom(
         kind: FurnitureKind, size: ItemSize, pieceID: String?, zoneID: String, nearAny: [String],
-        in layout: Layout, room: PreparedRoom, profile: DesignProfile?,
+        under served: [String] = [], in layout: Layout, room: PreparedRoom, profile: DesignProfile?,
         options: SearchOptions = .standard, shouldStop: () -> Bool = { false }
     ) -> Found {
         guard isUsable(size) else {
@@ -206,8 +208,10 @@ public enum PiecePlacing {
         var template = ItemFactory.item(kind: kind, at: room.room.outlinePolygon.centroid, in: layout)
         template.zoneID = zoneID.isEmpty ? nil : zoneID
         let anchors = nearAny.compactMap { layout.item($0) }
+        let middle = kind == .rug ? rugMiddle(under: served.compactMap { layout.item($0) }, size: size) : nil
         let gapToAnchors = { (item: PlacedItem) -> Double in
-            anchors.map { item.footprint.shape.distance(to: $0.footprint.shape) }.min() ?? 0
+            if let middle { return item.position.distance(to: middle.position) }
+            return anchors.map { item.footprint.shape.distance(to: $0.footprint.shape) }.min() ?? 0
         }
         let before = Set(hardFailures(in: layout, room: room, profile: profile))
         let directions = RoomDirections(room.room)
@@ -225,7 +229,7 @@ public enum PiecePlacing {
                 for: intent, size: size, relationships: [], placed: layout.items, in: room, directions: directions,
                 generator: &generator, limit: options.poseLimit, profile: profile
             ).poses
-            if !anchors.isEmpty {
+            if !anchors.isEmpty || middle != nil {
                 // Nearest first, so the search does not end on far places before it judges the near ones.
                 let gaps = poses.map { pose in
                     PoseProposer.placedItem(intent, size: size, at: pose, placed: layout.items, in: room)
@@ -248,6 +252,7 @@ public enum PiecePlacing {
                         limit: options.poseLimit, profile: profile
                     ).poses.filter { !beside.contains($0) }
                 }
+                if let middle { beside += rugPoses(at: middle, size: size, room: room.room, directions: directions) }
                 poses = beside + poses.filter { !beside.contains($0) }
             }
             for pose in poses {
@@ -305,6 +310,38 @@ public enum PiecePlacing {
     }
 
     // MARK: Helpers
+
+    /// The middle and yaw of the rectangle `items` want under them: a table whole, a seat's or a bed's front.
+    private static func rugMiddle(under items: [PlacedItem], size: ItemSize) -> Pose? {
+        let range = { (value: Double) in LengthRange(min: value, max: value) }
+        let rug = ItemIntent(
+            id: "rug", kind: .rug, zoneID: "", widthRange: range(size.width), depthRange: range(size.depth),
+            heightRange: range(size.height), required: false, isAnchor: false, mount: .floor)
+        let members = items.map { item in
+            (item: item, legs: item.kind.isSeating || item.kind == .bed ? Relationship.RugLegs.front : .all)
+        }
+        return SizeChooser.rugFrame(for: rug, serving: members).map {
+            Pose(position: $0.center, yawDegrees: $0.yawDegrees)
+        }
+    }
+
+    /// A rug at `middle`, turned as its rectangle and a quarter more, each there and as near there as keeps it inside
+    /// the room's bounding box.
+    private static func rugPoses(at middle: Pose, size: ItemSize, room: Room, directions: RoomDirections) -> [Pose] {
+        let bounds = room.outlinePolygon.boundingBox
+        let yaws = [0.0, 90.0].map { directions.nearest(to: Angle.normalized(middle.yawDegrees + $0)).yaw }
+        let there = yaws.map { Pose(position: middle.position, yawDegrees: $0) }
+        let inside = there.compactMap { pose -> Pose? in
+            let box = OrientedBox(
+                center: pose.position, width: size.width, depth: size.depth, yawDegrees: pose.yawDegrees)
+            let extent = BoundingBox(enclosing: box.corners)
+            guard extent.width <= bounds.width, extent.depth <= bounds.depth else { return nil }
+            let x = min(max(pose.position.x, bounds.min.x + extent.width / 2), bounds.max.x - extent.width / 2)
+            let z = min(max(pose.position.z, bounds.min.z + extent.depth / 2), bounds.max.z - extent.depth / 2)
+            return Pose(position: Vec2(x: x, z: z), yawDegrees: pose.yawDegrees)
+        }
+        return there + inside.filter { !there.contains($0) }
+    }
 
     /// Each failing hard finding as one string: its rule and the items, openings and features it names.
     static func hardFailures(in layout: Layout, room: PreparedRoom, profile: DesignProfile?) -> [String] {

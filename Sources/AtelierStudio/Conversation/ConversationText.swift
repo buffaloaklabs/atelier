@@ -48,6 +48,30 @@ public enum ConversationText {
         }
     }
 
+    /// The note on a move whose request gave no length: "With no length given, a move is 6″."
+    public static let defaultStep =
+        "With no length given, a move is \(length(ConversationConstants.defaultMoveStep))."
+
+    /// "The room is 14′ 0″ × 16′ 0″; a dresser 400′ 0″ wide does not fit."
+    public static func tooLongForRoom(
+        _ kind: FurnitureKind, _ length: Double, _ dimension: String, room: BoundingBox
+    ) -> String {
+        "The room is \(Length.feetAndInches(room.width)) × \(Length.feetAndInches(room.depth)); "
+            + "\(withArticle(kind)) \(Length.feetAndInches(length)) \(dimension) does not fit."
+    }
+
+    /// "The ceiling is 8′ 0″ high; a dresser 9′ 0″ tall does not fit."
+    public static func tooTallForRoom(_ kind: FurnitureKind, _ height: Double, ceiling: Double) -> String {
+        "The ceiling is \(Length.feetAndInches(ceiling)) high; \(withArticle(kind)) "
+            + "\(Length.feetAndInches(height)) tall does not fit."
+    }
+
+    /// "a dresser", "an armchair".
+    private static func withArticle(_ kind: FurnitureKind) -> String {
+        let words = kind.lowercaseWords.joined(separator: " ")
+        return (words.first.map { "aeiou".contains($0) } == true ? "an " : "a ") + words
+    }
+
     /// "Stopped at wall-2, 1′ 0″ short of what was asked."
     public static func stoppedAtWall(_ wallID: String, short: Double) -> String {
         "Stopped at \(wallID), \(length(short)) short of what was asked."
@@ -104,10 +128,13 @@ public enum ConversationText {
         "\(name) is already on \(itemID)."
     }
 
-    /// An add's title: "Add armchair-2", "Add armchair-2 beside sofa-1", "Add Harbor Sofa as sofa-2".
-    public static func addTitle(_ itemID: String, piece: String?, beside: String?) -> String {
+    /// An add's title: "Add armchair-2", "Add armchair-2 beside sofa-1", "Add table-lamp-2 on side-table-1", "Add Harbor
+    /// Sofa as sofa-2".
+    public static func addTitle(_ itemID: String, piece: String?, beside: String?, on support: String? = nil)
+        -> String
+    {
         let what = piece.map { "\($0) as \(itemID)" } ?? itemID
-        return "Add \(what)" + (beside.map { " beside \($0)" } ?? "")
+        return "Add \(what)" + (support.map { " on \($0)" } ?? beside.map { " beside \($0)" } ?? "")
     }
 
     /// The note on an add asked for beside an item and placed out of its reach: "Nothing fit beside sofa-1; this is
@@ -169,13 +196,22 @@ public enum ConversationText {
         return "No other arrangement of \(scopeName(scope)) scores within \(percent)% of this one."
     }
 
-    /// `noArrangement(_:)` with "Ask again to search with another seed.", or, when the layout itself is not valid, with
-    /// "This layout fails a hard rule; repair it first.", since no arrangement of the scope may clear that failure
-    /// (decision 1210).
-    public static func noAlternative(_ scope: AlternativeScope, isValid: Bool) -> String {
-        noArrangement(scope)
-            + (isValid
-                ? " Ask again to search with another seed." : " This layout fails a hard rule; repair it first.")
+    /// `noArrangement(_:)`, and, when the layout arranged is not valid, why another seed may find none either: "This
+    /// layout fails a hard rule; repair it first." when the session's layout fails one itself, else "The rest of this
+    /// request makes the layout fail a hard rule." (decisions 1210 and 1211).
+    public static func noArrangement(_ scope: AlternativeScope, isValid: Bool, sessionIsValid: Bool) -> String {
+        if isValid { return noArrangement(scope) }
+        return noArrangement(scope)
+            + (sessionIsValid
+                ? " The rest of this request makes the layout fail a hard rule."
+                : " This layout fails a hard rule; repair it first.")
+    }
+
+    /// `noArrangement(_:isValid:sessionIsValid:)`, with "Ask again to search with another seed." when the layout
+    /// arranged is valid (decision 1210).
+    public static func noAlternative(_ scope: AlternativeScope, isValid: Bool, sessionIsValid: Bool) -> String {
+        noArrangement(scope, isValid: isValid, sessionIsValid: sessionIsValid)
+            + (isValid ? " Ask again to search with another seed." : "")
     }
 
     /// Why nothing in `scope` may be arranged when the request's direct edits placed all of it that could move:
@@ -302,6 +338,19 @@ public enum ConversationText {
 
     /// Why Keep wrote nothing (decision 1214).
     public static let stale = "The layout has changed since this was proposed. Ask again."
+    /// Why a proposal of an earlier layout cannot be shown or kept, on its card (decision 1214).
+    public static let outOfDate = "Out of date: the layout has changed since this was proposed. Ask again."
+
+    /// Why Keep wrote nothing when its step was refused or left the layout invalid: "Nothing was kept. sofa-1 is locked.
+    /// Unlock it first, or ask to unlock it." (decision 1214).
+    public static func notKept(_ reason: String) -> String {
+        "Nothing was kept. \(reason)"
+    }
+
+    /// Why Import… started nothing: the product has left the index, or its source may no longer show it.
+    public static func noLongerSuggested(_ productName: String) -> String {
+        "\(productName) is no longer among the suggestions. Ask again."
+    }
 
     /// "Importing Shell Lounge Chair; Use for armchair-1 when it is saved." (decision 1214).
     public static func importing(_ productName: String, itemID: String) -> String {
@@ -358,6 +407,17 @@ public enum ConversationText {
     /// "No typical sofa in the house for sofa-1; Suggest… may find one." (decision 1208).
     public static func noTypicalPiece(_ item: PlacedItem) -> String {
         "No typical \(item.kind.lowercaseWords.joined(separator: " ")) in the house for \(item.id); Suggest… may find one."
+    }
+
+    /// "Every typical sofa in the house is already on another item, so sofa-1 stays as it is." (decision 1208).
+    public static func typicalPiecesTaken(_ item: PlacedItem) -> String {
+        "Every typical \(item.kind.lowercaseWords.joined(separator: " ")) in the house is already on another item, "
+            + "so \(item.id) stays as it is."
+    }
+
+    /// "No typical sofa in the house fits as it is in sofa-1's place." (decision 1208).
+    public static func noTypicalPieceFits(_ item: PlacedItem) -> String {
+        "No typical \(item.kind.lowercaseWords.joined(separator: " ")) in the house fits as it is in \(item.id)'s place."
     }
 
     /// "The layout already follows Japandi." (decision 1208).
