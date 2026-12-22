@@ -21,6 +21,9 @@ public struct RenderCommand: ParsableCommand {
     @Flag(help: "Evaluate the design rules, and draw clearances and violations.")
     var report = false
 
+    @Flag(help: "With --report, draw the violations as if no finding were ignored in the layout.")
+    var noIgnores = false
+
     @Flag(help: "With --report, draw every clearance zone and walkway, not only those of findings that did not pass.")
     var allClearances = false
 
@@ -45,7 +48,7 @@ public struct RenderCommand: ParsableCommand {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case room, layout, output, report, allClearances, dimensions, ticks, scale, look, theme
+        case room, layout, output, report, noIgnores, allClearances, dimensions, ticks, scale, look, theme
     }
 
     public func validate() throws {
@@ -55,6 +58,9 @@ public struct RenderCommand: ParsableCommand {
         }
         guard !report || layout != nil else {
             throw ArgumentParser.ValidationError("--report needs a layout.")
+        }
+        guard !noIgnores || report else {
+            throw ArgumentParser.ValidationError("--no-ignores needs --report.")
         }
         guard scale.isFinite, scale > 0 else {
             throw ArgumentParser.ValidationError("--scale must be a positive number.")
@@ -93,7 +99,10 @@ public struct RenderCommand: ParsableCommand {
             print(error.description, to: &errors)
             throw ExitCode(2)
         }
-        let ruleReport = report ? loadedLayout.map { RuleCatalog.standard.evaluate(room: loadedRoom, layout: $0) } : nil
+        let ignores: IgnorePolicy = noIgnores ? .none : .layout
+        let ruleReport =
+            report
+            ? loadedLayout.map { RuleCatalog.standard.evaluate(room: loadedRoom, layout: $0, ignores: ignores) } : nil
         let scene = PlanSceneBuilder.build(
             room: loadedRoom, layout: loadedLayout, report: ruleReport,
             options: PlanOptions(
