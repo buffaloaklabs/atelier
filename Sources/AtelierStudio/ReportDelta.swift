@@ -8,8 +8,11 @@ import Foundation
 /// identity repair uses (`ARCHITECTURE.md`, "What a repair may cost a soft rule"); findings with the same identity pair
 /// up in report order. A finding present on one side only counts as passing (or absent) on the other.
 ///
-/// Ignoring a failing finding is not a fix and restoring one is not a new failure, so both are `unchanged`. An ignored
-/// finding that an edit made worse is a new failure when it fails (decision 1412).
+/// Ignoring a failing finding is not a fix and restoring one is not a new failure, so both are `unchanged`, as is a
+/// finding ignored in both reports, whatever its score did. Restoring moves nothing, so an ignored finding that fails
+/// again is restored only when its identity (`RuleReport.findingIdentities`) is the same and the later report does not
+/// hold its ignore as `worse`; one an edit brought back, worse or under another telling key, is a new failure (decision
+/// 1412).
 ///
 /// Both reports must have run the soft rules: a `.hardOnly` or `.firstHardFailure` report has a soft score of 0 that is
 /// not a score, so the caller does not build a delta from it, and `init` stops on one (`precondition`).
@@ -82,26 +85,31 @@ public struct ReportDelta: Sendable, Equatable {
         for (index, finding) in before.findings.enumerated() {
             waiting[Identity(finding), default: []].append((index, finding))
         }
-        let identities = after.findingIdentities
+        let earlierIdentities = before.findingIdentities
+        let laterIdentities = after.findingIdentities
         let worsened = Set((after.ignores ?? []).filter { $0.outcome == .worse }.map(\.identity))
         var paired: [(change: FindingChange, rule: Int, index: Int)] = []
         for (index, finding) in after.findings.enumerated() {
             let identity = Identity(finding)
             var earlier: RuleFinding?
+            var isSameSituation = false
             if var queue = waiting[identity], !queue.isEmpty {
-                earlier = queue.removeFirst().finding
+                let partner = queue.removeFirst()
+                earlier = partner.finding
                 waiting[identity] = queue
+                let later = laterIdentities[index]
+                isSameSituation = earlierIdentities[partner.index] == later && !(later.map(worsened.contains) ?? false)
             }
             let change = FindingChange(
                 change: ReportDelta.change(
-                    before: earlier, after: finding, gotWorse: identities[index].map(worsened.contains) ?? false),
+                    before: earlier, after: finding, isSameSituation: isSameSituation),
                 before: earlier, after: finding)
             paired.append((change, ruleOrder[finding.ruleID] ?? Int.max, index))
         }
         for (identity, queue) in waiting {
             for (index, finding) in queue {
                 let change = FindingChange(
-                    change: ReportDelta.change(before: finding, after: nil, gotWorse: false), before: finding,
+                    change: ReportDelta.change(before: finding, after: nil, isSameSituation: false), before: finding,
                     after: nil)
                 paired.append((change, ruleOrder[identity.ruleID] ?? Int.max, index))
             }
@@ -124,12 +132,14 @@ public struct ReportDelta: Sendable, Equatable {
         findings.filter { $0.change != .unchanged }
     }
 
-    /// `gotWorse` says the later report holds the finding's ignore as `worse`: it came back, rather than being restored.
-    private static func change(before: RuleFinding?, after: RuleFinding?, gotWorse: Bool) -> Change {
+    /// `isSameSituation` says the finding's identity is the same in both reports and its ignore is not `worse`, so an
+    /// ignored finding failing again was restored rather than brought back by an edit.
+    private static func change(before: RuleFinding?, after: RuleFinding?, isSameSituation: Bool) -> Change {
         let failedBefore = before?.status == .fail
         let failsAfter = after?.status == .fail
-        if failedBefore && after?.status == .ignored { return .unchanged }
-        if failsAfter && before?.status == .ignored && !gotWorse { return .unchanged }
+        let ignoredBefore = before?.status == .ignored
+        if after?.status == .ignored && (failedBefore || ignoredBefore) { return .unchanged }
+        if failsAfter && ignoredBefore && isSameSituation { return .unchanged }
         let isHard = (after ?? before)?.severity == .hard
         if failsAfter && !failedBefore { return isHard ? .newHardFailure : .newSoftFailure }
         if failedBefore && !failsAfter { return .fixed }

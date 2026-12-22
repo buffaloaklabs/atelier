@@ -116,9 +116,8 @@ struct IgnoredFindingRowsTests {
         let (room, _, ignored) = try IgnoredFixture.ignoredSwing()
         let row = try #require(
             IgnoredFindingRows.rows(layout: ignored, report: IgnoredFixture.report(room, ignored)).first)
-        let value = FindingText.value(try #require(row.ignore.value), unit: .meters)
         #expect(
-            IgnoredFindingText.detail(row, timeZone: utc) == "\(value) reach into the swing · ignored Dec 21")
+            IgnoredFindingText.detail(row, timeZone: utc) == "0′ 5½″ reach into the swing · ignored Dec 21")
         let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
         #expect(IgnoredFindingText.detail(row, timeZone: tokyo).hasSuffix("ignored Dec 22"))
     }
