@@ -361,7 +361,8 @@ struct ClosetRegionsTests {
             room: hall, layout: layout, report: RuleCatalog.standard.evaluate(room: hall, layout: layout),
             options: PlanOptions(look: .blueprint))
         #expect(scene.elements.filter { $0.style == .closetFloor }.count == 1)
-        #expect(scene.elements.filter { $0.style == .closetWall }.count == 1)
+        // The outline is open at both doorways, which a low ceiling leaves where they are (decision 1435).
+        #expect(scene.elements.filter { $0.style == .closetWall }.count == 2)
     }
 
     // MARK: - A closet with an item in it
