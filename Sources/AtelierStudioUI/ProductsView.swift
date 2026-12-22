@@ -124,11 +124,11 @@
             .onAppear { budgetText = state.roomBudgetText }
             .onChange(of: state.roomBudgetText) { budgetText = state.roomBudgetText }
             .onChange(of: state.variant) { budgetText = state.roomBudgetText }
-            // While the budget is typed, the Edit menu's Undo and Redo go to its text (decision 259).
-            .onChange(of: isBudgetFocused) { model.isEditingText = isBudgetFocused }
-            .onDisappear { if isBudgetFocused { model.isEditingText = false } }
+            // While the budget is typed, the Edit menu's Undo and Redo go to its text (decision 259); once Products
+            // closes there is no state to mark, so they reach the layout again.
+            .onChange(of: isBudgetFocused) { model.products?.isEditingBudget = isBudgetFocused }
             .confirmationDialog(
-                ProductPlanText.importAllQuestion(state.importAllAsked?.count ?? 0), isPresented: asksToImportAll,
+                ProductPlanText.importAllQuestion(state.importAllAskedCount), isPresented: asksToImportAll,
                 presenting: state.importAllAsked
             ) { asked in
                 Button("Start Imports") { model.confirmImportAll(asked) }

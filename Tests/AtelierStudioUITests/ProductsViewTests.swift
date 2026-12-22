@@ -173,6 +173,10 @@
             for scheme in [ColorScheme.light, .dark] {
                 for (name, row) in rows {
                     let drawn = try draw(row, scheme)
+                    // Under its heading, each row says something: a line of text at least.
+                    let heading = try draw(
+                        Card(padding: 12) { ProductRowHeading(model: model, row: row, isSelected: false) }, scheme)
+                    #expect(drawn.height >= heading.height + 20, "\(name), \(scheme): nothing under the heading")
                     #expect(drawn.colors > 20, "\(name), \(scheme): blank")
                     #expect(drawn.width == 440, "\(name), \(scheme): \(drawn.width) wide")
                 }
@@ -271,6 +275,8 @@
             #expect(model.isPresentingSheet)
             model.cancelImportAll()
             #expect(model.products?.importAllAsked == nil && model.listingRows.isEmpty)
+            // The question's title still counts them as it goes away.
+            #expect(model.products?.importAllAskedCount == count)
             model.askToImportAll()
             // The dialog clears its state as it goes down, then hands over what it asked about.
             model.cancelImportAll()
@@ -282,15 +288,66 @@
             await model.waitForListing()
         }
 
+        /// An expired product, shown because it is pinned, with its source's credit, under the layout's profile.
         @Test func thePlansCreditsExpiryAndProfileReachTheRows() async throws {
-            let model = try await openProducts()
+            let playbook = try Playbook.load(from: repoRoot.appending(path: "Playbook"))
+            let house = try smallFixtureHouse()
+            let model = StudioModel(house: house, playbook: playbook)
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            try await StudioSuggestionsTests.installLamps(in: store, daysAgo: 35)
+            model.suggestionStore = store
+            model.pieceFitChecker = StudioProductsTests.fits
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("good")
+            await model.apply(.setProfile(profileID: "japandi"))
+            await model.waitForQueuedCommits()
+            let expired = try #require(
+                try store.products().first { product in
+                    product.kind == .sofa && product.sources.contains { $0.source == "example-lamps" }
+                })
+            try store.setPin(
+                expired.id,
+                for: SuggestionItemKey(
+                    house: house.url.lastPathComponent, room: "living-rect", variant: "good", itemID: "sofa-1"),
+                keepingItems: Set(try #require(model.session?.layout).items.map(\.id)))
+            model.enterProducts()
+            await model.waitForProductPlan()
             let state = try #require(model.products)
-            #expect(state.footer?.hasSuffix("Prices as last seen; check the page.") == true)
-            #expect(state.expired.isEmpty)
-            #expect(state.rowContext("no-such-product", isExpired: true).isExpired)
+            #expect(state.expired.contains(expired.id))
+            let current = Set(
+                try store.products().filter { $0.sources.allSatisfy { $0.source == "made-up" } }.map(\.id))
+            #expect(!current.isEmpty && state.expired.isDisjoint(with: current))
+            #expect(state.credits[expired.id] == ["Products from Example Lamps"])
+            #expect(state.footer?.contains("Products from Example Lamps") == true)
+            #expect(state.profile?.id == "japandi")
+            let context = state.rowContext(expired.id, isExpired: state.expired.contains(expired.id))
+            #expect(context.isExpired && context.profile?.id == "japandi" && context.now == state.now)
+            #expect(context.credits == ["Products from Example Lamps"])
             #expect(model.canExportShoppingList)
             model.leaveProducts()
             #expect(!model.canExportShoppingList)
+        }
+
+        /// An expired product is marked under Size unknown too, in Suggest… and in Products (decisions 952 and 1233).
+        @Test func anExpiredProductOfUnknownSizeIsMarked() throws {
+            let past = try Self.candidate(
+                "sofa-past", width: nil, expires: Self.now.addingTimeInterval(-86_400), verdict: nil)
+            for compact in [false, true] {
+                func height(expired: Bool) throws -> Int {
+                    try draw(
+                        SuggestionProductRow(
+                            candidate: past, itemSize: nil,
+                            context: SuggestionRowContext(
+                                profile: nil, isExpired: expired, now: Self.now, credits: []),
+                            cache: model.suggestionThumbnails, request: nil, compact: compact
+                        ) { EmptyView() }
+                    ).height
+                }
+                #expect(try height(expired: true) > height(expired: false), "compact \(compact)")
+            }
         }
 
         @Test func theRowsOpenAndClose() async throws {

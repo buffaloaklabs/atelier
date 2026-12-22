@@ -602,7 +602,92 @@
             await model.waitForProductPlan()
         }
 
+        /// Import is off while the product is importing for the row, and on again once that import failed.
+        @Test func aSecondClickOnImportStartsNothing() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            let sofa = try #require(proposal(model, "sofa-1"))
+            let chosen = sofa.chosen.product.id
+            #expect(!model.isImportingProduct(chosen, row: "sofa-1"))
+            model.importProduct(chosen, row: "sofa-1")
+            #expect(model.isImportingProduct(chosen, row: "sofa-1"))
+            model.importProduct(chosen, row: "sofa-1")
+            #expect(model.listingRows.count == 1)
+            // Another product of the row is another import.
+            let alternate = try #require(sofa.alternates.first).product.id
+            #expect(!model.isImportingProduct(alternate, row: "sofa-1"))
+            await model.waitForListing()
+            guard case .failed? = model.listingRows.first?.phase else {
+                Issue.record("expected the stand-in page to fail")
+                return
+            }
+            #expect(!model.isImportingProduct(chosen, row: "sofa-1"))
+        }
+
+        /// The budget field's focus goes with Products, so the Edit menu reaches the layout again, and the inspector's own
+        /// flag is not touched.
+        @Test func leavingProductsEndsTheBudgetsTyping() async throws {
+            let (model, _, _) = try await openGood()
+            _ = try await enter(model)
+            await model.apply(.remove(itemID: "rug-1"))
+            await model.waitForProductPlan()
+            #expect(model.editMenuReachesLayout)
+            model.products?.isEditingBudget = true
+            #expect(!model.editMenuReachesLayout)
+            // The field keeps its focus while another layout's plan is built.
+            model.selectVariant("no-lamps")
+            await model.waitForProductPlan()
+            #expect(model.products?.isEditingBudget == true)
+            model.selectVariant("good")
+            await model.waitForProductPlan()
+            #expect(!model.editMenuReachesLayout)
+            model.leaveProducts()
+            #expect(model.editMenuReachesLayout && model.menuUndoIsOn)
+            model.selectedItemID = "sofa-1"
+            #expect(model.menuDeleteIsOn)
+            model.isEditingText = true
+            model.enterProducts()
+            model.leaveProducts()
+            #expect(model.isEditingText && !model.editMenuReachesLayout)
+        }
+
+        /// The reference is not drawn in Products, so the plan is not scaled to hold it.
+        @Test func theHiddenReferenceDoesNotScaleThePlan() async throws {
+            let project = try house.store(forRoom: "living-rect")
+            var far = try project.layout(variant: "good")
+            let plant = try #require(far.items.firstIndex { $0.id == "plant-1" })
+            far.items[plant].position.x = -4
+            _ = try project.addVariant(named: "far-plant", layout: far)
+            let (model, _, _) = try await openGood()
+            let alone = try #require(model.canvasRegion)
+            model.referenceVariant = "far-plant"
+            #expect(model.canvasRegion != alone)
+            _ = try await enter(model)
+            #expect(model.canvasRegion == alone)
+            #expect(model.shownPlanKeys == ["living-rect", "good", ""])
+            model.leaveProducts()
+            #expect(model.referenceVariant == "far-plant" && model.canvasRegion != alone)
+        }
+
         // MARK: Reading sizes on their own across the plan (decision 1232)
+
+        /// A gap promises that sizes are read only while one of the row's products still will be.
+        @Test func noReadIsPromisedOnceNoneWillHappen() async throws {
+            let disallowed = "User-agent: *\nDisallow: /\n"
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, _) = try await openForReads(
+                loader, transport: Self.readNetwork(shop: disallowed, other: disallowed), automatic: false)
+            _ = try await enter(model)
+            #expect(!model.readsSizes(inRow: "armchair-1"))
+            model.setAutoReadsSizes(true)
+            #expect(model.readsSizes(inRow: "armchair-1"))
+            await settleReads(model)
+            // Every page was refused by its host's robots.txt.
+            #expect(loader.asked.isEmpty)
+            #expect(!model.readsSizes(inRow: "armchair-1"))
+            // A row with no unknown sizes promises nothing.
+            #expect(!model.readsSizes(inRow: "coffee-table-1"))
+        }
 
         /// A loader over `StudioAutoSizeReadTests.PermitPageLoader` that records, at each load, whether the page's host's
         /// `robots.txt` had been asked for already.

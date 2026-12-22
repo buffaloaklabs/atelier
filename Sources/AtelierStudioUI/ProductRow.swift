@@ -15,7 +15,7 @@
         var body: some View {
             Card(padding: 12) {
                 VStack(alignment: .leading, spacing: 10) {
-                    heading
+                    ProductRowHeading(model: model, row: row, isSelected: isSelected)
                     switch row.content {
                     case .proposal(let proposal): proposalContent(proposal)
                     case .piece(let pieceID, let piece): pieceContent(pieceID, piece)
@@ -35,39 +35,6 @@
         }
 
         private var isSelected: Bool { state.selectedRowID == row.id }
-
-        // MARK: The items
-
-        /// The row's items, a button that selects them on the plan, as a click anywhere else on the row does.
-        private var heading: some View {
-            Button {
-                model.selectProductRow(row.id)
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(row.itemIDs.joined(separator: ", "))
-                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(colors.text)
-                        if let count = ProductPlanText.count(row) {
-                            Text(count).monospacedDigit().foregroundStyle(colors.text)
-                        }
-                        Spacer(minLength: 8)
-                        if case .proposal(let proposal) = row.content, proposal.isPinned {
-                            Label("Pinned", systemImage: "pin.fill").font(.caption).foregroundStyle(colors.accent)
-                        }
-                    }
-                    Text("\(InspectorText.kind(row.kind)) · \(SuggestionText.size(row.itemSize))")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Select on the plan")
-            .accessibilityAddTraits(isSelected ? [.isHeader, .isSelected] : .isHeader)
-        }
 
         // MARK: A proposal
 
@@ -124,17 +91,20 @@
         ) -> some View {
             let product = candidate.product
             let pin = pin()
+            let isImporting = model.isImportingProduct(product.id, row: row.id)
             return details(candidate, itemSize: row.itemSize, isExpired: isExpired, showsName: showsName) {
                 if let fit = candidate.fit {
                     Text(PieceFitText.verdict(fit)).foregroundStyle(PiecePicker.color(fit.verdict, colors: colors))
                 }
                 HStack(spacing: 6) {
-                    Button("Import") { model.importProduct(product.id, row: row.id) }
-                        .disabled(model.listingServices == nil || state.awaitsPlan)
+                    Button(isImporting ? "Importing" : "Import") { model.importProduct(product.id, row: row.id) }
+                        .disabled(model.listingServices == nil || state.awaitsPlan || isImporting)
                         .help(
                             model.listingServices == nil
                                 ? "Not available in this build"
-                                : waiting ?? "Import its page, then use the piece for \(itemNames)")
+                                : isImporting
+                                    ? "Its import is under way, in the sidebar"
+                                    : waiting ?? "Import its page, then use the piece for \(itemNames)")
                     pin
                     DismissProductButton(model: model, state: state, productID: product.id)
                     OpenProductPageButton(product: product)
@@ -195,7 +165,7 @@
 
         @ViewBuilder private func gapContent(_ gap: ProductPlanGap) -> some View {
             Text(
-                ProductPlanText.gap(gap, row: row, readsSizes: model.autoReadsSizes && model.listingServices != nil)
+                ProductPlanText.gap(gap, row: row, readsSizes: model.readsSizes(inRow: row.id))
             )
             .fixedSize(horizontal: false, vertical: true)
             if case .noneWithinTolerance(let nearest) = gap {
@@ -258,6 +228,44 @@
 
         /// Why the row's buttons are off while a plan is being built for a change; `nil` once it has landed.
         private var waiting: String? { state.awaitsPlan ? ProductPlanText.awaitsPlan : nil }
+    }
+
+    /// The row's items, a button that selects them on the plan, as a click anywhere else on the row does.
+    struct ProductRowHeading: View {
+        @Environment(\.studioColors) private var colors
+        let model: StudioModel
+        let row: ProductPlanRow
+        let isSelected: Bool
+
+        var body: some View {
+            Button {
+                model.selectProductRow(row.id)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(row.itemIDs.joined(separator: ", "))
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(colors.text)
+                        if let count = ProductPlanText.count(row) {
+                            Text(count).monospacedDigit().foregroundStyle(colors.text)
+                        }
+                        Spacer(minLength: 8)
+                        if case .proposal(let proposal) = row.content, proposal.isPinned {
+                            Label("Pinned", systemImage: "pin.fill").font(.caption).foregroundStyle(colors.accent)
+                        }
+                    }
+                    Text("\(InspectorText.kind(row.kind)) · \(SuggestionText.size(row.itemSize))")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Select on the plan")
+            .accessibilityAddTraits(isSelected ? [.isHeader, .isSelected] : .isHeader)
+        }
     }
 
     /// A product of the row's kind whose size is unknown, under the row (decision 980): as Suggest… lists it, with Read

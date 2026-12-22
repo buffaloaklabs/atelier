@@ -135,6 +135,8 @@
         var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         var isEditingText = false
+        /// Whether any text field beside the plan has focus: the inspector's, or Products' room budget.
+        var isTyping: Bool { isEditingText || products?.isEditingBudget == true }
         /// Whether the inspector scrolls to the selected item's section when it appears: `--show-selected`, for a
         /// screenshot of its fields (decision 1398).
         var inspectorShowsSelection = false
@@ -1178,6 +1180,12 @@
             return sessions[StudioModel.key(selectedRoom, variant)]
         }
 
+        /// The reference while its plan is drawn: not in Products, which stands in its place (decision 1233).
+        var visibleReferenceVariant: String? { products == nil ? referenceVariant : nil }
+
+        /// The layouts whose plans are drawn: the one edited, then the reference.
+        var shownVariants: [String] { [activeVariant, visibleReferenceVariant].compactMap { $0 } }
+
         /// The part of the plans the canvas and the reference pane fit to their panes (decisions 298 and 303): the
         /// room's own drawing (walls, openings and their labels, dimensions), grown to hold every item and every hard
         /// failure of the edited and reference layouts as saved, with `fitMargin` around it. Measured once per room and
@@ -1187,7 +1195,7 @@
         /// Measured at the canvas's text scale (decision 420), so the room's wall and opening labels, drawn larger than
         /// usual beside a small room, stay in the panes.
         var canvasRegion: PlanScene.Rect? {
-            let shown = [activeVariant, referenceVariant].compactMap { $0 }
+            let shown = shownVariants
             return fittedRegion(
                 options: canvasPlanOptions,
                 key: "canvas|\(canvasTextScale.current)|" + shown.joined(separator: "|"),
@@ -1215,7 +1223,7 @@
         var baseCanvasRegion: PlanScene.Rect? {
             guard canvasTextScale.current != 1 else { return canvasRegion }
             _ = baseCanvasRegionVersion
-            let shown = [activeVariant, referenceVariant].compactMap { $0 }
+            let shown = shownVariants
             let sessions = shown.compactMap(openedSession)
             let key = "canvas|base|" + shown.joined(separator: "|")
             let layouts = sessions.map(\.layout)
@@ -1242,7 +1250,7 @@
         ) {
             if let measuring = baseRegionMeasure, measuring.key == key, measuring.layouts == layouts { return }
             baseRegionMeasure?.task.cancel()
-            let shown = [activeVariant, referenceVariant].compactMap { $0 }
+            let shown = shownVariants
             let plans = shown.compactMap(openedSession).map {
                 (room: $0.room.room, layout: $0.layout, report: $0.report)
             }

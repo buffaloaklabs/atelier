@@ -78,8 +78,7 @@
             case .products(let roomSlug, let variant):
                 // With no session, as for a moment while the room changes, there is no item to read for.
                 guard session != nil, let state = products, state.roomSlug == roomSlug, state.variant == variant,
-                    !state.isBuilding,
-                    state.problem == nil, state.pageSizesProblem == nil, let plan = state.plan
+                    !state.isBuilding, state.problem == nil, state.pageSizesProblem == nil, let plan = state.plan
                 else { return }
                 queue = SuggestionAutoSizeRead.plan(across: plan, readable: state.autoReadable, skipping: skipping)
                     .map(\.product)
@@ -141,6 +140,23 @@
             // The run's queue is not observed; `isAutoReadingSizes` is, so a run that ends by skipping redraws the row.
             let queued = isAutoReadingSizes && autoSizeRead.scope == scope ? queuedAutoSizeReads : []
             return SuggestionAutoSizeRead.remaining(in: row, queued: queued, reading: clicked)
+        }
+
+        /// Whether any of a Products row's size-unknown products will be read while the view stays open, or is being read:
+        /// what the gap's words promise (decision 1233).
+        func readsSizes(inRow rowID: String) -> Bool {
+            guard autoReadsSizes, listingServices != nil, let state = products, state.pageSizesProblem == nil,
+                let row = productRow(rowID)
+            else { return false }
+            if sizesBeingFound(inRow: rowID) > 0 { return true }
+            let considered = autoSizeRead.considered
+            let reads = sizeReads
+            let failures = sizeReadFailures
+            return row.sizeUnknown.contains {
+                SuggestionAutoSizeRead.isEligible(
+                    $0, readable: state.autoReadable,
+                    skipping: { considered.contains($0) || reads[$0] != nil || failures.contains($0) })
+            }
         }
 
         /// The products the run has queued, is checking or pausing before, or is reading.

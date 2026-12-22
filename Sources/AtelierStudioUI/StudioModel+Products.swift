@@ -26,6 +26,11 @@
             var shownSizeUnknown: Set<String> = []
             /// What Import All asks about while its question is up: what it starts on a yes (decision 1233).
             var importAllAsked: [ImportAllItem]?
+            /// How many rows Import All last asked about, kept while its question goes away, so its title does not change.
+            var importAllAskedCount = 0
+            /// Whether the room budget's field has focus, so the Edit menu's Undo, Redo and Delete go to its text. It goes
+            /// with the state, so leaving Products with the field focused leaves nothing behind (decision 1233).
+            var isEditingBudget = false
             /// The profile the plan was ranked under, and the pieces' closest one when the layout names none.
             var profile: DesignProfile?
             var piecesProfile: DesignProfile?
@@ -159,7 +164,10 @@
                 return leaveProducts()
             }
             if products?.roomSlug != openRoom.slug || products?.variant != activeVariant {
+                // The budget's field stays in the header, so its focus does too.
+                let isEditingBudget = products?.isEditingBudget == true
                 products = openingProductsState(room: openRoom.slug, variant: activeVariant, store: store)
+                products?.isEditingBudget = isEditingBudget
             }
             // Another layout is another opening: its reads start when its plan lands (decision 1232).
             let scope = SizeReadScope.products(roomSlug: openRoom.slug, variant: activeVariant)
@@ -507,15 +515,13 @@
         }
 
         /// Import: the product's page started as an import row that remembers the row's items, as Suggest…'s Import
-        /// does; Use for… then puts the saved piece on every one of them. The mode stays open.
+        /// does; Use for… then puts the saved piece on every one of them. Nothing starts while the product is already
+        /// importing for them, so a second click never starts a second paid question. The mode stays open.
         func importProduct(_ productID: String, row rowID: String) {
-            guard let state = products, let row = actionableRow(rowID),
-                let candidate = StudioModel.candidates(of: row).first(where: { $0.product.id == productID })
+            guard let state = products, let row = actionableRow(rowID), let item = importItem(productID, in: row),
+                !isImporting(item)
             else { return }
-            startImport(
-                ImportAllItem(
-                    roomSlug: state.roomSlug, variant: state.variant, rowID: rowID, itemIDs: row.itemIDs,
-                    candidate: candidate, thumbnail: state.thumbnails[productID]), now: state.now)
+            startImport(item, now: state.now)
         }
 
         private func startImport(_ item: ImportAllItem, now: Date) {
@@ -534,6 +540,21 @@
                 $0.origin = origin
                 $0.thumbnail = item.thumbnail
             }
+        }
+
+        /// Whether the product is already importing for the row's items, so its Import is off and reads "Importing".
+        func isImportingProduct(_ productID: String, row rowID: String) -> Bool {
+            presentRow(rowID).flatMap { importItem(productID, in: $0) }.map(isImporting) ?? false
+        }
+
+        /// What Import on `productID` in `row` would start; `nil` when the row does not show it.
+        private func importItem(_ productID: String, in row: ProductPlanRow) -> ImportAllItem? {
+            guard let state = products,
+                let candidate = StudioModel.candidates(of: row).first(where: { $0.product.id == productID })
+            else { return nil }
+            return ImportAllItem(
+                roomSlug: state.roomSlug, variant: state.variant, rowID: row.id, itemIDs: row.itemIDs,
+                candidate: candidate, thumbnail: state.thumbnails[productID])
         }
 
         /// Whether `item`'s product is already importing for its first item: the same page, by its canonical address
@@ -572,6 +593,7 @@
             let rows = importAllRows
             guard !rows.isEmpty else { return }
             products?.importAllAsked = rows
+            products?.importAllAskedCount = rows.count
         }
 
         func cancelImportAll() {
