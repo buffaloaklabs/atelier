@@ -69,7 +69,8 @@ struct AddResolutionTests {
         let landed = try #require(proposal.layout.item(item.id))
         #expect(landed.mount == .surface && landed.elevation > 0)
         let supports = Resting.supports(of: proposal.layout.items, tolerance: context.room.constants.restingTolerance)
-        #expect(supports[item.id] != nil)
+        // Never on `tv-1`, the TV stand under it or `table-lamp-1`.
+        #expect(supports[item.id] == "coffee-table-1")
         #expect(proposal.title == "Add table-lamp-2")
         #expect(proposal.stepName == "Add table-lamp-2")
         // No zone or item named: the layout's first zone.
@@ -331,6 +332,17 @@ struct AddResolutionTests {
         #expect(
             CriticAddPlacer().place(kind: .rug, zoneID: "media", in: context.layout, room: context.room, profile: nil)
                 == rug)
+    }
+
+    @Test func aLampWithNoSurfaceIsRefusedInWordsForThat() async throws {
+        var context = try context()
+        context.layout.items.removeAll { ["coffee-table-1", "side-table-1", "table-lamp-1"].contains($0.id) }
+        context.report = RuleCatalog.standard.evaluate(prepared: context.room, layout: context.layout)
+        #expect(
+            await resolve([add(.tableLamp)], in: context)
+                == .refusal(
+                    "No table, dresser, desk or nightstand in this layout is free for a new table lamp. Make room on "
+                        + "one, or add one first."))
     }
 
     @Test func aLampOnTheItemIsNotBesideIt() async throws {

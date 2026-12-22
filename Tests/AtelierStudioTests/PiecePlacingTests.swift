@@ -183,7 +183,36 @@ struct PiecePlacingTests {
         }
         #expect(item.mount == .surface && item.elevation > 0)
         let support = Resting.supports(of: layout.items, tolerance: try room().constants.restingTolerance)[item.id]
-        #expect(support != nil)
+        #expect(support == "coffee-table-1")
+    }
+
+    /// Decision 492 as amended: a lamp stands on a table, dresser or desk, never a TV or what carries one.
+    @Test func addToRoomKeepsALampOffATVAndWhatCarriesOne() throws {
+        let room = try room()
+        let lamp = try piece("paper-shade-lamp")
+        for variant in ["good", "no-lamps"] {
+            var layout = try fixtureCatalog.layout(room: "living-rect", variant: variant)
+            // Nothing but the TV stand, then a dresser in its place, holds things.
+            layout.items.removeAll { ["coffee-table-1", "side-table-1", "table-lamp-1"].contains($0.id) }
+            #expect(
+                PiecePlacing.findRoom(for: lamp, in: layout, room: room, profile: nil)
+                    == .noRoom(
+                        "No table, dresser, desk or nightstand in this layout is free for Paper Shade Lamp. Make room "
+                            + "on one, or add one first."))
+            let stand = try #require(layout.items.firstIndex { $0.id == "tv-stand-1" })
+            layout.items[stand].kind = .dresser
+            guard case .noRoom = PiecePlacing.findRoom(for: lamp, in: layout, room: room, profile: nil) else {
+                Issue.record("\(variant): the lamp stands on the piece that carries the TV")
+                continue
+            }
+            // The same dresser with no TV on it takes the lamp.
+            layout.items.removeAll { $0.kind == .tv }
+            for index in layout.zones.indices { layout.zones[index].focalPoint = nil }
+            guard case .placed = PiecePlacing.findRoom(for: lamp, in: layout, room: room, profile: nil) else {
+                Issue.record("\(variant): the bare dresser takes no lamp")
+                continue
+            }
+        }
     }
 
     @Test func addToRoomSaysSoWhenNothingFits() throws {
@@ -256,7 +285,8 @@ struct PiecePlacingTests {
     }
 
     /// Decision 1209: the piece overload is the kind overload with no zone and no `near`, and lands where it landed
-    /// before (the places pinned here were read from the piece overload before the kind overload existed).
+    /// before (the places pinned here were read from the piece overload before the kind overload existed, and the
+    /// lamp's when decision 492 was amended).
     @Test func thePieceOverloadIsUnchanged() throws {
         let room = try room()
         let failing = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
@@ -264,8 +294,8 @@ struct PiecePlacingTests {
             [(piece: String, layout: Layout, id: String, x: Double, z: Double, yaw: Double, elevation: Double)] =
                 [
                     ("reading-lounge-chair", try good(), "armchair-2", 3.818, 1.955, 270, 0),
-                    ("paper-shade-lamp", try good(), "table-lamp-2", 1.775, 0.225, 0, 1.5),
-                    ("paper-shade-lamp", failing, "table-lamp-2", 1.775, 0.225, 0, 1.5),
+                    ("paper-shade-lamp", try good(), "table-lamp-2", 1.8, 3.2, 180, 0.43),
+                    ("paper-shade-lamp", failing, "table-lamp-2", 1.8, 3.2, 180, 0.43),
                 ]
         for case (let id, let layout, let itemID, let x, let z, let yaw, let elevation) in pinned {
             let piece = try piece(id)

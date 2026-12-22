@@ -167,11 +167,9 @@ public enum PiecePlacing {
         options: SearchOptions = .standard, shouldStop: () -> Bool = { false }
     ) -> Found {
         guard hasUsableSize(piece) else { return .noRoom(Refusal.badSize(pieceID: piece.id).description) }
-        let found = findRoom(
-            kind: piece.kind, size: piece.size, pieceID: piece.id, zoneID: "", near: nil, in: layout, room: room,
-            profile: profile, options: options, shouldStop: shouldStop)
-        guard case .noRoom = found else { return found }
-        return .noRoom(noRoomWords(piece.name))
+        return findRoom(
+            kind: piece.kind, size: piece.size, pieceID: piece.id, zoneID: "", nearAny: [], pieceName: piece.name,
+            in: layout, room: room, profile: profile, options: options, shouldStop: shouldStop)
     }
 
     /// The piece overload's search for an item of `kind` at `size` in `zoneID`, with `pieceID` set when given
@@ -195,11 +193,14 @@ public enum PiecePlacing {
     /// of theirs, then by score. IDs the layout does not hold are passed over, and with none left the places rank by
     /// score alone. With `under`, a rug is instead first offered the middle of the rectangle those items want under them
     /// (`SizeChooser.rugFrame`), squared to it both ways, and the nearest place to it inside the room's bounding box;
-    /// places then rank by how far the rug's center is from that middle. Decision 492's acceptance stands either way. A size that is not finite and positive finds no
-    /// room, in the piece's bad-size words when `pieceID` is given.
+    /// places then rank by how far the rug's center is from that middle. Decision 492's acceptance stands either way.
+    /// A table lamp is offered only the tops `MountedPlacement.takesLamp` allows, and is told when none is free. A size
+    /// that is not finite and positive finds no room, in the piece's bad-size words when `pieceID` is given;
+    /// `pieceName` names the piece in the other words.
     public static func findRoom(
         kind: FurnitureKind, size: ItemSize, pieceID: String?, zoneID: String, nearAny: [String],
-        under served: [String] = [], in layout: Layout, room: PreparedRoom, profile: DesignProfile?,
+        under served: [String] = [], pieceName: String? = nil, in layout: Layout, room: PreparedRoom,
+        profile: DesignProfile?,
         options: SearchOptions = .standard, shouldStop: () -> Bool = { false }
     ) -> Found {
         guard isUsable(size) else {
@@ -218,6 +219,7 @@ public enum PiecePlacing {
         let range = { (value: Double) in LengthRange(min: value, max: value) }
         var best: (item: PlacedItem, layout: Layout, score: Double, gap: Double)?
         var accepted = 0
+        var foundLampSurface = false
         search: for mount in mounts(for: kind) {
             let intent = ItemIntent(
                 id: template.id, kind: kind, zoneID: zoneID, widthRange: range(size.width),
@@ -229,6 +231,13 @@ public enum PiecePlacing {
                 for: intent, size: size, relationships: [], placed: layout.items, in: room, directions: directions,
                 generator: &generator, limit: options.poseLimit, profile: profile
             ).poses
+            if kind == .tableLamp {
+                poses.removeAll { pose in
+                    !MountedPlacement.takesLamp(
+                        at: pose.position, among: layout.items, tolerance: room.constants.restingTolerance)
+                }
+                foundLampSurface = !poses.isEmpty
+            }
             if !anchors.isEmpty || middle != nil {
                 // Nearest first, so the search does not end on far places before it judges the near ones.
                 let gaps = poses.map { pose in
@@ -291,7 +300,8 @@ public enum PiecePlacing {
             }
         }
         guard let best else {
-            return .noRoom(noRoomWords(kind: kind))
+            if kind == .tableLamp, !foundLampSurface { return .noRoom(noLampSurfaceWords(pieceName)) }
+            return .noRoom(pieceName.map { noRoomWords($0) } ?? noRoomWords(kind: kind))
         }
         return .placed(best.item, layout: best.layout)
     }
@@ -307,6 +317,13 @@ public enum PiecePlacing {
     static func noRoomWords(kind: FurnitureKind) -> String {
         "Nowhere in this layout takes a new \(kind.lowercaseWords.joined(separator: " ")) without failing a rule. "
             + "Make room first."
+    }
+
+    /// "No table, dresser, desk or nightstand in this layout is free for Paper Shade Lamp. Make room on one, or add one
+    /// first.", or "… for a new table lamp" with no piece.
+    static func noLampSurfaceWords(_ pieceName: String?) -> String {
+        "No table, dresser, desk or nightstand in this layout is free for \(pieceName ?? "a new table lamp"). "
+            + "Make room on one, or add one first."
     }
 
     // MARK: Helpers

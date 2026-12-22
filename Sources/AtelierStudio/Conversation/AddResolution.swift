@@ -46,12 +46,13 @@ enum AddResolution {
         let over = EditResolver.context(context, over: base)
         let found = PiecePlacing.findRoom(
             kind: kind, size: size, pieceID: piece?.id, zoneID: zoneID, nearAny: place.near,
-            under: place.under, in: base, room: context.room, profile: over.profile, shouldStop: { shouldStop() })
+            under: place.under, pieceName: piece?.name, in: base, room: context.room, profile: over.profile,
+            shouldStop: { shouldStop() })
         switch found {
         case .stopped:
             return .proposals([])
         case .noRoom(let words):
-            return .refusal(piece.map { PiecePlacing.noRoomWords($0.name) } ?? words)
+            return .refusal(words)
         case .placed(let item, _):
             let fixed = { (value: Double) in LengthRange(min: value, max: value) }
             let operations = [EditOperation.place(item: item)]
