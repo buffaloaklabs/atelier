@@ -1013,13 +1013,16 @@ headset measures never changes the design. The owner's check is steps 23 to 37 o
   | Piece | Pinches | Gives |
   |---|---|---|
   | Floor or surface | Two adjacent corners, the pair farthest from walls and other pieces | Position and turn |
-  | The same, said to be round (width and depth within 1 cm) | Two sides at its widest | Position |
-  | Floor lamp, table lamp or plant | One, at its base | Position |
+  | The same, or a floor lamp or plant over 4″ wide, said to be round (width and depth within 1 cm) | Two sides at its widest | Position |
+  | Floor lamp, table lamp or plant | One, at the middle of its base | Position |
   | Wall | Top-left corner, then bottom-right | Position along the wall, height and tilt |
   | Ceiling | One, on the floor under the fixture | Position |
 
   A new reading of a twin goes to the twin's target that makes the total slide least (`TwinAssignment`). A pinched
-  length more than 2″ from the piece's own, or corners that look swapped, asks the owner to check.
+  length more than 2″ from the piece's own, corners that look swapped, or a wall piece's tilt past 45°, which means its
+  other corners, asks the owner to check. The numbered marks stand on the ghost, so every prompt names the real piece. A
+  kind with no front, such as a rug, reads the same turned 180° (`PlacementTarget.yawSymmetry`). A wall piece's height is
+  above the room's anchor, set on the floor the headset saw when the room was aligned.
 - **Tolerances** (`PlacementGrade`, decisions 1291 and 1292). A piece's grade is the worst of its parts': placed, near
   or else far. A placed grade holds until a part passes the last column. The values are `PlacementConstants`', which is
   the source when this table and the code differ.
@@ -1032,12 +1035,16 @@ headset measures never changes the design. The owner's check is steps 23 to 37 o
   | Tilt | Wall, when two pinches resolve 1° (a diagonal past about 5′ 4″) | 1° | 5° | 1.5° |
 
   Blue is far, warming toward amber as the piece nears; amber is near and green placed (`PlacementColor`, decision
-  1302). `PlacementGuidance` gives the outline, the covered part, the arrow, the arc and the words, which are
-  `PlacementText`'s alone.
+  1302). `PlacementGuidance` gives the outline, the covered part, the arrow and the arc, on the floor, at a surface
+  piece's own height or on a wall piece's front, and the words, which are `PlacementText`'s alone.
 - **The record** (`PlacementMemory`, decisions 1298 and 1300). A reading never places a piece; the owner does, with
   Placed, or Place Here Anyway with no reading or one outside tolerance. Each `PlacementRecord` holds the status (placed
   or skipped), the measured pose and its source, the design's pose at the time and whether it was placed anyway, in
-  `placements.json` on the headset, keyed by room and layout, so a relaunch keeps what was placed.
+  `placements.json` on the headset, keyed by room and layout, so a relaunch keeps what was placed. Check Again on a piece
+  placed by a measurement refreshes its record, or removes it when the piece is past the "no longer placed" tolerances.
+- **Aligning again** (decisions 1298 and 1301). The file names the room's anchor the records were measured under. When
+  the mode starts under another, each piece placed by a measurement goes back to be measured and says so; pieces placed
+  anyway or skipped stay.
 - **Edits from the Mac** (`PlacementSession`, decisions 1301 and 1303). When an edit moves a placed item's design, its
   measured pose is graded against the new target under the "no longer placed" tolerances: still placed, the record
   stays; else the piece goes back to be placed with its old reading, and says that the design moved. A record with no
@@ -1046,8 +1053,9 @@ headset measures never changes the design. The owner's check is steps 23 to 37 o
 - **At the ceiling** the headset measures only the floor point pinched. It does not measure whether that point is
   straight under the fixture, the fixture's height, its drop or its turn, or anything on the ceiling.
 - **Drawing** (`GhostEntities`, `GuidanceEntities`, `PlacementPanel`, decision 1304). Every ghost is a box drawn as its
-  edges; only an active floor piece's fill is hidden by the real furniture. The active ghost adds its numbered marks,
-  its card and its model while far. The viewer's own pieces are hidden, not taken down, until Done.
+  edges; only an active floor piece's fill, and the part of it a reading covers, are hidden by the real furniture. The
+  active ghost adds its numbered marks, its card and its model while far. The viewer's own pieces are hidden, not taken
+  down, until Done.
 
 ## Key design decisions
 

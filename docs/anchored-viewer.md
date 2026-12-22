@@ -207,7 +207,8 @@ helps.
 
 Three things to know before you start:
 
-- The numbered marks stand on the **ghost's** corners. Pinch the same corners of the **real** piece, in the same order.
+- The numbered marks stand on the **ghost's** corners. Pinch the same corners of the **real** piece, in the same order:
+  the ghost's own corners would read as placed.
 - A pinch while measuring counts wherever it lands. If one registers by mistake, choose Cancel, then Measure (or Check
   Again) to start over.
 - Choose a piece in the panel's list, or look at its ghost and pinch. Neither works while a piece is being measured.
@@ -218,12 +219,15 @@ Three things to know before you start:
     - Pass: both walls are within 2″ of the outline.
     - On a failure: send both distances, then choose Adjust and nudge until they pass. Every ghost inherits this error,
       so the steps after this one mean little without it.
+    - Get this right before you go on. Aligning the room again later, with Adjust or Align Again and then Accept, sends
+      every piece you placed by measuring back to be measured: "The room was aligned again since you placed this.
+      Measure it again."
 
 24. **Place Pieces and the permission.** Choose Place Pieces and allow hand tracking. Look at the ghosts and the list.
-    Then turn hand tracking off for Drawing Room in Settings > Privacy & Security, and go back to the room. If
-    the app or the panel has closed, reopen it and choose Place Pieces again. Choose Place Here Anyway for the first
-    piece, choose that piece in the list, and choose Undo. Last, allow hand tracking in Settings again and come back to
-    the room without choosing Done.
+    Then turn hand tracking off for Drawing Room in Settings > Privacy & Security, and go back to the room. If the app
+    or the panel has closed, reopen the app, choose Show in Room, wait for the room, and choose Place Pieces again.
+    Choose Place Here Anyway for the first piece, choose that piece in the list, and choose Undo. Last, allow hand
+    tracking in Settings again and come back to the room without choosing Done.
     - Pass: the layout's pieces give way to ghosts, boxes drawn as their edges, one for every item; the active ghost
       may also show its model, faintly. The panel is headed "PLACE PIECES  0 of <n>", each chair counted. The list
       starts with the ceiling light, then the rug, then the largest piece against a wall (the sofa), and ends with the
@@ -235,40 +239,55 @@ Three things to know before you start:
       room.
 
 25. **A ghost on the real wall.** Choose the sofa and look at the back of its ghost, with the real wall in view.
-    - Pass: its back touches the real wall, even where the outline, which is the plan's, does not.
-    - On a failure: send the gap between the ghost's back and the real wall, and between the outline and the wall.
+    - Pass: its back touches the real wall, or stands off it by the gap the layout gives, even where the outline, which
+      is the plan's, does not meet the wall.
+    - On a failure: send the gap in the layout, the gap between the ghost's back and the real wall, and between the
+      outline and the wall.
 
 26. **Two corners.** Stand the real sofa about 3 feet off its ghost, roughly parallel to it. Choose Measure. The panel
-    says "Pinch corner 1.", then "Pinch corner 2."; hold each pinch until the words change. Compare the words with the
-    tape, from a corner of the real sofa to the same corner of the ghost. Then look straight down at the two corners you
-    pinched and compare them with the white outline on the floor. Choose Check Again and do the same from the other side
-    of the sofa.
-    - Pass: each pinch registers within about a second. A white outline lands under the real sofa, and the words ("Slide
-      3′ 0″ left and 2″ toward you."), the arrow and the ghost agree with the tape within 2″. Left, right, away and
-      toward you are as you face, and change as you turn.
-    - Send back in any case: how long each pinch took; whether one registered while you reached for the panel; and how
-      far, and which way, the outline is from each real corner. If every outline is off by the same amount in the same
-      direction, say so: the headset moves the hand it reports to match the picture you see, and a constant offset can
-      be corrected. Fingertips that hide each other may be lost, so if a pinch does not register, say how your hand was
-      turned.
+    says "Pinch corner 1 on the real piece.", then "Pinch corner 2 on the real piece."; hold each pinch until the words
+    change. Then look straight down at the two corners you pinched and compare them with the white outline on the floor.
+    - To compare the words with the tape, stand square to the sofa, facing its front or its back straight on, and read
+      the card over the ghost, not the panel: the slide is split by where your head faces, so turning to the panel
+      changes it. It also runs from the sofa's center to the ghost's, so one corner is not enough. Tape both corners you
+      pinched to the same corners of the ghost, the part left or right and the part away or toward you apart, and
+      average the two corners. Or straighten the sofa until the card says no turn, when either corner will do.
+    - Choose Check Again and do the same from the other side of the sofa.
+    - Pass: each pinch registers within about a second. A white outline lands under the real sofa, and each part of the
+      words ("Slide 3′ 0″ left and 2″ toward you.") agrees with the average within 2″, as do the arrow and the ghost.
+      Left, right, away and toward you are as you face, and change as you turn.
+    - Send back in any case: how long each pinch took; whether one registered while you reached for the panel; whether
+      opening your fingers after the pinch that completes a reading taps anything, such as a ghost or the card's button;
+      and how far, and which way, the outline is from each real corner. If every outline is off by the same amount in
+      the same direction, say so: the headset moves the hand it reports to match the picture you see, and a constant
+      offset can be corrected. Fingertips that hide each other may be lost, so if a pinch does not register, say how
+      your hand was turned.
     - Send back too: the ghost's color before and after the reading. It is blue until the sofa is measured, then warms
       from blue toward amber as the sofa gets nearer, and at 3 feet it is already closer to amber. Say whether that
       still reads as "far".
 
-27. **The fill.** Push the sofa until it is about a foot short and choose Check Again, so that the part it covers is
-    drawn solid on the floor. Look at that part from a few places. Then push the sofa into the ghost by eye.
-    - Send back: whether the solid part flickers against the paler fill around it; how much of the fill still shows
-      once the sofa is in, and whether the sofa hid it cleanly around its legs; and whether the lines you see through
-      the sofa (the ghost's edges, the outline, the arrow) are comfortable to look at.
+27. **The fill.** Start with no reading: choose Done, then Place Pieces, which clears a reading you have not placed, and
+    choose the sofa. The panel says "Not measured". Push the sofa into the ghost by eye.
+    - Send back: how much of the pale fill on the floor still shows once the sofa is in, and whether the sofa hid it
+      cleanly, around its legs too.
+    - Then pull the sofa out about a foot, choose Measure and pinch its two numbered corners. The part of the ghost it
+      covers is now drawn solid on the floor. Look at that part from a few places.
+    - Pass: the sofa hides the solid part as it hid the pale fill. The outline, the arrow and the ghost's edges still
+      show through it.
+    - Send back: whether the solid part flickers against the paler fill around it; where it shows through the sofa, if
+      it does; and whether the lines you see through the sofa are comfortable to look at.
 
-28. **Near, then placed.** Swing one end of the sofa out until it is turned about 3° (about 4″ at the end of a 7-foot
-    sofa, the other end left where it is), and Check Again. Then push it back into the ghost and Check Again. Measure
-    the sofa's two front corners from the side wall with the tape.
+28. **Near, then placed.** Push the sofa back into the ghost, then swing one end of it out until it is turned about 3°
+    (about 4″ at the end of a 7-foot sofa, the other end left where it is), and Check Again. Then push that end back in
+    and Check Again, but do not choose Placed yet. Measure the sofa's two front corners from the side wall with the
+    tape. For the plan's distances, select the sofa on the Mac: Position in the inspector gives its center, x from the
+    plan's left edge and z from its top, and each end is half the sofa's width from there.
     - Pass: amber, with the turn still to make in words; then green within 2″ and 2°, with words such as "Placed. Within
       1″ and 1°." and the button now reading Placed.
-    - Send back in any case: both front corners' distances with the plan's. Also say whether the turn's arc and its
-      arrowhead can be seen when only 2° or 3° are left, and which way they point, and whether you can tell this amber
-      from the color in step 26.
+    - Send back in any case: both front corners' distances with the plan's, and whether "Placed. Within 1″ and 1°."
+      reads as already done, although you have not chosen Placed. Also say whether the turn's arc and its arrowhead can
+      be seen when only 2° or 3° are left, and which way they point, and whether you can tell this amber from the color
+      in step 26.
 
 29. **Placed, Undo, relaunch.** Choose Placed. Choose the sofa in the list, then Undo, then Placed again. Quit Drawing
     Room on the headset, reopen it, choose Show in Room, and choose Place Pieces once the room is back.
@@ -290,7 +309,8 @@ Three things to know before you start:
     - Choose Placed again before you go on.
 
 31. **An edit from the Mac.** Check that the Mac's toolbar still says "In the room on <headset>", and send the room
-    again if it does not. On the Mac, move the sofa 10″ along its wall. On the headset, choose the sofa in the list.
+    again if it does not. On the Mac, move the sofa 10″ along its wall. On the headset, choose the sofa in the list,
+    face its wall squarely and read the card: at an angle, the same slide is said in two parts.
     - Pass: the sofa's check is gone and its ghost has moved. Without another pinch, it reads about "Slide 10″ …", from
       the earlier reading and so off by as much as that reading was, and says "The design moved since you placed this."
     - On a failure: send the sofa's row, its words, and how long the edit took to arrive.
@@ -310,28 +330,33 @@ Three things to know before you start:
     - Send back in any case: the center's height you measured, with the card's "Center … above the floor".
     - On a failure: send the words, any line about a pinch being off the wall, and the tape's two distances.
 
-34. **Level.** Tilt the frame about 5°, choose Check Again and pinch the same two corners. Then level it with the level
+34. **Level.** Tilt the frame about 10°, choose Check Again and pinch the same two corners. Then level it with the level
     and Check Again once more.
-    - Pass: the first reading says to tilt it back, about 5° and the right way. Once it is level, a frame under about 5′
-      4″ from corner to corner says "About level — check with a level.", since two pinches cannot tell 1° on a piece
+    - Pass: the first reading says to tilt it back, about 10° and the right way. Once it is level, a frame under about
+      5′ 4″ from corner to corner says "About level — check with a level.", since two pinches cannot tell 1° on a piece
       that small; a larger one says "level within 1°". A small frame may read "Placed." while it is tilted, since its
       tilt is said but does not count.
     - Send back: the frame's size, the tilt shown with what the level says, and the words once it was level.
 
 35. **The ceiling light.** Choose the ceiling light. Find the ring on the floor at the foot of its plumb line. Hang the
     plumb bob from the real fixture or its box, choose Measure, and pinch the floor where the bob points.
-    - Pass: the slide agrees within 2″ with the tape between the bob's point and the cross in the ring. The card, which
-      hangs below the ghost, says that the fixture's height is not measured, nor whether your point is straight under
-      it.
+    - The tape gives one straight distance from the bob's point to the cross in the ring, and the card two parts. Face
+      along the line from the bob's point to the cross, so that the card says one part, or tape each part by itself.
+    - Pass: the slide agrees with the tape within 2″. The card, which hangs below the ghost, says that the fixture's
+      height is not measured, nor whether your point is straight under it.
     - Send back in any case: whether the ring and the line were easy to find without looking up.
 
-36. **A lamp on a table.** Check where the table lamp is in the list, choose it, and pinch it once at its base.
+36. **A lamp on a table.** Check where the table lamp is in the list, and stand the real lamp a few inches off its
+    ghost. Choose the lamp, choose Measure, and pinch it once in the middle of its base, at its pole or stem. Look at
+    the reading, then choose the button that places it, Placed or Place Here Anyway.
     - Pass: one pinch is enough, and the lamp comes after its table in the list. The reading shows as a white dot, with
-      a slide and no turn. Once placed, the lamp has green edges and no check of its own in the room.
+      a slide and no turn, and the dot and the arrow are drawn at the height of the tabletop, not on the floor. Once
+      placed, the lamp has green edges and no check of its own in the room.
     - On a failure: send the lamp's and the table's places in the list, and the words after the pinch.
 
 37. **A room full of ghosts.** Stand in the doorway and look over the whole room. Then choose the framed piece, and walk
-    from one side of it to the other. Press a button on its card while you walk. Last, choose Done.
+    from one side of it to the other, looking at the solid part and the marks' numbers. Only then press the button on
+    its card while you walk, since that settles the piece and takes the card to another. Last, choose Done.
     - Pass: Done brings the layout's pieces back at once.
     - Send back: whether the ghosts that are not active read as clutter; whether the solid part flickers against the
       wall rectangle; whether the numbers on the marks turn to face you; whether the card's button can be pressed as the
