@@ -11,12 +11,13 @@ public enum HeadsetSurfaces {
     /// paint, `isPainted` false). Both validated again, so their versions fall to the lowest that holds them. When no
     /// image is removed, `room` and `layout` are returned as given and `changed` is false.
     ///
-    /// The room never has closets (`HeadsetClosets.stripped`, decision 1320), which `changed` does not count, since the
-    /// headset shows the same without them; the layout keeps the items that stand in them.
+    /// The room never has closets (`HeadsetClosets.stripped`, decision 1320) or cabinetry (`HeadsetCabinetry.stripped`,
+    /// decision 1370), neither of which `changed` counts, since the headset shows the same without them; the layout
+    /// keeps the items that stand in the closets.
     public static func stripped(room: Room, layout: Layout) throws(ValidationError) -> (
         room: Room, layout: Layout, changed: Bool
     ) {
-        let room = HeadsetClosets.stripped(room)
+        let room = HeadsetCabinetry.stripped(HeadsetClosets.stripped(room), for: layout)
         var copyRoom = room
         var copyLayout = layout
         var changed = false
