@@ -21,6 +21,8 @@
             var run = 0
             /// The products this opening has planned, so no later run of the same opening plans them again.
             var considered: Set<String> = []
+            /// Whether a page was loaded in this opening of Products, so a later run's first page waits its pause too.
+            var hasLoaded = false
             /// The planned products not yet reached, given back to the opening when the run stops.
             var pending: [String] = []
             /// The hosts whose `robots.txt` could not be read this opening, whose pages are skipped.
@@ -144,9 +146,10 @@
             autoSizeRead.pending + [autoSizeRead.next, autoSizeRead.current].compactMap { $0 }
         }
 
-        /// Waits for the open sheet's or Products' run to end, for tests and screenshots.
+        /// Waits for the open sheet's or Products' run to end, a run started at its end included, for tests and
+        /// screenshots.
         func waitForAutoSizeReads() async {
-            await autoSizeRead.task?.value
+            while let task = autoSizeRead.task { await task.value }
         }
 
         /// Waits until the run reads its first page or ends, for a screenshot over a page that never loads.
@@ -160,14 +163,20 @@
             _ queue: [SuggestionProduct], scope: SizeReadScope, transport: any HTTPTransport, run: Int
         ) async {
             var pending = queue
-            var loaded = false
+            var isProducts = false
+            if case .products = scope { isProducts = true }
+            var loaded = isProducts && autoSizeRead.hasLoaded
             var retried: Set<String> = []
             reading: while autoSizeRead.run == run, !Task.isCancelled, !pending.isEmpty {
                 let product = pending.removeFirst()
                 autoSizeRead.pending = pending.map(\.id)
                 autoSizeRead.next = product.id
                 defer { if autoSizeRead.run == run { autoSizeRead.next = nil } }
-                guard isAutoReadable(product.id, scope: scope), let url = URL(string: product.pageURL),
+                guard isAutoReadable(product.id, scope: scope) else {
+                    passOver(product.id, scope: scope)
+                    continue
+                }
+                guard let url = URL(string: product.pageURL),
                     let host = url.host()?.lowercased(), !autoSizeRead.failedHosts.contains(host)
                 else { continue }
                 let verdict = await sizeReadRobots.verdict(for: url, transport: transport)
@@ -192,8 +201,12 @@
                 guard autoSizeRead.run == run, !Task.isCancelled else { break }
                 guard isAutoReadable(product.id, scope: scope),
                     readSuggestionSize(product.id, automatic: true)
-                else { continue }
+                else {
+                    passOver(product.id, scope: scope)
+                    continue
+                }
                 loaded = true
+                autoSizeRead.hasLoaded = true
                 autoSizeRead.current = product.id
                 await sizeReadTasks[product.id]?.value
                 guard autoSizeRead.run == run else { break }
@@ -211,6 +224,16 @@
             autoSizeRead.pending = []
             autoSizeRead.task = nil
             isAutoReadingSizes = false
+            // What an edit added to Products' plan during the run is read next; a product read, disallowed or failed
+            // stays considered, so nothing is read twice (decision 1232).
+            if isProducts { startAutoSizeReads() }
+        }
+
+        /// Gives back to Products' opening a product the run could not read because the plan or the layout no longer
+        /// holds it, so it is read once an edit or an undo brings it back (decision 1232). The sheet keeps its own.
+        private func passOver(_ productID: String, scope: SizeReadScope) {
+            guard case .products = scope, sizeReadSubject(productID) == nil else { return }
+            autoSizeRead.considered.remove(productID)
         }
 
         /// Whether the open sheet or Products, over `scope`, still lists `productID` as one a read on its own may load.

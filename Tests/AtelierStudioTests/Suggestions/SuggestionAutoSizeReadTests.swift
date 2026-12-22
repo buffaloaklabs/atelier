@@ -165,4 +165,10 @@ struct SuggestionAutoSizeReadTests {
         #expect(SuggestionAutoSizeRead.remaining(in: row, queued: ["a", "x"], reading: ["a", "c", "y"]) == 2)
         #expect(SuggestionAutoSizeRead.remaining(in: row, queued: ["a", "b", "c"], reading: []) == 3)
     }
+
+    /// The setting governs Products' reads too (decision 1232), so its help says so.
+    @Test func theSettingsHelpNamesBothViews() {
+        #expect(SuggestionAutoSizeRead.settingHelp.contains("Suggest…"))
+        #expect(SuggestionAutoSizeRead.settingHelp.contains("Products"))
+    }
 }

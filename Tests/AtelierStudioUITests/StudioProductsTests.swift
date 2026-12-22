@@ -747,5 +747,152 @@
             #expect(model.sizesBeingFound(inRow: "armchair-1") == 0)
             #expect(changed.withLock { $0 })
         }
+
+        /// The armchairs and their unsized products, on `other.example.com`, taken out of the layout as one step.
+        private func removeArmchairs(_ model: StudioModel) async {
+            await model.apply(
+                [.remove(itemID: "armchair-1"), .remove(itemID: "reading-chair-1")], named: "Remove Armchairs")
+            await model.waitForProductPlan()
+        }
+
+        private func armchairPages(_ asked: [URL]) -> [URL] { asked.filter { $0.host() == "other.example.com" } }
+
+        /// A page that gives no size rebuilds no plan, so only the run's end can take up what an edit added.
+        @Test func productsAddedDuringARunAreReadWhenItEnds() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("paint-generic"), permits: 0)
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork())
+            let clock = GatedClock()
+            model.autoSizeReadSleep = { try await clock.sleep($0) }
+            await removeArmchairs(model)
+            _ = try await enter(model)
+            try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
+            await model.undo()
+            await model.waitForProductPlan()
+            #expect(row(model, "armchair-1")?.sizeUnknown.isEmpty == false)
+            loader.release(100)
+            await settleReads(model)
+            #expect(armchairPages(loader.asked).count == 2)
+            #expect(Set(loader.asked).count == loader.asked.count)
+            #expect(loader.mostActive == 1)
+            // The pause goes before every page but the first, the restarted run's first included.
+            #expect(clock.sleeps == Array(repeating: SuggestionAutoSizeRead.pause, count: loader.asked.count - 1))
+        }
+
+        /// Products a run passed over because their items were gone are read once the items are back.
+        @Test func productsOfItemsRemovedAndRestoredAreRead() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("paint-generic"), permits: 0)
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork())
+            _ = try await enter(model)
+            try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
+            #expect(armchairPages(loader.asked).isEmpty)
+            await removeArmchairs(model)
+            loader.release(100)
+            await settleReads(model)
+            #expect(armchairPages(loader.asked).isEmpty)
+            await model.undo()
+            await settleReads(model)
+            #expect(armchairPages(loader.asked).count == 2)
+            #expect(Set(loader.asked).count == loader.asked.count)
+        }
+
+        /// Import All starts what the owner was asked about, though a size read since rebuilt the plan without it, but
+        /// not a row placed or started since.
+        @Test func importAllStartsWhatWasAskedAfterASizeRead() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, store) = try await openForReads(loader, transport: Self.readNetwork(), automatic: false)
+            _ = try await enter(model)
+            let asked = model.importAllRows
+            let sofa = try #require(asked.first { $0.rowID == "sofa-1" }).candidate.product
+            let started = try #require(asked.first { !["sofa-1", "armchair-1"].contains($0.rowID) })
+            #expect(asked.contains { $0.rowID == "armchair-1" })
+
+            let gate = FitGate()
+            model.pieceFitChecker = gate.checker
+            try store.dismiss(productID: sofa.id, profileID: nil)
+            #expect(model.readSuggestionSize("made-up-unsized-armchair-1"))
+            try await until { gate.calls > 0 }
+            // The size read builds the plan again; the layout is the same, so the rows shown may still be imported.
+            #expect(model.products?.isBuilding == true)
+            #expect(model.importAllCount == asked.count)
+            gate.open()
+            await settleReads(model)
+            #expect(proposal(model, "sofa-1")?.chosen.product.id != sofa.id)
+
+            model.importProduct(started.candidate.product.id, row: started.rowID)
+            let chair = PieceAssignment(try #require(model.pieces.first { $0.id == "reading-lounge-chair" }))
+            await model.apply(
+                ["armchair-1", "reading-chair-1"].map { .setPiece(itemID: $0, piece: chair) }, named: "Choose Piece")
+            await model.waitForProductPlan()
+            let before = model.listingRows.count
+            model.importAllProducts(asked)
+            #expect(model.listingRows.count == before + asked.count - 2)
+            #expect(model.listingRows.contains { $0.url.absoluteString == sofa.pageURL })
+            #expect(!model.listingRows.contains { $0.target?.itemIDs.contains("armchair-1") == true })
+            await model.waitForListing()
+        }
+
+        @Test func resizeGoesOnWhileASizeReadRebuildsThePlan() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, store) = try await openForReads(loader, transport: Self.readNetwork(), automatic: false)
+            _ = try addTallBookshelf(to: store)
+            _ = try await enter(model)
+            guard case .offered(_, let size, _)? = row(model, "bookshelf-1")?.resize else {
+                Issue.record("\(String(describing: row(model, "bookshelf-1")))")
+                return
+            }
+            let gate = FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            #expect(model.readSuggestionSize("made-up-unsized-armchair-1"))
+            try await until { gate.calls > 0 }
+            await model.resizeToProduct(row: "bookshelf-1")
+            #expect(model.session?.layout.item("bookshelf-1")?.size == size)
+            // The layout changed now, so nothing acts on the plan shown until its own lands.
+            #expect(model.importAllCount == 0)
+            gate.open()
+            await settleReads(model)
+            #expect(model.importAllCount > 0)
+        }
+
+        /// Sizes kept faster than plans build still land: each waits for the build under way, then one build reads all.
+        @Test func aSizeReadWaitsForTheBuildUnderWay() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork(), automatic: false)
+            _ = try await enter(model)
+            let gate = FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            #expect(model.readSuggestionSize("made-up-unsized-armchair-1"))
+            try await until { gate.calls > 0 }
+            let generation = model.productsGeneration
+            #expect(model.readSuggestionSize("made-up-unsized-armchair-2"))
+            await model.waitForSizeReads()
+            #expect(model.productsGeneration == generation)
+            gate.open()
+            await settleReads(model)
+            #expect(model.productsGeneration == generation + 1)
+            let read = try #require(row(model, "armchair-1")).sizeUnknown.filter { $0.pageSize != nil }
+            #expect(
+                Set(read.map(\.product.id)).isSuperset(of: ["made-up-unsized-armchair-1", "made-up-unsized-armchair-2"])
+            )
+        }
+
+        /// A group whose first item is gone while its plan is being built is read for the items left.
+        @Test func aClickReadsForTheRowsItemsStillInTheLayout() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork(), automatic: false)
+            _ = try await enter(model)
+            let gate = FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await model.apply(.remove(itemID: "armchair-1"))
+            try await until { gate.calls > 0 }
+            #expect(model.readSuggestionSize("made-up-unsized-armchair-1"))
+            #expect(model.sizeReads["made-up-unsized-armchair-1"]?.target.itemIDs == ["reading-chair-1"])
+            gate.open()
+            await settleReads(model)
+        }
     }
 #endif

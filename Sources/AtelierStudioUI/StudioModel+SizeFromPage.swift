@@ -11,8 +11,9 @@
         }
 
         /// The product a read loads and the item it is read for: from the open sheet, else from Products' plan, under
-        /// the first row that lists it in the plan's read order, its first item the target (decision 1232).
-        private func sizeReadSubject(
+        /// the first row that lists it in the plan's read order, its first item still in the layout the target
+        /// (decision 1232).
+        func sizeReadSubject(
             _ productID: String
         ) -> (candidate: SuggestionCandidate, target: SuggestionTarget, item: PlacedItem)? {
             if let state = suggestionSheet {
@@ -24,10 +25,12 @@
             else { return nil }
             for row in SuggestionAutoSizeRead.readOrder(of: plan) {
                 guard let candidate = row.sizeUnknown.first(where: { $0.product.id == productID }) else { continue }
-                guard let item = layout.item(row.itemIDs[0]) else { return nil }
+                // The plan may be a moment older than the layout: the items gone since are left out.
+                let present = row.itemIDs.compactMap { layout.item($0) }
+                guard let item = present.first else { continue }
                 let target = SuggestionTarget(
-                    roomSlug: state.roomSlug, variant: state.variant, itemID: row.itemIDs[0],
-                    otherItemIDs: Array(row.itemIDs.dropFirst()))
+                    roomSlug: state.roomSlug, variant: state.variant, itemID: item.id,
+                    otherItemIDs: present.dropFirst().map(\.id))
                 return (candidate, target, item)
             }
             return nil
@@ -146,7 +149,7 @@
                 // Any sheet up, over this item or another, is read again, so none offers the read twice (decision 989);
                 // Products' plan is built again, so the product moves out of its size-unknown list (decision 1232).
                 if suggestionSheet != nil { refreshSuggestions() }
-                if products != nil { rebuildProductPlan() }
+                if products != nil { rebuildProductPlan(after: .sizeRead) }
             case .failure(.status(let status)):
                 sizeReads[product.id]?.status = status
                 sizeReadFailures.insert(product.id)

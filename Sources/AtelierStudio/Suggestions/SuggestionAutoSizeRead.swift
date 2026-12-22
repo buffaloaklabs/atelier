@@ -80,15 +80,16 @@ public enum SuggestionAutoSizeRead {
 
     /// The sheet's one line while sizes are read on their own.
     public static let readingLine = "Reading sizes from the merchants' pages, one at a time."
-    /// The setting's label in the sheet.
+    /// The setting's label and help: one setting for Suggest… and Products (decision 1232).
     public static let settingLabel = "Read sizes from pages automatically"
     public static let settingHelp =
-        "While Suggest… is open, read the size of every product of this section from its page, one at a time, "
+        "While Suggest… or Products is open, read each size that is unknown from the product's page, one at a time, "
         + "skipping a page the site's robots.txt does not allow"
 }
 
-/// Whether Suggest… reads sizes from pages on its own (decision 1130): on unless the owner turned it off, kept in the
-/// app's own defaults under `readsSuggestionSizesAutomatically`. `nil` defaults keep nothing and read as on.
+/// Whether Suggest… and Products read sizes from pages on their own (decisions 1130 and 1232): on unless the owner
+/// turned it off, kept in the app's own defaults under `readsSuggestionSizesAutomatically`.
+/// `nil` defaults keep nothing and read as on.
 public struct SuggestionAutoSizeReadSetting: @unchecked Sendable {
     public static let key = "readsSuggestionSizesAutomatically"
 
