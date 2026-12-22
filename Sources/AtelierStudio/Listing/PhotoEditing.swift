@@ -52,6 +52,8 @@ public struct StandInPhotoEditor: PhotoEditing {
         case done(URL)
         /// The service refuses every request.
         case refuses
+        /// The service is busy with another task and refuses every request (decision 1341).
+        case busy
         /// Every create request's answer is lost (decision 453).
         case losesItsAnswer
         /// Every edit ends without an image.
@@ -96,6 +98,7 @@ public struct StandInPhotoEditor: PhotoEditing {
         }
         switch mode {
         case .refuses: throw .rejected(code: 2010, message: "made-up refusal")
+        case .busy: throw .busy
         case .losesItsAnswer: throw .outcomeUnknown("made-up dropped connection")
         case .done, .endsWithoutAnImage:
             return SubmittedGeneration(taskID: "made-up-edit-\(number)", submittedAt: Date())
@@ -117,6 +120,7 @@ public struct StandInPhotoEditor: PhotoEditing {
             return EditedPhoto(file: file, taskID: task.taskID, cost: cost)
         case .endsWithoutAnImage: throw .ended(status: "failed")
         case .refuses: throw .rejected(code: 2010, message: "made-up refusal")
+        case .busy: throw .busy
         case .losesItsAnswer: throw .outcomeUnknown("made-up dropped connection")
         }
     }

@@ -564,6 +564,18 @@ final class ListingJobTests {
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
     }
 
+    /// A busy service started nothing: the price is given back and no record is left (decision 1341).
+    @Test func aBusyServiceReleasesTheReservationAndLeavesNoRecord() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()), generator: .busy)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        await #expect(throws: ListingFailure.generation(.busy)) { _ = try await job.generate(consent) }
+        #expect(setup.spending.released == 1 && setup.spending.settled.isEmpty)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
     @Test func nothingIsSubmittedWhenThePendingRecordCannotBeWritten() async throws {
         let setup = try setup(page: .success(try pageWithoutModel()))
         let job = job(setup)

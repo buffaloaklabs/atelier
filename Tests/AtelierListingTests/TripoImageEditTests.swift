@@ -233,6 +233,20 @@
 
         /// A cancel during the create request may leave a charged task, so it is never `.canceled`, which would release
         /// the reservation; a cancel during the upload, which is free, is.
+        /// A second edit while one runs is refused with code 2000, which is free (decision 1341).
+        @Test func aBusyAccountRefusesAnEditForNothing() async throws {
+            let photo = try photo()
+            let transport = StandInTransport([
+                Self.files: Self.response("upload"),
+                Self.create: .body(
+                    Data(#"{"code": 2000, "message": "You have exceeded the limit of generation"}"#.utf8), status: 400),
+            ])
+            let error = await failure { () throws(GenerationError) in
+                _ = try await client(transport).submit(photo: photo, instruction: "Remove the books.")
+            }
+            #expect(error == .busy)
+        }
+
         @Test(arguments: [true, false])
         func aCancelIsUnknownOnlyOnceTheCreateRequestMayHaveLeft(duringCreate: Bool) async throws {
             let (begun, began) = AsyncStream.makeStream(of: Void.self)

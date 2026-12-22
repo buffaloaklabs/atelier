@@ -168,6 +168,18 @@ final class ListingJobEditTests {
         #expect(try await offered.spending.monthToDate() == Self.dollars("0"))
     }
 
+    /// A busy service started nothing (decision 1341).
+    @Test func aBusyServiceReleasesTheEditsReservation() async throws {
+        let offered = try await offered(StandInPhotoEditor(.busy))
+        #expect(try await failure(of: offered) == .photoEdit(.busy, submitted: false))
+        #expect(offered.spending.released == 1 && offered.spending.settled.isEmpty)
+        #expect(try await offered.spending.monthToDate() == Self.dollars("0"))
+        #expect(
+            ListingFailure.photoEdit(.busy, submitted: false).description
+                == "Tripo is busy with other work on this account, so nothing was started and nothing was charged. Try "
+                + "again in a minute.")
+    }
+
     @Test func aLostEditAnswerStaysReserved() async throws {
         let offered = try await offered(StandInPhotoEditor(.losesItsAnswer))
         let failure = try await failure(of: offered)

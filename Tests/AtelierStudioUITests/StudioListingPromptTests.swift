@@ -136,6 +136,33 @@
             }
         }
 
+        /// Refuses the first generation as busy, then answers as `inner` does.
+        private final class BusyOnceGenerator: ModelGenerating {
+            private let hasRefused = Mutex(false)
+            let inner: StandInGenerator
+            var service: String { inner.service }
+
+            init(inner: StandInGenerator) { self.inner = inner }
+
+            func estimate(_ options: GenerationOptions) -> Money { inner.estimate(options) }
+
+            func submit(photo: URL, options: GenerationOptions) async throws(GenerationError) -> SubmittedGeneration {
+                let refuses = hasRefused.withLock { refused in
+                    defer { refused = true }
+                    return !refused
+                }
+                if refuses { throw .busy }
+                return try await inner.submit(photo: photo, options: options)
+            }
+
+            func wait(
+                for task: SubmittedGeneration, into folder: URL,
+                progress: @escaping @Sendable (GenerationProgress) -> Void
+            ) async throws(GenerationError) -> GeneratedModel {
+                try await inner.wait(for: task, into: folder, progress: progress)
+            }
+        }
+
         private struct Setup {
             var model: StudioModel
             var id: UUID
@@ -151,7 +178,7 @@
             isGated: Bool = false, hasFinder: Bool = true, shortSide: Int = 1024, isOff: Bool = false,
             bothBusy: Bool = false, refusesPartThree: Bool = false, cutOut: URL? = nil, seenDelay: Duration = .zero,
             generator: ListingScript.Generator = .done, busyParts: PhotoSubjects = StudioListingPromptTests.busy,
-            editor: (any PhotoEditing)? = nil, needsEdit: Bool = false
+            editor: (any PhotoEditing)? = nil, needsEdit: Bool = false, isBusyOnce: Bool = false
         ) async throws -> Setup {
             let clean = PhotoStats(pixelWidth: 1600, pixelHeight: 1600, borderWhiteness: 0.99, coverage: 0.45)
             let room = PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
@@ -176,6 +203,7 @@
             }
             services.instructor = isGated ? GatedInstructor(inner: instructor, gate: gate) : instructor
             services.editor = editor
+            if isBusyOnce { services.generator = scripted.generator.map(BusyOnceGenerator.init) }
             let model = StudioModel(
                 house: house, playbook: nil, pieceExtractor: ScriptedKindExtractor(kind: .armchair),
                 listingSuggestionDelay: .zero, listingSeenDelay: seenDelay)
@@ -739,6 +767,49 @@
             #expect(bare.model.listingOfferButton == .prepare)
             #expect(bare.model.canEditListingPhoto)
             #expect(monthShown(bare) == "$0.05")
+        }
+
+        /// Tripo is busy: the edit costs nothing, and the words, the photo and the cut-out stay for another press
+        /// (decision 1341).
+        @Test func aBusyEditLeavesEverythingForAnotherPress() async throws {
+            let setup = try await readyToEdit(StandInPhotoEditor(.busy), isPrepared: true)
+            let cutOut = try ready(setup.model)
+            let words = setup.model.listingInstruction(for: setup.id)
+            setup.model.editListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(try ready(setup.model) == cutOut)
+            #expect(setup.model.listingInstruction(for: setup.id) == words)
+            #expect(setup.model.currentListingPreparation?.problem == GenerationError.busyLine)
+            #expect(setup.model.canEditListingPhoto && !setup.model.hasPaidListingEdit)
+            #expect(isGenerate(setup.model.listingOfferButton))
+            #expect(setup.spending.released == 1 && monthShown(setup) == "$0.00")
+        }
+
+        /// A busy generation comes back to its offer, the prepared photo with it, and the next press generates
+        /// (decision 1341).
+        @Test func aBusyGenerationComesBackToItsOffer() async throws {
+            let setup = try await offered(isBusyOnce: true)
+            await chooseBusy(setup)
+            setup.model.prepareListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            let prepared = try await see(setup)
+            setup.model.confirmGeneration()
+            await setup.model.waitForListing()
+            #expect(
+                setup.model.listingRow(setup.id).map(setup.model.importStatus) == .needsYou(.choosePhoto))
+            #expect(setup.model.notice?.message == GenerationError.busyLine)
+            #expect(setup.spending.released == 1 && setup.generator.submitCount == 0)
+            #expect(setup.model.generationLine.running.isEmpty && setup.model.listingConsents.isEmpty)
+            setup.model.openListingRow(setup.id)
+            #expect(setup.model.listingSheet?.problem == GenerationError.busyLine)
+            #expect(try ready(setup.model) == prepared)
+            #expect(isGenerate(setup.model.listingOfferButton))
+            setup.model.confirmGeneration()
+            #expect(setup.model.listingRow(setup.id)?.problem == nil)
+            await setup.model.waitForListing()
+            #expect(setup.generator.submitCount == 1)
+            #expect(
+                setup.model.listingRow(setup.id).map(setup.model.importStatus) == .needsYou(.readyToPlace))
         }
 
         /// A second press while the edit runs, or just after it ended, pays for nothing; a later one is a new consent.

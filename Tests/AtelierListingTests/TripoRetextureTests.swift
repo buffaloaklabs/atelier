@@ -115,6 +115,17 @@
             #expect(try bodies(words).create["texture_prompt"] as? [String: String] == ["text": "A chair."])
         }
 
+        /// A retexture refused because the account is busy started nothing (decision 1341).
+        @Test func aBusyAccountRefusesARetextureForNothing() async throws {
+            let transport = StandInTransport([
+                Self.files: Self.response("upload"),
+                Self.create: .body(
+                    Data(#"{"code": 2000, "message": "You have exceeded the limit of generation"}"#.utf8), status: 400),
+            ])
+            let request = RetextureRequest(model: try original(), prompt: RetexturePrompt(text: "A chair."))
+            await #expect(throws: GenerationError.busy) { _ = try await client(transport).submit(request) }
+        }
+
         /// The task is polled and its model downloaded in the frame it was sent, at Tripo's own cost.
         @Test func theRetexturedModelIsDownloaded() async throws {
             let glb = folder.appending(path: "made-up.glb")

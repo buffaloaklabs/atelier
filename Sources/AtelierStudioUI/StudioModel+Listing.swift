@@ -50,6 +50,8 @@
             var productKeys: Set<String> = []
             /// The phase the row returns to when placing ends without a piece saved.
             var readyPhase: Phase?
+            /// The offer whose generation the owner confirmed, which a busy service brings back (decision 1341).
+            var confirmedOffer: Phase?
             /// The placing step and the retexture, set aside while Tripo retextures (decision 615).
             var stashedCapture: CaptureSheetState?
             var stashedRetexture: RetextureState?
@@ -705,7 +707,11 @@
                 updateListingRow(id) { $0.phase = .waitingForOther }
                 return
             }
-            updateListingRow(id) { $0.phase = .waitingToGenerate }
+            updateListingRow(id) {
+                $0.phase = .waitingToGenerate
+                $0.confirmedOffer = offerPhase
+                $0.problem = nil
+            }
             runListing(id) { studio in
                 guard let consent = await job.confirm(photo: selected, prepared: prepared) else {
                     // The offer no longer holds the photo: back to the offer, so the row is never left waiting.
@@ -765,6 +771,8 @@
                         studio.showChargeNotice(error.description, in: id)
                     case .canceled:
                         studio.endListingRow(id)
+                    case .generation(.busy):
+                        await studio.returnToOffer(id, after: error, job: job)
                     case .alreadyGenerating:
                         // Another row paid first: give up the place in line, then wait for its model (decisions 611,
                         // 612 and 643).
@@ -776,6 +784,21 @@
                     }
                 }
             }
+        }
+
+        /// Brings row `id` back to the offer it was confirmed from, its photo, words and prepared image as they were, so
+        /// Generate can be pressed again after a busy service started and charged nothing (decision 1341).
+        private func returnToOffer(_ id: UUID, after failure: ListingFailure, job: ListingJob) async {
+            let month = await job.refreshedMonthToDate()
+            guard let row = listingRow(id) else { return }
+            if listingStopping.contains(id) { return endListingRow(id) }
+            guard let offer = row.confirmedOffer else { return fail(id, failure) }
+            updateListingRow(id) {
+                $0.phase = month.map(offer.withMonthToDate) ?? offer
+                $0.problem = failure.description
+            }
+            showChargeNotice(failure.description, in: id)
+            rowLeftWork(id)
         }
 
         /// Downloads the library's model the owner accepted, in the background.

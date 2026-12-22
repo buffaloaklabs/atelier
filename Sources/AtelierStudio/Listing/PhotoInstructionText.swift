@@ -114,7 +114,7 @@ public enum PhotoInstructionText {
     public static func editFailure(_ error: GenerationError, submitted: Bool) -> String {
         guard submitted else {
             switch error {
-            case .noKey, .unsuitablePhoto: return error.description
+            case .noKey, .unsuitablePhoto, .busy: return error.description
             case .rejected(let code, let message):
                 return "Nothing was charged: Tripo refused the edit (\(code)): \(message)"
             case .downloadFailed(let reason), .outcomeUnknown(let reason), .ended(let reason):
@@ -137,6 +137,8 @@ public enum PhotoInstructionText {
         case .downloadFailed(let reason):
             return "The edit is counted as charged, but its image could not be downloaded: \(reason)"
         case .rejected(_, let message): return "\(unfinished) \(message)"
+        // Only a request to create a task is answered so, before anything is submitted.
+        case .busy: return "\(unfinished) Tripo is busy."
         case .noKey(let reason): return "\(unfinished) \(reason.description)"
         case .unsuitablePhoto: return "\(error.description) \(counted)"
         }

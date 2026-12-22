@@ -236,6 +236,32 @@
             #expect(twice.requests.count == 2)
         }
 
+        /// Code 2000 on the create request is the account's limit, whatever the status: nothing was charged. After a 429
+        /// the request is sent once more, which is harmless, since a refused one started nothing (decision 1341).
+        @Test(arguments: [200, 400, 429])
+        func aBusyAccountIsBusyAndNotCharged(status: Int) async throws {
+            let reset = String(Int(Date().timeIntervalSince1970))
+            let busy = StandInTransport.Stub.body(
+                Data(#"{"code": 2000, "message": "You have exceeded the limit of generation"}"#.utf8), status: status,
+                headers: ["X-RateLimit-Reset": reset])
+            let transport = StandInTransport([Self.files: Self.response("upload"), Self.create: busy])
+            await #expect(throws: GenerationError.busy) {
+                _ = try await client(transport).submit(photo: try photo(), options: GenerationOptions())
+            }
+            #expect(transport.requests.filter { $0.url.absoluteString == Self.create }.count == (status == 429 ? 2 : 1))
+            #expect(!GenerationError.busy.wasCharged)
+            #expect(GenerationError.busy.description.contains("nothing was charged"))
+            // Once a task runs, the same code says nothing about its charge.
+            let polling = StandInTransport([Self.task: busy])
+            await #expect(
+                throws: GenerationError.rejected(code: 2000, message: "You have exceeded the limit of generation")
+            ) {
+                _ = try await client(polling).wait(
+                    for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
+                ) { _ in }
+            }
+        }
+
         @Test func cancelStopsPolling() async throws {
             let transport = StandInTransport([Self.task: Self.response("running")])
             let client = client(transport)

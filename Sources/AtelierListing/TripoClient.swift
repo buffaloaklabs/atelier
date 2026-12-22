@@ -13,6 +13,9 @@
         public static let baseURL = URL(string: "https://openapi.tripo3d.ai/v3")!
         public static let modelVersion = "v3.1-20260211"
         public static let maximumPhotoBytes = 20 * 1024 * 1024
+        /// Tripo's code for a task refused because the account runs as many as it may: "You have exceeded the limit of
+        /// generation" (decision 1341).
+        static let busyCode = 2000
         public static let maximumModelBytes: Int64 = 300 * 1024 * 1024
 
         public let service = "tripo"
@@ -224,7 +227,8 @@
         /// Sends `request` with the key, waiting once for a 429's reset; a non-zero `code` or a status other than 2xx
         /// is `.rejected` with Tripo's message, the key removed from it. With `answerMayBeLost`, a transport failure,
         /// timeout or cancel once the request may have left, or a status outside 2xx and 4xx without Tripo's own non-zero
-        /// `code`, is `.outcomeUnknown`, since the service may have acted on it.
+        /// `code`, is `.outcomeUnknown`, since the service may have acted on it, and a refusal with `busyCode` is
+        /// `.busy`: only a request to create a task passes it, so nothing was charged.
         func send(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
             async throws(GenerationError) -> [String: Any]
         {
@@ -267,6 +271,7 @@
                 }
                 let code = tripoCode ?? (response.status == 200 ? 0 : -1)
                 guard (200..<300).contains(response.status), code == 0 else {
+                    if answerMayBeLost, code == Self.busyCode { throw .busy }
                     let message =
                         object["message"] as? String ?? object["msg"] as? String ?? "status \(response.status)"
                     throw .rejected(

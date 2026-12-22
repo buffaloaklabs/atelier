@@ -161,7 +161,7 @@
         /// A refusal gives the reservation back, a lost answer keeps it, and an edit with no image costs nothing.
         @Test func aFailedEditIsAccountedFor() async throws {
             let cases: [(StandInPhotoEditor.Mode, released: Int, settled: [String], spent: String)] = [
-                (.refuses, 1, [], "$0.00"), (.losesItsAnswer, 0, [], "$0.05"),
+                (.refuses, 1, [], "$0.00"), (.busy, 1, [], "$0.00"), (.losesItsAnswer, 0, [], "$0.05"),
                 (.endsWithoutAnImage, 0, ["$0.00"], "$0.00"),
             ]
             for (mode, released, settled, spent) in cases {
@@ -174,6 +174,7 @@
                 #expect(spending.released == released && spending.settled.map(\.words) == settled)
                 #expect(try await spending.monthToDate().words == spent)
                 if case .endsWithoutAnImage = mode { #expect(console.errorText.contains("(status: failed)")) }
+                if case .busy = mode { #expect(console.errorText.contains(GenerationError.busyLine)) }
             }
         }
 
