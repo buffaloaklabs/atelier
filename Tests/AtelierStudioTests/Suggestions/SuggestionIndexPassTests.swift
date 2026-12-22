@@ -89,6 +89,64 @@ struct SuggestionIndexPassTests {
         #expect(try log.info()?.status == .finished)
     }
 
+    /// Another source's products wait for that source's own pass, which alone reaches their photos (decision 1417).
+    @Test func aPassJudgesItsOwnSourcesProductsAlone() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        _ = try store.updateProducts { existing in
+            SuggestionNormalizer.normalize(
+                [SuggestionNormalizerTests.record("OTHER", source: "example-other")], source: "example-other",
+                into: existing, seenAt: Date())
+        }
+        let recorder = Recorder()
+        let (summary, _) = try await Self.run(Self.pass(store, judge: recorder.judge()))
+        #expect(summary.judged == 3)
+        #expect(summary.remaining == 0)
+        let stored = try store.products().map { "\($0.name) \($0.sources.map(\.source))" }.sorted()
+        #expect(stored.count == 5, "\(stored)")
+    }
+
+    @Test func retryingPhotosJudgesAgainOnlyWhatNowHasOne() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        _ = try await Self.run(Self.pass(store, judge: Recorder().judge()))
+        let recorder = Recorder()
+        let transport = StandInTransport(["https://img.example.com/S1.jpg": .body(Data("photo".utf8))])
+        var pass = Self.pass(store, judge: recorder.judge(), transport: transport)
+        _ = try await Self.run(pass)
+        #expect(recorder.requests.withLock { $0.isEmpty })
+        pass.retriesPhotos = true
+        let (summary, _) = try await Self.run(pass)
+        #expect(recorder.requests.withLock { $0.map(\.name) } == ["Made-Up S1"])
+        #expect(summary.photosFailed == 2)
+        #expect(try store.judgments().values.filter { $0.photoSHA256 != nil }.count == 1)
+        // A product with its photo is not judged a third time.
+        _ = try await Self.run(pass)
+        #expect(recorder.requests.withLock { $0.count } == 1)
+    }
+
+    @Test func aJudgmentWithAPhotoIsKeptOverALaterOneOnText() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        func line(_ id: String, model: String, photo: String?, hash: String = "h", at seconds: Double) throws {
+            try store.appendJudgment(
+                SuggestionJudgmentLine(
+                    productID: id, judgment: Self.judgment, model: model, promptVersion: 2, promptHash: hash,
+                    profileVersions: [:],
+                    photoSHA256: photo, date: Date(timeIntervalSince1970: seconds)))
+        }
+        try line("a", model: "example-judge", photo: "p1", at: 1)
+        try line("a", model: "example-judge", photo: nil, at: 2)
+        try line("b", model: "example-judge", photo: "p1", at: 1)
+        try line("b", model: "example-judge", photo: "p2", at: 2)
+        try line("c", model: "example-judge", photo: "p1", at: 1)
+        try line("c", model: "example-judge", photo: nil, hash: "newer", at: 2)
+        try line("d", model: SuggestionJudgmentLine.standInModel, photo: "p1", at: 1)
+        try line("d", model: "example-judge", photo: nil, at: 2)
+        let latest = try store.judgments()
+        #expect(latest["a"]?.photoSHA256 == "p1")
+        #expect(latest["b"]?.photoSHA256 == "p2")
+        #expect(latest["c"]?.promptHash == "newer")
+        #expect(latest["d"]?.model == "example-judge")
+    }
+
     @Test func notFurnitureIsNeverJudged() async throws {
         let store = SuggestionStore(dataDirectory: try temporaryDirectory())
         let recorder = Recorder()
