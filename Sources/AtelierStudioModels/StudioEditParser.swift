@@ -48,7 +48,8 @@
                 profiles: request.profiles, housePieces: request.housePieces,
                 turns: request.turns.map { (words: $0.words, answer: $0.summary) }, words: request.words,
                 history: EditRequestHistory(
-                    askedWords: followUp.askedWords, lastMoveDistance: followUp.lastMoveDistance))
+                    askedWords: followUp.askedWords, lastMoveDistance: followUp.lastMoveDistance,
+                    lastResize: followUp.lastResize))
             let outcome = await ProcessGroups.withNewScope {
                 let outcome = await EditParserChain.parse(
                     input, models: models(chosen: chosen), accounting: budget.accounting)

@@ -320,10 +320,10 @@ public enum PiecePlacing {
             + "Make room first."
     }
 
-    /// "No table, dresser, desk or nightstand in this layout is free for Paper Shade Lamp. Make room on one, or add one
-    /// first.", or "… for a new table lamp" with no piece.
+    /// "I found no free spot for Paper Shade Lamp on a table, dresser, desk, nightstand or sideboard. Make room on one, or
+    /// add one first.", or "… for a new table lamp" with no piece. The proposer tries the middle of each top.
     static func noLampSurfaceWords(_ pieceName: String?) -> String {
-        "No table, dresser, desk or nightstand in this layout is free for \(pieceName ?? "a new table lamp"). "
+        "I found no free spot for \(pieceName ?? "a new table lamp") on a table, dresser, desk, nightstand or sideboard. "
             + "Make room on one, or add one first."
     }
 

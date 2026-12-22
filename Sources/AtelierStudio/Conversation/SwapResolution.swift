@@ -65,29 +65,39 @@ enum SwapResolution {
             let shownItem = shown.item(itemID) ?? item
             let shownConstrained = constrainedItem(shownItem, constraint.sizeWords)
             let profile = constraint.profileID.flatMap { id in context.profiles.first { $0.id == id } } ?? fitProfile
-            let list = SuggestionMatcher.candidates(
-                SuggestionQuery(
-                    item: shownConstrained, profile: profile,
-                    budget: ceiling ?? snapshot.itemBudgets[itemID] ?? snapshot.budget,
-                    dismissed: snapshot.dismissed, tastePieces: context.pieces),
-                products: snapshot.products, judgments: snapshot.judgments, pageSizes: snapshot.pageSizes)
-            let sized = list.candidates.filter { candidate in
-                // A dimension the product does not give meets no size word that names it.
-                let size = candidate.orientedSize
-                return withinSize(
-                    ItemSize(width: size.width ?? .nan, depth: size.depth ?? .nan, height: size.height ?? .nan),
-                    item: shownItem.size, constrained: shownConstrained.size, words: constraint.sizeWords)
+            let budget = ceiling ?? snapshot.itemBudgets[itemID] ?? snapshot.budget
+            // The products within `budget` and the size words, and how many the matcher or the words cannot size.
+            func matching(within budget: Money?) -> (sized: [SuggestionCandidate], sizeUnknown: Int) {
+                let list = SuggestionMatcher.candidates(
+                    SuggestionQuery(
+                        item: shownConstrained, profile: profile, budget: budget, dismissed: snapshot.dismissed,
+                        tastePieces: context.pieces),
+                    products: snapshot.products, judgments: snapshot.judgments, pageSizes: snapshot.pageSizes)
+                // A product that gives no height, its width and depth known to be here, meets no word for one.
+                let needsHeight = constraint.sizeWords.contains(.lower)
+                let sized = list.candidates.filter { candidate in
+                    let size = candidate.orientedSize
+                    return withinSize(
+                        ItemSize(width: size.width ?? .nan, depth: size.depth ?? .nan, height: size.height ?? .nan),
+                        item: shownItem.size, constrained: shownConstrained.size, words: constraint.sizeWords)
+                }
+                let noHeight = needsHeight ? list.candidates.count { $0.orientedSize.height == nil } : 0
+                return (sized, list.sizeUnknown.count + noHeight)
             }
+            let (sized, sizeUnknown) = matching(within: budget)
             let ranked = rankedByName(sized, words: constraint.otherWords) { $0.product.name }
             let target = SuggestionTarget(roomSlug: context.roomSlug, variant: context.variant, itemID: itemID)
-            if ceiling == nil, let budget = snapshot.itemBudgets[itemID] ?? snapshot.budget {
+            if ceiling == nil, let budget {
+                let admitted = Set(sized.map(\.product.id))
+                let hid = matching(within: nil).sized.filter { !admitted.contains($0.product.id) }
                 savedBudget = ConversationText.savedBudget(
-                    budget, itemID: snapshot.itemBudgets[itemID] == nil ? nil : itemID, over: list.hidden.overBudget,
-                    unpriced: list.hidden.unpriced)
+                    budget, itemID: snapshot.itemBudgets[itemID] == nil ? nil : itemID,
+                    over: hid.count { $0.product.usdPrice != nil },
+                    unpriced: hid.count { $0.product.usdPrice == nil })
             }
             let shortlist = ranked.prefix(SuggestionConstants.shortlist)
             checkedSuggestions = ConversationText.noSuggestion(
-                checked: shortlist.count, matched: ranked.count, sizeUnknown: list.sizeUnknown.count)
+                checked: shortlist.count, matched: ranked.count, sizeUnknown: sizeUnknown)
             for candidate in shortlist {
                 guard made.count < maximumProposals else { break }
                 let cell = SuggestionFitCheck.check(

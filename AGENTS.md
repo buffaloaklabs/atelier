@@ -20,7 +20,8 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
                           `ModelFootprint` (a model's footprint turned, and the turn that squares it up) and `WallFaces`
                           (a wall's faces around its openings and their image coordinates; decision 840)
   Units/                  `Length`: meters to feet and inches and back; `LengthWords`: a length in an owner's words ("half
-                          a foot", "a bit"; decision 1203)
+                          a foot", "a bit"), with `SizeWords.swift`, what a request adds to an item's size (`SizeChange`; decision
+                          1203)
   Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest, HouseManifest; validation;
                           JSON coding
   Capture/                Vision Pro and RoomPlan capture mirrors, their extractors, synthetic captures, ground truth

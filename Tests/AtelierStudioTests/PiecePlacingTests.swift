@@ -197,8 +197,8 @@ struct PiecePlacingTests {
             #expect(
                 PiecePlacing.findRoom(for: lamp, in: layout, room: room, profile: nil)
                     == .noRoom(
-                        "No table, dresser, desk or nightstand in this layout is free for Paper Shade Lamp. Make room "
-                            + "on one, or add one first."))
+                        "I found no free spot for Paper Shade Lamp on a table, dresser, desk, nightstand or sideboard. "
+                            + "Make room on one, or add one first."))
             let stand = try #require(layout.items.firstIndex { $0.id == "tv-stand-1" })
             layout.items[stand].kind = .dresser
             guard case .noRoom = PiecePlacing.findRoom(for: lamp, in: layout, room: room, profile: nil) else {

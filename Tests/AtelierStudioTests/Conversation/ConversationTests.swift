@@ -70,6 +70,9 @@ struct ConversationTests {
         }
         let move = turn(
             "Move it", await answer(.move(itemID: "coffee-table-1", direction: .forward, distance: 0.3)))
+        let narrower = ResizeRequest.by(width: -0.1524, depth: nil, height: nil)
+        let resize = turn("Make it 6 inches narrower", await answer(.resize(itemID: "sofa-1", request: narrower)))
+        #expect([resize].followUp == FollowUp(lastResize: narrower))
         let lock = turn("Lock it", await answer(.lock(itemID: "sofa-1")))
         let asked = turn("Do the same with the chair")
         #expect([ConversationTurn]().followUp == FollowUp())

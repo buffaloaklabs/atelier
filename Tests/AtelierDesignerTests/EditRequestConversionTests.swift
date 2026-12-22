@@ -501,6 +501,102 @@ struct EditRequestConversionTests {
                 == .question("What size should sofa-1 be? I could not tell how that length changes it."))
     }
 
+    /// A length Core cannot place, copied by the model as the size, never becomes one: a sofa 6 inches wide.
+    @Test(arguments: [
+        "Make the sofa 6 inches slimmer", "Make the sofa narrower, about 6 inches",
+        "Make the sofa's width 6 inches less", "Trim the sofa's width 6 inches", "Make the sofa 6 to 8 inches narrower",
+        "Make the sofa 6 inches wider on each side", "Make the sofa wider and deeper by 6 inches",
+    ])
+    func aChangeIsNeverTakenAsTheSize(words: String) {
+        for wire in [
+            EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "6 inches"),
+            EditWire(type: "resize", itemID: "sofa-1", resize: "smaller"),
+        ] {
+            guard case .question(let question) = convert([wire], words: words) else {
+                Issue.record("\(words): \(convert([wire], words: words))")
+                continue
+            }
+            #expect(question.hasPrefix("What size should sofa-1 be?"))
+        }
+    }
+
+    /// A size said as one is taken, however small.
+    @Test func aStatedSizeIsTakenHoweverSmall() {
+        let wire = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "2 feet")
+        let size = resized(.size(width: 0.6096, depth: nil, height: nil))
+        for words in ["Make the sofa 2 feet wide", "Make the sofa narrower, 2 feet wide", "Cut the width to 2 feet"] {
+            #expect(convert([wire], words: words) == size, "\(words)")
+        }
+        let asked = EditRequestHistory(askedWords: ["Make the sofa 6 inches slimmer"])
+        #expect(convert([wire], words: "2 feet", history: asked) == size)
+    }
+
+    @Test func anotherItemsSizeVerbIsNotThisChange() {
+        let two = [
+            EditWire(type: "resize", itemID: "sofa-1", resize: "smaller"),
+            EditWire(type: "resize", itemID: "rug-1", resize: "smaller"),
+        ]
+        #expect(
+            convert(two, words: "Make the sofa 6 inches narrower and shrink the rug")
+                == .question("What size should sofa-1 be? I could not tell how that length changes it."))
+    }
+
+    /// "Do the same" after a resize repeats it, whatever the model wrote; with none to repeat, the size is asked.
+    @Test func doTheSameRepeatsTheLastResize() {
+        let smaller = EditWire(type: "resize", itemID: "sofa-1", resize: "smaller")
+        let words = "Do the same to the sofa"
+        for last in [
+            ResizeRequest.by(width: -0.1524, depth: nil, height: nil), .size(width: 2, depth: nil, height: nil),
+            .larger,
+        ] {
+            #expect(
+                convert([smaller], words: words, history: EditRequestHistory(lastResize: last)) == resized(last))
+        }
+        #expect(convert([smaller], words: words) == .question("What size should sofa-1 be?"))
+        #expect(convert([smaller], words: "Make the sofa smaller again") == resized(.smaller))
+    }
+
+    /// The resize's length is not the move's, which takes the default step.
+    @Test func aResizesLengthIsNotTheMoves() {
+        let edits = [
+            EditWire(type: "resize", itemID: "sofa-1", resize: "larger"),
+            EditWire(type: "move", itemID: "sofa-1", direction: "left"),
+        ]
+        let words = "Make the sofa 6 inches wider and move it left"
+        for distance in [nil, "6 inches"] {
+            var wires = edits
+            wires[1].distance = distance
+            guard case .edits(let read, _) = convert(wires, words: words) else {
+                Issue.record("\(convert(wires, words: words))")
+                continue
+            }
+            #expect(read.last == .move(itemID: "sofa-1", direction: .left, distance: nil))
+        }
+        wiresKeepTheirOwn(edits)
+    }
+
+    private func wiresKeepTheirOwn(_ edits: [EditWire]) {
+        var wires = edits
+        wires[1].distance = "2 feet"
+        guard case .edits(let read, _) = convert(wires, words: "Make the sofa 6 inches wider and move it 2 feet left")
+        else {
+            Issue.record("Expected both edits")
+            return
+        }
+        #expect(read.last == .move(itemID: "sofa-1", direction: .left, distance: 0.6096))
+    }
+
+    /// Art hung lower is moved, not made shorter.
+    @Test func lowerOnAWallIsNotTheHeight() throws {
+        var hung = layout
+        let index = try #require(hung.items.firstIndex { $0.id == "sofa-1" })
+        hung.items[index].mount = .wall
+        let wire = EditWire(type: "resize", itemID: "sofa-1", resize: "smaller")
+        #expect(
+            convert([wire], words: "Put the made-up art 2 inches lower", in: hung)
+                == .question("What size should sofa-1 be? I could not tell how that length changes it."))
+    }
+
     /// One clause may size several items; and a size beside a smaller one is not mistaken for its length.
     @Test func severalResizesShareOneChange() {
         let two = ["sofa-1", "rug-1"].map { EditWire(type: "resize", itemID: $0, resize: "larger") }
@@ -541,6 +637,7 @@ struct EditRequestConversionTests {
         let add = EditWire(type: "add", kind: "plant")
         for (edit, words) in [
             (swap, "Swap the sofa for one 6 inches narrower"), (add, "Add a plant 3 feet tall"),
+            (add, "Add a 6-foot plant"), (swap, "Swap the sofa for a 6-foot one"),
         ] {
             #expect(
                 convert([edit], words: words).issues == [
@@ -550,6 +647,7 @@ struct EditRequestConversionTests {
         }
         #expect(convert([swap], words: "Swap the 6-foot sofa for a narrower one").issues.isEmpty)
         #expect(convert([swap], words: "Swap it for a narrower one under $400").issues.isEmpty)
+        #expect(convert([add], words: "Add a plant beside the 6-foot sofa").issues.isEmpty)
         let move = EditWire(type: "move", itemID: "rug-1", direction: "left", distance: "2 feet")
         #expect(convert([swap, move], words: "Swap the sofa and move the rug 2 feet left").issues.isEmpty)
     }

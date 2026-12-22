@@ -8,10 +8,13 @@ public struct EditRequestHistory: Sendable, Equatable {
     public var askedWords: [String]
     /// The distance, in meters, the last proposal's moves asked; `nil` when it moved nothing, or by several distances.
     public var lastMoveDistance: Double?
+    /// The one change of size the last proposal's resizes asked; `nil` when it resized nothing, or in several ways.
+    public var lastResize: ResizeRequest?
 
-    public init(askedWords: [String] = [], lastMoveDistance: Double? = nil) {
+    public init(askedWords: [String] = [], lastMoveDistance: Double? = nil, lastResize: ResizeRequest? = nil) {
         self.askedWords = askedWords
         self.lastMoveDistance = lastMoveDistance
+        self.lastResize = lastResize
     }
 }
 
@@ -261,6 +264,12 @@ public enum EditRequestConversion {
         /// "2 feet"), those of the requests asked about. One that names an edit is a new request.
         var ownersWords: [String] { (LengthWords.namesAnEdit(words) ? [] : history.askedWords) + [words] }
 
+        /// `request` without the lengths that are not a move's: an item's own size and, beside a resize, the resize's.
+        private func movesWords(_ request: String) -> String {
+            let words = LengthWords.withoutItemSizes(request)
+            return edits.contains { $0.type == "resize" } ? LengthWords.withoutSizeClauses(words) : words
+        }
+
         /// Meters, or nil for the default step, which always means the owner gave this move no length.
         ///
         /// A vague amount with no length beside it is nil, whatever the model wrote. "Do the same" with no length of its
@@ -271,8 +280,8 @@ public enum EditRequestConversion {
         func distance(_ text: String?, of itemID: String) throws(Drop) -> Double? {
             let text = text.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
             let isVague = text.map(LengthWords.isVague) ?? false
-            let own = LengthWords.withoutItemSizes(words)
-            let owners = ownersWords.map(LengthWords.withoutItemSizes)
+            let own = movesWords(words)
+            let owners = ownersWords.map(movesWords)
             if LengthWords.saysVagueAmount(own), isVague || !LengthWords.statesLength(own) { return nil }
             let statesLength = owners.contains(where: LengthWords.statesLength)
             let howFar = "How far should \(itemID) move?"
@@ -315,7 +324,7 @@ public enum EditRequestConversion {
         /// A length the owner's words add to a size ("6 inches narrower") is read by Core, whatever the model wrote, and
         /// changes the side it names, up to `mostSizeChange` and `mostSizeChangeShare` of that side; a longer one asks for
         /// the size. So does any stated length a "smaller" or "larger" would pass over, and one that may be for another
-        /// of several resizes.
+        /// of several resizes. With no length and no size of its own, "do the same" repeats the last proposal's resize.
         func resizeRequest(_ edit: EditWire, of itemID: String) throws(Drop) -> ResizeRequest {
             let said = (LengthWords.statesLength(words) ? [words] : ownersWords).joined(separator: "\n")
             let steps = edit.resize == "smaller" || edit.resize == "larger"
@@ -328,6 +337,19 @@ public enum EditRequestConversion {
                     let change = LengthWords.sizeChange(in: said)
                 else { throw isUnclear }
                 return try smallChange(change, of: itemID)
+            }
+            if steps, !LengthWords.statesLength(said), LengthWords.sizeClauseCount(words) == 0,
+                LengthWords.asksForTheSame(said)
+            {
+                switch history.lastResize {
+                case .by(let width, let depth, let height)?:
+                    return try smallChange(SizeChange(width: width, depth: depth, height: height), of: itemID)
+                case let last?: return last
+                case nil:
+                    throw Drop(
+                        field: "resize", problem: "repeats a resize with no one size",
+                        question: "What size should \(itemID) be?")
+                }
             }
             if steps, LengthWords.statesASize(said), !resizes.contains(where: { $0.resize == "size" }) {
                 throw isUnclear
@@ -342,13 +364,36 @@ public enum EditRequestConversion {
                 guard width != nil || depth != nil || height != nil else {
                     throw Drop(field: "width", problem: "is missing; a resize to a size names at least one length")
                 }
+                try checkSize(ItemSize(width: width ?? .nan, depth: depth ?? .nan, height: height ?? .nan), of: itemID)
                 return .size(width: width, depth: depth, height: height)
             default: throw Drop(field: "resize", problem: problem(edit.resize, "is not smaller, larger or size"))
             }
         }
 
+        /// A size of less than half a side is asked about unless the words say it is the size ("2 feet wide", "to 2 feet")
+        /// or only answer the question: a model may copy a change Core could not see as the size.
+        private func checkSize(_ size: ItemSize, of itemID: String) throws(Drop) {
+            let isAnswer = !history.askedWords.isEmpty && !LengthWords.namesAnEdit(words)
+            guard !isAnswer, !LengthWords.statesASizeItself(words), let now = layout.item(itemID)?.size else { return }
+            for (side, now, word) in [
+                (size.width, now.width, "wide"), (size.depth, now.depth, "deep"), (size.height, now.height, "tall"),
+            ] where side < now / 2 {
+                throw Drop(
+                    field: "resize", problem: "is a size of less than half the side",
+                    question:
+                        "What size should \(itemID) be? It is \(Length.feetAndInches(now)) \(word) now, and I could "
+                        + "not tell whether \(Length.feetAndInches(side)) is the size or the change.")
+            }
+        }
+
         /// `change` as a request, or the question when a side changes by more than Core does by a length alone.
         private func smallChange(_ change: SizeChange, of itemID: String) throws(Drop) -> ResizeRequest {
+            if change.height != nil, layout.item(itemID)?.mount == .wall {
+                // "2 inches lower" says where it hangs as often as its height.
+                throw Drop(
+                    field: "resize", problem: "may be how high it hangs",
+                    question: "What size should \(itemID) be? I could not tell how that length changes it.")
+            }
             if let size = layout.item(itemID)?.size {
                 let sides = [
                     (change.width, size.width, "wide"), (change.depth, size.depth, "deep"),
@@ -375,7 +420,7 @@ public enum EditRequestConversion {
             case .swap, .add: break
             default: return false
             }
-            let own = LengthWords.withoutItemSizes(words)
+            let own = LengthWords.withoutItemSizes(words, ofNamedItems: true)
             guard LengthWords.statesLength(own) else { return false }
             let hasOther = edits.contains { $0.type == "move" || $0.type == "resize" }
             return !hasOther || LengthWords.swapOrAddStatesLength(own)

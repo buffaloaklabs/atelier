@@ -36,13 +36,15 @@ public struct EditProposal: Sendable, Identifiable, Equatable {
     /// The distance its moves asked, in meters, before any wall stopped one, which "do the same" repeats (decision
     /// 1213); `nil` when it moves nothing by a distance, or by several.
     public var moveDistance: Double?
+    /// The one change of size its resizes asked, which "do the same" repeats too; `nil` with none, or several.
+    public var resize: ResizeRequest?
 
     public var isValid: Bool { report.isValid }
 
     public init(
         id: UUID = UUID(), title: String, stepName: String, notes: [String], baseLayout: Layout, layout: Layout,
         report: RuleReport, delta: ReportDelta, action: Action, requested: EditOperation,
-        suggestion: SuggestionCandidate? = nil, moveDistance: Double? = nil
+        suggestion: SuggestionCandidate? = nil, moveDistance: Double? = nil, resize: ResizeRequest? = nil
     ) {
         self.id = id
         self.title = title
@@ -56,6 +58,7 @@ public struct EditProposal: Sendable, Identifiable, Equatable {
         self.requested = requested
         self.suggestion = suggestion
         self.moveDistance = moveDistance
+        self.resize = resize
     }
 }
 

@@ -291,7 +291,8 @@ private final class ChainEditParser: EditParsing {
             profiles: request.profiles, housePieces: request.housePieces,
             turns: request.turns.map { (words: $0.words, answer: $0.summary) }, words: request.words,
             history: EditRequestHistory(
-                askedWords: followUp.askedWords, lastMoveDistance: followUp.lastMoveDistance))
+                askedWords: followUp.askedWords, lastMoveDistance: followUp.lastMoveDistance,
+                lastResize: followUp.lastResize))
         let outcome = await EditParserChain.parse(input, models: models, accounting: accounting)
         last.withLock { $0 = outcome }
         return EditParseResult(

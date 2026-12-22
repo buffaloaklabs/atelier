@@ -176,6 +176,44 @@ struct SwapResolutionTests {
         #expect(checked == "\(house) None of the 12 closest suggestions fits here either; 2 more were not checked.")
     }
 
+    /// A budget hid only what the size words would have let through, and a product with no height is of unknown size.
+    @Test func whatABudgetHidMeetsTheSizeWords() async throws {
+        var index = try snapshot()
+        let chair = try #require(index.products.first { $0.kind == .armchair && $0.usdPrice != nil })
+        func product(_ id: String, width: Double, height: Double?) -> SuggestionProduct {
+            var made = chair
+            made.id = id
+            made.variants = nil
+            made.size = ProductSize(width: width, depth: 0.85, height: height, readFrom: .fields)
+            return made
+        }
+        index.products = [
+            product("made-up-narrow", width: 0.7, height: 0.8), product("made-up-as-wide", width: 0.85, height: 0.8),
+        ]
+        index.budget = Money(amount: 0.01, currency: "USD")
+        let narrower = [Self.swap("armchair-1", sizeWords: [.narrower], words: "narrower")]
+        guard
+            case .refusal(let words) = await EditResolver.resolve(
+                narrower, in: try context(pieces: [], suggestions: index))
+        else {
+            Issue.record("Expected a refusal within a cent")
+            return
+        }
+        #expect(words.contains("hid 1 suggestion over it"), "\(words)")
+
+        index.budget = nil
+        index.products = [product("made-up-no-height", width: 0.85, height: nil)]
+        let lower = [Self.swap("armchair-1", sizeWords: [.lower], words: "lower")]
+        guard
+            case .refusal(let unknown) = await EditResolver.resolve(
+                lower, in: try context(pieces: [], suggestions: index))
+        else {
+            Issue.record("Expected a refusal with no height to check")
+            return
+        }
+        #expect(unknown.hasSuffix("1 of unknown size was not checked."), "\(unknown)")
+    }
+
     /// A budget the owner saved and may have forgotten is said beside what it let through.
     @Test func aSavedBudgetThatHidSomeIsSaid() async throws {
         let edits = [Self.swap("armchair-1", words: "another chair")]

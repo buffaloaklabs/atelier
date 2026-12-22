@@ -118,6 +118,17 @@ struct LengthWordsTests {
         ("6in shallower", SizeChange(depth: -0.1524)), ("Widen it by a couple of inches", SizeChange(width: 0.0508)),
         ("Make the 6-foot sofa 6 inches narrower", SizeChange(width: -0.1524)),
         ("Make dresser-1 6 inches narrower, then move the sofa 2 feet left", SizeChange(width: -0.1524)),
+        ("Make it 6 in. narrower", SizeChange(width: -0.1524)), ("6 inches or so narrower", SizeChange(width: -0.1524)),
+        ("about 6 inches narrower", SizeChange(width: -0.1524)), ("wider by about 6 inches", SizeChange(width: 0.1524)),
+        ("a foot and a half narrower", SizeChange(width: -0.4572)), ("1 1/2 feet wider", SizeChange(width: 0.4572)),
+        ("Add 6 inches of width to the sofa", SizeChange(width: 0.1524)),
+        ("Bring the sofa's width down by 6 inches", SizeChange(width: -0.1524)),
+        ("Make the sofa 6-inch narrower", SizeChange(width: -0.1524)),
+        ("Make the sofa 6-inches narrower", SizeChange(width: -0.1524)),
+        ("Make the tall bookcase 6 inches narrower", SizeChange(width: -0.1524)),
+        ("Make the wide dresser 6 inches lower", SizeChange(height: -0.1524)),
+        ("Widen the narrow table by 3 inches", SizeChange(width: 0.0762)),
+        ("Make the 8 foot sofa 6 inches wider", SizeChange(width: 0.1524)),
     ])
     func aSizeChangeIsRead(request: String, change: SizeChange) throws {
         let read = try #require(LengthWords.sizeChange(in: request), "\(request)")
@@ -134,18 +145,62 @@ struct LengthWordsTests {
     @Test(arguments: [
         "another foot", "6 inches longer", "6 inches shorter", "6 inches bigger", "narrower", "5 feet wide",
         "6 inches narrower and 2 inches narrower", "6 inches wider or taller", "",
-        "6 inches narrower and a foot longer",
+        "6 inches narrower and a foot longer", "Add 6 inches to the width and depth",
+        "Make the sofa wider and deeper by 6 inches", "6 inches wider on each side", "6 inches wider on both sides",
+        "6 to 8 inches narrower", "6 or 8 inches narrower", "6-8 inches narrower", "between 6 and 8 inches narrower",
+        "6 inches slimmer", "Lower the coffee table 2 inches",
     ])
     func aSizeChangeCoreCannotTellIsNone(request: String) {
         #expect(LengthWords.sizeChange(in: request) == nil, "\(request)")
     }
 
+    /// Every one says how much a side changes, though Core cannot always tell which side: none is the size itself.
+    @Test(arguments: [
+        "6 in. narrower", "6 inches or so narrower", "a foot and a half narrower", "Add 6 inches of width to the sofa",
+        "Make the sofa's width 6 inches less", "6 inches slimmer", "Trim the desk's depth 3 inches",
+        "Lower the coffee table 2 inches", "Bring the sofa's width down by 6 inches", "6 inches wider on each side",
+    ])
+    func aChangeIsNeverTheSizeItself(request: String) {
+        #expect(LengthWords.addsToASize(request), "\(request)")
+    }
+
+    @Test(arguments: [
+        ("about 2 feet", 0.6096), ("a foot and a half", 0.4572), ("two and a half feet", 0.762),
+        ("1 1/2 feet", 0.4572), ("roughly 6 inches", 0.1524), ("18”", 0.4572),
+        ("1/2 inch", 0.0127), ("two feet or so", 0.6096), ("6 in.", 0.1524),
+    ])
+    func aLengthAsPeopleSayItIsRead(text: String, meters: Double) throws {
+        let read = try #require(LengthWords.parse(text), "\(text)")
+        #expect(abs(read - meters) < 1e-9, "\(text): \(read)")
+    }
+
+    @Test func aHyphenatedStepIsRead() throws {
+        #expect(abs(try #require(LengthWords.parseStep("6-inch")) - 0.1524) < 1e-9)
+    }
+
+    /// Only a request that is about the last one repeats it.
+    @Test(arguments: [
+        "Move the sofa toward the wall. Do it gently", "Make the sofa face the window again and move it left",
+    ])
+    func againAboutSomethingElseIsNotTheSame(request: String) {
+        #expect(!LengthWords.asksForTheSame(request), "\(request)")
+    }
+
+    @Test func aTadIsVague() {
+        for text in ["a tad", "a tiny bit", "a hair"] {
+            #expect(LengthWords.isVague(text) && LengthWords.saysVagueAmount("Move it \(text) left"), "\(text)")
+        }
+    }
+
     /// A length that describes an item is not how far it moves.
     @Test func anItemsOwnSizeIsLeftOut() {
-        for text in ["Move the 6-foot sofa left", "Do the same to the six-foot sofa"] {
+        for text in ["Move the 6-foot sofa left", "Do the same to the six-foot sofa", "Move the 8 foot sofa left"] {
             #expect(!LengthWords.statesLength(LengthWords.withoutItemSizes(text)), "\(text)")
         }
-        for text in ["Half-inch back", "a 2-foot nudge", "Move the 6-foot sofa 2 feet left", "2 feet left"] {
+        for text in [
+            "Half-inch back", "a 2-foot nudge", "Make it 6-inch narrower", "Move the 6-foot sofa 2 feet left",
+            "2 feet left",
+        ] {
             #expect(LengthWords.statesLength(LengthWords.withoutItemSizes(text)), "\(text)")
         }
     }

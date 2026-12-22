@@ -341,8 +341,8 @@ struct AddResolutionTests {
         #expect(
             await resolve([add(.tableLamp)], in: context)
                 == .refusal(
-                    "No table, dresser, desk or nightstand in this layout is free for a new table lamp. Make room on "
-                        + "one, or add one first."))
+                    "I found no free spot for a new table lamp on a table, dresser, desk, nightstand or sideboard. "
+                        + "Make room on one, or add one first."))
     }
 
     @Test func aLampOnTheItemIsNotBesideIt() async throws {

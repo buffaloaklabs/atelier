@@ -59,10 +59,13 @@ public struct FollowUp: Sendable, Equatable {
     public var askedWords: [String]
     /// The distance the last proposal's moves asked, in meters, kept or not; `nil` when it holds no one distance.
     public var lastMoveDistance: Double?
+    /// The one change of size the last proposal's resizes asked; `nil` when it holds none, or several.
+    public var lastResize: ResizeRequest?
 
-    public init(askedWords: [String] = [], lastMoveDistance: Double? = nil) {
+    public init(askedWords: [String] = [], lastMoveDistance: Double? = nil, lastResize: ResizeRequest? = nil) {
         self.askedWords = askedWords
         self.lastMoveDistance = lastMoveDistance
+        self.lastResize = lastResize
     }
 }
 
@@ -77,6 +80,7 @@ extension [ConversationTurn] {
                 followUp.askedWords.insert(turn.words, at: 0)
             case .proposals(let proposals):
                 followUp.lastMoveDistance = proposals.first?.moveDistance
+                followUp.lastResize = proposals.first?.resize
                 return followUp
             case .refusal, .failed:
                 return followUp
