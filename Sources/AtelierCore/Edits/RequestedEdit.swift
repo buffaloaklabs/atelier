@@ -110,6 +110,8 @@ public enum ResizeRequest: Sendable, Equatable, Codable {
     case smaller, larger
     /// Meters, parsed by Core; nil keeps that dimension.
     case size(width: Double?, depth: Double?, height: Double?)
+    /// Meters added to each dimension, negative to take away, read by Core from "6 inches narrower"; nil keeps it.
+    case by(width: Double?, depth: Double?, height: Double?)
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -119,7 +121,7 @@ public enum ResizeRequest: Sendable, Equatable, Codable {
     }
 
     private enum Tag: String, Codable {
-        case smaller, larger, size
+        case smaller, larger, size, by
     }
 
     public init(from decoder: any Decoder) throws {
@@ -132,6 +134,11 @@ public enum ResizeRequest: Sendable, Equatable, Codable {
                 width: try container.decodeIfPresent(Double.self, forKey: .width),
                 depth: try container.decodeIfPresent(Double.self, forKey: .depth),
                 height: try container.decodeIfPresent(Double.self, forKey: .height))
+        case .by:
+            self = .by(
+                width: try container.decodeIfPresent(Double.self, forKey: .width),
+                depth: try container.decodeIfPresent(Double.self, forKey: .depth),
+                height: try container.decodeIfPresent(Double.self, forKey: .height))
         }
     }
 
@@ -140,8 +147,10 @@ public enum ResizeRequest: Sendable, Equatable, Codable {
         switch self {
         case .smaller: try container.encode(Tag.smaller, forKey: .type)
         case .larger: try container.encode(Tag.larger, forKey: .type)
-        case .size(let width, let depth, let height):
-            try container.encode(Tag.size, forKey: .type)
+        case .size(let width, let depth, let height), .by(let width, let depth, let height):
+            var tag = Tag.size
+            if case .by = self { tag = .by }
+            try container.encode(tag, forKey: .type)
             try container.encodeIfPresent(width, forKey: .width)
             try container.encodeIfPresent(depth, forKey: .depth)
             try container.encodeIfPresent(height, forKey: .height)

@@ -202,7 +202,7 @@ struct AlternativeResolutionTests {
             await alternatives(
                 .item(id: "armchair-1"), in: context, solve: returning([blocked, poor], in: context.room))
                 == .refusal(
-                    "No other arrangement of armchair-1 scores within 5% of this one. Ask again to search with another seed."
+                    "I found no other arrangement of armchair-1 that differs enough and scores within 5% of this one. Ask again to try more."
                 ))
     }
 
@@ -356,7 +356,7 @@ struct AlternativeResolutionTests {
         let context = try context(goodWithSpareZone())
         let layouts = [try plant(at: 0.25, 4.6, in: context.layout)]
         for (scope, note) in [
-            (AlternativeScope.item(id: "plant-1"), "plant-1 stays where the rest of this request puts it."),
+            (AlternativeScope.item(id: "plant-1"), "plant-1 stays as the rest of this request leaves it."),
             (.zone(id: "spare"), "Nothing in the spare zone is left to arrange after the rest of this request."),
         ] {
             var edits: [RequestedEdit] = [.rotate(itemID: "plant-1", target: .quarterLeft)]
@@ -374,6 +374,21 @@ struct AlternativeResolutionTests {
             #expect(proposal.layout.item("plant-1")?.yawDegrees == 90)
             #expect(proposal.notes == [note])
         }
+    }
+
+    /// Only what the request moved is named: the lamp, not the table that stays because of it.
+    @Test func aSupportThatStaysNamesTheRiderThatMoved() async throws {
+        let context = try context()
+        let made = try proposals(
+            await EditResolver.resolve(
+                [
+                    .move(itemID: "table-lamp-1", direction: .left, distance: 0.03),
+                    .tryAlternative(scope: .item(id: "side-table-1")),
+                ], in: context, shouldStop: { false }, solve: returning([], in: context.room)))
+        #expect(
+            made.first?.notes == [
+                "side-table-1 was left as it is, since the rest of this request changes table-lamp-1 on it."
+            ])
     }
 
     /// A plan move of `id`, as a search's proposal over `context`'s layout.
@@ -398,7 +413,11 @@ struct AlternativeResolutionTests {
             EditResolver.finish(.proposals([clash]), of: search, direct: direct, dropped: [], in: context))
         #expect(alone.count == 1)
         #expect(alone.first.map(operations) == direct.operations)
-        #expect(alone.first?.notes == ["Found nothing for another arrangement of the room."])
+        #expect(
+            alone.first?.notes == [
+                "I found another arrangement of the room, but it does not combine with the rest of this request. Ask for "
+                    + "it again after keeping this."
+            ])
 
         let others = try [3.35, 3.4].map { try moving("bookshelf-1", to: Vec2(x: 0.175, z: $0), in: context) }
         let made = try proposals(
@@ -416,7 +435,7 @@ struct AlternativeResolutionTests {
         #expect(!context.report.isValid)
         let none = returning([], in: context.room)
         let words =
-            "No other arrangement of plant-1 scores within 5% of this one. This layout fails a hard rule; repair it first."
+            "I found no other arrangement of plant-1 that differs enough and scores within 5% of this one. This layout fails a hard rule; repair it first."
         #expect(await alternatives(.item(id: "plant-1"), in: context, solve: none) == .refusal(words))
     }
 
@@ -492,7 +511,9 @@ struct AlternativeResolutionTests {
         #expect(made.first?.layout.items == context.layout.items)
         #expect(made.first?.title == "Set the reading zone to work")
         #expect(
-            made.first?.notes == ["No other arrangement of the reading zone scores within 5% of this one."])
+            made.first?.notes == [
+                "I found no other arrangement of the reading zone that differs enough and scores within 5% of this one."
+            ])
     }
 
     @Test func changeZoneRefusesAnUnknownZoneAndItsOwnPurpose() async throws {
@@ -608,11 +629,11 @@ struct AlternativeResolutionTests {
         for (search, words) in [
             (
                 RequestedEdit.tryAlternative(scope: .item(id: "plant-1")),
-                "No other arrangement of plant-1 scores within 5% of this one. \(reason)"
+                "I found no other arrangement of plant-1 that differs enough and scores within 5% of this one. \(reason)"
             ),
             (
                 .changeZoneIntent(zoneID: "reading", purpose: .work),
-                "No other arrangement of the reading zone scores within 5% of this one. \(reason)"
+                "I found no other arrangement of the reading zone that differs enough and scores within 5% of this one. \(reason)"
             ),
         ] {
             let made = try proposals(
@@ -627,7 +648,7 @@ struct AlternativeResolutionTests {
                 solve: returning([], in: failing.room)))
         #expect(
             alone.first?.notes == [
-                "No other arrangement of the reading zone scores within 5% of this one. This layout fails a hard rule; "
+                "I found no other arrangement of the reading zone that differs enough and scores within 5% of this one. This layout fails a hard rule; "
                     + "repair it first."
             ])
     }

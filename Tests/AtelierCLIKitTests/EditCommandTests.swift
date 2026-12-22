@@ -203,7 +203,8 @@
                 ["--request", "Swap the sofa", "--no-fallback", "--output", output.path], data: data,
                 models: ["pcc": ScriptedLanguageModel(responses: [Self.swap])])
             #expect(code == 1)
-            #expect(console.outputText.contains("Refused: No sofa in the house"), "\(console.outputText)")
+            #expect(
+                console.outputText.contains("Refused: No unused sofa in the house fits here."), "\(console.outputText)")
             #expect(!FileManager.default.fileExists(atPath: output.path))
         }
 

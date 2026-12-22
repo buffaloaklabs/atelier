@@ -38,11 +38,28 @@ public enum ConversationText {
         }
     }
 
-    /// "Make sofa-1 smaller", "Resize sofa-1 to 6′ 6″ × 3′ 1½″ × 2′ 9½″".
+    /// "6″ narrower"; nil for a side that keeps its size.
+    private static func changed(_ meters: Double?, _ more: String, _ less: String) -> String? {
+        meters.map { "\(length(abs($0))) \($0 < 0 ? less : more)" }
+    }
+
+    /// "sofa-1 is 7′ 2½″ wide, too little to take 9′ 10″ away."
+    public static func tooLittleToTake(_ itemID: String, now: Double, word: String, taken: Double) -> String {
+        "\(itemID) is \(length(now)) \(word), too little to take \(length(taken)) away."
+    }
+
+    /// "Make sofa-1 smaller", "Make sofa-1 6″ narrower", "Resize sofa-1 to 6′ 6″ × 3′ 1½″ × 2′ 9½″".
     public static func resizeTitle(_ itemID: String, request: ResizeRequest, size: ItemSize) -> String {
         switch request {
         case .smaller: "Make \(itemID) smaller"
         case .larger: "Make \(itemID) larger"
+        case .by(let width, let depth, let height):
+            "Make \(itemID) "
+                + list(
+                    [
+                        changed(width, "wider", "narrower"), changed(depth, "deeper", "shallower"),
+                        changed(height, "taller", "lower"),
+                    ].compactMap { $0 })
         case .size:
             "Resize \(itemID) to \(length(size.width)) × \(length(size.depth)) × \(length(size.height))"
         }
@@ -90,10 +107,17 @@ public enum ConversationText {
         "\(itemID) does not face \(wallID)."
     }
 
-    /// The note on the direct edits' proposal when the request's search found nothing: "Found nothing for the swap of
-    /// armchair-1."
+    /// The note on the direct edits' proposal when the request's search found nothing: "I found nothing for the swap
+    /// of armchair-1."
     public static func foundNothing(_ edit: RequestedEdit) -> String {
-        "Found nothing for \(searchName(edit))."
+        "I found nothing for \(searchName(edit))."
+    }
+
+    /// The note when the search found something that cannot follow the request's direct edits: "I found the swap of
+    /// armchair-1, but it does not combine with the rest of this request. Ask for it again after keeping this."
+    public static func doesNotCombine(_ edit: RequestedEdit) -> String {
+        "I found \(searchName(edit)), but it does not combine with the rest of this request. Ask for it again after "
+            + "keeping this."
     }
 
     /// "reading-chair-1 already faces tv-1."
@@ -193,10 +217,13 @@ public enum ConversationText {
         "Moves \(list(itemIDs))."
     }
 
-    /// "No other arrangement of the reading zone scores within 5% of this one." (decisions 1210 and 1211).
+    /// "I found no other arrangement of the reading zone that differs enough and scores within 5% of this one."
+    /// (decisions 1210 and 1211).
     public static func noArrangement(_ scope: AlternativeScope) -> String {
         let percent = Int(((1 - ConversationConstants.alternativeScoreShare) * 100).rounded())
-        return "No other arrangement of \(scopeName(scope)) scores within \(percent)% of this one."
+        return
+            "I found no other arrangement of \(scopeName(scope)) that differs enough and scores within \(percent)% of this "
+            + "one."
     }
 
     /// `noArrangement(_:)`, and, when the layout arranged is not valid, why another seed may find none either: "This
@@ -210,19 +237,23 @@ public enum ConversationText {
                 : " This layout fails a hard rule; repair it first.")
     }
 
-    /// `noArrangement(_:isValid:sessionIsValid:)`, with "Ask again to search with another seed." when the layout
+    /// `noArrangement(_:isValid:sessionIsValid:)`, with "Ask again to try more." when the layout
     /// arranged is valid (decision 1210).
     public static func noAlternative(_ scope: AlternativeScope, isValid: Bool, sessionIsValid: Bool) -> String {
         noArrangement(scope, isValid: isValid, sessionIsValid: sessionIsValid)
-            + (isValid ? " Ask again to search with another seed." : "")
+            + (isValid ? " Ask again to try more." : "")
     }
 
     /// Why nothing in `scope` may be arranged when the request's direct edits placed all of it that could move:
-    /// "plant-1 stays where the rest of this request puts it.", or "Nothing in the reading zone is left to arrange after
-    /// the rest of this request." (decision 1210).
-    public static func nothingLeftToArrange(_ scope: AlternativeScope) -> String {
-        if case .item(let id) = scope { return "\(id) stays where the rest of this request puts it." }
-        return "Nothing in \(scopeName(scope)) is left to arrange after the rest of this request."
+    /// "plant-1 stays as the rest of this request leaves it.", or "Nothing in the reading zone is left to arrange after
+    /// the rest of this request." An item the request did not place itself names the `riders` it did: "side-table-1 was
+    /// left as it is, since the rest of this request changes table-lamp-1 on it." (decision 1210).
+    public static func nothingLeftToArrange(_ scope: AlternativeScope, riders: [String] = []) -> String {
+        guard case .item(let id) = scope else {
+            return "Nothing in \(scopeName(scope)) is left to arrange after the rest of this request."
+        }
+        guard !riders.isEmpty else { return "\(id) stays as the rest of this request leaves it." }
+        return "\(id) was left as it is, since the rest of this request changes \(list(riders)) on it."
     }
 
     /// Why `scope` holds nothing to arrange in `layout`: an ID the layout lacks, a locked item or one that carries a
@@ -377,15 +408,55 @@ public enum ConversationText {
     /// The first proposal's note when the request's other words ranked nothing (decision 1207).
     public static let nothingElseToldApart = "Nothing else told these apart."
 
-    /// A swap with no candidate: "No armchair in the house or the suggestions is narrower and fits here."
-    /// "In the house" alone when the suggestions could not be searched.
-    public static func noSwap(_ kind: FurnitureKind, words: String, searchedSuggestions: Bool = true) -> String {
-        let place = searchedSuggestions ? "in the house or the suggestions" : "in the house"
-        let kind = kind.lowercaseWords.joined(separator: " ")
-        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        return words.isEmpty
-            ? "No \(kind) \(place) fits here."
-            : "No \(kind) \(place) is \(words) and fits here."
+    /// A swap no house piece can make: "No unused armchair in the house is at least 2½″ narrower, costs at most $400 and
+    /// fits here." The limits are those the search held them to: `item`'s size words as `constrained` reads them, and the
+    /// ceiling the request gave.
+    static func noHousePiece(
+        for item: PlacedItem, constrained: ItemSize, words: [SwapConstraint.SizeWord], ceiling: Money?
+    ) -> String {
+        func difference(_ side: KeyPath<ItemSize, Double>) -> String {
+            length(max(abs(constrained[keyPath: side] - item.size[keyPath: side]), SwapResolution.minimumDifference))
+        }
+        let sizes = words.map { word in
+            switch word {
+            case .narrower: "\(difference(\.width)) narrower"
+            case .shallower: "\(difference(\.depth)) shallower"
+            case .lower: "\(difference(\.height)) lower"
+            case .smaller: "\(difference(\.width)) narrower and \(difference(\.depth)) shallower"
+            case .larger: "\(difference(\.width)) wider and \(difference(\.depth)) deeper"
+            }
+        }
+        let limits =
+            sizes.map { "is at least \($0)" } + (ceiling.map { ["costs at most \($0.words)"] } ?? []) + ["fits here"]
+        return "No unused \(item.kind.lowercaseWords.joined(separator: " ")) in the house \(list(limits))."
+    }
+
+    /// What a swap checked in the suggestions with nothing fitting: "None of the 12 closest suggestions fits here
+    /// either; 2 more were not checked.", and those whose size is unknown.
+    static func noSuggestion(checked: Int, matched: Int, sizeUnknown: Int) -> String {
+        let words =
+            switch (checked, matched - checked) {
+            case (0, _): "No suggestion of the right size, style and price was left to check."
+            case (1, 0): "The one suggestion that matches does not fit here either."
+            case (_, 0): "None of the \(checked) suggestions that match fits here either."
+            case (_, 1): "None of the \(checked) closest suggestions fits here either; 1 more was not checked."
+            case (_, let more):
+                "None of the \(checked) closest suggestions fits here either; \(more) more were not checked."
+            }
+        guard sizeUnknown > 0 else { return words }
+        return words
+            + (sizeUnknown == 1
+                ? " 1 of unknown size was not checked." : " \(sizeUnknown) of unknown size were not checked.")
+    }
+
+    /// What a budget saved in Suggest…, not one the request gave, kept from a swap: "The $400 budget saved for
+    /// armchair-1 hid 3 suggestions and 1 with no price."; nil when it hid none.
+    static func savedBudget(_ budget: Money, itemID: String?, over: Int, unpriced: Int) -> String? {
+        var hid: [String] = []
+        if over > 0 { hid.append("\(over) suggestion\(over == 1 ? "" : "s") over it") }
+        if unpriced > 0 { hid.append("\(unpriced) with no price") }
+        guard !hid.isEmpty else { return nil }
+        return "The \(budget.words) budget saved for \(itemID ?? "this room") hid \(list(hid))."
     }
 
     /// A price ceiling the resolver cannot read as dollars.
@@ -466,6 +537,7 @@ public enum ConversationText {
         case "kind": "the kind of furniture"
         case "scope", "scopeID": "what to rearrange"
         case "resize": "the new size"
+        case "size": "the size"
         case "direction", "distance", "turn", "purpose", "width", "depth", "height": "the \(field)"
         default: "one part"
         }

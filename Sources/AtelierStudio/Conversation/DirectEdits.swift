@@ -162,6 +162,22 @@ enum DirectEdits {
                 return .refused(ConversationText.atBound(item, smaller: smaller))
             }
             size = ItemSize(width: width, depth: depth, height: item.size.height)
+        case .by(let width, let depth, let height):
+            // Each side named changes, and is then held to the room as a size is.
+            for (added, now, word) in [
+                (width, item.size.width, "wide"), (depth, item.size.depth, "deep"), (height, item.size.height, "tall"),
+            ] {
+                guard let added, now + added <= ConversationConstants.boundTolerance else { continue }
+                return .refused(ConversationText.tooLittleToTake(item.id, now: now, word: word, taken: -added))
+            }
+            let sized = ResizeRequest.size(
+                width: width.map { item.size.width + $0 }, depth: depth.map { item.size.depth + $0 },
+                height: height.map { item.size.height + $0 })
+            guard case .resolved(var resolved) = resize(item, request: sized, room: room) else {
+                return resize(item, request: sized, room: room)
+            }
+            resolved.title = ConversationText.resizeTitle(item.id, request: request, size: item.size)
+            return .resolved(resolved)
         case .size(let width, let depth, let height):
             let box = room.outlinePolygon.boundingBox
             let longest = max(box.width, box.depth) + ConversationConstants.boundTolerance

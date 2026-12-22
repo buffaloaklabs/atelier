@@ -116,7 +116,7 @@ public enum PiecePlacing {
         /// The new item, standing where the layout with it fails no hard rule the layout did not fail before, and
         /// scores best of the places checked; the layout with it.
         case placed(PlacedItem, layout: Layout)
-        /// Nowhere was found; why, for a person.
+        /// No place was found; why, for a person.
         case noRoom(String)
         /// `shouldStop` said to stop before the search ended.
         case stopped
@@ -204,7 +204,8 @@ public enum PiecePlacing {
         options: SearchOptions = .standard, shouldStop: () -> Bool = { false }
     ) -> Found {
         guard isUsable(size) else {
-            return .noRoom(pieceID.map { Refusal.badSize(pieceID: $0).description } ?? noRoomWords(kind: kind))
+            return .noRoom(
+                pieceID.map { Refusal.badSize(pieceID: $0).description } ?? noRoomWords(kind: kind))
         }
         var template = ItemFactory.item(kind: kind, at: room.room.outlinePolygon.centroid, in: layout)
         template.zoneID = zoneID.isEmpty ? nil : zoneID
@@ -306,16 +307,16 @@ public enum PiecePlacing {
         return .placed(best.item, layout: best.layout)
     }
 
-    /// "Nowhere in this layout takes <what> without failing a rule. Drag it onto the plan to place it by hand, or make
-    /// room first."
+    /// "I found no place for <what> among the ones I tried. Drag it onto the plan to place it by hand, or make room
+    /// first.": the search tries at most `SearchOptions.poseLimit` poses for each mount.
     static func noRoomWords(_ what: String) -> String {
-        "Nowhere in this layout takes \(what) without failing a rule. Drag it onto the plan to place it by hand, or "
-            + "make room first."
+        "I found no place for \(what) among the ones I tried. Drag it onto the plan to place it by hand, or make room "
+            + "first."
     }
 
-    /// "Nowhere in this layout takes a new armchair without failing a rule. Make room first.": no piece to drag.
+    /// "I found no place for a new armchair among the ones I tried. Make room first.": no piece to drag.
     static func noRoomWords(kind: FurnitureKind) -> String {
-        "Nowhere in this layout takes a new \(kind.lowercaseWords.joined(separator: " ")) without failing a rule. "
+        "I found no place for a new \(kind.lowercaseWords.joined(separator: " ")) among the ones I tried. "
             + "Make room first."
     }
 

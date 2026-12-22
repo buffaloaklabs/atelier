@@ -383,7 +383,7 @@ struct DirectEditsTests {
             return
         }
         #expect(proposals[0].action == .apply([.lock(itemID: "sofa-1")]))
-        #expect(proposals[0].notes == ["Found nothing for the swap of armchair-1."])
+        #expect(proposals[0].notes == ["I found nothing for the swap of armchair-1."])
 
         // With no direct edit, nothing is proposed.
         let none = EditResolver.directPart([], in: context)
@@ -430,7 +430,7 @@ struct DirectEditsTests {
         #expect(
             resolution
                 == .refusal(
-                    "sofa-1 is locked. Unlock it first, or ask to unlock it. Found nothing for the swap of armchair-1. "
+                    "sofa-1 is locked. Unlock it first, or ask to unlock it. I found nothing for the swap of armchair-1. "
                         + "One request at a time: ask for the new floor lamp after keeping this."))
     }
 
@@ -457,6 +457,26 @@ struct DirectEditsTests {
         #expect(try item("sofa-1", in: named.layout).size.width == 2.0)
     }
 
+    @Test func aChangeAddsToTheNamedSides() async throws {
+        let context = try context()
+        let proposal = try await onlyProposal(
+            [.resize(itemID: "sofa-1", request: .by(width: -0.1524, depth: 0.0762, height: nil))], in: context)
+        let before = try item("sofa-1", in: context.layout).size
+        let after = try item("sofa-1", in: proposal.layout).size
+        #expect(abs(after.width - before.width + 0.1524) < 1e-9 && abs(after.depth - before.depth - 0.0762) < 1e-9)
+        #expect(after.height == before.height)
+        #expect(proposal.title == "Make sofa-1 6″ narrower and 3″ deeper" && proposal.notes.isEmpty)
+        // As a size is: refused when the room or the ceiling cannot hold the result.
+        #expect(
+            await EditResolver.resolve(
+                [.resize(itemID: "sofa-1", request: .by(width: nil, depth: nil, height: 2.15))], in: context)
+                == .refusal("The ceiling is 8′ 0″ high; a sofa 9′ 10″ tall does not fit."))
+        #expect(
+            await EditResolver.resolve(
+                [.resize(itemID: "sofa-1", request: .by(width: -3, depth: nil, height: nil))], in: context)
+                == .refusal("sofa-1 is 7′ 2½″ wide, too little to take 9′ 10″ away."))
+    }
+
     /// The note of a dropped second search is not lost when the first finds nothing and nothing was asked directly.
     @Test func aDroppedSearchIsSaidWhenTheOtherFindsNothing() throws {
         let context = try context()
@@ -464,6 +484,6 @@ struct DirectEditsTests {
         let resolution = EditResolver.finish(
             .proposals([]), of: .tryAlternative(scope: .room), direct: EditResolver.directPart([], in: context),
             dropped: [note], in: context)
-        #expect(resolution == .refusal("Found nothing for another arrangement of the room. \(note)"))
+        #expect(resolution == .refusal("I found nothing for another arrangement of the room. \(note)"))
     }
 }

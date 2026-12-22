@@ -42,8 +42,8 @@ public enum EditResolver {
 
     /// A search's result with the request's direct edits: its question as it is; its refusal as a note on the direct
     /// edits' proposal, or the result when there is none; its proposals each with the direct edits first. A search that
-    /// proposes nothing, or nothing that can follow the direct edits, leaves the direct edits' proposal with the note
-    /// "Found nothing for <it>.", or nothing when there is none. Arrangements, which share one title, are numbered here,
+    /// proposes nothing leaves the direct edits' proposal with the note "I found nothing for <it>.", or nothing when
+    /// there is none; one whose proposals cannot follow the direct edits leaves it with a note that says so. Arrangements, which share one title, are numbered here,
     /// after any is left out: ", 1 of 3".
     static func finish(
         _ resolution: EditResolution, of search: RequestedEdit, direct: DirectPart, dropped: [String],
@@ -74,7 +74,7 @@ public enum EditResolver {
             if made.isEmpty, let first = failures.first {
                 guard direct.operations.isEmpty else {
                     return directResolution(
-                        direct, extraNotes: [ConversationText.foundNothing(search)] + dropped, in: context)
+                        direct, extraNotes: [ConversationText.doesNotCombine(search)] + dropped, in: context)
                 }
                 return .refusal(first)
             }

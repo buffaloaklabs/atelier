@@ -442,12 +442,8 @@ struct EditRequestConversionTests {
                 == .question("How far should sofa-1 move?"))
     }
 
-    @Test func aSizeAddedToStaysOneThroughAQuestion() {
-        let size = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "a foot")
+    @Test func aSizeAnswersAQuestionAboutAChange() {
         let asked = EditRequestHistory(askedWords: ["Make the made-up dresser a foot wider"])
-        #expect(
-            convert([size], words: "sofa-1", history: asked)
-                == .question("What size should sofa-1 be? I can set a size, not add to one."))
         let set = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "8 feet")
         #expect(
             convert([set], words: "8 feet", history: asked)
@@ -456,12 +452,106 @@ struct EditRequestConversionTests {
                     dropped: []))
     }
 
-    @Test(arguments: ["Make the made-up sofa a foot wider", "another foot"])
-    func aLengthToAddToASizeIsNoSize(words: String) {
-        let size = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "a foot")
+    private func resized(_ request: ResizeRequest) -> ParsedRequest {
+        .edits([.resize(itemID: "sofa-1", request: request)], dropped: [])
+    }
+
+    /// Whatever the model answers, the stated length changes the named side.
+    @Test func aStatedLengthChangesOneSide() throws {
+        let wires = [
+            EditWire(type: "resize", itemID: "sofa-1", resize: "smaller"),
+            EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "6 inches"),
+            EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "6 inches narrower"),
+            EditWire(type: "resize", itemID: "sofa-1", resize: "size"),
+        ]
+        for wire in wires {
+            let read = convert([wire], words: "Make the made-up sofa 6 inches narrower")
+            guard case .edits(let edits, _) = read,
+                case .resize(_, .by(let width?, nil, nil))? = edits.first
+            else {
+                Issue.record("\(wire.resize ?? "") \(wire.width ?? ""): \(read)")
+                continue
+            }
+            #expect(abs(width + 0.1524) < 1e-9)
+        }
+        let asked = EditRequestHistory(askedWords: ["Make the made-up dresser a foot wider"])
         #expect(
-            convert([size], words: words)
-                == .question("What size should sofa-1 be? I can set a size, not add to one."))
+            convert([wires[1]], words: "sofa-1", history: asked)
+                == resized(.by(width: 0.3048, depth: nil, height: nil)))
+    }
+
+    /// `sofa-1` is 2.2 m wide and 0.85 m high.
+    @Test func aBigOrUnclearChangeAsksForTheSize() {
+        let larger = EditWire(type: "resize", itemID: "sofa-1", resize: "larger")
+        #expect(
+            convert([larger], words: "Make the made-up sofa 2 feet wider")
+                == .question(
+                    "What size should sofa-1 be? It is 7′ 2½″ wide now, and 2′ 0″ is more than I change by a length alone."
+                ))
+        for words in ["another foot", "Make the made-up sofa 6 inches longer", "6 inches bigger", "larger, 8 feet"] {
+            #expect(
+                convert([larger], words: words)
+                    == .question("What size should sofa-1 be? I could not tell how that length changes it."),
+                "\(words)")
+        }
+        // One of two resizes: which the length is for is not known.
+        let two = [larger, EditWire(type: "resize", itemID: "rug-1", resize: "smaller")]
+        #expect(
+            convert(two, words: "Make the sofa 6 inches wider and the rug smaller")
+                == .question("What size should sofa-1 be? I could not tell how that length changes it."))
+    }
+
+    /// One clause may size several items; and a size beside a smaller one is not mistaken for its length.
+    @Test func severalResizesShareOneChange() {
+        let two = ["sofa-1", "rug-1"].map { EditWire(type: "resize", itemID: $0, resize: "larger") }
+        let wider = ResizeRequest.by(width: 0.0508, depth: nil, height: nil)
+        #expect(
+            convert(two, words: "Make the sofa and the rug 2 inches wider")
+                == .edits(["sofa-1", "rug-1"].map { .resize(itemID: $0, request: wider) }, dropped: []))
+        let mixed = [
+            EditWire(type: "resize", itemID: "rug-1", resize: "size", width: "8 feet"),
+            EditWire(type: "resize", itemID: "sofa-1", resize: "smaller"),
+        ]
+        #expect(
+            convert(mixed, words: "Make the rug 8 feet wide and the sofa smaller")
+                == .edits(
+                    [
+                        .resize(itemID: "rug-1", request: .size(width: 2.4384, depth: nil, height: nil)),
+                        .resize(itemID: "sofa-1", request: .smaller),
+                    ], dropped: []))
+    }
+
+    @Test func aPlainResizeKeepsItsStepBesideAMovesLength() {
+        let edits = [
+            EditWire(type: "resize", itemID: "sofa-1", resize: "smaller"),
+            EditWire(type: "move", itemID: "rug-1", direction: "left", distance: "2 feet"),
+        ]
+        #expect(
+            convert(edits, words: "Make the sofa smaller and move the rug 2 feet left")
+                == .edits(
+                    [
+                        .resize(itemID: "sofa-1", request: .smaller),
+                        .move(itemID: "rug-1", direction: .left, distance: 0.6096),
+                    ], dropped: []))
+    }
+
+    /// A swap and an add take no length, so one the owner stated is said to be left out.
+    @Test func aLengthASwapOrAnAddCannotUseIsSaid() {
+        let swap = EditWire(type: "swap", itemID: "sofa-1", sizeWords: ["narrower"])
+        let add = EditWire(type: "add", kind: "plant")
+        for (edit, words) in [
+            (swap, "Swap the sofa for one 6 inches narrower"), (add, "Add a plant 3 feet tall"),
+        ] {
+            #expect(
+                convert([edit], words: words).issues == [
+                    ValidationIssue(
+                        path: "/edits/0/size", problem: "is a length, which only a move or a resize reads")
+                ], "\(words)")
+        }
+        #expect(convert([swap], words: "Swap the 6-foot sofa for a narrower one").issues.isEmpty)
+        #expect(convert([swap], words: "Swap it for a narrower one under $400").issues.isEmpty)
+        let move = EditWire(type: "move", itemID: "rug-1", direction: "left", distance: "2 feet")
+        #expect(convert([swap, move], words: "Swap the sofa and move the rug 2 feet left").issues.isEmpty)
     }
 
     /// Whatever a model names, a question quotes it on one line, capped.

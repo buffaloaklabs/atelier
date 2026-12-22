@@ -21,6 +21,9 @@ enum SwapResolution {
     /// layout, so it is matched and checked there, with the locks the request changed.
     /// Within each group the request's other words rank whole-word matches in a name first; when there were such words
     /// and they tell the proposals apart nowhere, the first carries "Nothing else told these apart." (decision 1218).
+    ///
+    /// With none, the refusal names the house and the limits its pieces were held to, how many suggestions were checked
+    /// when an index is loaded, and what a budget saved in Suggest… hid, which is also a note on the first proposal.
     static func proposals(itemID: String, constraint: SwapConstraint, base: Layout, in context: EditResolverContext)
         -> EditResolution
     {
@@ -51,6 +54,9 @@ enum SwapResolution {
             made.append((proposal, nameMatches(piece.name, constraint.otherWords)))
         }
 
+        // What the suggestions were searched for, in words: what was checked, and what a saved budget hid.
+        var checkedSuggestions: String?
+        var savedBudget: String?
         if made.count < maximumProposals, let snapshot = context.suggestions {
             var shown = context.layout
             for index in shown.items.indices {
@@ -74,7 +80,15 @@ enum SwapResolution {
             }
             let ranked = rankedByName(sized, words: constraint.otherWords) { $0.product.name }
             let target = SuggestionTarget(roomSlug: context.roomSlug, variant: context.variant, itemID: itemID)
-            for candidate in ranked.prefix(SuggestionConstants.shortlist) {
+            if ceiling == nil, let budget = snapshot.itemBudgets[itemID] ?? snapshot.budget {
+                savedBudget = ConversationText.savedBudget(
+                    budget, itemID: snapshot.itemBudgets[itemID] == nil ? nil : itemID, over: list.hidden.overBudget,
+                    unpriced: list.hidden.unpriced)
+            }
+            let shortlist = ranked.prefix(SuggestionConstants.shortlist)
+            checkedSuggestions = ConversationText.noSuggestion(
+                checked: shortlist.count, matched: ranked.count, sizeUnknown: list.sizeUnknown.count)
+            for candidate in shortlist {
                 guard made.count < maximumProposals else { break }
                 let cell = SuggestionFitCheck.check(
                     candidate, item: shownItem, layout: shown, variant: context.variant, room: context.room,
@@ -91,11 +105,15 @@ enum SwapResolution {
         // With the house's pieces enough, the index would not have been looked through.
         let missedIndex = context.suggestionsUnreadable && made.count < maximumProposals
         guard !made.isEmpty else {
-            let none = ConversationText.noSwap(
-                item.kind, words: constraint.words, searchedSuggestions: !missedIndex)
-            return .refusal(missedIndex ? "\(none) \(ConversationText.suggestionsUnreadable)" : none)
+            let none = ConversationText.noHousePiece(
+                for: item, constrained: constrained.size, words: constraint.sizeWords, ceiling: ceiling)
+            let rest = [
+                checkedSuggestions, savedBudget, missedIndex ? ConversationText.suggestionsUnreadable : nil,
+            ]
+            return .refusal(([none] + rest.compactMap { $0 }).joined(separator: " "))
         }
         var proposals = made.map(\.proposal)
+        if let savedBudget { proposals[0].notes.append(savedBudget) }
         if missedIndex { proposals[0].notes.append(ConversationText.suggestionsUnreadable) }
         if proposals.count > 1, !constraint.otherWords.isEmpty, Set(made.map(\.matches)).count == 1 {
             proposals[0].notes.append(ConversationText.nothingElseToldApart)

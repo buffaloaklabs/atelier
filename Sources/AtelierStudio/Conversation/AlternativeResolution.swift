@@ -147,7 +147,8 @@ enum AlternativeResolution {
             let isHeld = LayoutIntent.derive(from: layout, scope: scope, in: room, profile: over.profile) != nil
             return .nothingToArrange(
                 isHeld
-                    ? ConversationText.nothingLeftToArrange(scope)
+                    ? ConversationText.nothingLeftToArrange(
+                        scope, riders: riders(on: scope, in: layout, held: held, room: room))
                     : ConversationText.nothingToArrange(scope, in: layout, room: room))
         }
         // The solver measures how its layouts differ over the items not locked, and it never moves a kept one: locked,
@@ -193,6 +194,24 @@ enum AlternativeResolution {
             found.append(Arrangement(operations: operations, movedItemIDs: moved))
         }
         return .found(found)
+    }
+
+    /// The items of `held` that rest on `scope`'s item, itself not held, in layout order: what keeps it in place.
+    private static func riders(
+        on scope: AlternativeScope, in layout: Layout, held: Set<String>, room: PreparedRoom
+    ) -> [String] {
+        guard case .item(let id) = scope, !held.contains(id) else { return [] }
+        let supports = Resting.supports(of: layout.items, tolerance: room.constants.restingTolerance)
+        return layout.items.map(\.id).filter { rider in
+            guard held.contains(rider) else { return false }
+            var seen: Set<String> = [rider]
+            var support = supports[rider]
+            while let next = support, seen.insert(next).inserted {
+                if next == id { return true }
+                support = supports[next]
+            }
+            return false
+        }
     }
 
     /// Each arrangement as a proposal, its operations after `first`.

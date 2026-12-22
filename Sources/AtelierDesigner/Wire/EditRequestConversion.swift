@@ -59,7 +59,7 @@ public enum EditRequestConversion {
         room: Room, profileTitles: [String: String], pieceIDs: [String]
     ) -> Reading {
         let reader = Reader(
-            words: words, history: history, layout: layout, room: room, profileTitles: profileTitles,
+            edits: wire.edits, words: words, history: history, layout: layout, room: room, profileTitles: profileTitles,
             pieceIDs: Set(pieceIDs))
         var edits: [RequestedEdit] = []
         var dropped: [ValidationIssue] = []
@@ -67,7 +67,13 @@ public enum EditRequestConversion {
         var unreadable: String?
         for (index, edit) in wire.edits.enumerated() {
             do {
-                edits.append(try reader.read(edit))
+                let read = try reader.read(edit)
+                edits.append(read)
+                if reader.leavesOutALength(read) {
+                    dropped.append(
+                        ValidationIssue(
+                            path: "/edits/\(index)/size", problem: "is a length, which only a move or a resize reads"))
+                }
             } catch {
                 dropped.append(ValidationIssue(path: "/edits/\(index)/\(error.field)", problem: error.problem))
                 if question == nil { question = error.question }
@@ -85,6 +91,10 @@ public enum EditRequestConversion {
     public static let couldNotRead = "I could not read that request. What should change in this layout?"
     /// How much of a name the model gave a question quotes, in characters.
     static let quotedNameLimit = 60
+    /// The most a stated length changes one side of an item without its size asked for, in meters: 1 foot, and
+    /// `mostSizeChangeShare` of the side.
+    static let mostSizeChange = 0.3048
+    static let mostSizeChangeShare = 1.0 / 3
 
     /// Why one edit was dropped: the field at fault, the problem, the question it puts to the owner even when other
     /// edits were read, and the question that names what could not be found, used only when no edit was read.
@@ -106,6 +116,8 @@ public enum EditRequestConversion {
     }
 
     struct Reader {
+        /// The request's edits as the model wrote them.
+        let edits: [EditWire]
         let words: String
         let history: EditRequestHistory
         let layout: Layout
@@ -300,7 +312,26 @@ public enum EditRequestConversion {
             }
         }
 
+        /// A length the owner's words add to a size ("6 inches narrower") is read by Core, whatever the model wrote, and
+        /// changes the side it names, up to `mostSizeChange` and `mostSizeChangeShare` of that side; a longer one asks for
+        /// the size. So does any stated length a "smaller" or "larger" would pass over, and one that may be for another
+        /// of several resizes.
         func resizeRequest(_ edit: EditWire, of itemID: String) throws(Drop) -> ResizeRequest {
+            let said = (LengthWords.statesLength(words) ? [words] : ownersWords).joined(separator: "\n")
+            let steps = edit.resize == "smaller" || edit.resize == "larger"
+            let resizes = edits.filter { $0.type == "resize" }
+            let isUnclear = Drop(
+                field: "resize", problem: "is a length that Core cannot tell the use of",
+                question: "What size should \(itemID) be? I could not tell how that length changes it.")
+            if LengthWords.addsToASize(said) {
+                guard resizes.count == 1 || LengthWords.sizeClauseCount(said) == 1,
+                    let change = LengthWords.sizeChange(in: said)
+                else { throw isUnclear }
+                return try smallChange(change, of: itemID)
+            }
+            if steps, LengthWords.statesASize(said), !resizes.contains(where: { $0.resize == "size" }) {
+                throw isUnclear
+            }
             switch edit.resize {
             case "smaller": return .smaller
             case "larger": return .larger
@@ -316,6 +347,40 @@ public enum EditRequestConversion {
             }
         }
 
+        /// `change` as a request, or the question when a side changes by more than Core does by a length alone.
+        private func smallChange(_ change: SizeChange, of itemID: String) throws(Drop) -> ResizeRequest {
+            if let size = layout.item(itemID)?.size {
+                let sides = [
+                    (change.width, size.width, "wide"), (change.depth, size.depth, "deep"),
+                    (change.height, size.height, "tall"),
+                ]
+                for (added, now, word) in sides {
+                    guard let added else { continue }
+                    let most = min(
+                        EditRequestConversion.mostSizeChange, now * EditRequestConversion.mostSizeChangeShare)
+                    guard abs(added) > most + 1e-6 else { continue }
+                    throw Drop(
+                        field: "resize", problem: "is a change of more than Core makes by a length alone",
+                        question: "What size should \(itemID) be? It is \(Length.feetAndInches(now)) \(word) now, and "
+                            + "\(Length.feetAndInches(abs(added))) is more than I change by a length alone.")
+                }
+            }
+            return .by(width: change.width, depth: change.depth, height: change.height)
+        }
+
+        /// Whether a swap or an add leaves out a length the owner stated, since neither reads one. A length may be
+        /// another edit's: a move's or a resize's beside it.
+        func leavesOutALength(_ edit: RequestedEdit) -> Bool {
+            switch edit {
+            case .swap, .add: break
+            default: return false
+            }
+            let own = LengthWords.withoutItemSizes(words)
+            guard LengthWords.statesLength(own) else { return false }
+            let hasOther = edits.contains { $0.type == "move" || $0.type == "resize" }
+            return !hasOther || LengthWords.swapOrAddStatesLength(own)
+        }
+
         func length(_ text: String?, field: String, of itemID: String) throws(Drop) -> Double? {
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             if let meters = LengthWords.parse(text), meters > 0 {
@@ -324,7 +389,7 @@ public enum EditRequestConversion {
                 if read.contains(where: { LengthWords.addsToASize($0, length: text) }) {
                     throw Drop(
                         field: field, problem: "is '\(quoted(text))', which the request adds to the size",
-                        question: "What size should \(itemID) be? I can set a size, not add to one.")
+                        question: "What size should \(itemID) be? I could not tell how that length changes it.")
                 }
                 if ownersWords.contains(where: LengthWords.holdsNumber) { return meters }
                 throw Drop(
@@ -334,7 +399,7 @@ public enum EditRequestConversion {
             if LengthWords.parseStep(text) != nil {
                 throw Drop(
                     field: field, problem: "is '\(quoted(text))', which adds to the size",
-                    question: "What size should \(itemID) be? I can set a size, not add to one.")
+                    question: "What size should \(itemID) be? I could not tell how that length changes it.")
             }
             throw Drop(
                 field: field, problem: "is '\(quoted(text))', which is not a length",

@@ -138,6 +138,60 @@ struct SwapResolutionTests {
         }
     }
 
+    /// Each limit in words: the house alone with no index, what was checked with one, and what a budget hid.
+    @Test func aRefusedSwapSaysWhatWasChecked() async throws {
+        let edits = [Self.swap("armchair-1", words: "another chair")]
+        let house = "No unused armchair in the house fits here."
+        #expect(await EditResolver.resolve(edits, in: try context(pieces: noArmchairs())) == .refusal(house))
+        var index = try snapshot()
+        let chairs = index.products.filter { $0.kind == .armchair }
+        index.itemBudgets = ["armchair-1": Money(amount: 0.01, currency: "USD")]
+        guard
+            case .refusal(let saved) = await EditResolver.resolve(
+                edits, in: try context(pieces: noArmchairs(), suggestions: index))
+        else {
+            Issue.record("Expected a refusal within a cent")
+            return
+        }
+        #expect(saved.hasPrefix("\(house) No suggestion of the right size, style and price was left to check. The "))
+        #expect(saved.contains("budget saved for armchair-1 hid "))
+        // Every armchair 2 m wide in a room that has no such place: matched, checked, none fits.
+        var many = try snapshot()
+        let wide = try #require(chairs.first)
+        many.products = (0..<14).map { number in
+            var chair = wide
+            chair.id = "made-up-\(number)"
+            chair.variants = nil
+            chair.size = ProductSize(width: 0.85, depth: 0.85, height: 0.85, readFrom: .fields)
+            return chair
+        }
+        var boxed = try context(pieces: noArmchairs(), suggestions: many)
+        let place = try #require(boxed.layout.items.firstIndex { $0.id == "armchair-1" })
+        // Against the sofa, where nothing its size fits.
+        boxed.layout.items[place].position = try #require(boxed.layout.item("sofa-1")).position
+        guard case .refusal(let checked) = await EditResolver.resolve(edits, in: boxed) else {
+            Issue.record("Expected no chair to fit on the sofa")
+            return
+        }
+        #expect(checked == "\(house) None of the 12 closest suggestions fits here either; 2 more were not checked.")
+    }
+
+    /// A budget the owner saved and may have forgotten is said beside what it let through.
+    @Test func aSavedBudgetThatHidSomeIsSaid() async throws {
+        let edits = [Self.swap("armchair-1", words: "another chair")]
+        var index = try snapshot()
+        let all = try await proposals(edits, in: try context(pieces: noArmchairs(), suggestions: index))
+        #expect(all.allSatisfy { !$0.notes.contains { $0.contains("budget") } })
+        let prices = all.compactMap { $0.suggestion?.product.usdPrice?.amount }
+        index.budget = Money(amount: try #require(prices.min()), currency: "USD")
+        let made = try await proposals(edits, in: try context(pieces: noArmchairs(), suggestions: index))
+        #expect(made.first?.notes.contains { $0.contains("budget saved for this room hid ") } == true)
+        // A ceiling the request gives is no saved budget.
+        let asked = [Self.swap("armchair-1", price: "$\(try #require(prices.min()))", words: "another chair")]
+        let capped = try await proposals(asked, in: try context(pieces: noArmchairs(), suggestions: index))
+        #expect(capped.allSatisfy { !$0.notes.contains { $0.contains("budget") } })
+    }
+
     @Test func anIndexProductIsAnImportWithTheItemRemembered() async throws {
         let snapshot = try snapshot()
         let context = try context(pieces: try noArmchairs(), suggestions: snapshot)
@@ -232,7 +286,7 @@ struct SwapResolutionTests {
         // A narrower armchair must be at most 0.85 − ¼ × 0.25 = 0.7875 m wide; Reading Lounge Chair is 0.813 m.
         let resolution = await EditResolver.resolve(
             [Self.swap("armchair-1", sizeWords: [.narrower], words: "narrower")], in: try context())
-        #expect(resolution == .refusal("No armchair in the house or the suggestions is narrower and fits here."))
+        #expect(resolution == .refusal("No unused armchair in the house is at least 2½″ narrower and fits here."))
     }
 
     @Test func aLockedItemIsRefused() async throws {

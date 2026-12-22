@@ -134,8 +134,8 @@ struct AddResolutionTests {
         #expect(
             await resolve([add(.sofa, piece: "made-up-huge-sofa")], in: context)
                 == .refusal(
-                    "Nowhere in this layout takes Made-Up Huge Sofa without failing a rule. Drag it onto the plan to "
-                        + "place it by hand, or make room first."))
+                    "I found no place for Made-Up Huge Sofa among the ones I tried. Drag it onto the plan to place it by "
+                        + "hand, or make room first."))
         // With a direct edit, the refusal is a note on its proposal.
         let resolution = await resolve(
             [.lock(itemID: "sofa-1"), add(.sofa, piece: "made-up-huge-sofa")], in: context)
@@ -143,7 +143,7 @@ struct AddResolutionTests {
             Issue.record("\(resolution)")
             return
         }
-        #expect(proposals.count == 1 && proposals[0].notes.contains { $0.hasPrefix("Nowhere in this layout takes") })
+        #expect(proposals.count == 1 && proposals[0].notes.contains { $0.hasPrefix("I found no place ") })
         // Stopped: nothing.
         let stopped = await EditResolver.resolve([add(.armchair)], in: context, shouldStop: { true })
         #expect(stopped == .proposals([]))
@@ -286,7 +286,7 @@ struct AddResolutionTests {
     @Test func noRoomForAKindWithNoPieceIsARefusal() async throws {
         #expect(
             await resolve([add(.bed)], in: try context())
-                == .refusal("Nowhere in this layout takes a new bed without failing a rule. Make room first."))
+                == .refusal("I found no place for a new bed among the ones I tried. Make room first."))
     }
 
     @Test func aPieceWithNoUsableSizeIsRefusedForItsSize() async throws {

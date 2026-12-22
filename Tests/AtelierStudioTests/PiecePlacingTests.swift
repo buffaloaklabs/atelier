@@ -221,8 +221,8 @@ struct PiecePlacingTests {
         #expect(
             found
                 == .noRoom(
-                    "Nowhere in this layout takes Made-up without failing a rule. Drag it onto the plan to place it by "
-                        + "hand, or make room first."))
+                    "I found no place for Made-up among the ones I tried. "
+                        + "Drag it onto the plan to place it by hand, or make room first."))
     }
 
     @Test func aLayoutThatAlreadyFailsStillTakesAPieceThatAddsNoFailure() throws {
@@ -316,8 +316,8 @@ struct PiecePlacingTests {
         #expect(
             PiecePlacing.findRoom(for: sofa, in: try good(), room: room, profile: nil)
                 == .noRoom(
-                    "Nowhere in this layout takes Harbor Sofa without failing a rule. Drag it onto the plan to place "
-                        + "it by hand, or make room first."))
+                    "I found no place for Harbor Sofa among the ones I tried. "
+                        + "Drag it onto the plan to place it by hand, or make room first."))
         guard
             case .noRoom = PiecePlacing.findRoom(
                 kind: .sofa, size: sofa.size, pieceID: sofa.id, zoneID: "", near: nil, in: try good(), room: room,

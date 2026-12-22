@@ -98,9 +98,46 @@ struct LengthWordsTests {
         ("Make another rug 8 feet wide", "8 feet", false), ("Make the rug 8 feet by 5 feet", "5 feet", false),
         ("Make the rug 8 feet wide and move the sofa another foot left", "8 feet", false),
         ("Make it 6 inches narrower and 8 feet long", "6 inches", true),
+        ("Take 6 inches off the width", "6 inches", true), ("Increase the width by 6 inches", "6 inches", true),
+        ("Increase the width to 6 feet", "6 feet", false),
     ])
     func aRequestAddsToASizeOrNot(request: String, length: String, adds: Bool) {
         #expect(LengthWords.addsToASize(request, length: length) == adds, "\(request)")
+    }
+
+    @Test(arguments: [
+        ("Make the dresser 6 inches narrower", SizeChange(width: -0.1524)),
+        ("6 inches wider", SizeChange(width: 0.1524)), ("a foot taller", SizeChange(height: 0.3048)),
+        ("Make it wider by a foot", SizeChange(width: 0.3048)),
+        ("another 3 inches deeper", SizeChange(depth: 0.0762)), ("3 more inches deep", SizeChange(depth: 0.0762)),
+        ("6 inches narrower and 3 inches deeper", SizeChange(width: -0.1524, depth: 0.0762)),
+        ("one foot and six inches wider", SizeChange(width: 0.4572)),
+        ("Take 6 inches off the width", SizeChange(width: -0.1524)),
+        ("Add 2 inches to the height", SizeChange(height: 0.0508)),
+        ("Reduce the depth by 2 inches", SizeChange(depth: -0.0508)), ("2\" lower", SizeChange(height: -0.0508)),
+        ("6in shallower", SizeChange(depth: -0.1524)), ("Widen it by a couple of inches", SizeChange(width: 0.0508)),
+        ("Make the 6-foot sofa 6 inches narrower", SizeChange(width: -0.1524)),
+        ("Make dresser-1 6 inches narrower, then move the sofa 2 feet left", SizeChange(width: -0.1524)),
+    ])
+    func aSizeChangeIsRead(request: String, change: SizeChange) throws {
+        let read = try #require(LengthWords.sizeChange(in: request), "\(request)")
+        for side in [\SizeChange.width, \.depth, \.height] {
+            switch (read[keyPath: side], change[keyPath: side]) {
+            case (nil, nil): break
+            case (let a?, let b?): #expect(abs(a - b) < 1e-9, "\(request)")
+            default: Issue.record("\(request): \(read)")
+            }
+        }
+    }
+
+    /// No side, two sides or two directions for one length, or no change at all.
+    @Test(arguments: [
+        "another foot", "6 inches longer", "6 inches shorter", "6 inches bigger", "narrower", "5 feet wide",
+        "6 inches narrower and 2 inches narrower", "6 inches wider or taller", "",
+        "6 inches narrower and a foot longer",
+    ])
+    func aSizeChangeCoreCannotTellIsNone(request: String) {
+        #expect(LengthWords.sizeChange(in: request) == nil, "\(request)")
     }
 
     /// A length that describes an item is not how far it moves.

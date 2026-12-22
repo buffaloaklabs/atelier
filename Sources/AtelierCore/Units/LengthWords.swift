@@ -1,5 +1,18 @@
 import Foundation
 
+/// How much a request adds to each dimension of an item, in meters, negative to take away.
+public struct SizeChange: Sendable, Equatable {
+    public var width: Double?
+    public var depth: Double?
+    public var height: Double?
+
+    public init(width: Double? = nil, depth: Double? = nil, height: Double? = nil) {
+        self.width = width
+        self.depth = depth
+        self.height = height
+    }
+}
+
 /// A length as an owner says it in a request, read by Core so a model never measures (decision 1203).
 public enum LengthWords {
     /// Meters, or nil. `Length.parse` first, then spelled numbers one to twelve, "a"/"an" and "half a" before a unit
@@ -97,20 +110,157 @@ public enum LengthWords {
     }
 
     /// Whether the clause of `request` that holds `length` says how much to add to a size, not the size: "a foot wider",
-    /// "another foot", "wider by a foot". With `length` in no clause as written, whether any clause does.
-    public static func addsToASize(_ request: String, length: String) -> Bool {
-        let marked = request.replacingOccurrences(
-            of: #"[,;]|\.(?=\s|$)|\band\b"#, with: "\n", options: [.regularExpression, .caseInsensitive])
-        let clauses = marked.split(separator: "\n").map(String.init)
+    /// "another foot", "wider by a foot", "6 inches off the width". With `length` in no clause as written, or empty,
+    /// whether any clause does.
+    public static func addsToASize(_ request: String, length: String = "") -> Bool {
+        let clauses = clauses(of: request)
         let holding = clauses.filter { $0.range(of: length, options: .caseInsensitive) != nil }
         return (holding.isEmpty ? clauses : holding).contains { clause in
-            [
-                #"(?:(?:\b|(?<=\d))(?:"# + unitWord + #"|in\b|m\b)|['"′″’”])\s*"# + comparative,
-                #"\b(?:another|extra|additional)\s+"# + amount + unitWord,
-                #"\bmore\s+"# + unitWord,
-                comparative + #".*\bby\s+"# + amount + unitWord,
-            ].contains { matches(clause, $0) }
+            switch sizeReading(clause) {
+            case .change, .unclearChange: true
+            case .length, .side, .other: false
+            }
         }
+    }
+
+    /// Whether `request` states a length about an item's size, or about nothing Core can tell: one in a clause that is
+    /// no move, turn, swap or add.
+    public static func statesASize(_ request: String) -> Bool {
+        clauses(of: request).contains { clause in
+            switch sizeReading(clause) {
+            case .change, .unclearChange, .length: true
+            case .side, .other: false
+            }
+        }
+    }
+
+    /// How many clauses of `request` speak of an item's size, with a length or with a side alone ("the rug smaller").
+    public static func sizeClauseCount(_ request: String) -> Int {
+        clauses(of: request).count { clause in
+            if case .other = sizeReading(clause) { return !isSwap(clause) && matches(clause, comparative) }
+            return true
+        }
+    }
+
+    /// Whether a swap or an add in `request` states a length: "swap it for one 6 inches narrower".
+    public static func swapOrAddStatesLength(_ request: String) -> Bool {
+        clauses(of: request).contains { clause in
+            (isSwap(clause) || matches(clause, #"\badd\b"#)) && sideChange(clause) == nil && statesLength(clause)
+                || isSwap(clause) && statesLength(clause)
+        }
+    }
+
+    /// How much `request` adds to an item's sides: "6 inches narrower and 3 inches deeper", "wider by a foot", "take 6
+    /// inches off the width". Nil unless every length about a size is on one side Core can tell, each side once:
+    /// "longer", "shorter" and "bigger" name none, and neither does "another foot".
+    public static func sizeChange(in request: String) -> SizeChange? {
+        var change = SizeChange()
+        for clause in clauses(of: request) {
+            switch sizeReading(clause) {
+            case .other: continue
+            case .unclearChange, .length, .side: return nil
+            case .change(let side, let meters):
+                guard change[keyPath: side] == nil else { return nil }
+                change[keyPath: side] = meters
+            }
+        }
+        return change == SizeChange() ? nil : change
+    }
+
+    /// What one clause says of an item's size.
+    private enum SizeReading {
+        /// Meters added to one side.
+        case change(WritableKeyPath<SizeChange, Double?>, Double)
+        /// A length added to or taken from a size, with no one side named.
+        case unclearChange
+        /// Another length: the size itself, or one Core cannot place.
+        case length
+        /// A comparative with no length and no edit of its own: "and deeper".
+        case side
+        /// Nothing about a size: no length, or the length of a move, a swap or an add.
+        case other
+    }
+
+    private static func sizeReading(_ clause: String) -> SizeReading {
+        if isSwap(clause) { return .other }
+        if let (side, meters) = sideChange(clause) { return .change(side, meters) }
+        guard statesLength(clause) || !lengthRuns(clause).isEmpty else {
+            return matches(clause, comparative) && !namesAnEdit(clause) ? .side : .other
+        }
+        if matches(clause, sizeChangePattern) { return .unclearChange }
+        if matches(clause, otherEditPattern) { return .other }
+        return matches(clause, addedLengthPattern) ? .unclearChange : .length
+    }
+
+    private static func isSwap(_ clause: String) -> Bool {
+        matches(clause, #"\b(?:swap|replace|exchange|trade)\b"#)
+    }
+
+    /// The parts of `request` that each say one thing, without the lengths that describe an item. "One foot and six
+    /// inches" stays in one.
+    private static func clauses(of request: String) -> [String] {
+        withoutItemSizes(request)
+            .replacingOccurrences(
+                of: #"((?:\b|(?<=\d))(?:foot|feet|ft)|['′’])\s+and\s+(?="# + number
+                    + #"[\s-]*(?:inch|inches|in|["″”])(?![a-z]))"#,
+                with: "$1 ", options: [.regularExpression, .caseInsensitive]
+            )
+            .replacingOccurrences(
+                of: #"[,;\n]|\.(?=\s|$)|\b(?:and|then|but|while)\b"#, with: "\n",
+                options: [.regularExpression, .caseInsensitive]
+            )
+            .split(separator: "\n").map(String.init).filter { !$0.allSatisfy(\.isWhitespace) }
+    }
+
+    /// The runs of words of `clause` that are a length, with how much more: "6 inches", "3 more inches", "another foot".
+    private static func lengthRuns(_ clause: String) -> [Range<String.Index>] {
+        let token =
+            "(?:" + number + #"|(?:of|more|extra|additional|full|whole|good)\b|"# + unitWord
+            + #"|(?:in|m)\b|['′’"″”])"#
+        var runs: [Range<String.Index>] = []
+        var start = clause.startIndex
+        while let run = clause.range(
+            of: #"(?<![\w-])"# + token + #"(?:[\s-]*"# + token + ")*",
+            options: [.regularExpression, .caseInsensitive], range: start..<clause.endIndex)
+        {
+            if parseStep(String(clause[run])) != nil { runs.append(run) }
+            start = run.upperBound
+        }
+        return runs
+    }
+
+    /// The one side `clause` changes and by how much, negative to take away; nil when it names no side, or two, or
+    /// holds another length.
+    private static func sideChange(_ clause: String) -> (WritableKeyPath<SizeChange, Double?>, Double)? {
+        let runs = lengthRuns(clause)
+        guard let run = runs.first, runs.count == 1, let meters = parseStep(String(clause[run])), meters > 0 else {
+            return nil
+        }
+        let named = sideWords.filter { matches(clause, #"\b(?:"# + $0.words + #")\b"#) }
+        guard named.count == 1, let side = named.first else { return nil }
+        let before = String(clause[..<run.lowerBound])
+        let after = String(clause[run.upperBound...])
+        let isBy = matches(before, #"\bby\s*$"#)
+        let grows = side.grows
+        if let grows {
+            // "6 inches wider", "wider by a foot", "widen it by a foot".
+            guard matches(after, #"^\s*(?:"# + side.words + #")\b"#) || isBy else { return nil }
+            return (side.side, grows ? meters : -meters)
+        }
+        // "3 more inches deep".
+        if matches(String(clause[run]), #"\b(?:another|more|extra|additional)\b"#),
+            matches(after, #"^\s*(?:wide|deep|tall|high)\b"#)
+        {
+            return (side.side, meters)
+        }
+        if matches(after, #"^\s*less\s+(?:wide|deep|tall|high)\b"#) { return (side.side, -meters) }
+        let takes = matches(before, #"\b(?:"# + takeWords + #")\b"#)
+        let adds = matches(before, #"\b(?:"# + addWords + #")\b"#)
+        guard takes != adds else { return nil }
+        // "reduce the depth by 2 inches"; "take 6 inches off the width", "add 2 inches to the height".
+        let joint = takes ? "(?:off|from)" : "(?:to|on|onto)"
+        guard isBy || matches(after, #"^\s*"# + joint + #"\b.*\b(?:"# + side.words + #")\b"#) else { return nil }
+        return (side.side, takes ? -meters : meters)
     }
 
     /// `request` without the lengths that describe an item, "the 6-foot sofa", which say nothing of how far it moves:
@@ -183,11 +333,41 @@ public enum LengthWords {
         + #"(?:(?:of|a|an|half|couple|more|extra|additional|full|whole|good)[\s-]+)*"# + unitWord
     private static let fewUnits =
         #"(?:a\s+few|few|several|some)\s+(?:more\s+)?"# + unitWord
+    /// One number of a length, digits or a word.
+    private static let number =
+        #"(?:\d[\d./]*\s*[½¼¾⅓⅔⅛⅜⅝⅞]?|[½¼¾⅓⅔⅛⅜⅝⅞]|"# + spelledNumber + #"\b|(?:a|an|another|one|half|couple)\b)"#
     /// The number before a unit, if any.
     private static let amount =
         #"(?:(?:\d[\d./]*|a|an|one|half|couple|of|"# + spelledNumber + #")[\s-]*)*"#
     private static let comparative =
-        #"\b(?:more|wider|deeper|taller|higher|longer|larger|bigger|narrower|shallower|shorter|lower|smaller)\b"#
+        #"\b(?:wider|broader|deeper|taller|higher|longer|larger|bigger|narrower|shallower|shorter|lower|smaller)\b"#
+
+    /// Each side's words, with whether they grow it; nil for its name alone, which needs a verb.
+    private static let sideWords:
+        [(words: String, side: WritableKeyPath<SizeChange, Double?> & Sendable, grows: Bool?)] =
+            [
+                ("wider|broader|widen", \.width, true), ("narrower|narrow", \.width, false),
+                ("width|wide", \.width, nil),
+                ("deeper|deepen", \.depth, true), ("shallower", \.depth, false), ("depth|deep", \.depth, nil),
+                ("taller|higher", \.height, true), ("lower", \.height, false), ("height|tall|high", \.height, nil),
+            ]
+    private static let takeWords = "take|cut|trim|shave|remove|lose|reduce|decrease|shrink"
+    private static let addWords = "add|increase|extend|grow|raise|expand"
+    /// A length beside a comparative or after a verb that changes a size.
+    private static let sizeChangePattern =
+        #"(?:(?:\b|(?<=\d))(?:"# + unitWord + #"|in\b|m\b)|['"′″’”])\s*"# + comparative
+        + "|" + comparative + #".*\bby\s+"# + amount + unitWord
+        + #"|\b(?:"# + takeWords + "|" + addWords
+        + #"|widen|narrow|deepen|shorten|lengthen|enlarge)\b.*(?:\bby\b|\boff\b)"#
+        + #"|^\s*by\s"#
+    /// A length that is more of something the clause does not name: "another foot", "a foot more".
+    private static let addedLengthPattern =
+        #"\b(?:another|extra|additional)\s+"# + amount + unitWord + #"|\bmore\s+"# + unitWord + "|" + unitWord
+        + #"\s*more\b"#
+    /// A clause about a move, a turn or an add, whose length is its own.
+    private static let otherEditPattern =
+        #"\b(?:move|shift|slide|push|pull|nudge|scoot|bring|put|place|turn|rotate|add|left|right|forward|backward"#
+        + #"|back|toward|towards|away|closer|further|farther)\b"#
 
     /// The vague amounts `isVague` reads: each means the default step.
     public static let vagueAmounts: Set<String> = [
