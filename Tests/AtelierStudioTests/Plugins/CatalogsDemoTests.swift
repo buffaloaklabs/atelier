@@ -8,13 +8,24 @@ import Testing
 /// just now and one 40 days ago, both indexed, over a stand-in network.
 @Suite("CatalogsDemo")
 struct CatalogsDemoTests {
-    @Test func twoPluginsAreInstalledRunAndIndexed() throws {
+    /// Runs `body` on a thread outside the shared pool. The demo blocks its thread until a task of its own ends, as it
+    /// may on the main thread at launch; on a pooled thread it could hold the last one, which that task needs, and the
+    /// whole test run would stop.
+    private static func onItsOwnThread(_ body: @escaping @Sendable () throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            Thread { continuation.resume(with: Result { try body() }) }.start()
+        }
+    }
+
+    @Test func twoPluginsAreInstalledRunAndIndexed() async throws {
         let data = FileManager.default.temporaryDirectory.appending(
             path: "catalogs-demo-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: data) }
         let suggestions = SuggestionStore(dataDirectory: data)
         let now = Date(timeIntervalSince1970: 1_797_315_300)
-        try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
+        try await Self.onItsOwnThread {
+            try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
+        }
         let rows = try PluginSummary.read(
             store: PluginStore(dataDirectory: data), suggestions: suggestions, secrets: InMemoryPluginSecrets(),
             now: now)
@@ -40,8 +51,10 @@ struct CatalogsDemoTests {
         defer { try? FileManager.default.removeItem(at: data) }
         let suggestions = SuggestionStore(dataDirectory: data)
         let now = Date(timeIntervalSince1970: 1_797_315_300)
-        try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
-        try CatalogsDemo.publishUpdate(of: "example-home", in: data)
+        try await Self.onItsOwnThread {
+            try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
+            try CatalogsDemo.publishUpdate(of: "example-home", in: data)
+        }
         let updater = PluginUpdater(
             store: PluginStore(dataDirectory: data), fetcher: StandInSourceFetcher(), now: { now },
             secrets: InMemoryPluginSecrets(), suggestionStore: suggestions)
