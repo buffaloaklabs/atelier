@@ -24,7 +24,7 @@
                 VStack(alignment: .leading, spacing: 4) {
                     Text(PhotoInstructionText.label).font(.callout)
                     TextField(
-                        PhotoInstructionText.label, text: $draft, prompt: Text(PhotoInstructionText.placeholder),
+                        PhotoInstructionText.label, text: typed, prompt: Text(PhotoInstructionText.placeholder),
                         axis: .vertical
                     )
                     .labelsHidden()
@@ -36,9 +36,17 @@
             }
             .onAppear { draft = words }
             .onChange(of: words) { if draft != words { draft = words } }
-            .onChange(of: draft) {
-                model.setListingInstruction(draft)
-                if draft != words { draft = words }
+            .onChange(of: draft) { if draft != words { draft = words } }
+        }
+
+        /// The field's text, each change written straight to the model, so no suggestion can land before it.
+        private var typed: Binding<String> {
+            Binding {
+                draft
+            } set: { text in
+                guard text != draft else { return }
+                draft = text
+                model.setListingInstruction(text)
             }
         }
 
@@ -51,7 +59,13 @@
                             toggleAt: { model.toggleListingPart(atX: $0, y: $1) },
                             toggle: { model.toggleListingPart($0) })
                     }
-                    PreparedListingImage(file: prepared.file)
+                    PreparedListingImage(file: prepared.file) { file, isDrawn in
+                        if isDrawn {
+                            model.listingPreparedPhotoShown(file)
+                        } else {
+                            model.listingPreparedPhotoUnreadable(file)
+                        }
+                    }
                 }
                 HStack(spacing: 8) {
                     line(
@@ -102,15 +116,21 @@
             Group {
                 switch model.listingOfferButton(for: row) {
                 case .generate(let price):
-                    Button("Generate for \(price.words)") { model.confirmGeneration() }
+                    let generate = Button("Generate for \(price.words)") { model.confirmGeneration() }
                         .disabled(!hasPhoto || row.addingOwnPhotos > 0)
+                    // Without Return it keeps the default button's look.
+                    if model.listingOfferTakesReturn(for: row) {
+                        generate
+                    } else {
+                        generate.buttonStyle(.borderedProminent)
+                    }
                 case .prepare:
                     Button("Prepare Photo") { model.prepareListingPhoto() }.disabled(row.addingOwnPhotos > 0)
                 case .preparing:
                     Button("Prepare Photo") {}.disabled(true)
                 }
             }
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(model.listingOfferTakesReturn(for: row) ? .defaultAction : nil)
         }
     }
 
@@ -182,9 +202,11 @@
     private struct PreparedListingImage: View {
         @Environment(\.studioColors) private var colors
         let file: URL
+        /// Told the file once it is drawn, or `false` when it cannot be decoded.
+        let report: (URL, Bool) -> Void
 
         var body: some View {
-            DecodedListingImage(file: file) { image in
+            DecodedListingImage(file: file, report: report) { image in
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
                     .background(.white)
                     .border(colors.border)
@@ -198,6 +220,7 @@
     /// until the next is decoded.
     private struct DecodedListingImage<Content: View>: View {
         let file: URL
+        var report: (URL, Bool) -> Void = { _, _ in }
         @ViewBuilder let content: (CGImage) -> Content
         @State private var image: CGImage?
 
@@ -218,7 +241,9 @@
                 let decoded = await Task.detached(priority: .userInitiated) {
                     StylePhotoImages.decode(file, maximumPixels: Self.maximumPixels)
                 }.value
-                if !Task.isCancelled { image = decoded }
+                guard !Task.isCancelled else { return }
+                image = decoded
+                report(file, decoded != nil)
             }
         }
     }

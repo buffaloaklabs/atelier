@@ -20,7 +20,7 @@
         enum ListingOfferButton: Equatable {
             case generate(Money)
             case prepare
-            /// Preparing now, or no offer: nothing to press.
+            /// Preparing now, the prepared image not seen yet, or no offer: nothing to press.
             case preparing
         }
 
@@ -40,6 +40,8 @@
             var state: PhotoPreparationState
             /// The last image made, which stays in view while a click prepares again.
             var prepared: PreparedPhoto?
+            /// The prepared file the owner has seen: drawn, and in view for `listingSeenDelay`.
+            var seen: URL?
             /// The parts asked for, ahead of the image while a click prepares again.
             var kept: Set<Int> = []
             /// Why the last click changed nothing, a sentence.
@@ -52,12 +54,16 @@
             var filling: Task<Void, Never>?
             /// The suggestion call being made, one at a time in a row; never canceled, since it is already counted.
             var call: Task<PhotoReading?, Never>?
-            /// Every task started, for tests and screenshots to wait for.
-            var tasks: [Task<Void, Never>] = []
+            /// The tasks under way, each removed as it ends, for tests and screenshots to wait for.
+            var tasks: [Int: Task<Void, Never>] = [:]
         }
 
         /// How long a photo stays chosen before a model is asked about it: 0.6 s, so passing over photos asks nothing.
         nonisolated static let suggestionDelay: Duration = .milliseconds(600)
+
+        /// How long a prepared image is in view before Generate can send it: 1 s, twice the usual double-click time, so
+        /// the second click of a double click on Prepare Photo never lands on Generate.
+        nonisolated static let preparedPhotoPause: Duration = .seconds(1)
 
         // MARK: Reading
 
@@ -91,11 +97,20 @@
             guard listingRowServices[row.id]?.subjects != nil,
                 !PhotoInstructionText.cleaned(listingInstruction(for: row.id)).isEmpty
             else { return generate }
-            switch preparation(in: row.id)?.state {
-            case .ready: return generate
+            let preparation = preparation(in: row.id)
+            switch preparation?.state {
+            // An image the owner has not seen is never sent.
+            case .ready(let prepared): return preparation?.seen == prepared.file ? generate : .preparing
             case .preparing: return .preparing
             case .idle, .failed, nil: return .prepare
             }
+        }
+
+        /// Whether Return presses `row`'s last button. It does not press Generate for a prepared photo: that button
+        /// takes Prepare Photo's place, so a held or doubled Return would pay.
+        func listingOfferTakesReturn(for row: ListingRow) -> Bool {
+            if case .generate = listingOfferButton(for: row) { return preparedListingPhoto(in: row.id) == nil }
+            return true
         }
 
         /// The image Generate sends in place of row `id`'s chosen photo, once it is ready.
@@ -158,12 +173,8 @@
             listingPromptWork[id]?.filling?.cancel()
             guard mayFill(chosen.photo, in: id) else { return }
             let photo = chosen.photo
-            let filling = Task { [weak self] in
-                guard let self else { return }
-                await self.fillInstruction(for: photo, in: id)
-            }
-            listingPromptWork[id, default: ListingPromptWork()].filling = filling
-            listingPromptWork[id]?.tasks.append(filling)
+            let filling = runListingPrompt(id) { await $0.fillInstruction(for: photo, in: id) }
+            listingPromptWork[id]?.filling = filling
         }
 
         /// Whether `photo` is still the open import's chosen one, with no words of the owner's and no addition of
@@ -237,13 +248,15 @@
             else { return }
             let words = listingInstruction(for: id)
             let model = instructionModel(in: id)
+            let seen = earlier == nil ? nil : preparation(in: id)?.seen
             listingPreparationSerial += 1
             let serial = listingPreparationSerial
             // Preparing takes the words as the owner's, so a suggestion still on its way does not change them.
             listingPrompts[id, default: ListingPrompt()].settled.insert(chosen.photo)
             listingPrompts[id]?.preparation = ListingPreparation(
-                serial: serial, photo: chosen.photo, state: .preparing, prepared: earlier, kept: keeping ?? [])
-            let task = Task { [weak self] in
+                serial: serial, photo: chosen.photo, state: .preparing, prepared: earlier, seen: seen,
+                kept: keeping ?? [])
+            runListingPrompt(id) { studio in
                 let result: Result<PreparedPhoto, PhotoPreparationError>
                 do throws(PhotoPreparationError) {
                     result = .success(
@@ -252,9 +265,8 @@
                 } catch {
                     result = .failure(error)
                 }
-                self?.finishPreparing(in: id, serial: serial, result)
+                studio.finishPreparing(in: id, serial: serial, result)
             }
-            listingPromptWork[id, default: ListingPromptWork()].tasks.append(task)
         }
 
         /// Shows a preparation's result, unless the words, the photo or the parts changed since it was asked for.
@@ -283,21 +295,59 @@
             listingPrompts[id]?.preparation = preparation
         }
 
+        /// The sheet has drawn the prepared image `file`: once it has been in view for the pause, Generate can send it.
+        /// A drawing of any other image counts for nothing.
+        func listingPreparedPhotoShown(_ file: URL) {
+            guard let id = openListingRowID, let current = preparation(in: id), current.prepared?.file == file,
+                current.seen != file
+            else { return }
+            runListingPrompt(id) { studio in
+                try? await Task.sleep(for: studio.listingSeenDelay)
+                guard !Task.isCancelled, studio.openListingRowID == id,
+                    studio.preparation(in: id)?.prepared?.file == file
+                else { return }
+                studio.listingPrompts[id]?.preparation?.seen = file
+            }
+        }
+
+        /// The sheet could not draw the prepared image `file`: the preparation failed, and nothing is sent.
+        func listingPreparedPhotoUnreadable(_ file: URL) {
+            guard let id = openListingRowID, let current = preparation(in: id),
+                case .ready(let prepared) = current.state,
+                prepared.file == file
+            else { return }
+            listingPrompts[id]?.preparation?.state = .failed(PhotoPreparationError.unreadable.description)
+            listingPrompts[id]?.preparation?.prepared = nil
+        }
+
         // MARK: Ending
+
+        /// Runs `work` as one of row `id`'s tasks, forgotten when it ends.
+        @discardableResult
+        private func runListingPrompt(_ id: UUID, _ work: @escaping @MainActor (StudioModel) async -> Void)
+            -> Task<Void, Never>
+        {
+            listingPromptTaskSerial += 1
+            let serial = listingPromptTaskSerial
+            let task = Task { [weak self] in
+                guard let self else { return }
+                await work(self)
+                self.listingPromptWork[id]?.tasks[serial] = nil
+            }
+            listingPromptWork[id, default: ListingPromptWork()].tasks[serial] = task
+            return task
+        }
 
         /// Forgets row `id`'s words and stops what waits for them.
         func endListingPrompt(_ id: UUID) {
-            for task in listingPromptWork[id]?.tasks ?? [] { task.cancel() }
+            for task in listingPromptWork[id]?.tasks.values.map({ $0 }) ?? [] { task.cancel() }
             listingPromptWork[id] = nil
             listingPrompts[id] = nil
         }
 
         /// Waits for row `id`'s suggestion and preparation under way, for tests and screenshots.
         func waitForListingPrompt(_ id: UUID) async {
-            while let task = listingPromptWork[id]?.tasks.first {
-                await task.value
-                if listingPromptWork[id]?.tasks.isEmpty == false { listingPromptWork[id]?.tasks.removeFirst() }
-            }
+            while let (_, task) = listingPromptWork[id]?.tasks.first { await task.value }
         }
     }
 #endif

@@ -674,6 +674,9 @@
         @ObservationIgnored var listingPreparationSerial = 0
         /// How long a photo stays chosen before a model is asked about it; tests wait for nothing.
         @ObservationIgnored let listingSuggestionDelay: Duration
+        /// How long a prepared image is in view before Generate can send it; tests wait for nothing.
+        @ObservationIgnored let listingSeenDelay: Duration
+        @ObservationIgnored var listingPromptTaskSerial = 0
         /// The model that reads photo instructions, in the app's defaults on a plain launch; none otherwise, so no test
         /// or scripted launch asks a model on its own (decision 1333).
         @ObservationIgnored var photoInstructionSetting = PhotoInstructionSetting.none
@@ -921,10 +924,12 @@
         init(
             house: House, playbook: Playbook?, pieceExtractor: (any PieceExtracting)? = nil,
             designer: (any DesignCalling)? = nil, critic: (any CritiqueCalling)? = nil,
-            calls: (any CallLedgerReading)? = nil, listingSuggestionDelay: Duration = StudioModel.suggestionDelay
+            calls: (any CallLedgerReading)? = nil, listingSuggestionDelay: Duration = StudioModel.suggestionDelay,
+            listingSeenDelay: Duration = StudioModel.preparedPhotoPause
         ) {
             self.house = house
             self.listingSuggestionDelay = listingSuggestionDelay
+            self.listingSeenDelay = listingSeenDelay
             houseName = (try? house.manifest().name) ?? "Drawing Room"
             self.playbook = playbook
             self.pieceExtractor = pieceExtractor
