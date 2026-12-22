@@ -417,14 +417,19 @@
             return sourceRegistry().source(id: source)?.terms.attribution
         }
 
-        /// Whether Use for… may act now: its room and layout are the ones open, every item of its target is there and
+        /// The items Use for… acts on: those of the target still in the layout and unlocked (decision 1224); none while
+        /// another room or layout is open.
+        private func usableItems(_ saved: SavedSuggestion) -> [PlacedItem] {
+            guard openRoom?.slug == saved.target.roomSlug, activeVariant == saved.target.variant,
+                let layout = session?.layout
+            else { return [] }
+            return saved.target.itemIDs.compactMap { layout.item($0) }.filter { !$0.locked }
+        }
+
+        /// Whether Use for… may act now: its room and layout are the ones open, an item of its target is there and
         /// unlocked (decision 1224), the piece is in the catalog, and nothing holds the window.
         func canUseSaved(_ saved: SavedSuggestion) -> Bool {
-            guard openRoom?.slug == saved.target.roomSlug, activeVariant == saved.target.variant,
-                let layout = session?.layout,
-                saved.target.itemIDs.allSatisfy({ layout.item($0).map { !$0.locked } ?? false }),
-                pieces.contains(where: { $0.id == saved.pieceID })
-            else { return false }
+            guard !usableItems(saved).isEmpty, pieces.contains(where: { $0.id == saved.pieceID }) else { return false }
             // Products' rows import for Use for… too, so it acts in that mode as in editing (decision 1231).
             let editing =
                 canChangeStyle
@@ -433,27 +438,35 @@
             return editing && !isAnySheetOpen && suggestionSheet == nil && piecePicker == nil
         }
 
-        /// Why Use for… is off, for its help.
+        /// Use for…'s title, naming the first item it would act on.
+        func useSavedTitle(_ saved: SavedSuggestion) -> String {
+            "Use for \(usableItems(saved).first?.id ?? saved.target.itemID)"
+        }
+
+        /// What Use for… does, or why it is off, for its help.
         func useSavedHelp(_ saved: SavedSuggestion) -> String {
             if openRoom?.slug != saved.target.roomSlug || activeVariant != saved.target.variant {
                 return "Open \(saved.target.roomSlug) / \(saved.target.variant) to use it"
             }
-            for itemID in saved.target.itemIDs {
-                guard let item = session?.layout.item(itemID) else { return "The layout no longer has \(itemID)" }
-                if item.locked { return "Unlock \(itemID) to use it" }
+            let usable = usableItems(saved)
+            if usable.isEmpty {
+                // Every item left is locked.
+                if let locked = saved.target.itemIDs.first(where: { session?.layout.item($0) != nil }) {
+                    return "Unlock \(locked) to use it"
+                }
+                return "The layout no longer has \(saved.target.itemID)"
             }
             if !pieces.contains(where: { $0.id == saved.pieceID }) { return "The piece is no longer in the catalog" }
-            return "Put \(saved.name) on \(saved.target.itemIDs.joined(separator: ", "))"
+            return "Put \(saved.name) on \(usable.map(\.id).joined(separator: ", "))"
         }
 
-        /// Use for…: the piece on every item of its target as one step (decision 1224), a rug given its width across
-        /// turned a quarter.
+        /// Use for…: the piece on every item of its target still in the layout and unlocked, as one step (decision
+        /// 1224), a rug given its width across turned a quarter.
         func useSaved(_ id: UUID) async {
             guard let saved = savedSuggestions.first(where: { $0.id == id }), canUseSaved(saved),
-                let layout = session?.layout,
                 let piece = pieces.first(where: { $0.id == saved.pieceID })
             else { return }
-            let items = saved.target.itemIDs.compactMap { layout.item($0) }
+            let items = usableItems(saved)
             let operations = SuggestionUse.operations(items: items, piece: piece)
             let outcome = await apply(operations, named: SuggestionUse.stepName(itemIDs: items.map(\.id)))
             if outcome != nil {

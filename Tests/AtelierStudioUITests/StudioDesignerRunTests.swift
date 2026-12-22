@@ -691,6 +691,138 @@
             #expect(model.designRun?.cards.first?.products == nil && !model.showsCardProducts)
         }
 
+        // MARK: Changes that come back through the house's watcher (decision 1234)
+
+        /// Counts the fit checks and the ceiling heights of the rooms they were made in.
+        private func countChecks(_ model: StudioModel) -> StudioProductsTests.Mutexed<[Double]> {
+            let checks = StudioProductsTests.Mutexed<[Double]>([])
+            model.pieceFitChecker = { piece, layout, variant, room, profile, preferred in
+                checks.mutate { $0.append(room.room.ceilingHeight) }
+                return StudioProductsTests.fits(piece, layout, variant, room, profile, preferred)
+            }
+            return checks
+        }
+
+        private func post(_ changes: [HouseChange], to model: StudioModel, _ watcher: StandInHouseWatcher) async {
+            for change in changes { watcher.post(change) }
+            await Task.yield()
+            await model.waitForHouseChanges()
+        }
+
+        /// This window's own writes, read back, build nothing again: neither a line shown nor one being built.
+        @Test func aCardIsNotBuiltAgainForTheWindowsOwnWrites() async throws {
+            let watcher = StandInHouseWatcher()
+            let model = try await savedRun()
+            model.watchHouse(with: watcher)
+            let line = try #require(model.designRun?.cards.first?.products)
+            let checks = countChecks(model)
+            let changes: [HouseChange] = [
+                .room(slug: "living-rect"), .variant(slug: "living-rect", variant: Self.japandi),
+            ]
+            await post(changes, to: model, watcher)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            await post(changes, to: model, watcher)
+            #expect(model.cardProductsTask == nil && model.designRun?.cards.first?.products == line)
+            #expect(checks.value.isEmpty)
+
+            // Products' own landing knows what it was built from too.
+            model.openCardProducts(0)
+            await model.waitForProductPlan()
+            model.leaveProducts()
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            await post(changes, to: model, watcher)
+            #expect(model.cardProductsTask == nil && model.designRun?.cards.first?.products == line)
+
+            // Another Mac's change is another matter.
+            let store = try house.store(forRoom: "living-rect")
+            var layout = try store.layout(variant: Self.japandi)
+            layout.items.removeAll { $0.id == "sofa-1" }
+            try store.save(layout: layout, variant: Self.japandi)
+            await post(changes, to: model, watcher)
+            await model.waitForCardProducts()
+            #expect(model.designRun?.cards.first?.products != line)
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+        }
+
+        @Test func aCardBeingBuiltIsNotStartedAgainForTheWindowsOwnWrites() async throws {
+            let watcher = StandInHouseWatcher()
+            let model = try await openWithIndex(StandIn(["japandi": .layout("style-japandi")]))
+            model.watchHouse(with: watcher)
+            let gate = StudioProductsTests.FitGate()
+            defer { gate.open() }
+            model.pieceFitChecker = gate.checker
+            await start(model, styles: ["japandi"])
+            await model.waitForRun()
+            try await waitForChecks(gate)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            await post(
+                [.room(slug: "living-rect"), .variant(slug: "living-rect", variant: Self.japandi)], to: model, watcher)
+            #expect(model.cardProductsQueue.isEmpty)
+            #expect(model.cardProductsBuilding == 0)
+            gate.open()
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+        }
+
+        /// A room changed while the import mode holds the window leaves the open room as it was read; the card is built
+        /// in the room as it is now.
+        @Test func aCardIsBuiltInTheRoomOnDiskNotTheOneOpenBefore() async throws {
+            let watcher = StandInHouseWatcher()
+            let model = try await savedRun()
+            model.watchHouse(with: watcher)
+            let store = try house.store(forRoom: "living-rect")
+            var room = try store.room()
+            room.ceilingHeight += 0.25
+            model.mode = .importing
+            let checks = countChecks(model)
+            try ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+            await post([.room(slug: "living-rect")], to: model, watcher)
+            #expect(model.openRoom?.room.room.ceilingHeight != room.ceilingHeight)
+            await model.waitForCardProducts()
+            #expect(Set(checks.value) == [room.ceilingHeight])
+            #expect(model.designRun?.cards.first?.products != nil)
+            // The room read again is the one the line was built in.
+            model.mode = .edit
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            await post([.room(slug: "living-rect")], to: model, watcher)
+            #expect(model.cardProductsTask == nil)
+        }
+
+        /// The catalogs and the house's pieces are in every line, so a change of either builds them again.
+        @Test func aCardFollowsTheCatalogsAndThePieces() async throws {
+            let model = try await savedRun()
+            model.invalidateSourceRegistry()
+            #expect(model.cardProductsTask != nil)
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+            var piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            piece.price = Money(amount: 4321, currency: "USD")
+            try model.pieceCatalog.update(piece)
+            model.reloadPieces()
+            #expect(model.cardProductsTask != nil)
+            await model.waitForCardProducts()
+            #expect(try await model.designRun?.cards.first?.products == currentLine(model))
+            #expect(model.productCache.isEmpty)
+        }
+
+        /// The strip stays at the cards that carry products once their run has ended: when the sidebar moves, and when
+        /// a layout is added, but not when the room is opened again (decision 389).
+        @Test func theStripStaysAtTheProductsWhenItWidensOrGrows() async throws {
+            let model = try await savedRun()
+            let anchor = try #require(model.cardProductsAnchor)
+            let count = model.variants.count
+            #expect(model.runStripAnchor == nil)
+            #expect(model.stripRunAnchor == anchor)
+            #expect(model.stripAnchor(countFrom: count - 1, to: count) == anchor)
+            #expect(model.stripAnchor(countFrom: 0, to: count) == nil)
+            #expect(model.stripAnchor(countFrom: count + 1, to: count) == nil)
+            #expect(model.stripAnchor(countFrom: count, to: count) == nil)
+        }
+
         /// Waits until `condition` holds, a turn of the main actor at a time, for at most two seconds.
         private func settle(_ condition: () -> Bool) async {
             for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }

@@ -141,7 +141,7 @@
                 reloadActiveVariant()
                 return true
             }
-            defer { cardLayoutChanged(room: slug, variant: variant, to: onDisk) }
+            defer { cardLayoutChanged(room: slug, variant: variant) }
             guard let fresh = try? openSession(variant, in: openRoom) else {
                 forgetSession(key)
                 return false

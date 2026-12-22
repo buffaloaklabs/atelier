@@ -5,9 +5,9 @@
     import SwiftUI
     import UniformTypeIdentifiers
 
-    /// The Products mode, beside the edited plan where the reference stands (decision 1233): the layout's real products,
-    /// one row per item or group, under their total and the room's budget, over the sources' credits. The rows alone
-    /// scroll, so the total and every credit stay on screen.
+    /// The Products mode, beside the edited plan where the reference stands (decision 1233): the layout's real
+    /// products, one row per item or group, under their total and the room's budget, over the sources' credits. The
+    /// rows alone scroll, so the total and every credit stay on screen.
     struct ProductsView: View {
         @Environment(\.studioColors) private var colors
         let model: StudioModel
@@ -139,7 +139,7 @@
                 Button("Start Imports") { model.confirmImportAll(asked) }
                 Button("Cancel", role: .cancel) {}
             } message: { asked in
-                Text(ProductPlanText.importAllMessage(asked.count))
+                Text(model.importAllMessage(asked.count))
             }
         }
 
@@ -192,6 +192,9 @@
                     AutoSizeReadLine(model: model)
                 }
                 if let problem = state.pageSizesProblem {
+                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(colors.soft)
+                }
+                if let problem = state.pinsProblem {
                     Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(colors.soft)
                 }
                 if let footer = state.footer {

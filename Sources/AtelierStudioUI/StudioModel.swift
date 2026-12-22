@@ -681,6 +681,8 @@
         /// The owner's consent to each confirmed generation, kept while it waits in line (decision 611).
         @ObservationIgnored var listingConsents: [UUID: GenerationConsent] = [:]
         @ObservationIgnored var generationLine = GenerationLine<UUID>()
+        /// The pages Import All reads, at most three at a time, the rest waiting their turn (decision 1231).
+        @ObservationIgnored var pageReadLine = GenerationLine<UUID>()
         /// Rows stopped while a generation or retexture runs, which end when the cancel reaches their task.
         @ObservationIgnored var listingStopping: Set<UUID> = []
 
@@ -729,16 +731,28 @@
         var products: ProductsState?
         @ObservationIgnored var productsTask: Task<Void, Never>?
         @ObservationIgnored var productsGeneration = 0
+        /// The deletion of pins that no longer hold, off the main actor (decision 1231).
+        @ObservationIgnored var stalePinsTask: Task<Void, Never>?
+        /// The index's products as last decoded, for Products' builds and the cards' alike; dropped once Products is
+        /// closed and no card waits.
+        @ObservationIgnored let productCache = SuggestionProductCache()
+        /// How a build waits `productsEditDelay`; tests bind a `GatedClock`'s.
+        @ObservationIgnored var productsEditSleep: @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        }
 
         /// Pieces saved from a suggestion's import, waiting for Use for….
         var savedSuggestions: [SavedSuggestion] = []
         /// Read Size from Page's reads under way or failed, by product ID (decision 982).
         var sizeReads: [String: SuggestionSizeRead] = [:]
         @ObservationIgnored var sizeReadTasks: [String: Task<Void, Never>] = [:]
+        /// The latest read of each product, by serial, so one canceled earlier leaves the newer one's state alone.
+        @ObservationIgnored var sizeReadSerials: [String: Int] = [:]
+        @ObservationIgnored var sizeReadSerial = 0
         /// The products whose size read failed this launch, by ID, which a read on its own skips (decision 1130).
         @ObservationIgnored var sizeReadFailures: Set<String> = []
-        /// Whether Suggest… and Products read sizes from pages on their own (decisions 1130 and 1232): off until a plain
-        /// launch reads the owner's setting, so no test or command-line launch reads a page it was not told to.
+        /// Whether Suggest… and Products read sizes from pages on their own (decisions 1130 and 1232): off until a
+        /// plain launch reads the owner's setting, so no test or command-line launch reads a page it was not told to.
         var autoReadsSizes = false
         /// Where the setting is kept: the app's defaults on a plain launch, `nil` otherwise.
         @ObservationIgnored var autoSizeReadSetting: SuggestionAutoSizeReadSetting?
@@ -783,6 +797,8 @@
         /// The card whose products are being built; `nil` once a change to its layout or its deletion made that build
         /// out of date.
         @ObservationIgnored var cardProductsBuilding: Int?
+        /// The layout and the room that card's products are being built from, once read.
+        @ObservationIgnored var cardProductsSource: ProductsSource?
         var designerSheet: DesignerSheetState?
         var critiqueSheet: CritiqueSheetState?
         var showsCritiqueResult = false
@@ -824,6 +840,7 @@
         func invalidateSourceRegistry() {
             sourceRegistryCache = nil
             sourceRegistryVersion += 1
+            productsCatalogsChanged()
         }
         /// The ledger's tally as last read, or why it could not be read; `nil` before the first read.
         var callTally: Result<CallTally, CallTallyError>?
@@ -1433,10 +1450,12 @@
             pendingReleases.removeAll { $0.key == key }
             if lastVariant[openRoom.slug] == name { lastVariant[openRoom.slug] = nil }
             cardLayoutDeleted(room: openRoom.slug, variant: name)
-            guard selectedRoom == openRoom.slug else { return }
-            variants.removeAll { $0.id == name }
-            thumbnails[name] = nil
-            if referenceVariant == name { referenceVariant = nil }
+            if selectedRoom == openRoom.slug {
+                variants.removeAll { $0.id == name }
+                thumbnails[name] = nil
+                if referenceVariant == name { referenceVariant = nil }
+            }
+            await forgetProductChoices(room: openRoom.slug, variant: name)
         }
 
         /// Adds a variant a designer or critique run saved in the room `slug` to the strip, evaluated off the main actor
@@ -2103,8 +2122,8 @@
             reloadRooms()
         }
 
-        /// Whether the layout's edits are off: in Compare All, Products or the import mode, or while the piece picker or
-        /// the Send sheet is up (decision 398), or a room is being deleted (decision 724).
+        /// Whether the layout's edits are off: in Compare All, Products or the import mode, or while the piece picker
+        /// or the Send sheet is up (decision 398), or a room is being deleted (decision 724).
         var editsAreOff: Bool {
             mode != .edit || undoIsBlocked
         }
@@ -2144,8 +2163,8 @@
         private func finish(
             _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession
         ) {
-            // Products' plan is built again after every edit, undo and redo that changed the layout; a refused one, or a
-            // room type, which no check reads, builds nothing (decision 1231).
+            // Products' plan is built again after every edit, undo and redo that changed the layout; a refused one, or
+            // a room type, which no check reads, builds nothing (decision 1231).
             if before.layout != after.layout { productsLayoutChanged() }
             switch result {
             case .success(.refused(let refusal)):

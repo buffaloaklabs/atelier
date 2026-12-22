@@ -14,7 +14,8 @@ public struct ProductPlanInput: Sendable {
     public var variant: String
     public var pieces: [Piece]
     public var profile: DesignProfile?
-    /// The profile the layout's placed pieces are closest to, the weak style term when `profile` is nil (decision 1067).
+    /// The profile the layout's placed pieces are closest to, the weak style term when `profile` is nil (decision
+    /// 1067).
     public var piecesProfile: DesignProfile?
     /// The caller's `SuggestionSources.showable(…, includeExpired: true)`; the builder filters again.
     public var products: [SuggestionProduct]
@@ -27,6 +28,9 @@ public struct ProductPlanInput: Sendable {
     public var roomBudget: Money?
     /// Item ID to product ID (decision 1221).
     public var pins: [String: String]
+    /// Every product ID in the index, those `products` leaves out for their source's terms included, which tells a pin
+    /// whose product is gone from one whose product is only hidden; nil for `products`' own.
+    public var indexedIDs: Set<String>?
     public var registry: SourceRegistry
     public var now: Date
 
@@ -34,7 +38,8 @@ public struct ProductPlanInput: Sendable {
         room: PreparedRoom, layout: Layout, variant: String, pieces: [Piece], profile: DesignProfile?,
         piecesProfile: DesignProfile?, products: [SuggestionProduct], judgments: [String: SuggestionJudgmentLine],
         pageSizes: SuggestionPageSizes = .none, dismissed: Set<String> = [], itemBudgets: [String: Money] = [:],
-        roomBudget: Money? = nil, pins: [String: String] = [:], registry: SourceRegistry, now: Date
+        roomBudget: Money? = nil, pins: [String: String] = [:], indexedIDs: Set<String>? = nil,
+        registry: SourceRegistry, now: Date
     ) {
         self.room = room
         self.layout = layout
@@ -49,6 +54,7 @@ public struct ProductPlanInput: Sendable {
         self.itemBudgets = itemBudgets
         self.roomBudget = roomBudget
         self.pins = pins
+        self.indexedIDs = indexedIDs
         self.registry = registry
         self.now = now
     }
@@ -86,6 +92,8 @@ public enum ProductPlanGap: Sendable {
     case itemLocked
     /// Sized candidates were checked and none fits every item.
     case noneFits(checked: Int)
+    /// Every candidate within the size tolerances that could be proposed is proposed for another row's items.
+    case takenByOthers(count: Int)
     /// Sized products exist, none within the size tolerances; the nearest.
     case noneWithinTolerance(nearest: SuggestionCandidate)
     /// Products of the kind exist whose size is unknown.
@@ -172,8 +180,13 @@ public struct ProductPlan: Sendable {
     public var rows: [ProductPlanRow]
     /// Items of kinds no catalog holds, without a piece, in layout order.
     public var notCovered: [String]
-    /// Pins ignored, item ID to product ID: the product is not listed, no longer fits, or another group claimed it.
+    /// Pins that no longer hold, item ID to product ID, for the caller to delete: the product is no longer in the
+    /// index, or is listed, sized and does not fit the row's items (decision 1225).
     public var stalePins: [String: String]
+    /// Pins ignored in this plan and kept, item ID to product ID, since the product may qualify again: its source is
+    /// hidden, it is dismissed, off the style, over the item's budget or without a size now, another row's pin claimed
+    /// it, or the layout could not be checked (decision 1225).
+    public var dormantPins: [String: String]
     public var total: ProductPlanTotal
 
     /// Every item the rows hold.
@@ -189,12 +202,13 @@ public struct ProductPlan: Sendable {
 
     public init(
         variant: String, rows: [ProductPlanRow], notCovered: [String], stalePins: [String: String],
-        total: ProductPlanTotal
+        dormantPins: [String: String] = [:], total: ProductPlanTotal
     ) {
         self.variant = variant
         self.rows = rows
         self.notCovered = notCovered
         self.stalePins = stalePins
+        self.dormantPins = dormantPins
         self.total = total
     }
 }

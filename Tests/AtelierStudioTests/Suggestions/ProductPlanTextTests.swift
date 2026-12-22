@@ -92,10 +92,10 @@ struct ProductPlanTextTests {
                 == "No product is close to this size. The nearest is Made-Up wide, 2″ wider.")
         #expect(
             words(.sizesUnknown(count: 3))
-                == "3 products of this kind have no size yet. Products in the studio reads their sizes.")
+                == "3 products of this kind have no size yet. Open Products in the studio to read their sizes.")
         #expect(
             words(.sizesUnknown(count: 1))
-                == "1 product of this kind has no size yet. Products in the studio reads its size.")
+                == "1 product of this kind has no size yet. Open Products in the studio to read its size.")
         var hidden = SuggestionHiddenCounts()
         hidden.ofKind = 4
         hidden.sizeMismatch = 2
@@ -134,9 +134,32 @@ struct ProductPlanTextTests {
         #expect(ProductPlanText.importAllQuestion(9) == "Start 9 imports?")
         #expect(
             ProductPlanText.importAllMessage(9)
-                == "Each reads its product's page. A model to be generated is priced and asked for before any payment.")
+                == "Each reads its product's page, at most three at a time. A model to be generated is priced and asked "
+                + "for before any payment.")
+        // Each page read also asks the reading model once; a saved piece is judged only with a judge model chosen.
+        #expect(
+            ProductPlanText.importAllMessage(9, asksModel: true)
+                == "Each reads its product's page, at most three at a time, and asks the reading model about it once. A "
+                + "model to be generated is priced and asked for before any payment.")
+        #expect(
+            ProductPlanText.importAllMessage(9, asksModel: true, judgesStyle: true)
+                == "Each reads its product's page, at most three at a time, and asks the reading model about it once. "
+                + "Each piece you save then has its style judged by the judge model once. A model to be generated is "
+                + "priced and asked for before any payment.")
         #expect(ProductPlanText.importAllQuestion(1) == "Start 1 import?")
-        #expect(ProductPlanText.importAllMessage(1).hasPrefix("It reads its product's page."))
+        #expect(ProductPlanText.importAllMessage(1).hasPrefix("It reads its product's page. A model"))
+        #expect(
+            ProductPlanText.importAllMessage(1, asksModel: true)
+                .hasPrefix("It reads its product's page and asks the reading model about it once."))
+    }
+
+    @Test func aPinDeletedNamesItsProductAndItem() {
+        #expect(
+            ProductPlanText.pinRemoved(product: "Made-Up Sofa", itemID: "sofa-1", isListed: true)
+                == "Made-Up Sofa is no longer pinned to sofa-1: it does not fit there.")
+        #expect(
+            ProductPlanText.pinRemoved(product: "MU-0001", itemID: "sofa-1", isListed: false)
+                == "MU-0001 is no longer pinned to sofa-1: no installed catalog lists it.")
     }
 
     /// Only the open view, reading sizes on its own, says that it does (decision 1235).

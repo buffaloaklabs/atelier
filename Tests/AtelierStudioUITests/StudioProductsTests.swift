@@ -173,8 +173,7 @@
             await model.waitForProductPlan()
             #expect(row(model, "rug-1") == nil)
             model.receiveProductPlan(
-                .success(late), generation: generation, slug: "living-rect", variant: "good",
-                itemIDs: Set(context.layout.items.map(\.id)))
+                .success(late), generation: generation, slug: "living-rect", variant: "good")
             #expect(row(model, "rug-1") == nil)
         }
 
@@ -403,7 +402,8 @@
             await model.resizeToProduct(row: "bookshelf-1")
             await model.waitForQueuedCommits()
             #expect(model.session?.layout.item("bookshelf-1")?.size == size)
-            // One operation keeps `EditSession`'s own step name (decision 622); a group's step is named for the product.
+            // One operation keeps `EditSession`'s own step name (decision 622); a group's step is named for the
+            // product.
             #expect(model.session?.undoName == "Resize bookshelf-1")
             #expect(
                 StudioModel.resizeStepName(itemIDs: ["armchair-1", "reading-chair-1"], product: "Made-Up Chair")
@@ -624,8 +624,8 @@
             #expect(!model.isImportingProduct(chosen, row: "sofa-1"))
         }
 
-        /// The budget field's focus goes with Products, so the Edit menu reaches the layout again, and the inspector's own
-        /// flag is not touched.
+        /// The budget field's focus goes with Products, so the Edit menu reaches the layout again, and the inspector's
+        /// own flag is not touched.
         @Test func leavingProductsEndsTheBudgetsTyping() async throws {
             let (model, _, _) = try await openGood()
             _ = try await enter(model)
@@ -689,8 +689,8 @@
             #expect(!model.readsSizes(inRow: "coffee-table-1"))
         }
 
-        /// A loader over `StudioAutoSizeReadTests.PermitPageLoader` that records, at each load, whether the page's host's
-        /// `robots.txt` had been asked for already.
+        /// A loader over `StudioAutoSizeReadTests.PermitPageLoader` that records, at each load, whether the page's
+        /// host's `robots.txt` had been asked for already.
         final class RobotsFirstLoader: ProductPageLoading {
             let inner: StudioAutoSizeReadTests.PermitPageLoader
             let transport: StandInTransport
@@ -723,9 +723,9 @@
             return transport
         }
 
-        /// The small fixture house on `living-rect/good` with the made-up index, plus `armchairs` made-up armchairs whose
-        /// feed gives no size on `other.example.com`, listing services over `loader` and `transport`, reading on its
-        /// own set to `automatic` and the pause on an open `GatedClock`. Products is not yet open.
+        /// The small fixture house on `living-rect/good` with the made-up index, plus `armchairs` made-up armchairs
+        /// whose feed gives no size on `other.example.com`, listing services over `loader` and `transport`, reading on
+        /// its own set to `automatic` and the pause on an open `GatedClock`. Products is not yet open.
         private func openForReads(
             _ loader: any ProductPageLoading, transport: StandInTransport, automatic: Bool = true, armchairs: Int = 2
         ) async throws -> (StudioModel, SuggestionStore) {
@@ -917,7 +917,8 @@
             #expect(model.products?.plan?.variant == "no-lamps")
         }
 
-        /// Read Size from Page in Products reads for the items of the row that lists the product, and says what it read.
+        /// Read Size from Page in Products reads for the items of the row that lists the product, and says what it
+        /// read.
         @Test func aClickInProductsReadsForTheRowsItems() async throws {
             let loader = StudioAutoSizeReadTests.PermitPageLoader(
                 try StudioAutoSizeReadTests.page("product-group"), permits: 0)
@@ -1118,6 +1119,436 @@
             #expect(transport.requests.isEmpty && loader.asked.isEmpty)
         }
 
+        // MARK: Builds after a change (decision 1231)
+
+        /// The items of each layout a product was checked in, so a test tells how many plans were built, and of what.
+        private func recordLayouts(_ model: StudioModel) -> Mutexed<Set<Set<String>>> {
+            let layouts = Mutexed<Set<Set<String>>>([])
+            model.pieceFitChecker = { piece, layout, variant, room, profile, preferred in
+                layouts.mutate { _ = $0.insert(Set(layout.items.map(\.id))) }
+                return StudioProductsTests.fits(piece, layout, variant, room, profile, preferred)
+            }
+            return layouts
+        }
+
+        /// A value a `@Sendable` closure may change.
+        final class Mutexed<Value: Sendable>: Sendable {
+            private let state: Mutex<Value>
+            init(_ value: Value) { state = Mutex(value) }
+            var value: Value { state.withLock { $0 } }
+            func mutate(_ change: (inout Value) -> Void) { state.withLock { change(&$0) } }
+        }
+
+        /// The index written again with every price in it changed, as an indexing pass would.
+        private func changeIndex(_ store: SuggestionStore) throws {
+            try store.updateProducts { products in
+                products.map { product in
+                    var product = product
+                    product.name += " (Again)"
+                    return product
+                }
+            }
+        }
+
+        /// Edits made one after another cost one build and one decode of the index, after the pause.
+        @Test func aRunOfEditsCostsOneBuild() async throws {
+            let (model, store, _) = try await openGood()
+            let clock = GatedClock()
+            model.productsEditSleep = { try await clock.sleep($0) }
+            _ = try await enter(model)
+            // Opening waits for nothing.
+            #expect(clock.sleeps.isEmpty)
+            #expect(model.productCache.reads == 1)
+            try changeIndex(store)
+            clock.shut()
+            let layouts = recordLayouts(model)
+            for id in ["rug-1", "plant-1", "floor-lamp-1"] {
+                await model.apply(.remove(itemID: id))
+                // From the edit on, nothing acts on the plan shown.
+                #expect(model.products?.awaitsPlan == true && model.products?.isBuilding == true)
+                #expect(model.importAllCount == 0)
+            }
+            try await until { clock.sleeps.count == 3 && clock.waitingCount == 1 }
+            #expect(clock.sleeps == Array(repeating: StudioModel.productsEditDelay, count: 3))
+            #expect(layouts.value.isEmpty && model.productCache.reads == 1)
+            clock.open()
+            await model.waitForProductPlan()
+            #expect(model.products?.awaitsPlan == false)
+            #expect(model.productCache.reads == 2)
+            #expect(layouts.value == [Set(try #require(model.session?.layout).items.map(\.id))])
+            #expect(proposal(model, "sofa-1")?.chosen.product.name.hasSuffix("(Again)") == true)
+        }
+
+        /// The decoded index is kept while Products is open, read again only when its file changes, and let go after.
+        @Test func theIndexIsReadAgainOnlyWhenItsFileChanges() async throws {
+            let (model, store, _) = try await openGood()
+            _ = try await enter(model)
+            await model.apply(.remove(itemID: "rug-1"))
+            await model.waitForProductPlan()
+            #expect(await model.productPlanSummary(room: "living-rect", variant: "no-lamps") != nil)
+            #expect(model.productCache.reads == 1)
+            try changeIndex(store)
+            await model.apply(.remove(itemID: "plant-1"))
+            await model.waitForProductPlan()
+            #expect(model.productCache.reads == 2)
+            #expect(proposal(model, "sofa-1")?.chosen.product.name.hasSuffix("(Again)") == true)
+            #expect(!model.productCache.isEmpty)
+            model.leaveProducts()
+            #expect(model.productCache.isEmpty)
+        }
+
+        /// Waiting for the plan waits through the pause after an edit, to the landing.
+        @Test func waitingForThePlanWaitsThroughThePause() async throws {
+            let (model, _, _) = try await openGood()
+            let clock = GatedClock()
+            model.productsEditSleep = { try await clock.sleep($0) }
+            _ = try await enter(model)
+            clock.shut()
+            await model.apply(.remove(itemID: "rug-1"))
+            let landed = Mutexed(false)
+            let waiter = Task { @MainActor in
+                await model.waitForProductPlan()
+                landed.mutate { $0 = true }
+            }
+            try await until { clock.waitingCount == 1 }
+            for _ in 0..<50 { await Task.yield() }
+            #expect(!landed.value)
+            #expect(row(model, "rug-1") != nil)
+            clock.open()
+            await waiter.value
+            #expect(row(model, "rug-1") == nil && model.products?.awaitsPlan == false)
+        }
+
+        @Test func leavingDuringThePauseLeavesNothingRunning() async throws {
+            let (model, _, _) = try await openGood()
+            let clock = GatedClock()
+            model.productsEditSleep = { try await clock.sleep($0) }
+            _ = try await enter(model)
+            clock.shut()
+            let layouts = recordLayouts(model)
+            await model.apply(.remove(itemID: "rug-1"))
+            try await until { clock.waitingCount == 1 }
+            let build = try #require(model.productsTask)
+            model.leaveProducts()
+            // The clock stays shut: only the cancellation ends the wait.
+            await build.value
+            #expect(clock.waitingCount == 0)
+            #expect(model.products == nil && model.productsTask == nil)
+            #expect(layouts.value.isEmpty && model.productCache.isEmpty)
+        }
+
+        // MARK: Pins deleted and pins kept (decisions 1225 and 1231)
+
+        @Test func aDeletedPinIsSaidWithItsProductAndItem() async throws {
+            let (model, store, _) = try await openGood()
+            try store.setPin("no-such-product", for: key("sofa-1"), keepingItems: ["sofa-1"])
+            _ = try await enter(model)
+            #expect(
+                model.notice?.message
+                    == ProductPlanText.pinRemoved(product: "no-such-product", itemID: "sofa-1", isListed: false))
+            model.leaveProducts()
+
+            // One listed that does not fit the item is named.
+            let sofa = try #require(try store.products().first { $0.sources.first?.itemID == "MU-0001" })
+            try store.setPin(sofa.id, for: key("sofa-1"), keepingItems: ["sofa-1"])
+            model.pieceFitChecker = { piece, layout, variant, room, profile, preferred in
+                var cell = StudioProductsTests.fits(piece, layout, variant, room, profile, preferred)
+                if piece.id == "suggestion-\(sofa.id)" { cell.verdict = .cannotPlace("stand-in") }
+                return cell
+            }
+            _ = try await enter(model)
+            #expect(try store.pins(for: layoutKey).isEmpty)
+            #expect(
+                model.notice?.message
+                    == ProductPlanText.pinRemoved(product: sofa.name, itemID: "sofa-1", isListed: true))
+        }
+
+        /// A pin over its item's budget waits in `plans.json`, and holds again once the budget goes.
+        @Test func aDormantPinIsKeptAndHoldsAgain() async throws {
+            let (model, store, _) = try await openGood()
+            _ = try await enter(model)
+            let priced = try #require(
+                proposal(model, "sofa-1").map { [$0.chosen] + $0.alternates }?.first { $0.product.usdPrice != nil })
+            model.pinProduct(priced.product.id, row: "sofa-1")
+            await model.waitForProductPlan()
+            #expect(proposal(model, "sofa-1")?.isPinned == true)
+            try store.setBudget(Money(amount: 1, currency: "USD"), for: key("sofa-1"))
+            model.rebuildProductPlan()
+            await model.waitForProductPlan()
+            #expect(proposal(model, "sofa-1")?.isPinned != true)
+            #expect(try store.pins(for: layoutKey) == ["sofa-1": priced.product.id])
+            #expect(model.notice == nil)
+            try store.setBudget(nil, for: key("sofa-1"))
+            model.rebuildProductPlan()
+            await model.waitForProductPlan()
+            #expect(proposal(model, "sofa-1")?.isPinned == true)
+        }
+
+        /// Pins that cannot be read are left out, said, and never written over.
+        @Test func anUnreadablePinsFileBuildsThePlanWithoutPins() async throws {
+            let (model, store, _) = try await openGood()
+            let bytes = Data(#"{"pins": {}, "schemaVersion": 99}"#.utf8)
+            try bytes.write(to: store.pinsFile)
+            _ = try await enter(model)
+            #expect(model.products?.problem == nil)
+            #expect(model.products?.pinsProblem?.hasPrefix("Pinned products are ignored: ") == true)
+            let sofa = try #require(proposal(model, "sofa-1"))
+            model.pinProduct(sofa.chosen.product.id, row: "sofa-1")
+            #expect(try Data(contentsOf: store.pinsFile) == bytes)
+        }
+
+        /// A deleted layout's pins and room budget go with it, so a new one of its name starts with neither.
+        @Test func deletingALayoutForgetsItsPinsAndBudget() async throws {
+            let (model, store, _) = try await openGood()
+            let budget = Money(amount: 900, currency: "USD")
+            let other = SuggestionLayoutKey(
+                house: house.url.lastPathComponent, room: "living-rect", variant: "no-lamps")
+            for layout in [layoutKey, other] {
+                try store.setPin("made-up", for: layout.item("sofa-1"), keepingItems: ["sofa-1"])
+                try store.setRoomBudget(budget, for: layout)
+            }
+            await model.deleteVariant("no-lamps")
+            #expect(try store.pins(for: other).isEmpty && store.roomBudget(for: other) == nil)
+            #expect(try store.pins(for: layoutKey).count == 1 && store.roomBudget(for: layoutKey) == budget)
+
+            model.roomTrash = StandInTrash(folder: try temporaryDirectory().appending(path: "Trash"))
+            await model.deleteRoom("living-rect")
+            #expect(!model.rooms.contains { $0.id == "living-rect" })
+            #expect(try store.pins(for: layoutKey).isEmpty && store.roomBudget(for: layoutKey) == nil)
+        }
+
+        /// A file that cannot be written never holds a deletion back.
+        @Test func anUnreadablePinsFileNeverBlocksADeletion() async throws {
+            let (model, store, _) = try await openGood()
+            let bytes = Data("not JSON".utf8)
+            try bytes.write(to: store.pinsFile)
+            await model.deleteVariant("no-lamps")
+            #expect(try !house.store(forRoom: "living-rect").manifest().variants.map(\.name).contains("no-lamps"))
+            #expect(try Data(contentsOf: store.pinsFile) == bytes)
+            #expect(model.notice == nil)
+        }
+
+        // MARK: Catalogs and pieces that change under the plan (decision 1231)
+
+        /// Installs the made-up source `example-furniture`, whose products the studio may show or not.
+        private func installSource(_ store: SuggestionStore, mayShow: Bool) throws {
+            let folder = store.sourceFolder("example-furniture")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let header =
+                #"{"type":"header","formatVersion":1,"source":"example-furniture","termsVersion":"2026-12-01","#
+                + #""complete":true,"terms":{"mayStoreProducts":true,"mayKeepPhotos":true,"mayKeepModels":false,"#
+                + #""mayShowInApp":\#(mayShow),"automatedAccess":"feed","attribution":"Data from Example Furniture"}}"#
+            try Data((header + "\n").utf8).write(to: folder.appending(path: "2026-12-01.catalog.jsonl"))
+        }
+
+        /// The Catalogs pane's change rebuilds the open plan and stops the reads of a source no longer shown.
+        @Test func aChangedCatalogRebuildsThePlanAndStopsItsReads() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("paint-generic"), permits: 0)
+            let (model, store) = try await openForReads(loader, transport: Self.readNetwork())
+            try installSource(store, mayShow: true)
+            try store.updateProducts { products in
+                products.map { product in
+                    var product = product
+                    if product.kind == .sofa || product.kind == .armchair {
+                        product.sources = product.sources.map {
+                            ProductSourceRef(source: "example-furniture", itemID: $0.itemID)
+                        }
+                    }
+                    return product
+                }
+            }
+            model.invalidateSourceRegistry()
+            _ = try await enter(model)
+            #expect(model.products?.credits.values.contains(["Data from Example Furniture"]) == true)
+            let sofas = Set(try store.products().filter { $0.kind == .sofa || $0.kind == .armchair }.map(\.id))
+            try await until { loader.asked.count == 1 && loader.waitingCount == 1 }
+
+            try installSource(store, mayShow: false)
+            model.invalidateSourceRegistry()
+            #expect(!model.isAutoReadingSizes && model.products?.awaitsPlan == true)
+            #expect(model.importAllCount == 0)
+            loader.release(100)
+            await settleReads(model)
+            let plan = try #require(model.products?.plan)
+            let shown = plan.rows.flatMap { StudioModel.candidates(of: $0).map(\.product.id) }
+            #expect(sofas.isDisjoint(with: shown))
+            #expect(model.products?.credits.values.contains(["Data from Example Furniture"]) == false)
+            // The page under way when the catalog changed was the source's; no other of its pages is asked for.
+            #expect(armchairPages(loader.asked.dropFirst().map { $0 }).isEmpty)
+        }
+
+        /// A piece's price edited, or a piece saved by an import, reaches the total.
+        @Test func aChangedPieceRebuildsThePlan() async throws {
+            let (model, _, _) = try await openGood()
+            var piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            await model.apply(.setPiece(itemID: "sofa-1", piece: PieceAssignment(piece)))
+            _ = try await enter(model)
+            piece.price = Money(amount: 4321, currency: "USD")
+            try model.pieceCatalog.update(piece)
+            model.reloadPieces()
+            #expect(model.products?.awaitsPlan == true)
+            await model.waitForProductPlan()
+            #expect(model.products?.plan?.total.pieces == Money(amount: 4321, currency: "USD"))
+            // Read again with nothing changed, as this window's own write comes back, it is left as it is.
+            let generation = model.productsGeneration
+            model.reloadPieces()
+            #expect(model.productsGeneration == generation)
+        }
+
+        // MARK: Import All, a few pages at a time (decision 1231)
+
+        @Test func importAllSaysWhatItAsksOfModels() async throws {
+            let (plain, _, _) = try await openGood()
+            #expect(plain.importAllMessage(4) == ProductPlanText.importAllMessage(4))
+            let (model, _, _) = try await openGood(extractor: CountingExtractor(proposal: PieceFormProposal()))
+            #expect(model.importAllMessage(4) == ProductPlanText.importAllMessage(4, asksModel: true))
+            // The judge is said only once a model is chosen for it.
+            model.pieceStyleJudge = StandInPieceStyleJudge(modelNames: ["stand-in"]) { _, profiles in
+                StandInPieceStyleJudge.judgment(typical: [], compatible: [], profiles: profiles)
+            }
+            #expect(model.importAllMessage(4) == ProductPlanText.importAllMessage(4, asksModel: true))
+            let suite = "atelier-tests-\(UUID().uuidString)"
+            defer { UserDefaults().removePersistentDomain(forName: suite) }
+            model.pieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: UserDefaults(suiteName: suite))
+            model.pieceStyleJudgeSetting.choose("stand-in")
+            #expect(
+                model.importAllMessage(4)
+                    == ProductPlanText.importAllMessage(4, asksModel: true, judgesStyle: true))
+        }
+
+        @Test func importAllReadsThreePagesAtATime() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("product-group"), permits: 0)
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork(), automatic: false)
+            _ = try await enter(model)
+            let asked = model.importAllRows
+            #expect(asked.count >= 6)
+            func page(_ index: Int) -> URL? { URL(string: asked[index].candidate.product.pageURL) }
+            func listing(_ index: Int) throws -> StudioModel.ListingRow {
+                try #require(model.listingRows.first { $0.url == page(index) })
+            }
+            model.importAllProducts(asked)
+            try await until { loader.waitingCount == 3 }
+            #expect(model.listingRows.count == asked.count)
+            #expect(Set(loader.asked) == Set((0..<3).compactMap(page)))
+            for index in 3..<asked.count {
+                #expect(try listing(index).phase == .waitingToRead)
+                #expect(try model.importStatus(listing(index)) == .waitingToRead)
+            }
+            // A row waiting its turn is importing, so it is not started twice.
+            #expect(model.importAllCount == 0)
+            // One waiting row stopped is never read, and one being read gives its place to the next in line.
+            model.stopListingRow(try listing(3).id)
+            model.stopListingRow(try listing(0).id)
+            try await until { loader.asked.count == 4 && loader.waitingCount == 3 }
+            #expect(loader.asked.last == page(4))
+            // A single Import does not wait in line.
+            let alternate = try #require(
+                model.products?.plan?.rows.lazy.compactMap { row -> (String, SuggestionCandidate)? in
+                    guard case .proposal(let proposal) = row.content else { return nil }
+                    return proposal.alternates.first.map { (row.id, $0) }
+                }.first)
+            model.importProduct(alternate.1.product.id, row: alternate.0)
+            try await until { loader.waitingCount == 4 }
+            loader.release(100)
+            await model.waitForListing()
+            #expect(loader.mostActive == 4)
+            #expect(loader.asked.count == asked.count)
+            #expect(!loader.asked.contains { $0 == page(3) })
+            #expect(!model.listingRows.contains { $0.phase == .waitingToRead || $0.phase == .reading })
+        }
+
+        // MARK: Clicks that cross (decision 982)
+
+        /// A loader whose loads ignore a cancellation, as a slow page may, and end only when a test ends them.
+        final class HeldPageLoader: ProductPageLoading {
+            let page: ProductPage
+            private struct State {
+                var isOpen = false
+                var held: [CheckedContinuation<Void, Never>] = []
+            }
+            private let state = Mutex(State())
+            var waiting: Int { state.withLock { $0.held.count } }
+
+            init(_ page: ProductPage) { self.page = page }
+
+            /// Ends the load that has waited longest.
+            func endFirst() { state.withLock { $0.held.isEmpty ? nil : $0.held.removeFirst() }?.resume() }
+
+            /// Ends every load, and later ones at once.
+            func open() {
+                let held = state.withLock { state in
+                    state.isOpen = true
+                    defer { state.held = [] }
+                    return state.held
+                }
+                for continuation in held { continuation.resume() }
+            }
+
+            func load(_ url: URL, progress: @escaping @Sendable (PageLoadProgress) -> Void) async throws(PageLoadError)
+                -> ProductPage
+            {
+                await withCheckedContinuation { continuation in
+                    let isOpen = state.withLock { state in
+                        if !state.isOpen { state.held.append(continuation) }
+                        return state.isOpen
+                    }
+                    if isOpen { continuation.resume() }
+                }
+                return page
+            }
+        }
+
+        @Test func aReadCanceledLeavesTheNewersStateAlone() async throws {
+            let loader = HeldPageLoader(try StudioAutoSizeReadTests.page("product-group"))
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork(), automatic: false)
+            _ = try await enter(model)
+            let id = "made-up-unsized-armchair-1"
+            #expect(model.readSuggestionSize(id))
+            try await until { loader.waiting == 1 }
+            let older = try #require(model.sizeReadTasks[id])
+            model.cancelSizeRead(id)
+            #expect(model.readSuggestionSize(id))
+            try await until { loader.waiting == 2 }
+            loader.endFirst()
+            await older.value
+            #expect(model.sizeReads[id]?.isReading == true)
+            #expect(model.sizeReadTasks[id] != nil && model.sizeReadTasks[id] != older)
+            // So a third click starts no second page beside it.
+            #expect(!model.readSuggestionSize(id))
+            loader.open()
+            await settleReads(model)
+            #expect(model.sizeReads[id] == nil && model.sizeReadTasks[id] == nil)
+        }
+
+        // MARK: Use for… on what is left of a group (decision 1224)
+
+        @Test func useForActsOnTheItemsLeftAndUnlocked() async throws {
+            let (model, _, _) = try await openGood()
+            let piece = try #require(model.pieces.first { $0.id == "reading-lounge-chair" })
+            func save(_ others: [String]) throws -> StudioModel.SavedSuggestion {
+                model.savedSuggestions = []
+                model.suggestionPieceSaved(
+                    piece,
+                    target: SuggestionTarget(
+                        roomSlug: "living-rect", variant: "good", itemID: "armchair-1", otherItemIDs: others))
+                return try #require(model.savedSuggestions.first)
+            }
+            await model.apply(.lock(itemID: "armchair-1"))
+            let alone = try save([])
+            #expect(!model.canUseSaved(alone) && model.useSavedHelp(alone) == "Unlock armchair-1 to use it")
+            let group = try save(["reading-chair-1", "gone-chair"])
+            #expect(model.canUseSaved(group))
+            #expect(model.useSavedTitle(group) == "Use for reading-chair-1")
+            #expect(model.useSavedHelp(group) == "Put \(piece.name) on reading-chair-1")
+            await model.useSaved(group.id)
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout.item("reading-chair-1")?.pieceID == piece.id)
+            #expect(model.session?.layout.item("armchair-1")?.pieceID == nil)
+            #expect(model.session?.undoName == "Choose Piece for reading-chair-1")
+        }
+
         // MARK: The launch's flags (decision 1235)
 
         /// `living-rect/good` over `Fixtures/studio/products-script.json`, with the studio's own fit check.
@@ -1170,6 +1601,18 @@
             #expect(model.products?.selectedRowID == "armchair-1")
             #expect(model.products?.revealedRowID == "armchair-1")
             #expect(model.notice == nil)
+        }
+
+        /// A pin that does not hold is said, not dropped silently.
+        @Test func theLaunchSaysWhichPinDoesNotHold() async throws {
+            let (model, store) = try await openScripted()
+            let sofa = try #require(try store.products().first { $0.sources.first?.itemID == "MU-0001" })
+            try store.setBudget(Money(amount: 1, currency: "USD"), for: key("sofa-1"))
+            await model.openProducts(
+                for: ProductsLaunch(
+                    flags: [.products, .pin], pins: [.init(itemID: "sofa-1", productID: sofa.id)]), environment: [:])
+            #expect(model.products?.plan != nil)
+            #expect(model.notice?.message == "The pin of \(sofa.id) on sofa-1 does not hold.")
         }
 
         @Test func theLaunchSaysWhichRowItCannotSelect() async throws {

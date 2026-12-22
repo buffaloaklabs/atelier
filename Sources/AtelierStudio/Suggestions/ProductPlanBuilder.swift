@@ -20,8 +20,9 @@ public enum ProductPlanBuilder {
 
     /// The plan of `input`. In a canceled task no further fit check is made and the plan is cut short, so a caller that
     /// cancels its build drops what it returns.
-    public static func build(_ input: ProductPlanInput, fitCheck: ProductFitChecking = standardFitCheck) -> ProductPlan
-    {
+    public static func build(
+        _ input: ProductPlanInput, fitCheck: @escaping ProductFitChecking = standardFitCheck
+    ) -> ProductPlan {
         let products = input.products.filter { product in
             product.sources.contains {
                 SuggestionSources.isShown($0, registry: input.registry, now: input.now, includeExpired: true)
@@ -48,18 +49,21 @@ public enum ProductPlanBuilder {
         }
         var taken: Set<String> = []
         var stalePins: [String: String] = [:]
+        var dormantPins: [String: String] = [:]
+        let checks = PlanChecks(input: input, fitCheck: fitCheck, hasGroup: works.contains { $0.isCheckedTogether })
         // Pins are claimed first, in plan order; a group whose pin does not hold is ranked with the rest.
         for index in works.indices {
             guard let pin = works[index].pin else { continue }
-            if works[index].claimPin(pin.productID, taken: taken, input: input, fitCheck: fitCheck) {
+            switch works[index].claimPin(pin.productID, taken: taken, products: products, checks: checks) {
+            case .held:
                 taken.insert(pin.productID)
-                works[index].rank(taken: taken, input: input, fitCheck: fitCheck)
-            } else {
-                stalePins[pin.itemID] = pin.productID
+                works[index].rank(taken: taken, checks: checks)
+            case .stale: stalePins[pin.itemID] = pin.productID
+            case .dormant: dormantPins[pin.itemID] = pin.productID
             }
         }
         for index in works.indices where works[index].chosen == nil {
-            works[index].rank(taken: taken, input: input, fitCheck: fitCheck)
+            works[index].rank(taken: taken, checks: checks)
             if let chosen = works[index].chosen { taken.insert(chosen.product.id) }
         }
 
@@ -69,7 +73,7 @@ public enum ProductPlanBuilder {
         rows.sort { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }
         return ProductPlan(
             variant: input.variant, rows: rows, notCovered: notCovered, stalePins: stalePins,
-            total: total(of: rows, budget: input.roomBudget))
+            dormantPins: dormantPins, total: total(of: rows, budget: input.roomBudget))
     }
 
     /// The sum of the current US dollar prices, and what it leaves out (decision 1226).
@@ -112,6 +116,34 @@ public enum ProductPlanBuilder {
     }
 }
 
+/// What every group's checks read.
+private struct PlanChecks {
+    let input: ProductPlanInput
+    let fitCheck: ProductFitChecking
+    /// The layout's report as it is, which a group's items are checked together against; `nil` with no such group.
+    let before: RuleReport?
+
+    init(input: ProductPlanInput, fitCheck: @escaping ProductFitChecking, hasGroup: Bool) {
+        self.input = input
+        self.fitCheck = fitCheck
+        before =
+            hasGroup && !Task.isCancelled
+            ? RuleCatalog.standard.evaluate(prepared: input.room, layout: input.layout, profile: input.profile) : nil
+    }
+
+    /// Whether `pieces`, each set on its item in one step as Use for… sets them, leave the layout without a hard
+    /// failure it did not have: each fits alone, but chairs side by side may still collide (decision 1225).
+    func fitTogether(_ pieces: [(itemID: String, piece: Piece)]) -> Bool {
+        guard let before else { return true }
+        let result = EditApplier.apply(
+            pieces.map { .setPiece(itemID: $0.itemID, piece: PieceAssignment($0.piece)) }, to: input.layout,
+            in: input.room, profile: input.profile)
+        guard result.refused.isEmpty, let placed = result.layout else { return false }
+        let after = RuleCatalog.standard.evaluate(prepared: input.room, layout: placed, profile: input.profile)
+        return ReportDelta(before: before, after: after).newHardFailure == nil
+    }
+}
+
 /// One group's matching, checks and assignment while a plan is built.
 private struct GroupWork {
     let group: ProductPlanGroup
@@ -130,6 +162,8 @@ private struct GroupWork {
     var checked = 0
     /// Candidates passed over as expired.
     var expiredSkipped = 0
+    /// Candidates passed over as chosen for another group.
+    var takenByOthers = 0
     /// Products checked that do not fit, so a failed pin is not checked again.
     var failed: Set<String> = []
 
@@ -150,34 +184,65 @@ private struct GroupWork {
             : group.itemIDs.lazy.compactMap { id in input.pins[id].map { (itemID: id, productID: $0) } }.first
     }
 
+    /// Whether a product must also fit the group's items together: more than one, none locked.
+    var isCheckedTogether: Bool { members.count > 1 && !locked }
+
+    enum PinClaim {
+        case held
+        /// To be deleted: the product is no longer in the index, or is listed, sized and does not fit the items.
+        case stale
+        /// Kept for when the product qualifies again.
+        case dormant
+    }
+
     /// Whether the pinned product holds: listed among the group's candidates, not another group's, and fitting every
-    /// item; it may be expired within its grace.
+    /// item; it may be expired within its grace. `products` are those the plan may show.
     mutating func claimPin(
-        _ productID: String, taken: Set<String>, input: ProductPlanInput, fitCheck: ProductFitChecking
-    ) -> Bool {
-        guard !taken.contains(productID), let candidate = list.candidates.first(where: { $0.product.id == productID }),
-            let fitted = check(candidate, input: input, fitCheck: fitCheck)
-        else { return false }
-        chosen = fitted
-        isPinned = true
-        return true
+        _ productID: String, taken: Set<String>, products: [SuggestionProduct], checks: PlanChecks
+    ) -> PinClaim {
+        let input = checks.input
+        guard !taken.contains(productID) else { return .dormant }
+        guard let candidate = list.candidates.first(where: { $0.product.id == productID }) else {
+            guard let product = products.first(where: { $0.id == productID }) else {
+                let isIndexed =
+                    input.indexedIDs?.contains(productID) ?? input.products.contains { $0.id == productID }
+                return isIndexed ? .dormant : .stale
+            }
+            // Outside the item's tolerances with a size known is a misfit; hidden for any other reason may pass.
+            let outside = SuggestionMatcher.nearestOutsideTolerance(
+                query, products: [product], judgments: input.judgments, pageSizes: input.pageSizes)
+            return outside == nil ? .dormant : .stale
+        }
+        switch check(candidate, checks: checks) {
+        case .fits(let fitted):
+            chosen = fitted
+            isPinned = true
+            return .held
+        case .misfit: return .stale
+        case .undecided: return .dormant
+        }
     }
 
     /// Walks the candidates in rank order, passing over other groups' chosen products, expired products and failed
     /// ones, until a chosen product and the alternates are found or `checkedPerGroup` checks are made. A locked group
     /// is never ranked: nothing may be put on its item.
-    mutating func rank(taken: Set<String>, input: ProductPlanInput, fitCheck: ProductFitChecking) {
+    mutating func rank(taken: Set<String>, checks: PlanChecks) {
         guard !locked else { return }
+        let input = checks.input
         for candidate in list.candidates {
             if chosen != nil, alternates.count >= ProductPlanBuilder.alternatesCount { break }
             let id = candidate.product.id
-            if id == chosen?.product.id || taken.contains(id) || failed.contains(id) { continue }
+            if id == chosen?.product.id || failed.contains(id) { continue }
+            if taken.contains(id) {
+                takenByOthers += 1
+                continue
+            }
             if SuggestionAttribution.isExpired(candidate.product, now: input.now, registry: input.registry) {
                 expiredSkipped += 1
                 continue
             }
             if checked >= ProductPlanBuilder.checkedPerGroup { break }
-            guard let fitted = check(candidate, input: input, fitCheck: fitCheck) else { continue }
+            guard case .fits(let fitted) = check(candidate, checks: checks) else { continue }
             if chosen == nil {
                 chosen = fitted
             } else {
@@ -186,28 +251,46 @@ private struct GroupWork {
         }
     }
 
+    private enum Check {
+        case fits(SuggestionCandidate)
+        case misfit
+        /// Canceled, or a verdict that says nothing about the product, as over a layout that fails already.
+        case undecided
+    }
+
     /// The candidate with its first item's cell when it fits every item of the group, each checked against the layout
-    /// as it is; checking stops at the first item it does not fit.
-    private mutating func check(
-        _ candidate: SuggestionCandidate, input: ProductPlanInput, fitCheck: ProductFitChecking
-    ) -> SuggestionCandidate? {
-        guard !Task.isCancelled else { return nil }
+    /// as it is, and then, for more than one item, all of them together (decision 1225); checking stops at the first
+    /// item it does not fit.
+    private mutating func check(_ candidate: SuggestionCandidate, checks: PlanChecks) -> Check {
+        guard !Task.isCancelled else { return .undecided }
+        let input = checks.input
         checked += 1
         var firstCell: PieceFitCell?
+        var pieces: [(itemID: String, piece: Piece)] = []
         for member in members {
-            guard !Task.isCancelled else { return nil }
-            let cell = fitCheck(
-                SuggestionMatcher.transientPiece(for: candidate, item: member), input.layout, input.variant,
-                input.room, input.profile, member.id)
+            guard !Task.isCancelled else { return .undecided }
+            let piece = SuggestionMatcher.transientPiece(for: candidate, item: member)
+            let cell = checks.fitCheck(piece, input.layout, input.variant, input.room, input.profile, member.id)
             guard SuggestionFitCheck.fits(cell) else {
                 failed.insert(candidate.product.id)
-                return nil
+                switch cell.verdict {
+                case .layoutAlreadyFails, .notCheckedFully, .noItem, .itemLocked: return .undecided
+                case .fits, .fitsAfterMoving, .doesNotFit, .cannotPlace: return .misfit
+                }
             }
             if firstCell == nil { firstCell = cell }
+            pieces.append((member.id, piece))
+        }
+        if isCheckedTogether {
+            guard !Task.isCancelled else { return .undecided }
+            guard checks.fitTogether(pieces) else {
+                failed.insert(candidate.product.id)
+                return .misfit
+            }
         }
         var fitted = candidate
         fitted.fit = firstCell
-        return fitted
+        return .fits(fitted)
     }
 
     func row(input: ProductPlanInput, products: [SuggestionProduct], fitCheck: ProductFitChecking) -> ProductPlanRow {
@@ -238,12 +321,13 @@ private struct GroupWork {
             sizeUnknown: list.sizeUnknown, resize: resize)
     }
 
-    /// The first that holds: nothing of the kind, a locked item, nothing checked fits, the nearest outside the
-    /// tolerances, sizes unknown, else what the filters hid.
+    /// The first that holds: nothing of the kind, a locked item, nothing checked fits, every product of the size
+    /// proposed for other items, the nearest outside the tolerances, sizes unknown, else what the filters hid.
     private func gap(input: ProductPlanInput, products: [SuggestionProduct]) -> ProductPlanGap {
         if list.hidden.ofKind == 0 { return .noneOfKind }
         if locked { return .itemLocked }
         if checked > 0 { return .noneFits(checked: checked) }
+        if takenByOthers > 0 { return .takenByOthers(count: takenByOthers) }
         if let nearest = SuggestionMatcher.nearestOutsideTolerance(
             query, products: products, judgments: input.judgments, pageSizes: input.pageSizes)
         {

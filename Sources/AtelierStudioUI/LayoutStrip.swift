@@ -93,23 +93,20 @@
                 .scrollIndicators(.automatic)
                 // A run's layouts and cards come after every other layout, so while the selected room has a run
                 // the strip shows the run rather than the active layout (decision 389).
-                .onChange(of: model.variants.count, initial: true) { scrollToRunOrActive(proxy) }
-                .onChange(of: model.runStripAnchor) {
-                    // A run that ends stays in view while its cards carry their products (decision 1235).
-                    if model.runStripAnchor == nil, let anchor = model.cardProductsAnchor {
-                        proxy.scrollTo(anchor, anchor: .leading)
-                    } else {
-                        scrollToRunOrActive(proxy)
-                    }
+                .onChange(of: model.variants.count, initial: true) { old, new in
+                    scroll(to: model.stripAnchor(countFrom: old, to: new), proxy)
                 }
+                // A run that ends stays in view while its cards carry their products (decision 1235).
+                .onChange(of: model.runStripAnchor) { scroll(to: model.stripRunAnchor, proxy) }
                 .onChange(of: model.activeVariant) { scrollToActive(proxy) }
                 // The strip widens or narrows with the sidebar; its cards settle again (decision 416).
-                .onChange(of: model.showsSidebar) { scrollToRunOrActive(proxy) }
+                .onChange(of: model.showsSidebar) { scroll(to: model.stripRunAnchor, proxy) }
             }
         }
 
-        private func scrollToRunOrActive(_ proxy: ScrollViewProxy) {
-            if let anchor = model.runStripAnchor {
+        /// Scrolls to `anchor`, or to the active layout with none.
+        private func scroll(to anchor: StudioModel.StripItem?, _ proxy: ScrollViewProxy) {
+            if let anchor {
                 proxy.scrollTo(anchor, anchor: .leading)
             } else {
                 scrollToActive(proxy)

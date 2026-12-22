@@ -6,8 +6,8 @@ public enum ProductResizeCheck: Sendable {
     /// The edits (one `.resize` per item, to the product's size oriented per item through
     /// `SuggestionMatcher.transientPiece`) and Core's delta from the layout as it is.
     case offered(operations: [EditOperation], size: ItemSize, delta: ReportDelta)
-    /// Not offered: the first member's verdict that was not `.fits`, EditApplier's refusal, or the first hard failure the
-    /// resizes together add, in words.
+    /// Not offered: the first member's verdict that was not `.fits`, EditApplier's refusal, or the first hard failure
+    /// the resizes together add, in words.
     case refused(String)
 }
 
@@ -42,10 +42,15 @@ public enum ProductResize {
             after: RuleCatalog.standard.evaluate(prepared: room, layout: resized, profile: profile))
         // Each member was checked with only itself resized; neighbors resized together may still collide or close a
         // walkway, so a hard failure the resized layout adds refuses the offer.
-        if let added = delta.findings.first(where: { $0.change == .newHardFailure })?.after {
+        if let added = delta.newHardFailure {
             return .refused("The resized items fail: \(PieceFitText.failure(added))")
         }
         let size = SuggestionMatcher.transientPiece(for: nearest, item: first).size
         return .offered(operations: operations, size: size, delta: delta)
     }
+}
+
+extension ReportDelta {
+    /// The first hard finding failing after and not before, which refuses a change made to several items at once.
+    var newHardFailure: RuleFinding? { findings.first { $0.change == .newHardFailure }?.after }
 }

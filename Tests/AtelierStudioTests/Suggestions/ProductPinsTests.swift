@@ -51,6 +51,72 @@ struct ProductPinsTests {
         }
     }
 
+    /// Only a pin still set to the product it was read as goes; one the owner set since stays.
+    @Test func removingPinsKeepsOnesSetSince() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let items: Set = ["sofa-1", "rug-1"]
+        try store.setPin("MU-0001", for: Self.good.item("sofa-1"), keepingItems: items)
+        try store.setPin("MU-0002", for: Self.good.item("rug-1"), keepingItems: items)
+        let removed = try store.removePins(["sofa-1": "MU-0001", "rug-1": "MU-0009"], of: Self.good)
+        #expect(removed == ["sofa-1": "MU-0001"])
+        #expect(try store.pins(for: Self.good) == ["rug-1": "MU-0002"])
+    }
+
+    /// A plan is built without pins it cannot read, and says so; the file is never written over.
+    @Test func anUnreadablePinsFileIsLeftOutAndLeftAlone() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        #expect(store.pinsForMatching(Self.good).problem == nil)
+        try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+        let bytes = Data("not JSON".utf8)
+        try bytes.write(to: store.pinsFile)
+        let read = store.pinsForMatching(Self.good)
+        #expect(read.pins.isEmpty)
+        #expect(read.problem?.hasPrefix("Pinned products are ignored: ") == true)
+        #expect(throws: SuggestionStoreError.self) { try store.removePins(["sofa-1": "MU-0001"], of: Self.good) }
+        store.forgetChoices(house: "h", room: "living-rect")
+        #expect(try Data(contentsOf: store.pinsFile) == bytes)
+    }
+
+    @Test func aDeletedLayoutsAndRoomsChoicesAreForgotten() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let layouts = [
+            Self.good, SuggestionLayoutKey(house: "h", room: "living-rect", variant: "good-2"),
+            SuggestionLayoutKey(house: "h", room: "living-rect-2", variant: "good"),
+        ]
+        let budget = Money(amount: 500, currency: "USD")
+        for layout in layouts {
+            try store.setPin("MU-0001", for: layout.item("sofa-1"), keepingItems: ["sofa-1"])
+            try store.setRoomBudget(budget, for: layout)
+        }
+        func kept() throws -> [Bool] {
+            try layouts.map { layout in
+                let pinned = try !store.pins(for: layout).isEmpty
+                #expect(try (store.roomBudget(for: layout) != nil) == pinned)
+                return pinned
+            }
+        }
+        store.forgetChoices(house: "h", room: "living-rect", variant: "good")
+        #expect(try kept() == [false, true, true])
+        store.forgetChoices(house: "h", room: "living-rect")
+        #expect(try kept() == [false, false, true])
+        // Nothing is written where nothing was chosen.
+        let empty = SuggestionStore(dataDirectory: try temporaryDirectory())
+        empty.forgetChoices(house: "h", room: "living-rect")
+        #expect(!FileManager.default.fileExists(atPath: empty.root.path))
+    }
+
+    @Test func aLayoutsBudgetsAreReadAtOnce() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let sofa = Money(amount: 900, currency: "USD")
+        let room = Money(amount: 4000, currency: "USD")
+        try store.setBudget(sofa, for: Self.good.item("sofa-1"))
+        try store.setBudget(
+            sofa, for: SuggestionItemKey(house: "h", room: "living-rect", variant: "no-lamps", itemID: "rug-1"))
+        try store.setRoomBudget(room, for: Self.good)
+        let budgets = try store.budgets(for: Self.good)
+        #expect(budgets.items == ["sofa-1": sofa] && budgets.room == room)
+    }
+
     @Test func thePinsFileIsPlansJSON() throws {
         let store = SuggestionStore(dataDirectory: try temporaryDirectory())
         #expect(store.pinsFile == store.root.appending(path: "plans.json"))

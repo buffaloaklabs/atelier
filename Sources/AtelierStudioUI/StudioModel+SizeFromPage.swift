@@ -72,6 +72,9 @@
             suggestionSheet?.sizeReadMessage = nil
             let folder = Self.newListingFolder()
             let job = ListingJob(url: url, services: services, workFolder: folder)
+            sizeReadSerial += 1
+            let serial = sizeReadSerial
+            sizeReadSerials[productID] = serial
             sizeReadTasks[productID] = Task { [weak self] in
                 let outcome: Result<PageSizeRecord, SizeReadFailure>
                 do throws(ListingFailure) {
@@ -79,7 +82,7 @@
                     // Not Interested canceled it: nothing is kept and nothing is said.
                     guard !Task.isCancelled else {
                         try? FileManager.default.removeItem(at: folder)
-                        self?.sizeReadCanceled(productID)
+                        self?.sizeReadCanceled(productID, serial: serial)
                         return
                     }
                     if let record = SuggestionPageSizeReading.record(
@@ -92,13 +95,14 @@
                 } catch {
                     if Task.isCancelled {
                         try? FileManager.default.removeItem(at: folder)
-                        self?.sizeReadCanceled(productID)
+                        self?.sizeReadCanceled(productID, serial: serial)
                         return
                     }
                     outcome = .failure(.status(SuggestionSizeRead.failed(error)))
                 }
                 try? FileManager.default.removeItem(at: folder)
-                self?.sizeReadEnded(product, item: item, target: target, outcome: outcome, automatic: automatic)
+                self?.sizeReadEnded(
+                    product, serial: serial, item: item, target: target, outcome: outcome, automatic: automatic)
             }
             return true
         }
@@ -126,9 +130,16 @@
         }
 
         private func sizeReadEnded(
-            _ product: SuggestionProduct, item: PlacedItem, target: SuggestionTarget,
+            _ product: SuggestionProduct, serial: Int, item: PlacedItem, target: SuggestionTarget,
             outcome: Result<PageSizeRecord, SizeReadFailure>, automatic: Bool
         ) {
+            guard sizeReadSerials[product.id] == serial else {
+                // Canceled as its size was being kept, and a newer read is under way: that one's state stays.
+                guard case .success = outcome else { return }
+                if suggestionSheet != nil { refreshSuggestions() }
+                if products != nil { rebuildProductPlan(after: .sizeRead) }
+                return
+            }
             sizeReadTasks[product.id] = nil
             let sheetUp = suggestionSheet?.target == target
             switch outcome {
@@ -166,7 +177,9 @@
             sizeReads[productID] = nil
         }
 
-        private func sizeReadCanceled(_ productID: String) {
+        /// Forgets the canceled read `serial`, unless a newer read of the product has taken its place.
+        private func sizeReadCanceled(_ productID: String, serial: Int) {
+            guard sizeReadSerials[productID] == serial else { return }
             sizeReadTasks[productID] = nil
             sizeReads[productID] = nil
         }

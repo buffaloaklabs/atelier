@@ -12,9 +12,9 @@
             var plan: ProductPlan?
             /// Whether a build is under way, for the view's words; what may be acted on is `awaitsPlan`'s.
             var isBuilding = true
-            /// Whether the plan shown is older than the layout or the owner's last choice, so Import All, the shopping list
-            /// and every row's Import, Pin, Dismiss and Resize to Fit It wait for the next one (decision 1233). A build after a size read alone leaves it off: the plan shown still holds
-            /// (decision 1232).
+            /// Whether the plan shown is older than the layout or the owner's last choice, so Import All, the shopping
+            /// list and every row's Import, Pin, Dismiss and Resize to Fit It wait for the next one (decision 1233). A
+            /// build after a size read alone leaves it off: the plan shown still holds (decision 1232).
             var awaitsPlan = true
             /// A size was kept while a build was under way: one more build follows it (decision 1232).
             var rebuildsForSizes = false
@@ -28,10 +28,11 @@
             var shownSizeUnknown: Set<String> = []
             /// What Import All asks about while its question is up: what it starts on a yes (decision 1233).
             var importAllAsked: [ImportAllItem]?
-            /// How many rows Import All last asked about, kept while its question goes away, so its title does not change.
+            /// How many rows Import All last asked about, kept while its question goes away, so its title does not
+            /// change.
             var importAllAskedCount = 0
-            /// Whether the room budget's field has focus, so the Edit menu's Undo, Redo and Delete go to its text. It goes
-            /// with the state, so leaving Products with the field focused leaves nothing behind (decision 1233).
+            /// Whether the room budget's field has focus, so the Edit menu's Undo, Redo and Delete go to its text. It
+            /// goes with the state, so leaving Products with the field focused leaves nothing behind (decision 1233).
             var isEditingBudget = false
             /// The profile the plan was ranked under, and the pieces' closest one when the layout names none.
             var profile: DesignProfile?
@@ -46,6 +47,8 @@
             var autoReadable: Set<String> = []
             /// Why `page-sizes.json` could not be read; no page is read on its own meanwhile (decision 1130).
             var pageSizesProblem: String?
+            /// Why `plans.json` could not be read: the plan was built without pins (decision 1221).
+            var pinsProblem: String?
             /// The room budget as typed, kept until it reads.
             var roomBudgetText = ""
             var budgetProblem: String?
@@ -76,15 +79,37 @@
 
         /// Why the plan is built again.
         enum ProductPlanRebuild {
-            /// The layout, the room, or a pin, dismissal or budget changed: the build under way is out of date.
+            /// Products opened on the layout: built at once.
+            case opening
+            /// The layout, the room, the pieces, the installed catalogs, or a pin, dismissal or budget changed: the
+            /// build under way is out of date, and the next waits `productsEditDelay` for another change.
             case change
             /// A size was read from a page: the plan shown still holds, and so does the build under way.
             case sizeRead
         }
 
+        /// The layout and the room a plan was built from.
+        struct ProductsSource: Equatable, Sendable {
+            var room: Room
+            var layout: Layout
+
+            init(room: Room, layout: Layout) {
+                self.room = room
+                self.layout = layout
+            }
+
+            init(_ session: EditSession) {
+                self.init(room: session.room.room, layout: session.layout)
+            }
+        }
+
         /// What one build reads and makes, off the main actor.
         struct ProductPlanBuild: Sendable {
             var plan: ProductPlan
+            var source: ProductsSource
+            /// The names of the products whose pins are to be deleted, for those the index still lists.
+            var stalePinNames: [String: String] = [:]
+            var pinsProblem: String?
             var thumbnails: [String: SuggestionThumbnailRequest] = [:]
             var credits: [String: [String]] = [:]
             /// The size-unknown products a read on its own may load.
@@ -96,6 +121,10 @@
             var piecesProfile: DesignProfile?
             var now: Date
         }
+
+        /// How long a build waits after a change before it reads anything, so a run of edits, such as an arrow key
+        /// held, costs one build.
+        nonisolated static let productsEditDelay: Duration = .milliseconds(200)
 
         /// Whether Products may open, or stays open: a room and variant open, the index set, no sheet up, and neither
         /// the import mode nor the style gallery holding the window.
@@ -123,7 +152,7 @@
             // Suggest… is off while Products is open, so the two never share the thumbnail cache (decision 1231).
             suggestionThumbnails.forgetFailures()
             suggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
-            rebuildProductPlan()
+            rebuildProductPlan(after: .opening)
         }
 
         /// Products as it opens on a layout: no plan yet, and the layout's own budget in the field.
@@ -154,6 +183,32 @@
                 stopAutoSizeReads()
                 autoSizeRead.reset(scope: nil)
             }
+            releaseProductCache()
+        }
+
+        /// Lets the decoded index go once Products is closed and no card waits for its products.
+        func releaseProductCache() {
+            if products == nil, cardProductsTask == nil { productCache.drop() }
+        }
+
+        /// The installed catalogs changed, or their terms (decision 1231): reads on their own stop, since the plan
+        /// shown may list products no longer shown, and start again for the plan built anew; the run's cards follow.
+        func productsCatalogsChanged() {
+            if products != nil {
+                if case .products? = autoSizeRead.scope { stopAutoSizeReads() }
+                rebuildProductPlan()
+            }
+            rebuildCardProducts()
+        }
+
+        /// Forgets the pins and the room budget of a deleted layout, or of every layout of a deleted room, off the main
+        /// actor; a file that cannot be written is left, and the deletion stands (decisions 1220 and 1221).
+        func forgetProductChoices(room: String, variant: String? = nil) async {
+            guard let store = suggestionStore else { return }
+            let house = house.url.lastPathComponent
+            await Task.detached(priority: .utility) {
+                store.forgetChoices(house: house, room: room, variant: variant)
+            }.value
         }
 
         /// The active layout or its room changed (a committed edit, an undo or a redo, another variant chosen, the
@@ -165,11 +220,13 @@
             guard let openRoom, let activeVariant, let store = suggestionStore, session != nil else {
                 return leaveProducts()
             }
+            var cause = ProductPlanRebuild.change
             if products?.roomSlug != openRoom.slug || products?.variant != activeVariant {
                 // The budget's field stays in the header, so its focus does too.
                 let isEditingBudget = products?.isEditingBudget == true
                 products = openingProductsState(room: openRoom.slug, variant: activeVariant, store: store)
                 products?.isEditingBudget = isEditingBudget
+                cause = .opening
             }
             // Another layout is another opening: its reads start when its plan lands (decision 1232).
             let scope = SizeReadScope.products(roomSlug: openRoom.slug, variant: activeVariant)
@@ -177,12 +234,14 @@
                 stopAutoSizeReads()
                 autoSizeRead.reset(scope: scope)
             }
-            rebuildProductPlan()
+            rebuildProductPlan(after: cause)
         }
 
         /// Builds the plan off the main actor; it lands only for the same generation, room and variant. On landing, the
-        /// pins the plan could not honor are deleted. A change cancels the build under way; a size read waits for it,
-        /// so sizes kept faster than plans build never keep every plan from landing (decision 1232).
+        /// pins that no longer hold are deleted. A change cancels the build under way, and waits `productsEditDelay`
+        /// before it reads anything, so a run of edits costs one build; the plan shown acts on nothing from the change
+        /// on. A size read waits for the build under way, so sizes kept faster than plans build never keep every plan
+        /// from landing (decision 1232).
         func rebuildProductPlan(after cause: ProductPlanRebuild = .change) {
             guard var state = products, let store = suggestionStore, let openRoom, let layout = session?.layout,
                 openRoom.slug == state.roomSlug, activeVariant == state.variant
@@ -196,12 +255,17 @@
             let generation = productsGeneration
             state.isBuilding = true
             state.rebuildsForSizes = false
-            if cause == .change { state.awaitsPlan = true }
+            if cause != .sizeRead { state.awaitsPlan = true }
             products = state
             let context = productPlanContext(
                 room: openRoom.room, slug: openRoom.slug, variant: state.variant, layout: layout, store: store,
                 thumbnails: true)
+            let sleep = cause == .change ? productsEditSleep : nil
             productsTask = Task.detached(priority: .userInitiated) { [weak self] in
+                if let sleep {
+                    // Canceled by the next change, or by leaving Products.
+                    guard (try? await sleep(StudioModel.productsEditDelay)) != nil else { return }
+                }
                 let built: Result<ProductPlanBuild, SuggestionStoreError>
                 do throws(SuggestionStoreError) {
                     guard let build = try StudioModel.buildProductPlan(context) else { return }
@@ -211,15 +275,13 @@
                 }
                 guard !Task.isCancelled else { return }
                 await self?.receiveProductPlan(
-                    built, generation: generation, slug: context.slug, variant: context.variant,
-                    itemIDs: Set(context.layout.items.map(\.id)))
+                    built, generation: generation, slug: context.slug, variant: context.variant)
             }
         }
 
         /// Takes a build that ended, dropped unless it is the latest one asked for, over the room and variant shown.
         func receiveProductPlan(
-            _ built: Result<ProductPlanBuild, SuggestionStoreError>, generation: Int, slug: String, variant: String,
-            itemIDs: Set<String>
+            _ built: Result<ProductPlanBuild, SuggestionStoreError>, generation: Int, slug: String, variant: String
         ) {
             guard productsGeneration == generation, var state = products, state.roomSlug == slug,
                 state.variant == variant
@@ -237,25 +299,14 @@
                 state.piecesProfile = build.piecesProfile
                 state.autoReadable = build.autoReadable
                 state.pageSizesProblem = build.pageSizesProblem
+                state.pinsProblem = build.pinsProblem
                 state.now = build.now
                 state.problem = nil
-                showProducts(build.plan, onCardOf: variant, room: slug)
+                showProducts(build.plan, onCardOf: variant, room: slug, builtFrom: build.source)
                 if let selected = state.selectedRowID, !build.plan.rows.contains(where: { $0.id == selected }) {
                     state.selectedRowID = nil
                 }
-                // A pin the plan could not honor is deleted: its product is no longer listed, no longer fits, or
-                // another group's pin claimed it first (decision 1231).
-                if let store = suggestionStore {
-                    for itemID in build.plan.stalePins.keys.sorted() {
-                        do throws(SuggestionStoreError) {
-                            try store.setPin(
-                                nil, for: productsItemKey(room: slug, variant: variant, itemID: itemID),
-                                keepingItems: itemIDs)
-                        } catch {
-                            state.problem = error.description
-                        }
-                    }
-                }
+                removeStalePins(of: build, room: slug, variant: variant)
             case .failure(let error):
                 state.plan = nil
                 state.thumbnails = [:]
@@ -272,11 +323,46 @@
             if products?.rebuildsForSizes == true { rebuildProductPlan(after: .sizeRead) }
         }
 
-        /// Waits until the plan's build ends, a build started meanwhile included; for tests and screenshots.
+        /// Deletes the pins `build` found no longer hold, off the main actor, and says which: the product is no longer
+        /// in the index, or does not fit its item (decision 1231). A pin set again meanwhile stays.
+        private func removeStalePins(of build: ProductPlanBuild, room: String, variant: String) {
+            guard let store = suggestionStore, !build.plan.stalePins.isEmpty else { return }
+            let pins = build.plan.stalePins
+            let layout = productsLayoutKey(room: room, variant: variant)
+            let before = stalePinsTask
+            stalePinsTask = Task { [weak self] in
+                await before?.value
+                let result = await Task.detached(
+                    priority: .utility
+                ) { () -> Result<[String: String], SuggestionStoreError> in
+                    Result { () throws(SuggestionStoreError) in try store.removePins(pins, of: layout) }
+                }.value
+                guard let self else { return }
+                switch result {
+                case .success(let removed):
+                    // A notice that offers to read the layout again is not put away for this one.
+                    guard !removed.isEmpty, self.notice?.offersReload != true else { return }
+                    self.notice = Notice(
+                        message: removed.sorted { $0.key < $1.key }.map { itemID, productID in
+                            ProductPlanText.pinRemoved(
+                                product: build.stalePinNames[productID] ?? productID, itemID: itemID,
+                                isListed: build.stalePinNames[productID] != nil)
+                        }.joined(separator: " "))
+                case .failure(let error):
+                    if self.products?.roomSlug == room, self.products?.variant == variant {
+                        self.products?.problem = error.description
+                    }
+                }
+            }
+        }
+
+        /// Waits until the plan's build ends, its wait after a change, the pins it deletes and a build started
+        /// meanwhile included; for tests and screenshots.
         func waitForProductPlan() async {
             while true {
                 let generation = productsGeneration
                 await productsTask?.value
+                await stalePinsTask?.value
                 if generation == productsGeneration { return }
             }
         }
@@ -290,6 +376,7 @@
             var variant: String
             var layout: Layout
             var store: SuggestionStore
+            var cache: SuggestionProductCache
             var house: String
             var pieces: [Piece]
             var profile: DesignProfile?
@@ -314,7 +401,8 @@
             }
             return ProductPlanContext(
                 room: room, slug: slug, variant: variant, layout: layout, store: store,
-                house: house.url.lastPathComponent, pieces: pieces, profile: profile, piecesProfile: piecesProfile,
+                cache: productCache, house: house.url.lastPathComponent, pieces: pieces, profile: profile,
+                piecesProfile: piecesProfile,
                 fitCheck: pieceFitChecker,
                 hosts: thumbnails
                     ? SuggestionThumbnailHostLookup(
@@ -323,7 +411,8 @@
         }
 
         /// Reads what `refreshSuggestions` reads, for every item at once, and builds the plan (decision 1225). Reads
-        /// the index only: no page, no model. `nil` when its task was canceled, checked before each fit check.
+        /// the index only: no page, no model. `nil` when its task was canceled, checked before and after the index is
+        /// decoded and before each fit check.
         nonisolated static func buildProductPlan(_ context: ProductPlanContext) throws(SuggestionStoreError)
             -> ProductPlanBuild?
         {
@@ -331,29 +420,30 @@
             let store = context.store
             let registry = SourceRegistry.loadInstalled(store: store)
             let now = Date()
-            let products = SuggestionSources.showable(
-                try store.products(), registry: registry, now: now, includeExpired: true)
+            guard let indexed = try context.cache.products(of: store) else { return nil }
+            let products = SuggestionSources.showable(indexed, registry: registry, now: now, includeExpired: true)
             let judgments = try store.judgments()
             let dismissed = try store.dismissed(profileID: context.profile?.id)
             let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
-            var itemBudgets: [String: Money] = [:]
-            for item in context.layout.items {
-                let key = SuggestionItemKey(
-                    house: context.house, room: context.slug, variant: context.variant, itemID: item.id)
-                if let budget = try store.budget(for: key) { itemBudgets[item.id] = budget }
-            }
             let layoutKey = SuggestionLayoutKey(house: context.house, room: context.slug, variant: context.variant)
+            let budgets = try store.budgets(for: layoutKey)
+            let (pins, pinsProblem) = store.pinsForMatching(layoutKey)
             let plan = ProductPlanBuilder.build(
                 ProductPlanInput(
                     room: context.room, layout: context.layout, variant: context.variant, pieces: context.pieces,
                     profile: context.profile, piecesProfile: context.piecesProfile, products: products,
-                    judgments: judgments, pageSizes: pageSizes, dismissed: dismissed, itemBudgets: itemBudgets,
-                    roomBudget: try store.roomBudget(for: layoutKey), pins: try store.pins(for: layoutKey),
+                    judgments: judgments, pageSizes: pageSizes, dismissed: dismissed, itemBudgets: budgets.items,
+                    roomBudget: budgets.room, pins: pins, indexedIDs: Set(indexed.map(\.id)),
                     registry: registry, now: now),
                 fitCheck: context.fitCheck)
             guard !Task.isCancelled else { return nil }
+            let stale = Set(plan.stalePins.values)
             var build = ProductPlanBuild(
-                plan: plan, pageSizesProblem: pageSizesProblem, profile: context.profile,
+                plan: plan, source: ProductsSource(room: context.room.room, layout: context.layout),
+                stalePinNames: Dictionary(
+                    indexed.filter { stale.contains($0.id) }.map { ($0.id, $0.name) },
+                    uniquingKeysWith: { first, _ in first }), pinsProblem: pinsProblem,
+                pageSizesProblem: pageSizesProblem, profile: context.profile,
                 piecesProfile: context.piecesProfile, now: now)
             var shown: [SuggestionProduct] = []
             var seen: Set<String> = []
@@ -395,38 +485,52 @@
         }
 
         /// The plan of any room's layout, read and built off the main actor from the index alone, for a design run's
-        /// card; the session's layout when the variant is open, else the stored one. Deletes no pin. `nil` with no index
-        /// written, when its task was canceled, or when the room, the layout or the index cannot be read: a failure shows
-        /// as no line, since the card has no place for its words, and Products says what is wrong when it is opened.
+        /// card; the session's room and layout when the variant is open, else the stored ones. Deletes no pin. `nil`
+        /// with no index written, when its task was canceled, or when the room, the layout or the index cannot be read:
+        /// a failure shows as no line, since the card has no place for its words, and Products says what is wrong when
+        /// it is opened.
         func productPlanSummary(room slug: String, variant: String) async -> ProductPlan? {
-            await productPlan(room: slug, variant: variant)?.plan
+            guard let read = await productPlanSource(room: slug, variant: variant) else { return nil }
+            return await productPlan(room: slug, variant: variant, from: read)
         }
 
-        /// `productPlanSummary`'s plan with the layout it was built from, which may have changed since.
-        func productPlan(room slug: String, variant: String) async -> (plan: ProductPlan, layout: Layout)? {
+        /// The room and the layout `productPlan` builds from: the open session's, else what the files hold now, never
+        /// the room as this window last opened it, which an update or another Mac may have replaced (decision 1234).
+        func productPlanSource(
+            room slug: String, variant: String
+        ) async -> (room: PreparedRoom, source: ProductsSource)? {
             guard let store = suggestionStore, store.hasIndex else { return nil }
-            let openedRoom = openRoom?.slug == slug ? openRoom?.room : nil
-            let openedLayout = sessions[StudioModel.key(slug, variant)]?.layout
+            if let session = sessions[StudioModel.key(slug, variant)] {
+                return (session.room, ProductsSource(session))
+            }
             let house = house
-            let reading = Task.detached(priority: .utility) { () -> (room: PreparedRoom, layout: Layout)? in
+            return await Task.detached(priority: .utility) { () -> (room: PreparedRoom, source: ProductsSource)? in
                 do {
                     let project = try house.store(forRoom: slug)
-                    let room = try openedRoom ?? PreparedRoom(try project.room())
-                    return (room, try openedLayout ?? project.layout(variant: variant))
+                    let room = try PreparedRoom(try project.room())
+                    return (room, ProductsSource(room: room.room, layout: try project.layout(variant: variant)))
                 } catch {
                     return nil
                 }
-            }
-            guard let read = await reading.value, !Task.isCancelled else { return nil }
+            }.value
+        }
+
+        /// The plan of what `productPlanSource` read.
+        func productPlan(
+            room slug: String, variant: String, from read: (room: PreparedRoom, source: ProductsSource)
+        ) async -> ProductPlan? {
+            guard let store = suggestionStore, !Task.isCancelled else { return nil }
             let context = productPlanContext(
-                room: read.room, slug: slug, variant: variant, layout: read.layout, store: store, thumbnails: false)
+                room: read.room, slug: slug, variant: variant, layout: read.source.layout, store: store,
+                thumbnails: false)
             let building = Task.detached(priority: .utility) { try? StudioModel.buildProductPlan(context)?.plan }
             let plan = await withTaskCancellationHandler {
                 await building.value
             } onCancel: {
                 building.cancel()
             }
-            return plan.map { ($0, read.layout) }
+            releaseProductCache()
+            return plan
         }
 
         // MARK: Acting on rows
@@ -439,8 +543,8 @@
             products?.plan?.rows.first { $0.id == rowID }
         }
 
-        /// The row a button acts on, its items those still in the layout; `nil` while the plan awaits a change, since the
-        /// row may no longer hold, or with no item left (decision 1233).
+        /// The row a button acts on, its items those still in the layout; `nil` while the plan awaits a change, since
+        /// the row may no longer hold, or with no item left (decision 1233).
         private func actionableRow(_ rowID: String) -> ProductPlanRow? {
             guard products?.awaitsPlan == false else { return nil }
             return presentRow(rowID)
@@ -533,7 +637,7 @@
             startImport(item, now: state.now)
         }
 
-        private func startImport(_ item: ImportAllItem, now: Date) {
+        private func startImport(_ item: ImportAllItem, now: Date, inLine: Bool = false) {
             guard let url = URL(string: item.candidate.product.pageURL) else { return }
             guard listingServices != nil else {
                 notice = Notice(message: "Importing a product needs Drawing Room's listing services.")
@@ -543,7 +647,9 @@
                 roomSlug: item.roomSlug, variant: item.variant, itemID: item.itemIDs[0],
                 otherItemIDs: Array(item.itemIDs.dropFirst()))
             let origin = SuggestionOrigin.make(from: item.candidate, registry: sourceRegistry(), now: now)
-            guard let id = startListing(url: url, name: item.candidate.product.name) else { return }
+            guard let id = startListing(url: url, name: item.candidate.product.name, inLine: inLine) else {
+                return
+            }
             updateListingRow(id) {
                 $0.target = target
                 $0.origin = origin
@@ -597,6 +703,14 @@
 
         var importAllCount: Int { importAllRows.count }
 
+        /// What Import All's question says of `count` imports: whether each page read asks a model and whether each
+        /// saved piece's style is judged, as the owner's models are set (decision 1231).
+        func importAllMessage(_ count: Int) -> String {
+            ProductPlanText.importAllMessage(
+                count, asksModel: pieceExtractor?.modelNames.isEmpty == false,
+                judgesStyle: pieceStyleJudge != nil && chosenModelForJudging != nil)
+        }
+
         /// Import All: asks once, about the rows it would start then; nothing starts until the answer.
         func askToImportAll() {
             let rows = importAllRows
@@ -617,14 +731,15 @@
 
         /// Import All, called only after the view's one question, with the rows it asked about (`importAllRows` then):
         /// one import per product asked about, whatever the plan proposes since, for the items still in the layout with
-        /// no piece, and none already importing (decision 1231). Each paid generation inside it is still confirmed with
-        /// its price, at most three at once (`GenerationLine`).
+        /// no piece, and none already importing (decision 1231). At most three pages are read at once, the rest waiting
+        /// their turn as rows (`pageReadLine`), and each paid generation inside it is still confirmed with its price,
+        /// at most three at once.
         func importAllProducts(_ asked: [ImportAllItem]) {
             guard let state = products, let layout = session?.layout else { return }
             for var item in asked where item.roomSlug == state.roomSlug && item.variant == state.variant {
                 item.itemIDs.removeAll { id in layout.item(id).map { $0.pieceID != nil } ?? true }
                 guard !item.itemIDs.isEmpty, !isImporting(item) else { continue }
-                startImport(item, now: state.now)
+                startImport(item, now: state.now, inLine: true)
             }
         }
 

@@ -135,7 +135,8 @@
             }
         }
 
-        /// The flags beside `--products` need it; it needs the layout it opens over, and nothing else holding the window.
+        /// The flags beside `--products` need it; it needs the layout it opens over, and nothing else holding the
+        /// window.
         @Test func productsNeedsALayoutAndTheWindow() {
             func refuses(_ first: String, _ second: String, _ arguments: [String]) {
                 #expect(throws: StudioLaunchOptions.ParseError.conflicting(first, second)) {
@@ -156,6 +157,13 @@
             refuses("--products", "--suggest", room + layout + ["--products", "--suggest", "sofa-1"])
             refuses("--products", "--compare-all", room + layout + ["--products", "--compare-all"])
             refuses("--products", "--show-3d", room + layout + ["--products", "--show-3d"])
+            refuses("--products", "--art-photo", room + layout + ["--products", "--art-photo", "wall-art-1"])
+            refuses(
+                "--products", "--use-sent-page",
+                room + layout + listing
+                    + [
+                        "--products", "--listing-inbox", "Fixtures/listings/surface-queue", "--use-sent-page", "0",
+                    ])
             refuses(
                 "--products", "--catalogs-pane", room + layout + ["--products", "--catalogs-demo", "--catalogs-pane"])
         }

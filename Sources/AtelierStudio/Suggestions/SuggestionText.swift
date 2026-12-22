@@ -230,6 +230,11 @@ public enum SuggestionText {
         "Sizes read from pages are ignored: \(error.description)"
     }
 
+    /// Why a plan is built without its pins.
+    public static func pinsIgnored(_ error: SuggestionStoreError) -> String {
+        "Pinned products are ignored: \(error.description)"
+    }
+
     /// Why a page gave no size: the words a failed read shows.
     public static let noSizeOnPage = "The page gives no width and depth Drawing Room can read."
 

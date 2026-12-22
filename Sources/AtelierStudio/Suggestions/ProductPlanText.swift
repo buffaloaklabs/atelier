@@ -52,8 +52,9 @@ public enum ProductPlanText {
         return "At \(of)"
     }
 
-    /// Why `row` has no proposal. `readsSizes` is the open view's, whether it reads unknown sizes on its own; when it does
-    /// not the words say how to read one, and with `nil`, in a list or the CLI, where they are read (decision 1235).
+    /// Why `row` has no proposal. `readsSizes` is the open view's, whether it reads unknown sizes on its own; when it
+    /// does not the words say how to read one, and with `nil`, in a list or the CLI, where they are read (decision
+    /// 1235).
     public static func gap(_ gap: ProductPlanGap, row: ProductPlanRow, readsSizes: Bool? = nil) -> String {
         switch gap {
         case .noneOfKind:
@@ -63,6 +64,10 @@ public enum ProductPlanText {
             return "\(row.id) is locked. Unlock it to see products that fit."
         case .noneFits(let checked):
             return "None of the \(checked) closest products fits this layout."
+        case .takenByOthers(let count):
+            return count == 1
+                ? "The product of this size is proposed for another item."
+                : "The products of this size are proposed for other items."
         case .noneWithinTolerance(let nearest):
             let difference = SuggestionText.difference(nearest, item: row.itemSize)
             return "No product is close to this size. The nearest is \(nearest.product.name), \(difference)."
@@ -72,8 +77,8 @@ public enum ProductPlanText {
                 : "\(count) products of this kind have no size yet. Read Size from Page reads one at a time."
         case .sizesUnknown(let count) where readsSizes == nil:
             return count == 1
-                ? "1 product of this kind has no size yet. Products in the studio reads its size."
-                : "\(count) products of this kind have no size yet. Products in the studio reads their sizes."
+                ? "1 product of this kind has no size yet. Open Products in the studio to read its size."
+                : "\(count) products of this kind have no size yet. Open Products in the studio to read their sizes."
         case .sizesUnknown(let count):
             return count == 1
                 ? "1 product of this kind has no size yet. Its size is read while this view is open."
@@ -96,8 +101,8 @@ public enum ProductPlanText {
     /// side-table-1 · 0.84" and would seem an offer alone (decision 1228).
     public static func resizeRefused(_ reason: String) -> String { "Not offered: \(reason)" }
 
-    /// What Resize to Fit It would do: "Resizes to 7′ 2½″ × 3′ 1½″ × 2′ 8½″; the score goes from 0.81 to 0.77.", or "the score
-    /// stays 0.81" when it moves by no more than `ReportDelta.scoreTolerance`.
+    /// What Resize to Fit It would do: "Resizes to 7′ 2½″ × 3′ 1½″ × 2′ 8½″; the score goes from 0.81 to 0.77.", or
+    /// "the score stays 0.81" when it moves by no more than `ReportDelta.scoreTolerance`.
     public static func resizeOffer(size: ItemSize, delta: ReportDelta) -> String {
         func words(_ score: Double) -> String { String(format: "%.2f", score) }
         let change =
@@ -112,10 +117,33 @@ public enum ProductPlanText {
         "Start \(count) \(count == 1 ? "import" : "imports")?"
     }
 
-    /// Under the question: what each import does, and that no model is paid for without another question.
-    public static func importAllMessage(_ count: Int) -> String {
-        "\(count == 1 ? "It" : "Each") reads its product's page. A model to be generated is priced and asked for before "
-            + "any payment."
+    /// Under the question: what each import does, whether its page is put to the reading model (`asksModel`) and its
+    /// saved piece to the style judge (`judgesStyle`), and that no model is generated without another question.
+    public static func importAllMessage(_ count: Int, asksModel: Bool = false, judgesStyle: Bool = false) -> String {
+        let isOne = count == 1
+        var words =
+            isOne
+            ? "It reads its product's page"
+            : "Each reads its product's page, at most \(ProductPlanText.pagesAtOnce) at a time"
+        if asksModel { words += "\(isOne ? "" : ",") and asks the reading model about it once" }
+        words += "."
+        if judgesStyle {
+            words +=
+                isOne
+                ? " The piece you save then has its style judged by the judge model once."
+                : " Each piece you save then has its style judged by the judge model once."
+        }
+        return words + " A model to be generated is priced and asked for before any payment."
+    }
+
+    /// `GenerationLine`'s limit in words, which Import All's page reads keep.
+    static let pagesAtOnce = "three"
+
+    /// Why a pin was deleted: "Made-Up Sofa is no longer pinned to sofa-1: it does not fit there.", or, for a product
+    /// the index no longer holds, named by its ID, that no catalog lists it (decision 1231).
+    public static func pinRemoved(product: String, itemID: String, isListed: Bool) -> String {
+        "\(product) is no longer pinned to \(itemID): "
+            + (isListed ? "it does not fit there." : "no installed catalog lists it.")
     }
 
     /// The items of kinds no catalog sells; nil when there are none.

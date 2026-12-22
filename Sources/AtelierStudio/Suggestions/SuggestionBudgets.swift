@@ -92,6 +92,27 @@ extension SuggestionStore {
         try readBudgets().roomBudgets[layout.key]
     }
 
+    /// The budgets of `layout`'s items, by item ID, and its room budget, in one read of the file.
+    public func budgets(
+        for layout: SuggestionLayoutKey
+    ) throws(SuggestionStoreError) -> (items: [String: Money], room: Money?) {
+        let file = try readBudgets()
+        let prefix = layout.key + "/"
+        var items: [String: Money] = [:]
+        for (key, budget) in file.budgets where key.hasPrefix(prefix) {
+            items[String(key.dropFirst(prefix.count))] = budget
+        }
+        return (items, file.roomBudgets[layout.key])
+    }
+
+    /// Removes the room budgets whose key `isGone`; the file is written only when it holds one.
+    func removeRoomBudgets(where isGone: (String) -> Bool) throws(SuggestionStoreError) {
+        guard try readBudgets().roomBudgets.keys.contains(where: isGone) else { return }
+        try updateBudgets(checking: nil) { file in
+            file.roomBudgets = file.roomBudgets.filter { !isGone($0.key) }
+        }
+    }
+
     /// Sets the room budget for `layout`, or removes it when `budget` is nil; under the store's lock, written whole.
     public func setRoomBudget(_ budget: Money?, for layout: SuggestionLayoutKey) throws(SuggestionStoreError) {
         try updateBudgets(checking: budget) { $0.roomBudgets[layout.key] = budget }

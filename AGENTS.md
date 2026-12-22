@@ -187,7 +187,8 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           total and input), `ProductPlanBuilder` (one product per group of items, pins first, checked with
                           `PieceFit`), `ProductPlanGroups` (items of one kind whose sizes agree), `SuggestionMatcher+Nearest`
                           (the nearest product outside the size tolerances), `ProductResize` (Resize to Fit It's check),
-                          `ProductPins` (`plans.json`), `ProductPlanText` (a plan in words) and `ShoppingList` (Markdown and
+                          `ProductPins` (`plans.json`), `SuggestionProductCache` (the index's decoded products, kept while
+                          Products is open; decision 1231), `ProductPlanText` (a plan in words) and `ShoppingList` (Markdown and
                           CSV); `AtelierCLIKit`'s `SuggestionsPlanCommand` prints one
   Accounts/               `ClaudeAccount`, `ClaudeAccountStatus`, the seam `ClaudeAccountReading` with
                           `StandInClaudeAccountReader`, and `ClaudeAccountText`: the Claude account the app's Claude calls bill

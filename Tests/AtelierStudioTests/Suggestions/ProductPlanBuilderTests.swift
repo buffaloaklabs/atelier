@@ -268,6 +268,188 @@ struct ProductPlanBuilderTests {
             fitCheck: setting.stub().check)
         #expect(unlisted.stalePins == ["sofa-1": "gone"])
         #expect(Self.proposal(unlisted, "sofa-1")?.chosen.product.id == "s1")
+
+        // So is one listed at a size outside the item's tolerances.
+        let sofa = try #require(setting.layout.item("sofa-1"))
+        let resized = ProductPlanBuilder.build(
+            setting.input(
+                [Self.product("wide", like: sofa, width: 3.0)] + Self.sofas(["s1"], in: setting.layout),
+                pins: ["sofa-1": "wide"]),
+            fitCheck: setting.stub().check)
+        #expect(resized.stalePins == ["sofa-1": "wide"] && resized.dormantPins.isEmpty)
+    }
+
+    // MARK: Pins kept, dormant (decision 1225)
+
+    /// The row shows its ordinary ranking, and the pin is reported dormant, never stale.
+    static func expectDormant(
+        _ input: ProductPlanInput, _ setting: Setting, pin: String = "P", chosen: String? = "s1",
+        fitCheck: ProductFitChecking? = nil, sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let plan = ProductPlanBuilder.build(input, fitCheck: fitCheck ?? setting.stub().check)
+        #expect(plan.stalePins.isEmpty, sourceLocation: sourceLocation)
+        #expect(plan.dormantPins == ["sofa-1": pin], sourceLocation: sourceLocation)
+        #expect(proposal(plan, "sofa-1")?.chosen.product.id == chosen, sourceLocation: sourceLocation)
+        #expect(proposal(plan, "sofa-1")?.isPinned != true, sourceLocation: sourceLocation)
+    }
+
+    @Test func aPinWhoseSizeIsUnreadableIsKept() throws {
+        let setting = try Self.setting()
+        var products = Self.sofas(["P", "s1"], in: setting.layout)
+        products[0].size = nil
+        Self.expectDormant(setting.input(products, pins: ["sofa-1": "P"]), setting)
+    }
+
+    /// The caller leaves a hidden source's products out; the index still holds them.
+    @Test func aPinWhoseSourceIsHiddenIsKept() throws {
+        let setting = try Self.setting()
+        let sofa = try #require(setting.layout.item("sofa-1"))
+        var input = setting.input(Self.sofas(["s1"], in: setting.layout), pins: ["sofa-1": "P"])
+        input.indexedIDs = ["P", "s1"]
+        Self.expectDormant(input, setting)
+        // The builder's own filter tells the same.
+        let hidden = Self.product("P", like: sofa, source: "example-hidden")
+        Self.expectDormant(
+            setting.input([hidden] + Self.sofas(["s1"], in: setting.layout), pins: ["sofa-1": "P"]), setting)
+    }
+
+    @Test func aPinOverItsItemsBudgetIsKept() throws {
+        let setting = try Self.setting()
+        let sofa = try #require(setting.layout.item("sofa-1"))
+        var input = setting.input(
+            [Self.product("P", like: sofa, price: 2000)] + Self.sofas(["s1"], in: setting.layout),
+            pins: ["sofa-1": "P"])
+        input.itemBudgets = ["sofa-1": Self.usd(1600)]
+        Self.expectDormant(input, setting)
+    }
+
+    @Test func aDismissedPinIsKept() throws {
+        let setting = try Self.setting()
+        var input = setting.input(Self.sofas(["P", "s1"], in: setting.layout), pins: ["sofa-1": "P"])
+        input.dismissed = ["P"]
+        Self.expectDormant(input, setting)
+    }
+
+    @Test func anOffStylePinIsKept() throws {
+        let setting = try Self.setting()
+        let profile = try #require(
+            try Playbook.load(from: repoRoot.appending(path: "Playbook")).profiles.first { $0.id == "japandi" })
+        var input = setting.input(Self.sofas(["P", "s1"], in: setting.layout), pins: ["sofa-1": "P"])
+        input.profile = profile
+        input.judgments = [
+            "P": SuggestionJudgmentLine(
+                productID: "P",
+                judgment: StyleJudgment(
+                    verdicts: [profile.id: .off], kind: .sofa, notFurniture: false, materials: [],
+                    visualWeight: .light, legs: .exposed, ornament: .none, droppedMaterials: 0),
+                model: "stand-in", promptVersion: 2, promptHash: "h", profileVersions: [profile.id: profile.version],
+                photoSHA256: nil, date: Self.now)
+        ]
+        Self.expectDormant(input, setting)
+    }
+
+    /// A layout that fails before the product goes in says nothing about the product.
+    @Test func aPinThatCouldNotBeCheckedIsKept() throws {
+        let setting = try Self.setting()
+        let failing: ProductFitChecking = { piece, layout, variant, _, _, itemID in
+            PieceFitCell(
+                variant: variant, pieceID: piece.id, itemID: itemID, verdict: .layoutAlreadyFails, layout: layout,
+                report: setting.report)
+        }
+        Self.expectDormant(
+            setting.input(Self.sofas(["P", "s1"], in: setting.layout), pins: ["sofa-1": "P"]), setting, chosen: nil,
+            fitCheck: failing)
+    }
+
+    /// Two rows pin one product: the first holds it, and the other's pin waits.
+    @Test func aPinAnotherRowClaimedIsKept() throws {
+        let setting = try Self.setting()
+        let (layout, products, pieces) = try Self.twoSideTableGroups(setting)
+        let plan = ProductPlanBuilder.build(
+            setting.input(
+                products, layout: layout, pieces: pieces, pins: ["side-table-1": "x", "side-table-2": "x"]),
+            fitCheck: setting.stub().check)
+        #expect(Self.proposal(plan, "side-table-1")?.isPinned == true)
+        #expect(Self.proposal(plan, "side-table-2")?.chosen.product.id == "b1")
+        #expect(plan.stalePins.isEmpty && plan.dormantPins == ["side-table-2": "x"])
+    }
+
+    // MARK: A group checked together (decision 1225)
+
+    /// `good` with only two armchairs, 5 cm apart: a chair 0.95 m wide fits each alone (stubbed) and overlaps the
+    /// other's; one 0.83 m wide fits both together.
+    static func twoCloseArmchairs(_ setting: Setting) throws -> (layout: Layout, products: [SuggestionProduct]) {
+        var layout = setting.layout
+        var left = try #require(layout.item("armchair-1"))
+        left.id = "chair-a"
+        left.zoneID = nil
+        left.yawDegrees = 0
+        left.position = Vec2(x: 1.5, z: 2.0)
+        var right = left
+        right.id = "chair-b"
+        right.position = Vec2(x: 2.4, z: 2.0)
+        layout.items = [left, right]
+        layout.zones = []
+        layout = try layout.validated(in: setting.room.room)
+        #expect(RuleCatalog.standard.evaluate(prepared: setting.room, layout: layout).isValid)
+        return (layout, [product("wide", like: left, width: 0.95), product("slim", like: left, width: 0.83)])
+    }
+
+    @Test func aGroupsProductMustFitItsItemsTogether() throws {
+        let setting = try Self.setting()
+        let (layout, products) = try Self.twoCloseArmchairs(setting)
+        // The wide one ranks first, for its maker.
+        let taste = Piece(
+            id: "owned-lamp", name: "Owned Lamp", maker: "Taste Maker", kind: .floorLamp,
+            size: ItemSize(width: 0.3, depth: 0.3, height: 1.5), status: .owned)
+        var wide = products[0]
+        wide.maker = "Taste Maker"
+        wide.makerKey = DatasetText.makerKey("Taste Maker")
+        let stub = setting.stub()
+        let plan = ProductPlanBuilder.build(
+            setting.input([wide, products[1]], layout: layout, pieces: [taste]), fitCheck: stub.check)
+        #expect(stub.calls(on: "chair-b").contains("wide@chair-b"))
+        #expect(Self.row(plan, "chair-a")?.itemIDs == ["chair-a", "chair-b"])
+        #expect(Self.proposal(plan, "chair-a")?.chosen.product.id == "slim")
+        #expect(Self.proposal(plan, "chair-a")?.alternates.isEmpty == true)
+
+        // Alone, it is a product checked that does not fit.
+        let alone = ProductPlanBuilder.build(setting.input([wide], layout: layout), fitCheck: setting.stub().check)
+        guard case .noneFits(checked: 1) = Self.gap(alone, "chair-a") else {
+            Issue.record("\(Self.summary(alone))")
+            return
+        }
+    }
+
+    @Test func aPinnedProductMustFitItsItemsTogetherToo() throws {
+        let setting = try Self.setting()
+        let (layout, products) = try Self.twoCloseArmchairs(setting)
+        let plan = ProductPlanBuilder.build(
+            setting.input(products, layout: layout, pins: ["chair-a": "wide"]), fitCheck: setting.stub().check)
+        #expect(plan.stalePins == ["chair-a": "wide"])
+        #expect(Self.proposal(plan, "chair-a")?.chosen.product.id == "slim")
+    }
+
+    /// The one product of the size is another row's: the gap says so, and offers no resize.
+    @Test func productsTakenByOtherRowsAreSaidToBe() throws {
+        let setting = try Self.setting()
+        let (layout, products, _) = try Self.twoSideTableGroups(setting)
+        let first = try #require(layout.item("side-table-1"))
+        let shared = products.filter { $0.id == "x" } + [Self.product("far", like: first, width: 1.4)]
+        let plan = ProductPlanBuilder.build(setting.input(shared, layout: layout), fitCheck: setting.stub().check)
+        #expect(Self.proposal(plan, "side-table-1")?.chosen.product.id == "x")
+        guard case .takenByOthers(count: 1) = Self.gap(plan, "side-table-2") else {
+            Issue.record("\(Self.summary(plan))")
+            return
+        }
+        #expect(Self.row(plan, "side-table-2")?.resize == nil)
+        let row = try #require(Self.row(plan, "side-table-2"))
+        #expect(
+            ProductPlanText.gap(.takenByOthers(count: 1), row: row)
+                == "The product of this size is proposed for another item.")
+        #expect(
+            ProductPlanText.gap(.takenByOthers(count: 2), row: row)
+                == "The products of this size are proposed for other items.")
     }
 
     @Test func anItemWithAPieceIsListedWithThePiecesPrice() throws {

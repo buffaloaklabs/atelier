@@ -3,8 +3,8 @@
     import AtelierStudio
     import Foundation
 
-    /// What the command line asks of Products (decision 1235), over `--suggestion-script`'s made-up index: the flags, what
-    /// each needs, and what the launch does with them.
+    /// What the command line asks of Products (decision 1235), over `--suggestion-script`'s made-up index: the flags,
+    /// what each needs, and what the launch does with them.
     struct ProductsLaunch: Sendable, Equatable {
         /// `--pin-product <item-id>=<product-id>`.
         struct Pin: Sendable, Equatable {
@@ -96,16 +96,18 @@
                 (showsRoom3D, "--show-3d"), (suggest != nil, "--suggest"), (catalogsPane, "--catalogs-pane"),
                 (finishSheet != nil, "--finish-sheet"), (coveringSheet != nil, "--covering-sheet"),
                 (judgeAllStyles != nil, "--judge-all-styles"), (generationSettings, "--generation-settings"),
-                (accountSettings, "--account-settings"),
+                (accountSettings, "--account-settings"), (useSentPage != nil, "--use-sent-page"),
+                (artPhoto != nil, "--art-photo"),
             ]
             if let other = others.first(where: \.0) { throw .conflicting("--products", other.1) }
         }
     }
 
     extension StudioModel {
-        /// Opens Products as `launch` asks: the pins and the room budget written into the script's store first, then the
-        /// plan built and its row, reads, list and question shown. The shopping list is written under
-        /// `ATELIER_DATA_DIR` alone, and not at all without it, so no launch writes into the owner's data directory.
+        /// Opens Products as `launch` asks: the pins and the room budget written into the script's store first, then
+        /// the plan built and its row, reads, list and question shown, with a notice for a pin that does not hold. The
+        /// shopping list is written under `ATELIER_DATA_DIR` alone, and not at all without it, so no launch writes into
+        /// the owner's data directory.
         func openProducts(
             for launch: ProductsLaunch, environment: [String: String] = ProcessInfo.processInfo.environment
         ) async {
@@ -134,6 +136,12 @@
             await waitForProductPlan()
             // Without a plan the view says why in its place.
             guard let plan = products?.plan else { return }
+            // A pin the build deleted is said by the build's own notice.
+            if let pin = launch.pins.first(where: { !StudioModel.holds($0, in: plan) }),
+                plan.stalePins[pin.itemID] != pin.productID
+            {
+                notice = Notice(message: "The pin of \(pin.productID) on \(pin.itemID) does not hold.")
+            }
             if launch.autoReads {
                 // Over a made-up page that never loads: the read is waited for until it starts, never until it ends.
                 await waitForAutoSizeReadToStart()
@@ -162,6 +170,14 @@
                 }
             }
             if launch.asksToImportAll { askToImportAll() }
+        }
+
+        /// Whether `plan` proposes the pin's product, pinned, for the row that holds its item.
+        private static func holds(_ pin: ProductsLaunch.Pin, in plan: ProductPlan) -> Bool {
+            plan.rows.contains { row in
+                guard row.itemIDs.contains(pin.itemID), case .proposal(let proposal) = row.content else { return false }
+                return proposal.isPinned && proposal.chosen.product.id == pin.productID
+            }
         }
 
         /// Asks for the thumbnails of the products a Products screenshot may show, and waits for them: each row's
