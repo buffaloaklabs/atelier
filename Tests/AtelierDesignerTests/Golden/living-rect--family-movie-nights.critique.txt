@@ -1,0 +1,370 @@
+=== instructions ===
+You are an interior designer reviewing furniture layouts for one room, for the person described in the brief. Write every rationale in American English.
+
+You do not measure. Every number about a layout comes from the design rules, which measure each candidate and each revision you propose: the comparison table and the rule report give those numbers. The walls, openings and fixed features are fixed.
+
+Coordinates (meters and degrees):
+- The plan is seen from above. +x points right and +z points down the page. Positions are (x, z) in meters, measured in the room's own frame, and an item's position is the center of its footprint.
+- yawDegrees turns an item counterclockwise as seen from above, in [0, 360). An item's front faces its local +z, so yaw 0 faces +z (down the page), yaw 90 faces +x (right), yaw 180 faces -z (up the page) and yaw 270 faces -x (left).
+- width runs along the item's local x (its left to right), depth along its local z (back to front), height straight up. elevation is the height of the item's bottom above the floor: 0 for items that stand or lie on the floor.
+- Walls, doors, windows and fixed features are referred to by their IDs, never by compass direction.
+=== prompt ===
+## The room
+
+Living room, rectangular (living room): 4.27 m wide along x by 4.88 m deep along z, from (0.00, 0.00) to (4.27, 4.88); ceiling 2.44 m; floor area 20.84 square meters.
+Outline, counterclockwise seen from above: (0.00, 0.00), (0.00, 4.88), (4.27, 4.88), (4.27, 0.00).
+
+Walls. "Faces the room at yaw N" is the yaw of an item standing with its back to that wall:
+- wall-1: from (0.00, 0.00) to (0.00, 4.88), length 4.88 m; the room lies toward +x; faces the room at yaw 90°
+- wall-2: from (0.00, 4.88) to (4.27, 4.88), length 4.27 m; the room lies toward -z; faces the room at yaw 180°
+- wall-3: from (4.27, 4.88) to (4.27, 0.00), length 4.88 m; the room lies toward -x; faces the room at yaw 270°
+- wall-4: from (4.27, 0.00) to (0.00, 0.00), length 4.27 m; the room lies toward +z; faces the room at yaw 0°
+
+Openings. Offsets run along each wall from its start; head is the top of the opening:
+- door-1, a door in wall-4: from (3.97, 0.00) to (3.06, 0.00) (offset 0.30 m from the start of wall-4), width 0.91 m, sill 0.00 m, head 2.03 m; hinged at (3.97, 0.00), it swings into the room through a quarter circle of radius 0.91 m.
+- window-1, a window in wall-1: from (0.00, 1.50) to (0.00, 2.70) (offset 1.50 m from the start of wall-1), width 1.20 m, sill 0.76 m, head 2.13 m.
+- window-2, a window in wall-3: from (4.27, 3.08) to (4.27, 2.08) (offset 1.80 m from the start of wall-3), width 1.00 m, sill 0.76 m, head 2.13 m.
+
+Fixed features (nothing may be placed on one that blocks the floor):
+- none
+
+Keep clear. A floor item is one with mount floor that is not a rug. The hard rules keep every floor item off each door's swing, off each approach and off a fireplace's clearance. Rugs are exempt from all three. The soft rule windowBlocking wants no floor item standing in a window's area to rise more than 0.10 m above its sill. Corners are (x, z), in order around each area:
+- door-1 swing, hinged at (3.97, 0.00), radius 0.91 m, sweeping from yaw 270° (closed) to yaw 0° (open); the quarter circle lies inside the square (3.97, 0.00), (3.06, 0.00), (3.06, 0.91), (3.97, 0.91)
+- door-1 approach, 0.76 m deep: (3.97, 0.00), (3.06, 0.00), (3.06, 0.76), (3.97, 0.76)
+- window-1 (sill 0.76 m; nothing here taller than 0.86 m), 0.30 m deep: (0.30, 1.50), (0.00, 1.50), (0.00, 2.70), (0.30, 2.70)
+- window-2 (sill 0.76 m; nothing here taller than 0.86 m), 0.30 m deep: (3.97, 2.08), (3.97, 3.08), (4.27, 3.08), (4.27, 2.08)
+
+## The brief
+
+We watch movies together most nights, so the TV is really the heart of this room. I'd love a comfortable sofa that looks straight at the screen, a coffee table for snacks, and a rug to soften things up. Please keep a clear path from the door so nobody trips over anything in the dark.
+
+## The candidates compared
+
+One line per candidate, every number measured by the design rules. valid is INVALID when a hard rule fails. soft is the soft score from 0 to 1 under the candidate's design profile; plain is the same score with no profile, which sets candidates made under different profiles on one scale. fit is the share of the profile's targets the candidate meets (- when it has none). Then the three soft rules with the lowest scores, the rules some of whose findings give way to the profile (deferred), and the number of items.
+
+```
+
+```
+
+## Candidate A
+
+This review is of candidate A alone. Its placement, as the design rules read it:
+
+```json
+{
+  "id" : "living-rect-good",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "tv-stand-1",
+      "kind" : "tvStand",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Low media console",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.775,
+        "z" : 0.225
+      },
+      "size" : {
+        "depth" : 0.45,
+        "height" : 0.55,
+        "width" : 1.75
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.55,
+      "id" : "tv-1",
+      "kind" : "tv",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "75-inch TV",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.775,
+        "z" : 0.25
+      },
+      "size" : {
+        "depth" : 0.08,
+        "height" : 0.95,
+        "width" : 1.75
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "sofa-1",
+      "kind" : "sofa",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Three-seat sofa",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.8,
+        "z" : 4.405
+      },
+      "size" : {
+        "depth" : 0.95,
+        "height" : 0.85,
+        "width" : 2.2
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "coffee-table-1",
+      "kind" : "coffeeTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Coffee table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.8,
+        "z" : 3.2
+      },
+      "size" : {
+        "depth" : 0.6,
+        "height" : 0.43,
+        "width" : 1.2
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "armchair-1",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Lounge chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.325,
+        "z" : 3.425
+      },
+      "size" : {
+        "depth" : 0.85,
+        "height" : 0.85,
+        "width" : 0.85
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "side-table-1",
+      "kind" : "sideTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Side table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.2,
+        "z" : 4.58
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.6,
+        "width" : 0.5
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.6,
+      "id" : "table-lamp-1",
+      "kind" : "tableLamp",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Table lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.2,
+        "z" : 4.58
+      },
+      "size" : {
+        "depth" : 0.3,
+        "height" : 0.55,
+        "width" : 0.3
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "rug-1",
+      "kind" : "rug",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Wool rug",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.05,
+        "z" : 3.1
+      },
+      "size" : {
+        "depth" : 2.2,
+        "height" : 0.01,
+        "width" : 3.1
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "reading-chair-1",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Reading chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.55,
+        "z" : 0.95
+      },
+      "size" : {
+        "depth" : 0.8,
+        "height" : 0.85,
+        "width" : 0.8
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "reading"
+    },
+    {
+      "elevation" : 0,
+      "id" : "floor-lamp-1",
+      "kind" : "floorLamp",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Reading lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.275,
+        "z" : 0.275
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.6,
+        "width" : 0.35
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "reading"
+    },
+    {
+      "elevation" : 0,
+      "id" : "bookshelf-1",
+      "kind" : "bookshelf",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Bookshelf",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.175,
+        "z" : 3.3
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.8,
+        "width" : 0.9
+      },
+      "yawDegrees" : 90
+    },
+    {
+      "elevation" : 0,
+      "id" : "plant-1",
+      "kind" : "plant",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Fiddle-leaf fig",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.95,
+        "z" : 4.5
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1,
+        "width" : 0.35
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 2.29,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.135,
+        "z" : 2.44
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    }
+  ],
+  "name" : "Media wall and reading corner",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "Sofa on the back wall facing the TV, with a lounge chair at its end. The room's depth leaves the sofa 1.81 screen diagonals from the largest typical TV.",
+  "roomID" : "living-rect",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "tv-1",
+        "type" : "item"
+      },
+      "id" : "media",
+      "purpose" : "media"
+    },
+    {
+      "id" : "reading",
+      "purpose" : "reading"
+    }
+  ]
+}
+```
+
+## Rule report on candidate A
+
+VALID · soft score 0.97 · Media wall and reading corner (living-rect-good) in Living room, rectangular (living-rect)
+
+Hard rules:
+  Every hard rule passes.
+
+Soft rules that lost score, most first:
+  primaryWalkway  Primary walkways: score 0.82 × weight 3, lost 0.53
+    pass (0.80) on sofa-1, door-1
+        widest path from door-1: 0.85 m; ideal at least 0.91 m; acceptable at least 0.61 m
+  tvViewingDistance  TV viewing distance: score 0.76 × weight 2, lost 0.47
+    pass (0.76) on sofa-1, tv-1
+        distance in screen diagonals: 1.81; ideal 1.20 to 1.60; acceptable 0.73 to 2.50
+        distance to the screen: 3.64 m
+  doorwayUncrowded  Doorways uncrowded: score 0.84 × weight 1, lost 0.16
+    pass (0.84) on tv-stand-1, door-1
+        clear along wall-4 from door-1 to tv-stand-1: 0.41 m; ideal at least 0.46 m; acceptable at least 0.15 m
+  balance  Visual balance: score 0.98 × weight 1, lost 0.02
+    pass (0.98) the layout
+        offset of the furniture's center: 0.10; ideal 0.00 to 0.10; acceptable 0.00 to 0.25
+
+## How to review
+
+1. Read the brief, the playbook and the profile, then the candidate's rule report: hard failures first, then the soft rules that lost the most score.
+2. Decide whether the candidate needs changes. If it does not, answer keep true with no revisions: that means no change is wanted, and any revisions given with keep true are ignored.
+3. Otherwise answer keep false and list the revisions, applied in order. Each one moves an item (a new footprint center, x and z), rotates it (a new yaw) or removes it, and names the item by its ID in the placement above. Each item may be moved once and rotated once. No revision may add, swap or resize an item, and none may name a kept item: a locked item is never changed.
+4. A rotation must land on a yaw the item may take: one of the room's directions (0°, 45°, 90°, 135°, 180°, 225°, 270°, 315°). A move must keep the item's center inside the room.
+5. Each revision is applied, then repair clears any hard failure the revisions cause by the nearest moves, then the design rules measure the result. A revision that names an unknown or locked item, puts an item's center outside the room or turns it to a yaw it may not take is refused, and the rest still apply. The revised layout replaces the candidate only when it passes every hard rule and keeps at least 95% of its plain score; otherwise the candidate stays as it was. Your next review says what was refused and why, and the new scores.
+6. Removing an item removes what rests on it, such as a lamp on its table, and a layout whose zone faces an item removed this way is rejected. Moving an item carries what rests on it, but a lamp moved on its own keeps its height, so moving it off its table leaves it in the air unless repair can set it on the piece under it. Rotating a wall-mounted item can take it off its wall.
+7. Do not measure: take every number from the report and the table.
