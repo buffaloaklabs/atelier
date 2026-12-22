@@ -135,7 +135,8 @@
         {
             guard PendingGeneration.isValidTaskID(task.taskID) else { throw .ended(status: "unknown") }
             let key = try await self.key()
-            let started = ContinuousClock.now
+            // A clock that stops while the Mac sleeps, so a lid closed past the timeout does not end the wait on waking.
+            let started = SuspendingClock.now
             let url = Self.baseURL.appending(path: "tasks/\(task.taskID)")
             var lastFraction = -1.0
             while true {
@@ -157,7 +158,7 @@
                         progress(GenerationProgress(fraction: state.fraction, status: state.status))
                     }
                 }
-                if ContinuousClock.now - started > timeout { throw .timedOut }
+                if SuspendingClock.now - started > timeout { throw .timedOut }
                 do {
                     try await Task.sleep(for: pollInterval)
                 } catch {
