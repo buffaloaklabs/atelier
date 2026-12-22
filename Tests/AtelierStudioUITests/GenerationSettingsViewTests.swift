@@ -82,6 +82,13 @@
             #expect(!pane.instructionSetting.keepsChoice)
         }
 
+        /// A command line that does not parse opens no house, and its Settings window keeps no choice (decision 1336).
+        @MainActor @Test func aCommandLineThatDoesNotParseKeepsNoInstructionModel() {
+            let launch = StudioLaunch(arguments: ["app", "--listing-stop", "made-up"])
+            #expect(launch.failure != nil && launch.model == nil)
+            #expect(!launch.photoInstructionSetting.keepsChoice)
+        }
+
         @Test func aSavedKeyIsSeenWhenSettingsOpens() throws {
             let store = InMemorySecretStore.withMadeUpKey()
             let key = SecretKeyDraft(account: .tripo, store: store)

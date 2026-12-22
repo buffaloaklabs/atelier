@@ -310,14 +310,15 @@
             }
         }
 
-        /// The sheet could not draw the prepared image `file`: the preparation failed, and nothing is sent.
+        /// The sheet could not draw the prepared image `file`: the preparation failed, and nothing is sent. While a
+        /// click prepares again, the image is only forgotten, so it cannot come back blank when the click fails.
         func listingPreparedPhotoUnreadable(_ file: URL) {
-            guard let id = openListingRowID, let current = preparation(in: id),
-                case .ready(let prepared) = current.state,
-                prepared.file == file
+            guard let id = openListingRowID, let current = preparation(in: id), current.prepared?.file == file
             else { return }
-            listingPrompts[id]?.preparation?.state = .failed(PhotoPreparationError.unreadable.description)
             listingPrompts[id]?.preparation?.prepared = nil
+            if case .ready = current.state {
+                listingPrompts[id]?.preparation?.state = .failed(PhotoPreparationError.unreadable.description)
+            }
         }
 
         // MARK: Ending

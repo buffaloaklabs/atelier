@@ -90,18 +90,34 @@
             return true
         }
 
-        /// `data`'s first image written to `file` as a PNG through ImageIO, its folder made; `false` when it is not
-        /// an image.
+        /// `data`'s first image written to `file` as a PNG through ImageIO, its pixels upright, its folder made;
+        /// `false` when it is not an image.
         nonisolated static func writePNG(_ data: Data, to file: URL) -> Bool {
             try? FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0,
-                let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                let image = uprightImage(source),
                 let destination = CGImageDestinationCreateWithURL(
                     file as CFURL, UTType.png.identifier as CFString, 1, nil)
             else { return false }
             CGImageDestinationAddImage(destination, image, nil)
             return CGImageDestinationFinalize(destination)
+        }
+
+        /// The source's first image at its full size, turned as its EXIF orientation says, which a PNG written from it
+        /// does not carry.
+        private nonisolated static func uprightImage(_ source: CGImageSource) -> CGImage? {
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            guard let orientation = properties?[kCGImagePropertyOrientation] as? Int, orientation != 1,
+                let width = properties?[kCGImagePropertyPixelWidth] as? Int,
+                let height = properties?[kCGImagePropertyPixelHeight] as? Int
+            else { return CGImageSourceCreateImageAtIndex(source, 0, nil) }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         }
     }
 #endif

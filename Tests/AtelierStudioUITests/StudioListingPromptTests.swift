@@ -445,6 +445,22 @@
             #expect(setup.model.listingSheet != nil && setup.model.listingTasks.isEmpty)
         }
 
+        /// The last image reported undrawable while a click prepares again: it never comes back when the click fails.
+        @Test func anUndrawableImageReportedDuringAClickIsForgotten() async throws {
+            let setup = try await offered(refusesPartThree: true)
+            await chooseBusy(setup)
+            setup.model.prepareListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            let blank = try ready(setup.model)
+            setup.model.toggleListingPart(3)
+            #expect(setup.model.listingPreparation == .preparing)
+            setup.model.listingPreparedPhotoUnreadable(blank.file)
+            #expect(setup.model.currentListingPreparation?.prepared == nil)
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.listingPreparation == .failed(PhotoInstructionText.tooSmallLine(180)))
+            #expect(setup.model.listingOfferButton == .prepare)
+        }
+
         /// The sheet itself, in a window never shown, reports each image it draws, and one it cannot decode.
         @Test func theSheetReportsTheImageItDraws() async throws {
             let setup = try await offered()

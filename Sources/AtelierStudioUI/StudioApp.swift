@@ -225,6 +225,8 @@
         static var scriptedRows: [(services: ScriptedListingServices, url: URL, stop: String)] = []
 
         let options: StudioLaunchOptions
+        /// Whether the command line parsed; `options` are the plain launch's when it did not.
+        private let isParsed: Bool
         private(set) var model: StudioModel?
         private(set) var failure: String?
         /// The edit `--move` asked for, until it has committed.
@@ -233,8 +235,10 @@
         init(arguments: [String]) {
             do {
                 options = try StudioLaunchOptions.parse(arguments)
+                isParsed = true
             } catch {
                 options = StudioLaunchOptions()
+                isParsed = false
                 failure = error.description
                 return
             }
@@ -273,9 +277,10 @@
         }
 
         /// This launch's setting, which the Settings window shows and writes: the model's, a listing script's in-memory
-        /// one included, and before a house is open what the launch would give it.
+        /// one included, and before a house is open what the launch would give it; none for a command line that does
+        /// not parse.
         var photoInstructionSetting: PhotoInstructionSetting {
-            model?.photoInstructionSetting ?? Self.photoInstructionSetting(for: options)
+            model?.photoInstructionSetting ?? (isParsed ? Self.photoInstructionSetting(for: options) : .none)
         }
 
         /// Whether the house in the chosen folder is being downloaded from iCloud before the window opens over it.
