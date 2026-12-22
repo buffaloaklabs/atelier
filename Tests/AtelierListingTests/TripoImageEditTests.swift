@@ -1,0 +1,311 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import AtelierUSD
+    import Foundation
+    import ImageIO
+    import Synchronization
+    import Testing
+    import UniformTypeIdentifiers
+
+    @testable import AtelierListing
+
+    /// `TripoClient`'s image-to-image task over `StandInTransport` and `InMemorySecretStore`: made-up answers, no call to
+    /// Tripo or the Keychain (decision 1338).
+    @Suite(.serialized)
+    final class TripoImageEditTests {
+        private static let responses = repoRoot.appending(path: "Tests/AtelierListingTests/Resources/tripo")
+        private static let files = TripoClient.baseURL.appending(path: "files").absoluteString
+        private static let create = TripoClient.baseURL.appending(path: "generation/image-to-image").absoluteString
+        private static let task = TripoClient.baseURL.appending(path: "tasks/made-up-edit-0001").absoluteString
+        private static let image =
+            "https://downloads.example.com/made-up-edit-0001/image.jpeg?signature=made-up-signature"
+        private static let submitted = SubmittedGeneration(taskID: "made-up-edit-0001", submittedAt: Date())
+
+        private let folder: URL
+
+        init() throws {
+            folder = try temporaryDirectory()
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        private static func response(_ name: String) -> StandInTransport.Stub {
+            .file(responses.appending(path: "\(name).json"))
+        }
+
+        /// A finished task whose `data` holds `fields` besides its status.
+        private static func finished(_ fields: String) -> StandInTransport.Stub {
+            .body(Data(#"{"code": 0, "data": {"status": "success", \#(fields)}}"#.utf8))
+        }
+
+        private func client(
+            _ transport: any HTTPTransport, model: TripoClient.EditModel = TripoClient.editModel
+        ) -> TripoClient {
+            TripoClient(
+                transport: transport, secrets: InMemorySecretStore.withMadeUpKey(), pollInterval: .milliseconds(10),
+                timeout: .seconds(5), editModel: model)
+        }
+
+        private func photo() throws -> URL {
+            let url = folder.appending(path: "photo.png")
+            try SyntheticGLB.png(red: 240, green: 240, blue: 240).write(to: url)
+            return url
+        }
+
+        private static func png() -> Data { SyntheticGLB.png(red: 200, green: 180, blue: 160, side: 8) }
+
+        /// A made-up image of 8 by 8 pixels as a JPEG, which Tripo may return.
+        private static func jpeg() throws -> Data { try #require(TripoClient.jpeg(from: png())) }
+
+        private func body(_ transport: StandInTransport) throws -> [String: Any] {
+            let request = try #require(transport.requests.last { $0.url.absoluteString == Self.create })
+            #expect(request.method == "POST")
+            return try JSONSerialization.jsonObject(with: request.body ?? Data()) as? [String: Any] ?? [:]
+        }
+
+        private func failure(_ work: () async throws(GenerationError) -> Void) async -> GenerationError? {
+            do throws(GenerationError) {
+                try await work()
+                Issue.record("expected a failure")
+                return nil
+            } catch {
+                return error
+            }
+        }
+
+        // MARK: Submitting
+
+        @Test func theEditRequestNamesTheTokenThePromptAndTheModel() async throws {
+            let transport = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: Self.response("edit-create"),
+            ])
+            let task = try await client(transport).submit(photo: try photo(), instruction: "Remove the books.")
+            #expect(task.taskID == "made-up-edit-0001")
+            #expect(transport.requests.map(\.url.absoluteString) == [Self.files, Self.create])
+            #expect(
+                try body(transport) as? [String: String] == [
+                    "input": "file_made-up-0001", "prompt": "Remove the books.", "model": "seedream_v5",
+                ])
+        }
+
+        /// Every model has the documented price at 1K or less, and only `banana` needs a size for it: its default size
+        /// is one Tripo's page gives no price for.
+        @Test func eachModelIsSentAtItsDocumentedPrice() async throws {
+            let prices = Dictionary(
+                uniqueKeysWithValues: TripoClient.EditModel.allCases.map { ($0.rawValue, $0.price.words) })
+            #expect(
+                prices == [
+                    "seedream_v5": "$0.05", "banana": "$0.05", "banana2": "$0.10", "banana_pro": "$0.15",
+                    "chat_image_2": "$0.10", "chat_image_2.5_flare": "$0.10", "chat_image_2.5_sunburst": "$0.10",
+                ])
+            #expect(TripoClient.EditModel(rawValue: "chat_image_1.5") == nil)
+            for model in TripoClient.EditModel.allCases {
+                let transport = StandInTransport([
+                    Self.files: Self.response("upload"), Self.create: Self.response("edit-create"),
+                ])
+                let client = client(transport, model: model)
+                #expect(client.model == model.rawValue && client.estimate() == model.price)
+                _ = try await client.submit(photo: try photo(), instruction: "Remove the books.")
+                let body = try body(transport)
+                #expect(body["model"] as? String == model.rawValue)
+                #expect(body["size"] as? String == (model == .banana ? "1024x1024" : nil))
+            }
+        }
+
+        @Test func theKeyIsSentOnlyToTripoAndNeverWithTheImagesAddress() async throws {
+            let transport = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: Self.response("edit-create"),
+                Self.task: Self.response("edit-success"), Self.image: .body(try Self.jpeg()),
+            ])
+            let client = client(transport)
+            let task = try await client.submit(photo: try photo(), instruction: "Remove the books.")
+            _ = try await client.waitForEdit(task, into: folder.appending(path: "out"))
+            let requests = transport.requests
+            #expect(requests.map(\.url.absoluteString) == [Self.files, Self.create, Self.task, Self.image])
+            #expect(requests.dropLast().allSatisfy { $0.headers["Authorization"] == "Bearer made-up-key" })
+            #expect(requests.last?.headers["Authorization"] == nil)
+        }
+
+        @Test func aLostCreateAnswerIsOutcomeUnknown() async throws {
+            let photo = try photo()
+            let answers: [StandInTransport.Stub] = [
+                .failure(.unreachable("made-up reset")), .failure(.timedOut), .failure(.canceled),
+                .body(Data("<html>Bad Gateway</html>".utf8), status: 502),
+            ]
+            for answer in answers {
+                let transport = StandInTransport([Self.files: Self.response("upload"), Self.create: answer])
+                let error = await failure { () throws(GenerationError) in
+                    _ = try await client(transport).submit(photo: photo, instruction: "Remove the books.")
+                }
+                #expect(error?.wasCharged == true, "\(String(describing: error))")
+            }
+            let silent = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: .body(Data(#"{"code": 0, "data": {}}"#.utf8)),
+            ])
+            let error = await failure { () throws(GenerationError) in
+                _ = try await client(silent).submit(photo: photo, instruction: "Remove the books.")
+            }
+            guard case .outcomeUnknown(let reason) = error else {
+                Issue.record("expected an unknown outcome, got \(String(describing: error))")
+                return
+            }
+            #expect(reason.contains("task_id"))
+        }
+
+        /// Answers the upload, then holds the create request until its task is canceled, as a live request would be.
+        private struct HoldingTransport: HTTPTransport {
+            let upload: Data
+            let holds: String
+            let began: @Sendable () -> Void
+
+            func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
+                guard request.url.absoluteString == holds else { return HTTPResponse(status: 200, body: upload) }
+                began()
+                while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+                throw .canceled
+            }
+
+            func download(
+                _ url: URL, to file: URL, maximumBytes: Int64, progress: @escaping @Sendable (Double) -> Void
+            ) async throws(TransportError) {
+                throw .unreachable("not stubbed")
+            }
+        }
+
+        /// A cancel during the create request may leave a charged task, so it is never `.canceled`, which would release
+        /// the reservation; a cancel during the upload, which is free, is.
+        @Test(arguments: [true, false])
+        func aCancelIsUnknownOnlyOnceTheCreateRequestMayHaveLeft(duringCreate: Bool) async throws {
+            let (begun, began) = AsyncStream.makeStream(of: Void.self)
+            let transport = HoldingTransport(
+                upload: try Data(contentsOf: Self.responses.appending(path: "upload.json")),
+                holds: duringCreate ? Self.create : Self.files, began: { began.finish() })
+            let client = client(transport)
+            let photo = try photo()
+            let editing = Task { () -> GenerationError? in
+                do throws(GenerationError) {
+                    _ = try await client.submit(photo: photo, instruction: "Remove the books.")
+                    return nil
+                } catch {
+                    return error
+                }
+            }
+            for await _ in begun {}
+            editing.cancel()
+            let error = await editing.value
+            if duringCreate {
+                guard case .outcomeUnknown = error else {
+                    Issue.record("expected an unknown outcome, got \(String(describing: error))")
+                    return
+                }
+            } else {
+                #expect(error == .canceled)
+            }
+        }
+
+        // MARK: Waiting
+
+        /// Whatever format Tripo sends, the file is a PNG.
+        @Test(arguments: [true, false])
+        func aFinishedEditIsWrittenAsAPNG(sentAsJPEG: Bool) async throws {
+            let transport = StandInTransport(sequences: [
+                Self.task: [Self.response("edit-running"), Self.response("edit-success")],
+                Self.image: [.body(sentAsJPEG ? try Self.jpeg() : Self.png())],
+            ])
+            let out = folder.appending(path: "out")
+            let edited = try await client(transport).waitForEdit(Self.submitted, into: out)
+            #expect(edited.file == out.appending(path: "edited.png") && edited.taskID == "made-up-edit-0001")
+            let source = try #require(CGImageSourceCreateWithURL(edited.file as CFURL, nil))
+            #expect(CGImageSourceGetType(source) as String? == UTType.png.identifier)
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            #expect(image.width == 8 && image.height == 8)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: out.path) == ["edited.png"])
+        }
+
+        @Test(arguments: [
+            (#""cost_amount": "0.04", "currency": "USD","#, "$0.04", false),
+            (#""cost_amount": "0.00", "currency": "USD","#, "$0.00", false),
+            (#""cost_amount": 0.04,"#, "$0.04", false),
+            (#""cost_amount": "-0.04","#, "$0.10", true),
+            (#""credits_consumed": 4.0,"#, "$0.10", true),
+        ])
+        func theTasksCostAmountSettlesElseTheEstimate(fields: String, cost: String, estimated: Bool) async throws {
+            let transport = StandInTransport([
+                Self.task: Self.finished(#"\#(fields) "output": {"generated_image_url": "\#(Self.image)"}"#),
+                Self.image: .body(Self.png()),
+            ])
+            let edited = try await client(transport, model: .chatImage25Sunburst)
+                .waitForEdit(Self.submitted, into: folder)
+            #expect(edited.cost.words == cost && edited.costIsEstimate == estimated)
+        }
+
+        /// A result that is not an image at an https address under 20 MB is refused with a sentence that names what is
+        /// wrong and never holds the key or the signed address; no file is left.
+        @Test(arguments: [
+            ("an http address", "not an https address"), ("an HTML body", "not an image"),
+            ("a body over 20 MB", "20 MB"), ("no address", "`output.generated_image_url`"),
+        ])
+        func anUnusableEditResultIsRefused(result: String, says: String) async throws {
+            var task = Self.response("edit-success")
+            var image = StandInTransport.Stub.body(Self.png())
+            switch result {
+            case "an http address":
+                task = Self.finished(
+                    #""output": {"generated_image_url": "http://downloads.example.com/a.png?signature=made-up-signature"}"#
+                )
+            case "an HTML body": image = .body(Data("<html>made-up page</html>".utf8))
+            case "a body over 20 MB": image = .declaring(length: TripoClient.maximumEditBytes + 1)
+            default: task = Self.finished(#""output": {}"#)
+            }
+            let transport = StandInTransport([Self.task: task, Self.image: image])
+            let out = folder.appending(path: "out")
+            let error = await failure { () throws(GenerationError) in
+                _ = try await client(transport).waitForEdit(Self.submitted, into: out)
+            }
+            guard case .downloadFailed(let reason) = error else {
+                Issue.record("expected a failed download, got \(String(describing: error))")
+                return
+            }
+            #expect(reason.contains(says), "\(reason)")
+            #expect(!reason.contains("made-up-signature") && !reason.contains("made-up-key"))
+            #expect(((try? FileManager.default.contentsOfDirectory(atPath: out.path)) ?? []).isEmpty)
+        }
+
+        /// A transport's own words may repeat the address it was given.
+        @Test func aFailedDownloadNeverShowsTheSignedAddress() async throws {
+            let transport = StandInTransport([
+                Self.task: Self.response("edit-success"),
+                Self.image: .failure(.unreachable("made-up reset for \(Self.image)")),
+            ])
+            let error = await failure { () throws(GenerationError) in
+                _ = try await client(transport).waitForEdit(Self.submitted, into: folder)
+            }
+            guard case .downloadFailed(let reason) = error else {
+                Issue.record("expected a failed download, got \(String(describing: error))")
+                return
+            }
+            #expect(reason.contains("made-up reset") && !reason.contains("made-up-signature"))
+        }
+
+        @Test func aStatusAnswerWithoutAStatusNamesTheMissingField() async throws {
+            for (body, field) in [(#"{"code": 0}"#, "`data`"), (#"{"code": 0, "data": {}}"#, "`data.status`")] {
+                let transport = StandInTransport([Self.task: .body(Data(body.utf8))])
+                let error = await failure { () throws(GenerationError) in
+                    _ = try await client(transport).waitForEdit(Self.submitted, into: folder)
+                }
+                #expect(error?.description.contains(field) == true, "\(String(describing: error))")
+            }
+        }
+
+        @Test func aFailedTaskIsEnded() async throws {
+            let transport = StandInTransport([Self.task: Self.response("edit-failed")])
+            let error = await failure { () throws(GenerationError) in
+                _ = try await client(transport).waitForEdit(Self.submitted, into: folder)
+            }
+            #expect(error == .ended(status: "failed"))
+        }
+    }
+#endif

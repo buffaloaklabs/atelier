@@ -39,14 +39,11 @@ extension ListingJob {
         return PhotoEditConsent(photo: offer.photos[index], instruction: words, estimate: estimate)
     }
 
-    /// Edits the photo the owner consented to and returns the result as a prepared photo: reserved against the month's
-    /// cap, the original sent with the owner's words and `PhotoInstructionText.editSuffix`, waited for, and its cost
-    /// settled. Every way out after the reservation accounts for it, as `generate` does (decision 453): a refusal, or a
-    /// cancel before the request was sent, releases it; an edit that ended without an image settles at zero, and one
-    /// whose image expired at the estimate; a lost answer, a cancel while waiting and any other failed wait leave it
-    /// reserved, which the month counts at the estimate. Unlike a generation, an edit leaves no pending record, so it
-    /// never stops a later offer and is never fetched again. A consent is used once it reaches the reservation,
-    /// whatever comes of it; using it again, even at the same time, reserves and sends nothing and throws `.photoEditRepeated`.
+    /// Edits the photo the owner consented to and returns the result as a prepared photo: `PaidPhotoEdit` reserves the
+    /// price, sends the original with the owner's words, waits and accounts for every way out. Unlike a generation, an
+    /// edit leaves no pending record, so it never stops a later offer and is never fetched again. A consent is used
+    /// once it reaches the reservation, whatever comes of it; using it again, even at the same time, reserves and sends
+    /// nothing and throws `.photoEditRepeated`.
     public func edit(_ consent: PhotoEditConsent) async throws(ListingFailure) -> PreparedPhoto {
         guard let editor = services.editor, let spending = services.spending else {
             throw .photoEdit(.noKey(.missing(.tripo)), submitted: false)
@@ -57,37 +54,12 @@ extension ListingJob {
         }
         // Before the first suspension, so a second call with this consent finds it used however close behind it is.
         guard photoPreparation.usedEditConsents.insert(consent.id).inserted else { throw .photoEditRepeated }
-        let reservation: SpendingReservation
-        do {
-            reservation = try await spending.reserve(estimate: consent.estimate, service: editor.service)
-        } catch {
-            if case .capReached(let sentence) = error { throw .capReached(sentence) }
-            throw .catalog(error.description)
-        }
-        let task: SubmittedGeneration
-        do {
-            task = try await editor.submit(
-                photo: consent.photo, instruction: "\(consent.instruction) \(PhotoInstructionText.editSuffix)")
-        } catch {
-            if case .outcomeUnknown = error { throw .photoEdit(error, submitted: true) }
-            await spending.release(reservation)
-            if error == .canceled { throw .canceled }
-            throw .photoEdit(error, submitted: false)
-        }
+        // Numbered before the edit runs, so two edits at once never share a folder.
         let folder = workFolder.appending(path: "edited-\(photoPreparation.editedCount)")
         photoPreparation.editedCount += 1
-        let edited: EditedPhoto
-        do {
-            edited = try await editor.waitForEdit(task, into: folder)
-        } catch {
-            switch error {
-            case .ended: await spending.settle(reservation, cost: Money(amount: 0, currency: "USD"))
-            case .expired: await spending.settle(reservation, cost: consent.estimate)
-            default: break
-            }
-            throw .photoEdit(error, submitted: true)
-        }
-        await spending.settle(reservation, cost: edited.cost)
+        let edited = try await PaidPhotoEdit.run(
+            photo: consent.photo, instruction: consent.instruction, estimate: consent.estimate, editor: editor,
+            spending: spending, into: folder)
         guard
             let input = generationInput(
                 from: consent.photo, prepared: edited.file, method: .edit, instruction: consent.instruction,

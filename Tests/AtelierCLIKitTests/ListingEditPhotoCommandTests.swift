@@ -1,0 +1,197 @@
+#if os(macOS)
+    import ArgumentParser
+    import AtelierCore
+    import AtelierListing
+    import AtelierStudio
+    import AtelierUSD
+    import Foundation
+    import Testing
+
+    @testable import AtelierCLIKit
+
+    /// `atelier listing edit-photo` over `StandInPhotoEditor`, or Tripo's client over `StandInTransport` and a made-up
+    /// key: no edit is paid for and the Keychain is never read (decision 1338).
+    final class ListingEditPhotoCommandTests {
+        private let folder: URL
+        private let photo: URL
+        private let output: URL
+
+        init() throws {
+            folder = try temporaryDirectory()
+            photo = folder.appending(path: "photo.png")
+            output = folder.appending(path: "out")
+            try SyntheticGLB.png(red: 250, green: 250, blue: 250).write(to: photo)
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        private var environment: CommandEnvironment {
+            CommandEnvironment(
+                variables: ["ATELIER_DATA_DIR": folder.appending(path: "data").path], knownModels: [],
+                resolveModel: { name in throw ArgumentParser.ValidationError("No model here: \(name)") })
+        }
+
+        private func arguments(_ extra: [String] = ["--yes"]) -> [String] {
+            [photo.path, "--instruction", "Remove the books.", "--output", output.path] + extra
+        }
+
+        private func edit(
+            _ arguments: [String], editor: @escaping @Sendable (String) -> any PhotoEditing,
+            spending: StandInSpending = StandInSpending(), console: CapturedConsole = CapturedConsole(),
+            answer: Bool? = nil
+        ) async throws {
+            try await CommandEnvironment.$current.withValue(environment) {
+                try await ListingCommand.$editor.withValue(editor) {
+                    try await ListingCommand.$spending.withValue(spending) {
+                        try await ListingCommand.$confirm.withValue({ _ in answer }) {
+                            try await ListingCommand.EditPhoto.parse(arguments).execute(console: console.console)
+                        }
+                    }
+                }
+            }
+        }
+
+        /// A made-up edited image, 8 by 8 pixels.
+        private func edited() throws -> URL {
+            let url = folder.appending(path: "edited-source.png")
+            try SyntheticGLB.png(red: 200, green: 180, blue: 160, side: 8).write(to: url)
+            return url
+        }
+
+        /// Tripo's own client over made-up answers, its finished task holding `cost`.
+        private func tripo(cost: String) -> (transport: StandInTransport, make: @Sendable (String) -> any PhotoEditing)
+        {
+            let image = "https://downloads.example.com/made-up-edit-0001/image.png"
+            func answer(_ text: String) -> StandInTransport.Stub { .body(Data(text.utf8)) }
+            func address(_ path: String) -> String { TripoClient.baseURL.appending(path: path).absoluteString }
+            let transport = StandInTransport([
+                address("files"): answer(#"{"code": 0, "data": {"file_token": "file_made-up-0001"}}"#),
+                address("generation/image-to-image"): answer(
+                    #"{"code": 0, "data": {"task_id": "made-up-edit-0001"}}"#),
+                address("tasks/made-up-edit-0001"): answer(
+                    #"{"code": 0, "data": {"status": "success", \#(cost) "output": {"generated_image_url": "\#(image)"}}}"#
+                ),
+                image: .body(SyntheticGLB.png(red: 200, green: 180, blue: 160, side: 8)),
+            ])
+            return (
+                transport,
+                { model in
+                    TripoClient(
+                        transport: transport, secrets: InMemorySecretStore.withMadeUpKey(),
+                        pollInterval: .milliseconds(10), editModel: TripoClient.EditModel(rawValue: model)!)
+                }
+            )
+        }
+
+        @Test(arguments: [
+            ("seedream_v5", "$0.05", #""cost_amount": "0.05","#, "Tripo's cost_amount: $0.05, settled."),
+            ("chat_image_2.5_sunburst", "$0.10", "", "Tripo gave no cost_amount, so the estimate, $0.10, was settled."),
+        ])
+        func anEditIsWrittenPricedAndReported(model: String, price: String, cost: String, says: String) async throws {
+            let (transport, make) = tripo(cost: cost)
+            let spending = StandInSpending(spentUSD: Decimal(string: "0.30")!)
+            let console = CapturedConsole()
+            let options = model == "seedream_v5" ? [] : ["--model", model]
+            try await edit(arguments(options), editor: make, spending: spending, console: console, answer: true)
+            let file = output.appending(path: "edited-\(model).png")
+            #expect(try FileManager.default.contentsOfDirectory(atPath: output.path) == [file.lastPathComponent])
+            #expect(spending.settled.map(\.words) == [price] && spending.released == 0)
+            let lines = console.outputText.split(separator: "\n").map(String.init)
+            try #require(lines.count == 6, "\(lines)")
+            #expect(lines[0] == "This edit costs \(price); this month's come to $0.30 of the $10.00 cap.")
+            #expect(lines[1] == "Submitted task made-up-edit-0001.")
+            #expect(lines[2] == "Edited photo: \(file.path), 8 × 8 pixels")
+            #expect(lines[3] == "Model: \(model)")
+            #expect(lines[4].hasPrefix("Time: ") && lines[4].hasSuffix(" seconds"))
+            #expect(lines[5] == says)
+            let create = try #require(transport.requests.first { $0.url.path.hasSuffix("image-to-image") })
+            let body = try JSONSerialization.jsonObject(with: create.body ?? Data()) as? [String: String]
+            #expect(body?["model"] == model)
+            #expect(body?["prompt"] == "Remove the books. \(PhotoInstructionText.editSuffix)")
+        }
+
+        /// A second edit by the same model never replaces the first, and is refused before it is paid for.
+        @Test func aSecondEditNeverOverwritesTheFirst() async throws {
+            let editor = StandInPhotoEditor(.done(try edited()))
+            let spending = StandInSpending()
+            try await edit(arguments(), editor: { _ in editor }, spending: spending)
+            let console = CapturedConsole()
+            await #expect(throws: ExitCode(2)) {
+                try await edit(arguments(), editor: { _ in editor }, spending: spending, console: console)
+            }
+            #expect(editor.submissions.count == 1 && spending.reservations == 1)
+            #expect(console.errorText.contains("edited-made-up-edit.png already exists"))
+        }
+
+        @Test(arguments: [nil, false])
+        func nothingIsEditedWithoutConsent(answer: Bool?) async throws {
+            let editor = StandInPhotoEditor(.done(try edited()))
+            let spending = StandInSpending()
+            let console = CapturedConsole()
+            await #expect(throws: ExitCode(2)) {
+                try await edit(
+                    arguments([]), editor: { _ in editor }, spending: spending, console: console, answer: answer)
+            }
+            #expect(editor.submissions.isEmpty && spending.reservations == 0)
+            #expect((console.outputText + console.errorText).contains("Nothing was edited"))
+        }
+
+        @Test func theCapRefusesBeforeAnythingIsSent() async throws {
+            let editor = StandInPhotoEditor(.done(try edited()))
+            let console = CapturedConsole()
+            await #expect(throws: ExitCode(3)) {
+                try await edit(
+                    arguments(), editor: { _ in editor },
+                    spending: StandInSpending(capUSD: 10, spentUSD: Decimal(string: "9.98")!), console: console)
+            }
+            #expect(editor.submissions.isEmpty)
+            #expect(console.errorText.contains("$9.98 of the $10.00 cap"))
+        }
+
+        /// A refusal gives the reservation back, a lost answer keeps it, and an edit with no image costs nothing.
+        @Test func aFailedEditIsAccountedFor() async throws {
+            let cases: [(StandInPhotoEditor.Mode, released: Int, settled: [String], spent: String)] = [
+                (.refuses, 1, [], "$0.00"), (.losesItsAnswer, 0, [], "$0.05"),
+                (.endsWithoutAnImage, 0, ["$0.00"], "$0.00"),
+            ]
+            for (mode, released, settled, spent) in cases {
+                let spending = StandInSpending()
+                await #expect(throws: ExitCode(1)) {
+                    try await edit(arguments(), editor: { _ in StandInPhotoEditor(mode) }, spending: spending)
+                }
+                #expect(spending.released == released && spending.settled.map(\.words) == settled)
+                #expect(try await spending.monthToDate().words == spent)
+            }
+        }
+
+        /// With no key saved, the live editor is refused before the price is shown (decision 447).
+        @Test func anEditWithoutAKeyIsRefused() async throws {
+            let spending = StandInSpending()
+            let console = CapturedConsole()
+            await #expect(throws: ExitCode(2)) {
+                try await CommandEnvironment.$current.withValue(environment) {
+                    try await ListingCommand.$secrets.withValue(InMemorySecretStore()) {
+                        try await ListingCommand.$spending.withValue(spending) {
+                            try await ListingCommand.EditPhoto.parse(arguments()).execute(console: console.console)
+                        }
+                    }
+                }
+            }
+            #expect(spending.reservations == 0 && console.outputText.isEmpty)
+            #expect(console.errorText.contains("No Tripo API key is saved."))
+        }
+
+        /// A model without a known price, no words and too many words are usage errors.
+        @Test func aBadArgumentIsAUsageError() {
+            let base = [photo.path, "--output", output.path]
+            for arguments in [
+                base + ["--instruction", "Remove the books.", "--model", "chat_image_1.5"],
+                base + ["--instruction", " "], base + ["--instruction", String(repeating: "a", count: 501)],
+            ] {
+                #expect(throws: (any Error).self) { try ListingCommand.EditPhoto.parse(arguments) }
+            }
+        }
+    }
+#endif

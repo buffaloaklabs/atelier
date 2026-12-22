@@ -8,16 +8,19 @@ public struct EditedPhoto: Sendable, Equatable {
     public var file: URL
     public var taskID: String
     public var cost: Money
+    /// Whether the service named no cost, so `cost` is its estimate.
+    public var costIsEstimate: Bool
 
-    public init(file: URL, taskID: String, cost: Money) {
+    public init(file: URL, taskID: String, cost: Money, costIsEstimate: Bool = false) {
         self.file = file
         self.taskID = taskID
         self.cost = cost
+        self.costIsEstimate = costIsEstimate
     }
 }
 
 /// A paid service that edits a photo from words (decision 1337), for an instruction a cut-out cannot carry out:
-/// `StandInPhotoEditor` in tests and screenshots.
+/// `TripoClient` (decision 1338), and `StandInPhotoEditor` in tests and screenshots.
 public protocol PhotoEditing: Sendable {
     /// The service's name in the ledger and the catalog: "tripo".
     var service: String { get }

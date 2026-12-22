@@ -15,7 +15,7 @@ public struct ListingCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "listing",
         abstract: "Read a product page, and fetch or generate its model.",
-        subcommands: [Read.self, Model.self, Generate.self, Isolate.self]
+        subcommands: [Read.self, Model.self, Generate.self, Isolate.self, EditPhoto.self]
     )
 
     /// What finds a photo's objects and cuts them out: Vision on macOS when unbound (decision 1332). Tests bind a
@@ -52,6 +52,10 @@ public struct ListingCommand: AsyncParsableCommand {
     /// (`noTestCallsTripo`).
     @TaskLocal public static var generator: (any ModelGenerating)? = nil
 
+    /// What makes the editor of photos for a model's name: Tripo on macOS when unbound, with the key in `secrets`
+    /// (decision 1338). Tests bind one over a stand-in (`noTestEditsAPhotoForReal`).
+    @TaskLocal public static var editor: (@Sendable (String) -> any PhotoEditing)? = nil
+
     /// Where the Tripo key is kept: the Keychain when unbound (decision 447). Tests bind an `InMemorySecretStore`
     /// (`noTestReachesTheKeychain`).
     @TaskLocal public static var secrets: (any SecretStore)? = nil
@@ -71,6 +75,47 @@ public struct ListingCommand: AsyncParsableCommand {
         FileHandle.standardError.write(Data("\(question) ".utf8))
         guard let answer = readLine() else { return false }
         return ["y", "yes"].contains(answer.trimmingCharacters(in: .whitespaces).lowercased())
+    }
+
+    #if os(macOS)
+        /// Where the Tripo key is, once one is saved; refused before a price is shown, so nothing is asked or reserved
+        /// without a key to use.
+        static func secretsWithTripoKey(console: Console) throws -> any SecretStore {
+            let secrets = ListingCommand.secrets ?? KeychainSecretStore()
+            guard secrets.hasSecret(for: .tripo) else {
+                console.error(SecretError.missing(.tripo).description)
+                throw ExitCode(2)
+            }
+            return secrets
+        }
+    #endif
+
+    /// Prints the price and the month's spend against the cap, then asks to go on unless `yes`; exits 2 without
+    /// consent. `what`, `verb` and `done` name the paid step: "generation", "Generate", "generated".
+    static func askToPay(
+        _ estimate: Money, what: String, verb: String, done: String, yes: Bool, spending: any GenerationSpending,
+        console: Console
+    ) async throws {
+        let spent: Money
+        let cap: Money
+        do {
+            spent = try await spending.monthToDate()
+            cap = try await spending.cap()
+        } catch {
+            console.error(error.description)
+            throw ExitCode(1)
+        }
+        console.output(
+            "This \(what) costs \(estimate.words); this month's come to \(spent.words) of the \(cap.words) cap.")
+        if yes { return }
+        guard let answer = confirm("\(verb) for \(estimate.words)? [y/N]") else {
+            console.error("Nothing was \(done): without a terminal to ask on, pass --yes.")
+            throw ExitCode(2)
+        }
+        guard answer else {
+            console.output("Nothing was \(done).")
+            throw ExitCode(2)
+        }
     }
 
     static var livePageLoader: (any ProductPageLoading)? {
@@ -373,13 +418,7 @@ public struct ListingCommand: AsyncParsableCommand {
                 if let bound = ListingCommand.generator {
                     generator = bound
                 } else {
-                    // Refused before the price is shown, so nothing is asked or reserved without a key to use.
-                    let secrets = ListingCommand.secrets ?? KeychainSecretStore()
-                    guard secrets.hasSecret(for: .tripo) else {
-                        console.error(SecretError.missing(.tripo).description)
-                        throw ExitCode(2)
-                    }
-                    generator = TripoClient.live(secrets: secrets)
+                    generator = TripoClient.live(secrets: try ListingCommand.secretsWithTripoKey(console: console))
                 }
                 let spending = ListingCommand.spending ?? LedgerGenerationSpending.live(environment: variables)
                 let catalog = LocalProductCatalog(url: LocalProductCatalog.standardURL(environment: variables))
@@ -424,28 +463,9 @@ public struct ListingCommand: AsyncParsableCommand {
                 }
                 let options = GenerationOptions(textureQuality: detailed ? .detailed : .standard, delight: delight)
                 let estimate = generator.estimate(options)
-                let spent: Money
-                let cap: Money
-                do {
-                    spent = try await spending.monthToDate()
-                    cap = try await spending.cap()
-                } catch {
-                    console.error(error.description)
-                    throw ExitCode(1)
-                }
-                console.output(
-                    "This generation costs \(estimate.words); this month's come to \(spent.words) of the \(cap.words) cap."
-                )
-                if !yes {
-                    guard let answer = ListingCommand.confirm("Generate for \(estimate.words)? [y/N]") else {
-                        console.error("Nothing was generated: without a terminal to ask on, pass --yes.")
-                        throw ExitCode(2)
-                    }
-                    guard answer else {
-                        console.output("Nothing was generated.")
-                        throw ExitCode(2)
-                    }
-                }
+                try await ListingCommand.askToPay(
+                    estimate, what: "generation", verb: "Generate", done: "generated", yes: yes, spending: spending,
+                    console: console)
                 let identifiers = productURL.flatMap(ProductIdentifier.fromWebAddress) ?? []
                 do {
                     let submitted = try await RecordedSubmission.submit(

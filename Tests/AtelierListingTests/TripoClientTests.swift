@@ -120,7 +120,8 @@
             let silent = StandInTransport([
                 Self.files: Self.response("upload"), Self.create: .body(Data(#"{"code": 0, "data": {}}"#.utf8)),
             ])
-            await #expect(throws: GenerationError.outcomeUnknown("Tripo accepted the request but named no task")) {
+            let noTask = "Tripo accepted the request but named no task: its answer has no `data.task_id`"
+            await #expect(throws: GenerationError.outcomeUnknown(noTask)) {
                 _ = try await client(silent).submit(photo: photo, options: GenerationOptions())
             }
         }
