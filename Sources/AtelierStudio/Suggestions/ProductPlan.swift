@@ -13,7 +13,11 @@ public struct ProductPlanInput: Sendable {
     public var layout: Layout
     public var variant: String
     public var pieces: [Piece]
+    /// The style products are ranked and dismissed under.
     public var profile: DesignProfile?
+    /// The profile the rules check with: `profile`, or the profile of learned targets alone, which ranks nothing
+    /// (decision 1242).
+    public var fitProfile: DesignProfile?
     /// The profile the layout's placed pieces are closest to, the weak style term when `profile` is nil (decision
     /// 1067).
     public var piecesProfile: DesignProfile?
@@ -36,7 +40,8 @@ public struct ProductPlanInput: Sendable {
 
     public init(
         room: PreparedRoom, layout: Layout, variant: String, pieces: [Piece], profile: DesignProfile?,
-        piecesProfile: DesignProfile?, products: [SuggestionProduct], judgments: [String: SuggestionJudgmentLine],
+        fitProfile: DesignProfile? = nil, piecesProfile: DesignProfile?, products: [SuggestionProduct],
+        judgments: [String: SuggestionJudgmentLine],
         pageSizes: SuggestionPageSizes = .none, dismissed: Set<String> = [], itemBudgets: [String: Money] = [:],
         roomBudget: Money? = nil, pins: [String: String] = [:], indexedIDs: Set<String>? = nil,
         registry: SourceRegistry, now: Date
@@ -46,6 +51,7 @@ public struct ProductPlanInput: Sendable {
         self.variant = variant
         self.pieces = pieces
         self.profile = profile
+        self.fitProfile = fitProfile ?? profile
         self.piecesProfile = piecesProfile
         self.products = products
         self.judgments = judgments

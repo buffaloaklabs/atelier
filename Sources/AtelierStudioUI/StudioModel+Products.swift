@@ -201,6 +201,21 @@
             rebuildCardProducts()
         }
 
+        /// The style products are ranked and dismissed under: the layout's, or `nil` when it has none or has the profile
+        /// of learned targets alone, which no product is judged against (decision 1242).
+        func productsProfile(for layout: Layout) -> DesignProfile? {
+            profile(for: layout).flatMap { $0.isLearnedOnly ? nil : $0 }
+        }
+
+        /// The playbook was read again and the profiles named in `changed` are others now: the plan of a layout under
+        /// one of them is built again, and so are the run's cards (decision 1250).
+        func recheckProducts(profilesChanged changed: Set<String>) {
+            if products != nil, session?.layout.provenance.profileID.map(changed.contains) == true {
+                rebuildProductPlan()
+            }
+            rebuildCardProducts()
+        }
+
         /// Forgets the pins and the room budget of a deleted layout, or of every layout of a deleted room, off the main
         /// actor; a file that cannot be written is left, and the deletion stands (decisions 1220 and 1221).
         func forgetProductChoices(room: String, variant: String? = nil) async {
@@ -380,6 +395,7 @@
             var house: String
             var pieces: [Piece]
             var profile: DesignProfile?
+            var fitProfile: DesignProfile?
             var piecesProfile: DesignProfile?
             var fitCheck: ProductFitChecking
             var hosts: SuggestionThumbnailHostLookup?
@@ -389,7 +405,7 @@
         func productPlanContext(
             room: PreparedRoom, slug: String, variant: String, layout: Layout, store: SuggestionStore, thumbnails: Bool
         ) -> ProductPlanContext {
-            let profile = StudioModel.profile(for: layout, in: playbook)
+            let profile = productsProfile(for: layout)
             var piecesProfile: DesignProfile?
             if profile == nil {
                 // The layout's own pieces, which are the open layout's only when it is the one planned (decision 1234).
@@ -402,7 +418,7 @@
             return ProductPlanContext(
                 room: room, slug: slug, variant: variant, layout: layout, store: store,
                 cache: productCache, house: house.url.lastPathComponent, pieces: pieces, profile: profile,
-                piecesProfile: piecesProfile,
+                fitProfile: self.profile(for: layout), piecesProfile: piecesProfile,
                 fitCheck: pieceFitChecker,
                 hosts: thumbnails
                     ? SuggestionThumbnailHostLookup(
@@ -431,7 +447,8 @@
             let plan = ProductPlanBuilder.build(
                 ProductPlanInput(
                     room: context.room, layout: context.layout, variant: context.variant, pieces: context.pieces,
-                    profile: context.profile, piecesProfile: context.piecesProfile, products: products,
+                    profile: context.profile, fitProfile: context.fitProfile,
+                    piecesProfile: context.piecesProfile, products: products,
                     judgments: judgments, pageSizes: pageSizes, dismissed: dismissed, itemBudgets: budgets.items,
                     roomBudget: budgets.room, pins: pins, indexedIDs: Set(indexed.map(\.id)),
                     registry: registry, now: now),
@@ -608,13 +625,16 @@
         func dismissProduct(_ productID: String) {
             guard let state = products, !state.awaitsPlan, let store = suggestionStore, let layout = session?.layout
             else { return }
+            let candidate = state.plan?.rows.lazy.flatMap { StudioModel.candidates(of: $0) }
+                .first { $0.product.id == productID }
             cancelSizeRead(productID)
             do throws(SuggestionStoreError) {
-                try store.dismiss(productID: productID, profileID: StudioModel.profile(for: layout, in: playbook)?.id)
+                try store.dismiss(productID: productID, profileID: productsProfile(for: layout)?.id)
             } catch {
                 products?.problem = error.description
                 return
             }
+            if let candidate { recordDismissal(of: candidate) }
             rebuildProductPlan()
         }
 

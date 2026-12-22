@@ -128,7 +128,7 @@ private struct PlanChecks {
         self.fitCheck = fitCheck
         before =
             hasGroup && !Task.isCancelled
-            ? RuleCatalog.standard.evaluate(prepared: input.room, layout: input.layout, profile: input.profile) : nil
+            ? RuleCatalog.standard.evaluate(prepared: input.room, layout: input.layout, profile: input.fitProfile) : nil
     }
 
     /// Whether `pieces`, each set on its item in one step as Use for… sets them, leave the layout without a hard
@@ -137,9 +137,9 @@ private struct PlanChecks {
         guard let before else { return true }
         let result = EditApplier.apply(
             pieces.map { .setPiece(itemID: $0.itemID, piece: PieceAssignment($0.piece)) }, to: input.layout,
-            in: input.room, profile: input.profile)
+            in: input.room, profile: input.fitProfile)
         guard result.refused.isEmpty, let placed = result.layout else { return false }
-        let after = RuleCatalog.standard.evaluate(prepared: input.room, layout: placed, profile: input.profile)
+        let after = RuleCatalog.standard.evaluate(prepared: input.room, layout: placed, profile: input.fitProfile)
         return ReportDelta(before: before, after: after).newHardFailure == nil
     }
 }
@@ -270,7 +270,7 @@ private struct GroupWork {
         for member in members {
             guard !Task.isCancelled else { return .undecided }
             let piece = SuggestionMatcher.transientPiece(for: candidate, item: member)
-            let cell = checks.fitCheck(piece, input.layout, input.variant, input.room, input.profile, member.id)
+            let cell = checks.fitCheck(piece, input.layout, input.variant, input.room, input.fitProfile, member.id)
             guard SuggestionFitCheck.fits(cell) else {
                 failed.insert(candidate.product.id)
                 switch cell.verdict {
@@ -312,7 +312,7 @@ private struct GroupWork {
             if case .noneWithinTolerance(let nearest) = gap, !Task.isCancelled {
                 resize = ProductResize.check(
                     nearest: nearest, items: members, layout: input.layout, variant: input.variant, room: input.room,
-                    profile: input.profile, fitCheck: fitCheck)
+                    profile: input.fitProfile, fitCheck: fitCheck)
             }
             content = .gap(gap)
         }

@@ -599,7 +599,8 @@
                 }
                 let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
                 guard parts.count == 2 else { continue }
-                await commit(to: CommitTarget(room: parts[0], variant: parts[1])) { session throws(EditSessionError) in
+                await commit(to: CommitTarget(room: parts[0], variant: parts[1]), source: .other) {
+                    session throws(EditSessionError) in
                     try session.replace(
                         with: PieceDeletion.clearing(id, from: session.layout), named: name, actor: .user)
                 }
