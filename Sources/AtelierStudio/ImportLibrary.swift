@@ -161,6 +161,15 @@ public struct ImportLibrary: Sendable {
     public func add(
         _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil
     ) throws(ImportLibraryError) -> HouseRoom {
+        try addReporting(
+            index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType, closets: closets
+        ).room
+    }
+
+    /// `add`, with the sentence the log keeps for each closet that could not be attached.
+    public func addReporting(
+        _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]?
+    ) throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String]) {
         var record = try record(id)
         guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
         var found = record.rooms[index]
@@ -175,10 +184,12 @@ public struct ImportLibrary: Sendable {
         }
         let attaching = Self.attaching(proposals, to: room)
         room = attaching.room
-        for refusal in attaching.refused {
-            let name = refusal.proposal.closet.name ?? record.name(ofRoom: refusal.proposal.foundIndex)
-            found.log.entries.append(.warning("closet", ClosetText.notAttached(name, reason: refusal.reason)))
+        let notAttached = attaching.refused.map { refusal in
+            ClosetText.notAttached(
+                refusal.proposal.closet.name ?? record.name(ofRoom: refusal.proposal.foundIndex),
+                reason: refusal.reason)
         }
+        found.log.entries.append(contentsOf: notAttached.map { .warning("closet", $0) })
         if abs(ceilingHeight - found.room.ceilingHeight) > 1e-9 { found.unconfirmed.removeAll { $0 == .ceiling } }
         let slug: String
         do throws(HouseError) {
@@ -202,7 +213,7 @@ public struct ImportLibrary: Sendable {
                 ClosetAttachment(slug: added.slug, closetID: closetID, ceilingUnconfirmed: proposal.ceilingUnconfirmed))
         }
         try write(record)
-        return added
+        return (added, notAttached)
     }
 
     /// Marks the found room `index` skipped; refused for a room already added.

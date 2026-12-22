@@ -71,10 +71,16 @@ extension ImportLibrary {
     public func leavesNoWayIn(_ index: Int, of id: String, closets: [Int]?) throws(ImportLibraryError) -> Bool {
         let record = try record(id)
         guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
-        let found = record.rooms[index]
+        return try Self.leavesNoWayIn(record.rooms[index], closets: closets)
+    }
+
+    /// The same for a found room already read.
+    public static func leavesNoWayIn(
+        _ found: FoundRoom, closets: [Int]?
+    ) throws(ImportLibraryError) -> Bool {
         let proposals = try found.closetProposals(closets)
         guard !found.room.waysIn().isEmpty else { return false }
-        return Self.attaching(proposals, to: found.room).room.waysIn().isEmpty
+        return attaching(proposals, to: found.room).room.waysIn().isEmpty
     }
 
     /// The rooms the found room `index` can be attached to as a closet: each found room of the record one of whose
@@ -84,12 +90,7 @@ extension ImportLibrary {
     public func attachTargets(for index: Int, of id: String) throws(ImportLibraryError) -> [ClosetAttachTarget] {
         let record = try record(id)
         guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
-        var parents: [(index: Int, proposal: ClosetProposal)] = []
-        for (parentIndex, parent) in record.rooms.enumerated() {
-            guard let proposal = parent.adjoining?.first(where: { $0.foundIndex == index }) else { continue }
-            parents.append((parentIndex, proposal))
-        }
-        guard !parents.isEmpty else { return [] }
+        guard !Self.parents(of: index, in: record).isEmpty else { return [] }
         let listed: [HouseRoom]
         do throws(HouseError) {
             listed = try house.rooms()
@@ -99,13 +100,31 @@ extension ImportLibrary {
         let records = records().records
         let matches = RoomUpdateMatcher.matches(
             record: record, rooms: RoomUpdateMatcher.updatableRooms(house: house, records: records), records: records)
-        return parents.map { parent in
+        let names = Dictionary(listed.map { ($0.slug, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return Self.attachTargets(for: index, in: record, roomNames: names, matches: matches)
+    }
+
+    /// The same from what is already read, with nothing read from disk: `roomNames` is each house room's name by its
+    /// slug, and `matches` what `RoomUpdateMatcher.matches` found for `record`.
+    public static func attachTargets(
+        for index: Int, in record: ImportRecord, roomNames: [String: String], matches: [RoomUpdateMatch]
+    ) -> [ClosetAttachTarget] {
+        parents(of: index, in: record).map { parent in
             let found = record.rooms[parent.index]
-            let slug = found.status.slug ?? matches.first { $0.foundIndex == parent.index }?.slug
-            let houseRoom = listed.first { $0.slug == slug }
+            let slug = (found.status.slug ?? matches.first { $0.foundIndex == parent.index }?.slug)
+                .flatMap { roomNames[$0] == nil ? nil : $0 }
             return ClosetAttachTarget(
-                parentIndex: parent.index, parentName: houseRoom?.name ?? found.name, slug: houseRoom?.slug,
+                parentIndex: parent.index, parentName: slug.flatMap { roomNames[$0] } ?? found.name, slug: slug,
                 proposal: parent.proposal)
+        }
+    }
+
+    /// The found rooms of `record` one of whose doors opens into the found room `index`, in the record's order.
+    private static func parents(
+        of index: Int, in record: ImportRecord
+    ) -> [(index: Int, proposal: ClosetProposal)] {
+        record.rooms.enumerated().compactMap { parentIndex, parent in
+            parent.adjoining?.first { $0.foundIndex == index }.map { (parentIndex, $0) }
         }
     }
 

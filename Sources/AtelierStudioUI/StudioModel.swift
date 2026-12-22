@@ -1095,10 +1095,10 @@
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
         /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
-        /// fewer than two, during a drag, in Compare All, or while the style gallery or the finish sheet is up.
+        /// fewer than two, during a drag, in Compare All, or while the style gallery, the finish sheet or the closet attach sheet is up.
         func selectAdjacentVariant(_ offset: Int) {
             guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery, finishSheet == nil,
-                coveringSheet == nil
+                coveringSheet == nil, closetAttachRequest == nil
             else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
@@ -1761,7 +1761,7 @@
         var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
                 && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil && !isFindingRoom
-                && finishSheet == nil && coveringSheet == nil
+                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.

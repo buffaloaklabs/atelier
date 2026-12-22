@@ -29,6 +29,11 @@ public enum ClosetText {
         "Closet of \(parentName)"
     }
 
+    /// "Closet of Made-up Hall and Made-up Den", for a closet between rooms.
+    public static func closetOf(_ parentNames: [String]) -> String {
+        closetOf(RoomUpdateText.list(parentNames))
+    }
+
     /// How many closets and their floor area together, in whole square feet: "2 · 77 sq ft".
     public static func summary(_ closets: [Closet]) -> String {
         let squareMeters = closets.map(\.area).reduce(0, +)
@@ -124,6 +129,21 @@ public enum ClosetText {
         }
         if contents.unreadable > 0 { parts.append("\(contents.unreadable) that can't be read") }
         return parts.joined(separator: ", ")
+    }
+
+    /// Nothing was written, because the room or what it opens into is not as the sheet showed it.
+    public static func attachIsStale(_ name: String) -> String {
+        "“\(name)” or the rooms beside it changed while the sheet was open, so nothing was attached. "
+            + "Choose Attach to a Room as a Closet… again."
+    }
+
+    public static func attachIsBlocked(_ name: String) -> String {
+        "“\(name)” was not attached, because something else is open or under way in the window. Finish it, then "
+            + "attach the room again."
+    }
+
+    public static func attachRoomIsGone(_ name: String) -> String {
+        "“\(name)” is no longer in the house, so it was not attached."
     }
 
     public static let itemsStay = "Its furniture stays in that room's layouts. Place it in the closet by hand."

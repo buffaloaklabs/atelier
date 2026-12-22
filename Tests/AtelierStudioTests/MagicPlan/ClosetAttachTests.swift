@@ -210,6 +210,17 @@ struct ClosetAttachTests {
         let added = try setup.library.attachTargets(for: closet, of: record.id)
         #expect(added.map(\.parentName) == ["Front Hall"])
         #expect(added.map(\.slug) == ["front-hall"])
+        // The same from what is already read, by the record's status and by a match.
+        var stored = try setup.library.record(record.id)
+        let names = ["front-hall": "Front Hall"]
+        #expect(
+            ImportLibrary.attachTargets(for: closet, in: stored, roomNames: names, matches: []) == added)
+        stored.rooms[hall].status = .pending
+        #expect(ImportLibrary.attachTargets(for: closet, in: stored, roomNames: names, matches: []) == pending)
+        let match = RoomUpdateMatch(foundIndex: hall, slug: "front-hall", how: .sourceUID)
+        #expect(ImportLibrary.attachTargets(for: closet, in: stored, roomNames: names, matches: [match]) == added)
+        // A room the house no longer lists is no parent.
+        #expect(ImportLibrary.attachTargets(for: closet, in: stored, roomNames: [:], matches: [match]) == pending)
     }
 
     @Test func attachingToTheHouseRoomAnswersOnce() throws {

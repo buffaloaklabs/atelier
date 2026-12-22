@@ -13,6 +13,16 @@
         var contents: HouseClosetAttach.Contents
     }
 
+    extension ClosetAttachRequest {
+        /// What the house and its imports say now, read from disk.
+        init(slug: String, name: String, house: House, imports: ImportLibrary) {
+            self.init(
+                slug: slug, name: name,
+                candidates: HouseClosetAttach.candidates(for: slug, house: house, imports: imports),
+                contents: HouseClosetAttach.contents(of: slug, house: house))
+        }
+    }
+
     /// A room's closets in the studio (decision 1325): attached in the import mode and from the sidebar, their ceilings
     /// and removal on the checklist. All of these are answers about the room, which no undo step holds.
     extension StudioModel {
@@ -36,14 +46,15 @@
             foundClosets.targets[index] ?? []
         }
 
-        /// Reads what the import shown says of closets again. `updatableRooms` is read before it.
+        /// Works out what the import shown says of closets again, from what the model holds and with nothing read from
+        /// disk: `refreshUpdateMatches` reads `updatableRooms` and `updateMatches` before it.
         func refreshFoundClosets() {
             guard let review = importReview, review.record.kind == .magicPlan else {
                 foundClosets = FoundClosets()
                 return
             }
             let record = review.record
-            let library = importLibrary
+            let roomNames = Dictionary(rooms.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             var read = FoundClosets(checked: foundClosets.checked)
             read.marks = RoomUpdateMatcher.attachedClosets(record: record, rooms: updatableRooms)
             read.attached = Set(read.marks.keys)
@@ -54,10 +65,11 @@
                     rooms.first { $0.id == attachment.slug }?.name
                 }
                 if read.marks[index] == nil, !parents.isEmpty {
-                    read.marks[index] = ClosetText.closetOf(parents.joined(separator: ", "))
+                    read.marks[index] = ClosetText.closetOf(parents)
                     if !found.isAdded { read.attached.insert(index) }
                 }
-                let targets = (try? library.attachTargets(for: index, of: record.id)) ?? []
+                let targets = ImportLibrary.attachTargets(
+                    for: index, in: record, roomNames: roomNames, matches: updateMatches)
                 read.targets[index] = targets.filter { target in
                     // A room is no closet of its own closet, whose door opens into it too.
                     if record.rooms[target.parentIndex].isCloset == true, found.isCloset != true { return false }
@@ -71,10 +83,9 @@
                     }
                     return !recorded.contains { $0.slug == slug && $0.closetID == held.id }
                 }
-                if read.marks[index] == nil, !found.isAdded,
-                    let parent = targets.first(where: { $0.proposal.recognized })
-                {
-                    read.marks[index] = ClosetText.closetOf(parent.parentName)
+                let recognizing = targets.filter(\.proposal.recognized).map(\.parentName)
+                if read.marks[index] == nil, !found.isAdded, !recognizing.isEmpty {
+                    read.marks[index] = ClosetText.closetOf(recognizing)
                 }
             }
             foundClosets = read
@@ -117,8 +128,9 @@
 
         /// Whether adding the found room `index` with its checked closets leaves it no way in, a warning in the sheet.
         func leavesNoWayIn(_ index: Int) -> Bool {
-            guard let id = importReview?.record.id else { return false }
-            return (try? importLibrary.leavesNoWayIn(index, of: id, closets: checkedClosets(forFound: index))) ?? false
+            guard let record = importReview?.record, record.rooms.indices.contains(index) else { return false }
+            return (try? ImportLibrary.leavesNoWayIn(record.rooms[index], closets: checkedClosets(forFound: index)))
+                ?? false
         }
 
         /// Checks, on the pending parent of `target`, the closet it proposes, and selects the parent, whose Add sheet
@@ -218,8 +230,10 @@
         // MARK: A room already in the house (decision 1323)
 
         /// Asks what to attach the room `slug` to: the sheet lists the rooms it opens into, or the notice says why it
-        /// cannot be attached now. Offered for a MagicPlan room, whose plan says which rooms adjoin it.
-        func requestClosetAttach(_ slug: String) {
+        /// cannot be attached now. Offered for a MagicPlan room, whose plan says which rooms adjoin it; the plan, the
+        /// records and the room's layouts are read off the main actor, and nothing opens when the window got busy
+        /// meanwhile.
+        func requestClosetAttach(_ slug: String) async {
             guard canDeleteRoom(slug), let entry = rooms.first(where: { $0.id == slug }), entry.isMagicPlan else {
                 return
             }
@@ -227,20 +241,39 @@
                 notice = Notice(message: refusal)
                 return
             }
-            closetAttachRequest = ClosetAttachRequest(
-                slug: slug, name: entry.name,
-                candidates: HouseClosetAttach.candidates(for: slug, house: house, imports: importLibrary),
-                contents: HouseClosetAttach.contents(of: slug, house: house))
+            let house = house
+            let library = importLibrary
+            let name = entry.name
+            let request = await Task.detached(priority: .userInitiated) {
+                ClosetAttachRequest(slug: slug, name: name, house: house, imports: library)
+            }.value
+            guard canDeleteRoom(slug) else { return }
+            if let refusal = closetAttachRefusal(slug, removing: false) {
+                notice = Notice(message: refusal)
+                return
+            }
+            closetAttachRequest = request
         }
 
         /// Attaches `request`'s room to `candidate`'s as a closet and, with `removingRoom`, moves the room to the Trash
         /// (`HouseClosetAttach.attach`); then selects the parent. A refusal, or what failed after the closet was
         /// attached, becomes the notice.
+        ///
+        /// The sheet may have been up for a while: a run, or another Mac, may have written since. The room and its
+        /// candidates are read again first, and when `candidate` is no longer one as the sheet showed it, or a room to
+        /// remove holds something else, nothing is written and the notice says so (decision 1325).
         func attachRoomAsCloset(
             _ request: ClosetAttachRequest, to candidate: HouseClosetAttach.Candidate, removingRoom: Bool
         ) async {
             closetAttachRequest = nil
-            guard canDeleteRoom(request.slug) else { return }
+            guard canDeleteRoom(request.slug) else {
+                let isListed = rooms.contains { $0.id == request.slug }
+                notice = Notice(
+                    message: isListed
+                        ? closetAttachRefusal(request.slug, removing: removingRoom)
+                            ?? ClosetText.attachIsBlocked(request.name) : ClosetText.attachRoomIsGone(request.name))
+                return
+            }
             await waitForQueuedCommits()
             if let refusal = closetAttachRefusal(request.slug, removing: removingRoom) {
                 notice = Notice(message: refusal)
@@ -258,8 +291,13 @@
             let library = importLibrary
             let parentSlug = candidate.parentSlug
             typealias Attached = (outcome: HouseClosetAttach.Outcome, parent: PreparedRoom?)
-            let result = await Task.detached(priority: .userInitiated) { () -> Result<Attached, ImportLibraryError> in
-                Result { () throws(ImportLibraryError) -> Attached in
+            // `nil` when the room is not as the sheet showed it, and nothing was written.
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<Attached?, ImportLibraryError> in
+                Result { () throws(ImportLibraryError) -> Attached? in
+                    let now = ClosetAttachRequest(
+                        slug: request.slug, name: request.name, house: house, imports: library)
+                    guard now.candidates.contains(candidate), !removingRoom || now.contents == request.contents
+                    else { return nil }
                     let outcome = try HouseClosetAttach.attach(
                         request.slug, to: candidate, removingRoom: removingRoom, house: house, imports: library,
                         trash: trash)
@@ -270,7 +308,10 @@
             case .failure(let error):
                 reloadRooms()
                 notice = Notice(message: error.description)
-            case .success(let (outcome, parent)):
+            case .success(nil):
+                reloadRooms()
+                notice = Notice(message: ClosetText.attachIsStale(request.name))
+            case .success(let (outcome, parent)?):
                 if let parent { await roomChanged(to: parent, slug: parentSlug) }
                 if outcome.removed { forgetRoom(request.slug) }
                 reloadRooms()

@@ -118,7 +118,7 @@ public enum RoomUpdateMatcher {
             guard let uid = record.rooms[index].room.sourceUID, foundUIDs[uid] == 1 else { continue }
             let parents = rooms.filter { $0.room.closets?.contains { $0.sourceUID == uid } == true }
             guard !parents.isEmpty else { continue }
-            marks[index] = ClosetText.closetOf(RoomUpdateText.list(parents.map(\.room.name)))
+            marks[index] = ClosetText.closetOf(parents.map(\.room.name))
         }
         return marks
     }

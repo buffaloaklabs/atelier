@@ -126,8 +126,8 @@
             let library = importLibrary
             let id = review.record.id
             let result = await Task.detached(priority: .userInitiated) {
-                Result { () throws(ImportLibraryError) -> HouseRoom in
-                    try library.add(
+                Result { () throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String]) in
+                    try library.addReporting(
                         index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType, closets: closets)
                 }
             }.value
@@ -135,7 +135,11 @@
             case .success(let added):
                 reloadRooms()
                 reloadImports()
-                annotateRoom(added.slug)
+                annotateRoom(added.room.slug)
+                // The room was added without a closet that was checked: its log says why, and so does this.
+                if !added.notAttached.isEmpty {
+                    notice = Notice(message: added.notAttached.joined(separator: " "))
+                }
             case .failure(let error):
                 notice = Notice(message: error.description)
             }

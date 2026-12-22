@@ -86,8 +86,10 @@
                     .disabled(room.problem != nil)
                 Divider()
                 if room.isMagicPlan {
-                    Button("Attach to a Room as a Closet…") { model.requestClosetAttach(room.id) }
-                        .disabled(!model.canDeleteRoom(room.id))
+                    Button("Attach to a Room as a Closet…") {
+                        Task { await model.requestClosetAttach(room.id) }
+                    }
+                    .disabled(!model.canDeleteRoom(room.id))
                 }
                 // Asks first; the room goes to the Trash (decisions 720 and 722).
                 Button("Delete Room…", role: .destructive) { model.requestRoomDeletion(room.id) }

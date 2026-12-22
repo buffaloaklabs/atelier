@@ -673,7 +673,7 @@
                 pendingEdit = Task {
                     await previous?.value
                     if model.mode == .importing { model.endImport() }
-                    model.requestClosetAttach(slug)
+                    await model.requestClosetAttach(slug)
                 }
             }
             if let slug = options.annotate {

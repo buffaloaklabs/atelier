@@ -48,10 +48,40 @@
                     }
                 }
             }
+            return try await importing(export, to: folder)
+        }
+
+        private func importing(_ export: SyntheticMagicPlanExport, to folder: URL) async throws -> StudioModel {
             try export.write(to: folder)
             let model = await model()
             await model.importFile(at: folder)
             return model
+        }
+
+        /// A made-up hall and den, each with a door into the closet between them.
+        private func closetBetweenRooms() -> SyntheticMagicPlanExport {
+            typealias Export = SyntheticMagicPlanExport
+            func room(_ type: String, _ label: String?, x: Double, width: Double, doorWall: Int?) -> Export.RoomSpec {
+                let door = doorWall.map {
+                    Export.ItemSpec(
+                        element: .door, symbolID: "doorhinged", wallIndex: $0, u: 0.5, width: 0.8,
+                        uid: "\(type)-door")
+                }
+                return Export.RoomSpec(
+                    type: type, label: label, origin: Vec2(x: x, z: 0),
+                    points: [
+                        Vec2(x: 0, z: 0), Vec2(x: width, z: 0), Vec2(x: width, z: 3), Vec2(x: 0, z: 3),
+                    ], ceilingHeight: 2.5, items: door.map { [$0] } ?? [], uid: "made-up-\(type)")
+            }
+            return Export(floors: [
+                .init(
+                    floorType: 0, ceilingHeight: 2.5,
+                    rooms: [
+                        room("Hall", "Made-up Hall", x: 0, width: 6, doorWall: 1),
+                        room("Closet", nil, x: 6.12, width: 2, doorWall: nil),
+                        room("Den", "Made-up Den", x: 8.24, width: 4, doorWall: 3),
+                    ])
+            ])
         }
 
         private func index(of name: String, in model: StudioModel) throws -> Int {
@@ -108,6 +138,44 @@
             #expect(model.foundClosets.marks[closet] == "Closet of Upper Hall")
             #expect(model.foundClosets.attached == [closet])
             #expect(model.attachTargets(forFound: closet).isEmpty)
+        }
+
+        /// What the import shows of closets comes from what the model holds: nothing is read from disk for a room.
+        @Test func theFoundClosetsAreWorkedOutWithoutReadingTheDisk() async throws {
+            let model = try await importing()
+            let record = try #require(model.importReview?.record.id)
+            try await addHall(model, closets: [])
+            model.openImport(record)
+            let hall = try index(of: "Made-up Hall", in: model)
+            let closet = try index(of: "Closet", in: model)
+            let shown = model.foundClosets
+            #expect(shown.targets[closet]?.map(\.slug) == ["upper-hall"])
+            let folder = house.url.appending(path: "imports")
+            let aside = house.url.deletingLastPathComponent().appending(path: "imports-aside")
+            try FileManager.default.moveItem(at: folder, to: aside)
+            model.refreshFoundClosets()
+            #expect(model.foundClosets == shown)
+            #expect(!model.leavesNoWayIn(hall))
+        }
+
+        @Test func aClosetBetweenTwoPendingRoomsNamesBoth() async throws {
+            let model = try await importing(
+                closetBetweenRooms(), to: try temporaryDirectory().appending(path: "export"))
+            let closet = try index(of: "Closet", in: model)
+            #expect(model.attachTargets(forFound: closet).map(\.parentName) == ["Made-up Hall", "Made-up Den"])
+            #expect(model.foundClosets.marks[closet] == "Closet of Made-up Hall and Made-up Den")
+        }
+
+        @Test func aCheckedClosetTheRoomRefusesIsNamed() async throws {
+            let model = try await importing()
+            var record = try #require(model.importReview?.record)
+            let hall = try index(of: "Made-up Hall", in: model)
+            record.rooms[hall].adjoining?[0].closet.openingIDs.append("door-99")
+            try model.importLibrary.save(record)
+            try await addHall(model, closets: [0])
+            #expect(try room("upper-hall").closets == nil)
+            #expect(model.annotation?.slug == "upper-hall")
+            #expect(model.notice?.message == "Closet was not attached: The room has no 'door-99'.")
         }
 
         @Test func uncheckingAClosetAddsTheRoomWithoutIt() async throws {
@@ -243,6 +311,16 @@
             await model.undo()
             #expect(model.session?.layout.item("dresser-1") == start)
             #expect(try house.store(forRoom: "bedroom-closets").layout(variant: "good").item("dresser-1") == start)
+            // Both steps again, the zone it left included, and back.
+            await model.redo()
+            #expect(model.session?.layout.item("dresser-1") == moved)
+            await model.redo()
+            #expect(model.session?.layout.item("dresser-1")?.yawDegrees == 270)
+            #expect(model.session?.layout.item("dresser-1")?.position == inWalkIn)
+            #expect(model.session?.report.isValid == true)
+            await model.undo()
+            await model.undo()
+            #expect(model.session?.layout.item("dresser-1") == start)
         }
 
         @Test func aDragIntoTheWallCommitsAndFails() async throws {
@@ -283,9 +361,9 @@
             let model = try await hallAndClosetRoom()
             #expect(model.rooms.first { $0.id == "closet" }?.isMagicPlan == true)
             #expect(model.rooms.first { $0.id == "living-rect" }?.isMagicPlan == false)
-            model.requestClosetAttach("living-rect")
+            await model.requestClosetAttach("living-rect")
             #expect(model.closetAttachRequest == nil)
-            model.requestClosetAttach("closet")
+            await model.requestClosetAttach("closet")
             let request = try #require(model.closetAttachRequest)
             #expect(request.name == "Closet")
             #expect(request.candidates.map(\.parentSlug) == ["upper-hall"])
@@ -298,7 +376,7 @@
             let model = try await hallAndClosetRoom()
             model.selectRoom("closet")
             await model.waitForVariants()
-            model.requestClosetAttach("closet")
+            await model.requestClosetAttach("closet")
             let request = try #require(model.closetAttachRequest)
             await model.attachRoomAsCloset(request, to: try #require(request.candidates.first), removingRoom: true)
             #expect(model.closetAttachRequest == nil && model.notice == nil)
@@ -315,7 +393,7 @@
             let model = try await hallAndClosetRoom()
             // Nothing is moved to the Trash, so none is needed.
             model.roomTrash = nil
-            model.requestClosetAttach("closet")
+            await model.requestClosetAttach("closet")
             let request = try #require(model.closetAttachRequest)
             let candidate = try #require(request.candidates.first)
             await model.attachRoomAsCloset(request, to: candidate, removingRoom: true)
@@ -330,14 +408,100 @@
 
         @Test func aRefusedAttachShowsItsWords() async throws {
             let model = try await hallAndClosetRoom()
-            model.requestClosetAttach("closet")
+            await model.requestClosetAttach("closet")
             let request = try #require(model.closetAttachRequest)
             var candidate = try #require(request.candidates.first)
             candidate.closet.outline = candidate.closet.outline.map { $0 + Vec2(x: 30, z: 0) }
             await model.attachRoomAsCloset(request, to: candidate, removingRoom: true)
-            #expect(model.notice?.message.isEmpty == false)
+            // The house offers no such closet, so it is taken for one that changed.
+            #expect(model.notice?.message == ClosetText.attachIsStale("Closet"))
             #expect(try room("upper-hall").closets == nil)
             #expect(try house.manifest().rooms.contains("closet"))
+        }
+
+        /// A layout with an item saved while the sheet is up, as a designer run or another Mac saves one: the room is
+        /// not thrown away for the empty one the sheet showed.
+        @Test func aRoomThatGainedALayoutSinceTheSheetOpenedStays() async throws {
+            let model = try await hallAndClosetRoom()
+            await model.requestClosetAttach("closet")
+            let request = try #require(model.closetAttachRequest)
+            #expect(HouseClosetAttach.removesByDefault(request.contents))
+            let store = try house.store(forRoom: "closet")
+            let outline = try store.room().outline
+            let center = outline.reduce(Vec2(x: 0, z: 0), +) * (1 / Double(outline.count))
+            var layout = try store.layout(variant: try store.manifest().activeVariant)
+            layout.items = [
+                PlacedItem(
+                    id: "dresser-9", kind: .dresser, name: "Dresser",
+                    size: ItemSize(width: 0.9, depth: 0.45, height: 0.8), position: center, yawDegrees: 0,
+                    placedBy: .user)
+            ]
+            try store.addVariant(named: "dressed", layout: layout)
+            let candidate = try #require(request.candidates.first)
+            await model.attachRoomAsCloset(request, to: candidate, removingRoom: true)
+            #expect(model.notice?.message == ClosetText.attachIsStale("Closet"))
+            #expect(try house.manifest().rooms.contains("closet"))
+            #expect(!FileManager.default.fileExists(atPath: trashFolder.path))
+            #expect(try room("upper-hall").closets == nil)
+            // Asked again, the sheet has the new contents, and the room is kept unless told otherwise.
+            await model.requestClosetAttach("closet")
+            let again = try #require(model.closetAttachRequest)
+            #expect(again.contents.layouts == 2 && again.contents.items == 1)
+            #expect(!HouseClosetAttach.removesByDefault(again.contents))
+            model.notice = nil
+            await model.attachRoomAsCloset(again, to: candidate, removingRoom: true)
+            #expect(model.notice == nil)
+            #expect(try !house.manifest().rooms.contains("closet"))
+        }
+
+        /// The parent changed while the sheet is up: the closet is not written as it was.
+        @Test func aParentChangedSinceTheSheetOpenedIsNotWritten() async throws {
+            let model = try await hallAndClosetRoom()
+            await model.requestClosetAttach("closet")
+            let request = try #require(model.closetAttachRequest)
+            let candidate = try #require(request.candidates.first)
+            // The closet's own ceiling is measured meanwhile, which the candidate carries.
+            let store = try house.store(forRoom: "closet")
+            let before = try store.room()
+            let answer = RoomAnswer.ceilingHeight(before.ceilingHeight - 0.1)
+            try store.replaceRoom(
+                with: try before.answering(answer), expecting: before,
+                recording: HistoryEntry(
+                    timestamp: Date(timeIntervalSince1970: 1_790_000_000),
+                    variant: try store.manifest().activeVariant, roomAnswer: answer, actor: .user))
+            await model.attachRoomAsCloset(request, to: candidate, removingRoom: false)
+            #expect(model.notice?.message == ClosetText.attachIsStale("Closet"))
+            #expect(try room("upper-hall").closets == nil)
+        }
+
+        @Test func anAttachTheWindowCannotTakeSaysSo() async throws {
+            let model = try await hallAndClosetRoom()
+            await model.requestClosetAttach("closet")
+            let request = try #require(model.closetAttachRequest)
+            let candidate = try #require(request.candidates.first)
+            model.showsStyleGallery = true
+            await model.attachRoomAsCloset(request, to: candidate, removingRoom: false)
+            #expect(model.notice?.message == ClosetText.attachIsBlocked("Closet"))
+            model.showsStyleGallery = false
+            var gone = request
+            gone.slug = "made-up-gone"
+            gone.name = "Made-up Gone"
+            await model.attachRoomAsCloset(gone, to: candidate, removingRoom: false)
+            #expect(model.notice?.message == ClosetText.attachRoomIsGone("Made-up Gone"))
+            #expect(try room("upper-hall").closets == nil)
+        }
+
+        @Test func theAttachSheetHoldsTheWindow() async throws {
+            let model = await model(room: "bedroom-closets", variant: "good")
+            #expect(model.canRenameHouse && model.canRepair && model.canChooseLayout)
+            model.closetAttachRequest = ClosetAttachRequest(
+                slug: "closet", name: "Closet", candidates: [], contents: .init(layouts: 1, items: 0))
+            #expect(!model.canRenameHouse && !model.canRepair && !model.canImprove && !model.canChooseLayout)
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant == "good")
+            model.closetAttachRequest = nil
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant != "good")
         }
 
         // MARK: The designer
