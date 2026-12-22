@@ -376,12 +376,13 @@ extension Room {
     }
 
     /// A feature's elevation and finishes (decision 1362). Its top is checked against the ceiling only when it has an
-    /// elevation, so a room from before cabinetry gains no issue.
+    /// elevation, so a room from before cabinetry gains no issue, and only when its height is valid, so a bad height is
+    /// reported once.
     private func checkCabinetry(of feature: FixedFeature, at path: String, into issues: inout IssueList) {
         if let elevation = feature.elevation, issues.checkFinite(elevation, at: "\(path)/elevation") {
             if elevation < 0 {
                 issues.add("\(path)/elevation", "is negative")
-            } else if feature.top > openingLimit + geometryTolerance {
+            } else if feature.height.isFinite, feature.height > 0, feature.top > openingLimit + geometryTolerance {
                 issues.add("\(path)/elevation", "puts the feature's top above the ceiling")
             }
         }

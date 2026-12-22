@@ -85,6 +85,16 @@ struct CabinetryContractTests {
         #expect(built.schemaVersion == Room.cabinetrySchemaVersion)
     }
 
+    @Test func aRoomWithAClosetAndACabinetIsAtTheCabinetryVersion() throws {
+        var room = ClosetSamples.hallWithCloset()
+        try #require(room.lowestSchemaVersion < Room.cabinetrySchemaVersion)
+        room.fixedFeatures.append(Self.feature(.baseCabinet))
+        #expect(room.lowestSchemaVersion == Room.cabinetrySchemaVersion)
+        let validated = try room.validated()
+        #expect(validated.schemaVersion == Room.cabinetrySchemaVersion)
+        #expect(validated.closets == ClosetSamples.hallWithCloset().closets)
+    }
+
     @Test func theNewFieldsRoundTrip() throws {
         let cabinet = FixedFeature(
             id: "baseCabinet-1", kind: .baseCabinet, footprint: Self.feature().footprint, height: 0.9,

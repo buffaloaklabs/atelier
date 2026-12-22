@@ -48,6 +48,19 @@ struct CabinetryValidationTests {
         #expect(issues([feature(.tallCabinet) { $0.height = ceiling + 1 }]).isEmpty)
     }
 
+    @Test func aBadHeightIsNotAlsoBlamedOnTheElevation() {
+        let ceiling = Samples.room.ceilingHeight
+        for height in [Double.infinity, .nan, 0, -0.5] {
+            let found = issues([
+                feature(.wallCabinet) {
+                    $0.height = height
+                    $0.elevation = ceiling + 1
+                }
+            ])
+            #expect(found.map(\.path) == ["/fixedFeatures/0/height"], "\(height)")
+        }
+    }
+
     @Test func aTopMayReachAVaultsPeak() {
         let peak = Samples.room.ceilingHeight + 0.8
         func hung(top: Double) -> FixedFeature { feature(.wallCabinet) { $0.elevation = top - $0.height } }
@@ -113,6 +126,13 @@ struct CabinetryValidationTests {
                 == [
                     ValidationIssue(
                         path: "/fixedFeatures/2/sourceUID", problem: "duplicates fixed feature 'shelving-1'")
+                ])
+        // White space around an ID does not make it another one.
+        #expect(
+            issues([tagged("shelving-1", "x"), tagged("shelving-2", " x ")])
+                == [
+                    ValidationIssue(
+                        path: "/fixedFeatures/1/sourceUID", problem: "duplicates fixed feature 'shelving-1'")
                 ])
         #expect(issues([tagged("shelving-1", nil), tagged("shelving-2", nil)]).isEmpty)
     }
