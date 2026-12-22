@@ -258,12 +258,33 @@ struct PlacementGuidanceTests {
         #expect(try guidance(large).lines == ["Placed. Within 1″, and level within 1°."])
     }
 
+    /// A wall lamp 0.3 deep: what is drawn stands on its front, x = 0.3, and its marks still read as in place.
+    @Test func aDeepWallPieceIsDrawnOnItsFront() throws {
+        let lamp = placementItem(
+            "lamp-1", .wallLamp, width: 1.5, depth: 0.3, height: 1.2, x: 0.15, z: 2.4, yaw: 90, elevation: 1,
+            mount: .wall)
+        var session = try session([lamp])
+        let marks = try ghost(session, "lamp-1").marks
+        #expect(marks.count == 2 && marks.allSatisfy { abs($0.x - 0.3) < 1e-9 })
+        try measure(&session, offset: Vec2(x: 0, z: 0.3), rise: -0.1, tilt: 4)
+        let made = try guidance(session)
+        #expect(made.measuredOutline.count == 4 && made.covered.count >= 3)
+        #expect((made.measuredOutline + made.covered).allSatisfy { abs($0.x - 0.3) < 1e-9 })
+        let arrow = try #require(made.arrow)
+        #expect(abs(arrow.from.x - 0.3) < 1e-9 && abs(arrow.to.x - 0.3) < 1e-9)
+        #expect(try #require(made.arc).corner == made.measuredOutline[0])
+        session.measure()
+        for mark in marks { session.pinched(mark, at: now) }
+        #expect(session.grades["lamp-1"] == .placed)
+        #expect(abs(try #require(session.readings["lamp-1"]).geometry.pose.center.x - 0.15) < 1e-9)
+    }
+
     @Test func aWallPiecesArrowLiesInTheWall() throws {
         var session = try session([art()])
         try measure(&session, offset: Vec2(x: 0, z: -inches(2)), rise: -inches(3))
         let arrow = try #require(try guidance(session).arrow)
-        #expect(distance(arrow.from, SIMD3(0.02, 1.6 - inches(3), 2.4 - inches(2))) < 1e-9)
-        #expect(distance(arrow.to, SIMD3(0.02, 1.6, 2.4)) < 1e-9)
+        #expect(distance(arrow.from, SIMD3(0.04, 1.6 - inches(3), 2.4 - inches(2))) < 1e-9)
+        #expect(distance(arrow.to, SIMD3(0.04, 1.6, 2.4)) < 1e-9)
         try measure(&session, offset: Vec2(x: 0, z: 0.02), rise: 0.02)
         #expect(try guidance(session).arrow == nil)
     }
@@ -338,7 +359,7 @@ struct PlacementGuidanceTests {
         #expect(made.arrow == nil && made.arc == nil && made.covered.isEmpty && made.fill == 0)
         #expect(made.notes.contains(PlacementText.sentBack) && !made.notes.contains(PlacementText.aboutLevel))
         // The outline stays on the wall it was measured on.
-        #expect(made.measuredOutline.count == 4 && made.measuredOutline.allSatisfy { abs($0.x - 0.02) < 1e-9 })
+        #expect(made.measuredOutline.count == 4 && made.measuredOutline.allSatisfy { abs($0.x - 0.04) < 1e-9 })
     }
 
     @Test func aReadingFromTheWallAroundTheCornerAsksToMeasureAgain() throws {
@@ -474,7 +495,7 @@ struct PlacementGuidanceTests {
     @Test func aWallGhostMarksItsTopLeftThenItsBottomRight() throws {
         let marks = try ghost(try session([art()]), "art-1").marks
         #expect(marks.count == 2)
-        #expect(distance(marks[0], SIMD3(0.02, 1.9, 3)) < 1e-9 && distance(marks[1], SIMD3(0.02, 1.3, 1.8)) < 1e-9)
+        #expect(distance(marks[0], SIMD3(0.04, 1.9, 3)) < 1e-9 && distance(marks[1], SIMD3(0.04, 1.3, 1.8)) < 1e-9)
     }
 
     @Test func aRoundPieceIsMarkedOnBothSides() throws {

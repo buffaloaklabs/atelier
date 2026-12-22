@@ -11,12 +11,15 @@ public struct WallPieceFace: Sendable, Equatable {
     public var viewerRight: Vec2
     /// The unit vector out of the wall, the target box's `forward`.
     var outward: Vec2
+    /// From the plane out to the piece's front: half its depth.
+    var frontOffset: Double
 
     /// From `target.pose`'s yaw, else the designed yaw.
     public init(target: PlacementTarget) {
         let forward = target.pose.box(size: target.size, fallbackYaw: target.designed.yawDegrees ?? 0).forward
         origin = target.pose.center
         outward = forward
+        frontOffset = target.size.depth / 2
         viewerRight = (forward * -1).rotated(byDegrees: -90)
     }
 
@@ -33,6 +36,12 @@ public struct WallPieceFace: Sendable, Equatable {
     public func point(s: Double, h: Double) -> SIMD3<Double> {
         let plan = origin + viewerRight * s
         return SIMD3(plan.x, h, plan.z)
+    }
+
+    /// A point of the plane moved out to the piece's front, where the headset draws it (decision 1302); a pinch is read
+    /// in the plane itself.
+    public func onFront(_ point: SIMD3<Double>) -> SIMD3<Double> {
+        point + SIMD3(outward.x, 0, outward.z) * frontOffset
     }
 
     /// A plan point's `s`.

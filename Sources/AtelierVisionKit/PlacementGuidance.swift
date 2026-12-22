@@ -65,7 +65,7 @@ public struct PlacementGhost: Sendable, Equatable {
     }
 }
 
-/// The way toward the target, drawn on the floor or in the wall's plane.
+/// The way toward the target, drawn on the floor or in the plane of a wall piece's front.
 public struct PlacementArrow: Sendable, Equatable {
     public var from: SIMD3<Double>
     public var to: SIMD3<Double>
@@ -209,12 +209,12 @@ private struct Measured {
         }
     }
 
-    /// The same in the wall's plane. A reading from another wall is outlined on the wall it was taken on.
+    /// The same in the plane of the piece's front. A reading from another wall is outlined on the wall it was taken on.
     private func drawOnWall(_ guidance: inout PlacementGuidance) {
         var hung = target
         if isOnAnotherWall { hung.pose = pose }
         let face = WallPieceFace(target: hung)
-        func point(_ plane: Vec2) -> SIMD3<Double> { face.point(s: plane.x, h: plane.z) }
+        func point(_ plane: Vec2) -> SIMD3<Double> { face.onFront(face.point(s: plane.x, h: plane.z)) }
         let box = face.box(of: pose, size: target.size)
         guidance.measuredOutline = box.corners.map(point)
         guard !isOnAnotherWall else {
@@ -385,7 +385,9 @@ extension PlacementSession {
         let bottom = target.pose.elevation ?? 0
         let height = min(bottom + ItemPose(target: target).boxHeight, max(bottom, Self.markMaximumHeight))
         switch method {
-        case .diagonal: return WallRegistration.corners(of: target.pose, target: target)
+        case .diagonal:
+            return WallRegistration.corners(of: target.pose, target: target)
+                .map(WallPieceFace(target: target).onFront)
         case .plumb: return [SIMD3(center.x, PlacementGuidance.floorLift, center.z)]
         case .base: return [SIMD3(center.x, bottom, center.z)]
         case .across:

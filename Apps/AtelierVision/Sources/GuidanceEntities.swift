@@ -4,8 +4,8 @@ import RealityKit
 import UIKit
 
 /// The active piece's guidance as entities in the room's frame (decision 1304): where it was measured, how much of its
-/// place it covers, and the way and the turn still to make, each where the guidance's points say, on the floor or in
-/// the wall's plane.
+/// place it covers, and the way and the turn still to make, each where the guidance's points say, on the floor or on
+/// a wall piece's front.
 @MainActor
 enum GuidanceEntities {
     static let outlineThickness: Float = 0.003
@@ -76,17 +76,23 @@ enum GuidanceEntities {
         let out = arc.onWall ? simd_cross(edge, outline[0] - outline[3]) : [0, 1, 0]
         guard simd_length(edge) > 0, simd_length(out) > 0, arc.degrees != 0 else { return }
         let axis = simd_normalize(out)
-        let points = GuideShapes.arc(
-            center: SIMD3<Float>(arc.corner), start: simd_normalize(edge) * arcRadius, axis: axis, degrees: arc.degrees)
-        for (start, end) in zip(points, points.dropFirst()) {
-            root.addChild(GuideShapes.line(from: start, to: end, thickness: arcThickness, material: material))
-        }
-        let end = points[points.count - 1]
         let length = min(headLength, arcRadius * Float(abs(arc.degrees) * .pi / 180) * headShare)
-        let onward = simd_cross(axis, end - SIMD3<Float>(arc.corner)) * (arc.degrees > 0 ? 1 : -1)
+        // The ring stops at the head's base, so that the head's point is the end of the turn.
+        let headDegrees = Double(length / arcRadius) * 180 / .pi
+        let ringDegrees = arc.degrees - (arc.degrees > 0 ? headDegrees : -headDegrees)
+        func ring(_ degrees: Double) -> [SIMD3<Float>] {
+            GuideShapes.arc(
+                center: SIMD3<Float>(arc.corner), start: simd_normalize(edge) * arcRadius, axis: axis, degrees: degrees)
+        }
+        let points = ring(ringDegrees)
+        let thickness = min(arcThickness, length * headSpread)
+        for (start, end) in zip(points, points.dropFirst()) {
+            root.addChild(GuideShapes.line(from: start, to: end, thickness: thickness, material: material))
+        }
+        guard let base = points.last, let tip = ring(arc.degrees).last else { return }
         root.addChild(
             GuideShapes.head(
-                tip: end, direction: simd_normalize(onward), length: length, radius: length * headSpread,
+                tip: tip, direction: simd_normalize(tip - base), length: length, radius: length * headSpread,
                 material: material))
     }
 }

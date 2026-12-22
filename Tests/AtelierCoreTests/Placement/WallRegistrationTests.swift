@@ -174,6 +174,13 @@ struct WallRegistrationTests {
         #expect(isClose(point.x, 0.02) && isClose(point.y, 1.7) && isClose(point.z, 1.63))
     }
 
+    @Test func aPointOnTheFrontIsHalfTheDepthOut() throws {
+        var target = try artTarget()
+        target.size.depth = 0.3
+        let point = WallPieceFace(target: target).onFront(SIMD3(0.02, 1.7, 1.63))
+        #expect(isClose(point.x, 0.17) && isClose(point.y, 1.7) && isClose(point.z, 1.63))
+    }
+
     /// `bedroom-rect/good`'s `art-1`: 1.2 wide, 0.6 high, at (0.02, 2.13), yaw 90, elevation 1.3; no snaps.
     private func artTarget() throws -> PlacementTarget {
         let catalog = FixtureCatalog(root: fixturesRoot)
