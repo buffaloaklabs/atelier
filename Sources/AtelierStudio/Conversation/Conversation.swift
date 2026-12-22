@@ -30,15 +30,26 @@ public struct ConversationTurn: Sendable, Identifiable, Equatable {
         self.offersModelChoice = offersModelChoice
     }
 
-    /// The answer as one line, for a later prompt's earlier turns.
+    /// The answer as one line, for a later prompt's earlier turns. A name in it may come from a product's page, so each
+    /// is cleaned as decision 1071 cleans a name: a product's by itself, so a long one cannot crowd out the rest, and
+    /// then the whole title, question or refusal (decision 1204).
     public var summary: String {
         let text =
             switch answer {
-            case .proposals(let proposals): "Proposed: \(proposals.map(\.title).joined(separator: "; "))."
-            case .question(let words), .refusal(let words): words
+            case .proposals(let proposals): "Proposed: \(proposals.map(Self.cleanTitle).joined(separator: "; "))."
+            case .question(let words), .refusal(let words):
+                QuotedName.clean(words, maximumLength: EditRequestRecord.maximumWords)
             case .failed(let words): "Not answered: \(words)"
             }
         return EditRequestRecord.cleaned(text)
+    }
+
+    private static func cleanTitle(_ proposal: EditProposal) -> String {
+        var title = proposal.title
+        if let name = proposal.suggestion?.product.name {
+            title = title.replacingOccurrences(of: name, with: QuotedName.clean(name))
+        }
+        return QuotedName.clean(title, maximumLength: 200)
     }
 }
 

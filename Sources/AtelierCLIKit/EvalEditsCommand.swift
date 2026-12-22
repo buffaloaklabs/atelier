@@ -14,9 +14,9 @@ extension EvalCommand {
                 Asks --model about each request in Evals/edit-requests/cases.json with the edit parser's prompt, one \
                 counted call each and no fallback model, and prints whether it was read as expected, then the total. \
                 An answer passes with the same edits: their types, the items, walls, openings, zones and styles they \
-                name, their kinds of direction and turn, and each length within 1 cm. Where a question is expected, \
-                any question passes. A question and a swap's size, price and other words are printed beside a pass, \
-                since they are not compared. The styles are the shipped playbook's alone. No run directory is written. \
+                name, their kinds of direction and turn, each length within 1 cm and a swap's price limit in dollars. \
+                Where a question is expected, any question passes. A question and a swap's size, price and other \
+                words are printed beside a pass, since all but the price are not compared. The styles are the shipped playbook's alone. No run directory is written. \
                 A real run needs the owner's approval.
 
                 Exits 0 when every request has a result, passed or not; 2 on a usage or load error before any call; 3 \
@@ -123,7 +123,7 @@ extension EvalCommand {
         }
 
         /// What the match rule does not compare in an answer that passed, for a reader to judge: a question, and a
-        /// swap's words.
+        /// swap's words, with its price as the model wrote it.
         static func uncompared(_ answer: ParsedRequest) -> [String] {
             switch answer {
             case .question(let question):

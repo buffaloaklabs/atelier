@@ -55,6 +55,24 @@ public enum LengthWords {
         return vagueAmounts.contains(words)
     }
 
+    /// Whether an owner's request states a number a length could come from: a digit, a spelled number, or "a", "an",
+    /// "half", "couple" or "few" directly before a length unit ("a foot", "half a foot", "a couple of inches"). A model's
+    /// length counts only when it does; without one the length is the model's own (decision 1203). The digits of an ID
+    /// ("armchair-1") are not a number.
+    public static func holdsNumber(_ request: String) -> Bool {
+        numberPatterns.contains { pattern in
+            request.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+    }
+
+    private static let numberPatterns = [
+        #"(?<![\w])(?<![a-z]-)\d|[½¼¾⅓⅔⅛⅜⅝⅞]"#,
+        #"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen"#
+            + #"|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b"#,
+        #"\b(a|an|half|couple|few)[\s-]+(of\s+)?(an?\s+)?"#
+            + #"(inch|inches|foot|feet|ft|yards?|meters?|centimeters?|cm|millimeters?|mm)\b"#,
+    ]
+
     /// The vague amounts `isVague` reads: each means the default step.
     public static let vagueAmounts: Set<String> = [
         "a bit", "a little", "a little bit", "slightly", "a touch", "a smidge",

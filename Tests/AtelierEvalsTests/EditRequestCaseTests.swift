@@ -150,4 +150,24 @@ struct EditRequestCaseTests {
         #expect(item.passes(.question("Something else?")))
         #expect(!item.passes(.edits([.lock(itemID: "a")], dropped: [])))
     }
+
+    /// A swap's ceiling is compared as Core reads it, so an answer Core could not price does not pass.
+    @Test func aSwapsCeilingIsCompared() {
+        func swap(_ price: String?) -> RequestedEdit {
+            .swap(
+                itemID: "a",
+                constraint: SwapConstraint(
+                    sizeWords: [], priceCeiling: price, profileID: nil, otherWords: [], words: "made-up"))
+        }
+        func passes(_ wanted: String?, _ read: String?) -> Bool {
+            Self.item(swap(wanted)).passes(.edits([swap(read)], dropped: []))
+        }
+        #expect(passes("$400", "under $400"))
+        #expect(passes("$400", "400 dollars or less"))
+        #expect(passes(nil, nil) && passes(nil, " "))
+        #expect(!passes("$400", "$500"))
+        #expect(!passes("$400", nil))
+        #expect(!passes("$400", "cheap"))
+        #expect(!passes(nil, "$400"))
+    }
 }

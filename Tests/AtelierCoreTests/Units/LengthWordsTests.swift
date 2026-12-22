@@ -37,4 +37,21 @@ struct LengthWordsTests {
             #expect(LengthWords.parse(text) == nil, "\(text)")
         }
     }
+
+    /// A model's length counts only when the owner's request holds a number (decision 1203).
+    @Test func aRequestHoldsANumberOrNot() {
+        for text in [
+            "Move the sofa 2 feet left", "make it 8' wide", "Move it six inches", "Move it a foot left",
+            "back an inch", "half a foot toward the window", "a couple of inches", "a few feet", "a couple feet",
+            "fifteen inches", "Half-inch back", "Move armchair-1 3 inches",
+        ] {
+            #expect(LengthWords.holdsNumber(text), "\(text)")
+        }
+        for text in [
+            "", "Move the sofa a bit left", "Move the sofa left", "make the dresser wider", "a chair by the window",
+            "half the size", "Move armchair-1 closer to the table", "on foot", "a few chairs",
+        ] {
+            #expect(!LengthWords.holdsNumber(text), "\(text)")
+        }
+    }
 }

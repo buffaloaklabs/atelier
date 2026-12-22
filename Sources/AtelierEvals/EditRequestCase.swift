@@ -70,8 +70,9 @@ public struct EditRequestCase: Codable, Sendable, Equatable {
     }
 
     /// Whether `answer` reads the request as expected: the same edits in the same order, by type, by the IDs, kinds and
-    /// purposes they name and by the kind of direction, turn or resize, with each length within `lengthTolerance`. A
-    /// swap's size, price and other words are not compared. An answer with an edit Core dropped does not pass. Where a
+    /// purposes they name and by the kind of direction, turn or resize, with each length within `lengthTolerance` and a
+    /// swap's price ceiling the same amount as Core reads it (`DollarWords`), so a ceiling Core cannot read does not pass. A
+    /// swap's size and other words are not compared. An answer with an edit Core dropped does not pass. Where a
     /// question is expected, any question passes.
     public func passes(_ answer: ParsedRequest) -> Bool {
         switch (expected, answer) {
@@ -93,11 +94,23 @@ public struct EditRequestCase: Codable, Sendable, Equatable {
             item == readItem && isClose(width, readWidth) && isClose(depth, readDepth) && isClose(height, readHeight)
         case (.swap(let item, let constraint), .swap(let readItem, let readConstraint)):
             item == readItem && constraint.profileID == readConstraint.profileID
+                && isSamePrice(constraint.priceCeiling, readConstraint.priceCeiling)
         case (.restyle(let profileID, _), .restyle(let readProfileID, _)):
             profileID == readProfileID
         default:
             wanted == read
         }
+    }
+
+    /// Both absent or blank, or both one amount of dollars, the same.
+    private static func isSamePrice(_ wanted: String?, _ read: String?) -> Bool {
+        let wanted = wanted ?? ""
+        let read = read ?? ""
+        let isWanted = !wanted.allSatisfy(\.isWhitespace)
+        guard isWanted == !read.allSatisfy(\.isWhitespace) else { return false }
+        guard isWanted else { return true }
+        guard let amount = DollarWords.amount(in: wanted) else { return false }
+        return DollarWords.amount(in: read) == amount
     }
 
     /// Both absent, or within the tolerance; the last term absorbs rounding at its edge.

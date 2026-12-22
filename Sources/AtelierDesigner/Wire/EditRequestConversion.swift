@@ -35,7 +35,9 @@ public enum EditRequestConversion {
     /// result is the first such question, even when other edits were read. Otherwise it is the edits read, with the
     /// issues of those dropped, whenever one edit was read. When none was, it is the wire's own question (trimmed, cut
     /// at `questionLimit`), else a fallback question, marked as one: naming what the first dropped edit named that could
-    /// not be found, else `whatShouldChange`. `words` is the owner's request, kept in a swap's constraint and as a restyle's instruction.
+    /// not be found, else `whatShouldChange`. `words` is the owner's request, kept in a swap's constraint and as a
+    /// restyle's instruction, and it decides whether a length counts: with no number in it (`LengthWords.holdsNumber`), a
+    /// length is the model's own, so a move takes the default step and a size is asked for.
     public static func read(
         _ wire: EditRequestWire, words: String, layout: Layout, room: Room,
         profileTitles: [String: String], pieceIDs: [String]
@@ -57,10 +59,8 @@ public enum EditRequestConversion {
         }
         if let question { return Reading(parsed: .question(question), isFallbackQuestion: false) }
         if !edits.isEmpty { return Reading(parsed: .edits(edits, dropped: dropped), isFallbackQuestion: false) }
-        let own = (wire.question ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !own.isEmpty {
-            return Reading(parsed: .question(String(own.prefix(questionLimit))), isFallbackQuestion: false)
-        }
+        let own = quoted(wire.question ?? "", limit: questionLimit)
+        if !own.isEmpty { return Reading(parsed: .question(own), isFallbackQuestion: false) }
         return Reading(parsed: .question(unreadable ?? whatShouldChange), isFallbackQuestion: true)
     }
 
@@ -78,9 +78,14 @@ public enum EditRequestConversion {
         var notFound: String?
     }
 
+    /// `text`, which a model wrote, on one line and cut at `limit` characters: how every question and note shows it.
+    static func quoted(_ text: String, limit: Int = quotedNameLimit) -> String {
+        QuotedName.clean(text, maximumLength: limit, dropping: [])
+    }
+
     /// "I could not find 'sofa-9' in this layout. Which item did you mean?"
     static func notFound(_ text: String, in place: String, which: String) -> String {
-        "I could not find '\(text.prefix(quotedNameLimit))' \(place). \(which)"
+        "I could not find '\(quoted(text))' \(place). \(which)"
     }
 
     struct Reader {
@@ -142,19 +147,21 @@ public enum EditRequestConversion {
             if ids.contains(name) { return name }
             let notFound = EditRequestConversion.notFound(text, in: "in this layout", which: "Which item did you mean?")
             guard let kind = Self.kind(named: text) else {
-                throw Drop(field: field, problem: "is '\(text)', which names no item in the layout", notFound: notFound)
+                throw Drop(
+                    field: field, problem: "is '\(quoted(text))', which names no item in the layout", notFound: notFound
+                )
             }
             let matches = layout.items.filter { $0.kind == kind }.map(\.id).sorted()
             switch matches.count {
             case 0:
                 throw Drop(
-                    field: field, problem: "is '\(text)', and the layout holds no \(Self.words(kind))",
+                    field: field, problem: "is '\(quoted(text))', and the layout holds no \(Self.words(kind))",
                     notFound: notFound)
             case 1:
                 return matches[0]
             default:
                 throw Drop(
-                    field: field, problem: "is '\(text)', which names \(matches.count) items",
+                    field: field, problem: "is '\(quoted(text))', which names \(matches.count) items",
                     question: "Which \(Self.words(kind)): \(Self.orList(matches))?")
             }
         }
@@ -220,15 +227,17 @@ public enum EditRequestConversion {
             }
         }
 
-        /// Meters, or nil for the default step: no length, or a vague amount. Text that is neither, or a zero length,
+        /// Meters, or nil for the default step: no length, a vague amount, or one the owner's words do not give. Text that is neither, or a zero length,
         /// drops the edit and asks how far.
         func distance(_ text: String?, of itemID: String) throws(Drop) -> Double? {
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             if LengthWords.isVague(text) { return nil }
-            if let meters = LengthWords.parse(text), meters > 0 { return meters }
+            if let meters = LengthWords.parse(text), meters > 0 {
+                return LengthWords.holdsNumber(words) ? meters : nil
+            }
             throw Drop(
-                field: "distance", problem: "is '\(text)', which is not a length",
-                question: "How far should \(itemID) move? I could not read '\(text)' as a length.")
+                field: "distance", problem: "is '\(quoted(text))', which is not a length",
+                question: "How far should \(itemID) move? I could not read '\(quoted(text))' as a length.")
         }
 
         func turnTarget(_ edit: EditWire) throws(Drop) -> TurnTarget {
@@ -261,10 +270,15 @@ public enum EditRequestConversion {
 
         func length(_ text: String?, field: String, of itemID: String) throws(Drop) -> Double? {
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            if let meters = LengthWords.parse(text), meters > 0 { return meters }
+            if let meters = LengthWords.parse(text), meters > 0 {
+                if LengthWords.holdsNumber(words) { return meters }
+                throw Drop(
+                    field: field, problem: "is '\(quoted(text))', which the request does not say",
+                    question: "What size should \(itemID) be?")
+            }
             throw Drop(
-                field: field, problem: "is '\(text)', which is not a length",
-                question: "What size should \(itemID) be? I could not read '\(text)' as a length.")
+                field: field, problem: "is '\(quoted(text))', which is not a length",
+                question: "What size should \(itemID) be? I could not read '\(quoted(text))' as a length.")
         }
 
         /// The size words Core knows, the rest of the owner's words lowercased, and the whole request.
@@ -296,7 +310,7 @@ public enum EditRequestConversion {
                 throw Drop(
                     field: "kind", problem: problem(edit.kind, "is not a kind of furniture"),
                     notFound: edit.kind.map {
-                        "I could not read '\($0.prefix(quotedNameLimit))' as a kind of furniture. What should I add?"
+                        "I could not read '\(quoted($0))' as a kind of furniture. What should I add?"
                     })
             }
             let zoneID = try edit.zoneID.map { (text: String) throws(Drop) -> String in
@@ -308,7 +322,7 @@ public enum EditRequestConversion {
             let pieceID = try edit.pieceID.map { (text: String) throws(Drop) -> String in
                 guard pieceIDs.contains(text) else {
                     throw Drop(
-                        field: "pieceID", problem: "is '\(text)', which names no piece in the catalog",
+                        field: "pieceID", problem: "is '\(quoted(text))', which names no piece in the catalog",
                         notFound: EditRequestConversion.notFound(
                             text, in: "among your pieces", which: "Which piece did you mean?"))
                 }
@@ -319,7 +333,7 @@ public enum EditRequestConversion {
 
         func problem(_ text: String?, _ reason: String) -> String {
             guard let text else { return "is missing" }
-            return "is '\(text)', which \(reason)"
+            return "is '\(quoted(text))', which \(reason)"
         }
 
         // MARK: - Words

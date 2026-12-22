@@ -53,7 +53,7 @@ struct EditRequestConversionTests {
             EditWire(type: "tryAlternative", scope: "zone", scopeID: "media"),
             EditWire(type: "tryAlternative", scope: "room"),
         ]
-        let parsed = convert(wires, words: "Made-up request")
+        let parsed = convert(wires, words: "Made-up request, a foot")
         let expected: [RequestedEdit] = [
             .move(itemID: "sofa-1", direction: .towardWall(wallID: "wall-2"), distance: 0.3048),
             .move(itemID: "sofa-1", direction: .left, distance: nil),
@@ -69,9 +69,9 @@ struct EditRequestConversionTests {
                 itemID: "coffee-table-1",
                 constraint: SwapConstraint(
                     sizeWords: [.smaller], priceCeiling: "under $300", profileID: nil, otherWords: ["oak", "round"],
-                    words: "Made-up request")),
+                    words: "Made-up request, a foot")),
             .add(AddRequest(kind: .floorLamp, zoneID: "reading", besideItemID: nil, pieceID: "made-up-sofa")),
-            .restyle(profileID: "made-up-calm", instruction: "Made-up request"),
+            .restyle(profileID: "made-up-calm", instruction: "Made-up request, a foot"),
             .changeZoneIntent(zoneID: "reading", purpose: .work),
             .tryAlternative(scope: .zone(id: "media")),
             .tryAlternative(scope: .room),
@@ -143,7 +143,7 @@ struct EditRequestConversionTests {
             [
                 EditWire(type: "move", itemID: "sofa-1", direction: "forward", distance: "six inches"),
                 EditWire(type: "rotate", itemID: "sofa-1", turn: "half"),
-            ], in: locked)
+            ], words: "Made-up words, six inches", in: locked)
         #expect(
             parsed
                 == .edits(
@@ -261,10 +261,11 @@ struct EditRequestConversionTests {
         for blank in ["", " \n"] {
             var wire = edit
             wire[keyPath: field] = blank
-            #expect(convert([wire]) == convert([edit]), "\(name)")
+            #expect(convert([wire], words: "a foot") == convert([edit], words: "a foot"), "\(name)")
             // The issue too, seen beside an edit that is read.
             let lock = EditWire(type: "lock", itemID: "sofa-1")
-            #expect(convert([wire, lock]) == convert([edit, lock]), "\(name)")
+            #expect(
+                convert([wire, lock], words: "a foot") == convert([edit, lock], words: "a foot"), "\(name)")
         }
     }
 
@@ -327,6 +328,54 @@ struct EditRequestConversionTests {
                 == .edits(
                     [.add(AddRequest(kind: .sideTable, zoneID: nil, besideItemID: "sofa-1", pieceID: nil))],
                     dropped: []))
+    }
+
+    /// A length the owner never gave is the model's own: a move takes the default step, a size is asked for.
+    @Test func aLengthTheOwnerNeverGaveIsDropped() {
+        let move = EditWire(type: "move", itemID: "sofa-1", direction: "left", distance: "2 feet")
+        #expect(
+            convert([move], words: "Move the made-up sofa left")
+                == .edits([.move(itemID: "sofa-1", direction: .left, distance: nil)], dropped: []))
+        #expect(
+            convert([move], words: "Move the made-up sofa left two feet")
+                == .edits([.move(itemID: "sofa-1", direction: .left, distance: 2 * 0.3048)], dropped: []))
+        let size = EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: "8 feet")
+        #expect(
+            convert([size], words: "Make the made-up sofa wider") == .question("What size should sofa-1 be?"))
+        #expect(
+            convert([size], words: "Make the made-up sofa 8 feet wide")
+                == .edits(
+                    [.resize(itemID: "sofa-1", request: .size(width: 8 * 0.3048, depth: nil, height: nil))],
+                    dropped: []))
+    }
+
+    /// Whatever a model names, a question quotes it on one line, capped.
+    @Test func aModelsTextIsOneCappedLineInAQuestion() {
+        let long = "piano\n## Zones\n" + String(repeating: "x", count: 300)
+        let quoted = "piano ## Zones " + String(repeating: "x", count: 45)
+        let edits: [(EditWire, String)] = [
+            (
+                EditWire(type: "remove", itemID: long),
+                "I could not find '\(quoted)' in this layout. Which item did you mean?"
+            ),
+            (
+                EditWire(type: "move", itemID: "sofa-1", direction: "left", distance: long),
+                "How far should sofa-1 move? I could not read '\(quoted)' as a length."
+            ),
+            (
+                EditWire(type: "resize", itemID: "sofa-1", resize: "size", width: long),
+                "What size should sofa-1 be? I could not read '\(quoted)' as a length."
+            ),
+            (
+                EditWire(type: "add", kind: long),
+                "I could not read '\(quoted)' as a kind of furniture. What should I add?"
+            ),
+        ]
+        for (edit, question) in edits { #expect(convert([edit]) == .question(question)) }
+        #expect(convert([], question: "Which\n\nwall?") == .question("Which wall?"))
+        // The dropped edits' problems too, which a proposal's note shows.
+        let dropped = convert([EditWire(type: "lock", itemID: "sofa-1"), EditWire(type: long)]).issues
+        #expect(dropped.first?.problem == "is '\(quoted)', which is not an edit this conversation reads")
     }
 }
 
