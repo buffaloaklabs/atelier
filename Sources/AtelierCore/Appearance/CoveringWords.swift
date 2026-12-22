@@ -97,7 +97,7 @@ public enum CoveringWords {
     }
 
     /// Typed text cleaned and in double quotes, or `nil` when nothing is left of it.
-    private static func quoted(_ text: String?) -> String? {
+    static func quoted(_ text: String?) -> String? {
         guard let text else { return nil }
         let cleaned = QuotedName.clean(text)
         return cleaned.isEmpty ? nil : "\"\(cleaned)\""

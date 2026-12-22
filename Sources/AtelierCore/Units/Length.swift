@@ -24,6 +24,15 @@ public enum Length {
         return "\(sign)\(feet)′ \(inches)″"
     }
 
+    /// `meters` in inches alone, to the half inch: "5″", "5½″", "30″".
+    public static func inches(_ meters: Double) -> String {
+        guard meters.isFinite else { return "—" }
+        let halves = Int((meters / metersPerInch * 2).rounded())
+        let whole = halves / 2
+        if halves % 2 == 0 { return "\(whole)″" }
+        return whole == 0 ? "½″" : "\(whole)½″"
+    }
+
     /// Parses a length typed by a person and returns meters, or `nil` when the text is not a length.
     ///
     /// Accepts feet and inches (`8'`, `8' 6"`, `8ft 6in`, `102"`, `8′ 6½″`) and a single metric value (`2.5m`,
