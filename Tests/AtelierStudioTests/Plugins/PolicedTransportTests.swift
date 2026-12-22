@@ -202,18 +202,36 @@ struct PolicedTransportTests {
         #expect(base.requests.isEmpty)
     }
 
+    /// Advances the fake clock by `seconds` for each answer, as a slow server would.
+    private struct SlowTransport: HTTPTransport {
+        let base: StandInTransport
+        let clock: FakeClock
+        let seconds: Double
+
+        func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
+            clock.sleep(.seconds(seconds))
+            return try await base.data(for: request)
+        }
+
+        func download(
+            _ url: URL, to file: URL, maximumBytes: Int64, progress: @escaping @Sendable (Double) -> Void
+        ) async throws(TransportError) {
+            try await base.download(url, to: file, maximumBytes: maximumBytes, progress: progress)
+        }
+    }
+
     @Test func oneDeadlineCoversEveryRedirectHop() async throws {
         let base = StandInTransport([
             "https://feeds.example.com/a": Self.redirect(to: "https://feeds.example.com/b"),
             "https://feeds.example.com/b": Self.redirect(to: "https://feeds.example.com/c"),
             "https://feeds.example.com/c": .body(Data("done".utf8)),
         ])
-        // The pacer waits 20 fake seconds between requests: the second hop starts at 20 s of the 30, and a third would
-        // start at 40 s, past the deadline, so it is never sent.
+        // Each answer takes 20 fake seconds: the second hop starts with 10 of the 30 left, and a third would start past
+        // the deadline, so it is never sent.
         let clock = FakeClock()
         let transport = PolicedTransport(
-            base: base, gate: URLGate(hosts: ["feeds.example.com"]),
-            pacer: clock.pacer(requestsPerSecond: 0.05), limits: (1_000_000, 30),
+            base: SlowTransport(base: base, clock: clock, seconds: 20), gate: URLGate(hosts: ["feeds.example.com"]),
+            pacer: clock.pacer(requestsPerSecond: 1), limits: (1_000_000, 30),
             redactor: SecretRedactor(secrets: []), secretHeaderNames: [], clock: { clock.now })
         do {
             _ = try await transport.data(for: HTTPRequest(url: Self.url("https://feeds.example.com/a")))
@@ -224,5 +242,29 @@ struct PolicedTransportTests {
         #expect(base.requests.count == 2)
         // The second hop was given what was left of the deadline, not a fresh 30 seconds.
         #expect(base.requests[1].timeoutSeconds.map { $0 <= 10.5 } == true)
+    }
+
+    /// A store read once every 80 seconds, under a 30-second deadline: each request waits its turn and then has the whole
+    /// deadline, a redirect's hop included (decision 1392).
+    @Test func waitingForThePacersTurnDoesNotUseTheDeadline() async throws {
+        let base = StandInTransport([
+            "https://feeds.example.com/a": .body(Data("a".utf8)),
+            "https://feeds.example.com/b": .body(Data("b".utf8)),
+            "https://feeds.example.com/c": Self.redirect(to: "https://feeds.example.com/a"),
+        ])
+        let clock = FakeClock()
+        let transport = PolicedTransport(
+            base: base, gate: URLGate(hosts: ["feeds.example.com"]),
+            pacer: clock.pacer(requestsPerSecond: 0.0125), limits: (1_000_000, 30),
+            redactor: SecretRedactor(secrets: []), secretHeaderNames: [], clock: { clock.now })
+        let start = clock.now
+        for path in ["a", "b", "c"] {
+            let response = try await transport.data(
+                for: HTTPRequest(url: Self.url("https://feeds.example.com/\(path)")))
+            #expect(response.status == 200)
+        }
+        #expect(base.requests.count == 4)
+        #expect(base.requests.allSatisfy { ($0.timeoutSeconds ?? 0) > 29 })
+        #expect(start.duration(to: clock.now) >= .seconds(239))
     }
 }

@@ -51,29 +51,73 @@ public enum PieceStyleText {
         return "The placed pieces' readings call every style off, so none is marked as closest to your pieces."
     }
 
-    /// The reading in force in words: "Typical of Japandi; compatible with Modern and Retro", or "Off every style".
-    public static func verdicts(_ style: PieceStyle, profiles: [DesignProfile]) -> String {
-        let ids = profiles.map(\.id)
-        let titles = Dictionary(profiles.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
-        let typical = style.typicalProfiles(in: ids).map { title($0, titles) }
-        let compatible = style.compatibleProfiles(in: ids).map { title($0, titles) }
-        var parts: [String] = []
-        if !typical.isEmpty { parts.append("Typical of \(list(typical))") }
-        if !compatible.isEmpty {
-            parts.append((parts.isEmpty ? "Compatible with " : "compatible with ") + list(compatible))
-        }
-        return parts.isEmpty ? "Off every style" : parts.joined(separator: "; ")
+    /// What the STYLE section says of a piece with no reading (decision 1399).
+    public static let noStyle = "No style yet."
+
+    /// What a piece's style is for, the STYLE section's last line (decision 1399). Nothing draws from it.
+    public static let effect =
+        "Used to mark your closest styles and to guide Suggest… and the designer. It doesn't change how the piece looks."
+
+    /// `effect` in full, its help: the closest marks (1061), the notes on locked pieces in the designer's and critic's
+    /// prompts (1065) and Suggest…'s style term (1067).
+    public static let effectHelp =
+        "Marks the styles closest to the pieces placed in a layout, tells the designer what to go with when the piece "
+        + "is locked, and helps rank Suggest… when the layout has no style."
+
+    /// A style's title as the studio shows it of a piece: the profile's own, except the owner's personal profile, which
+    /// is "your taste" to the owner, capitalized when it `starts` a line (decision 1399). Prompts keep the profile's
+    /// title.
+    public static func title(of profile: DesignProfile, starts: Bool) -> String {
+        guard profile.kind == .personal else { return profile.title }
+        return starts ? "Your taste" : "your taste"
     }
 
-    /// Where the reading in force came from: "Your choice.", "Judged from its photo by <model>.", "Judged from a
-    /// picture of its model by <model>."
+    /// The reading in force as a result: "Scandinavian", "Japandi and Retro"; "Not typical of any style" when it only
+    /// goes with some, and "Fits none of the styles" when it calls every style off (decision 1399).
+    public static func headline(_ style: PieceStyle, profiles: [DesignProfile]) -> String {
+        let ids = profiles.map(\.id)
+        let typical = titles(style.typicalProfiles(in: ids), profiles, startsLine: true)
+        if !typical.isEmpty { return list(typical) }
+        return style.compatibleProfiles(in: ids).isEmpty ? "Fits none of the styles" : "Not typical of any style"
+    }
+
+    /// The quieter line under the headline: "Also goes with Coastal, Japandi and Minimalist", or "Goes with …" under a
+    /// headline that names no style; `nil` when the reading calls no style compatible.
+    public static func alsoLine(_ style: PieceStyle, profiles: [DesignProfile]) -> String? {
+        let ids = profiles.map(\.id)
+        let compatible = titles(style.compatibleProfiles(in: ids), profiles, startsLine: false)
+        guard !compatible.isEmpty else { return nil }
+        return (style.typicalProfiles(in: ids).isEmpty ? "Goes with " : "Also goes with ") + list(compatible)
+    }
+
+    /// Where the reading in force came from, and that a judged one needs nothing from the owner (decision 1399):
+    /// "Judged from its photo by Claude Sonnet 5.5. Already in use; change it only if it's wrong.", "Set by you.", or
+    /// "Set by you, in place of the judge's reading."
     public static func origin(_ style: PieceStyle) -> String {
         if style.choice != nil {
-            return style.judged == nil ? "Your choice." : "Your choice, over the judge's reading."
+            return style.judged == nil ? "Set by you." : "Set by you, in place of the judge's reading."
         }
         guard let judged = style.judged else { return "" }
         let what = judged.origin == .modelRender ? "a picture of its model" : "its photo"
-        return "Judged from \(what) by \(judged.model)."
+        return "Judged from \(what) by \(ModelNameText.readable(judged.model)). Already in use; change it only if it's "
+            + "wrong."
+    }
+
+    /// The menu that marks styles: "Change…" over a reading, "Set It Myself…" with none (decision 1399).
+    public static func changeLabel(_ style: PieceStyle?) -> String {
+        style == nil ? "Set It Myself…" : "Change…"
+    }
+
+    /// The button that removes the owner's choice, by what shows once it is gone; `nil` with no choice.
+    public static func clearLabel(_ style: PieceStyle?) -> String? {
+        guard let style, style.choice != nil else { return nil }
+        return style.judged == nil ? "Clear My Choice" : "Use the Judge's Reading"
+    }
+
+    /// The judge's button: "Judge Again" once there is a judged reading, else "Judge Style", with "…" when it asks for
+    /// the model first (decision 1069).
+    public static func judgeLabel(_ style: PieceStyle?, asksForModel: Bool) -> String {
+        (style?.judged == nil ? "Judge Style" : "Judge Again") + (asksForModel ? "…" : "")
     }
 
     /// Words joined as a person lists them.
@@ -83,6 +127,12 @@ public enum PieceStyleText {
         case 1: words[0]
         default: words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1]
         }
+    }
+
+    /// The titles of `ids` among `profiles`, the first as the line's start when it is one.
+    private static func titles(_ ids: [String], _ profiles: [DesignProfile], startsLine: Bool) -> [String] {
+        ids.compactMap { id in profiles.first { $0.id == id } }
+            .enumerated().map { title(of: $1, starts: startsLine && $0 == 0) }
     }
 
     private static func title(_ id: String, _ titles: [String: String]) -> String {

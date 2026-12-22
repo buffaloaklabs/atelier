@@ -512,13 +512,13 @@ struct LayoutSolverTests {
 
     @Test func anchorsComeAfterWhatTheyFace() throws {
         let (_, intent, kept) = try IntentFixtures.load("living-rect--family-movie-nights")
-        let order = PlacementOrder.order(intent, kept: kept).map(\.id)
+        let order = SolverPlacementOrder.order(intent, kept: kept).map(\.id)
         // The sofa faces the TV, which stands on its stand: both come first. The rug waits for what stands on it.
         #expect(Array(order.prefix(3)) == ["tv-stand-1", "tv-1", "sofa-1"], "\(order)")
         #expect(order.firstIndex(of: "rug-1")! > order.firstIndex(of: "coffee-table-1")!)
         let (_, party, _) = try IntentFixtures.load("living-dining-open--dinner-party-hosts")
         // The sofa faces the coffee table that stands in front of it: the anchor goes first.
-        #expect(PlacementOrder.order(party, kept: []).first?.id == "sofa-1")
+        #expect(SolverPlacementOrder.order(party, kept: []).first?.id == "sofa-1")
     }
 
     @Test func sameSeedSameOutput() throws {

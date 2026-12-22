@@ -52,6 +52,9 @@
             #expect(model.session?.profile?.id == "owner")
             #expect(model.activeStyleName == "The owner's taste")
             #expect(model.fitProfile?.id == "owner")
+            // Of the pieces' styles it is "your taste" (decision 1399), while prompts read the profile's own title.
+            #expect(model.styleTitles["owner"] == "your taste")
+            #expect(model.pieceStyleProfiles.last?.title == "The owner's taste")
         }
 
         /// The studio's loader reads the learned targets of the data directory, which alone make a personal profile

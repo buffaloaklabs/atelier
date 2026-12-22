@@ -9,6 +9,7 @@ import UIKit
 struct DrawingRoomVisionApp: App {
     @State private var model: HeadsetModel
     @State private var tracking = RoomTracking()
+    @State private var pieceTracking = PieceTracking()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -38,7 +39,7 @@ struct DrawingRoomVisionApp: App {
         .defaultSize(width: 520, height: 560)
 
         ImmersiveSpace(id: RoomImmersiveView.spaceID) {
-            RoomImmersiveView(model: model, tracking: tracking)
+            RoomImmersiveView(model: model, tracking: tracking, pieceTracking: pieceTracking)
         }
         .immersionStyle(selection: .constant(.mixed), in: .mixed)
     }
