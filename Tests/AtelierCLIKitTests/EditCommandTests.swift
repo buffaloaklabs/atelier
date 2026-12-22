@@ -316,5 +316,51 @@
             #expect(try credits(mayShow: true) == ["   Products from Example Loft"])
             #expect(try credits(mayShow: false).isEmpty)
         }
+
+        /// Where the layout ignores a finding, the score line says how many and what the layout would be without them,
+        /// in `atelier check`'s words; with none it says nothing of them.
+        @Test func anIgnoredFindingIsCountedAsCheckCountsIt() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let loader = InputLoader()
+            let room = try PreparedRoom(try loader.room("living-rect"))
+            var layout = try loader.layout("chair-in-door-swing", roomArgument: "living-rect", room: room.room)
+            let plain = RuleCatalog.standard.evaluate(prepared: room, layout: layout)
+            let index = try #require(plain.findings.firstIndex { $0.ruleID == "doorSwingClear" && $0.canBeIgnored })
+            let identity = try #require(plain.findingIdentities[index])
+            layout.ignoredFindings = [
+                try #require(
+                    IgnoredFinding(
+                        plain.findings[index], identity: identity,
+                        note: "made-up private note", at: Date(timeIntervalSince1970: 1_797_883_200)))
+            ]
+            let path = data.appending(path: "ignored.layout.json")
+            try ContractCoding.encoder.encode(layout.validated(in: room.room)).write(to: path)
+            func score(_ distance: String, _ direction: String, layout: String) async throws -> (
+                line: String, text: String
+            ) {
+                let move =
+                    #"{"edits": [{"type": "move", "itemID": "armchair-1", "direction": "\#(direction)", "distance": "\#(distance)"}]}"#
+                let (console, _) = try await Self.run(
+                    ["--request", "Move the made-up chair \(distance) \(direction)", "--no-fallback"], data: data,
+                    models: ["pcc": ScriptedLanguageModel(responses: [move])], layout: layout)
+                let line = console.outputText.split(separator: "\n").first { $0.contains("Score ") }
+                return (String(try #require(line, "\(console.outputText)")), console.outputText)
+            }
+
+            let kept = try await score("3 inches", "right", layout: path.path)
+            #expect(kept.line.contains(" · 1 ignored, soft score "), "\(kept.line)")
+            #expect(kept.line.hasSuffix(" and INVALID without them"), "\(kept.line)")
+            #expect(!kept.line.contains("fails a hard rule"), "\(kept.line)")
+            let worse = try await score("3 inches", "left", layout: path.path)
+            #expect(worse.line.contains(", fails a hard rule · 0 ignored, soft score "), "\(worse.line)")
+            #expect(worse.line.hasSuffix(" and INVALID without them"), "\(worse.line)")
+            #expect(worse.text.contains("New hard failure: "), "\(worse.text)")
+            #expect(worse.text.contains("Worse than when you ignored it"), "\(worse.text)")
+            #expect(!worse.text.contains("private note"))
+
+            let without = try await score("3 inches", "left", layout: "chair-in-door-swing")
+            #expect(!without.text.lowercased().contains("ignored"), "\(without.text)")
+        }
     }
 #endif

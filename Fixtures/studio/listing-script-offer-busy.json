@@ -1,0 +1,27 @@
+{
+  "generator" : "running",
+  "kind" : "armchair",
+  "page" : "listings/pages/jsonld-product-3dmodel.page.json",
+  "photoStats" : [
+    {
+      "borderWhiteness" : 0.99,
+      "coverage" : 0.35,
+      "pixelHeight" : 1200,
+      "pixelWidth" : 1200
+    }
+  ],
+  "reading" : {
+    "instruction" : "Isolate the lounge chair; remove the side table and the plant.",
+    "keep" : [1],
+    "needsEdit" : false
+  },
+  "spentUSD" : 1.2,
+  "subjects" : [
+    [
+      { "height" : 0.5, "number" : 1, "share" : 0.14, "width" : 0.4, "x" : 0.28, "y" : 0.3 },
+      { "height" : 0.45, "number" : 2, "share" : 0.04, "width" : 0.16, "x" : 0.07, "y" : 0.35 },
+      { "height" : 0.25, "number" : 3, "share" : 0.02, "width" : 0.2, "x" : 0.72, "y" : 0.55 }
+    ]
+  ],
+  "withoutPageModels" : true
+}

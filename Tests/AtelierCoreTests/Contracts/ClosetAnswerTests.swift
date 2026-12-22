@@ -182,7 +182,8 @@ struct ClosetAnswerTests {
 
     @Test func closetAnswersRoundTripAndTakeTheClosetHistoryVersion() throws {
         #expect(HistoryEntry.closetSchemaVersion == 16)
-        #expect(HistoryEntry.currentSchemaVersion == 16)
+        #expect(HistoryEntry.closetSchemaVersion < HistoryEntry.currentSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == 17)
         let door = NewClosetDoor(wallID: "wall-2", offset: 1.0, width: 0.8, height: RoomAnswer.standardDoorHeight)
         let answers: [(RoomAnswer, Set<String>)] = [
             (.addCloset(ClosetSamples.hallCloset(), door: door), ["type", "closet", "door"]),
@@ -229,11 +230,11 @@ struct ClosetAnswerTests {
             roomAnswer: .removeCloset(closetID: "closet-1"), actor: .user)
         try store.append(line)
         #expect(try store.history() == [line])
-        line.schemaVersion = HistoryEntry.closetSchemaVersion + 1
+        line.schemaVersion = HistoryEntry.currentSchemaVersion + 1
         try store.append(line)
         #expect(
             throws: ProjectStoreError.newerSchemaVersion(
-                file: "history.jsonl line 2", found: HistoryEntry.closetSchemaVersion + 1,
+                file: "history.jsonl line 2", found: HistoryEntry.currentSchemaVersion + 1,
                 supported: HistoryEntry.currentSchemaVersion)
         ) {
             try store.history()

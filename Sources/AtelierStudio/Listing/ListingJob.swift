@@ -92,12 +92,18 @@ public struct GenerationConsent: Sendable, Equatable {
     public let options: GenerationOptions
     /// The hand the photo's words name, which the generated model will show (decision 543).
     public let photoHand: Handedness?
+    /// How `photo` was prepared, when it is a prepared image rather than the photo chosen (decision 1334).
+    public let input: GenerationInput?
 
-    fileprivate init(photo: URL, estimate: Money, options: GenerationOptions, photoHand: Handedness? = nil) {
+    fileprivate init(
+        photo: URL, estimate: Money, options: GenerationOptions, photoHand: Handedness? = nil,
+        input: GenerationInput? = nil
+    ) {
         self.photo = photo
         self.estimate = estimate
         self.options = options
         self.photoHand = photoHand
+        self.input = input
     }
 }
 
@@ -154,6 +160,13 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
     case modelUnusable(String)
     /// A generation of this product is pending already, so none is submitted (decision 612): the search waits for it.
     case alreadyGenerating
+    /// A paid edit of the photo gave no image (decision 1337). `submitted` says the service has, or may have, the task;
+    /// a cancel before that is `canceled`.
+    case photoEdit(GenerationError, submitted: Bool)
+    /// A consent to a paid edit was used already, so nothing more is reserved or sent (decision 1337).
+    case photoEditRepeated
+    /// A paid edit's image arrived and could not be read; its cost is settled (decision 1337).
+    case editedPhotoUnreadable
 
     /// What a page with no product to read leaves the owner, which `noProduct` says after its reason.
     public static let fallback =
@@ -173,6 +186,9 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
         case .modelUnusable(let reason): reason
         case .alreadyGenerating:
             "A model of this product is being generated already; Drawing Room uses it rather than pay again."
+        case .photoEdit(let error, let submitted): PhotoInstructionText.editFailure(error, submitted: submitted)
+        case .photoEditRepeated: PhotoInstructionText.editRepeatedLine
+        case .editedPhotoUnreadable: PhotoInstructionText.editUnreadableLine
         }
     }
 }
@@ -186,21 +202,24 @@ public actor ListingJob {
     public static let maximumPhotoBytes: Int64 = 20 * 1024 * 1024
 
     public let url: URL
-    private let services: ListingServices
+    let services: ListingServices
     /// The job's work folder, which the placing step's end may move (decision 644).
     private let folder: Mutex<URL>
-    private var workFolder: URL { folder.withLock { $0 } }
+    var workFolder: URL { folder.withLock { $0 } }
     private let now: @Sendable () -> Date
-    private var review: ListingReview?
+    var review: ListingReview?
     private var droppedIdentifiers: [ProductIdentifier]?
     /// The last generation offered, which `confirm(photo:)` reads.
-    private var lastOffer: GenerationOffer?
+    var lastOffer: GenerationOffer?
     /// Each downloaded photo's address on the page, so its words reach the match (decision 543).
-    private var downloadedSources: [URL: URL] = [:]
+    var downloadedSources: [URL: URL] = [:]
     /// The owner's photos copied so far, which numbers each copy so none overwrites another (decision 1280).
     private var ownPhotoCopies = 0
     /// The last addition of the owner's photos, which the next awaits (decision 1280).
     private var ownPhotoAddition: Task<GenerationOffer?, Never>?
+    /// Each photo's objects, marked photo and readings, by the photo's file, and the preparations made
+    /// (`ListingJob+PhotoPreparation`; decision 1334).
+    var photoPreparation = PhotoPreparationState()
 
     public init(url: URL, services: ListingServices, workFolder: URL, now: @escaping @Sendable () -> Date = { Date() })
     {
@@ -319,7 +338,7 @@ public actor ListingJob {
         return ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
     }
 
-    private var productName: String {
+    var productName: String {
         review?.proposal.name ?? review?.listing.name ?? url.host() ?? "Product"
     }
 
@@ -605,14 +624,18 @@ public actor ListingJob {
     // MARK: Generating
 
     /// The owner's consent to generate from photo `index` of the last offer at its price; `nil` when there is no such
-    /// photo.
-    public func confirm(photo index: Int, options: GenerationOptions = GenerationOptions()) -> GenerationConsent? {
+    /// photo. With `prepared`, a preparation of that photo, the prepared image is sent and recorded, the hand still
+    /// read from the photo's words; a preparation of another photo is refused (decision 1334).
+    public func confirm(
+        photo index: Int, prepared: PreparedPhoto? = nil, options: GenerationOptions = GenerationOptions()
+    ) -> GenerationConsent? {
         guard let offer = lastOffer, offer.photos.indices.contains(index), let generator = services.generator else {
             return nil
         }
+        if let prepared, prepared.source != offer.photos[index] { return nil }
         return GenerationConsent(
-            photo: offer.photos[index], estimate: generator.estimate(options), options: options,
-            photoHand: offer.match(at: index)?.photoHand)
+            photo: prepared?.file ?? offer.photos[index], estimate: generator.estimate(options), options: options,
+            photoHand: offer.match(at: index)?.photoHand, input: prepared?.input)
     }
 
     /// Generates the model the owner consented to: reserved against the cap, recorded as pending before the task is
@@ -637,7 +660,8 @@ public actor ListingJob {
                 photo: consent.photo, options: consent.options, estimate: consent.estimate,
                 product: RecordedSubmission.Product(
                     identifiers: identifiers, name: productName, maker: review?.listing.maker,
-                    productURL: review?.listing.productURL ?? url.absoluteString, photoHand: consent.photoHand),
+                    productURL: review?.listing.productURL ?? url.absoluteString, photoHand: consent.photoHand,
+                    input: consent.input),
                 generator: generator, spending: spending, catalog: services.catalog, now: now()
             ).pending
         } catch {
@@ -755,7 +779,8 @@ public actor ListingJob {
                 at: now()),
             working: prepared.working, full: prepared.full, frontTurn: generated.frontTurnDegrees,
             identifiers: pending.identifiers.compactMap(ProductIdentifier.init(key:)), name: pending.name,
-            maker: pending.maker, productURL: pending.productURL, modelHand: pending.photoHand)
+            maker: pending.maker, productURL: pending.productURL, modelHand: pending.photoHand,
+            generationInput: pending.input)
         try? services.catalog.removePending(taskID: pending.taskID)
         if let id = pending.ledgerReservationID {
             try? services.catalog.removePending(taskID: "unconfirmed-\(id.uuidString.lowercased())")
@@ -798,7 +823,8 @@ public actor ListingJob {
     private func catalog(
         provenance: CatalogProvenance, working: URL, full: URL?, frontTurn: Double,
         identifiers givenIdentifiers: [ProductIdentifier]? = nil, name givenName: String? = nil,
-        maker givenMaker: String? = nil, productURL givenURL: String? = nil, modelHand: Handedness? = nil
+        maker givenMaker: String? = nil, productURL givenURL: String? = nil, modelHand: Handedness? = nil,
+        generationInput: GenerationInput? = nil
     ) throws(ListingFailure) -> CatalogEntry {
         let proposal = review?.proposal
         var dimensions: ItemSize?
@@ -812,7 +838,8 @@ public actor ListingJob {
             maker: givenMaker ?? proposal?.maker ?? review?.listing.maker, dimensions: dimensions, price: priceSighting,
             productURL: givenURL ?? review?.listing.productURL ?? url.absoluteString,
             photoURLs: (review?.listing.photos ?? []).map(\.absoluteString), provenance: provenance,
-            frontTurnDegrees: frontTurn, selection: review?.listing.selection, modelHand: modelHand)
+            frontTurnDegrees: frontTurn, selection: review?.listing.selection, modelHand: modelHand,
+            generationInput: generationInput)
         do {
             return try services.catalog.add(draft, workingModel: working, fullModel: full, photos: [])
         } catch {

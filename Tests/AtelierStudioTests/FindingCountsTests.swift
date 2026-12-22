@@ -45,4 +45,14 @@ struct FindingCountsTests {
         #expect(counts.hard == 1)
         #expect(counts.soft == 2)
     }
+
+    @Test func countsKeepIgnoredApart() throws {
+        let (room, plain, ignored) = try IgnoredFixture.ignoredSwing()
+        let before = FindingCounts(report: IgnoredFixture.report(room, plain))
+        let after = FindingCounts(report: IgnoredFixture.report(room, ignored))
+        #expect(before.hard == 1 && before.ignored == 0)
+        #expect(after.hard == 0 && after.ignored == 1)
+        #expect(after.passing == before.passing && after.soft == before.soft)
+        #expect(after.total == before.total - 1)
+    }
 }

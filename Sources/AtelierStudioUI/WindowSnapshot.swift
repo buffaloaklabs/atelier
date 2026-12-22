@@ -19,7 +19,8 @@
 
         /// Writes the window's content view to `url` as PNG, creating its folder when needed, with the sheet the
         /// window shows, if any, drawn over it where it stands, and a sheet that sheet shows over both (the Catalogs
-        /// pane's Update… sheet over the pane, decision 1033).
+        /// pane's Update… sheet over the pane, decision 1033). A popover, a child window, is drawn over it all, clipped
+        /// to the window (decision 1415).
         @MainActor
         static func write(_ window: NSWindow, to url: URL) throws {
             let scale = window.backingScaleFactor
@@ -30,8 +31,9 @@
                 sheets.append(sheet)
                 holder = sheet
             }
-            for sheet in sheets {
-                let over = try picture(of: sheet, scale: scale)
+            let popovers = ([window] + sheets).flatMap { $0.childWindows ?? [] }.filter(\.isVisible)
+            for sheet in sheets + popovers {
+                let over = try picture(of: sheet, scale: scale, isPopover: popovers.contains(sheet))
                 guard let space = CGColorSpace(name: CGColorSpace.sRGB),
                     let context = CGContext(
                         data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -54,9 +56,10 @@
             try data.write(to: url)
         }
 
-        /// The window's frame view, drawn by its layers at `scale`.
+        /// The window's frame view, drawn by its layers at `scale`. A popover's own backing is the window server's, so
+        /// a rounded box in the window's background color stands for it.
         @MainActor
-        static func picture(of window: NSWindow, scale: CGFloat) throws -> CGImage {
+        static func picture(of window: NSWindow, scale: CGFloat, isPopover: Bool = false) throws -> CGImage {
             // The frame view holds the content, the toolbar and the sidebar's list; `cacheDisplay` leaves out what
             // draws in layers of its own, such as a sidebar's rows, so the layer tree is rendered instead.
             guard let view = window.contentView?.superview ?? window.contentView, let layer = view.layer else {
@@ -69,16 +72,48 @@
                     data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { throw SnapshotError.noContent }
-            context.setFillColor(NSColor.windowBackgroundColor.cgColor)
-            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             context.scaleBy(x: scale, y: scale)
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                context.setFillColor(NSColor.windowBackgroundColor.cgColor)
+                context.setStrokeColor(NSColor.separatorColor.cgColor)
+            }
+            if isPopover, let content = window.contentView {
+                let box = CGPath(
+                    roundedRect: content.convert(content.bounds, to: nil), cornerWidth: 10, cornerHeight: 10,
+                    transform: nil)
+                context.addPath(box)
+                context.drawPath(using: .fillStroke)
+            } else {
+                context.fill(view.bounds)
+            }
             if !layer.contentsAreFlipped() && view.isFlipped {
                 context.translateBy(x: 0, y: view.bounds.height)
                 context.scaleBy(x: 1, y: -1)
             }
-            withSceneViewPictures(under: view) { layer.render(in: context) }
+            if isPopover, let hosted = hostedContent(of: window), let hostedLayer = hosted.layer {
+                let frame = hosted.convert(hosted.bounds, to: view)
+                // Rendered alone, a flipped view's layer needs the turn its parent's render would have given it.
+                let turns = hosted.isFlipped && !view.isFlipped
+                context.translateBy(x: frame.minX, y: turns ? frame.maxY : frame.minY)
+                if turns { context.scaleBy(x: 1, y: -1) }
+                hostedLayer.render(in: context)
+            } else {
+                withSceneViewPictures(under: view) { layer.render(in: context) }
+            }
             guard let image = context.makeImage() else { throw SnapshotError.encoding }
             return image
+        }
+
+        /// The view a popover's controller holds, without the glass the popover draws behind it.
+        @MainActor
+        private static func hostedContent(of popover: NSWindow) -> NSView? {
+            var queue = popover.contentView.map { [$0] } ?? []
+            while !queue.isEmpty {
+                let view = queue.removeFirst()
+                if String(describing: type(of: view)).contains("HostingView") { return view }
+                queue += view.subviews
+            }
+            return nil
         }
 
         /// Lays each SceneKit view's own snapshot under `root` over its view as a layer of its own while `draw` runs: a

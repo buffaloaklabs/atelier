@@ -37,6 +37,9 @@ public struct PendingGeneration: Codable, Sendable, Equatable {
     public var entryID: String?
     /// The words a retexture was given, so trying the same again downloads it rather than paying twice.
     public var prompt: String?
+    /// How the photo sent was prepared, when it was (decision 1331); its image is kept as
+    /// `catalog/pending/inputs/<preparedSHA256>.png` until the last record naming it is removed. Absent otherwise.
+    public var input: GenerationInput?
 
     public enum Purpose: String, Codable, Sendable, Equatable {
         case retexture

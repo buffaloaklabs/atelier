@@ -8,6 +8,7 @@
     /// (soft), "Hard" or "Soft · 0.62" on the right, and each finding's subject under it, a finding after the first of
     /// its rule in decision 296's shape.
     struct FindingCard: View {
+        let model: StudioModel
         let lines: [InspectorText.FindingLine]
         @Environment(\.studioColors) private var colors
 
@@ -41,6 +42,8 @@
                     }
                     ForEach(lines.indices, id: \.self) { index in
                         FindingSubject(change: lines[index].change)
+                            .modifier(
+                                IgnoreOffer(model: model, change: lines[index].change, showsButton: true))
                     }
                 }
                 .padding(.vertical, 9)
@@ -103,6 +106,8 @@
     /// One passing finding in the fold: a check in the ring's pass color, its rule and measured value, its score.
     /// A row after the first of its rule leaves the rule's name to that row (decision 296).
     struct FindingRow: View {
+        /// What Ignore… acts on; `nil` offers none, for a finding of a layout that is not the session's.
+        let model: StudioModel?
         let change: ReportDelta.FindingChange
         var namesRule = true
         @Environment(\.studioColors) private var colors
@@ -111,37 +116,46 @@
 
         var body: some View {
             if let finding {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    statusSymbol(finding)
-                        .frame(width: 14)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            if namesRule {
-                                Text(InspectorText.ruleName(finding.ruleID))
-                                    .font(.callout)
-                                    .foregroundStyle(colors.text)
-                                    .lineLimit(2)
-                            }
-                            if let label = InspectorText.change(change.change) {
-                                Text(label.uppercased())
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(FindingRow.badgeColor(change.change, colors: colors))
-                            }
-                        }
-                        FindingRow.subjectText(finding, change: change, colors: colors)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 4)
-                    Text(trailing(finding))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(colors.secondaryText)
-                        .lineLimit(1)
+                if let model {
+                    line(finding).modifier(IgnoreOffer(model: model, change: change))
+                } else {
+                    line(finding)
                 }
-                .help(
-                    finding.message.isEmpty
-                        ? finding.ruleID.rawValue : "\(finding.message) (\(finding.ruleID.rawValue))")
             }
+        }
+
+        private func line(_ finding: RuleFinding) -> some View {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                statusSymbol(finding)
+                    .frame(width: 14)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if namesRule {
+                            Text(InspectorText.ruleName(finding.ruleID))
+                                .font(.callout)
+                                .foregroundStyle(colors.text)
+                                .lineLimit(2)
+                        }
+                        if let label = InspectorText.change(change.change) {
+                            Text(label.uppercased())
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(FindingRow.badgeColor(change.change, colors: colors))
+                        }
+                    }
+                    FindingRow.subjectText(finding, change: change, colors: colors)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Text(trailing(finding))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(colors.secondaryText)
+                    .lineLimit(1)
+            }
+            .help(
+                finding.message.isEmpty
+                    ? finding.ruleID.rawValue : "\(finding.message) (\(finding.ruleID.rawValue))"
+            )
         }
 
         @ViewBuilder
@@ -153,6 +167,8 @@
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(colors.soft)
             case (.deferred, _):
                 Image(systemName: "arrow.uturn.down.circle").foregroundStyle(colors.secondaryText)
+            case (.ignored, _):
+                Image(systemName: "eye.slash").foregroundStyle(colors.secondaryText)
             case (.pass, _):
                 Image(systemName: "checkmark").foregroundStyle(colors.ringPass)
             case (.notApplicable, _):
@@ -192,6 +208,8 @@
 
         /// The score, or its change: "0.80 → 0.62"; a hard finding has no score and shows its status.
         private func trailing(_ finding: RuleFinding) -> String {
+            // Before the score, which an ignored finding has and which counts for nothing.
+            if finding.status == .ignored { return "ignored" }
             if let before = change.before?.score, let after = change.after?.score, change.change != .unchanged {
                 return "\(InspectorText.score(before)) → \(InspectorText.score(after))"
             }
@@ -200,6 +218,7 @@
             case .pass: return "pass"
             case .fail: return "fail"
             case .deferred: return "deferred"
+            case .ignored: return "ignored"
             case .notApplicable: return "—"
             }
         }

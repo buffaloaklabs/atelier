@@ -4,15 +4,15 @@ import Foundation
 /// What the taste log keeps of a layout: what Core measured, never the layout itself. A fit or a measure of agreement
 /// reads these, so neither needs the layout's file, and both survive the layout's deletion (decision 1243).
 public struct TasteSnapshot: Codable, Sendable, Equatable {
-    /// The SHA-256 of the layout as `ContractCoding.encoder` writes it, which tells one layout from another and an
+    /// The SHA-256 of the layout, without its ignored findings, as `ContractCoding.encoder` writes it, which tells one layout from another and an
     /// edited one from itself.
     public var digest: String
     /// The profile the layout's provenance names; `nil` with none.
     public var profileID: String?
     public var readings: TendencyReadings
-    /// The soft score evaluated with no profile, so layouts of different styles are on one scale.
+    /// The soft score evaluated with no profile and nothing ignored, so all layouts are on one scale.
     public var plainScore: Double
-    /// Each soft rule's score by its ID, with no profile; a rule with nothing to judge in the layout is left out.
+    /// Each soft rule's score by its ID, evaluated the same way; a rule with nothing to judge in the layout is left out.
     public var ruleScores: [String: Double]
 
     public init(
@@ -26,18 +26,21 @@ public struct TasteSnapshot: Codable, Sendable, Equatable {
         self.ruleScores = ruleScores
     }
 
-    /// The digest of `layout`. A layout read back from its file has the digest it had when written.
+    /// The digest of `layout`. Ignoring a finding leaves it as it was: that settles one finding and is no new opinion of
+    /// the layout, so a rating still stands. A layout read back from its file has the digest it had when written.
     public static func digest(of layout: Layout) -> String {
+        // Only a layout with ignores is stripped, since that also sets its version.
+        let layout = layout.ignoredFindings == nil ? layout : layout.withoutIgnoredFindings()
         // A layout holds nothing the encoder refuses but a number that is not finite, which validation reports. Such a
         // layout has the digest of no bytes, and `make(room:layout:)` throws before it gives one.
-        SHA256Digest.hex(of: (try? ContractCoding.encoder.encode(layout)) ?? Data())
+        return SHA256Digest.hex(of: (try? ContractCoding.encoder.encode(layout)) ?? Data())
     }
 
     /// `layout` measured in `room`, both validated first. It runs every rule, so call it off the main actor.
     public static func make(room: Room, layout: Layout) throws(ValidationError) -> TasteSnapshot {
         let prepared = try PreparedRoom(room)
         let validated = try layout.validated(in: prepared.room)
-        let report = RuleCatalog.standard.evaluate(prepared: prepared, layout: validated, mode: .scores)
+        let report = RuleCatalog.standard.evaluate(prepared: prepared, layout: validated, mode: .scores, ignores: .none)
         var ruleScores: [String: Double] = [:]
         for summary in report.summaries where summary.severity != .hard {
             ruleScores[summary.ruleID.rawValue] = summary.score

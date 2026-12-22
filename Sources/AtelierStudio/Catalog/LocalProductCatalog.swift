@@ -4,8 +4,9 @@ import Foundation
 /// The local model catalog: `ATELIER_DATA_DIR/catalog/`, shared across houses (decision 430).
 ///
 /// `<id>/entry.json` (`CatalogEntry`), `<id>/model.usdz`, `<id>/model.full.usdz` when there is one, and
-/// `<id>/photos/<n>.<ext>`; `pending/<taskID>.json` holds paid generations not yet downloaded, and `queue/` the pages
-/// Send to Drawing Room captured (decision 501). A new entry is written
+/// `<id>/photos/<n>.<ext>`, with `<id>/photos/generation-input.png` when its model's photo was prepared (decision 1331);
+/// `pending/<taskID>.json` holds paid generations not yet downloaded, `pending/inputs/<sha256>.png` the prepared photos
+/// they were sent, and `queue/` the pages Send to Drawing Room captured (decision 501). A new entry is written
 /// whole into a hidden temporary folder in `catalog/` and renamed into place; a changed `entry.json` is written through
 /// a temporary file and a rename. `catalog/` and each entry folder must be real folders, not links, and `entry.json`
 /// at most 1 MiB. A model is copied in under `PieceCatalog`'s rules for a dropped model (a regular `.usdz` file
@@ -16,6 +17,8 @@ public struct LocalProductCatalog: ProductCatalogStoring {
     public static let maximumEntryBytes: Int64 = 1024 * 1024
     static let entryFile = "entry.json"
     static let pendingFolder = "pending"
+    /// The prepared photos kept for pending generations, in `pending/`: never a record (decision 1331).
+    static let inputsFolder = "inputs"
     /// Send to Drawing Room's waiting products (`ListingQueue`; decision 501): never an entry.
     static let queueFolder = "queue"
     /// The folders in `catalog/` that are not entries, whose names no entry takes.
@@ -161,6 +164,7 @@ public struct LocalProductCatalog: ProductCatalogStoring {
                 throw .notAModel(path: model.path, reason: error.description)
             }
         }
+        let keptInput = draft.generationInput.flatMap { input(sha256: $0.preparedSHA256) }
         let date = now()
         let temporary = url.appending(path: ".adding-\(UUID().uuidString)")
         do {
@@ -179,20 +183,30 @@ public struct LocalProductCatalog: ProductCatalogStoring {
                     at: fullModel.resolvingSymlinksInPath(),
                     to: temporary.appending(path: CatalogEntry.fullModelFileName))
             }
-            if !photos.isEmpty {
-                let folder = temporary.appending(path: CatalogEntry.photosFolder)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-                for (index, photo) in photos.enumerated() {
-                    let resolved = photo.resolvingSymlinksInPath()
-                    guard FileKind.of(resolved) == .regular else { continue }
-                    let ext = LocalProductCatalog.photoExtension(resolved.pathExtension)
-                    let name = "\(CatalogEntry.photosFolder)/\(index + 1).\(ext)"
-                    try FileManager.default.copyItem(at: resolved, to: temporary.appending(path: name))
-                    photoFiles.append(name)
-                }
+            if !photos.isEmpty || keptInput != nil {
+                try FileManager.default.createDirectory(
+                    at: temporary.appending(path: CatalogEntry.photosFolder), withIntermediateDirectories: false)
+            }
+            for (index, photo) in photos.enumerated() {
+                let resolved = photo.resolvingSymlinksInPath()
+                guard FileKind.of(resolved) == .regular else { continue }
+                let ext = LocalProductCatalog.photoExtension(resolved.pathExtension)
+                let name = "\(CatalogEntry.photosFolder)/\(index + 1).\(ext)"
+                try FileManager.default.copyItem(at: resolved, to: temporary.appending(path: name))
+                photoFiles.append(name)
             }
         } catch {
             throw .writeFailed(path: temporary.path, reason: error.localizedDescription)
+        }
+        // The prepared photo the model was generated from, kept since it was sent; when it is gone, the record is
+        // cataloged without its file (decision 1331).
+        var generationInput = draft.generationInput
+        generationInput?.preparedFile = nil
+        if let keptInput,
+            (try? FileManager.default.copyItem(
+                at: keptInput, to: temporary.appending(path: GenerationInput.preparedFileName))) != nil
+        {
+            generationInput?.preparedFile = GenerationInput.preparedFileName
         }
         let entry = CatalogEntry(
             id: id, identifiers: identifiers.map(\.key), name: draft.name, maker: draft.maker,
@@ -201,8 +215,8 @@ public struct LocalProductCatalog: ProductCatalogStoring {
             modelFile: CatalogEntry.modelFileName,
             fullModelFile: fullModel == nil ? nil : CatalogEntry.fullModelFileName,
             frontTurnDegrees: draft.frontTurnDegrees, planOutline: draft.planOutline,
-            outlineBounds: draft.outlineBounds, selection: draft.selection, modelHand: draft.modelHand, createdAt: date,
-            updatedAt: date)
+            outlineBounds: draft.outlineBounds, selection: draft.selection, modelHand: draft.modelHand,
+            generationInput: generationInput, createdAt: date, updatedAt: date)
         try writeEntry(entry, in: temporary)
         guard rename(temporary.path, destination.path) == 0 else {
             throw .writeFailed(path: destination.path, reason: String(cString: strerror(errno)))
@@ -287,17 +301,10 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         guard PendingGeneration.isValidTaskID(pending.taskID) else {
             throw .invalid("'\(pending.taskID)' cannot name a pending generation")
         }
-        try prepareFolder()
-        switch FileKind.of(pendingURL) {
-        case .directory: break
-        case .missing:
-            do {
-                try FileManager.default.createDirectory(at: pendingURL, withIntermediateDirectories: false)
-            } catch {
-                throw .writeFailed(path: pendingURL.path, reason: error.localizedDescription)
-            }
-        default: throw .writeFailed(path: pendingURL.path, reason: "pending/ is not a real folder")
+        if let issues = pending.input?.issues(at: "/input"), !issues.isEmpty {
+            throw .invalid(issues.map(\.description).joined(separator: "; "))
         }
+        try preparePendingFolder()
         let file = pendingURL.appending(path: "\(pending.taskID).json")
         do {
             try (ContractCoding.encoder.encode(pending) + Data("\n".utf8)).write(to: file, options: [.atomic])
@@ -320,6 +327,7 @@ public struct LocalProductCatalog: ProductCatalogStoring {
             else { continue }
             if pending.expiresAt <= now {
                 try? FileManager.default.removeItem(at: file)
+                if let digest = pending.input?.preparedSHA256 { removeInputIfUnused(sha256: digest) }
                 continue
             }
             // A retexture paints a model already cataloged; it is never a product's model (decision 568).
@@ -358,10 +366,91 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         guard PendingGeneration.isValidTaskID(taskID) else { return }
         let file = pendingURL.appending(path: "\(taskID).json")
         guard FileKind.of(file) == .regular else { return }
+        let digest = readPending(file)?.input?.preparedSHA256
         do {
             try FileManager.default.removeItem(at: file)
         } catch {
             throw .writeFailed(path: file.path, reason: error.localizedDescription)
+        }
+        if let digest { removeInputIfUnused(sha256: digest) }
+    }
+
+    // MARK: Prepared photos
+
+    private var inputsURL: URL { pendingURL.appending(path: LocalProductCatalog.inputsFolder) }
+
+    /// Written through a hidden temporary file in `inputs/` and a rename, so a reader never sees half an image; the
+    /// name is checked to be a digest first, so it cannot leave `inputs/`. The file's bytes are not hashed again here:
+    /// the caller computed the digest from the bytes it wrote.
+    public func keepInput(_ file: URL, sha256: String) throws(CatalogError) {
+        guard GenerationInput.isDigest(sha256) else {
+            throw .invalid("'\(sha256)' is not a SHA-256 of 64 lowercase hexadecimal characters")
+        }
+        let source = file.resolvingSymlinksInPath()
+        guard FileKind.of(source) == .regular else {
+            throw .unreadable(path: file.path, reason: "it is not a regular file")
+        }
+        try preparePendingFolder()
+        switch FileKind.of(inputsURL) {
+        case .directory: break
+        case .missing:
+            do {
+                try FileManager.default.createDirectory(at: inputsURL, withIntermediateDirectories: false)
+            } catch {
+                throw .writeFailed(path: inputsURL.path, reason: error.localizedDescription)
+            }
+        default: throw .writeFailed(path: inputsURL.path, reason: "pending/inputs/ is not a real folder")
+        }
+        let destination = inputsURL.appending(path: "\(sha256).png")
+        let temporary = inputsURL.appending(path: ".keeping-\(UUID().uuidString).png")
+        do {
+            try FileManager.default.copyItem(at: source, to: temporary)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw .writeFailed(path: temporary.path, reason: error.localizedDescription)
+        }
+        guard rename(temporary.path, destination.path) == 0 else {
+            let reason = String(cString: strerror(errno))
+            try? FileManager.default.removeItem(at: temporary)
+            throw .writeFailed(path: destination.path, reason: reason)
+        }
+    }
+
+    public func input(sha256: String) -> URL? {
+        guard GenerationInput.isDigest(sha256), FileKind.of(url) == .directory,
+            FileKind.of(pendingURL) == .directory, FileKind.of(inputsURL) == .directory
+        else { return nil }
+        let file = inputsURL.appending(path: "\(sha256).png")
+        return FileKind.of(file) == .regular ? file : nil
+    }
+
+    /// Deletes the kept photo `sha256` when no pending record still names it.
+    private func removeInputIfUnused(sha256: String) {
+        guard let file = input(sha256: sha256) else { return }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: pendingURL.path)) ?? []
+        let named = names.contains { name in
+            name.hasSuffix(".json") && !name.hasPrefix(".")
+                && readPending(pendingURL.appending(path: name))?.input?.preparedSHA256 == sha256
+        }
+        if !named { try? FileManager.default.removeItem(at: file) }
+    }
+
+    private func readPending(_ file: URL) -> PendingGeneration? {
+        guard let data = try? readSmallFile(file, limit: LocalProductCatalog.maximumEntryBytes) else { return nil }
+        return try? ContractCoding.decoder.decode(PendingGeneration.self, from: data)
+    }
+
+    private func preparePendingFolder() throws(CatalogError) {
+        try prepareFolder()
+        switch FileKind.of(pendingURL) {
+        case .directory: break
+        case .missing:
+            do {
+                try FileManager.default.createDirectory(at: pendingURL, withIntermediateDirectories: false)
+            } catch {
+                throw .writeFailed(path: pendingURL.path, reason: error.localizedDescription)
+            }
+        default: throw .writeFailed(path: pendingURL.path, reason: "pending/ is not a real folder")
         }
     }
 

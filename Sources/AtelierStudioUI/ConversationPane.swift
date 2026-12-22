@@ -322,7 +322,8 @@
                                 .foregroundStyle(colors.secondaryText)
                         }
                         ForEach(lines.indices, id: \.self) { index in
-                            FindingRow(change: lines[index].change, namesRule: lines[index].namesRule)
+                            // The proposal's finding, not the session's, so nothing is offered to ignore (decision 1404).
+                            FindingRow(model: nil, change: lines[index].change, namesRule: lines[index].namesRule)
                         }
                     }
                 }

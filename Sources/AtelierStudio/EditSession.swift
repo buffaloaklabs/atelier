@@ -133,13 +133,27 @@ public struct EditSession: Sendable {
         applying([operation], request: nil)
     }
 
+    /// The `ignoreFinding` for `identity` as the session's report reads it now, with `note`, made at `date`: a finding
+    /// already ignored, or one that came back worse, takes its new note and the value it has now (decision 1404). `nil`
+    /// when the finding is gone or cannot be ignored.
+    public func ignoreOperation(for identity: FindingIdentity, note: String?, at date: Date) -> EditOperation? {
+        guard let finding = report.finding(identity),
+            let ignore = IgnoredFinding(
+                finding, identity: identity,
+                problems: FindingProblems.problems(of: finding, identity: identity, in: room, layout: layout),
+                note: note, at: date)
+        else { return nil }
+        return .ignoreFinding(ignore)
+    }
+
     /// What `operations` make of the current layout. A step that carries a designer conversation's `request` takes its
     /// yaws as `EditResolver` did, the nearest each item may take, so keeping a proposal gives the layout shown;
     /// decision 1398's free turns are for a person's own. Both may leave an item standing in a closet (decision 1325):
     /// a request's edit of a closet's item is the owner's.
     private func applying(_ operations: [EditOperation], request: EditRequestRecord?) -> EditResult {
         EditApplier.apply(
-            operations, to: layout, in: room, profile: profile, turnsFreely: request == nil, placesInClosets: true)
+            operations, to: layout, in: room, profile: profile, turnsFreely: request == nil, placesInClosets: true,
+            placesAgain: request != nil)
     }
 
     /// Applies one operation; on success saves the layout, appends one `HistoryEntry` holding `operation` (and
@@ -512,6 +526,8 @@ public struct EditSession: Sendable {
             piece == nil ? "Clear Piece from \(itemID)" : "Choose Piece for \(itemID)"
         case .setSurfaces: "Proposed Finishes"
         case .setCoverings: "Proposed Coverings"
+        case .ignoreFinding(let ignore): "Ignore \(RuleCatalog.displayName(of: ignore.identity.ruleID))"
+        case .restoreFinding(let identity): "Restore \(RuleCatalog.displayName(of: identity.ruleID))"
         case .setZonePurpose(let zoneID, let purpose): "Set \(zoneID) to \(purposeName(purpose))"
         }
     }

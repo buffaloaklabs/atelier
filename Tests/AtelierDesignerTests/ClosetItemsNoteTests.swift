@@ -406,7 +406,8 @@ struct ClosetItemsNoteTests {
                 on: CandidateReviewRecord(
                     candidateID: "a", keep: false, rationale: "", proposed: 1, applied: [0], refused: [], issues: [],
                     repairRejection: rejection, softScoreBefore: 0.8, softScoreAfter: nil, revisionKept: false),
-                report: report, revisions: [.edit(ProposedEdit(operation: "remove", itemID: "dresser-1"))], room: room)
+                rejection: rejection, report: report,
+                revisions: [.edit(ProposedEdit(operation: "remove", itemID: "dresser-1"))], room: room)
         }
         #expect(!lines("In closet-1: nothing clears dresser-9.").joined().contains("closet-1"))
         let joint = "\(ClosetRegions.jointRepairOpening) would lower the soft score from 0.80 to 0.70."

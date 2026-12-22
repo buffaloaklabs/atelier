@@ -141,7 +141,7 @@ struct CoveringContractTests {
     // MARK: On the layout
 
     @Test func aLayoutWithProposedCoveringsIsVersionFiveAndBackToOneWhenCleared() throws {
-        #expect(Layout.currentSchemaVersion == 7)
+        #expect(Layout.currentSchemaVersion == Layout.ignoredFindingsSchemaVersion)
         var layout = Samples.layout
         layout.proposedCoverings = [OpeningCovering(openingID: "window-1", covering: Self.linen)]
         let proposed = try layout.validated(in: Samples.room)

@@ -13,6 +13,8 @@ public final class StandInGenerator: ModelGenerating {
         case failing
         /// The service refuses every request.
         case rejecting
+        /// The service is busy with another task and refuses every request (decision 1341).
+        case busy
         /// Every create request's answer is lost, so whether it was accepted is unknown (decision 453).
         case losingAnswer
         /// Every task is accepted and waiting for it times out, so it stays pending (decision 453).
@@ -41,6 +43,7 @@ public final class StandInGenerator: ModelGenerating {
     public func submit(photo: URL, options: GenerationOptions) async throws(GenerationError) -> SubmittedGeneration {
         counts.withLock { $0.submits += 1 }
         if case .rejecting = mode { throw .rejected(code: 2010, message: "made-up refusal") }
+        if case .busy = mode { throw .busy }
         if case .losingAnswer = mode { throw .outcomeUnknown("made-up dropped connection") }
         return SubmittedGeneration(
             taskID: "made-up-task-\(UUID().uuidString.prefix(8).lowercased())", submittedAt: Date())
@@ -71,6 +74,7 @@ public final class StandInGenerator: ModelGenerating {
             }
             throw .canceled
         case .failing: throw .ended(status: "failed")
+        case .busy: throw .busy
         case .rejecting: throw .rejected(code: 2010, message: "made-up refusal")
         case .losingAnswer: throw .outcomeUnknown("made-up dropped connection")
         case .timingOut: throw .timedOut

@@ -62,12 +62,13 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// and a coverings line (a `coverings` or `glazed` answer or a `setCoverings` edit) version 10 (decision 883), a
 /// coverings line holding a drapery over a covering version 11 (decision 902), a room update's line version 12
 /// (decision 1047), a finishes line holding a floor image or a tiled image version 13 (decision 1184), a
-/// `setZonePurpose` line or a line carrying the owner's `request` version 14 (decisions 1201 and 1202), and a closet's
-/// answer (`addCloset`, `setCloset` or `removeCloset`) version 16 (decision 1312; 15 is held by another branch), so an
-/// older build refuses any of them as written by a newer version rather than as malformed.
+/// `setZonePurpose` line or a line carrying the owner's `request` version 14 (decisions 1201 and 1202), a closet's
+/// answer (`addCloset`, `setCloset` or `removeCloset`) version 16 (decision 1312; 15 is held by another branch) and an
+/// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), so an older build refuses any of them as
+/// written by a newer version rather than as malformed. A line that is two of these takes the higher version.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = 16
+    public static let currentSchemaVersion = 17
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -100,6 +101,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let conversationSchemaVersion = 14
     /// The version a closet's answer is written at: `addCloset`, `setCloset` or `removeCloset` (decision 1312).
     public static let closetSchemaVersion = 16
+    /// The version an `ignoreFinding` or `restoreFinding` line is written at (decision 1404).
+    public static let ignoredFindingsSchemaVersion = 17
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -238,9 +241,9 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The lowest version that holds `operation`: `tiledSurfacesSchemaVersion` for a `setSurfaces` holding a floor
     /// image or a tiled image, `surfaceImageSchemaVersion` for another `setSurfaces` holding an image,
     /// `roomSurfacesSchemaVersion` for another `setSurfaces`, `pieceSchemaVersion` for a `setPiece` and for a `place`
-    /// whose item names a piece (decision 316), else `editSchemaVersion`; `laterKindSchemaVersion` before all of these
-    /// for a `place`, `add` or `setPiece` of a later kind; `conversationSchemaVersion` for a `setZonePurpose`
-    /// (decision 1201).
+    /// whose item names a piece (decision 316), `ignoredFindingsSchemaVersion` for an `ignoreFinding` or
+    /// `restoreFinding`, else `editSchemaVersion`; `laterKindSchemaVersion` before all of these for a `place`, `add` or
+    /// `setPiece` of a later kind; `conversationSchemaVersion` for a `setZonePurpose` (decision 1201).
     public static func schemaVersion(for operation: EditOperation) -> Int {
         switch operation {
         case .setZonePurpose: conversationSchemaVersion
@@ -252,6 +255,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         case .setSurfaces: roomSurfacesSchemaVersion
         case .setCoverings(let coverings) where OpeningCovering.anyLayered(coverings): layeredCoveringsSchemaVersion
         case .setCoverings: coveringsSchemaVersion
+        case .ignoreFinding, .restoreFinding: ignoredFindingsSchemaVersion
         case .setPiece: pieceSchemaVersion
         case .place(let item) where item.pieceID != nil: pieceSchemaVersion
         default: editSchemaVersion

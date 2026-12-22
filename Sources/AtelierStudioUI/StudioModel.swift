@@ -165,6 +165,8 @@
         /// Whether the inspector scrolls to the selected item's section when it appears: `--show-selected`, for a
         /// screenshot of its fields (decision 1398).
         var inspectorShowsSelection = false
+        /// The part of the inspector a screenshot launch scrolls to, when it asks for one (decision 1415).
+        var inspectorScrollTarget: InspectorSection?
         /// Whether the studio's window is the key window, which `KeyWindowObserver` keeps; a sheet or Settings being
         /// key makes it false, so the Edit menu leaves the layout alone (decision 670).
         var studioWindowIsKey = true
@@ -204,6 +206,10 @@
         var pendingVariantDeletion: String?
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
         private(set) var lastDelta: ReportDelta?
+        /// The finding whose Ignore… popover is up (decision 1413).
+        var ignoreRequest: IgnoreRequest?
+        /// Whether the inspector's Ignored group is open.
+        var showsIgnoredFindings = false
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
         var notice: Notice?
         /// Compare All's table of every rule against every layout of the room; `nil` outside Compare All and while it
@@ -743,10 +749,29 @@
         /// The owner's consent to each confirmed generation, kept while it waits in line (decision 611).
         @ObservationIgnored var listingConsents: [UUID: GenerationConsent] = [:]
         @ObservationIgnored var generationLine = GenerationLine<UUID>()
+        /// The line paid photo edits wait in, by import: one at a time, since Tripo refuses a second (decision 1341).
+        @ObservationIgnored var photoEditLine = GenerationLine<UUID>(limit: 1)
         /// The pages Import All reads, at most three at a time, the rest waiting their turn (decision 1231).
         @ObservationIgnored var pageReadLine = GenerationLine<UUID>()
         /// Rows stopped while a generation or retexture runs, which end when the cancel reaches their task.
         @ObservationIgnored var listingStopping: Set<UUID> = []
+
+        // MARK: Instructions for a generation's photo (`StudioModel+GenerationPrompt`, decision 1335)
+
+        /// Each row's words for its photos, and the chosen photo's preparation.
+        var listingPrompts: [UUID: ListingPrompt] = [:]
+        /// The last notice of an import's charge, which another charge of the same import adds to (decision 1339).
+        var listingChargeNotice: (row: UUID, message: String)?
+        @ObservationIgnored var listingPromptWork: [UUID: ListingPromptWork] = [:]
+        @ObservationIgnored var listingPreparationSerial = 0
+        /// How long a photo stays chosen before a model is asked about it; tests wait for nothing.
+        @ObservationIgnored let listingSuggestionDelay: Duration
+        /// How long a prepared image is in view before Generate can send it; tests wait for nothing.
+        @ObservationIgnored let listingSeenDelay: Duration
+        @ObservationIgnored var listingPromptTaskSerial = 0
+        /// The model that reads photo instructions, in the app's defaults on a plain launch; none otherwise, so no test
+        /// or scripted launch asks a model on its own (decision 1333).
+        @ObservationIgnored var photoInstructionSetting = PhotoInstructionSetting.none
 
         // MARK: Send to Drawing Room's waiting list (`StudioModel+WaitingListings`)
 
@@ -935,6 +960,8 @@
         @ObservationIgnored var designTimeZone: TimeZone = .current
         /// Where a confirmed quit stands, so the question is asked once (decision 381).
         @ObservationIgnored var quitStop = QuitStop.none
+        /// Whether a confirmed quit has begun, which nothing takes back: no paid work starts from then on.
+        var isStoppingToQuit: Bool { quitStop != .none }
 
         // MARK: Sending to Vision Pro (`StudioModel+Vision`)
 
@@ -1045,9 +1072,12 @@
         init(
             house: House, playbook: Playbook?, pieceExtractor: (any PieceExtracting)? = nil,
             designer: (any DesignCalling)? = nil, critic: (any CritiqueCalling)? = nil,
-            calls: (any CallLedgerReading)? = nil
+            calls: (any CallLedgerReading)? = nil, listingSuggestionDelay: Duration = StudioModel.suggestionDelay,
+            listingSeenDelay: Duration = StudioModel.preparedPhotoPause
         ) {
             self.house = house
+            self.listingSuggestionDelay = listingSuggestionDelay
+            self.listingSeenDelay = listingSeenDelay
             houseName = (try? house.manifest().name) ?? "Drawing Room"
             self.playbook = playbook
             self.pieceExtractor = pieceExtractor

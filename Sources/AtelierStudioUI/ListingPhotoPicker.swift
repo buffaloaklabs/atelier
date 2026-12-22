@@ -118,7 +118,7 @@
             .accessibilityLabel("Add your own photo")
             .onDrop(of: [.fileURL, .image], isTargeted: $isTargeted) { providers in drop(providers) }
             .background {
-                // ⌘V while the offer is shown, with no field to take the paste.
+                // ⌘V while the offer is shown; text goes on to the instructions field when it has the keyboard.
                 Button("Paste Your Photo", action: paste)
                     .keyboardShortcut("v", modifiers: .command)
                     .opacity(0)
@@ -140,7 +140,7 @@
             switch SurfaceImageControl.source(from: .general) {
             case .file(let url)?: addFiles([url])
             case .data(let data, _)?: addData(data)
-            case nil: return
+            case nil: NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
             }
         }
 

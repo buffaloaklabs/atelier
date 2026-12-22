@@ -356,7 +356,8 @@ public enum ConversationText {
             return "\(id) cannot turn to that angle here."
         case .focalPoint: return refused.message
         case .notFinite: return "\(id) cannot take that position or size."
-        case .unsupported: return "That change is not supported yet."
+        // A request makes no `ignoreFinding` or `restoreFinding` (decision 1404), so the last three never reach here.
+        case .unsupported, .unknownRule, .unknownSubject, .notIgnored: return "That change is not supported yet."
         case .duplicateItem: return "\(id) is already in this layout."
         case .invalidProfileID: return "\(id) is not a style I know."
         case .pieceMismatch: return "That piece is not the same kind of furniture as \(id)."
@@ -378,6 +379,7 @@ public enum ConversationText {
         case .tryAlternative(let scope): scopeName(scope)
         case .setSurfaces: "the finishes"
         case .setCoverings: "the coverings"
+        case .ignoreFinding, .restoreFinding: "the finding"
         }
     }
 

@@ -142,6 +142,23 @@
             #expect(model.retexture == nil && model.captureSheet?.listing == before)
         }
 
+        /// Once a quit has begun, a press on the price starts nothing (decision 1341).
+        @Test func quittingStartsNoRetexture() async throws {
+            guard let (model, scripted, _) = try await finishedPlacing() else { return }
+            model.retexturePlacingModel()
+            await model.waitForRetexture()
+            let offered = model.retexture?.phase
+            guard case .offering? = offered else {
+                Issue.record("expected the price")
+                return
+            }
+            await model.stopEverything(endChildProcesses: {})
+            model.confirmRetexture()
+            #expect(model.retexture?.phase == offered)
+            await model.waitForListing()
+            #expect(scripted.spending.reservations == 0)
+        }
+
         /// A page-finished piece's sheet offers the retry; kept, the result is the sheet's pending model, saved with
         /// the retexture in place of the finishes.
         @Test func aPiecesSheetRetexturesItsModel() async throws {

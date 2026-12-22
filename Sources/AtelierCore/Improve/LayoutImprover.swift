@@ -79,8 +79,9 @@ public struct Improvement: Sendable, Equatable {
 /// objective (the soft score, less the profile's term under a profile) rises, no saturated finding is pushed further
 /// out and the gain survives a wiggle. The layout has no design intent, so the climb keeps no relation. A locked item
 /// never moves, and neither does an item that carries a locked rider, directly or through other riders, since a moved
-/// support takes its riders with it; every other item may move. The result keeps the input's IDs, zones, style and
-/// provenance.
+/// support takes its riders with it; every other item may move. The result keeps the input's IDs, zones, style,
+/// provenance and `ignoredFindings`. An ignored finding is out of the score, so no step is drawn to raise it, and a move
+/// that makes one worse is refused (decision 1409).
 public enum LayoutImprover {
     /// The improvement of `layout` in `prepared` under `profile`, or `nil` when repair rejects the layout, the climb
     /// finds no layout with a higher soft score, or the task is canceled. A result's soft score is always higher than

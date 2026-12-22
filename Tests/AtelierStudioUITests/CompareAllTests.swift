@@ -122,7 +122,7 @@
             #expect(text.primary.contains("′"))
             #expect(text.secondary?.contains("ail") == true)
             let (passing, _) = try cell("passageConnectivity", "good")
-            #expect(CompareText.cell(passing, severity: hard) == ("Pass", nil))
+            #expect(CompareText.cell(passing, severity: hard) == ("Pass", nil, nil))
             let (lighting, soft) = try cell("lightingLayers", "no-lamps")
             let score = try #require(lighting.score.map(InspectorText.score))
             let lightingText = CompareText.cell(lighting, severity: soft)
@@ -131,6 +131,24 @@
             let absent = ComparisonTable.Cell(status: .notApplicable, score: nil, value: nil, failureCount: 0)
             #expect(CompareText.cell(absent, severity: hard).primary == "–")
         }
+        @Test func anIgnoredHardCellReadsPassWithAMark() {
+            let cell = ComparisonTable.Cell(
+                status: .ignored, score: nil, value: "0′ 5½″", failureCount: 0, ignoredCount: 1)
+            #expect(CompareText.cell(cell, severity: .hard) == ("Pass", nil, "1 ignored"))
+            #expect(CompareText.help(cell) == "1 ignored")
+            // A soft rule has no score left, and a cell that still fails keeps its value and verdict.
+            #expect(CompareText.cell(cell, severity: .soft(weight: 1)) == ("–", nil, "1 ignored"))
+            let failing = ComparisonTable.Cell(
+                status: .fail, score: nil, value: "0′ 5½″", failureCount: 1, ignoredCount: 2)
+            #expect(CompareText.cell(failing, severity: .hard) == ("0′ 5½″", "Fail", "2 ignored"))
+        }
+
+        @Test func aCellWithoutIgnoresHasNoMark() {
+            let cell = ComparisonTable.Cell(status: .pass, score: nil, value: nil, failureCount: 0)
+            #expect(CompareText.cell(cell, severity: .hard) == ("Pass", nil, nil))
+            #expect(CompareText.help(cell) == nil)
+        }
+
         /// An edit still committing when Compare All opens is in the table.
         @Test func anEditStillCommittingIsCompared() async throws {
             let model = try await openLivingRect()

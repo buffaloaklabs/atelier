@@ -184,7 +184,7 @@
                 Image(systemName: "arrow.down.circle").foregroundStyle(colors.accent)
             case .working:
                 ProgressView().controlSize(.mini)
-            case .waitingToRead, .waitingToGenerate:
+            case .waitingToRead, .waitingToGenerate, .waitingToEdit:
                 Image(systemName: "clock").foregroundStyle(.secondary)
             case .generating(let fraction), .retexturing(let fraction):
                 ImportGauge(fraction: fraction, color: colors.accent)

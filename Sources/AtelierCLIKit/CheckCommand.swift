@@ -8,7 +8,14 @@ public struct CheckCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "check",
         abstract: "Evaluate the design rules on a layout.",
-        discussion: "Exits 0 when the layout is valid, 1 when a hard rule fails, and 2 on a usage or load error."
+        discussion: """
+            Exits 0 when the layout is valid, 1 when a hard rule fails, and 2 on a usage or load error.
+
+            A finding ignored in the layout is no failure and leaves the score, so a layout can be valid by its ignores \
+            alone. The report then gives the score and verdict without them, and lists each ignored finding with its \
+            note, and each one back among the findings because it got worse. --no-ignores checks the layout as if \
+            nothing were ignored.
+            """
     )
 
     @Argument(help: "A fixture room, such as living-rect, or a path to a room JSON file.")
@@ -23,6 +30,9 @@ public struct CheckCommand: ParsableCommand {
     @Flag(help: "List every rule and finding, including passes and rules that do not apply.")
     var verbose = false
 
+    @Flag(help: "Check as if no finding were ignored in the layout.")
+    var noIgnores = false
+
     @Option(
         help: ArgumentHelp(
             "The ID of a design profile to evaluate under; without it, the layout's own profile when it names a loaded "
@@ -33,10 +43,13 @@ public struct CheckCommand: ParsableCommand {
     /// Where fixture names are looked up; tests point it at the repo's fixtures.
     var fixturesRoot: URL?
 
+    /// The time zone a day is printed in; tests set it.
+    var timeZone = TimeZone.current
+
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case room, layout, json, verbose, profile
+        case room, layout, json, verbose, noIgnores, profile
     }
 
     public func run() throws {
@@ -58,7 +71,8 @@ public struct CheckCommand: ParsableCommand {
             throw ExitCode(2)
         }
         let chosen = try resolveProfile(for: loadedLayout, errors: &errors)
-        let report = RuleCatalog.standard.evaluate(room: loadedRoom, layout: loadedLayout, profile: chosen)
+        let report = RuleCatalog.standard.evaluate(
+            room: loadedRoom, layout: loadedLayout, profile: chosen, ignores: noIgnores ? .none : .layout)
         if json {
             let data: Data
             do {
@@ -70,8 +84,9 @@ public struct CheckCommand: ParsableCommand {
             print(String(decoding: data, as: UTF8.self), to: &output)
         } else {
             print(
-                ReportFormatter.text(report, room: loadedRoom, layout: loadedLayout, verbose: verbose), terminator: "",
-                to: &output)
+                ReportFormatter.text(
+                    report, room: loadedRoom, layout: loadedLayout, verbose: verbose, timeZone: timeZone),
+                terminator: "", to: &output)
         }
         if !report.isValid { throw ExitCode.failure }
     }

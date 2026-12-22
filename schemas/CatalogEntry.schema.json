@@ -94,6 +94,79 @@
         }
       ]
     },
+    "GenerationEdit" : {
+      "additionalProperties" : false,
+      "description" : "A paid edit of a generation's photo: the service, its model, its task and its cost.",
+      "properties" : {
+        "cost" : {
+          "$ref" : "#/$defs/Money"
+        },
+        "model" : {
+          "type" : "string"
+        },
+        "requestID" : {
+          "type" : "string"
+        },
+        "service" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "cost",
+        "model",
+        "requestID",
+        "service"
+      ],
+      "type" : "object"
+    },
+    "GenerationInput" : {
+      "additionalProperties" : false,
+      "description" : "How a generation's photo was prepared before it was sent: the owner's instruction, a cut-out or an edit, the photo it started from and the image sent.",
+      "properties" : {
+        "edit" : {
+          "$ref" : "#/$defs/GenerationEdit"
+        },
+        "instruction" : {
+          "description" : "The owner's words, at most 500 characters.",
+          "type" : "string"
+        },
+        "instructionModel" : {
+          "type" : "string"
+        },
+        "method" : {
+          "enum" : [
+            "cutOut",
+            "edit"
+          ],
+          "type" : "string"
+        },
+        "ownPhoto" : {
+          "type" : "boolean"
+        },
+        "preparedFile" : {
+          "const" : "photos/generation-input.png"
+        },
+        "preparedSHA256" : {
+          "description" : "A SHA-256 in lowercase hex.",
+          "pattern" : "^[0-9a-f]{64}$",
+          "type" : "string"
+        },
+        "sourceSHA256" : {
+          "description" : "A SHA-256 in lowercase hex.",
+          "pattern" : "^[0-9a-f]{64}$",
+          "type" : "string"
+        },
+        "sourceURL" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "method",
+        "preparedSHA256",
+        "sourceSHA256"
+      ],
+      "type" : "object"
+    },
     "ItemSize" : {
       "additionalProperties" : false,
       "properties" : {
@@ -295,6 +368,9 @@
     },
     "fullModelFile" : {
       "const" : "model.full.usdz"
+    },
+    "generationInput" : {
+      "$ref" : "#/$defs/GenerationInput"
     },
     "id" : {
       "pattern" : "^[a-z0-9-]{1,80}$",

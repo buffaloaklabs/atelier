@@ -1,9 +1,12 @@
 #if os(macOS)
+    import AppKit
     import AtelierCore
     import AtelierUSD
     import Foundation
+    import ImageIO
     import Synchronization
     import Testing
+    import UniformTypeIdentifiers
 
     @testable import AtelierStudio
     @testable import AtelierStudioUI
@@ -453,6 +456,38 @@
             let folder = try #require(model.listingSheet?.workFolder).appending(path: "dropped-photos")
             let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
             #expect(!names.contains { $0.hasPrefix("pasted-") })
+        }
+
+        /// A pasted photo stored sideways with an EXIF turn, as a phone's portrait is, is written upright (decision
+        /// 1338): 40 by 20 pixels, red on its stored left, tagged to be turned a quarter clockwise.
+        @Test func aPastedPhotoIsWrittenUpright() throws {
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 20, height: 20))
+            context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+            context.fill(CGRect(x: 20, y: 0, width: 20, height: 20))
+            let drawn = try #require(context.makeImage())
+            for (orientation, width, height) in [(6, 20, 40), (1, 40, 20)] {
+                let data = NSMutableData()
+                let destination = try #require(
+                    CGImageDestinationCreateWithData(data, UTType.tiff.identifier as CFString, 1, nil))
+                CGImageDestinationAddImage(
+                    destination, drawn, [kCGImagePropertyOrientation: orientation] as CFDictionary)
+                #expect(CGImageDestinationFinalize(destination))
+                let file = directory.appending(path: "upright-\(orientation).png")
+                #expect(StudioModel.writePNG(data as Data, to: file))
+                let bitmap = try #require(NSBitmapImageRep(data: Data(contentsOf: file)))
+                #expect(bitmap.pixelsWide == width && bitmap.pixelsHigh == height)
+                // The stored left is the top once turned.
+                let first = try #require(bitmap.colorAt(x: 5, y: 5))
+                let last = try #require(bitmap.colorAt(x: width - 5, y: height - 5))
+                #expect(first.redComponent > 0.8 && first.blueComponent < 0.2)
+                #expect(last.blueComponent > 0.8 && last.redComponent < 0.2)
+            }
         }
 
         /// Waits until row `id` has no addition of the owner's photos under way.
