@@ -106,7 +106,8 @@
         }
     }
 
-    /// "Products: 9 of 14 items, $6,240" on a saved result's card, which opens Products over its layout (decision 1234).
+    /// "Products: 9 of 14 items, $6,240" on a saved result's card, which opens Products over its layout (decision
+    /// 1234).
     struct CardProductsLine: View {
         let text: String
         let open: () -> Void

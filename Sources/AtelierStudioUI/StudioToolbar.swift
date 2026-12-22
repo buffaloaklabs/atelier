@@ -2,9 +2,9 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The window's toolbar: the sidebar's button; then Undo and Redo, Compare All, Products (decision 1233), Repair, Designer… (decision 376) and
-    /// the 3D view's toggle (decision 834), whose view holds Send to Vision Pro (decision 392). The sidebar picks the
-    /// room and the Layout menu the layouts edited and drawn beside it (decision 270).
+    /// The window's toolbar: the sidebar's button; then Undo and Redo, Compare All, Products (decision 1233), Repair,
+    /// Designer… (decision 376) and the 3D view's toggle (decision 834), whose view holds Send to Vision Pro (decision
+    /// 392). The sidebar picks the room and the Layout menu the layouts edited and drawn beside it (decision 270).
     struct StudioToolbar: ToolbarContent {
         @Bindable var model: StudioModel
 

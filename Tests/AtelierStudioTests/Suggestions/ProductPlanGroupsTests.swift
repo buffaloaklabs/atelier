@@ -29,7 +29,8 @@ struct ProductPlanGroupsTests {
     }
 
     @Test func groupsDoNotChain() {
-        // Width tolerance is 0.15 m here: c agrees with b but not with a, so c starts its own group.
+        // The width tolerance is the larger of 6 in and 10%, 0.1524 m for tables this small: c agrees with b but not
+        // with a, so c starts its own group.
         let a = Self.item("a", .sideTable, width: 0.40)
         let b = Self.item("b", .sideTable, width: 0.52)
         let c = Self.item("c", .sideTable, width: 0.64)

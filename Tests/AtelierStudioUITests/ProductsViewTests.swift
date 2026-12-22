@@ -7,8 +7,8 @@
     @testable import AtelierStudio
     @testable import AtelierStudioUI
 
-    /// The Products view (decision 1233) drawn over plans built here, on `example.com` addresses, with no index read, no
-    /// page loaded and no model called.
+    /// The Products view (decision 1233) drawn over plans built here, on `example.com` addresses, with no index read,
+    /// no page loaded and no model called.
     @MainActor
     struct ProductsViewTests {
         private let model: StudioModel

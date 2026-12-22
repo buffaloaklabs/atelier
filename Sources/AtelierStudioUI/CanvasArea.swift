@@ -20,7 +20,8 @@
                         }
                 }
                 if let products = model.products {
-                    // Products stands where the reference does; the plan beside it stays the edited one (decision 1233).
+                    // Products stands where the reference does; the plan beside it stays the edited one (decision
+                    // 1233).
                     Rectangle().fill(colors.border).frame(width: 1)
                     ProductsView(model: model, state: products)
                         .frame(minWidth: ProductsView.width.minimum, maxWidth: ProductsView.width.maximum)

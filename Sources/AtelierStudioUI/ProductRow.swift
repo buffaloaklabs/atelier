@@ -4,8 +4,8 @@
     import SwiftUI
 
     /// One row of the product plan (decision 1233): the items it furnishes, then the product proposed for them with its
-    /// alternates, the piece they already have, or why nothing is proposed, with Resize to Fit It when a near miss may be
-    /// resized to. Every word is formatted by code from the plan; the buttons are the only things that act.
+    /// alternates, the piece they already have, or why nothing is proposed, with Resize to Fit It when a near miss may
+    /// be resized to. Every word is formatted by code from the plan; the buttons are the only things that act.
     struct ProductRow: View {
         @Environment(\.studioColors) private var colors
         let model: StudioModel
@@ -209,7 +209,8 @@
 
         // MARK: Size unknown
 
-        /// "Size unknown (3)", which opens the products under the row, and, while it is closed, how many are being read.
+        /// "Size unknown (3)", which opens the products under the row, and, while it is closed, how many are being
+        /// read.
         @ViewBuilder private var sizeUnknownHeading: some View {
             let isShown = state.shownSizeUnknown.contains(row.id)
             VStack(alignment: .leading, spacing: 6) {

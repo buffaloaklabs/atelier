@@ -740,8 +740,8 @@
         /// Whether any sheet of the window is up, or a dialog or Quick Look over it: those `isAnySheetOpen` counts (a
         /// listing row's sheet, the address sheet, the capture and piece sheets and a retexture), the style gallery, the piece picker, the repair and improve sheets, the designer's, critique's and
         /// Model Calls sheets, Send, Rename House, Settings' generation sheet, a layout's or a room's deletion question,
-        /// Quick Look, Import All's question (decision 1233), the finish sheet (decision 767), the covering sheet (decision 888) and a room update's review (decision
-        /// 1048). Nothing the Edit menu
+        /// Quick Look, Import All's question (decision 1233), the finish sheet (decision 767), the covering sheet
+        /// (decision 888) and a room update's review (decision 1048). Nothing the Edit menu
         /// does then reaches the layout behind it (decision 670).
         var isPresentingSheet: Bool {
             isAnySheetOpen || showsStyleGallery || piecePicker != nil
@@ -754,8 +754,8 @@
         }
 
         /// Whether the Edit menu's Undo, Redo and Delete act on the layout: the studio's window is key (no sheet, not
-        /// Settings), no sheet is up and no text field beside the plan has focus. Otherwise they go to the text that has
-        /// focus, through the responder chain (decision 670).
+        /// Settings), no sheet is up and no text field beside the plan has focus. Otherwise they go to the text that
+        /// has focus, through the responder chain (decision 670).
         var editMenuReachesLayout: Bool {
             studioWindowIsKey && !isPresentingSheet && !isTyping
         }

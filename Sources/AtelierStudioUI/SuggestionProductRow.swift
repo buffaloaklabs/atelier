@@ -4,8 +4,8 @@
     import AtelierStudio
     import SwiftUI
 
-    /// What a product's row reads besides the candidate itself: the style it is ranked under, whether it has expired and
-    /// the credits its source's terms ask for (decisions 951 and 952).
+    /// What a product's row reads besides the candidate itself: the style it is ranked under, whether it has expired
+    /// and the credits its source's terms ask for (decisions 951 and 952).
     struct SuggestionRowContext {
         var profile: DesignProfile?
         var isExpired = false
@@ -13,10 +13,10 @@
         var credits: [String] = []
     }
 
-    /// One suggested product, in Suggest… and in Products alike (decisions 872 and 1233): its thumbnail beside its name,
-    /// maker, price, size against the item's, why it ranks there and its credit, with the caller's fit line and buttons
-    /// under them. `compact` stacks the name, the maker and the price, for Products' narrower rows; `showsName` is off
-    /// where the line above already names the product.
+    /// One suggested product, in Suggest… and in Products alike (decisions 872 and 1233): its thumbnail beside its
+    /// name, maker, price, size against the item's, why it ranks there and its credit, with the caller's fit line and
+    /// buttons under them. `compact` stacks the name, the maker and the price, for Products' narrower rows; `showsName`
+    /// is off where the line above already names the product.
     struct SuggestionProductRow<Actions: View>: View {
         @Environment(\.studioColors) private var colors
         let candidate: SuggestionCandidate
@@ -176,7 +176,8 @@
         }
     }
 
-    /// The one setting for reading sizes from pages on their own, in Suggest… and in Products (decisions 1130 and 1233).
+    /// The one setting for reading sizes from pages on their own, in Suggest… and in Products (decisions 1130 and
+    /// 1233).
     struct AutoSizeReadToggle: View {
         let model: StudioModel
 

@@ -46,8 +46,8 @@
             }
         }
 
-        /// Turns reading sizes on its own on or off, keeps the choice, and starts or stops the open sheet's or Products'
-        /// run.
+        /// Turns reading sizes on its own on or off, keeps the choice, and starts or stops the open sheet's or
+        /// Products' run.
         func setAutoReadsSizes(_ on: Bool) {
             autoReadsSizes = on
             autoSizeReadSetting?.set(on)
@@ -142,8 +142,8 @@
             return SuggestionAutoSizeRead.remaining(in: row, queued: queued, reading: clicked)
         }
 
-        /// Whether any of a Products row's size-unknown products will be read while the view stays open, or is being read:
-        /// what the gap's words promise (decision 1233).
+        /// Whether any of a Products row's size-unknown products will be read while the view stays open, or is being
+        /// read: what the gap's words promise (decision 1233).
         func readsSizes(inRow rowID: String) -> Bool {
             guard autoReadsSizes, listingServices != nil, let state = products, state.pageSizesProblem == nil,
                 let row = productRow(rowID)
