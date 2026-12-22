@@ -234,7 +234,7 @@ final class MagicPlanFurnitureTests {
         ),
         ("furniture-213f35be-c876-4a87-8d78-ad64b7b31c57", .kind(.dresser, words: "Chest of drawers")),
         ("furniture-4358c9fa-f49e-4346-aa0c-c378c9178879", .kind(.bed, words: "Full bed")),
-        ("furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", .notAPiece(words: "Wall shelf")),
+        ("furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", .feature(.shelving, words: "Wall shelf")),
         ("furniture-661c2ba9-1b87-4e86-883f-484a7cb531fb", .kind(.diningTable, words: "Dining table")),
         ("furniture-b2e77462-8a9b-4712-8879-e6b3e4709372", .kind(.bed, words: "King bed")),
         ("furniture-bfeb694b-ad83-4c4a-adf9-8765fd065047", .kind(.bench, words: "Bench")),

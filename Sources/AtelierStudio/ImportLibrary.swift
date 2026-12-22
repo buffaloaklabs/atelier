@@ -74,7 +74,7 @@ public struct ImportLibrary: Sendable {
         else { return ([], []) }
         var records: [ImportRecord] = []
         var problems: [String] = []
-        for name in names.sorted() where !name.hasPrefix(".") {
+        for name in names.sorted() where !name.hasPrefix(".") && name != SymbolNames.fileName {
             do throws(ImportLibraryError) {
                 records.append(try record(name))
             } catch {

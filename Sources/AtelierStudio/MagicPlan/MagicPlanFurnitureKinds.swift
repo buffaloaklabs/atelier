@@ -12,15 +12,16 @@ import Foundation
 /// symbol named by a UUID is matched exactly when the table names it: twelve `furniture-…` symbols whose names
 /// MagicPlan's public API gave (decision 617). Any other is matched by its category only when the category is a
 /// fixture's (`appliances-…`, `plumbing-…`); every other `furniture-…` symbol, and every edited library item
-/// (`@edit:`), stays unmapped, since only MagicPlan's library knows what it is.
+/// (`@edit:`), stays unmapped, since only MagicPlan's library knows what it is. A room update recognizes one as a
+/// cabinet by its catalog name when the house holds it (`SymbolNames`; decision 1371).
 public enum MagicPlanFurnitureKinds {
     public enum Entry: Sendable, Equatable {
         /// A piece of this kind, its name starting with `words` ("Double bed").
         case kind(FurnitureKind, words: String)
         /// A fixture of the house, not furniture the owner moves: listed apart and never added.
         case notAPiece(words: String)
-        /// A floor-standing fixture of the house that a room update proposes as a `FixedFeature` of this kind (decision
-        /// 1045); for the furniture import it is a fixture, as `notAPiece` is.
+        /// A fixture of the house that a room update proposes as a `FixedFeature` of this kind (decisions 1045 and
+        /// 1371); for the furniture import it is a fixture, as `notAPiece` is.
         case feature(FixedFeature.Kind, words: String)
 
         /// The words, whatever the entry.
@@ -72,30 +73,26 @@ public enum MagicPlanFurnitureKinds {
             ("washbasin", "Washbasin"), ("kitchensink", "Kitchen sink"), ("stove", "Stove"), ("oven", "Oven"),
             ("cooktop", "Cooktop"), ("refrigerator", "Refrigerator"), ("fridge", "Refrigerator"),
             ("dishwasher", "Dishwasher"), ("washingmachine", "Washing machine"), ("washer", "Washer"),
-            ("dryer", "Dryer"), ("stairs", "Stairs"), ("staircase", "Staircase"), ("pillar", "Pillar"),
-            ("column", "Column"), ("kitchencabinet", "Kitchen cabinet"), ("kitchenisland", "Kitchen island"),
-            ("fireplace", "Fireplace"), ("radiator", "Radiator"), ("waterheater", "Water heater"),
-            ("furnace", "Furnace"), ("basecabinet", "Base cabinet"), ("basecabinetcarousel", "Base cabinet"),
-            ("basecabinetadjustable", "Base cabinet"), ("basecabinetdrawers", "Base cabinet"),
-            ("basecabinetdrawersadjustable", "Base cabinet"), ("basecabinetfiller", "Cabinet filler"),
-            ("wallcabinet", "Wall cabinet"), ("cabinetwithhood", "Cabinet with hood"),
-            ("counterkitchen", "Kitchen counter"), ("islandkitchen", "Kitchen island"),
-            ("sinkdouble", "Double sink"), ("sinksingle", "Sink"), ("ceilinglight", "Ceiling light"),
-            ("wall", "Wall"), ("staircaseupright", "Staircase"),
+            ("dryer", "Dryer"), ("stairs", "Stairs"), ("staircase", "Staircase"), ("waterheater", "Water heater"),
+            // A sink is its own symbol standing in a counter, never a cabinet, and breaks no run (decision 1371).
+            ("sinkdouble", "Sink"), ("sinksingle", "Sink"), ("ceilinglight", "Ceiling light"), ("wall", "Wall"),
+            ("staircaseupright", "Staircase"),
         ]
         for (symbol, words) in fixtures { table[symbol] = .notAPiece(words: words) }
-        // Floor-standing fixtures a room update proposes as fixed features (decision 1045): the fireplace, radiator,
-        // column, pillar and furnace, and kitchen cabinets, islands and counters as built-ins. Wall cabinets and ceiling
-        // lights hang on a wall or ceiling, which a `FixedFeature`'s floor footprint cannot say, so they stay fixtures.
+        // Fixtures a room update proposes as fixed features (decision 1045), cabinets among them, hung ones too (decision
+        // 1371). A ceiling light hangs from the ceiling and is no feature, so it stays a fixture.
         let features: [(String, FixedFeature.Kind, String)] = [
             ("fireplace", .fireplace, "Fireplace"), ("radiator", .radiator, "Radiator"), ("column", .column, "Column"),
             ("pillar", .column, "Pillar"), ("furnace", .other, "Furnace"),
-            ("kitchencabinet", .builtIn, "Kitchen cabinet"), ("basecabinet", .builtIn, "Base cabinet"),
-            ("basecabinetcarousel", .builtIn, "Base cabinet"), ("basecabinetadjustable", .builtIn, "Base cabinet"),
-            ("basecabinetdrawers", .builtIn, "Base cabinet"),
-            ("basecabinetdrawersadjustable", .builtIn, "Base cabinet"),
-            ("basecabinetfiller", .builtIn, "Cabinet filler"), ("kitchenisland", .builtIn, "Kitchen island"),
-            ("islandkitchen", .builtIn, "Kitchen island"), ("counterkitchen", .builtIn, "Kitchen counter"),
+            ("kitchencabinet", .baseCabinet, "Base cabinet"), ("basecabinet", .baseCabinet, "Base cabinet"),
+            ("basecabinetcarousel", .baseCabinet, "Base cabinet"),
+            ("basecabinetadjustable", .baseCabinet, "Base cabinet"),
+            ("basecabinetdrawers", .baseCabinet, "Base cabinet"),
+            ("basecabinetdrawersadjustable", .baseCabinet, "Base cabinet"),
+            ("basecabinetfiller", .baseCabinet, "Base cabinet"), ("counterkitchen", .baseCabinet, "Kitchen counter"),
+            ("counterkitchen2", .baseCabinet, "Kitchen counter"), ("kitchenisland", .island, "Kitchen island"),
+            ("islandkitchen", .island, "Kitchen island"), ("wallcabinet", .wallCabinet, "Wall cabinet"),
+            ("cabinetwithhood", .wallCabinet, "Cabinet with hood"),
         ]
         for (symbol, kind, words) in features { table[symbol] = .feature(kind, words: words) }
         // MagicPlan library symbols named by its public API, lowercased (decision 617).
@@ -103,7 +100,7 @@ public enum MagicPlanFurnitureKinds {
             ("furniture-1519e280-8cf4-400e-9ff4-cfce103b5eff", .kind(.diningTable, words: "Dining table")),
             ("furniture-213f35be-c876-4a87-8d78-ad64b7b31c57", .kind(.dresser, words: "Chest of drawers")),
             ("furniture-4358c9fa-f49e-4346-aa0c-c378c9178879", .kind(.bed, words: "Full bed")),
-            ("furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", .notAPiece(words: "Wall shelf")),
+            ("furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", .feature(.shelving, words: "Wall shelf")),
             ("furniture-661c2ba9-1b87-4e86-883f-484a7cb531fb", .kind(.diningTable, words: "Dining table")),
             ("furniture-b2e77462-8a9b-4712-8879-e6b3e4709372", .kind(.bed, words: "King bed")),
             ("furniture-bfeb694b-ad83-4c4a-adf9-8765fd065047", .kind(.bench, words: "Bench")),
@@ -124,17 +121,41 @@ public enum MagicPlanFurnitureKinds {
 
     /// The entry for `symbol`, lowercased: matched exactly (a library symbol the table names among them; decision 617),
     /// else by its stem (`stem(of:)`), else, for a library symbol named by a UUID, by a fixture's category; `nil` when
-    /// the table does not name it (decision 587).
+    /// the table does not name it (decision 587). Any symbol holding `@edit:` has no entry: an edited object is never
+    /// classified by its prefix or `clonedFrom` (decision 1371).
     public static func entry(for symbol: String) -> Entry? {
         let lowered = symbol.lowercased()
+        guard !lowered.contains("@edit:") else { return nil }
         if let entry = table[lowered] { return entry }
         if let entry = table[stem(of: lowered)] { return entry }
         if let match = lowered.wholeMatch(of: uuidSymbol) { return fixtureCategories[String(match.1)] }
         return nil
     }
 
-    /// Whether the table names `symbol` itself, lowercased, rather than by its stem or category: a feature named so is
-    /// checked by default on a room update's review (decision 1045).
+    /// The cabinet MagicPlan's catalog calls `name` (decision 1371): `Base Cabinet 15"`, `Wall Cabinet (Resizable)`.
+    /// The name is trimmed and lowercased, and trailing sizes in inches and parentheses are dropped; `nil` for any
+    /// name that is not one of these.
+    public static func entry(forCatalogName name: String) -> Entry? {
+        var name = name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        while let ending = name.firstMatch(of: nameEnding) {
+            name = name[..<ending.range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        switch name {
+        case "base cabinet", "base drawers", "base filler", "carousel base cabinet", "corner base":
+            return .feature(.baseCabinet, words: "Base cabinet")
+        case "kitchen counter": return .feature(.baseCabinet, words: "Kitchen counter")
+        case "kitchen island": return .feature(.island, words: "Kitchen island")
+        case "wall cabinet", "single wall cabinet", "double wall cabinet", "corner wall cabinet":
+            return .feature(.wallCabinet, words: "Wall cabinet")
+        default: return name.hasSuffix(" corner base") ? .feature(.baseCabinet, words: "Base cabinet") : nil
+        }
+    }
+
+    /// A size in inches, or a parenthesis, at the end of a catalog name.
+    private nonisolated(unsafe) static let nameEnding = /(?:[0-9]+(?:\.[0-9]+)?\s*["\u{2033}\u{201D}]|\([^()]*\))$/
+
+    /// Whether the table names `symbol` itself, lowercased, rather than by its stem or category: a fixture named so is
+    /// recommended on a room update's review (decision 1045), and a cabinet however it is named (decision 1371).
     public static func isExact(_ symbol: String) -> Bool {
         table[symbol.lowercased()] != nil
     }

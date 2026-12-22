@@ -109,8 +109,11 @@ public enum RoomUpdater {
         let pending = library.pending(forRoom: match.slug)
         let data = planXML ?? library.planXML(of: record.id)
         let reading =
-            data.map { FeatureReading.read(planXML: $0, floor: found.floor ?? "", room: found.name, found: found.room) }
-            ?? .none
+            data.map {
+                FeatureReading.read(
+                    planXML: $0, floor: found.floor ?? "", room: found.name, found: found.room,
+                    names: SymbolNames(house: house))
+            } ?? .none
         let plan = RoomUpdatePlan.make(
             old: old, oldUnconfirmed: pending.unconfirmed,
             previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,

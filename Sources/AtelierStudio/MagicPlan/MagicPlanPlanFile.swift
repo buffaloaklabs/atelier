@@ -41,7 +41,7 @@ struct MagicPlanPlanFile: Sendable {
     }
 
     /// A `<furniture>`: what the furniture import reads of it (decision 571), and its position and angle, which only a
-    /// fixed object's proposal reads (decision 1045).
+    /// fixed object's proposal reads (decisions 1045 and 1372).
     struct Furniture: Sendable, Equatable {
         /// `symbolId`, when the element carries one.
         var symbolID: String?
@@ -55,8 +55,9 @@ struct MagicPlanPlanFile: Sendable {
         var height: Double?
         /// A width or depth missing or not a finite number.
         var problems: [String] = []
-        /// `x` and `y`: its center, room-relative as a point is for a room's furniture, in the floor's frame for the
-        /// floor's own; `nil` when missing or not finite. An interpretation, unconfirmed on a real file (decision 1045).
+        /// `x` and `y`: its center, from the room's origin in the room's own axes for a room's furniture
+        /// (`FurnitureFrame`), in the floor's frame for the floor's own; `nil` when missing or not finite. An
+        /// interpretation, unconfirmed on a real file (decisions 1045 and 1372).
         var position: Vec2? = nil
         /// `angle`, read as radians like a room's `rotation`; `nil` when missing or not finite.
         var angle: Double? = nil
@@ -69,7 +70,8 @@ struct MagicPlanPlanFile: Sendable {
         var label: String?
         /// `floorRoom@x`, `@y`.
         var origin: Vec2
-        /// Radians as written; read, never applied: the points are already in floor axes.
+        /// Radians as written. Never applied to the points, which are already in floor axes; only a fixed object's
+        /// position and angle are turned by it (`FurnitureFrame`).
         var rotation: Double
         /// `interior_x`, `interior_y`, room-relative, in file order.
         var points: [Vec2]
