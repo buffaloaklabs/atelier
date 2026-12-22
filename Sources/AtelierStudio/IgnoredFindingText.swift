@@ -14,12 +14,11 @@ public enum IgnoredFindingText {
         "Ignored (\(count))"
     }
 
-    /// What was ignored: the subject's IDs, then what stood in the way when it was ignored, "door-1 · armchair-1";
-    /// "Whole layout" in place of a subject with no IDs.
+    /// What was ignored: the subject's IDs, then what stood in the way when it was ignored, "door-1 · armchair-1", or
+    /// "closet-1 · shoe-rack-1" in a closet; "Whole layout" in place of a subject with no IDs.
     public static func subject(_ ignore: IgnoredFinding) -> String {
-        let subject = ignore.identity.subjectIDs
         let accepted = ignore.acceptedItemIDs + ignore.acceptedOpeningIDs
-        let name = subject.isEmpty ? "Whole layout" : subject.joined(separator: ", ")
+        let name = ignore.identity.subjectText ?? "Whole layout"
         return accepted.isEmpty ? name : "\(name) · \(accepted.joined(separator: ", "))"
     }
 
@@ -41,8 +40,7 @@ public enum IgnoredFindingText {
     /// The popover's question, "Ignore Door swing clear for door-1?", naming the finding's subject and not what is in
     /// the way.
     public static func popoverTitle(_ finding: RuleFinding) -> String {
-        let subject = FindingIdentity(subjectOf: finding)?.subjectIDs ?? []
-        let name = subject.isEmpty ? "the whole layout" : subject.joined(separator: ", ")
+        let name = FindingIdentity(subjectOf: finding)?.subjectText ?? "the whole layout"
         return "Ignore \(RuleCatalog.displayName(of: finding.ruleID)) for \(name)?"
     }
 

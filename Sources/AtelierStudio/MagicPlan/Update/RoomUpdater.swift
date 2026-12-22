@@ -154,6 +154,7 @@ public enum RoomUpdater {
             // hold IDs among their words.
             for ignore in layout.ignoredFindings ?? [] {
                 ids.formUnion(ignore.identity.openingIDs + ignore.acceptedOpeningIDs + ignore.identity.featureIDs)
+                if let closetID = ignore.identity.closetID { ids.insert(closetID) }
                 ids.formUnion(ignore.problems.flatMap { $0.split(separator: " ").map(String.init) })
             }
         }

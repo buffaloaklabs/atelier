@@ -4,9 +4,9 @@ import Foundation
 /// How a layout's rule report changed with an edit: the score and validity before and after, and every finding paired
 /// across the two reports and sorted by what changed, new hard failures first, for the inspector.
 ///
-/// A finding is the same finding in both reports when its rule, item IDs, opening IDs and feature IDs are equal, the
-/// identity repair uses (`ARCHITECTURE.md`, "What a repair may cost a soft rule"); findings with the same identity pair
-/// up in report order. A finding present on one side only counts as passing (or absent) on the other.
+/// A finding is the same finding in both reports when its rule, closet, item IDs, opening IDs and feature IDs are equal,
+/// the identity repair uses with the closet added (`ARCHITECTURE.md`, "What a repair may cost a soft rule"); findings
+/// with the same identity pair up in report order. A finding present on one side only counts as passing (or absent) on the other.
 ///
 /// Ignoring a failing finding is not a fix and restoring one is not a new failure, so both are `unchanged`, as is a
 /// finding ignored in both reports, whatever its score did. Restoring moves nothing, so an ignored finding that fails
@@ -159,12 +159,14 @@ public struct ReportDelta: Sendable, Equatable {
     /// What makes two findings the same finding.
     private struct Identity: Hashable {
         var ruleID: RuleID
+        var closetID: String?
         var itemIDs: [String]
         var openingIDs: [String]
         var featureIDs: [String]
 
         init(_ finding: RuleFinding) {
             ruleID = finding.ruleID
+            closetID = finding.closetID
             itemIDs = finding.itemIDs
             openingIDs = finding.openingIDs
             featureIDs = finding.featureIDs
