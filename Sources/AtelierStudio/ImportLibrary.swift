@@ -177,7 +177,7 @@ public struct ImportLibrary: Sendable {
         room = attaching.room
         for refusal in attaching.refused {
             let name = refusal.proposal.closet.name ?? record.name(ofRoom: refusal.proposal.foundIndex)
-            found.log.entries.append(.warning("closet", "\(name) was not attached: \(refusal.reason)"))
+            found.log.entries.append(.warning("closet", ClosetText.notAttached(name, reason: refusal.reason)))
         }
         if abs(ceilingHeight - found.room.ceilingHeight) > 1e-9 { found.unconfirmed.removeAll { $0 == .ceiling } }
         let slug: String

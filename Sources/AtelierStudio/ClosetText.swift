@@ -54,6 +54,11 @@ public enum ClosetText {
             : "\(title(closet)) holds \(count) items. Move them into the room before removing it."
     }
 
+    /// Why a room was added or written without a closet of its own: "Closet was not attached: The room has no 'door-9'."
+    public static func notAttached(_ name: String, reason: String) -> String {
+        "\(name) was not attached: \(reason)"
+    }
+
     /// Why a room update leaves the closet behind (decision 1324): "closet-1 was not carried: door-6 is no longer in the
     /// room.", and with `items` above 0, how many stood in it.
     public static func droppedInUpdate(_ closet: Closet, reason: String, items: Int) -> String {
