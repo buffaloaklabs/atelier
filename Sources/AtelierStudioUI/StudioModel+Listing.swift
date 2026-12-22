@@ -720,7 +720,7 @@
                     studio.updateListingRow(id) { $0.phase = offerPhase }
                     return
                 }
-                guard studio.listingRow(id) != nil else { return }
+                guard studio.listingRow(id) != nil, !studio.isStoppingToQuit else { return }
                 if studio.productBusyElsewhere(id) {
                     studio.updateListingRow(id) { $0.phase = .waitingForOther }
                     return
@@ -730,8 +730,9 @@
             }
         }
 
-        /// Starts row `id`'s consented generation, which has a place in the line.
+        /// Starts row `id`'s consented generation, which has a place in the line; nothing once the app is quitting.
         func startGeneration(_ id: UUID) {
+            guard !isStoppingToQuit else { return }
             guard let job = listingJobs[id], let consent = listingConsents[id], let row = listingRow(id) else {
                 for next in generationLine.finish(id) { startGeneration(next) }
                 return
@@ -749,6 +750,8 @@
                     studio.listingConsents[id] = nil
                     for next in studio.generationLine.finish(id) { studio.startGeneration(next) }
                 }
+                // The quit may have begun since this task was made.
+                guard !studio.isStoppingToQuit else { return }
                 do throws(ListingFailure) {
                     let entry = try await job.generate(consent) { [weak studio] progress in
                         Task { @MainActor in studio?.showGenerationProgress(progress, in: id) }

@@ -818,6 +818,8 @@
         @ObservationIgnored var designTimeZone: TimeZone = .current
         /// Where a confirmed quit stands, so the question is asked once (decision 381).
         @ObservationIgnored var quitStop = QuitStop.none
+        /// Whether a confirmed quit has begun, which nothing takes back: no paid work starts from then on.
+        var isStoppingToQuit: Bool { quitStop != .none }
 
         // MARK: Sending to Vision Pro (`StudioModel+Vision`)
 

@@ -615,8 +615,10 @@
         }
 
         /// Stops the run and the extraction under way, waits for them (at most `bound`, about the longest a canceled
-        /// call takes to end its CLIs), then ends every CLI left (`endChildProcesses`).
+        /// call takes to end its CLIs), then ends every CLI left (`endChildProcesses`). The app always quits after it,
+        /// so from its start no paid generation or edit starts (`isStoppingToQuit`; decision 1341).
         func stopEverything(bound: Duration = .seconds(12), endChildProcesses: @Sendable () async -> Void) async {
+            quitStop = .stopping
             stopRun()
             let run = runTask
             let extraction = extractionTask

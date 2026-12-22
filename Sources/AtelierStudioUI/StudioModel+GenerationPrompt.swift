@@ -533,8 +533,9 @@
         }
 
         /// Starts row `id`'s confirmed edit, which has the line's place. However it ends, it gives the place to the
-        /// next; one whose import has gone past its offer is not sent.
+        /// next; one whose import has gone past its offer is not sent, and none is once the app is quitting.
         private func startListingEdit(_ id: UUID) {
+            guard !isStoppingToQuit else { return }
             guard let job = listingJobs[id], let edit = listingPrompts[id]?.edit,
                 let price = listingPrompts[id]?.waitingEditPrice
             else { return leaveEditLine(id) }
