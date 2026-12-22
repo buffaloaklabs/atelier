@@ -15,8 +15,9 @@ extension EvalCommand {
                 counted call each and no fallback model, and prints whether it was read as expected, then the total. \
                 An answer passes with the same edits: their types, the items, walls, openings, zones and styles they \
                 name, their kinds of direction and turn, and each length within 1 cm. Where a question is expected, \
-                any question passes. The styles are the shipped playbook's alone. No run directory is written. A real \
-                run needs the owner's approval.
+                any question passes. A question and a swap's size, price and other words are printed beside a pass, \
+                since they are not compared. The styles are the shipped playbook's alone. No run directory is written. \
+                A real run needs the owner's approval.
 
                 Exits 0 when every request has a result, passed or not; 2 on a usage or load error before any call; 3 \
                 when the budget stopped it; 4 when a call ended in a transport or setup failure; 5 when the model's \
@@ -88,6 +89,7 @@ extension EvalCommand {
                     if request.passes(answer) {
                         passed += 1
                         console.output("pass  \(line)")
+                        for words in Self.uncompared(answer) { console.output("      \(words)") }
                     } else {
                         console.output("FAIL  \(line)")
                         console.output("      expected \(try EditCommand.json(request.expected))")
@@ -118,6 +120,22 @@ extension EvalCommand {
                 "\(descriptor.name) read \(passed) of \(asked) requests as expected"
                     + (missing == 0 ? "." : "; \(missing) of the \(requests.count) have no result."))
             return status
+        }
+
+        /// What the match rule does not compare in an answer that passed, for a reader to judge: a question, and a
+        /// swap's words.
+        static func uncompared(_ answer: ParsedRequest) -> [String] {
+            switch answer {
+            case .question(let question):
+                return ["asked \"\(question)\""]
+            case .edits(let edits, _):
+                func list(_ words: [String]) -> String { words.isEmpty ? "none" : words.joined(separator: ", ") }
+                return edits.compactMap { edit in
+                    guard case .swap(_, let constraint) = edit else { return nil }
+                    return "size words: \(list(constraint.sizeWords.map(\.rawValue))); "
+                        + "price: \(constraint.priceCeiling ?? "none"); other words: \(list(constraint.otherWords))"
+                }
+            }
         }
 
         /// The shipped styles without the owner's override or personal profile, so a result depends on no file outside

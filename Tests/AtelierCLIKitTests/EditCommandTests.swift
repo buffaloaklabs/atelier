@@ -193,6 +193,68 @@
             #expect(!FileManager.default.fileExists(atPath: output.path))
         }
 
+        private static let swap = #"{"edits": [{"type": "swap", "itemID": "sofa-1"}]}"#
+
+        @Test func aRefusalExitsOne() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let output = data.appending(path: "none.layout.json")
+            let (console, code) = try await Self.run(
+                ["--request", "Swap the sofa", "--no-fallback", "--output", output.path], data: data,
+                models: ["pcc": ScriptedLanguageModel(responses: [Self.swap])])
+            #expect(code == 1)
+            #expect(console.outputText.contains("Refused: No sofa in the house"), "\(console.outputText)")
+            #expect(!FileManager.default.fileExists(atPath: output.path))
+        }
+
+        /// A swap to a piece of the folder `--pieces` names, which the written layout then holds.
+        @Test func aSwapUsesTheHousesPieces() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let folder = data.appending(path: "house/pieces")
+            let piece = try PieceCatalog(url: folder).add(
+                PieceDraft(
+                    name: "Made-up Settee", kind: .sofa, size: ItemSize(width: 2.1, depth: 0.95, height: 0.85),
+                    status: .owned))
+            let output = data.appending(path: "swapped.layout.json")
+            let (console, code) = try await Self.run(
+                [
+                    "--request", "Swap the sofa", "--no-fallback", "--pieces", folder.path, "--output", output.path,
+                ], data: data, models: ["pcc": ScriptedLanguageModel(responses: [Self.swap])])
+            #expect(code == nil, "\(console.outputText)\(console.errorText)")
+            #expect(console.outputText.contains("Made-up Settee"), "\(console.outputText)")
+            let loader = InputLoader()
+            let written = try loader.layout(
+                output.path, roomArgument: "living-rect", room: try loader.room("living-rect"))
+            #expect(written.item("sofa-1")?.pieceID == piece.id)
+        }
+
+        /// An index that cannot be read is said on standard error, and the request goes on without it.
+        @Test func anUnreadableIndexDoesNotStopTheRequest() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let index = SuggestionStore(dataDirectory: data).productsFile
+            try FileManager.default.createDirectory(
+                at: index.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("made-up, not JSON".utf8).write(to: index)
+            let moved = try await Self.run(
+                ["--request", "Move the lounge chair", "--no-fallback"], data: data,
+                models: ["pcc": ScriptedLanguageModel(responses: [Self.move])])
+            #expect(moved.code == nil)
+            #expect(
+                moved.console.errorText.contains("The suggestion index could not be read"),
+                "\(moved.console.errorText)")
+            #expect(moved.console.outputText.contains("1. Move armchair-1"))
+
+            let swapped = try await Self.run(
+                ["--request", "Swap the sofa", "--no-fallback"], data: data,
+                models: ["pcc": ScriptedLanguageModel(responses: [Self.swap])])
+            #expect(swapped.code == 1)
+            #expect(
+                swapped.console.outputText.contains(ConversationText.suggestionsUnreadable),
+                "\(swapped.console.outputText)")
+        }
+
         /// A swap over the made-up index in the data directory offers an import, which writes no layout.
         @Test func anImportIsLeftToTheStudio() async throws {
             let data = try SuggestionsForCommandTests.dataDirectory()

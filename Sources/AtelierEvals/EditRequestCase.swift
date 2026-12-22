@@ -53,11 +53,20 @@ public struct EditRequestCase: Codable, Sendable, Equatable {
         return cases
     }
 
-    /// What the parser is shown of the case: no house piece and no earlier turn.
+    /// What the parser is shown of the case: no house piece and no earlier turn. An item the case expects to be
+    /// unlocked is shown locked, which no fixture's is, since a model may well ask back about one that is not.
     public func input(fixtures: FixtureCatalog, profiles: [DesignProfile]) throws -> EditParserInput {
-        EditParserInput(
-            room: try fixtures.room(room), layout: try fixtures.layout(room: room, variant: layout),
-            selectedItemID: selected, profiles: profiles, housePieces: [], turns: [], words: words)
+        var shown = try fixtures.layout(room: room, variant: layout)
+        if case .edits(let edits, _) = expected {
+            for case .unlock(let itemID) in edits {
+                for index in shown.items.indices where shown.items[index].id == itemID {
+                    shown.items[index].locked = true
+                }
+            }
+        }
+        return EditParserInput(
+            room: try fixtures.room(room), layout: shown, selectedItemID: selected, profiles: profiles, housePieces: [],
+            turns: [], words: words)
     }
 
     /// Whether `answer` reads the request as expected: the same edits in the same order, by type, by the IDs, kinds and

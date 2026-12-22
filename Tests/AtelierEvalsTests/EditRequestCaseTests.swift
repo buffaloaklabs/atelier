@@ -84,6 +84,18 @@ struct EditRequestCaseTests {
         #expect(!trap.passes(.edits([.tryAlternative(scope: .item(id: "sofa-1"))], dropped: [])))
     }
 
+    /// No fixture holds a locked item, and asking back about unlocking one that is not locked would be reasonable.
+    @Test func anUnlockIsAskedOfALockedItem() throws {
+        for item in try Self.cases() {
+            let shown = try item.input(fixtures: fixtures, profiles: []).layout.items.filter(\.locked).map(\.id)
+            if case .unlock(let itemID) = Self.edit(item) {
+                #expect(shown == [itemID])
+            } else {
+                #expect(shown.isEmpty, "\(item.words)")
+            }
+        }
+    }
+
     private static func item(_ expected: RequestedEdit) -> EditRequestCase {
         EditRequestCase(
             room: "living-rect", layout: "good", selected: nil, words: "Made up",

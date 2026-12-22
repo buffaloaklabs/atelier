@@ -18,8 +18,8 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
             before any call; each call is counted in the ledger under its own model's name. Core turns the edits read \
             into proposals, computing every position and size, and prints the edits, then each proposal with its \
             operations, notes, score before and after and changed findings, or the question or refusal. A swap looks \
-            through --pieces and, when there is one, the suggestion index in the data directory. --output writes the \
-            layout of proposal --choose; a proposal to import a product applies nothing, so none is written for it. \
+            through --pieces and, when there is one, the suggestion index in the data directory; an index that \
+            cannot be read is left out with a warning. --output writes the layout of proposal --choose; a proposal to import a product applies nothing, so none is written for it. \
             pcc runs only through the signed CLI (`just edit`).
 
             Exits 0 with a proposal; 1 with a question, a refusal or no proposal, or when --choose names none; 2 on a \
@@ -42,7 +42,7 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
     @Option(
         help: ArgumentHelp(
             "A model asked when the one before it cannot read the request; repeat it for a chain, asked in order. "
-                + "By default \(SuggestionsCommand.otherVendorKindFallback).", valueName: "model"))
+                + "By default \(ModelFallbacks.otherVendor).", valueName: "model"))
     var fallbackModel: [String] = []
 
     @Flag(help: "Ask --model alone.")
@@ -80,9 +80,7 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
     func execute(console: Console) async throws {
         let environment = CommandEnvironment.current
         let (parse, context, registry) = try load(environment, console: console)
-        // The suggestions' judge chain (decision 1180): each model once, and no real model after a stand-in.
-        let names =
-            [model] + (noFallback ? [] : SuggestionsCommand.judgeFallbackChain(named: fallbackModel, judge: model))
+        let names = [model] + (noFallback ? [] : ModelFallbacks.chain(after: model, named: fallbackModel))
         let parser = ChainEditParser(
             models: try names.map { try environment.descriptor($0) },
             accounting: .counted(in: try environment.ledger(cap: cap)))
@@ -143,18 +141,22 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
                 console.error("The layout names profile '\(id)', which is not loaded; going on with no profile.")
             }
             let now = SuggestionsCommand.clock()
-            return (
-                EditParseRequest(
-                    room: prepared, layout: loadedLayout, selectedItemID: selected, profiles: profiles,
-                    housePieces: housePieces, turns: [], words: request),
-                EditResolverContext(
-                    room: prepared, layout: loadedLayout,
-                    report: RuleCatalog.standard.evaluate(prepared: prepared, layout: loadedLayout, profile: profile),
-                    roomSlug: Self.name(of: room), variant: Self.name(of: layout), profile: profile,
-                    profiles: profiles, pieces: housePieces,
-                    suggestions: try suggestions(store, registry: registry, profile: profile, now: now), now: now),
-                registry
-            )
+            var context = EditResolverContext(
+                room: prepared, layout: loadedLayout,
+                report: RuleCatalog.standard.evaluate(prepared: prepared, layout: loadedLayout, profile: profile),
+                roomSlug: Self.name(of: room), variant: Self.name(of: layout), profile: profile, profiles: profiles,
+                pieces: housePieces, now: now)
+            do {
+                context.suggestions = try suggestions(store, registry: registry, profile: profile, now: now)
+            } catch {
+                // As in the studio, a swap goes on with the house's pieces and says so.
+                console.error("The suggestion index could not be read, so it is left out: \(error)")
+                context.suggestionsUnreadable = true
+            }
+            let parse = EditParseRequest(
+                room: prepared, layout: loadedLayout, selectedItemID: selected, profiles: profiles,
+                housePieces: housePieces, turns: [], words: request)
+            return (parse, context, registry)
         } catch {
             console.error("\(error)")
             throw ExitCode(2)

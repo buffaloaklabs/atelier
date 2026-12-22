@@ -13,8 +13,8 @@
     /// `atelier eval edits` (decision 1216) over the made-up cases, a scripted model and a temporary data directory
     /// (`ATELIER_DATA_DIR`): no real model.
     struct EvalEditsCommandTests {
-        private struct UsageLimit: GenerationFailureClassifying {
-            var failureKind: GenerationRecord.Failure.Kind { .limit }
+        private struct MadeUpFailure: GenerationFailureClassifying {
+            var failureKind: GenerationRecord.Failure.Kind
             var rawAnswer: String? { nil }
         }
 
@@ -122,6 +122,12 @@
             #expect(
                 console.outputText.contains("made-up read 20 of 20 requests as expected."), "\(console.outputText)")
             #expect(try await Self.counted(data) == Array(repeating: "made-up", count: 20))
+            // What the match rule does not compare is printed beside a pass, for a reader to judge.
+            let text = console.outputText
+            #expect(text.contains("asked \"Which armchair: armchair-1 or armchair-2?\""), "\(text)")
+            #expect(text.contains("asked \"There is no piano. What should go?\""), "\(text)")
+            #expect(text.contains("size words: smaller; price: none; other words: none"), "\(text)")
+            #expect(text.contains("size words: narrower; price: $400; other words: none"), "\(text)")
             // The ledger alone is written: no run directory.
             let evals = try FileManager.default.contentsOfDirectory(atPath: data.appending(path: "evals").path)
             #expect(evals.allSatisfy { $0.contains("ledger") }, "\(evals)")
@@ -157,9 +163,23 @@
                 "\(capped.console.outputText)")
 
             let limited = try await Self.run(
-                Self.model(except: "Turn this", otherwise: .failure(UsageLimit())), data: data)
+                Self.model(except: "Turn this", otherwise: .failure(MadeUpFailure(failureKind: .limit))), data: data)
             #expect(limited.status == .stoppedAtLimit)
             #expect(limited.console.outputText.contains("18 of the 20 have no result."))
+        }
+
+        /// A transport or setup failure says nothing about the model: the run goes on and exits 4.
+        @Test(arguments: [GenerationRecord.Failure.Kind.transport, .setup])
+        func aFailedCallHasNoResultAndTheRunExitsFour(kind: GenerationRecord.Failure.Kind) async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let (console, status) = try await Self.run(
+                Self.model(except: "Turn this", otherwise: .failure(MadeUpFailure(failureKind: kind))), data: data)
+            #expect(status == .completedWithErrors)
+            #expect(EvalCommand.Run.exitCode(for: status).rawValue == 4)
+            let text = console.outputText
+            #expect(text.contains(#"error 3. "Turn this to face window-1""#), "\(text)")
+            #expect(text.contains("read 19 of 19 requests as expected; 1 of the 20 have no result."), "\(text)")
         }
 
         @Test func anUnreadableCasesFileIsAUsageErrorBeforeAnyCall() async throws {
