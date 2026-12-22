@@ -28,26 +28,31 @@
 
         @ViewBuilder private var rows: some View {
             if let plan = state.plan {
-                ScrollView {
-                    // Lazy, the size-unknown products included: a kind may have hundreds.
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        if plan.rows.isEmpty {
-                            Text(ProductPlanText.empty).foregroundStyle(.secondary)
-                        }
-                        ForEach(plan.rows) { row in
-                            ProductRow(model: model, state: state, row: row)
-                            if state.shownSizeUnknown.contains(row.id), !row.sizeUnknown.isEmpty {
-                                sizeUnknown(row)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        // Lazy, the size-unknown products included: a kind may have hundreds.
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            if plan.rows.isEmpty {
+                                Text(ProductPlanText.empty).foregroundStyle(.secondary)
+                            }
+                            ForEach(plan.rows) { row in
+                                ProductRow(model: model, state: state, row: row)
+                                if state.shownSizeUnknown.contains(row.id), !row.sizeUnknown.isEmpty {
+                                    sizeUnknown(row)
+                                }
+                            }
+                            if let words = ProductPlanText.notCovered(plan) {
+                                Text(words)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                        if let words = ProductPlanText.notCovered(plan) {
-                            Text(words)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        .padding(12)
                     }
-                    .padding(12)
+                    .onChange(of: state.revealedRowID, initial: true) {
+                        if let row = state.revealedRowID { proxy.scrollTo(row, anchor: .top) }
+                    }
                 }
             } else if let problem = state.problem {
                 Text(problem).foregroundStyle(colors.hard).padding(24)

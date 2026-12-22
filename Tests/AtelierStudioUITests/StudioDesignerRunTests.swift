@@ -471,6 +471,10 @@
             }
             #expect(model.runCards.isEmpty)
             #expect(model.showsCardProducts)
+            // The run is over, so nothing else holds the strip at its layouts (decision 1235).
+            #expect(model.runStripAnchor == nil)
+            let first = try #require(model.variants.first { entry in cards.contains { $0.variant == entry.id } })
+            #expect(model.cardProductsAnchor == .variant(first.id))
             #expect(model.productsCard(forVariant: "good") == nil)
             #expect(model.mode == .edit && model.activeVariant == "good")
         }
@@ -540,6 +544,7 @@
             await model.waitForCardProducts()
             #expect(model.designRun?.cards.first?.products?.hasPrefix("Products: ") == true)
             #expect(model.selectedRoom == "bedroom-rect" && !model.showsCardProducts)
+            #expect(model.cardProductsAnchor == nil)
             model.openCardProducts(0)
             #expect(model.selectedRoom == "living-rect" && model.activeVariant == Self.japandi)
             #expect(model.mode == .products && model.products?.roomSlug == "living-rect")

@@ -23,7 +23,9 @@ public enum ProductPlanText {
         var notes: [String] = []
         if total.unpricedItems > 0 {
             notes.append(
-                total.unpricedItems == 1 ? "1 item has no price." : "\(total.unpricedItems) items have no price.")
+                total.unpricedItems == 1
+                    ? "1 item has no current price."
+                    : "\(total.unpricedItems) items have no current price.")
         }
         if total.itemsWithoutProposal > 0 {
             notes.append(
@@ -50,9 +52,9 @@ public enum ProductPlanText {
         return "At \(of)"
     }
 
-    /// Why `row` has no proposal. `readsSizes` says whether unknown sizes are being read on their own; without it the
-    /// words say how to read one.
-    public static func gap(_ gap: ProductPlanGap, row: ProductPlanRow, readsSizes: Bool = true) -> String {
+    /// Why `row` has no proposal. `readsSizes` is the open view's, whether it reads unknown sizes on its own; when it does
+    /// not the words say how to read one, and with `nil`, in a list or the CLI, where they are read (decision 1235).
+    public static func gap(_ gap: ProductPlanGap, row: ProductPlanRow, readsSizes: Bool? = nil) -> String {
         switch gap {
         case .noneOfKind:
             let kind = SuggestionText.plural(ItemFactory.words(row.kind).lowercased())
@@ -64,10 +66,14 @@ public enum ProductPlanText {
         case .noneWithinTolerance(let nearest):
             let difference = SuggestionText.difference(nearest, item: row.itemSize)
             return "No product is close to this size. The nearest is \(nearest.product.name), \(difference)."
-        case .sizesUnknown(let count) where !readsSizes:
+        case .sizesUnknown(let count) where readsSizes == false:
             return count == 1
                 ? "1 product of this kind has no size yet. Read Size from Page reads it."
                 : "\(count) products of this kind have no size yet. Read Size from Page reads one at a time."
+        case .sizesUnknown(let count) where readsSizes == nil:
+            return count == 1
+                ? "1 product of this kind has no size yet. Products in the studio reads its size."
+                : "\(count) products of this kind have no size yet. Products in the studio reads their sizes."
         case .sizesUnknown(let count):
             return count == 1
                 ? "1 product of this kind has no size yet. Its size is read while this view is open."

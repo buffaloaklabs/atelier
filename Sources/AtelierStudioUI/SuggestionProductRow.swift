@@ -27,6 +27,8 @@
         let request: SuggestionThumbnailRequest?
         var compact = false
         var showsName = true
+        /// The nearest of its kind when none is close, so never said to match by size (decision 1235).
+        var isNearest = false
         @ViewBuilder let actions: Actions
 
         private var product: SuggestionProduct { candidate.product }
@@ -40,7 +42,7 @@
                         Text(note).font(.caption).foregroundStyle(colors.soft)
                     }
                     size
-                    Text(SuggestionText.why(candidate, profile: context.profile))
+                    Text(SuggestionText.why(candidate, profile: context.profile, isNearest: isNearest))
                         .foregroundStyle(.secondary)
                     if !context.credits.isEmpty {
                         Text(context.credits.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
@@ -79,8 +81,12 @@
 
         @ViewBuilder private var size: some View {
             if let itemSize {
-                Text("\(SuggestionText.size(candidate)) · \(SuggestionText.difference(candidate, item: itemSize))")
-                    .monospacedDigit()
+                // A length's feet and inches stay on one line where the row is narrow.
+                Text(
+                    "\(SuggestionText.size(candidate)) · \(SuggestionText.difference(candidate, item: itemSize))"
+                        .replacing("′ ", with: "′\u{00A0}")
+                )
+                .monospacedDigit()
                 if let chosen = SuggestionText.sizeChoice(candidate) {
                     // The size chosen of a product sold in several (decision 1141).
                     Label(chosen, systemImage: "square.resize").font(.caption).foregroundStyle(.secondary)

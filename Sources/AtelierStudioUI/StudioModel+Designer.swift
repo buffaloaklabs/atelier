@@ -603,6 +603,17 @@
             productsRun?.cards.contains { $0.products != nil || $0.awaitsProducts } ?? false
         }
 
+        /// The first layout in the strip whose card carries products or is having them built: where the strip stays when
+        /// the run ends, since a run's layouts follow every other and the taller strip would show none (decision 1235).
+        var cardProductsAnchor: StripItem? {
+            guard let run = productsRun, suggestionStore?.hasIndex == true else { return nil }
+            let building = Set(cardProductsQueue.map(\.cardID) + [cardProductsBuilding].compactMap { $0 })
+            let carrying = Set(
+                run.cards.filter { $0.products != nil || $0.awaitsProducts || building.contains($0.id) }
+                    .compactMap(\.variant))
+            return variants.first { carrying.contains($0.id) }.map { .variant($0.id) }
+        }
+
         /// Whether the strip is taller for the cards' products. During a drag it stays as it was when the drag began,
         /// so the item does not move under the pointer.
         var stripHoldsProducts: Bool { stripHeldProducts ?? showsCardProducts }

@@ -126,7 +126,7 @@ struct ShoppingListTests {
 
             **Total: $3,698.99** (proposed $1,799.99, decided $1,899).
 
-            - 1 item has no price.
+            - 1 item has no current price.
             - 1 item has no proposal.
             - 1 proposal has expired and is left out of the total.
 

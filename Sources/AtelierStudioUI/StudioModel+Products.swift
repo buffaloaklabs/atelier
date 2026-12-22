@@ -20,6 +20,8 @@
             var rebuildsForSizes = false
             var problem: String?
             var selectedRowID: String?
+            /// The row the list scrolls to, for a screenshot of one below the first (decision 1235).
+            var revealedRowID: String?
             /// The alternates shown in full, by `alternateKey(row:product:)`; the rest are one line each.
             var expanded: Set<String> = []
             /// The rows whose size-unknown products are shown.
@@ -683,13 +685,15 @@
 
         /// Writes the plan's shopping list to `ATELIER_DATA_DIR/exports/shopping/<room>-<variant>.md` and `.csv`, and,
         /// given a file the save panel chose, there too with its `.csv` beside it (decision 1229). Off the main actor.
-        func exportShoppingList(to markdown: URL?) async {
+        /// `dataDirectory` stands in for the one the suggestion index is in, which a launch's script keeps in a
+        /// temporary folder (decision 1235).
+        func exportShoppingList(to markdown: URL?, dataDirectory: URL? = nil) async {
             guard let state = products, let plan = state.plan, let store = suggestionStore else { return }
             let registry = sourceRegistry()
             let list = ShoppingList.make(
                 plan: plan, roomSlug: state.roomSlug, variant: state.variant, registry: registry, now: state.now)
             let data = ShoppingList.fileURLs(
-                dataDirectory: store.root.deletingLastPathComponent(), roomSlug: state.roomSlug,
+                dataDirectory: dataDirectory ?? store.root.deletingLastPathComponent(), roomSlug: state.roomSlug,
                 variant: state.variant)
             var targets = [data]
             if let markdown {

@@ -94,7 +94,14 @@
                 // A run's layouts and cards come after every other layout, so while the selected room has a run
                 // the strip shows the run rather than the active layout (decision 389).
                 .onChange(of: model.variants.count, initial: true) { scrollToRunOrActive(proxy) }
-                .onChange(of: model.runStripAnchor) { scrollToRunOrActive(proxy) }
+                .onChange(of: model.runStripAnchor) {
+                    // A run that ends stays in view while its cards carry their products (decision 1235).
+                    if model.runStripAnchor == nil, let anchor = model.cardProductsAnchor {
+                        proxy.scrollTo(anchor, anchor: .leading)
+                    } else {
+                        scrollToRunOrActive(proxy)
+                    }
+                }
                 .onChange(of: model.activeVariant) { scrollToActive(proxy) }
                 // The strip widens or narrows with the sidebar; its cards settle again (decision 416).
                 .onChange(of: model.showsSidebar) { scrollToRunOrActive(proxy) }

@@ -462,6 +462,15 @@
                         thumbnail: model.firstSuggestionThumbnail())
                 }
             }
+            // Products over the script's index (decision 1235), after `--set-piece` and the other edits.
+            if options.products.opens {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    await model.openProducts(for: options.products)
+                }
+            }
             if let itemID = options.piecePicker {
                 let previous = pendingEdit
                 pendingEdit = Task {
@@ -678,6 +687,8 @@
                     if options.design {
                         await model.startDesign()
                         await model.waitForRunToSettle()
+                        // Each saved card's line over `--suggestion-script`'s index (decision 1234).
+                        await model.waitForCardProducts()
                     }
                 }
             }
@@ -1303,6 +1314,7 @@
             await model?.preparePieceThumbnails()
             StudioLaunch.watchdog?.reached("loading Suggest…'s thumbnails")
             await model?.prepareSuggestionThumbnails()
+            await model?.prepareProductThumbnails()
             await model?.prepareSavedSuggestionThumbnails()
             StudioLaunch.watchdog?.reached("drawing the room in 3D")
             await model?.waitForRoom3D()

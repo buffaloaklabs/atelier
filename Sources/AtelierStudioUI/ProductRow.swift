@@ -122,13 +122,13 @@
 
         private func details(
             _ candidate: SuggestionCandidate, itemSize: ItemSize?, isExpired: Bool, showsName: Bool = true,
-            @ViewBuilder actions: () -> some View
+            isNearest: Bool = false, @ViewBuilder actions: () -> some View
         ) -> some View {
             SuggestionProductRow(
                 candidate: candidate, itemSize: itemSize,
                 context: state.rowContext(candidate.product.id, isExpired: isExpired),
                 cache: model.suggestionThumbnails, request: state.thumbnails[candidate.product.id], compact: true,
-                showsName: showsName, actions: actions)
+                showsName: showsName, isNearest: isNearest, actions: actions)
         }
 
         // MARK: A piece
@@ -169,7 +169,10 @@
             )
             .fixedSize(horizontal: false, vertical: true)
             if case .noneWithinTolerance(let nearest) = gap {
-                details(nearest, itemSize: row.itemSize, isExpired: state.expired.contains(nearest.product.id)) {
+                details(
+                    nearest, itemSize: row.itemSize, isExpired: state.expired.contains(nearest.product.id),
+                    isNearest: true
+                ) {
                     resize
                     HStack(spacing: 6) {
                         Button(ProductPlanText.resizeButton) {

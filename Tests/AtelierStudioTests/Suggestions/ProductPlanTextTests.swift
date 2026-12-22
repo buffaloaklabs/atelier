@@ -51,12 +51,12 @@ struct ProductPlanTextTests {
         #expect(ProductPlanText.totalNotes(Self.total()) == [])
         #expect(
             ProductPlanText.totalNotes(Self.total(unpriced: 1, withoutProposal: 1, expired: 1)) == [
-                "1 item has no price.", "1 item has no proposal.",
+                "1 item has no current price.", "1 item has no proposal.",
                 "1 proposal has expired and is left out of the total.",
             ])
         #expect(
             ProductPlanText.totalNotes(Self.total(unpriced: 3, withoutProposal: 2, expired: 2)) == [
-                "3 items have no price.", "2 items have no proposal.",
+                "3 items have no current price.", "2 items have no proposal.",
                 "2 proposals have expired and are left out of the total.",
             ])
         #expect(ProductPlanText.budget(Self.total(amount: 6240)) == nil)
@@ -92,10 +92,10 @@ struct ProductPlanTextTests {
                 == "No product is close to this size. The nearest is Made-Up wide, 2″ wider.")
         #expect(
             words(.sizesUnknown(count: 3))
-                == "3 products of this kind have no size yet. Their sizes are read while this view is open.")
+                == "3 products of this kind have no size yet. Products in the studio reads their sizes.")
         #expect(
             words(.sizesUnknown(count: 1))
-                == "1 product of this kind has no size yet. Its size is read while this view is open.")
+                == "1 product of this kind has no size yet. Products in the studio reads its size.")
         var hidden = SuggestionHiddenCounts()
         hidden.ofKind = 4
         hidden.sizeMismatch = 2
@@ -137,6 +137,17 @@ struct ProductPlanTextTests {
                 == "Each reads its product's page. A model to be generated is priced and asked for before any payment.")
         #expect(ProductPlanText.importAllQuestion(1) == "Start 1 import?")
         #expect(ProductPlanText.importAllMessage(1).hasPrefix("It reads its product's page."))
+    }
+
+    /// Only the open view, reading sizes on its own, says that it does (decision 1235).
+    @Test func unknownSizesSayTheyAreReadOnlyWhileTheyAre() {
+        let row = Self.gapRow(.sizesUnknown(count: 3))
+        #expect(
+            ProductPlanText.gap(.sizesUnknown(count: 3), row: row, readsSizes: true)
+                == "3 products of this kind have no size yet. Their sizes are read while this view is open.")
+        #expect(
+            ProductPlanText.gap(.sizesUnknown(count: 1), row: row, readsSizes: true)
+                == "1 product of this kind has no size yet. Its size is read while this view is open.")
     }
 
     /// With reads on their own off, the words do not say sizes are being read.

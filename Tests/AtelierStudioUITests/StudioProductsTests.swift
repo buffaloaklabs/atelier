@@ -1117,5 +1117,101 @@
             #expect(!model.isAutoReadingSizes)
             #expect(transport.requests.isEmpty && loader.asked.isEmpty)
         }
+
+        // MARK: The launch's flags (decision 1235)
+
+        /// `living-rect/good` over `Fixtures/studio/products-script.json`, with the studio's own fit check.
+        private func openScripted(_ loader: (any ProductPageLoading)? = nil) async throws
+            -> (StudioModel, SuggestionStore)
+        {
+            let (model, store) = try await openForReads(
+                loader ?? CountingPageLoader(), transport: Self.readNetwork(), automatic: false, armchairs: 0)
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/products-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.pieceFitChecker = StudioModel(house: house, playbook: nil).pieceFitChecker
+            return (model, store)
+        }
+
+        /// The script's made-up products give the screenshots each outcome `suggestion-script.json` lacks: a resize
+        /// offered, one refused, and an item whose only products have no size.
+        @Test func theProductsScriptShowsEveryGap() async throws {
+            let (model, _) = try await openScripted()
+            await model.openProducts(for: ProductsLaunch(flags: [.products]), environment: [:])
+            guard case .offered? = row(model, "table-lamp-1")?.resize else {
+                Issue.record("\(String(describing: row(model, "table-lamp-1")))")
+                return
+            }
+            guard case .refused? = row(model, "plant-1")?.resize else {
+                Issue.record("\(String(describing: row(model, "plant-1")))")
+                return
+            }
+            guard case .gap(.sizesUnknown(count: 2))? = row(model, "ceiling-light-1")?.content else {
+                Issue.record("\(String(describing: row(model, "ceiling-light-1")))")
+                return
+            }
+            #expect(row(model, "armchair-1")?.count == 2)
+            #expect(model.notice == nil)
+        }
+
+        @Test func theLaunchSetsThePinTheBudgetAndTheRow() async throws {
+            let (model, store) = try await openScripted()
+            let sofa = try #require(try store.products().first { $0.sources.first?.itemID == "MU-0001" })
+            await model.openProducts(
+                for: ProductsLaunch(
+                    flags: [.products, .pin, .roomBudget, .select], selectedItem: "reading-chair-1",
+                    pins: [.init(itemID: "sofa-1", productID: sofa.id)], roomBudget: 4000),
+                environment: [:])
+            #expect(proposal(model, "sofa-1")?.chosen.product.id == sofa.id)
+            #expect(proposal(model, "sofa-1")?.isPinned == true)
+            #expect(try store.pins(for: layoutKey) == ["sofa-1": sofa.id])
+            #expect(try store.roomBudget(for: layoutKey) == Money(amount: 4000, currency: "USD"))
+            #expect(model.products?.plan?.total.budget == Money(amount: 4000, currency: "USD"))
+            // The row that holds the item, which the group's first item names.
+            #expect(model.products?.selectedRowID == "armchair-1")
+            #expect(model.products?.revealedRowID == "armchair-1")
+            #expect(model.notice == nil)
+        }
+
+        @Test func theLaunchSaysWhichRowItCannotSelect() async throws {
+            let (model, _) = try await openScripted()
+            await model.openProducts(
+                for: ProductsLaunch(flags: [.products, .select], selectedItem: "tv-1"), environment: [:])
+            #expect(model.products?.plan != nil)
+            #expect(model.notice?.message.contains("tv-1") == true)
+        }
+
+        @Test func theLaunchExportsOnlyUnderTheDataDirectory() async throws {
+            let (model, store) = try await openScripted()
+            let launch = ProductsLaunch(flags: [.products, .export])
+            await model.openProducts(for: launch, environment: [:])
+            #expect(model.notice?.message.contains("ATELIER_DATA_DIR") == true)
+            let data = try temporaryDirectory()
+            await model.openProducts(for: launch, environment: ["ATELIER_DATA_DIR": data.path])
+            let written = ShoppingList.fileURLs(dataDirectory: data, roomSlug: "living-rect", variant: "good")
+            #expect(try String(contentsOf: written.markdown, encoding: .utf8).contains("sofa-1"))
+            #expect(try String(contentsOf: written.csv, encoding: .utf8).hasPrefix("section,"))
+            let script = store.root.deletingLastPathComponent().appending(path: "exports")
+            #expect(!FileManager.default.fileExists(atPath: script.path))
+        }
+
+        @Test func theLaunchOpensTheListBeingRead() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("product-group"), permits: 0)
+            let (model, _) = try await openScripted(loader)
+            await model.openProducts(for: ProductsLaunch(flags: [.products, .autoRead]), environment: [:])
+            // Rows with a gap are read first (decision 1232).
+            #expect(model.products?.shownSizeUnknown == ["ceiling-light-1"])
+            #expect(model.products?.revealedRowID == "ceiling-light-1")
+            #expect(model.sizesBeingFound(inRow: "ceiling-light-1") == 2)
+            model.leaveProducts()
+            loader.release(100)
+        }
+
+        @Test func theLaunchAsksImportAllAndStartsNothing() async throws {
+            let (model, _) = try await openScripted()
+            await model.openProducts(for: ProductsLaunch(flags: [.products, .importAll]), environment: [:])
+            #expect(model.products?.importAllAsked?.isEmpty == false)
+            #expect(model.listingRows.isEmpty)
+        }
     }
 #endif
