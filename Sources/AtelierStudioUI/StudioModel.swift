@@ -551,7 +551,8 @@
 
         // MARK: The designer conversation (`StudioModel+Conversation`, decision 1214)
 
-        /// What reads a request; `nil` (tests, a launch from the command line) leaves the window without the pane.
+        /// What reads a request; `nil` (tests, a launch from the command line with no `--conversation-script`) leaves the
+        /// window without the pane.
         @ObservationIgnored var editParser: (any EditParsing)?
         /// The model the owner chose in Settings, in the app's defaults on a plain launch; none otherwise.
         @ObservationIgnored var editParserSetting = EditParserSetting.none
@@ -561,6 +562,8 @@
         var requestDraft = ""
         /// Bumped by Designer > Ask the Designer, on which the field takes the focus.
         var requestFocusCount = 0
+        /// Whether the field had the focus when the request being read was sent, so it gets it back with the answer.
+        @ObservationIgnored var requestHadFocus = false
         /// The request being read, as typed, and its task.
         var askingWords: String?
         var askTask: Task<Void, Never>?

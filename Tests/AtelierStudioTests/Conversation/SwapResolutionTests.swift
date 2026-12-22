@@ -219,6 +219,13 @@ struct SwapResolutionTests {
         #expect(proposals.dropFirst().allSatisfy { !$0.notes.contains("Nothing else told these apart.") })
     }
 
+    @Test func aRequestWithNoOtherWordsCarriesNoSuchNote() async throws {
+        let context = try context(pieces: try noArmchairs(), suggestions: try snapshot())
+        let proposals = try await proposals([Self.swap("armchair-1", words: "another chair")], in: context)
+        #expect(proposals.count > 1)
+        #expect(proposals.allSatisfy { !$0.notes.contains("Nothing else told these apart.") })
+    }
+
     @Test func noCandidateIsARefusalInWords() async throws {
         // A narrower armchair must be at most 0.85 − ¼ × 0.25 = 0.7875 m wide; Reading Lounge Chair is 0.813 m.
         let resolution = await EditResolver.resolve(

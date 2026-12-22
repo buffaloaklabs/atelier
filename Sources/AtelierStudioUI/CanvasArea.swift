@@ -38,7 +38,8 @@
                         switch reference {
                         case .variant(let name): PaneTitle(title: name, caption: "Reference").padding(14)
                         case .proposal(let proposal):
-                            PaneTitle(title: proposal.title, caption: "Proposal").padding(14)
+                            // Its card and the inspector carry the title; here it would cover the plan's dimensions.
+                            PaneTitle(title: "Proposal", caption: nil, help: proposal.title).padding(14)
                         }
                     }
                 }
@@ -51,6 +52,8 @@
     struct PaneTitle: View {
         let title: String
         let caption: String?
+        /// The help over the pill; the title when absent.
+        var help: String?
         @Environment(\.studioColors) private var colors
 
         var body: some View {
@@ -67,7 +70,7 @@
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(title)
+                        .help(help ?? title)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)

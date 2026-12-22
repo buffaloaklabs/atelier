@@ -299,7 +299,9 @@
                     // A screenshot never shows the owner's chosen folder: a throwaway suite holds none.
                     boardLocation: HouseBoardLocation(
                         defaults: UserDefaults(suiteName: "atelier-settings-shot-\(UUID().uuidString)") ?? .standard),
-                    styleJudgeSetting: .none, editParserSetting: .none)
+                    styleJudgeSetting: .none,
+                    // Only a script's made-up model, since no other screenshot launch has a parser.
+                    editParserModels: model.editParser?.choices ?? [], editParserSetting: .none)
                 HStack {
                     Spacer()
                     Button("Done") { model.showsGenerationSettings = false }

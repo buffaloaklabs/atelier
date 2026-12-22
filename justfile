@@ -383,6 +383,24 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designing --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,mid-century-modern,classical-symmetry,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z
+        # The designer conversation over a made-up script (decision 1218): no model call and no ledger entry. The script
+        # adds the made-up Cove Sofa to the fixture house, and an empty suggestion index stands in for the owner's.
+        mkdir -p build/conversation-shot-data
+        conversation="$PWD/Fixtures/studio/conversation-script.json"
+        ask() {
+            local name="$1"
+            shift
+            ATELIER_DATA_DIR="$PWD/build/conversation-shot-data" shot "living-rect-conversation-$name" --fixture-house "$house" --room living-rect --layout good --conversation-script "$conversation" "$@"
+        }
+        ask swap --ask "Swap the sofa for something narrower"
+        ask alternative --ask "Try the reading chair another way"
+        ask question --ask "Move the armchair closer to the coffee table"
+        ask refusal --lock sofa-1 --ask "Move the sofa left a foot"
+        ask kept --ask "Swap the sofa for something narrower" --keep-proposal 1
+        # A proposal that fails a hard rule, and a swap that also finds made-up products to import, after two requests, so
+        # the transcript is at its cap.
+        ask invalid --ask "Push armchair-1 up against the coffee table"
+        ask import --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --ask "Move the armchair closer to the coffee table" --ask "Try the reading chair another way" --ask "Swap the sofa for something narrower"
         # The room in 3D in the canvas's place, Send to Vision Pro in its corner (decision 834).
         shot living-rect-3d --fixture-house "$house" --room living-rect --layout good --show-3d
         # The same with a made-up textured chair whose texture is named on its material, as a generated model's is, a

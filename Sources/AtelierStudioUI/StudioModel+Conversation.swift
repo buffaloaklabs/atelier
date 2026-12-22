@@ -85,6 +85,8 @@
             guard canAsk, let parser = editParser, let target = activeTarget, conversation.begin() else { return }
             let selected = selectedItemID
             let chosen = editParserSetting.chosenModel(among: parser.choices)
+            // The field is off while the request is read, so it gives up the focus it is given back in `receive`.
+            requestHadFocus = requestFieldHasFocus
             askingWords = words
             askTask = Task.detached(priority: .userInitiated) { [weak self] in
                 await self?.waitForQueuedCommits()
@@ -192,6 +194,31 @@
             askingWords = nil
             askTask = nil
             if case .proposals(let proposals) = turn.answer, let first = proposals.first, !isDragging { show(first) }
+            // Not while the owner types in another field.
+            if requestHadFocus, !isEditingText { focusRequest() }
+            requestHadFocus = false
+        }
+
+        /// `--ask` and `--keep-proposal` (decision 1218): asks each request in order, waiting for its answer, then keeps
+        /// the last answer's proposal `number`, counted from 1. The notice says why one was not asked or kept.
+        func askAtLaunch(_ requests: [String], keeping number: Int?) async {
+            for words in requests {
+                if let askBlock {
+                    notice = Notice(message: "The request could not be asked. \(askBlock)")
+                    return
+                }
+                ask(words)
+                await waitForAsking()
+            }
+            guard let number else { return }
+            guard case .proposals(let proposals)? = conversation.turns.last?.answer,
+                proposals.indices.contains(number - 1)
+            else {
+                notice = Notice(message: "The last answer has no proposal \(number) to keep.")
+                return
+            }
+            await keep(proposals[number - 1])
+            await waitForPlacements()
         }
 
         // MARK: Proposals
@@ -262,6 +289,7 @@
                 }
                 if case .applied = outcome {
                     settle(proposal, as: .kept)
+                    refreshPlacements(ofRoom: target.room)
                 } else if outcome == nil, proposalState(proposal) == .stale {
                     notice = Notice(message: ConversationText.stale)
                 }

@@ -1,0 +1,93 @@
+{
+  "entries": [
+    {
+      "words": "Swap the sofa for something narrower",
+      "parsed": {
+        "type": "edits",
+        "edits": [
+          {
+            "type": "swap",
+            "itemID": "sofa-1",
+            "constraint": {
+              "sizeWords": [
+                "narrower"
+              ],
+              "otherWords": [],
+              "words": "something narrower"
+            }
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "words": "Try the reading chair another way",
+      "parsed": {
+        "type": "edits",
+        "edits": [
+          {
+            "type": "tryAlternative",
+            "scope": {
+              "type": "item",
+              "id": "reading-chair-1"
+            }
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "words": "Move the armchair closer to the coffee table",
+      "parsed": {
+        "type": "question",
+        "question": "Which armchair: armchair-1 or reading-chair-1?"
+      }
+    },
+    {
+      "words": "Move the sofa left a foot",
+      "parsed": {
+        "type": "edits",
+        "edits": [
+          {
+            "type": "move",
+            "itemID": "sofa-1",
+            "direction": {
+              "type": "left"
+            },
+            "distance": 0.3048
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "words": "Push armchair-1 up against the coffee table",
+      "parsed": {
+        "type": "edits",
+        "edits": [
+          {
+            "type": "move",
+            "itemID": "armchair-1",
+            "direction": {
+              "type": "towardItem",
+              "itemID": "coffee-table-1"
+            },
+            "distance": 0.9144
+          }
+        ],
+        "dropped": []
+      }
+    }
+  ],
+  "pieces": [
+    {
+      "name": "Cove Sofa",
+      "kind": "sofa",
+      "size": {
+        "width": 1.93,
+        "depth": 0.9,
+        "height": 0.82
+      }
+    }
+  ]
+}

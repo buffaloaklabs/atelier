@@ -776,6 +776,16 @@
                     await StudioLaunch.runListing(nil, options: options, model: model, waiting: index)
                 }
             }
+            // The designer conversation over the made-up script, after every edit above (decision 1218).
+            if options.lock != nil || !options.asks.isEmpty {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    if let id = options.lock { await model.apply(.lock(itemID: id)) }
+                    await model.askAtLaunch(options.asks, keeping: options.keepProposal)
+                }
+            }
             if options.compareAll {
                 let rule = options.rule.map(RuleID.init(rawValue:))
                 let previous = pendingEdit
@@ -1006,6 +1016,18 @@
             options.screenshot == nil ? SendOptionMemory(defaults: defaults) : SendOptionMemory()
         }
 
+        /// What reads a launch's requests to the designer: `--conversation-script`'s made-up parser, which makes no model
+        /// call and no ledger entry (decision 1218); the app's own on a plain launch; none on any other launch from the
+        /// command line, whose window has no pane (decision 1214).
+        static func editParser(for options: StudioLaunchOptions, live: (any EditParsing)?) throws
+            -> (any EditParsing)?
+        {
+            if let url = options.conversationScript {
+                return ScriptedEditParser(script: try ConversationScript.load(from: url))
+            }
+            return options.readsHouseLocation ? live : nil
+        }
+
         /// The model over the house `source` names. A plain launch's house is written through the services' file
         /// coordinator (decision 753).
         private static func open(_ options: StudioLaunchOptions, source: StudioLaunchOptions.HouseSource) throws
@@ -1080,13 +1102,22 @@
             if options.readsHouseLocation {
                 model.pieceStyleJudge = services.pieceStyleJudge
                 model.pieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
-                // The designer conversation, on a plain launch only for the same reason (decision 1214).
-                model.editParser = services.editParser
+                // The model chosen for the designer conversation, on a plain launch only for the same reason (decision
+                // 1214).
                 model.editParserSetting = EditParserSetting(defaults: .standard)
                 // Reading sizes from pages on its own, on unless the owner turned it off (decision 1130).
                 let autoSizeRead = SuggestionAutoSizeReadSetting(defaults: .standard)
                 model.autoSizeReadSetting = autoSizeRead
                 model.autoReadsSizes = autoSizeRead.isOn
+            }
+            do {
+                model.editParser = try StudioLaunch.editParser(for: options, live: services.editParser)
+                if let url = options.conversationScript {
+                    try ConversationScript.load(from: url).addPieces(to: model.pieceCatalog)
+                    model.reloadPieces(readingPlacements: false)
+                }
+            } catch {
+                model.notice = .init(message: "The conversation script could not be read: \(error)")
             }
             // Vision reads a Nix reading's image; `--nix-reading` sets a stand-in when the sheet opens (decision 859).
             model.scanTextReader = services.scanText
@@ -1140,9 +1171,10 @@
             // The suggestion index (decisions 872 and 873): under `--suggestion-script` a made-up one in a temporary
             // folder, so no launch from the command line reads or writes the owner's; otherwise the data directory's.
             // `--catalogs-demo` adds two made-up catalog plugins to a temporary folder, the script's when it has one
-            // (decision 954).
+            // (decision 954). `--conversation-script` alone gets an empty one, since a swap reads the index (decision
+            // 1218).
             var dataFolder: URL?
-            if options.suggestionScript != nil || options.catalogsDemo {
+            if options.suggestionScript != nil || options.catalogsDemo || options.conversationScript != nil {
                 dataFolder = FileManager.default.temporaryDirectory.appending(
                     path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
             }

@@ -438,6 +438,53 @@
             await model.waitForAsking()
         }
 
+        /// The field is off while a request is read; with the answer it gets its focus back, unless it never had it or the
+        /// owner types elsewhere.
+        @Test func theFieldGetsItsFocusBackWithTheAnswer() async throws {
+            let model = await open()
+            model.requestFieldHasFocus = true
+            model.ask(Self.nudge)
+            // As the view says once the field is off.
+            model.requestFieldHasFocus = false
+            #expect(model.requestFocusCount == 0)
+            await model.waitForAsking()
+            #expect(model.requestFocusCount == 1)
+
+            model.ask(Self.nudge)
+            await model.waitForAsking()
+            #expect(model.requestFocusCount == 1)
+
+            model.requestFieldHasFocus = true
+            model.ask(Self.nudge)
+            model.requestFieldHasFocus = false
+            model.isEditingText = true
+            await model.waitForAsking()
+            #expect(model.requestFocusCount == 1)
+        }
+
+        /// The screenshots' requests over the checked-in script: the swap finds the script's own piece and is kept as one
+        /// step named for it, and a proposal that is not there says so.
+        @Test func aLaunchAsksInOrderAndKeepsAProposal() async throws {
+            let script = try ConversationScript.load(
+                from: repoRoot.appending(path: "Fixtures/studio/conversation-script.json"))
+            let model = await open(parser: ScriptedEditParser(script: script))
+            try script.addPieces(to: model.pieceCatalog)
+            model.reloadPieces(readingPlacements: false)
+            await model.askAtLaunch(
+                ["Move the armchair closer to the coffee table", "Swap the sofa for something narrower"], keeping: 1)
+            #expect(model.conversation.turns.count == 2)
+            #expect(
+                model.conversation.turns.first?.answer
+                    == .question("Which armchair: armchair-1 or reading-chair-1?"))
+            #expect(model.session?.undoName == "Swap sofa-1")
+            #expect(model.session?.layout.item("sofa-1")?.pieceID == "cove-sofa")
+            // PIECES says where the kept piece stands.
+            await model.waitForPlacements()
+            #expect(model.piecePlacements["cove-sofa"]?.first?.variant == "good")
+            await model.askAtLaunch(["Move the sofa left a foot"], keeping: 4)
+            #expect(model.notice?.message == "The last answer has no proposal 4 to keep.")
+        }
+
         @Test func noParserMeansNoPane() async throws {
             let model = await open(parser: nil)
             #expect(!model.showsConversation)

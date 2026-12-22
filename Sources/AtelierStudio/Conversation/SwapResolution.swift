@@ -17,8 +17,8 @@ enum SwapResolution {
     /// is or after repair moved others, becomes a `setPiece` with the moves. Index products follow, matched for the
     /// constrained item with the ceiling (else the item's budget) as the budget and checked one by one on the item with
     /// `SuggestionFitCheck.check`, at most `SuggestionConstants.shortlist` of them; one that fits becomes an import.
-    /// Within each group the request's other words rank whole-word matches in a name first; when they tell the
-    /// proposals apart nowhere, the first carries "Nothing else told these apart."
+    /// Within each group the request's other words rank whole-word matches in a name first; when there were such words
+    /// and they tell the proposals apart nowhere, the first carries "Nothing else told these apart." (decision 1218).
     static func proposals(itemID: String, constraint: SwapConstraint, base: Layout, in context: EditResolverContext)
         -> EditResolution
     {
@@ -82,7 +82,7 @@ enum SwapResolution {
         }
         var proposals = made.map(\.proposal)
         if missedIndex { proposals[0].notes.append(ConversationText.suggestionsUnreadable) }
-        if proposals.count > 1, Set(made.map(\.matches)).count == 1 {
+        if proposals.count > 1, !constraint.otherWords.isEmpty, Set(made.map(\.matches)).count == 1 {
             proposals[0].notes.append(ConversationText.nothingElseToldApart)
         }
         return .proposals(proposals)
