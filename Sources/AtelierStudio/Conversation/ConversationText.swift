@@ -369,11 +369,28 @@ public enum ConversationText {
         "That request is \(count) characters long; ask in \(most) or fewer."
     }
 
-    /// The note for an edit the parse dropped, naming the field at fault: "Left out part of the request: direction is
+    /// The note for an edit the parse dropped, saying what was at fault: "Left out part of the request: the direction is
     /// 'up', which is not a direction."
     static func leftOut(_ issue: ValidationIssue) -> String {
-        let field = issue.path.split(separator: "/").last.map { "\($0) " } ?? ""
-        return "Left out part of the request: \(field)\(issue.problem)."
+        let field = issue.path.split(separator: "/").last.map(String.init) ?? ""
+        return "Left out part of the request: \(partName(field)) \(issue.problem)."
+    }
+
+    /// A field of the parser's answer in the owner's words.
+    private static func partName(_ field: String) -> String {
+        switch field {
+        case "type": "the kind of edit"
+        case "itemID": "the item"
+        case "targetID": "the target"
+        case "zoneID": "the zone"
+        case "pieceID": "the piece"
+        case "profileID": "the style"
+        case "kind": "the kind of furniture"
+        case "scope", "scopeID": "what to rearrange"
+        case "resize": "the new size"
+        case "direction", "distance", "turn", "purpose", "width", "depth", "height": "the \(field)"
+        default: "one part"
+        }
     }
 
     /// "a", "a and b", "a, b and c".

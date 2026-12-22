@@ -79,7 +79,7 @@ struct ConversationJobTests {
         }
         #expect(proposals.count == 1)
         #expect(proposal.stepName == "Move coffee-table-1")
-        #expect(proposal.notes.last == "Left out part of the request: direction is 'up', which is not a direction.")
+        #expect(proposal.notes.last == "Left out part of the request: the direction is 'up', which is not a direction.")
         #expect(turn.summary == "Proposed: \(proposal.title).")
     }
 
@@ -139,6 +139,33 @@ struct ConversationJobTests {
             .edits([.changeZoneIntent(zoneID: "made-up", purpose: .work), .tryAlternative(scope: .room)], dropped: [])
         ).run("Both", seed: seed)
         #expect(scopes.withLock { $0 } == [unknown, unknown, unknown])
+    }
+
+    /// The seed the window gives is the one the resolver searches with; with no closure the context's own is.
+    @Test func theSeedReachesTheResolver() async throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        let seeds = Mutex<[UInt64]>([])
+        let given: @Sendable (AlternativeScope) async -> UInt64 = { _ in 7 }
+        for seed in [given, nil] {
+            let turn = await ConversationJob.turn(
+                words: "Try the room another way",
+                parser: StandInParser(.edits([.tryAlternative(scope: .room)], dropped: [])), chosen: nil,
+                request: EditParseRequest(
+                    room: room, layout: layout, selectedItemID: nil, profiles: [], housePieces: [], turns: [],
+                    words: ""),
+                context: EditResolverContext(
+                    room: room, layout: layout, report: RuleCatalog.standard.evaluate(prepared: room, layout: layout),
+                    roomSlug: "living-rect", variant: "good", profile: nil, profiles: [], pieces: [],
+                    alternativeSeed: 3, now: Date(timeIntervalSince1970: 1_800_000_000)),
+                seed: seed, shouldStop: { false },
+                resolve: { _, context, _ in
+                    seeds.withLock { $0.append(context.alternativeSeed) }
+                    return .refusal("Made-up refusal.")
+                })
+            #expect(turn.answer == .refusal("Made-up refusal."))
+        }
+        #expect(seeds.withLock { $0 } == [7, 3])
     }
 
     @Test func theScriptAnswersItsWordsAlone() async throws {

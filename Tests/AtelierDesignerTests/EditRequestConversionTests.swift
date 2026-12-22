@@ -163,6 +163,29 @@ struct EditRequestConversionTests {
         #expect(convert([], question: "   ") == .question("What should change in this layout?"))
     }
 
+    /// Only a question Core falls back to, having read nothing, is marked (decision 1212): never the model's own, nor
+    /// one that asks the owner to choose among what the layout holds.
+    @Test func onlyCoresFallbackQuestionsAreMarked() {
+        func isFallback(_ edits: [EditWire], question: String? = nil, in layout: Layout? = nil) -> Bool {
+            EditRequestConversion.read(
+                EditRequestWire(edits: edits, question: question), words: "made-up words",
+                layout: layout ?? self.layout, room: room, profileTitles: profileTitles, pieceIDs: pieceIDs
+            ).isFallbackQuestion
+        }
+        let unknownType = EditWire(type: "dance")
+        let inventedID = EditWire(type: "remove", itemID: "made-up-9")
+        #expect(isFallback([]))
+        #expect(isFallback([unknownType]))
+        #expect(isFallback([inventedID]))
+        #expect(isFallback([EditWire(type: "add", kind: "made-up-kind")]))
+        #expect(!isFallback([], question: "Which made-up lamp?"))
+        #expect(!isFallback([inventedID], question: "Which made-up lamp?"))
+        #expect(!isFallback([EditWire(type: "remove", itemID: "armchair")], in: withSecondArmchair))
+        #expect(!isFallback([EditWire(type: "move", itemID: "sofa-1", direction: "left", distance: "made-up")]))
+        #expect(!isFallback([EditWire(type: "restyle", profileID: "made-up-9")]))
+        #expect(!isFallback([inventedID, EditWire(type: "lock", itemID: "sofa-1")]))
+    }
+
     @Test func aQuestionIsPassedThroughTrimmed() {
         #expect(convert([], question: "  Which wall?\n") == .question("Which wall?"))
         let long = String(repeating: "a", count: 400)

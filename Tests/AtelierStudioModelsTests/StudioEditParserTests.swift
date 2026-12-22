@@ -35,7 +35,7 @@
         /// A parser whose on-device model and chosen model are scripted; a `pcc` is there to be left out.
         private func parser(
             onDevice: ScriptedLanguageModel, chosen: ScriptedLanguageModel = ScriptedLanguageModel(responses: []),
-            cap: Int = 100
+            cap: Int = 100, onDeviceIsAvailable: Bool = true
         ) -> StudioEditParser {
             StudioEditParser(
                 budget: StudioCallBudget(
@@ -43,7 +43,9 @@
                     descriptor: { name in
                         switch name {
                         case "on-device":
-                            ModelDescriptor(name: name, billing: .onDevice, concurrency: 1, make: { onDevice })
+                            ModelDescriptor(
+                                name: name, billing: .onDevice, concurrency: 1, make: { onDevice },
+                                isAvailable: { onDeviceIsAvailable })
                         case Self.chosen:
                             ModelDescriptor(name: name, billing: .subscription, concurrency: 1, make: { chosen })
                         case "pcc":
@@ -102,6 +104,72 @@
             let result = await parser.parse(try request(), chosen: Self.chosen)
             #expect(result.parsed == Self.read)
             #expect(result.attempts.map(\.outcome) == ["gave an answer that could not be read", "read the request"])
+        }
+
+        /// An answer that decodes but names nothing Core knows is no reading (decision 1212).
+        @Test(arguments: [
+            #"{"edits": [{"type": "dance"}]}"#, #"{"edits": []}"#,
+            #"{"edits": [{"type": "remove", "itemID": "made-up-9"}]}"#,
+        ])
+        func anAnswerThatNamesNothingMovesToTheChosenModel(answer: String) async throws {
+            let parser = parser(
+                onDevice: ScriptedLanguageModel(responses: [answer]),
+                chosen: ScriptedLanguageModel(responses: [Self.answer]))
+            let result = await parser.parse(try request(), chosen: Self.chosen)
+            #expect(result.parsed == Self.read)
+            #expect(result.modelName == Self.chosen)
+            #expect(result.attempts.map(\.outcome) == ["could not tell what to change", "read the request"])
+            #expect(try await counted() == ["on-device", Self.chosen])
+        }
+
+        /// The first such question is the answer when no later model reads the request, whatever became of them: a
+        /// refusal, another such question, a spent cap, or no model chosen.
+        @Test func theFirstFallbackQuestionIsKept() async throws {
+            let invented = #"{"edits": [{"type": "remove", "itemID": "made-up-9"}]}"#
+            let question = ParsedRequest.question(
+                "I could not find 'made-up-9' in this layout. Which item did you mean?")
+            let cases: [(chosen: String?, reply: ScriptedLanguageModel.Reply, cap: Int)] = [
+                (Self.chosen, Self.refusal, 100), (Self.chosen, .text(#"{"edits": []}"#), 100),
+                (Self.chosen, .text(Self.answer), 1), (nil, .text(Self.answer), 100),
+            ]
+            for item in cases {
+                let parser = parser(
+                    onDevice: ScriptedLanguageModel(responses: [invented]), chosen: ScriptedLanguageModel([item.reply]),
+                    cap: item.cap)
+                let result = await parser.parse(try request(), chosen: item.chosen)
+                #expect(result.parsed == question)
+                #expect(result.modelName == "on-device")
+                #expect(result.failure == nil)
+            }
+        }
+
+        /// A question the owner has to answer stops the chain: the model's own, and Core's about a real item.
+        @Test(arguments: [
+            #"{"edits": [], "question": "Which made-up lamp?"}"#,
+            #"{"edits": [{"type": "move", "itemID": "sofa-1", "direction": "left", "distance": "made-up"}]}"#,
+        ])
+        func aRealQuestionStopsTheChain(answer: String) async throws {
+            let chosen = ScriptedLanguageModel(responses: [Self.answer])
+            let parser = parser(onDevice: ScriptedLanguageModel(responses: [answer]), chosen: chosen)
+            let result = await parser.parse(try request(), chosen: Self.chosen)
+            guard case .question = result.parsed else {
+                Issue.record("Expected a question, got \(String(describing: result.parsed))")
+                return
+            }
+            #expect(result.modelName == "on-device")
+            #expect(chosen.requests.isEmpty)
+        }
+
+        /// With Apple Intelligence off nothing is asked of the on-device model and nothing counted for it.
+        @Test func anUnavailableOnDeviceModelIsNotCalled() async throws {
+            let onDevice = ScriptedLanguageModel(responses: [Self.answer])
+            let parser = parser(
+                onDevice: onDevice, chosen: ScriptedLanguageModel(responses: [Self.answer]), onDeviceIsAvailable: false)
+            let result = await parser.parse(try request(), chosen: Self.chosen)
+            #expect(result.modelName == Self.chosen)
+            #expect(result.attempts.map(\.outcome) == ["is not available", "read the request"])
+            #expect(onDevice.requests.isEmpty)
+            #expect(try await counted() == [Self.chosen])
         }
 
         /// The on-device model's context is small: a prompt too long for it is an ordinary failure.

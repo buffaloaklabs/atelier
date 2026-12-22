@@ -9,18 +9,37 @@ public enum EditRequestConversion {
     /// How long a model's own question may be, in characters.
     public static let questionLimit = 300
 
+    /// A wire answer read, and whether anything in it could be.
+    public struct Reading: Sendable, Equatable {
+        public var parsed: ParsedRequest
+        /// Whether `parsed` is a question Core fell back to because it read nothing in the answer: `couldNotRead`,
+        /// `whatShouldChange` or one naming what could not be found, which the model may have invented. False for the
+        /// model's own question and for one that asks the owner to choose, such as which armchair or how far.
+        public var isFallbackQuestion: Bool
+    }
+
+    /// `read(_:words:layout:room:profileTitles:pieceIDs:)`'s request alone.
+    public static func convert(
+        _ wire: EditRequestWire, words: String, layout: Layout, room: Room,
+        profileTitles: [String: String], pieceIDs: [String]
+    ) -> ParsedRequest {
+        read(
+            wire, words: words, layout: layout, room: room, profileTitles: profileTitles, pieceIDs: pieceIDs
+        ).parsed
+    }
+
     /// Never throws. Checks IDs against `layout` and `room`, kinds and purposes against Core's lists, and profile IDs
     /// against `profileTitles`' keys. An edit that cannot be read is dropped with an issue at `/edits/<i>/<field>`.
     ///
     /// A question is never lost: when a dropped edit asks one (which item, how far, what size, which style), the
     /// result is the first such question, even when other edits were read. Otherwise it is the edits read, with the
     /// issues of those dropped, whenever one edit was read. When none was, it is the wire's own question (trimmed, cut
-    /// at `questionLimit`), else a question naming what the first dropped edit named that could not be found, else
-    /// `whatShouldChange`. `words` is the owner's request, kept in a swap's constraint and as a restyle's instruction.
-    public static func convert(
+    /// at `questionLimit`), else a fallback question, marked as one: naming what the first dropped edit named that could
+    /// not be found, else `whatShouldChange`. `words` is the owner's request, kept in a swap's constraint and as a restyle's instruction.
+    public static func read(
         _ wire: EditRequestWire, words: String, layout: Layout, room: Room,
         profileTitles: [String: String], pieceIDs: [String]
-    ) -> ParsedRequest {
+    ) -> Reading {
         let reader = Reader(
             words: words, layout: layout, room: room, profileTitles: profileTitles, pieceIDs: Set(pieceIDs))
         var edits: [RequestedEdit] = []
@@ -36,12 +55,13 @@ public enum EditRequestConversion {
                 if unreadable == nil { unreadable = error.notFound ?? couldNotRead }
             }
         }
-        if let question { return .question(question) }
-        if !edits.isEmpty { return .edits(edits, dropped: dropped) }
+        if let question { return Reading(parsed: .question(question), isFallbackQuestion: false) }
+        if !edits.isEmpty { return Reading(parsed: .edits(edits, dropped: dropped), isFallbackQuestion: false) }
         let own = (wire.question ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !own.isEmpty { return .question(String(own.prefix(questionLimit))) }
-        if let unreadable { return .question(unreadable) }
-        return .question(whatShouldChange)
+        if !own.isEmpty {
+            return Reading(parsed: .question(String(own.prefix(questionLimit))), isFallbackQuestion: false)
+        }
+        return Reading(parsed: .question(unreadable ?? whatShouldChange), isFallbackQuestion: true)
     }
 
     /// The question when every edit was dropped for a reason that names nothing the owner could correct.

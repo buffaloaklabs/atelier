@@ -73,6 +73,31 @@ struct ConversationTests {
         #expect(conversation.recentTurns().map(\.words) == (3...8).map { "Made-up request \($0)" })
     }
 
+    /// A canceled or failed turn says nothing about the layout, so no later prompt carries it.
+    @Test func aFailedTurnIsNotSentAgain() {
+        var conversation = Conversation()
+        conversation.finish(turn("Made-up first"))
+        for _ in 1...6 { conversation.finish(turn("Made-up canceled", .failed(ConversationText.canceled))) }
+        conversation.finish(turn("Made-up last", .refusal("sofa-1 is locked.")))
+        #expect(conversation.turns.count == 8)
+        #expect(conversation.recentTurns().map(\.words) == ["Made-up first", "Made-up last"])
+    }
+
+    /// A dropped edit's note names no wire field.
+    @Test func aDroppedEditIsNotedInPlainWords() {
+        func note(_ field: String, _ problem: String) -> String {
+            ConversationText.leftOut(ValidationIssue(path: "/edits/1/\(field)", problem: problem))
+        }
+        #expect(
+            note("targetID", "is 'sofa-9', which names no item in the layout")
+                == "Left out part of the request: the target is 'sofa-9', which names no item in the layout.")
+        #expect(note("type", "is missing") == "Left out part of the request: the kind of edit is missing.")
+        #expect(note("madeUpField", "is missing") == "Left out part of the request: one part is missing.")
+        for field in ["itemID", "targetID", "zoneID", "scopeID", "profileID", "pieceID"] {
+            #expect(!note(field, "is missing").contains("ID"))
+        }
+    }
+
     @Test func aSummaryIsOneLine() {
         #expect(turn("a", .question("Which\nchair?")).summary == "Which chair?")
         #expect(turn("a", .refusal("sofa-1 is locked.")).summary == "sofa-1 is locked.")

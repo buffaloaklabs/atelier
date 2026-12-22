@@ -49,9 +49,9 @@
                 return ModelDescriptor(name: name, billing: .none, concurrency: 4) { StandInLanguageModel() }
             }
             if name == "on-device" {
-                return ModelDescriptor(name: name, billing: .onDevice, concurrency: 1) {
-                    SystemLanguageModel.default
-                }
+                return ModelDescriptor(
+                    name: name, billing: .onDevice, concurrency: 1, make: { SystemLanguageModel.default },
+                    isAvailable: { SystemLanguageModel.default.isAvailable })
             }
             guard let colon = name.firstIndex(of: ":") else { throw .unknownName(name) }
             let prefix = String(name[..<colon])

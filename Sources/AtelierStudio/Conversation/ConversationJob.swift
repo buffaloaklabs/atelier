@@ -17,6 +17,22 @@ public enum ConversationJob {
         context: EditResolverContext, seed: (@Sendable (AlternativeScope) async -> UInt64)? = nil,
         shouldStop: @Sendable () -> Bool
     ) async -> ConversationTurn {
+        await turn(
+            words: words, parser: parser, chosen: chosen, request: request, context: context, seed: seed,
+            shouldStop: shouldStop, resolve: { await EditResolver.resolve($0, in: $1, shouldStop: $2) })
+    }
+
+    /// What resolves the edits read: `EditResolver.resolve`, or a test's stand-in.
+    typealias Resolve =
+        @Sendable (_ edits: [RequestedEdit], _ context: EditResolverContext, _ shouldStop: @Sendable () -> Bool) async
+        -> EditResolution
+
+    /// `run` over `resolve`.
+    static func turn(
+        words: String, parser: any EditParsing, chosen: String?, request: EditParseRequest,
+        context: EditResolverContext, seed: (@Sendable (AlternativeScope) async -> UInt64)?,
+        shouldStop: @Sendable () -> Bool, resolve: @escaping Resolve
+    ) async -> ConversationTurn {
         let words = Conversation.folded(words)
         func turn(_ answer: ConversationTurn.Answer, by modelName: String? = nil) -> ConversationTurn {
             ConversationTurn(words: words, answer: answer, modelName: modelName)
@@ -40,8 +56,7 @@ public enum ConversationJob {
             let search = edits.first(where: \.isResolvedBySearch)
             var context = context
             if let seed, let scope = search.flatMap(scope(of:)) { context.alternativeSeed = await seed(scope) }
-            let resolution = await EditResolver.resolve(
-                edits, in: context, shouldStop: { shouldStop() || Task.isCancelled })
+            let resolution = await resolve(edits, context, { shouldStop() || Task.isCancelled })
             if shouldStop() || Task.isCancelled { return turn(.failed(ConversationText.canceled)) }
             return turn(
                 answer(resolution, search: search, notes: dropped.map(ConversationText.leftOut)), by: result.modelName)

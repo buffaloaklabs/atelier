@@ -7,6 +7,9 @@ import Synchronization
 public struct EditParseCallOutcome: Sendable {
     /// The request read through `EditRequestConversion`, when the model answered in the wire's shape.
     public var parsed: ParsedRequest?
+    /// Whether `parsed` is only a question Core fell back to, having read nothing in the answer
+    /// (`EditRequestConversion.Reading.isFallbackQuestion`).
+    public var isFallbackQuestion: Bool
     public var record: GenerationRecord
     /// Why the accounting refused the call, so none was made.
     public var refusal: String?
@@ -18,10 +21,11 @@ public struct EditParseCallOutcome: Sendable {
     public var counted: Bool
 
     public init(
-        parsed: ParsedRequest?, record: GenerationRecord, refusal: String? = nil, refused: Bool = false,
-        hitUsageLimit: Bool = false, counted: Bool = false
+        parsed: ParsedRequest?, isFallbackQuestion: Bool = false, record: GenerationRecord, refusal: String? = nil,
+        refused: Bool = false, hitUsageLimit: Bool = false, counted: Bool = false
     ) {
         self.parsed = parsed
+        self.isFallbackQuestion = isFallbackQuestion
         self.record = record
         self.refusal = refusal
         self.refused = refused
@@ -60,9 +64,11 @@ public enum EditParser {
                 hitUsageLimit: call.hitUsageLimit, counted: call.counted)
         }
         let titles = Dictionary(input.profiles.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
-        let parsed = EditRequestConversion.convert(
+        let reading = EditRequestConversion.read(
             wire, words: input.words, layout: input.layout, room: input.room, profileTitles: titles,
             pieceIDs: input.housePieces.map(\.id))
-        return EditParseCallOutcome(parsed: parsed, record: call.record, counted: call.counted)
+        return EditParseCallOutcome(
+            parsed: reading.parsed, isFallbackQuestion: reading.isFallbackQuestion, record: call.record,
+            counted: call.counted)
     }
 }

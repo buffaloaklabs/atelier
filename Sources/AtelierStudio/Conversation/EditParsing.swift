@@ -40,10 +40,11 @@ public struct EditParseAttempt: Sendable, Equatable {
     }
 }
 
-/// A request read by the first model of the chain that could, or why none did.
+/// A request read by the first model of the chain that could, else the first question that says what could not be read,
+/// or why there is neither.
 public struct EditParseResult: Sendable, Equatable {
     public var parsed: ParsedRequest?
-    /// The model that read it.
+    /// The model whose answer `parsed` is.
     public var modelName: String?
     /// Every model asked, in order.
     public var attempts: [EditParseAttempt]

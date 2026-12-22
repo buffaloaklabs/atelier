@@ -4,9 +4,10 @@ import Foundation
 /// Asks models in order until one reads an owner's request (decision 1212): the studio's chain and the CLI's are this
 /// one over different models.
 ///
-/// Any failure of a model moves to the next: a refusal, an answer that does not decode, a prompt too long for its
-/// context, a model that cannot be made or reached, a timeout or a usage limit. Only the accounting's refusal, a spent
-/// cap, and a canceled task stop the chain.
+/// Any failure of a model moves to the next: a refusal, an answer that does not decode or in which Core could read
+/// nothing, a prompt too long for its context, a model that is unavailable or cannot be made or reached, a timeout or a
+/// usage limit. When no model reads the request, the first question Core fell back to is the answer, if there was one.
+/// Only the accounting's refusal, a spent cap, and a canceled task stop the chain.
 public enum EditParserChain {
     /// One model asked, and what came of it in words.
     public struct Attempt: Sendable, Equatable {
@@ -15,13 +16,13 @@ public enum EditParserChain {
     }
 
     public struct Outcome: Sendable, Equatable {
-        /// The request as the first model that could read it did; `nil` when none did.
+        /// The request as the first model that could read it did, else the first fallback question; `nil` with neither.
         public var parsed: ParsedRequest?
-        /// The model that read it.
+        /// The model whose answer `parsed` is.
         public var modelName: String?
         /// Every model asked, in order; one the accounting refused was not asked.
         public var attempts: [Attempt] = []
-        /// Why the accounting refused a call, which stopped the chain.
+        /// Why the accounting refused a call, which stopped the chain; `parsed` may still hold a fallback question.
         public var refusal: String?
         /// Whether the task was canceled, which stopped the chain.
         public var isCanceled = false
@@ -38,9 +39,10 @@ public enum EditParserChain {
         _ input: EditParserInput, models: [ModelDescriptor], accounting: CallAccounting
     ) async -> Outcome {
         var outcome = Outcome()
+        var fallback: (question: ParsedRequest, modelName: String)?
         for descriptor in models {
             if Task.isCancelled { break }
-            guard let model = try? descriptor.make() else {
+            guard descriptor.isAvailable(), let model = try? descriptor.make() else {
                 outcome.attempts.append(Attempt(modelName: descriptor.name, outcome: "is not available"))
                 continue
             }
@@ -50,21 +52,28 @@ public enum EditParserChain {
             if Task.isCancelled { break }
             if let refusal = call.refusal {
                 outcome.refusal = refusal
-                return outcome
+                break
             }
             outcome.attempts.append(Attempt(modelName: descriptor.name, outcome: words(for: call)))
-            if let parsed = call.parsed {
+            if call.isFallbackQuestion {
+                if fallback == nil, let question = call.parsed { fallback = (question, descriptor.name) }
+            } else if let parsed = call.parsed {
                 outcome.parsed = parsed
                 outcome.modelName = descriptor.name
                 return outcome
             }
         }
         outcome.isCanceled = Task.isCancelled
+        if !outcome.isCanceled, let fallback {
+            outcome.parsed = fallback.question
+            outcome.modelName = fallback.modelName
+        }
         return outcome
     }
 
     /// What came of a call, read after its model's name.
     private static func words(for call: EditParseCallOutcome) -> String {
+        if call.isFallbackQuestion { return "could not tell what to change" }
         if call.parsed != nil { return "read the request" }
         if call.refused { return "declined to answer" }
         return switch call.record.failure?.kind {

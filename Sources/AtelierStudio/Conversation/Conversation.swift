@@ -73,9 +73,13 @@ public struct Conversation: Sendable {
         return next
     }
 
-    /// The last `maximumRecentTurns` turns, oldest first.
+    /// The last `maximumRecentTurns` turns that were answered, oldest first: a failed or canceled one tells a model
+    /// nothing about the layout.
     public func recentTurns() -> [ConversationTurn] {
-        Array(turns.suffix(Self.maximumRecentTurns))
+        let answered = turns.filter { turn in
+            if case .failed = turn.answer { false } else { true }
+        }
+        return Array(answered.suffix(Self.maximumRecentTurns))
     }
 
     /// `words` with each run of whitespace one space, trimmed: what is counted, sent and shown.
