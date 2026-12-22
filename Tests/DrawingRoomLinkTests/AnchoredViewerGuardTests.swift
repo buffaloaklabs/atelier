@@ -72,19 +72,21 @@ struct AnchoredViewerGuardTests {
     @Test func noTestReachesARKitOrAHeadset() {
         let forbidden = [
             "ARKit" + "Session", "WorldTracking" + "Provider", "PlaneDetection" + "Provider",
-            "SceneReconstruction" + "Provider", "import " + "ARKit",
+            "SceneReconstruction" + "Provider", "HandTracking" + "Provider", "Hand" + "Anchor",
+            "ObjectTracking" + "Provider", "Reference" + "Object(", "import " + "ARKit",
         ]
         let found = Self.found(in: Self.testFiles(), forbidden)
         #expect(found.isEmpty, "\(found)")
     }
 
     /// No test names the headset's drawing: the system's occlusion, an occluding material, the room's tracking, the
-    /// reconstructed mesh, a texture or the app's paint (decision 844). They run on the device alone.
+    /// reconstructed mesh, a texture, the app's paint (decision 844), or the placement mode's ghosts, guidance and hand
+    /// tracking (decision 1299). They run on the device alone.
     @Test func noTestNamesTheHeadsetsDrawing() {
         let forbidden = [
             "EnvironmentBlending" + "Component", "Occlusion" + "Material", "RoomTracking" + "Provider",
             "SceneReconstruction" + "Provider(", "Texture" + "Resource", "Paint" + "Entities",
-            "GroundingShadow" + "Component",
+            "GroundingShadow" + "Component", "Ghost" + "Entities", "Guidance" + "Entities", "Piece" + "Tracking",
         ]
         let found = Self.found(in: Self.testFiles(), forbidden)
         #expect(found.isEmpty, "\(found)")

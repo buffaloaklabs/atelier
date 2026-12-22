@@ -83,6 +83,9 @@ public struct SuggestionIndexPass: Sendable {
     /// keyword table.
     public var kindFallbacks: [any KindProposing]
     public var transport: (any HTTPTransport)?
+    /// Whether a product whose current judgment saw no photo is judged again, only once its photo has downloaded
+    /// (decision 1417).
+    public var retriesPhotos: Bool
     /// The most calls this pass makes.
     public var limit: Int?
     /// The pause between two photo downloads.
@@ -94,7 +97,8 @@ public struct SuggestionIndexPass: Sendable {
         store: SuggestionStore, source: any SuggestionSource, records: [FeedRecord], problems: [String] = [],
         complete: Bool = true, stamp: SourceStamp? = nil, judge: any ProductJudging,
         judgeFallbacks: [any ProductJudging] = [], kindProposer: (any KindProposing)?,
-        kindFallbacks: [any KindProposing] = [], transport: (any HTTPTransport)?, limit: Int?,
+        kindFallbacks: [any KindProposing] = [], transport: (any HTTPTransport)?,
+        retriesPhotos: Bool = false, limit: Int?,
         photoPause: Duration = .seconds(1),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() }
@@ -110,6 +114,7 @@ public struct SuggestionIndexPass: Sendable {
         self.kindProposer = kindProposer
         self.kindFallbacks = kindProposer == nil ? [] : kindFallbacks
         self.transport = transport
+        self.retriesPhotos = retriesPhotos
         self.limit = limit
         self.photoPause = photoPause
         self.sleep = sleep
@@ -243,11 +248,19 @@ public struct SuggestionIndexPass: Sendable {
             }
         }
 
-        // Then judging.
+        // Then judging, this source's products alone, as for kinds: another source's photos are on hosts this pass may
+        // not reach, and passes over several sources at once would each judge the same products (decision 1417).
+        func isJudged(_ product: SuggestionProduct) -> Bool {
+            judged[product.id]?.isCurrent(promptHash: judge.promptHash, judgedBy: judge.modelName) == true
+        }
         var queue = products.indices.filter { index in
-            products[index].kind != nil && !isKeptExpired(products[index])
-                && judged[products[index].id]?.isCurrent(promptHash: judge.promptHash, judgedBy: judge.modelName)
-                    != true
+            let product = products[index]
+            guard product.kind != nil, product.sources.first?.source == source.id, !isKeptExpired(product) else {
+                return false
+            }
+            return !isJudged(product)
+                || (retriesPhotos && transport != nil && product.photoURL != nil
+                    && judged[product.id]?.photoSHA256 == nil)
         }
         let judges: [any ProductJudging] = [judge] + judgeFallbacks
         let judgeNames = judges.map(\.modelName)
@@ -282,6 +295,12 @@ public struct SuggestionIndexPass: Sendable {
                     if heldPhoto == nil { state.photosFailed += 1 }
                 }
                 photoProduct = product.id
+            }
+            // Judged already on its text, and its photo is still not to be had: a second judgment would say no more.
+            if heldPhoto == nil, isJudged(product) {
+                releasePhoto()
+                queue.removeFirst()
+                continue
             }
             let photo = heldPhoto
             let place = usable(judgeNames, from: judgeStage[product.id] ?? 0)
@@ -360,7 +379,7 @@ public struct SuggestionIndexPass: Sendable {
         }
         let judgedNow = try store.judgments()
         let remaining = products.filter {
-            $0.kind != nil
+            $0.kind != nil && $0.sources.first?.source == source.id
                 && judgedNow[$0.id]?.isCurrent(promptHash: judge.promptHash, judgedBy: judge.modelName) != true
         }.count
         info.endedAt = now()

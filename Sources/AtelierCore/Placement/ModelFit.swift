@@ -17,7 +17,19 @@ public struct ItemPose: Sendable, Equatable {
     public init(item: PlacedItem) {
         translation = SIMD3(item.position.x, item.elevation, item.position.z)
         yawDegrees = item.yawDegrees
-        boxHeight = item.kind == .rug ? Self.rugHeight : item.size.height
+        boxHeight = Self.boxHeight(of: item.kind, size: item.size)
+    }
+
+    /// The placement guide's ghost: `target`'s pose, moved by its wall's snap, on its designed elevation
+    /// (decision 1302).
+    public init(target: PlacementTarget) {
+        translation = SIMD3(target.pose.center.x, target.pose.elevation ?? 0, target.pose.center.z)
+        yawDegrees = target.pose.yawDegrees ?? 0
+        boxHeight = Self.boxHeight(of: target.kind, size: target.size)
+    }
+
+    private static func boxHeight(of kind: FurnitureKind, size: ItemSize) -> Double {
+        kind == .rug ? rugHeight : size.height
     }
 }
 

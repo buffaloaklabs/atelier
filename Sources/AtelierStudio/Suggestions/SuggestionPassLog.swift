@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 
 /// One line of a pass's `calls.jsonl`: a call's start, then its end (decision 869).
 public struct SuggestionCallLine: Codable, Sendable, Equatable {
@@ -200,6 +201,22 @@ public struct SuggestionCallCount: Sendable, Equatable {
     }
 }
 
+/// A running pass's lock on its folder, let go by `release()` or when it goes away.
+public final class SuggestionPassHold: Sendable {
+    private let descriptor: Mutex<Int32?>
+
+    init(descriptor: Int32) { self.descriptor = Mutex(descriptor) }
+
+    deinit { release() }
+
+    public func release() {
+        descriptor.withLock { held in
+            if let held { close(held) }
+            held = nil
+        }
+    }
+}
+
 /// One pass's folder, `passes/<yyyy-MM-dd>-<source>[-<n>]/`: `calls.jsonl` appended a line at a time and `pass.json`.
 public struct SuggestionPassLog: Sendable {
     public let folder: URL
@@ -233,6 +250,29 @@ public struct SuggestionPassLog: Sendable {
 
     public var callsFile: URL { folder.appending(path: "calls.jsonl") }
     public var infoFile: URL { folder.appending(path: "pass.json") }
+
+    /// The lock a pass holds while it runs, so another process never takes it for one that crashed (decision 1419).
+    var lockFile: URL { folder.appending(path: ".lock") }
+
+    /// The pass marked as running until what this returns is released, or its process ends.
+    public func hold() throws(SuggestionStoreError) -> SuggestionPassHold {
+        // Closed in the CLIs a pass starts: one that outlived it would keep the pass held.
+        let descriptor = open(lockFile.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else { throw .unwritable(path: lockFile.path, reason: "could not open the lock") }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            close(descriptor)
+            throw .unwritable(path: lockFile.path, reason: "the pass is already running")
+        }
+        return SuggestionPassHold(descriptor: descriptor)
+    }
+
+    /// Whether a process is running the pass now.
+    var isHeld: Bool {
+        let descriptor = open(lockFile.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        return flock(descriptor, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK
+    }
 
     public func append(_ line: SuggestionCallLine) throws(SuggestionStoreError) {
         try JSONLines.append(line, to: callsFile)
@@ -302,11 +342,12 @@ public struct SuggestionPassLog: Sendable {
         }
     }
 
-    /// The passes whose calls are not yet in the ledger: a pass that crashed before its summary.
+    /// The passes whose calls are not yet in the ledger: a pass that crashed before its summary, never
+    /// one still running (decision 1419).
     public static func unsummarized(in store: SuggestionStore) -> [SuggestionPassLog] {
         all(in: store).filter { log in
             guard let info = try? log.info() else { return false }
-            return !info.summarized
+            return !info.summarized && !log.isHeld
         }
     }
 

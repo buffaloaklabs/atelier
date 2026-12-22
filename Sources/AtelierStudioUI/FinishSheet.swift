@@ -23,8 +23,7 @@
                             .resizable()
                             .scaledToFill()
                             .rotationEffect(.degrees(Double(90 * quarterTurns)))
-                            .frame(width: size, height: size)
-                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                            .croppedThumbnail(width: size, height: size, cornerRadius: 3)
                     }
                 }
                 .overlay {
