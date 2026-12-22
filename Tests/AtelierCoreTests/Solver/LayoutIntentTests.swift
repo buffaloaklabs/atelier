@@ -137,7 +137,7 @@ struct LayoutIntentTests {
         let derived = try #require(LayoutIntent.derive(from: good, scope: .room, in: room, profile: nil))
         #expect(derived.intent.relationships.contains(tv))
         #expect(derived.intent.relationships.contains(lamp))
-        let order = PlacementOrder.order(derived.intent, kept: derived.keptItems).map(\.id)
+        let order = SolverPlacementOrder.order(derived.intent, kept: derived.keptItems).map(\.id)
         #expect(try #require(order.firstIndex(of: "tv-stand-1")) < #require(order.firstIndex(of: "tv-1")))
         #expect(try #require(order.firstIndex(of: "side-table-1")) < #require(order.firstIndex(of: "table-lamp-1")))
 
