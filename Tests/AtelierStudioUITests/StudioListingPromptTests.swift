@@ -136,6 +136,33 @@
             }
         }
 
+        /// Costs twice as much once `raisePrice()` is called, and otherwise answers as `inner` does.
+        private final class RepricedEditor: PhotoEditing {
+            private let isRaised = Mutex(false)
+            let inner: StandInPhotoEditor
+            var service: String { inner.service }
+            var model: String { inner.model }
+
+            init(inner: StandInPhotoEditor) { self.inner = inner }
+
+            func raisePrice() { isRaised.withLock { $0 = true } }
+
+            func estimate() -> Money {
+                let price = inner.estimate()
+                return isRaised.withLock { $0 } ? Money(amount: price.amount * 2, currency: price.currency) : price
+            }
+
+            func submit(photo: URL, instruction: String) async throws(GenerationError) -> SubmittedGeneration {
+                try await inner.submit(photo: photo, instruction: instruction)
+            }
+
+            func waitForEdit(_ task: SubmittedGeneration, into folder: URL) async throws(GenerationError)
+                -> EditedPhoto
+            {
+                try await inner.waitForEdit(task, into: folder)
+            }
+        }
+
         /// Refuses the first generation as busy, then answers as `inner` does.
         private final class BusyOnceGenerator: ModelGenerating {
             private let hasRefused = Mutex(false)
@@ -1356,14 +1383,17 @@
             #expect(setup.model.photoEditLine.running.isEmpty)
         }
 
-        /// The month's cap passed before its turn: refused with the cap's sentence, nothing sent, and the next goes on.
+        /// The month's cap reached while it waited: refused with the cap's sentence, nothing sent.
         @Test func aWaitingEditOverTheCapIsRefusedAtItsTurn() async throws {
-            let editor = StandInPhotoEditor(
-                .done(assets.productPhoto), estimate: Money(amount: 1000, currency: "USD"))
+            let editor = finishing()
             let setup = try await readyToEdit(editor)
             let other = takeThePlace(setup)
             setup.model.editListingPhoto()
             #expect(setup.model.listingPreparation == .editing)
+            // Another import's generation takes what was left of the month.
+            let left = setup.spending.capUSD - (try await setup.spending.monthToDate().amount)
+            #expect(left >= editor.estimate().amount)
+            _ = try await setup.spending.reserve(estimate: Money(amount: left, currency: "USD"), service: "tripo")
             setup.model.leaveEditLine(other)
             await setup.model.waitForListingPrompt(setup.id)
             guard case .failed(let reason) = setup.model.listingPreparation else {
@@ -1372,6 +1402,63 @@
             }
             #expect(reason.contains("cap"))
             #expect(editor.submissions.isEmpty && setup.model.photoEditLine.running.isEmpty)
+        }
+
+        /// The price went up while it waited: the press was for the old one, so nothing is reserved or sent.
+        @Test func aWaitingEditWhosePriceMovedIsNotSent() async throws {
+            let editor = RepricedEditor(inner: finishing())
+            let setup = try await readyToEdit(editor)
+            let other = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            editor.raisePrice()
+            setup.model.leaveEditLine(other)
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.listingPreparation == .failed(PhotoInstructionText.editNotStartedLine))
+            #expect(editor.inner.submissions.isEmpty && setup.spending.reservations == 0)
+            #expect(setup.model.photoEditLine.running.isEmpty && setup.model.canEditListingPhoto)
+        }
+
+        /// The offer's photos moved while it waited, so the place its photo had holds another: nothing is sent.
+        @Test func aWaitingEditWhosePhotoMovedIsNotSent() async throws {
+            let editor = finishing()
+            let setup = try await readyToEdit(editor)
+            let other = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            guard case .offer(var offer, let selected?)? = setup.model.listingRow(setup.id)?.phase else {
+                Issue.record("expected an offer with a photo chosen")
+                return
+            }
+            offer.photos.reverse()
+            let moved = offer.photos.count - 1 - selected
+            #expect(moved != selected)
+            setup.model.updateListingRow(setup.id) { $0.phase = .offer(offer, selected: moved) }
+            setup.model.leaveEditLine(other)
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.listingPreparation == .failed(PhotoInstructionText.editNotStartedLine))
+            #expect(editor.submissions.isEmpty && setup.spending.reservations == 0)
+        }
+
+        /// Cancel the Edit takes a waiting edit out of line for nothing, whatever the box holds by then, and never
+        /// touches one that was sent.
+        @Test(arguments: [false, true])
+        func aWaitingEditCanBeCanceled(isReworded: Bool) async throws {
+            let editor = HeldEditor(inner: finishing())
+            let setup = try await readyToEdit(editor)
+            let other = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            if isReworded { setup.model.setListingInstruction("Remove the plant") }
+            #expect(setup.model.isListingEditWaiting && !setup.model.canEditListingPhoto)
+            setup.model.cancelWaitingListingEdit()
+            #expect(!setup.model.isListingEditWaiting && setup.model.photoEditLine.waiting.isEmpty)
+            #expect(setup.model.listingEditLine == nil && setup.model.canEditListingPhoto)
+            setup.model.leaveEditLine(other)
+            #expect(editor.inner.submissions.isEmpty && setup.spending.reservations == 0)
+            setup.model.editListingPhoto()
+            try await waitUntil { editor.inner.submissions.count == 1 }
+            setup.model.cancelWaitingListingEdit()
+            #expect(setup.model.listingPreparation == .editing && setup.model.photoEditLine.running == [setup.id])
+            editor.open()
+            await setup.model.waitForListingPrompt(setup.id)
         }
 
         /// The import generated from the original before its edit's turn: the edit is never sent.

@@ -897,14 +897,17 @@
                     return
                 }
                 await prepareListingPhoto(model)
-            case .edited, .editKept:
+            case .edited, .editKept, .editWaiting:
                 model.openListingRow(id)
                 await fillListingBox(row: id, words: options.listingInstruction, model: model)
                 guard model.canEditListingPhoto else {
                     model.notice = .init(message: "The listing script offers no edit of the photo, so none was made.")
                     return
                 }
+                // The line's one place is taken by an import that is not there, so the edit waits and none is made.
+                if stop == .editWaiting { _ = model.photoEditLine.request(UUID()) }
                 model.editListingPhoto()
+                guard stop != .editWaiting else { break }
                 await waitForPreparedListingPhoto(model)
                 if stop == .editKept { model.setListingInstruction("Remove the plant.") }
             case .generating:

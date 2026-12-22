@@ -41,7 +41,15 @@
                         editButton
                     }
                 }
-                if let note = model.listingEditLine { line(note).textSelection(.enabled) }
+                if let note = model.listingEditLine {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        line(note).textSelection(.enabled)
+                        if model.isListingEditWaiting {
+                            Spacer()
+                            cancelEdit
+                        }
+                    }
+                }
                 if let kept = model.listingKeptEditLine {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         line(kept).lineLimit(3)
@@ -149,11 +157,21 @@
         /// The edit under way, or waiting its turn as a waiting generation does.
         @ViewBuilder private var editing: some View {
             if model.isListingEditWaiting {
-                Label(PhotoInstructionText.editWaitingLine, systemImage: "clock").font(.callout)
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Label(PhotoInstructionText.editWaitingLine, systemImage: "clock").font(.callout)
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    cancelEdit
+                }
             } else {
                 progress(PhotoInstructionText.editingLine)
             }
+        }
+
+        /// Beside the line of an edit that waits, whatever the box holds by then.
+        private var cancelEdit: some View {
+            Button("Cancel the Edit") { model.cancelWaitingListingEdit() }.controlSize(.small).fixedSize()
+                .help("Takes this edit out of line; nothing is charged")
         }
 
         private var useOriginal: some View {

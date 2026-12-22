@@ -224,11 +224,23 @@
             }
         }
 
-        /// Sends `request` with the key, waiting once for a 429's reset; a non-zero `code` or a status other than 2xx
-        /// is `.rejected` with Tripo's message, the key removed from it. With `answerMayBeLost`, a transport failure,
-        /// timeout or cancel once the request may have left, or a status outside 2xx and 4xx without Tripo's own non-zero
-        /// `code`, is `.outcomeUnknown`, since the service may have acted on it, and a refusal with `busyCode` is
-        /// `.busy`: only a request to create a task passes it, so nothing was charged.
+        /// How long to wait after a 429, in seconds, from 1 to 60: its `Retry-After`, which a full category sends, else
+        /// until its `X-RateLimit-Reset`, else 5 (decision 1341).
+        static func retryDelay(_ headers: [String: String], now: Date) -> Double {
+            func number(_ name: String) -> Double? {
+                headers.first { $0.key.lowercased() == name }.flatMap { Double($0.value) }.flatMap {
+                    $0.isFinite ? $0 : nil
+                }
+            }
+            let seconds = number("retry-after") ?? number("x-ratelimit-reset").map { $0 - now.timeIntervalSince1970 }
+            return max(1, min(60, seconds ?? 5))
+        }
+
+        /// Sends `request` with the key, waiting once after a 429 (`retryDelay`); a non-zero `code` or a status other
+        /// than 2xx is `.rejected` with Tripo's message, the key removed from it. With `answerMayBeLost`, a transport
+        /// failure, timeout or cancel once the request may have left, or a status outside 2xx and 4xx without
+        /// Tripo's own non-zero `code`, is `.outcomeUnknown`, since the service may have acted on it, and a refusal
+        /// with `busyCode` is `.busy`: only a request to create a task passes it, so nothing was charged.
         func send(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
             async throws(GenerationError) -> [String: Any]
         {
@@ -249,11 +261,8 @@
                 }
                 if response.status == 429 && !waited {
                     waited = true
-                    let reset = response.headers.first { $0.key.lowercased() == "x-ratelimit-reset" }
-                        .flatMap { Double($0.value) }
-                    let seconds = reset.map { max(1, min(60, $0 - clock().timeIntervalSince1970)) } ?? 5
                     do {
-                        try await Task.sleep(for: .seconds(seconds))
+                        try await Task.sleep(for: .seconds(Self.retryDelay(response.headers, now: clock())))
                     } catch {
                         throw .canceled
                     }

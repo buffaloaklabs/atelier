@@ -573,6 +573,11 @@
             for next in photoEditLine.finish(id) { startListingEdit(next) }
         }
 
+        /// Cancel the Edit: takes the open import's waiting edit out of line, for nothing. One already sent goes on.
+        func cancelWaitingListingEdit() {
+            if let id = openListingRowID { withdrawWaitingEdit(in: id) }
+        }
+
         /// Takes row `id`'s edit out of line when it is only waiting, for nothing, and brings back the image it was
         /// asked over. Whether there was one.
         @discardableResult

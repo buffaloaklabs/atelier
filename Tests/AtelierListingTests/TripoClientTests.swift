@@ -236,6 +236,19 @@
             #expect(twice.requests.count == 2)
         }
 
+        /// A 429 is waited out as `Retry-After` says, which a full category sends, else until the rate limit's reset,
+        /// else for 5 s, and never longer than a minute (decision 1341).
+        @Test func theWaitAfterA429IsWhatTripoAsks() {
+            let now = Date(timeIntervalSince1970: 1000)
+            func seconds(_ headers: [String: String]) -> Double { TripoClient.retryDelay(headers, now: now) }
+            #expect(seconds(["retry-after": "20", "X-RateLimit-Reset": "1002"]) == 20)
+            #expect(seconds(["X-RateLimit-Reset": "1012"]) == 12)
+            #expect(seconds(["Retry-After": "Tue, 22 Dec 2026 10:00:00 GMT", "X-RateLimit-Reset": "1012"]) == 12)
+            #expect(seconds([:]) == 5)
+            #expect(seconds(["Retry-After": "600"]) == 60 && seconds(["Retry-After": "0"]) == 1)
+            #expect(seconds(["Retry-After": "nan"]) == 5)
+        }
+
         /// Code 2000 on the create request is the account's limit, whatever the status: nothing was charged. After a 429
         /// the request is sent once more, which is harmless, since a refused one started nothing (decision 1341).
         @Test(arguments: [200, 400, 429])

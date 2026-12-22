@@ -307,6 +307,8 @@
             case edited
             /// The same, with other words typed since, so the edit is out of view and offered back (decision 1339).
             case editKept = "edit-kept"
+            /// The edit confirmed and waiting in line behind a made-up one of another import (decision 1341).
+            case editWaiting = "edit-waiting"
             case generating
             case placing
             /// The placing step's Retexture with Tripo…, its price asked (decision 568).
