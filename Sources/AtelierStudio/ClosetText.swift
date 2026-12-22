@@ -156,4 +156,90 @@ public enum ClosetText {
         "\(RoomUpdateText.list(failing.map(title))) \(failing.count == 1 ? "fails" : "fail") a hard rule, and Improve "
             + "leaves a closet's items where they stand, so fix \(failing.count == 1 ? "it" : "them") first."
     }
+
+    // MARK: The closet sheet (decision 1439)
+
+    /// "Add a Closet" for none, "Change closet-1" for the closet being changed.
+    public static func sheetTitle(changing closet: Closet?) -> String {
+        closet.map { "Change \(title($0))" } ?? "Add a Closet"
+    }
+
+    public static let leftNote = "Seen from inside the room, facing the closet."
+    public static let newDoorNote =
+        "The new door is \(Length.feetAndInches(RoomAnswer.standardDoorHeight)) tall. Say how it opens on the room's "
+        + "checklist."
+    public static let notARectangle =
+        "This closet isn't a rectangle square to its wall, so its shape can't be changed here. You can rename it and set "
+        + "its ceiling."
+
+    /// What a sentence calls a door that has no ID yet.
+    static let theNewDoor = "the new door"
+
+    /// "Enter the depth as a length, such as 2′ 0″."
+    static func enterLength(_ field: String) -> String {
+        "Enter the \(field) as a length, such as 2′ 0″."
+    }
+
+    /// "The new door is 6′ 8″ tall, higher than wall-2 (6′ 6″)." The wall's height is left out when it would read the same.
+    static func newDoorTooTall(_ door: NewClosetDoor, for wall: Wall) -> String {
+        let tall = Length.feetAndInches(door.height)
+        let height = Length.feetAndInches(wall.height)
+        return "The new door is \(tall) tall, higher than \(wall.id)\(height == tall ? "" : " (\(height))")."
+    }
+
+    /// "The door doesn't fit on wall-2, which is 12′ 0″ long."
+    static func newDoorRunsPast(_ wall: Wall) -> String {
+        "The door doesn't fit on \(wall.id), which is \(Length.feetAndInches(wall.length)) long."
+    }
+
+    static func newDoorOverlaps(_ openingID: String) -> String {
+        "The door would overlap \(openingID)."
+    }
+
+    static func doesNotSpan(_ door: String) -> String {
+        "The closet has to reach across \(door). Make it wider or change Left of the door."
+    }
+
+    /// "The ceiling has to be at least as high as the top of closetDoor-1 (6′ 8″)." The length is rounded up to the half
+    /// inch, so typing it is always enough. It is left out when it reads the same as `typed`, the ceiling field's own
+    /// text, a few millimeters short of the top.
+    static func ceilingBelow(_ door: String, top: Double, typed: String) -> String {
+        let halfInch = Length.metersPerInch / 2
+        // A top on the half inch, but for rounding, is not taken up to the next one.
+        let lowest = Length.feetAndInches((top / halfInch - 1e-5).rounded(.up) * halfInch)
+        let shown = lowest == typed.trimmingCharacters(in: .whitespaces) ? "" : " (\(lowest))"
+        return "The ceiling has to be at least as high as the top of \(door)\(shown)."
+    }
+
+    static let ceilingTooHigh =
+        "The ceiling can't be higher than \(Length.feetAndInches(RoomAnswer.highestCeiling))."
+    static let wallTooThick =
+        "The wall between the room and the closet can't be thicker than "
+        + "\(Length.feetAndInches(Closet.maximumWallGap))."
+    static let reachesTooFar =
+        "The closet can't reach that far from the room. Enter a smaller width, depth or distance left of the door."
+    static let reachesIntoRoom = "The closet would reach into the room."
+
+    /// "The closet would overlap Walk-in."
+    static func overlaps(_ title: String) -> String {
+        "The closet would overlap \(title)."
+    }
+
+    /// "closetDoor-2 swings into the closet and is wider (2′ 6″) than the closet is deep (2′ 0″)."; for a pair of doors,
+    /// "closetDoor-2's doors swing into the closet, and each is wider (2′ 6″) than the closet is deep (2′ 0″)."
+    static func depthNote(_ openingID: String, leaf: Double, isPair: Bool, depth: Double) -> String {
+        let subject =
+            isPair ? "\(openingID)'s doors swing into the closet, and each" : "\(openingID) swings into the closet and"
+        return "\(subject) is wider (\(Length.feetAndInches(leaf))) than the closet is deep "
+            + "(\(Length.feetAndInches(depth)))."
+    }
+
+    /// "The layout “good” has 1 item in this closet that would no longer be inside it. Move it first."
+    public static func strands(variant: String, count: Int) -> String {
+        "The layout “\(variant)” has \(count) item\(count == 1 ? "" : "s") in this closet that would no longer be inside "
+            + "it. Move \(count == 1 ? "it" : "them") first."
+    }
+
+    public static let changedElsewhere =
+        "The room changed while you were editing, so the closet was not saved."
 }

@@ -89,4 +89,25 @@ struct ClosetTextTests {
             ClosetText.droppedInUpdate(closet, reason: "it no longer fits behind its wall", items: 2)
                 .hasSuffix(" 2 items stood in it."))
     }
+
+    /// The closet sheet's words that `ClosetFormTests` does not reach (decision 1439).
+    @Test func theSheetsWordsReadAsWritten() {
+        #expect(ClosetText.sheetTitle(changing: nil) == "Add a Closet")
+        #expect(ClosetText.sheetTitle(changing: closet) == "Change closet-1")
+        #expect(ClosetText.leftNote == "Seen from inside the room, facing the closet.")
+        #expect(ClosetText.newDoorNote == "The new door is 6′ 8″ tall. Say how it opens on the room's checklist.")
+        #expect(
+            ClosetText.notARectangle
+                == "This closet isn't a rectangle square to its wall, so its shape can't be changed here. You can rename "
+                + "it and set its ceiling.")
+        #expect(
+            ClosetText.strands(variant: "good", count: 1)
+                == "The layout “good” has 1 item in this closet that would no longer be inside it. Move it first.")
+        #expect(
+            ClosetText.strands(variant: "good", count: 2)
+                == "The layout “good” has 2 items in this closet that would no longer be inside it. Move them first.")
+        #expect(
+            ClosetText.changedElsewhere
+                == "The room changed while you were editing, so the closet was not saved.")
+    }
 }
