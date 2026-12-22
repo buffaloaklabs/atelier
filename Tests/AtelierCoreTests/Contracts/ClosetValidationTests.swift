@@ -183,6 +183,111 @@ struct ClosetValidationTests {
         }
     }
 
+    // MARK: - A ceiling below a door's top (decision 1430)
+
+    /// The hall whose closet's ceiling is `height`, as a room stored before the check holds it.
+    private func storedHall(closetCeiling height: Double) throws -> Room {
+        var room = ClosetSamples.hallWithCloset()
+        room.closets?[0].ceilingHeight = height
+        return try room.validated()
+    }
+
+    /// `answer`'s issues when it leaves the room invalid.
+    private func issues(answering answer: RoomAnswer, in room: Room) -> [ValidationIssue] {
+        do {
+            _ = try room.answering(answer)
+            Issue.record("The answer was accepted.")
+            return []
+        } catch {
+            guard case .invalid(let issues) = error else {
+                Issue.record("Expected .invalid, got \(error)")
+                return []
+            }
+            return issues
+        }
+    }
+
+    @Test func addingAClosetLowerThanItsDoorIsRefusedByTheAnswer() {
+        var low = ClosetSamples.hallCloset()
+        low.ceilingHeight = 1.93
+        let expected = ValidationIssue(
+            path: "/closets/0/ceilingHeight",
+            problem: "is 1.93 m, below the top of opening 'door-6' (2.03 m); a closet's ceiling is at least as high as "
+                + "its doors")
+        // One issue, though both doors are too tall.
+        #expect(issues(answering: .addCloset(low, door: nil), in: ClosetSamples.hall()) == [expected])
+        // A door added with the closet counts too.
+        var bare = ClosetSamples.hall()
+        bare.openings.removeAll { $0.id != "door-1" }
+        low.openingIDs = []
+        let door = NewClosetDoor(wallID: "wall-2", offset: 1, width: 0.8, height: 2.0)
+        let added = issues(answering: .addCloset(low, door: door), in: bare)
+        #expect(added.map(\.path) == ["/closets/0/ceilingHeight"])
+        #expect(added.first?.problem.contains("'closetDoor-1' (2.00 m)") == true)
+    }
+
+    @Test func loweringAClosetsCeilingUnderItsDoorIsRefusedByTheAnswer() {
+        var low = ClosetSamples.hallCloset()
+        low.ceilingHeight = 1.93
+        let found = issues(answering: .setCloset(low), in: ClosetSamples.hallWithCloset())
+        #expect(found.map(\.path) == ["/closets/0/ceilingHeight"])
+        #expect(found.first?.problem.contains("below the top of opening 'door-6'") == true)
+    }
+
+    @Test func aClosetCeilingAtItsDoorsTopIsAccepted() throws {
+        let hall = ClosetSamples.hallWithCloset()
+        let door = try #require(hall.opening("door-6"))
+        var closet = ClosetSamples.hallCloset()
+        closet.ceilingHeight = door.sillHeight + door.height
+        #expect(closet.openingAboveCeiling(in: hall) == nil)
+        #expect(try hall.answering(.setCloset(closet)).closet("closet-1")?.ceilingHeight == 2.03)
+        #expect(try ClosetSamples.hall().answering(.addCloset(closet, door: nil)).closets?.count == 1)
+        closet.ceilingHeight = 2.02
+        #expect(closet.openingAboveCeiling(in: hall)?.id == "door-6")
+    }
+
+    @Test func aStoredLowClosetDecodesValidatesAndLoads() throws {
+        let room = try storedHall(closetCeiling: 1.93)
+        #expect(room.normalized().issues == [])
+        let decoded = try ContractCoding.decoder.decode(Room.self, from: ContractCoding.encoder.encode(room))
+        #expect(try decoded.validated() == room)
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = try ProjectStore.create(
+            at: directory.appendingPathComponent("Hall.atelier"), name: "Hall", room: room)
+        #expect(try store.room() == room)
+
+        // An answer about something else is saved with the closet as it was; a higher ceiling then corrects it.
+        func answer(_ answer: RoomAnswer) throws -> Room {
+            let current = try store.room()
+            try store.replaceRoom(
+                with: try current.answering(answer), expecting: current,
+                recording: HistoryEntry(timestamp: Samples.date, variant: "main", roomAnswer: answer, actor: .user))
+            return try store.room()
+        }
+        #expect(try answer(.confirmWall(wallID: "wall-1")).closets == room.closets)
+        var raised = try #require(room.closet("closet-1"))
+        raised.ceilingHeight = 2.3
+        #expect(try answer(.setCloset(raised)).closet("closet-1")?.ceilingHeight == 2.3)
+        #expect(try store.history().count == 2)
+    }
+
+    @Test func anotherClosetsLowCeilingDoesNotRefuseAnAnswer() throws {
+        var room = hall([
+            closet(box(top: 1.5), openingIDs: ["door-6"]),
+            closet(box(bottom: 1.5), id: "closet-2", openingIDs: ["door-7"]),
+        ])
+        room.closets?[0].ceilingHeight = 1.93
+        room = try room.validated()
+        var second = try #require(room.closet("closet-2"))
+        second.ceilingHeight = 2.3
+        #expect(try room.answering(.setCloset(second)).closet("closet-2")?.ceilingHeight == 2.3)
+        second.ceilingHeight = 1.9
+        #expect(issues(answering: .setCloset(second), in: room).map(\.path) == ["/closets/1/ceilingHeight"])
+    }
+
     @Test func aMainEntryIntoAClosetIsReported() {
         var room = hall([ClosetSamples.hallCloset()], closetDoors: ["door-7"])
         for index in room.openings.indices where room.openings[index].id != "door-7" {

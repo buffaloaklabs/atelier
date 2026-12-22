@@ -122,6 +122,74 @@ struct ClosetAttachTests {
             stored.rooms[0].log.entries.last?.message == "Closet was not attached: The room has no 'door-9'.")
     }
 
+    // MARK: A closet lower than its door (decision 1430)
+
+    /// An import from before the check may still propose a low closet: adding its room leaves it out in words, and
+    /// attaching it refuses.
+    @Test func aProposalLowerThanItsDoorIsRefusedInWords() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        var record = try create(ClosetSamples.hallPlan(), in: setup)
+        record.rooms[0].adjoining?[0].closet.ceilingHeight = 1.9
+        try setup.library.save(record)
+        let added = try addHall(record, in: setup)
+        let store = try setup.house.store(forRoom: added.slug)
+        #expect(try store.room().closets == nil)
+        let note = try setup.library.record(record.id).rooms[0].log.entries.last?.message
+        #expect(note?.hasPrefix("Closet was not attached: ") == true)
+        let words = "is 1.90 m, below the top of opening"
+        #expect(note?.contains(words) == true)
+        #expect {
+            try setup.library.attach(1, of: record.id, toRoom: added.slug, at: date)
+        } throws: { error in
+            (error as? ImportLibraryError)?.description.contains(words) == true
+        }
+        #expect(try store.room().closets == nil && store.history().isEmpty)
+    }
+
+    /// A house room too low for its neighbor's door is still listed, so attaching it says why it cannot be a closet
+    /// there; one stored so already can still have its attachment recorded.
+    @Test func aHouseRoomLowerThanTheDoorIsListedAndRefusedInWords() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.hallPlan(), in: setup)
+        let hall = try addHall(record, in: setup, closets: [])
+        let closet = try addCloset(record, in: setup)
+        // The owner measured the hall's side of the door taller than the closet, 2.4 m.
+        let store = try setup.house.store(forRoom: hall.slug)
+        let doorID = try #require(record.rooms[0].adjoining?.first?.closet.openingIDs.first)
+        let measured = RoomAnswer.measurement(openingID: doorID, sillHeight: nil, height: 2.45)
+        let before = try store.room()
+        try store.replaceRoom(
+            with: try before.answering(measured), expecting: before,
+            recording: HistoryEntry(timestamp: date, variant: "main", roomAnswer: measured, actor: .user))
+        let candidate = try #require(candidates(closet, in: setup).first)
+        #expect(candidate.parentSlug == hall.slug && candidate.closet.ceilingHeight == 2.4)
+        func attach() throws(ImportLibraryError) -> HouseClosetAttach.Outcome {
+            try HouseClosetAttach.attach(
+                closet, to: candidate, removingRoom: false, house: setup.house, imports: setup.library,
+                trash: trash(in: setup), at: date)
+        }
+        #expect {
+            try attach()
+        } throws: { error in
+            (error as? ImportLibraryError)?.description.contains(
+                "is 2.40 m, below the top of opening '\(doorID)' (2.45 m)")
+                == true
+        }
+        let bare = try store.room()
+        #expect(bare.closets == nil)
+
+        // As a build from before the check attached it, its record never saved.
+        let answer = RoomAnswer.addCloset(candidate.closet, door: nil)
+        try store.replaceRoom(
+            with: try bare.applying(answer).validated(), expecting: bare,
+            recording: HistoryEntry(timestamp: date, variant: "main", roomAnswer: answer, actor: .user))
+        #expect(candidates(closet, in: setup).map(\.parentSlug) == [hall.slug])
+        #expect(try attach() == .init(closetID: "closet-1", removed: false, warnings: []))
+        #expect(try setup.library.record(record.id).rooms[1].attachments?.map(\.closetID) == ["closet-1"])
+    }
+
     @Test func aRecordWithoutAttachmentsKeepsItsVersion() throws {
         let setup = try setUp()
         defer { setup.remove() }

@@ -201,6 +201,42 @@ extension Room {
     }
 }
 
+// MARK: - A closet's ceiling and its doors (decision 1430)
+
+extension Closet {
+    /// 1e-6 m: how far an opening's top may rise above the closet's ceiling and still count as under it.
+    static let ceilingSlack = 1e-6
+
+    /// The first opening this closet names whose top is above its ceiling, or `nil` when it holds them all. An opening
+    /// `room` does not have is passed over.
+    ///
+    /// `Room.validated()` does not ask this: a room stored with such a closet keeps opening, and `asRoom(in:)` cuts the
+    /// door to the ceiling. Only what adds or changes a closet refuses it.
+    public func openingAboveCeiling(in room: Room) -> Opening? {
+        openingIDs.lazy.compactMap { room.opening($0) }.first(where: reachesAboveCeiling)
+    }
+
+    /// Whether `opening`'s top is above the closet's ceiling by more than `ceilingSlack`.
+    func reachesAboveCeiling(_ opening: Opening) -> Bool {
+        opening.sillHeight + opening.height > ceilingHeight + Closet.ceilingSlack
+    }
+}
+
+extension Room {
+    /// What is wrong with the ceiling of the closet `closetID` when an opening it names rises above it, at
+    /// `/closets/<index>/ceilingHeight`; `nil` when nothing is.
+    public func closetCeilingIssue(_ closetID: String) -> ValidationIssue? {
+        guard let index = closets?.firstIndex(where: { $0.id == closetID }), let closet = closets?[index],
+            let opening = closet.openingAboveCeiling(in: self)
+        else { return nil }
+        return ValidationIssue(
+            path: "/closets/\(index)/ceilingHeight",
+            problem: "is \(closetMeters(closet.ceilingHeight)), below the top of opening '\(opening.id)' "
+                + "(\(closetMeters(opening.sillHeight + opening.height))); a closet's ceiling is at least as high as its "
+                + "doors")
+    }
+}
+
 private func closetMeters(_ value: Double) -> String {
     String(format: "%.2f m", value)
 }

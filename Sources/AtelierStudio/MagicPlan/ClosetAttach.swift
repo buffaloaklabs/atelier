@@ -361,7 +361,8 @@ public enum HouseClosetAttach {
     /// The house rooms `slug` could be a closet of: MagicPlan rooms that one import record placed on the same floor,
     /// found by `ClosetAdjacency` with the reach from that import's stored `plan.xml`, else
     /// `ClosetAdjacency.fallbackReach`. A room that already holds it is still listed, so an attach that stopped part
-    /// way can be finished. Newest import first, then in the plan's order.
+    /// way can be finished, and so is one lower than its door, so attaching it says why it is refused (decision 1430).
+    /// Newest import first, then in the plan's order.
     public static func candidates(for slug: String, house: House, imports: ImportLibrary) -> [Candidate] {
         guard let room = magicPlanRoom(slug, in: house), let listed = try? house.rooms() else { return [] }
         var candidates: [Candidate] = []
@@ -382,11 +383,13 @@ public enum HouseClosetAttach {
                 } else if parent.closets?.isEmpty == false {
                     var bare = parent
                     bare.closets = nil
-                    if let closet = ClosetAdjacency.closet(of: room, behind: bare, reach: reach).closet {
+                    if let closet = ClosetAdjacency.closet(
+                        of: room, behind: bare, reach: reach, checksCeiling: false
+                    ).closet {
                         parent.closets?.removeAll { sameOutline($0, closet) }
                     }
                 }
-                let found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach)
+                let found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach, checksCeiling: false)
                 guard var closet = found.closet else { continue }
                 if isTypeAlone(room.name, type: sourceType(ofRoom: index, planXML: plan)) { closet.name = nil }
                 candidates.append(

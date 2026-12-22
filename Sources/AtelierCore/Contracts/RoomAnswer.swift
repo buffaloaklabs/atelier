@@ -257,13 +257,26 @@ extension Room {
     /// given sill and height; `addWayIn` appends an opening from the floor (`sillHeight` 0); each of those makes the
     /// element `annotated`. `mainEntry` sets the room's field; `ceilingHeight` sets the room's height and its walls'
     /// heights and nothing else. No vertex, wall end or other element changes.
+    ///
+    /// The closet an `addCloset` or `setCloset` adds or changes must be at least as high as its openings
+    /// (`closetCeilingIssue(_:)`), which validation does not ask, so a room stored with a lower one still opens
+    /// (decision 1430).
     public func answering(_ answer: RoomAnswer) throws(RoomAnswerError) -> Room {
         let applied = try applying(answer)
+        let answered: Room
         do {
-            return try applied.validated()
+            answered = try applied.validated()
         } catch {
             throw .invalid(error.issues)
         }
+        let changedCloset: String? =
+            switch answer {
+            case .addCloset: answered.closets?.last?.id
+            case .setCloset(let closet): closet.id
+            default: nil
+            }
+        if let changedCloset, let issue = answered.closetCeilingIssue(changedCloset) { throw .invalid([issue]) }
+        return answered
     }
 
     /// `answer` applied without validating, for a found room being fixed (decision 357); the answer's own checks
