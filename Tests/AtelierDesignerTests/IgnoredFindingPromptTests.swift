@@ -132,6 +132,35 @@ struct IgnoredFindingPromptTests {
         #expect(outcome.chosen?.ignoredFindings == layout.ignoredFindings)
     }
 
+    /// Moving the ceiling light farther off center makes an accepted soft finding worse and leaves the layout valid
+    /// and over the floor, so only the accepted finding stops it. The record says how for a person; the critic is told
+    /// the rule and the items alone.
+    @Test func aValidRevisionThatWorsensAnAcceptedSoftFindingIsNotKept() async throws {
+        let fixtures = FixtureCatalog(root: fixturesRoot)
+        let room = try PreparedRoom(fixtures.room("living-rect"))
+        var layout = try fixtures.layout(room: "living-rect", variant: "ceiling-light-off-center")
+        let light = try #require(layout.item("ceiling-light-1")).position
+        let ignore = try ignore("ceilingLightCentered", in: room, layout)
+        layout.ignoredFindings = [ignore]
+        #expect(RuleCatalog.standard.evaluate(prepared: room, layout: layout).isValid)
+
+        let (record, prompt) = try await secondReview(
+            room, layout, moving: "ceiling-light-1", to: Vec2(x: light.x + 0.3, z: light.z))
+        #expect(record.repairRejection == nil)
+        let after = try #require(record.softScoreAfter)
+        #expect(after >= 0.95 * record.softScoreBefore)
+        let worse = try #require(record.worsenedIgnore)
+        #expect(worse.identity == ignore.identity)
+        let reason = try #require(worse.reason)
+        #expect(reason.contains(String(format: "%.2f", try #require(ignore.value))), "\(reason)")
+        #expect(!prompt.contains(reason))
+        #expect(
+            prompt.contains(
+                "- The revised layout was not kept: it makes a finding the owner accepted worse, ceilingLightCentered for "
+                    + "\(ignore.identity.subjectIDs.joined(separator: ", ")), so the candidate stays as it was."),
+            "\(prompt.suffix(5000))")
+    }
+
     // MARK: - Rejected revisions
 
     /// `living-rect` with a sofa and an armchair at (`x`, `z`) facing it, and a locked side table when `table` is true.
@@ -177,13 +206,19 @@ struct IgnoredFindingPromptTests {
                 at: Date(timeIntervalSince1970: 1_800_000_000)))
     }
 
-    /// Two rounds over `layout`, the first moving the chair to (`x`, `z`), which repair rejects: the first review's
+    /// Two rounds over `layout`, the first moving the chair to (`x`, `z`), which is not kept: the first review's
     /// record and the second review's prompt.
     private func secondReview(
         _ room: PreparedRoom, _ layout: Layout, movingTo x: Double, _ z: Double
     ) async throws -> (record: CandidateReviewRecord, prompt: String) {
+        try await secondReview(room, layout, moving: "armchair-1", to: Vec2(x: x, z: z))
+    }
+
+    private func secondReview(
+        _ room: PreparedRoom, _ layout: Layout, moving itemID: String, to position: Vec2
+    ) async throws -> (record: CandidateReviewRecord, prompt: String) {
         let model = ScriptedLanguageModel(responses: [
-            ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move("armchair-1", x, z)),
+            ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move(itemID, position.x, position.z)),
             ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("a"),
         ])
         let outcome = await CritiqueLoop.scripted(model).run(

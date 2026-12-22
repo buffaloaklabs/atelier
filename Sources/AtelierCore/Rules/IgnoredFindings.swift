@@ -96,11 +96,11 @@ public enum IgnoredFindings {
     }
 
     /// The first ignore in force in one report, `before`, that a later one, `after`, finds worse; `nil` with none. Each is
-    /// a report's `ignores`, which every mode carries, `nil` for a layout without ignores. Improve and repair refuse the
-    /// move between the two: a worse finding is scored again, which can raise the soft score, so the score alone does
+    /// a report's `ignores`, which every mode carries, `nil` for a layout without ignores. Improve, repair and the
+    /// critique loop refuse the change between the two: a worse finding is scored again, which can raise the soft score, so the score alone does
     /// not stop it. A finding that comes back under another telling key has no `worse` record and is not seen here
     /// (decision 1409).
-    static func worsened(before: [RuleIgnore]?, after: [RuleIgnore]?) -> RuleIgnore? {
+    package static func worsened(before: [RuleIgnore]?, after: [RuleIgnore]?) -> RuleIgnore? {
         guard let before, let after, !before.isEmpty else { return nil }
         return after.first { now in
             now.outcome == .worse && before.contains { $0.outcome == .ignored && $0.identity == now.identity }

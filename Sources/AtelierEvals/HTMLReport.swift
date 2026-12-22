@@ -429,6 +429,7 @@ public enum HTMLReport {
                 var notes = review.refused.map { "refused \($0.reason.rawValue): \($0.message)" }
                 notes += review.issues.map { "issue \($0.description)" }
                 if let rejection = review.repairRejection { notes.append("repair rejected it: \(rejection)") }
+                if let sentence = review.worsenedIgnoreSentence { notes.append(sentence) }
                 if !notes.isEmpty {
                     html += "<ul>" + notes.map { "<li>\(escape($0))</li>" }.joined() + "</ul>"
                 }

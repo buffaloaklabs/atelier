@@ -33,6 +33,9 @@ public struct CandidateReviewRecord: Codable, Sendable, Equatable {
     public var issues: [ValidationIssue]
     /// Why repair rejected the edited layout; `nil` when it repaired it, or when nothing was applied.
     public var repairRejection: String?
+    /// The ignored finding the revised layout makes worse than it was, which stops it from replacing the candidate, with
+    /// how in `reason`, for a person; `nil` when none is.
+    public var worsenedIgnore: RuleIgnore?
     /// The candidate's soft score without deferrals before the review: the plain score, which is the soft score with
     /// no profile, and the score the floor is judged on.
     public var softScoreBefore: Double
@@ -72,6 +75,18 @@ public struct CandidateReviewRecord: Codable, Sendable, Equatable {
         self.failure = failure
         self.revisedLayout = revisedLayout
         self.ignoredRevisions = ignoredRevisions
+    }
+}
+
+extension CandidateReviewRecord {
+    /// Why an ignored finding kept the revised layout from replacing the candidate, for a person: "it makes the ignored
+    /// coffeeTableGap (coffee-table-1, sofa-1) worse: it was 2′ 0″ and is now 2′ 4″"; `nil` when none did.
+    public var worsenedIgnoreSentence: String? {
+        worsenedIgnore.map { worse in
+            let items = worse.identity.subjectIDs.joined(separator: ", ")
+            return "it makes the ignored \(worse.identity.ruleID.rawValue)\(items.isEmpty ? "" : " (\(items))") worse"
+                + (worse.reason.map { ": \($0)" } ?? "")
+        }
     }
 }
 
@@ -362,6 +377,12 @@ public struct CritiqueLoop: Sendable {
         } else if let rejection {
             lines.append(
                 "Repair could not make the edited layout valid, so the candidate stays as it was: \(rejection)")
+        } else if let worse = record.worsenedIgnore?.identity {
+            // The rule and items alone, without how it got worse (decision 1410).
+            let items = worse.subjectIDs.joined(separator: ", ")
+            lines.append(
+                "The revised layout was not kept: it makes a finding the owner accepted worse, \(worse.ruleID.rawValue)"
+                    + "\(items.isEmpty ? "" : " for \(items)"), so the candidate stays as it was.")
         } else if let after = record.softScoreAfter {
             let new = String(format: "%.2f", after)
             if record.revisionKept {
@@ -502,8 +523,8 @@ private struct State {
     }
 
     /// Applies a review's revisions to the candidate at `index` through the validator and repair, keeps the result
-    /// when it is valid and keeps the floor, measured from the candidate's plain score before its first review, and
-    /// records what happened.
+    /// when it is valid, makes no finding the owner ignored worse and keeps the floor, measured from the candidate's
+    /// plain score before its first review, and records what happened.
     mutating func revise(
         _ index: Int, with review: CandidateReview
     ) -> (record: CandidateReviewRecord, rejection: String?) {
@@ -561,6 +582,8 @@ private struct State {
         let after = report.softScoreWithoutDeferrals ?? report.softScore
         record.softScoreAfter = after
         record.revisedLayout = fixed
+        record.worsenedIgnore = IgnoredFindings.worsened(before: reports[index].ignores, after: report.ignores)
+        guard record.worsenedIgnore == nil else { return (record, nil) }
         guard report.isValid, CritiqueLoop.keepsFloor(after, start: startingScores[index]) else { return (record, nil) }
 
         record.revisionKept = true
