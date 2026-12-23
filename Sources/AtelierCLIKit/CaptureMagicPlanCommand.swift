@@ -31,18 +31,19 @@ extension CaptureCommand {
                 variant beside the old, the room's furniture added to the catalog. Fixed objects are brought in only \
                 with --accept-features, and so are those that came from MagicPlan and are gone from the plan taken out \
                 of the room, unless a layout faces one or cannot be read; without it the command says which it would \
-                take out, and leaves them. A closet you never changed follows the plan, with its doors. New closets are \
-                added, and those gone from the plan taken out, only with --accept-closets, which keeps a closet with \
-                something in it, one a layout that cannot be read may use, and one whose shape may be yours; without \
-                it the command says which it would add and take out, and does neither. A closet with no place left \
-                in the updated room, its door gone for one, is removed and named with or without the flag. When its \
-                shape or ceiling may be yours the room is not updated instead: --take-magicplan may give it a place, or \
-                review that update in Drawing Room, where its removal is a choice (decision 1464). Where a value or a \
-                closet's shape you set and MagicPlan's conflict, the command keeps \
-                yours unless --take-magicplan is given, and prints each; the app's review instead selects \
+                take out, and leaves them. Where a value or a closet's shape you set and MagicPlan's conflict, the command \
+                keeps yours unless --take-magicplan is given, and prints each; the app's review instead selects \
                 MagicPlan's when MagicPlan changed its own, so a --dry-run may differ from what the review proposes. \
                 A room matched only by name is updated only with --room naming it or --accept-name-matches. Exit 0 when updated or nothing to update; 1 when an update is refused or fails; \
                 2 on a usage error.
+
+                In an update, a closet you never changed follows the plan, with its doors. With --accept-closets, new closets \
+                are added and those gone from the plan are taken out. The flag keeps a closet with \
+                something in it, one that a layout which cannot be read may use, and one whose shape may be yours. \
+                Without it the command says which closets it would add and take out. A closet with no place left in the \
+                updated room, because its door is gone for example, is removed and named with or without the flag. If \
+                its shape or ceiling may be yours, the room is not updated instead. Then --take-magicplan may give the \
+                closet a place, or review the update in Drawing Room, where removing it is a choice (decision 1464).
                 """
         )
 
@@ -320,20 +321,13 @@ extension CaptureCommand {
                     Self.output("  \(line)")
                 }
                 for line in Self.removalLines(review.plan, dryRun: dryRun) { Self.output(line) }
-                guard !dryRun else { continue }
                 guard review.canApply else {
-                    let why =
-                        RoomUpdateText.whyUpdateIsOff(review.plan).first
-                        ?? "the updated room would not validate."
-                    print("  Not updated: \(why)", to: &standardError)
-                    if !review.plan.blockedClosets.isEmpty {
-                        print(
-                            "  This command does not remove such a closet; review the update in Drawing Room.",
-                            to: &standardError)
-                    }
-                    failed = true
+                    for line in Self.refusalLines(review.plan, dryRun: dryRun) { Self.errorOutput(line) }
+                    // A dry run refuses nothing.
+                    if !dryRun { failed = true }
                     continue
                 }
+                guard !dryRun else { continue }
                 do {
                     let outcome = try RoomUpdater.apply(review, house: target)
                     var line = "  Updated \(outcome.slug); the earlier room is kept as \(outcome.beforeFile)"
@@ -344,7 +338,7 @@ extension CaptureCommand {
                     print(line + ".")
                     for warning in outcome.warnings { print("  Warning: \(warning)", to: &standardError) }
                 } catch let error as RoomUpdateError {
-                    print("  Not updated: \(error.description)", to: &standardError)
+                    Self.errorOutput("  Not updated: \(error.description)")
                     failed = true
                 }
             }
@@ -353,6 +347,26 @@ extension CaptureCommand {
 
         /// Prints a line of a plan's rooms or of an update's review; a test binds its own.
         @TaskLocal static var output: @Sendable (String) -> Void = { print($0) }
+
+        /// Prints a line on why a room's update is refused, on standard error; a test binds its own.
+        @TaskLocal static var errorOutput: @Sendable (String) -> Void = { line in
+            var standardError = StandardError()
+            print(line, to: &standardError)
+        }
+
+        /// Why a room is not updated, or would not be when this is a dry run, and what the owner can do about it.
+        static func refusalLines(_ plan: RoomUpdatePlan, dryRun: Bool) -> [String] {
+            let why = RoomUpdateText.whyUpdateIsOff(plan).first ?? "the updated room would not validate."
+            var lines = ["  \(dryRun ? "An update would refuse this room" : "Not updated"): \(why)"]
+            if !plan.blockedClosets.isEmpty {
+                lines.append("  This command does not remove such a closet; review the update in Drawing Room.")
+            }
+            if plan.conflicts.contains(where: \.keepsOld) || plan.closetConflicts.contains(where: \.keepsOld) {
+                lines.append(
+                    "  --take-magicplan takes MagicPlan's value where yours is kept, which may let this room update.")
+            }
+            return lines
+        }
 
         /// What an update takes out, for a dry run, and what it leaves that --accept-features and --accept-closets
         /// would do.

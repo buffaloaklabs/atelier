@@ -307,6 +307,30 @@ struct CaptureMagicPlanUpdateCommandTests {
         return (directory, store)
     }
 
+    /// What a run that refuses a room prints of its reviews and as errors.
+    private func refused(_ directory: URL, _ extra: [String]) throws -> (lines: [String], errors: [String]) {
+        let (lines, errors) = (Lines(), Lines())
+        var run = try command(directory, extra)
+        #expect(throws: ExitCode.failure) {
+            try CaptureCommand.Magicplan.$output.withValue(lines.add) {
+                try CaptureCommand.Magicplan.$errorOutput.withValue(errors.add) { try run.run() }
+            }
+        }
+        return (lines.all, errors.all)
+    }
+
+    /// The same of a dry run, which refuses nothing.
+    private func wouldRefuse(_ directory: URL, _ extra: [String]) throws -> [String] {
+        let errors = Lines()
+        try CaptureCommand.Magicplan.$errorOutput.withValue(errors.add) {
+            _ = try printed(directory, extra + ["--dry-run"])
+        }
+        return errors.all
+    }
+
+    private static let reviewInTheApp =
+        "  This command does not remove such a closet; review the update in Drawing Room."
+
     private func names(_ store: ProjectStore) throws -> [String?] { (try store.room().closets ?? []).map(\.name) }
 
     /// How deep the walk-in of the suite is, and its ceiling.
@@ -316,9 +340,9 @@ struct CaptureMagicPlanUpdateCommandTests {
         return ((zs.max() ?? 0) - (zs.min() ?? 0), closet.ceilingHeight)
     }
 
-    /// Makes the walk-in `depth` meters deep, as the owner would.
-    private func reshapeWalkIn(_ room: inout Room, depth: Double) throws {
-        var closet = try #require(room.closets?.first { $0.name == "Made-up Walk-in" })
+    /// Makes the closet named `name` `depth` meters deep, as the owner would.
+    private func reshape(_ name: String = "Made-up Walk-in", of room: inout Room, depth: Double) throws {
+        var closet = try #require(room.closets?.first { $0.name == name })
         let near = closet.outline.map(\.z).max() ?? 0
         closet.outline = closet.outline.map { $0.z < near - 0.01 ? Vec2(x: $0.x, z: near - depth) : $0 }
         room = try room.answering(.setCloset(closet))
@@ -381,11 +405,8 @@ struct CaptureMagicPlanUpdateCommandTests {
     }
 
     @Test func acceptClosetsKeepsAClosetTheOwnerReshaped() throws {
-        let (directory, store) = try setUpSuite(edit: { room in
-            var closet = try #require(room.closets?.last)
-            let near = closet.outline.map(\.z).max() ?? 0
-            closet.outline = closet.outline.map { $0.z < near - 0.01 ? Vec2(x: $0.x, z: near - 0.75) : $0 }
-            room = try room.answering(.setCloset(closet))
+        let (directory, store) = try setUpSuite(edit: {
+            try self.reshape("Made-up Coat Closet", of: &$0, depth: 0.63)
         })
         defer { try? FileManager.default.removeItem(at: directory) }
         let lines = try printed(directory, ["--accept-closets"])
@@ -400,7 +421,7 @@ struct CaptureMagicPlanUpdateCommandTests {
         for takes in [false, true] {
             let (directory, store) = try setUpSuite(
                 edit: { room in
-                    try self.reshapeWalkIn(&room, depth: 1.8)
+                    try self.reshape(of: &room, depth: 1.8)
                     room.closets?[1].ceilingHeight = 2.3
                 }, change: { $0.floors[0].rooms[2].ceilingHeight = 2.4 })
             defer { try? FileManager.default.removeItem(at: directory) }
@@ -424,7 +445,7 @@ struct CaptureMagicPlanUpdateCommandTests {
     /// The real run applies what the dry run says, whatever is accepted, and the dry run writes nothing.
     @Test(arguments: [[], ["--accept-closets"], ["--take-magicplan"], ["--accept-closets", "--take-magicplan"]])
     func aDryRunSaysWhatClosetsItWouldChange(flags: [String]) throws {
-        let (directory, store) = try setUpSuite(edit: { try self.reshapeWalkIn(&$0, depth: 1.8) })
+        let (directory, store) = try setUpSuite(edit: { try self.reshape(of: &$0, depth: 1.8) })
         defer { try? FileManager.default.removeItem(at: directory) }
         let house = directory.appending(path: "house")
         let earlier = try snapshot(house)
@@ -467,15 +488,15 @@ struct CaptureMagicPlanUpdateCommandTests {
         ).slug
 
         let earlier = try snapshot(store.url)
-        let lines = Lines()
-        var run = try command(directory, flags)
-        #expect(throws: ExitCode.failure) {
-            try CaptureCommand.Magicplan.$output.withValue(lines.add) { try run.run() }
-        }
+        let dry = try wouldRefuse(directory, flags)
+        let (lines, errors) = try refused(directory, flags)
         #expect(try snapshot(store.url) == earlier)
-        #expect(
-            lines.all.contains { $0.contains("Made-up Coat Closet, which is yours, has no place in the updated room") },
-            "\(lines.all)")
+        let blocked = "Made-up Coat Closet, which is yours, has no place in the updated room"
+        #expect(lines.contains { $0.contains(blocked) }, "\(lines)")
+        // Nothing of MagicPlan's would help, so its flag is not named.
+        #expect(errors.count == 2 && errors[0].hasPrefix("  Not updated: \(blocked)"), "\(errors)")
+        #expect(errors.last == Self.reviewInTheApp)
+        #expect(dry.count == 2 && dry[0].hasPrefix("  An update would refuse this room: \(blocked)"), "\(dry)")
         #expect(try house.store(forRoom: other).room().walls.count == 6)
     }
 
@@ -496,21 +517,23 @@ struct CaptureMagicPlanUpdateCommandTests {
             })
         defer { try? FileManager.default.removeItem(at: directory) }
         let earlier = try snapshot(store.url)
-        let lines = Lines()
-        var run = try command(directory, ["--accept-closets"])
-        #expect(throws: ExitCode.failure) {
-            try CaptureCommand.Magicplan.$output.withValue(lines.add) { try run.run() }
-        }
+        let dry = try wouldRefuse(directory, ["--accept-closets"])
+        let (lines, errors) = try refused(directory, ["--accept-closets"])
         #expect(try snapshot(store.url) == earlier)
+        let hint = "  --take-magicplan takes MagicPlan's value where yours is kept, which may let this room update."
+        #expect(errors.count == 3 && Array(errors.suffix(2)) == [Self.reviewInTheApp, hint], "\(errors)")
+        #expect(errors.first?.hasPrefix("  Not updated: Made-up Walk-in, whose ceiling may be yours,") == true)
+        #expect(dry.first?.hasPrefix("  An update would refuse this room: Made-up Walk-in, ") == true, "\(dry)")
+        #expect(dry.dropFirst() == errors.dropFirst())
         #expect(
-            lines.all.contains {
+            lines.contains {
                 $0.contains("Made-up Walk-in, whose ceiling may be yours, has no place in the updated room")
                     && $0.hasSuffix("Remove it or take MagicPlan's ceiling to update the room.")
-            }, "\(lines.all)")
+            }, "\(lines)")
         #expect(
-            lines.all.contains(
+            lines.contains(
                 "  Kept neither for Made-up Walk-in's ceiling: yours 6′ 5″, MagicPlan's 8′ 2½″ "
-                    + "(--take-magicplan takes MagicPlan's)"), "\(lines.all)")
+                    + "(--take-magicplan takes MagicPlan's)"), "\(lines)")
 
         _ = try printed(directory, ["--take-magicplan"])
         #expect(try names(store) == Self.three)

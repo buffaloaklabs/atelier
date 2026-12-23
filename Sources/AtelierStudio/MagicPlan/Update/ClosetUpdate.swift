@@ -208,7 +208,8 @@ struct ClosetUpdate {
             var raisedHouse = house
             raisedHouse.ceilingHeight = plan.ceilingHeight
             let isUsable =
-                withPlans.closet != nil || isOwners && problems(with: raisedHouse, asksCeiling: true).isEmpty
+                ceilingProblems.isEmpty
+                && (withPlans.closet != nil || isOwners && problems(with: raisedHouse, asksCeiling: true).isEmpty)
             // The owner's ceiling, though MagicPlan's did not change, is asked about when only MagicPlan's gives the
             // closet a place.
             let asks =

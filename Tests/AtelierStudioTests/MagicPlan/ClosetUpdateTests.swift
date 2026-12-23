@@ -338,15 +338,8 @@ struct ClosetUpdateTests {
         #expect(plan.room.opening("door-7")?.kind == .door)
     }
 
-    /// The closet's doors were low and so is its ceiling. The plan has one taller door in their place and a higher
-    /// ceiling, and no earlier plan says which of the two changed, or the earlier one says the owner did. The owner's is
-    /// kept and the new door rises above it, so the update stops until the owner chooses.
-    @Test(arguments: [
-        (2, "MagicPlan's doors into it do not fit your version of it", false),
-        (2.2, "its ceiling is \(Length.feetAndInches(1.95)), below the top of opening 'door-8'", false),
-        (2, "MagicPlan's doors into it do not fit your version of it", true),
-    ])
-    func aCeilingThatCostsAClosetItsPlaceMayTakeThePlans(depth: Double, reason: String, hadEarlier: Bool) throws {
+    /// The house's closet, its doors and its ceiling low, and the plan's hall with one taller door in place of the two.
+    private func underATallerDoor() throws -> (old: Room, new: Room) {
         let low = try found { room in
             for index in room.openings.indices where room.openings[index].id != "door-1" {
                 room.openings[index].height = 1.9
@@ -360,7 +353,19 @@ struct ClosetUpdateTests {
                     id: "door-8", kind: .door, wallID: "wall-2", offset: 1.15, width: 0.7, sillHeight: 0, height: 2.03,
                     origin: .detected, sourceUID: "uid-door-8"))
         }
-        let old = try house(shape: shape, in: low)
+        return (try house(shape: shape, in: low), new)
+    }
+
+    /// The closet's doors were low and so is its ceiling. The plan has one taller door in their place and a higher
+    /// ceiling, and no earlier plan says which of the two changed, or the earlier one says the owner did. The owner's is
+    /// kept and the new door rises above it, so the update stops until the owner chooses.
+    @Test(arguments: [
+        (2, "MagicPlan's doors into it do not fit your version of it", false),
+        (2.2, "its ceiling is \(Length.feetAndInches(1.95)), below the top of opening 'door-8'", false),
+        (2, "MagicPlan's doors into it do not fit your version of it", true),
+    ])
+    func aCeilingThatCostsAClosetItsPlaceMayTakeThePlans(depth: Double, reason: String, hadEarlier: Bool) throws {
+        let (old, new) = try underATallerDoor()
         let reading = reading(
             closet: closet(depth: depth, doors: ["door-8"]), previous: hadEarlier ? closet() : nil)
         let blocked = plan(old, from: new, reading: reading)
@@ -385,6 +390,42 @@ struct ClosetUpdateTests {
         let removed = plan(
             old, from: new, reading: reading, choices: RoomUpdateChoices(closetRemovals: ["closet-1": true]))
         #expect(removed.closets == [.removed(closetID: "closet-1")] && canApply(removed))
+    }
+
+    /// MagicPlan has no ceiling of its own for the closet, so there is none to offer: the measured one costs the closet its
+    /// place, and it is dropped and named.
+    @Test func aMeasuredCeilingUnderADefaultOneStillCostsAClosetItsPlace() throws {
+        let (old, new) = try underATallerDoor()
+        let plan = plan(
+            old, from: new, reading: reading(closet: closet(doors: ["door-8"]), ceilingUnconfirmed: true))
+        let why = "MagicPlan's doors into it do not fit your version of it"
+        #expect(plan.closets == [.dropped(closetID: "closet-1", why: why)])
+        #expect(plan.conflicts.isEmpty && canApply(plan))
+        #expect(lines(plan) == ["closet-1 will be removed: \(why)"])
+    }
+
+    /// MagicPlan's lower ceiling clears the closet's own door and not the one the plan adds, so none of its version is
+    /// used, whichever is chosen.
+    @Test(arguments: [nil, true, false])
+    func aCeilingBelowADoorThePlanAddsIsNotAskedAbout(keepsOld: Bool?) throws {
+        let new = try found { room in
+            for index in room.openings.indices where room.openings[index].id == "door-6" {
+                room.openings[index].height = 1.9
+            }
+        }
+        let old = try house(shape: closet(doors: ["door-6"]), in: new)
+        var lower = closet()
+        lower.ceilingHeight = 2.0
+        let plan = plan(
+            old, from: new, reading: reading(closet: lower, previous: closet(doors: ["door-6"])),
+            choices: RoomUpdateChoices(
+                keepOld: keepsOld.map { [.closetCeiling(closetID: "closet-1"): $0] } ?? [:]))
+        guard case .kept("closet-1", _)? = plan.closets.first else {
+            Issue.record("not kept: \(plan.closets)")
+            return
+        }
+        #expect(plan.conflicts.isEmpty && plan.room.closets?.first?.ceilingHeight == 2.44)
+        #expect(plan.room.closets?.first?.openingIDs == ["door-6"])
     }
 
     /// The hall's wall is now in front of the closet's place in both plans, so a new ceiling is no way out and is not
