@@ -13,15 +13,9 @@ extension FixedFeature {
         .sorted { $0.number < $1.number }
         guard numbered.count == ids.count, let first = numbered.first, let last = numbered.last,
             numbered.allSatisfy({ $0.prefix == first.prefix })
-        else { return list(ids) }
+        else { return WordList.and(ids) }
         let consecutive = zip(numbered, numbered.dropFirst()).allSatisfy { $1.number == $0.number + 1 }
-        return ids.count > 2 && consecutive ? "\(first.id) to \(last.id)" : list(numbered.map(\.id))
-    }
-
-    /// "a", "a and b", "a, b and c".
-    private static func list(_ ids: [String]) -> String {
-        guard ids.count > 1, let last = ids.last else { return ids.first ?? "" }
-        return "\(ids.dropLast().joined(separator: ", ")) and \(last)"
+        return ids.count > 2 && consecutive ? "\(first.id) to \(last.id)" : WordList.and(numbered.map(\.id))
     }
 }
 

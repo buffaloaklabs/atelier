@@ -50,6 +50,22 @@ struct FinishedRoom {
     var wallColorWords: String {
         get throws { "mostly \(ColorWords.describe(try #require(LabColor(srgbHex: "#4F6B57"))))" }
     }
+
+    /// Writes the room again, `dining-cabinets`, with its floor and walls unfinished and the walls' image tiled on
+    /// `island-1`.
+    func tileTheIslandAlone() throws {
+        var room = room
+        room.surfaces = nil
+        var image = wallImage
+        image.tile = SurfaceTile(
+            width: 0.3, height: 0.3, match: .straight, repeatWidth: 0.3, repeatHeight: 0.3, widthSource: .owner,
+            heightSource: .owner,
+            original: SurfaceTile.Original(digest: image.digest, fileExtension: .png, pixelWidth: 8, pixelHeight: 8),
+            crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 8, height: 8))
+        let index = try #require(room.fixedFeatures.firstIndex { $0.id == "island-1" })
+        room.fixedFeatures[index].bodyFinish = SurfaceFinish(kind: .tile, source: .image, image: image)
+        try ContractCoding.encoder.encode(try room.validated()).write(to: url)
+    }
 }
 
 /// `atelier design --appearance --finishes --images` (decision 1270), against a stand-in `claude` CLI and a scripted
@@ -234,18 +250,7 @@ extension StandInCLISuites {
             let data = try temporaryDirectory()
             defer { try? FileManager.default.removeItem(at: data) }
             let finished = try FinishedRoom("dining-cabinets", in: data)
-            var room = finished.room
-            room.surfaces = nil
-            var image = finished.wallImage
-            image.tile = SurfaceTile(
-                width: 0.3, height: 0.3, match: .straight, repeatWidth: 0.3, repeatHeight: 0.3, widthSource: .owner,
-                heightSource: .owner,
-                original: SurfaceTile.Original(
-                    digest: image.digest, fileExtension: .png, pixelWidth: 8, pixelHeight: 8),
-                crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 8, height: 8))
-            let index = try #require(room.fixedFeatures.firstIndex { $0.id == "island-1" })
-            room.fixedFeatures[index].bodyFinish = SurfaceFinish(kind: .tile, source: .image, image: image)
-            try ContractCoding.encoder.encode(try room.validated()).write(to: finished.url)
+            try finished.tileTheIslandAlone()
             let model = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
             // The answer is another room's, so whether its layout passes does not matter here.
             _ = try? await design(

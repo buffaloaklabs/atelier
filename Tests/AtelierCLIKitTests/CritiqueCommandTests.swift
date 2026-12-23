@@ -217,6 +217,35 @@ extension StandInCLISuites {
             }
         }
 
+        /// A built-in's image is read from `--images` for the reviews and the choice alike (decision 1379).
+        @Test func critiqueReadsABuiltInsImage() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let finished = try FinishedRoom("dining-cabinets", in: data)
+            try finished.tileTheIslandAlone()
+            let layout = try FixtureCatalog(root: fixturesRoot).layout(room: "dining-cabinets", variant: "good")
+            let candidate = data.appending(path: "good.layout.json")
+            try ContractCoding.encoder.encode(layout).write(to: candidate)
+            let model = ScriptedLanguageModel { request in
+                request.prompt.contains("## How to choose")
+                    ? .text(ScriptedCritiqueAnswers.choose("good"))
+                    : .text(#"{"keep": true, "rationale": "Fine.", "revisions": []}"#)
+            }
+            let captured = CapturedConsole()
+            try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+                try await CritiqueCommand.parse([
+                    finished.url.path, "--brief", "x", "--model", "scripted:one", "--no-image", "--appearance",
+                    "--images", finished.images.path, candidate.path,
+                ]).run(console: captured.console)
+            }
+            let prompts = model.requests.map(\.prompt)
+            #expect(prompts.count == 2)
+            let color = try finished.wallColorWords
+            #expect(prompts.allSatisfy { $0.contains("- island-1: tile, carrying a tiled image, ") })
+            #expect(prompts.allSatisfy { $0.contains(color) })
+            #expect(!captured.outputText.contains("Note:"), "\(captured.outputText)")
+        }
+
         @Test func anUnknownChoiceExitsOne() async throws {
             let data = try temporaryDirectory()
             defer { try? FileManager.default.removeItem(at: data) }

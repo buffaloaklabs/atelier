@@ -442,6 +442,24 @@ struct AppearanceNotesTests {
             ])
     }
 
+    /// A run around a corner is one line that names both walls, though the room's description parts it there.
+    @Test func aRunAroundACornerIsOneLine() throws {
+        var room = try Self.cabinets { _ in }
+        // `wall-1` is x = 0 and `wall-4` z = 0; the first cabinet on `wall-4` reaches the corner cabinet of `wall-1`.
+        let boxes =
+            [0.3, 0.9].map { OrientedBox(center: Vec2(x: 0.305, z: $0), width: 0.6, depth: 0.61, yawDegrees: 90) }
+            + [0.92, 1.52].map { OrientedBox(center: Vec2(x: $0, z: 0.305), width: 0.6, depth: 0.61, yawDegrees: 0) }
+        room.fixedFeatures = boxes.enumerated().map { index, box in
+            FixedFeature(
+                id: "baseCabinet-\(index + 1)", kind: .baseCabinet, footprint: box, height: 0.914, blocksFloor: true,
+                bodyFinish: Self.navy)
+        }
+        #expect(
+            Self.builtIns(try room.validated()) == [
+                "- Base cabinets along wall-1 and wall-4 (baseCabinet-1 to baseCabinet-4): \(Self.navyWords)."
+            ])
+    }
+
     @Test func anUnfinishedCabinetIsLeftOut() throws {
         #expect(AppearanceNotes.make(room: try Self.cabinets { _ in }, layout: nil).isEmpty)
         let room = try Self.cabinets { if $0.id == "baseCabinet-2" { $0.bodyFinish = Self.navy } }

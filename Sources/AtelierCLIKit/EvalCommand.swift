@@ -109,8 +109,8 @@ public struct EvalCommand: AsyncParsableCommand {
         @Flag(
             help: ArgumentHelp(
                 "Say in the prompts what each case's room looks like, from the finishes, built-ins' included, and "
-                    + "window coverings it records; a room that records none has the same prompt. A resume keeps the run's setting."
-            ))
+                    + "window coverings it records; a room that records none has the same prompt. "
+                    + "A resume keeps the run's setting."))
         var appearance = false
 
         @Flag(

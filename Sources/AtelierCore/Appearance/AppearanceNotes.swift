@@ -126,7 +126,7 @@ public struct AppearanceNotes: Sendable, Equatable {
             }
         }
         return groups.map { group in
-            let walls = group.wallIDs.count == room.walls.count ? "All walls" : list(group.wallIDs)
+            let walls = group.wallIDs.count == room.walls.count ? "All walls" : WordList.and(group.wallIDs)
             return Line(group: .walls, text: "\(walls): \(group.words).")
         }
     }
@@ -166,7 +166,7 @@ public struct AppearanceNotes: Sendable, Equatable {
         guard members.count > 1 else { return members[0].id }
         let kind = members[0].kind.pluralWords
         let walls = CabinetRuns.wallIDs(of: members, in: room)
-        return kind.prefix(1).uppercased() + kind.dropFirst() + (walls.isEmpty ? "" : " along \(list(walls))")
+        return kind.prefix(1).uppercased() + kind.dropFirst() + (walls.isEmpty ? "" : " along \(WordList.and(walls))")
             + " (\(FixedFeature.names(of: members.map(\.id))))"
     }
 
@@ -235,11 +235,5 @@ public struct AppearanceNotes: Sendable, Equatable {
 
     private static func mark(_ isProposed: Bool) -> String {
         isProposed ? " (proposed for this layout)" : ""
-    }
-
-    /// "wall-1", "wall-1 and wall-2", "wall-1, wall-2 and wall-4".
-    private static func list(_ ids: [String]) -> String {
-        guard ids.count > 1, let last = ids.last else { return ids.first ?? "" }
-        return "\(ids.dropLast().joined(separator: ", ")) and \(last)"
     }
 }
