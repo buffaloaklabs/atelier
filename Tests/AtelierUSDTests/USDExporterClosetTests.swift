@@ -645,12 +645,13 @@ final class USDExporterClosetTests {
         let room = try behindBothWalls(eastGap: eastGap, northGap: northGap)
         let geometry = try stage(room)
         #expect(wallPointsInside(room, geometry) == [])
-        // Each ray stops short of 0.10 m, before the other closet's own side wall.
+        // Each ray stops 0.04 m past the wall line, nearer than either gap, so the other closet's side cannot stand in
+        // for the one meant to close this wall.
         for x in stride(from: 6 + eastGap + 0.003, to: 6.75, by: 0.01) {
-            #expect(hits(geometry, from: (x, 1, 0.01), to: (x, 1, -0.09)), "open at x = \(x)")
+            #expect(hits(geometry, from: (x, 1, 0.01), to: (x, 1, -0.04)), "open at x = \(x)")
         }
         for z in stride(from: -northGap - 0.003, to: -0.8, by: -0.01) {
-            #expect(hits(geometry, from: (5.99, 1, z), to: (6.09, 1, z)), "open at z = \(z)")
+            #expect(hits(geometry, from: (5.99, 1, z), to: (6.04, 1, z)), "open at z = \(z)")
         }
     }
 
