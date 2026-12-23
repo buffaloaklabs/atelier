@@ -302,8 +302,9 @@
         @Test func anEditQueuedBeforeKeepMakesItStale() async throws {
             let model = await open()
             let proposal = try #require(try await proposals(Self.nudge, of: model).first)
-            let locking = Task { await model.apply(.lock(itemID: "plant-1")) }
-            while model.queuedCommitCount == 0, model.session?.undoName == nil { await Task.yield() }
+            // Runs at once to where it waits for its commit, which has not landed when Keep is pressed.
+            let locking = Task.immediate { await model.apply(.lock(itemID: "plant-1")) }
+            #expect(model.queuedCommitCount == 1)
             await model.keep(proposal)
             _ = await locking.value
             #expect(model.proposalState(proposal) == .stale)

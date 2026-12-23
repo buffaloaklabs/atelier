@@ -306,6 +306,11 @@
             first.cancel()
             await Task.yield()
             let second = Task { await thumbnails.load(chair, from: sources) }
+            // The canceled load keeps its place in line, so the row that came back has looked at it, and started a load
+            // of its own, once two wait.
+            let deadline = ContinuousClock.now + .seconds(30)
+            while thumbnails.waitingForDrawingTurn < 2, ContinuousClock.now < deadline { await Task.yield() }
+            #expect(thumbnails.waitingForDrawingTurn == 2)
             drawer.open()
             await second.value
             await first.value

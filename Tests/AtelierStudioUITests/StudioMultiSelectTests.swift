@@ -258,10 +258,9 @@
         @Test func aRemovalPicksItsItemsWhenItsCommitRuns() async throws {
             let model = try await openLivingRect()
             model.selection = ItemSelection(["sofa-1", "plant-1"])
-            let lock = Task { await model.apply(.lock(itemID: "plant-1")) }
-            // The lock is queued before the removal is asked for.
-            // Or already landed: a loop that saw only the count could miss the commit and never end.
-            while model.queuedCommitCount == 0, model.session?.canUndo == false { await Task.yield() }
+            // Runs at once to where it waits for its commit, which has not landed when the removal is asked for.
+            let lock = Task.immediate { await model.apply(.lock(itemID: "plant-1")) }
+            #expect(model.queuedCommitCount == 1)
             await model.removeSelected()
             await lock.value
             let after = try #require(model.session?.layout)

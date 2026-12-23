@@ -142,8 +142,9 @@
 
         @Test func nothingIsPlacedWhileImproveSearches() async throws {
             let model = try await openGood()
-            let improving = Task { await model.proposeImprovement() }
-            while !model.isImproving { await Task.yield() }
+            // Runs at once to where it waits for the search.
+            let improving = Task.immediate { await model.proposeImprovement() }
+            #expect(model.isImproving)
             #expect(!model.canPlacePiece)
             let before = model.session?.layout
             await model.dropPiece("reading-lounge-chair", at: Vec2(x: 3.4, z: 1.4))
@@ -169,9 +170,11 @@
             let before = try #require(model.session?.layout)
             var nudge: Task<Void, Never>?
             model.afterRoomFound = {
-                nudge = Task { _ = await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.3, z: 3.4))) }
-                // Or already landed: a loop that saw only the count could miss the commit and never end.
-                while model.queuedCommitCount == 0, model.session?.canUndo == false { await Task.yield() }
+                // Runs at once to where it waits for its commit.
+                nudge = Task.immediate {
+                    _ = await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.3, z: 3.4)))
+                }
+                #expect(model.queuedCommitCount == 1)
             }
             await model.addPieceToRoom("reading-lounge-chair")
             await nudge?.value
