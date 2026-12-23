@@ -7,7 +7,8 @@ import Foundation
 /// edge is the wall's thickness, which nothing stores. It names the room's openings that lead into it. It has no
 /// walls, openings or finishes of its own.
 public struct Closet: Codable, Sendable, Equatable {
-    /// `closet-<n>`, unique among the room's closets, openings, walls and fixed features (`Room.nextClosetID`).
+    /// `closet-<n>`, unique among the room's closets, openings, walls and fixed features
+    /// (`Room.nextClosetID(reserving:)`).
     public var id: String
     /// What the owner calls it, "Linen closet", or MagicPlan's label; `nil` when there is none.
     public var name: String?
@@ -81,7 +82,14 @@ extension Room {
     /// "closet-<n>", the lowest n whose ID no closet, opening, wall or fixed feature of the room uses. A room's closet
     /// door may already be called `closet-1` (decision 1311).
     public var nextClosetID: String {
-        var used = Set(openings.map(\.id))
+        nextClosetID(reserving: [])
+    }
+
+    /// `nextClosetID`, skipping `reserved` as well: the IDs a room with layouts must not reuse, since a layout's ignored
+    /// finding may still name a closet the room no longer has (`ProjectStore.closetIDsNamedByIgnores()`, decision 1432).
+    public func nextClosetID(reserving reserved: Set<String>) -> String {
+        var used = reserved
+        used.formUnion(openings.map(\.id))
         used.formUnion(walls.map(\.id))
         used.formUnion(fixedFeatures.map(\.id))
         used.formUnion((closets ?? []).map(\.id))

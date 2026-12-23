@@ -659,6 +659,37 @@
             #expect(StudioLaunchOptions.swing("hinged,pair") == nil)
         }
 
+        /// `--closet-sheet` (decision 1441).
+        @Test func closetSheetNeedsTheFixtureHouseAndNoOtherSheet() throws {
+            let fixture = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect"]
+            for (text, sheet) in [
+                ("add@wall-2", ClosetSheetLaunch(.add, target: "wall-2")), ("add", ClosetSheetLaunch(.add)),
+                ("add@closetDoor-1", ClosetSheetLaunch(.add, target: "closetDoor-1")),
+                ("closet-1", ClosetSheetLaunch(.change("closet-1"))),
+            ] {
+                #expect(try StudioLaunchOptions.parse(fixture + ["--closet-sheet", text]).closetSheet == sheet)
+            }
+            for bad in ["", "add@", "@wall-2", "closet-1@wall-2"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--closet-sheet", bad)) {
+                    try StudioLaunchOptions.parse(fixture + ["--closet-sheet", bad])
+                }
+            }
+            let closetSheet = ["--closet-sheet", "add"]
+            for (arguments, other) in [
+                (["app", "--room", "living-rect"], "without --fixture-house"),
+                (["app", "--house", "/tmp/h", "--room", "living-rect"], "--house"),
+                (["app", "--fixture-house", "/tmp/h"], "without --room"),
+                (fixture + ["--finish-sheet", "floor"], "--finish-sheet"),
+                (fixture + ["--covering-sheet", "window-1"], "--covering-sheet"),
+                (fixture + ["--attach-room", "closet"], "--attach-room"),
+                (fixture + ["--compare-all"], "--compare-all"),
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting("--closet-sheet", other)) {
+                    try StudioLaunchOptions.parse(arguments + closetSheet)
+                }
+            }
+        }
+
         /// The closet options write rooms, so each needs a fixture house (decision 1325).
         @Test func theClosetFlagsNeedAFixtureHouse() throws {
             let fixture = ["app", "--fixture-house", "/tmp/h"]

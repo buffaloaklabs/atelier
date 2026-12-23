@@ -31,14 +31,16 @@
             var room: Room3DRoomKey
         }
 
-        /// What decides whether a new export keeps the camera: the room's slug and its shell, so an edit, another
-        /// layout or a finish keeps it and another room or a changed outline does not.
+        /// What decides whether a new export keeps the camera: the room's slug and its shell, its closets included
+        /// (decision 1438), so an edit, another layout or a finish keeps it and another room, a changed outline or a
+        /// changed closet does not.
         struct Room3DRoomKey: Equatable {
             var slug: String
             var outline: [Vec2]
             var walls: [Wall]
             var ceilingHeight: Double
             var ceilingPeakHeight: Double?
+            var closets: [Closet]?
 
             init(slug: String, room: Room) {
                 self.slug = slug
@@ -46,6 +48,7 @@
                 walls = room.walls
                 ceilingHeight = room.ceilingHeight
                 ceilingPeakHeight = room.ceilingPeakHeight
+                closets = room.closets
             }
         }
 

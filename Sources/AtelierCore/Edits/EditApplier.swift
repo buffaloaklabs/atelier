@@ -30,7 +30,8 @@ import Foundation
 ///   yaws on each side. A rug under a profile with `allowsRugsOffDirections` keeps any yaw, normalized. What rests on
 ///   the item turns with it about its center, and each rider then takes the nearest of its own yaws, so no rider is
 ///   left at a free angle. A person's turn (`turnsFreely`) keeps the yaw asked, normalized, and turns each rider by
-///   the same turn without snapping it (decision 1398).
+///   the same turn without snapping it (decision 1398). With `placesInClosets`, a turn that would swing a rider that is
+///   a zone's focal item into a closet is refused as `focalPoint`, as a move is (decision 1433).
 /// - `remove` takes the item out, and what rests on it with it. It drops every ignored finding about one of them, and
 ///   takes their IDs out of what the others accepted in the way, dropping an ignore left accepting no item (decision
 ///   1404).
@@ -154,7 +155,7 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         /// its closets too.
         case outsideRoom
         /// A person's move would put a zone's focal item, or a rider that is one, in a closet, whose items belong to no
-        /// zone.
+        /// zone; or a person's turn would swing such a rider into one.
         case focalPoint
         /// A turn to a yaw more than `RoomDirections.mergeTolerance` from every yaw the item may take.
         case yawNotAllowed
@@ -272,7 +273,16 @@ private struct Editing {
                 else { return }
                 yaw = allowed
             }
-            move(item, to: item.position, turn: signedTurn(from: item.yawDegrees, to: yaw), yaw: yaw)
+            let turn = signedTurn(from: item.yawDegrees, to: yaw)
+            // The turned item's own center stays where it is, so only a rider can be the one named.
+            if let focal = focalItemEnteringCloset(item, at: item.position, turn: turn) {
+                refused.append(
+                    RefusedEdit(
+                        index: index, reason: .focalPoint,
+                        message: "\(focal) is its zone's focal point, so \(itemID) can't turn it into a closet."))
+                return
+            }
+            move(item, to: item.position, turn: turn, yaw: yaw)
             turnedBy[itemID] = index
             carriedBy[itemID] = nil
         case .remove(let itemID):
@@ -597,14 +607,15 @@ private struct Editing {
     }
 
     /// The ID of `item`, or of one of its riders, that is a zone's focal point and would stand in a closet were `item`
-    /// moved to `position`; `nil` for none, and always without `placesInClosets`.
-    private func focalItemEnteringCloset(_ item: PlacedItem, at position: Vec2) -> String? {
+    /// moved to `position` and turned by `turn` degrees about its center, as `move` carries what rests on it; `nil` for
+    /// none, and always without `placesInClosets`.
+    private func focalItemEnteringCloset(_ item: PlacedItem, at position: Vec2, turn: Double = 0) -> String? {
         guard placesInClosets, room.room.closets?.isEmpty == false else { return nil }
         return ([item.id] + carriedRiders(of: item.id)).first { id in
             guard layout.zones.contains(where: { $0.focalPoint == .item(id: id) }), var moved = layout.item(id) else {
                 return false
             }
-            moved.position = position + (moved.position - item.position)
+            moved.position = position + (moved.position - item.position).rotated(byDegrees: turn)
             return ClosetRegions.closetID(of: moved, in: room.room) != nil
         }
     }

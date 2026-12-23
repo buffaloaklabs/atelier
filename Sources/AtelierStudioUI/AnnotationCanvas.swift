@@ -6,16 +6,19 @@
     /// The import mode's plan (decision 363): the room alone, with each wall and opening marked by where it came from
     /// and what is still open, the open rows numbered as in the checklist, the selected row's subject outlined, and a
     /// door's proposed or previewed swing drawn dashed. A click within 0.3 m of a wall or opening, or inside a closet,
-    /// selects its row. A found room's checked closets are drawn dashed until it is added (decision 1325).
+    /// selects its row. A found room's checked closets are drawn dashed until it is added (decision 1325), and what
+    /// the closet sheet describes while it is open (decision 1440).
     struct AnnotationCanvas: View {
         @Bindable var model: StudioModel
 
         var body: some View {
             if let state = model.annotation {
+                let sheet = model.closetSheet.flatMap { $0.slug == state.slug ? $0 : nil }
                 plan(
                     scene: state.scene, room: state.room, marks: state.marks,
                     checklist: state.checklist, selected: state.selectedRow, proposals: state.proposals,
-                    preview: state.preview, title: state.room.name, caption: "Filling in")
+                    preview: state.preview, title: state.room.name, caption: "Filling in",
+                    proposedClosets: sheet?.preview.map { [$0] } ?? [], newDoor: sheet?.previewDoor)
             } else if let review = model.importReview {
                 plan(
                     scene: review.scene, room: review.found.room, marks: review.marks, checklist: review.checklist,
@@ -30,7 +33,7 @@
         private func plan(
             scene: PlanScene, room: Room, marks: AnnotationMarks, checklist: AnnotationChecklist, selected: String?,
             proposals: MagicPlanProposals, preview: Room?, title: String, caption: String,
-            proposedClosets: [Closet] = []
+            proposedClosets: [Closet] = [], newDoor: NewClosetDoor? = nil
         ) -> some View {
             VStack(spacing: 0) {
                 GeometryReader { geometry in
@@ -40,6 +43,10 @@
                             scene: scene, room: room, marks: marks, checklist: checklist,
                             selectedSubject: selected.flatMap { checklist.row($0)?.subject }, proposals: proposals,
                             preview: preview, selectedRow: selected, proposedClosets: proposedClosets)
+                        // The closet sheet's new door; its closet is drawn with the marks.
+                        ClosetPreview(
+                            closet: nil, door: newDoor, room: room,
+                            mapping: PlanMapping(scene: scene, size: geometry.size))
                         VStack(alignment: .leading, spacing: 8) {
                             PaneTitle(title: title, caption: caption)
                             MarksLegend(marks: marks)
@@ -71,7 +78,7 @@
         let proposals: MagicPlanProposals
         let preview: Room?
         let selectedRow: String?
-        /// The closets a found room would be added with.
+        /// The closets a found room would be added with, or the one the closet sheet describes.
         var proposedClosets: [Closet] = []
 
         @Environment(\.colorScheme) private var colorScheme

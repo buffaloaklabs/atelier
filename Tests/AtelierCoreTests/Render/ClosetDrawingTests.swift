@@ -111,8 +111,9 @@ struct ClosetDrawingTests {
         let frame = try #require(scene.frame)
         let corners = closet.outline.map(frame.scenePoint)
         #expect(Self.polygons(scene, .closetFloor) == [corners])
-        #expect(Self.polygons(scene, .closetWall) == [corners])
-        #expect(scene.elements.filter { $0.style == .closetWall }.count == 1)
+        // Its two doorways leave two lines of the outline (decision 1435).
+        #expect(Self.polygons(scene, .closetWall).isEmpty)
+        #expect(scene.elements.filter { $0.style == .closetWall && $0.subject == "closet-1" }.count == 2)
         let label = try #require(scene.elements.first { $0.shape.textLines == [Self.label] })
         #expect(label.halo == .closetFloor)
         let labelBox = try #require(Self.textBox(label))
@@ -342,6 +343,171 @@ struct ClosetDrawingTests {
         let texts = Self.scene(room).elements.compactMap(\.shape.textLines).flatMap { $0 }
         #expect(texts.contains("Linen closet · 9′ 10″ × 6′ 6½″"))
         #expect(!texts.contains { $0.contains("closet-1") })
+    }
+
+    // MARK: The outline's doorways (decision 1435)
+
+    /// Each line drawn of the closet's outline, in room meters.
+    static func outlineLines(_ scene: PlanScene, _ closetID: String) throws -> [[Vec2]] {
+        let frame = try #require(scene.frame)
+        return try scene.elements.filter { $0.style == .closetWall && $0.subject == closetID }.map { element in
+            guard case .polyline(let points) = element.shape else {
+                throw OutlineError.closed
+            }
+            return points.map(frame.roomPoint)
+        }
+    }
+
+    enum OutlineError: Error { case closed }
+
+    static func isDrawn(_ point: Vec2, on lines: [[Vec2]]) -> Bool {
+        lines.contains { line in
+            zip(line, line.dropFirst()).contains { Segment(a: $0, b: $1).distance(to: point) < 0.01 }
+        }
+    }
+
+    static func expectLine(_ line: [Vec2], _ expected: [Vec2], sourceLocation: SourceLocation = #_sourceLocation) {
+        let matches = line.count == expected.count && zip(line, expected).allSatisfy { $0.distance(to: $1) < 1e-6 }
+        #expect(matches, "\(line)", sourceLocation: sourceLocation)
+    }
+
+    /// An L-shaped room with a closet in its notch, 0.1 m behind the two walls that meet there: `closetDoor-1` leads
+    /// into the closet's south face and `passage-1` into its west one.
+    static func roomWithNotchCloset(doorOffset: Double = 0.5, passageOffset: Double = 0.6) throws -> Room {
+        let outline = [
+            Vec2(x: 0, z: 4), Vec2(x: 6, z: 4), Vec2(x: 6, z: 2), Vec2(x: 4, z: 2), Vec2(x: 4, z: 0), Vec2(x: 0, z: 0),
+        ]
+        var room = ClosetSamples.hall()
+        room.outline = outline
+        room.walls = outline.indices.map { index in
+            Wall(
+                id: "wall-\(index + 1)", start: outline[index], end: outline[(index + 1) % outline.count], height: 2.44)
+        }
+        room.openings = [
+            Opening(id: "door-1", kind: .door, wallID: "wall-1", offset: 1, width: 0.9, sillHeight: 0, height: 2.03),
+            Opening(
+                id: "closetDoor-1", kind: .closetDoor, wallID: "wall-3", offset: doorOffset, width: 0.8,
+                sillHeight: 0, height: 2.03, swing: DoorSwing(style: .sliding)),
+            Opening(
+                id: "passage-1", kind: .passage, wallID: "wall-4", offset: passageOffset, width: 0.8, sillHeight: 0,
+                height: 2.03),
+        ]
+        room.closets = [
+            Closet(
+                id: "closet-1",
+                outline: [Vec2(x: 4.1, z: 1.9), Vec2(x: 6, z: 1.9), Vec2(x: 6, z: 0), Vec2(x: 4.1, z: 0)],
+                ceilingHeight: 2.44, openingIDs: ["closetDoor-1", "passage-1"])
+        ]
+        return try room.validated()
+    }
+
+    @Test func theOutlineIsOpenAtItsDoorway() throws {
+        // closet-1 is behind wall-3 (x = 3.66), its face at x = 3.774, its door from z = 2.14 to 3.66.
+        let room = try fixtureCatalog.room("bedroom-closets")
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "good")
+        let lines = try Self.outlineLines(Self.scene(room, layout), "closet-1")
+        #expect(lines.count == 1)
+        #expect(!Self.isDrawn(Vec2(x: 3.774, z: 2.9), on: lines))
+        // It turns in to the wall line on both sides, and draws every corner.
+        for point in [
+            Vec2(x: 3.66, z: 2.14), Vec2(x: 3.66, z: 3.66), Vec2(x: 3.774, z: 2.14), Vec2(x: 3.774, z: 3.66),
+        ] + (try #require(room.closet("closet-1"))).outline {
+            #expect(lines.joined().contains { $0.distance(to: point) < 1e-6 }, "\(point)")
+        }
+        #expect(lines.first?.count == 8)
+    }
+
+    @Test func twoDoorsOnOneFaceLeaveTheWallBetweenThem() throws {
+        // door-6 is from z = 1.6 to 2.8 and door-7 from 0.2 to 1.4, on x = 6; the closet's face is x = 6.12.
+        let lines = try Self.outlineLines(Self.scene(), "closet-1").sorted { $0.count < $1.count }
+        #expect(lines.count == 2)
+        let between = try #require(lines.first).sorted { ($0.x, $0.z) < ($1.x, $1.z) }
+        Self.expectLine(
+            between, [Vec2(x: 6, z: 1.4), Vec2(x: 6, z: 1.6), Vec2(x: 6.12, z: 1.4), Vec2(x: 6.12, z: 1.6)])
+        #expect(lines.last?.count == 8)
+        for middle in [2.2, 0.8] { #expect(!Self.isDrawn(Vec2(x: 6.12, z: middle), on: lines)) }
+        #expect(Self.isDrawn(Vec2(x: 6.12, z: 1.5), on: lines))
+    }
+
+    @Test func aDoorwayAtACornerDrawsNoEmptyStretch() throws {
+        // The closet ends where door-6 does, at z = 2.8.
+        var room = ClosetSamples.hallWithCloset()
+        room.closets?[0].outline = [
+            Vec2(x: 6.12, z: 0), Vec2(x: 8.12, z: 0), Vec2(x: 8.12, z: 2.8), Vec2(x: 6.12, z: 2.8),
+        ]
+        room = try room.validated()
+        let lines = try Self.outlineLines(Self.scene(room), "closet-1")
+        #expect(lines.count == 2)
+        for line in lines {
+            #expect(zip(line, line.dropFirst()).allSatisfy { $0.distance(to: $1) > 1e-6 }, "\(line)")
+        }
+        // The jamb at the corner carries the closet's side straight in to the wall line.
+        #expect(Self.isDrawn(Vec2(x: 6.06, z: 2.8), on: lines))
+        #expect(!Self.isDrawn(Vec2(x: 6.12, z: 2.2), on: lines))
+    }
+
+    @Test func doorwaysOnTwoFacesAreBothOpen() throws {
+        // closetDoor-1 is from x = 5.5 to 4.7 on z = 2, passage-1 from z = 1.4 to 0.6 on x = 4.
+        let lines = try Self.outlineLines(Self.scene(try Self.roomWithNotchCloset()), "closet-1")
+        #expect(lines.count == 2)
+        for middle in [Vec2(x: 5.1, z: 1.9), Vec2(x: 4.1, z: 1)] { #expect(!Self.isDrawn(middle, on: lines)) }
+        for drawn in [
+            Vec2(x: 4.1, z: 1.9), Vec2(x: 6, z: 0), Vec2(x: 5.5, z: 1.95), Vec2(x: 4.7, z: 1.95), Vec2(x: 4.05, z: 1.4),
+            Vec2(x: 4.05, z: 0.6), Vec2(x: 4.1, z: 0.3), Vec2(x: 5.8, z: 1.9),
+        ] {
+            #expect(Self.isDrawn(drawn, on: lines), "\(drawn)")
+        }
+    }
+
+    @Test func doorwaysThatMeetAtACornerLeaveItsTwoJambs() throws {
+        // Both doorways end at the closet's corner (4.1, 1.9).
+        let room = try Self.roomWithNotchCloset(doorOffset: 1.1, passageOffset: 0.1)
+        let lines = try Self.outlineLines(Self.scene(room), "closet-1").sorted { $0.count < $1.count }
+        #expect(lines.count == 2)
+        let corner = try #require(lines.first).sorted { ($0.x, $0.z) < ($1.x, $1.z) }
+        Self.expectLine(corner, [Vec2(x: 4, z: 1.9), Vec2(x: 4.1, z: 1.9), Vec2(x: 4.1, z: 2)])
+    }
+
+    @Test func aClosetWhoseDoorwaysCannotBeReadKeepsItsClosedOutline() throws {
+        var room = ClosetSamples.hallWithCloset()
+        room.closets?[0].openingIDs = ["door-1"]
+        let scene = Self.scene(room)
+        let frame = try #require(scene.frame)
+        let corners = try #require(room.closets?.first).outline.map(frame.scenePoint)
+        #expect(Self.polygons(scene, .closetWall) == [corners])
+    }
+
+    /// The closets' labels where they were while the outline was closed: no label may use a doorway's gap.
+    @Test(arguments: [
+        (
+            "good",
+            [
+                #"data-id="closetDoor-1" x="547.4" y="635.07""#, #"data-id="closetDoor-2" x="208" y="133.68""#,
+                #"data-id="closet-1" x="564" y="635.07""#, #"data-id="closet-2" x="262" y="243.68""#,
+            ]
+        ),
+        (
+            "dresser-in-walk-in",
+            [
+                #"data-id="closetDoor-1" x="547.4" y="635.07""#, #"data-id="closetDoor-2" x="208" y="133.68""#,
+                #"data-id="dresser-2" x="261" y="210.08""#, #"data-id="closet-1" x="564" y="635.07""#,
+                #"data-id="closet-2" x="166" y="243.68""#,
+            ]
+        ),
+    ])
+    func noLabelMovesWhenTheOutlineOpens(variant: String, places: [String]) throws {
+        let room = try fixtureCatalog.room("bedroom-closets")
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: variant)
+        let texts = SVGPlanWriter.svg(Self.scene(room, layout)).components(separatedBy: "\n")
+            .filter { $0.hasPrefix("<text") }
+        for place in places { #expect(texts.contains { $0.contains(place) }, "\(place)") }
+    }
+
+    @Test func theClassicLookStillDrawsNoCloset() throws {
+        let room = try fixtureCatalog.room("bedroom-closets")
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "good")
+        let scene = Self.scene(room, layout, options: PlanOptions())
+        #expect(!scene.elements.contains { $0.style == .closetWall || $0.style == .closetFloor })
     }
 
     // MARK: The fixture (decision 1319)

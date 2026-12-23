@@ -19,6 +19,19 @@ struct ClosetTextTests {
         #expect(ClosetText.doorDetail(closet, through: .passage) == "Passage, into closet-1")
     }
 
+    @Test func theSheetNamesADoorAndSaysARefusalInWords() throws {
+        let bedroom = try fixtureCatalog.room("bedroom-closets").validated()
+        #expect(
+            ClosetText.doorChoice(try #require(bedroom.opening("closetDoor-1"))) == "closetDoor-1 · 5′ 0″ on wall-3")
+        // Validation's words name a path and meters.
+        let issue = ValidationIssue(path: "/closets/0/outline", problem: "is 1.93 m from the room")
+        #expect(ClosetText.refusal(.invalid([issue])) == ClosetText.cannotBeSaved)
+        #expect(ClosetText.refusal(.unknownElement("door-9")) == "The room has no 'door-9'.")
+        #expect(
+            ClosetText.layoutNoLongerFits("good")
+                == "The layout “good” would no longer fit the room, so the closet was not saved.")
+    }
+
     @Test func aProposalSaysWhatItIs() {
         let proposal = ClosetProposal(
             foundIndex: 3, closet: closet, recognized: true, ceilingUnconfirmed: false, gap: 0.12)
@@ -63,7 +76,8 @@ struct ClosetTextTests {
                 == "No door to another room was found. Add it as a room.")
         #expect(
             ClosetText.removeNote
-                == "Its doors stay in the room. You can't undo this here, but you can attach it again.")
+                == "Its doors stay in the room. You can't undo this here. You can add the closet again, or attach it again "
+                + "if it came from an imported room.")
     }
 
     @Test func improveSaysAClosetComesFirst() {
@@ -88,5 +102,28 @@ struct ClosetTextTests {
         #expect(
             ClosetText.droppedInUpdate(closet, reason: "it no longer fits behind its wall", items: 2)
                 .hasSuffix(" 2 items stood in it."))
+    }
+
+    /// The closet sheet's words that `ClosetFormTests` does not reach (decision 1439).
+    @Test func theSheetsWordsReadAsWritten() {
+        #expect(ClosetText.sheetTitle(changing: nil) == "Add a Closet")
+        #expect(ClosetText.sheetTitle(changing: closet) == "Change closet-1")
+        #expect(ClosetText.leftNote == "Seen from inside the room, facing the closet.")
+        #expect(
+            ClosetText.addHelp
+                == "Draw a closet behind one of the room's walls. This can't be undone, but the closet can be removed.")
+        #expect(
+            ClosetText.notARectangle
+                == "This closet isn't a rectangle square to its wall, so its shape can't be changed here. You can rename "
+                + "it and set its ceiling.")
+        #expect(
+            ClosetText.strands(variant: "good", count: 1)
+                == "The layout “good” has 1 item in this closet that would no longer be inside it. Move it first.")
+        #expect(
+            ClosetText.strands(variant: "good", count: 2)
+                == "The layout “good” has 2 items in this closet that would no longer be inside it. Move them first.")
+        #expect(
+            ClosetText.changedElsewhere
+                == "The room changed while you were editing, so the closet was not saved.")
     }
 }
