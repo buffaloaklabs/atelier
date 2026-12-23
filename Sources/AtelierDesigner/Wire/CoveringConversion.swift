@@ -143,15 +143,6 @@ public struct LayoutProposalWithCoverings: Sendable, Equatable {
             zones: zones, items: items, styleName: styleName, palette: palette, materials: materials,
             lightingNotes: lightingNotes, rationale: rationale)
     }
-
-    /// Converts the furniture layout and window coverings for `room`, dropping invalid coverings with notes.
-    public func converted(for room: Room, brief: DesignBrief, provenance: LayoutProvenance) -> ConvertedLayout {
-        var result = layoutProposal.converted(for: room, brief: brief, provenance: provenance)
-        let converted = CoveringConversion.convert(coverings, for: room)
-        result.issues += converted.issues
-        result.layout = converted.coverings.applying(to: result.layout)
-        return result
-    }
 }
 
 /// A design intent with proposed window coverings, asked on the intent path when the designer request includes
@@ -191,14 +182,6 @@ public struct IntentProposalWithCoverings: Sendable, Equatable {
     public var intentProposal: IntentProposal {
         IntentProposal(
             zones: zones, items: items, relations: relations, styleName: styleName, rationale: rationale)
-    }
-
-    func convertedWithCoverings(for room: Room, brief: DesignBrief) -> (
-        converted: ConvertedIntent, coverings: ConvertedCoverings, issues: [ValidationIssue]
-    ) {
-        let converted = intentProposal.converted(for: room, brief: brief)
-        let result = CoveringConversion.convert(coverings, for: room)
-        return (converted, result.coverings, result.issues)
     }
 }
 

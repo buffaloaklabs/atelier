@@ -6,24 +6,36 @@ import FoundationModels
 /// intent path). It shares the direct prompt's room description, kept items, brief, rule digest, furniture table and
 /// image note, and replaces coordinates with relations.
 public enum IntentPrompt {
-    /// The instructions and the prompt (`sections(room:brief:playbook:coverings:keptPieces:appearance:)`, rendered).
+    /// The instructions and the prompt (`sections(room:brief:playbook:coverings:finishes:keptPieces:appearance:)`,
+    /// rendered).
     public static func build(
         room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
-        keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
+        finishes: Bool = false, keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
     ) -> (instructions: String, prompt: String) {
         (
             instructions,
             PromptSection.render(
                 sections(
-                    room: room, brief: brief, playbook: playbook, coverings: coverings, keptPieces: keptPieces,
-                    appearance: appearance))
+                    room: room, brief: brief, playbook: playbook, coverings: coverings, finishes: finishes,
+                    keptPieces: keptPieces, appearance: appearance))
         )
     }
 
+    /// The type an intent call's answer decodes as, chosen as `DirectLayoutPrompt.answerType(coverings:finishes:)`
+    /// chooses a direct call's.
+    static func answerType(coverings: Bool, finishes: Bool) -> any IntentAnswer.Type {
+        switch (coverings, finishes) {
+        case (false, false): IntentProposal.self
+        case (true, false): IntentProposalWithCoverings.self
+        case (false, true): IntentProposalWithSurfaces.self
+        case (true, true): IntentProposalWithCoveringsAndSurfaces.self
+        }
+    }
+
     /// The answer format as JSON Schema: `IntentProposal`'s generation schema (or with window coverings when
-    /// `coverings` is true), with sorted keys.
-    public static func schemaText(coverings: Bool) -> String {
-        let schema = coverings ? IntentProposalWithCoverings.generationSchema : IntentProposal.generationSchema
+    /// `coverings` is true and wall and floor finishes when `finishes` is), with sorted keys.
+    public static func schemaText(coverings: Bool, finishes: Bool = false) -> String {
+        let schema = answerType(coverings: coverings, finishes: finishes).generationSchema
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(schema) else { return "" }
@@ -51,13 +63,15 @@ public enum IntentPrompt {
 
     /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `keptStyles` (only when a
     /// kept item has a note in `keptPieces`, as on the direct path; decision 1065), `appearance` (only when
-    /// `appearance` has notes; decision 1265), `brief`, `requirements`, `rules`, the playbook's sections when
-    /// `playbook` is given (as `DirectLayoutPrompt.sections(room:brief:playbook:)` inserts them), `coverings` (only
-    /// when `coverings` is true), `furniture`, `relations` and `procedure`. With `playbook` `nil` and `coverings`
-    /// `false`, they are byte for byte the ones before the playbook existed.
+    /// `appearance` has notes, or with `finishes` when `room` has some to make; decisions 1265 and 1268), `brief`,
+    /// `requirements`, `rules`, the playbook's sections when `playbook` is given (as
+    /// `DirectLayoutPrompt.sections(room:brief:playbook:)` inserts them), `coverings` (only when `coverings` is true),
+    /// `finishes` (only when `finishes` is true; decision 1267), `furniture`, `relations` and `procedure`. With
+    /// `playbook` `nil` and `coverings` and `finishes` `false`, they are byte for byte the ones before the playbook
+    /// existed.
     public static func sections(
         room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
-        keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
+        finishes: Bool = false, keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         // The note comes last, after what relations may name, so it invites no relation (decision 1317).
@@ -70,7 +84,8 @@ public enum IntentPrompt {
             sections.append(styles)
         }
         if let looks = AppearancePromptSection.section(
-            appearance, closing: AppearancePromptSection.designerClosing)
+            AppearancePromptSection.notes(appearance, room: room, finishes: finishes),
+            closing: AppearancePromptSection.designerClosing)
         {
             sections.append(looks)
         }
@@ -81,11 +96,8 @@ public enum IntentPrompt {
         let (withPlaybook, selection) = PlaybookSection.inserting(
             into: sections + fixedSections, brief: brief, playbook: playbook, forIntent: true,
             includeCoveringGuidance: coverings)
-        guard coverings else { return withPlaybook }
-        var result = withPlaybook
-        let index = result.firstIndex { $0.id == "furniture" } ?? result.endIndex
-        result.insert(CoveringsPromptSection.section(room: room, selection: selection), at: index)
-        return result
+        return DirectLayoutPrompt.inserting(
+            coverings: coverings, finishes: finishes, room: room, selection: selection, into: withPlaybook)
     }
 
     /// The sections every case's prompt ends with, the same whatever the room and brief: `rules`, `furniture`,
@@ -115,9 +127,10 @@ public enum IntentPrompt {
     /// Everything an intent call tells the model that does not depend on the case: the instructions, the fixed
     /// sections, the image note and the answer format's schema. An eval run on the intent path stores it, with its
     /// digest.
-    public static func templateText(coverings: Bool) -> String {
+    public static func templateText(coverings: Bool, finishes: Bool = false) -> String {
         "=== instructions ===\n\(instructions)\n=== fixed sections ===\n\(PromptSection.render(fixedSections))\n"
-            + "=== image note ===\n\(imageNote)\n=== schema ===\n\(schemaText(coverings: coverings))\n"
+            + "=== image note ===\n\(imageNote)\n"
+            + "=== schema ===\n\(schemaText(coverings: coverings, finishes: finishes))\n"
     }
 
     public static var templateText: String {
@@ -126,9 +139,12 @@ public enum IntentPrompt {
 
     /// The instructions and prompt one case sends, as an eval run stores them.
     public static func caseText(
-        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false, finishes: Bool = false,
+        appearance: AppearanceNotes? = nil
     ) -> String {
-        let (instructions, prompt) = build(room: room, brief: brief, playbook: playbook, coverings: coverings)
+        let (instructions, prompt) = build(
+            room: room, brief: brief, playbook: playbook, coverings: coverings, finishes: finishes,
+            appearance: appearance)
         return "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
     }
 

@@ -364,6 +364,18 @@ struct PlaybookPromptTests {
                                 room: found.room, brief: brief, playbook: loaded, coverings: true),
                             IntentPrompt.schemaText(coverings: true), true, true
                         ),
+                        (
+                            "direct+coverings+finishes",
+                            DirectLayoutPrompt.build(
+                                room: found.room, brief: brief, playbook: loaded, coverings: true, finishes: true),
+                            DirectLayoutPrompt.schemaText(coverings: true, finishes: true), false, true
+                        ),
+                        (
+                            "intent+coverings+finishes",
+                            IntentPrompt.build(
+                                room: found.room, brief: brief, playbook: loaded, coverings: true, finishes: true),
+                            IntentPrompt.schemaText(coverings: true, finishes: true), true, true
+                        ),
                     ] {
                         let tokens =
                             PlaybookSelection.estimatedTokens(built.instructions)

@@ -2,8 +2,11 @@ import AtelierCore
 import Foundation
 
 /// The section "The room's appearance" of a designer's or critic's prompt (decision 1265): the notes Core wrote, in
-/// words, and one line on what to do with them. It goes right before the brief, and a prompt has it only when the caller
-/// gives notes that say something. The blind judge's prompt never has it (decision 1266).
+/// words, and one line on what to do with them. It goes right before the brief, and a prompt has it only when the
+/// caller gives notes that say something, or asks for wall and floor finishes in a room that has some recorded
+/// (decision 1268). The blind judge's prompt never has it (decision 1266).
+///
+/// `proposalSection(room:selection:)` is the section that asks for those finishes.
 public enum AppearancePromptSection {
     public static let id = "appearance"
     public static let title = "The room's appearance"
@@ -21,5 +24,44 @@ public enum AppearancePromptSection {
     public static func section(_ notes: AppearanceNotes?, closing: String) -> PromptSection? {
         guard let notes, !notes.isEmpty else { return nil }
         return PromptSection(id: id, title: title, body: [opening, notes.text, closing].joined(separator: "\n"))
+    }
+
+    /// The notes a designer's prompt carries: `given` when it says something, else, when the call asks for `finishes`,
+    /// the ones made from `room` alone, so the designer sees what it would change (decision 1268). Both designer
+    /// prompts ask here and nothing above them needs to, so a caller with notes of its own never gets a second set.
+    static func notes(_ given: AppearanceNotes?, room: Room, finishes: Bool) -> AppearanceNotes? {
+        if let given, !given.isEmpty { return given }
+        return finishes ? AppearanceNotes.make(room: room, layout: nil) : nil
+    }
+
+    public static let proposalID = "finishes"
+    public static let proposalTitle = "Wall and floor colors"
+
+    /// The section that asks a designer for wall and floor finishes (decision 1267): how to answer, the walls with
+    /// their lengths in feet and inches, and the palette and materials of the profile `selection` holds.
+    public static func proposalSection(room: Room, selection: PlaybookSelection?) -> PromptSection {
+        let most = SurfaceConversion.maximumDistinctWallFinishes
+        var blocks = [
+            """
+            In finishes, propose what the walls and the floor could be finished in to go with the furniture you \
+            choose. Each finish covers a whole wall or the whole floor. Give its kind, its colorHex as #RRGGBB, and a \
+            name of a few plain words in American English, never a brand or a product. Propose only what you would \
+            change: a wall you do not list stays as it is, and so does the floor when you leave it out or leave its \
+            colorHex empty. Give the walls at most \(most) different finishes between them, one for most walls and one \
+            for an accent wall, and repeat the same kind, colorHex and name for each wall that shares one. To change \
+            every wall, list every wall.
+            """
+        ]
+        blocks.append(
+            (["Walls (lengths in feet and inches):"]
+                + room.walls.map { "- \($0.id): \(Length.feetAndInches($0.length)) long" }).joined(separator: "\n"))
+        if let profile = selection?.profile {
+            let lines = CoveringsPromptSection.paletteAndMaterials(of: profile)
+            if !lines.isEmpty {
+                blocks.append(
+                    (["Style direction for walls and floor (\(profile.title)):"] + lines).joined(separator: "\n"))
+            }
+        }
+        return PromptSection(id: proposalID, title: proposalTitle, body: blocks.joined(separator: "\n\n"))
     }
 }

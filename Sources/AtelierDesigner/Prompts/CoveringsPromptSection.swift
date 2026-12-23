@@ -92,19 +92,26 @@ public enum CoveringsPromptSection {
         var lines: [String] = []
         if let profile = selection.profile {
             lines.append("Style direction for coverings (\(profile.title)):")
-            if !profile.palette.isEmpty {
-                let colors = profile.palette.map { "\($0.name) (\($0.hex))" }.joined(separator: ", ")
-                lines.append("- Palette: \(colors)")
-            }
-            if !profile.materials.isEmpty {
-                lines.append("- Materials: \(profile.materials.joined(separator: ", "))")
-            }
+            lines += paletteAndMaterials(of: profile)
         }
         let guidance = guidanceText(selection: selection, constants: constants, catalog: catalog)
         if !guidance.isEmpty {
             lines.append(guidance)
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    /// The profile's palette and materials, a line for each that it names.
+    static func paletteAndMaterials(of profile: DesignProfile) -> [String] {
+        var lines: [String] = []
+        if !profile.palette.isEmpty {
+            let colors = profile.palette.map { "\($0.name) (\($0.hex))" }.joined(separator: ", ")
+            lines.append("- Palette: \(colors)")
+        }
+        if !profile.materials.isEmpty {
+            lines.append("- Materials: \(profile.materials.joined(separator: ", "))")
+        }
+        return lines
     }
 
     private static func openingLine(_ opening: Opening) -> String {
