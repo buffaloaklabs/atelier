@@ -327,6 +327,62 @@ struct PlaybookPromptTests {
         return url
     }
 
+    /// `room` with a made-up finish of its own on every wall, a tiled image on the floor and one wall, and a shade under
+    /// a drapery on every opening that takes one, each typed text as long as validation lets it be; and its notes, with
+    /// a color sampled for each image: the longest appearance a prompt of the room may carry.
+    private func dressed(_ room: Room) throws -> (room: Room, notes: AppearanceNotes) {
+        func text(_ words: String, _ length: Int) -> String {
+            String(String(repeating: "\(words) ", count: length).prefix(length - 1)) + "x"
+        }
+        func image(_ digit: String, plank: SurfaceTile.Plank? = nil) -> SurfaceImage {
+            let tile = SurfaceTile(
+                width: 1.0668, height: 0.6858, match: .halfDrop, repeatWidth: 0.5334, repeatHeight: 0.6858,
+                widthSource: .page, heightSource: .page,
+                original: SurfaceTile.Original(
+                    digest: String(repeating: "f", count: 64), fileExtension: .jpg, pixelWidth: 800, pixelHeight: 1000),
+                crop: SurfaceTile.PixelRect(x: 10, y: 20, width: 600, height: 700), plank: plank)
+            return SurfaceImage(digest: String(repeating: digit, count: 64), fileExtension: .png, tile: tile)
+        }
+        let long = SurfaceFinish.maximumTextLength
+        var room = room
+        let floor = SurfaceFinish(
+            kind: .wood, name: text("Made-up Walnut", long), source: .image,
+            image: image("a", plank: SurfaceTile.Plank(faceWidth: 0.127, count: 1, seams: [0], grainVertical: true)))
+        room.surfaces = RoomSurfaces(
+            floor: floor,
+            wallFinishes: room.walls.enumerated().map { index, wall in
+                let name = text("Made-up Plaster \(index)", long)
+                return WallFinish(
+                    wallID: wall.id,
+                    finish: index == 0
+                        ? SurfaceFinish(kind: .paint, name: name, source: .image, image: image("b"))
+                        : SurfaceFinish(kind: .other, color: LabColor(l: 92, a: 1, b: 5), name: name, source: .lab))
+            })
+        func covering(_ type: CoveringType, _ length: DraperyLength?) -> WindowCovering {
+            WindowCovering(
+                type: type, mount: .outside, opacity: .lightFiltering,
+                material: text("made-up linen", WindowCovering.maximumMaterialLength),
+                color: LabColor(l: 92, a: 1, b: 5),
+                description: text("made-up warm folds", WindowCovering.maximumDescriptionLength), length: length,
+                source: .lab)
+        }
+        for index in room.openings.indices where [.door, .closetDoor].contains(room.openings[index].kind) {
+            room.openings[index].glazed = true
+        }
+        room.coverings = room.openings.filter(\.canTakeCovering).map {
+            OpeningCovering(openingID: $0.id, covering: covering(.honeycomb, nil), over: covering(.drapery, .floor))
+        }
+        room = try room.validated()
+        let green = LabColor(l: 50, a: -20, b: 15)
+        let images = AppearanceNotes.images(room: room, layout: nil)
+        try #require(images.count == 2)
+        return (
+            room,
+            AppearanceNotes.make(
+                room: room, layout: nil, images: Dictionary(uniqueKeysWithValues: images.map { ($0.digest, green) }))
+        )
+    }
+
     /// Every eval case's file name, so the context test runs one case per test case, within the test width.
     static let caseNames: [String] =
         ((try? FileManager.default.contentsOfDirectory(atPath: repositoryRoot.appending(path: "Evals/cases").path))
@@ -341,6 +397,7 @@ struct PlaybookPromptTests {
         var worst: (name: String, profile: String, path: String, tokens: Int)?
         for (label, loaded) in [("shipped", playbook), ("long personal", withLongPersonal)] {
             for found in try cases() where found.name == caseName {
+                let (dressedRoom, notes) = try dressed(found.room)
                 for id in profileIDs {
                     let brief = briefUnder(id, found.brief)
                     for (path, built, schema, forIntent, coverings) in [
@@ -376,6 +433,20 @@ struct PlaybookPromptTests {
                                 room: found.room, brief: brief, playbook: loaded, coverings: true, finishes: true),
                             IntentPrompt.schemaText(coverings: true, finishes: true), true, true
                         ),
+                        (
+                            "direct+coverings+finishes, dressed",
+                            DirectLayoutPrompt.build(
+                                room: dressedRoom, brief: brief, playbook: loaded, coverings: true, finishes: true,
+                                appearance: notes),
+                            DirectLayoutPrompt.schemaText(coverings: true, finishes: true), false, true
+                        ),
+                        (
+                            "intent+coverings+finishes, dressed",
+                            IntentPrompt.build(
+                                room: dressedRoom, brief: brief, playbook: loaded, coverings: true, finishes: true,
+                                appearance: notes),
+                            IntentPrompt.schemaText(coverings: true, finishes: true), true, true
+                        ),
                     ] {
                         let tokens =
                             PlaybookSelection.estimatedTokens(built.instructions)
@@ -409,6 +480,8 @@ struct PlaybookPromptTests {
             "largest: \(largest.name) under \(largest.profile) on the \(largest.path) path, \(largest.tokens) tokens "
             + "with the answer's \(Self.answerTokens); margin \(Self.contextTokens - largest.tokens)"
         #expect(largest.tokens <= Self.contextTokens, "\(summary)")
+        // The dressed room's prompt is the one measured as the largest.
+        #expect(largest.path.hasSuffix("dressed"))
     }
 
     // MARK: Generators
