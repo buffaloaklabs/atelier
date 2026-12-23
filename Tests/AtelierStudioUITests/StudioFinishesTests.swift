@@ -135,14 +135,22 @@
 
         @Test func aRoomFinishWaitsForQueuedCommits() async throws {
             let model = try await openGood()
-            let move = Task { await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6))) }
-            while model.queuedCommitCount == 0, model.session?.canUndo == false { await Task.yield() }
+            // Each runs at once to where it waits for its commit.
+            // Four edits: with one, the room's write could land after it without having waited.
+            let move = Task.immediate {
+                await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            }
+            let locks = ["sofa-1", "rug-1", "plant-1"].map { id in
+                Task.immediate { await model.apply(.lock(itemID: id)) }
+            }
+            #expect(model.queuedCommitCount == 4)
             await model.setRoomSurfaces(surfaces, replacing: model.roomSurfaces)
             _ = await move.value
+            for lock in locks { _ = await lock.value }
             let history = try house.store(forRoom: "living-rect").history()
-            let moveIndex = try #require(history.firstIndex { $0.operation != nil })
+            let lastEdit = try #require(history.lastIndex { $0.operation != nil })
             let answerIndex = try #require(history.firstIndex { $0.roomAnswer != nil })
-            #expect(moveIndex < answerIndex)
+            #expect(lastEdit < answerIndex && history.count { $0.operation != nil } == 4)
             #expect(model.session?.room.room.surfaces == surfaces)
             #expect(model.session?.layout.item("armchair-1")?.position == Vec2(x: 3.0, z: 2.6))
         }

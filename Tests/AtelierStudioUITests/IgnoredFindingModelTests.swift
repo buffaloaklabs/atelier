@@ -125,10 +125,10 @@
             let index = try #require(model.session?.report.findingIdentities.firstIndex(of: swing))
             let before = try #require(
                 model.session?.report.findings[index].measurements.first { $0.key == swing.key }?.value)
-            let edit = Task { try await self.moveChair(model, z: -0.08) }
-            // The move's commit is queued, and runs off the main actor, before the ignore is asked for.
-            await Task.yield()
-            #expect(model.session?.canUndo == false)
+            // Runs at once to where it waits for its commit, so the move is queued and has not landed when the ignore
+            // is asked for (decision 1444).
+            let edit = Task.immediate { try await self.moveChair(model, z: -0.08) }
+            #expect(model.queuedCommitCount == 1 && model.session?.canUndo == false)
             await model.ignoreFinding(swing, note: "")
             try await edit.value
             #expect(model.ignoredRows.map(\.state) == [.ignored])

@@ -153,9 +153,9 @@
         @Test func anEditStillCommittingIsCompared() async throws {
             let model = try await openLivingRect()
             let target = Vec2(x: 3.0, z: 2.6)
-            let edit = Task { await model.apply(.move(itemID: "armchair-1", position: target)) }
-            // The edit's commit is queued, and runs off the main actor, before Compare All opens.
-            await Task.yield()
+            // Runs at once to where it waits for its commit, which has not landed when Compare All opens.
+            let edit = Task.immediate { await model.apply(.move(itemID: "armchair-1", position: target)) }
+            #expect(model.queuedCommitCount == 1)
             await model.enterCompareAll()
             _ = await edit.value
             #expect(model.comparisonLayouts["good"]?.item("armchair-1")?.position == target)
