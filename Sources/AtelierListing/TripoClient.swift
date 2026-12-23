@@ -23,7 +23,7 @@
         public let editModel: EditModel
         let transport: any HTTPTransport
         private let secrets: any SecretStore
-        private let pollInterval: Duration
+        let pollInterval: Duration
         private let timeout: Duration
         let clock: @Sendable () -> Date
 
@@ -127,48 +127,65 @@
                 detailedCost: estimate(GenerationOptions(textureQuality: .detailed)), frontTurnDegrees: 270)
         }
 
-        /// Polls the task until it ends; its `data` once it succeeds.
+        /// Polls the task until it ends; its `data` once it succeeds. A check whose failure may pass
+        /// (`RequestFailure.isTransient`) is made again until the timeout, which is then what ends the wait: the task may
+        /// still finish, and a dropped connection must not lose what was paid for (decision 1421).
         func poll(_ task: SubmittedGeneration, progress: @escaping @Sendable (GenerationProgress) -> Void)
             async throws(GenerationError) -> [String: Any]
         {
             guard PendingGeneration.isValidTaskID(task.taskID) else { throw .ended(status: "unknown") }
             let key = try await self.key()
-            let started = ContinuousClock.now
+            // A clock that stops while the Mac sleeps, so a lid closed past the timeout does not end the wait on waking.
+            let started = SuspendingClock.now
             let url = Self.baseURL.appending(path: "tasks/\(task.taskID)")
             var lastFraction = -1.0
             while true {
                 if Task.isCancelled { throw .canceled }
-                let answer = try await send(HTTPRequest(url: url), key: key)
-                guard let data = answer["data"] as? [String: Any] else {
-                    throw .rejected(
-                        code: -1, message: "The task's status could not be read: Tripo's answer has no `data`.")
+                var answer: [String: Any]?
+                do throws(RequestFailure) {
+                    answer = try await exchange(HTTPRequest(url: url), key: key)
+                } catch {
+                    guard error.isTransient else { throw error.error }
                 }
-                if data["files_expired"] as? Bool == true { throw .expired }
-                guard let status = (data["status"] as? String)?.lowercased() else {
-                    throw .rejected(
-                        code: -1, message: "The task's status could not be read: Tripo's answer has no `data.status`.")
-                }
-                let percent = (data["progress"] as? NSNumber)?.doubleValue ?? 0
-                switch status {
-                case "success":
-                    progress(GenerationProgress(fraction: 1, status: "success"))
-                    return data
-                case "failed", "cancelled", "canceled", "banned", "expired":
-                    throw .ended(status: status)
-                default:
-                    let fraction = max(0, min(0.99, percent / 100))
-                    if fraction != lastFraction {
-                        lastFraction = fraction
-                        progress(GenerationProgress(fraction: fraction, status: status))
+                if let answer {
+                    let state = try Self.state(in: answer)
+                    if state.status == "success" {
+                        progress(GenerationProgress(fraction: 1, status: state.status))
+                        return state.data
+                    }
+                    if state.fraction != lastFraction {
+                        lastFraction = state.fraction
+                        progress(GenerationProgress(fraction: state.fraction, status: state.status))
                     }
                 }
-                if ContinuousClock.now - started > timeout { throw .timedOut }
+                if SuspendingClock.now - started > timeout { throw .timedOut }
                 do {
                     try await Task.sleep(for: pollInterval)
                 } catch {
                     throw .canceled
                 }
             }
+        }
+
+        /// What a status answer says of its task, which runs or has succeeded; one that ended otherwise, whose files
+        /// are gone or that cannot be read throws.
+        private static func state(in answer: [String: Any]) throws(GenerationError)
+            -> (status: String, fraction: Double, data: [String: Any])
+        {
+            guard let data = answer["data"] as? [String: Any] else {
+                throw .rejected(
+                    code: -1, message: "The task's status could not be read: Tripo's answer has no `data`.")
+            }
+            if data["files_expired"] as? Bool == true { throw .expired }
+            guard let status = (data["status"] as? String)?.lowercased() else {
+                throw .rejected(
+                    code: -1, message: "The task's status could not be read: Tripo's answer has no `data.status`.")
+            }
+            if ["failed", "cancelled", "canceled", "banned", "expired"].contains(status) {
+                throw .ended(status: status)
+            }
+            let percent = (data["progress"] as? NSNumber)?.doubleValue ?? 0
+            return (status, max(0, min(0.99, percent / 100)), data)
         }
 
         /// Downloads a finished task's model into `folder`, its cost Tripo's own, else the estimate for its quality.
@@ -236,13 +253,43 @@
             return max(1, min(60, seconds ?? 5))
         }
 
+        /// Why a request to Tripo failed, and whether that may pass: it could not reach Tripo, took too long, or was
+        /// answered with a 429 or a 5xx, which say nothing about the task asked after (decision 1421).
+        struct RequestFailure: Error {
+            var error: GenerationError
+            var isTransient = false
+        }
+
+        /// Whether a request answered with `status` may be answered otherwise a little later.
+        static func isTransient(status: Int) -> Bool { status == 429 || (500..<600).contains(status) }
+
+        /// Whether a request or download that failed this way may succeed a little later.
+        static func isTransient(_ error: TransportError) -> Bool {
+            switch error {
+            case .unreachable, .timedOut: true
+            case .status(let status): isTransient(status: status)
+            case .tooLarge, .canceled: false
+            }
+        }
+
+        /// `exchange`, for every request but a status check: its caller never makes it again, whatever the failure.
+        func send(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
+            async throws(GenerationError) -> [String: Any]
+        {
+            do throws(RequestFailure) {
+                return try await exchange(request, key: key, answerMayBeLost: answerMayBeLost)
+            } catch {
+                throw error.error
+            }
+        }
+
         /// Sends `request` with the key, waiting once after a 429 (`retryDelay`); a non-zero `code` or a status other
         /// than 2xx is `.rejected` with Tripo's message, the key removed from it. With `answerMayBeLost`, a transport
         /// failure, timeout or cancel once the request may have left, or a status outside 2xx and 4xx without
         /// Tripo's own non-zero `code`, is `.outcomeUnknown`, since the service may have acted on it, and a refusal
         /// with `busyCode` is `.busy`: only a request to create a task passes it, so nothing was charged.
-        func send(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
-            async throws(GenerationError) -> [String: Any]
+        private func exchange(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
+            async throws(RequestFailure) -> [String: Any]
         {
             var request = request
             request.headers["Authorization"] = "Bearer \(key)"
@@ -253,18 +300,20 @@
                     response = try await transport.data(for: request)
                 } catch {
                     if answerMayBeLost {
-                        throw .outcomeUnknown(Self.redacted(error.description, key: key))
+                        throw RequestFailure(error: .outcomeUnknown(Self.redacted(error.description, key: key)))
                     }
-                    if error == .canceled { throw .canceled }
-                    if error == .timedOut { throw .timedOut }
-                    throw .rejected(code: -1, message: Self.redacted(error.description, key: key))
+                    if error == .canceled { throw RequestFailure(error: .canceled) }
+                    throw RequestFailure(
+                        error: error == .timedOut
+                            ? .timedOut : .rejected(code: -1, message: Self.redacted(error.description, key: key)),
+                        isTransient: Self.isTransient(error))
                 }
                 if response.status == 429 && !waited {
                     waited = true
                     do {
                         try await Task.sleep(for: .seconds(Self.retryDelay(response.headers, now: clock())))
                     } catch {
-                        throw .canceled
+                        throw RequestFailure(error: .canceled)
                     }
                     continue
                 }
@@ -276,15 +325,18 @@
                 if answerMayBeLost, !(200..<300).contains(response.status), !(400..<500).contains(response.status),
                     tripoCode == nil || tripoCode == 0
                 {
-                    throw .outcomeUnknown("the service answered with status \(response.status)")
+                    throw RequestFailure(
+                        error: .outcomeUnknown("the service answered with status \(response.status)"))
                 }
                 let code = tripoCode ?? (response.status == 200 ? 0 : -1)
                 guard (200..<300).contains(response.status), code == 0 else {
-                    if answerMayBeLost, code == Self.busyCode { throw .busy }
+                    if answerMayBeLost, code == Self.busyCode { throw RequestFailure(error: .busy) }
                     let message =
                         object["message"] as? String ?? object["msg"] as? String ?? "status \(response.status)"
-                    throw .rejected(
-                        code: code == -1 ? response.status : code, message: Self.redacted(message, key: key))
+                    throw RequestFailure(
+                        error: .rejected(
+                            code: code == -1 ? response.status : code, message: Self.redacted(message, key: key)),
+                        isTransient: Self.isTransient(status: response.status))
                 }
                 return object
             }

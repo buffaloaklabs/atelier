@@ -195,7 +195,7 @@
         @Test func keyNeverAppearsInErrors() async throws {
             let echo = Data(#"{"code": 1002, "message": "Invalid key made-up-key"}"#.utf8)
             let transport = StandInTransport([
-                Self.files: .body(echo, status: 401), Self.task: .failure(.unreachable("made-up-key leaked")),
+                Self.files: .failure(.unreachable("made-up-key leaked")), Self.task: .body(echo, status: 401),
             ])
             var descriptions: [String] = []
             let picture = try photo()
@@ -264,7 +264,8 @@
             #expect(transport.requests.filter { $0.url.absoluteString == Self.create }.count == (status == 429 ? 2 : 1))
             #expect(!GenerationError.busy.wasCharged)
             #expect(GenerationError.busy.description.contains("nothing was charged"))
-            // Once a task runs, the same code says nothing about its charge.
+            // Once a task runs, the same code says nothing about its charge. A 429 is asked again (decision 1421).
+            guard status != 429 else { return }
             let polling = StandInTransport([Self.task: busy])
             await #expect(
                 throws: GenerationError.rejected(code: 2000, message: "You have exceeded the limit of generation")
@@ -273,6 +274,22 @@
                     for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
                 ) { _ in }
             }
+        }
+
+        /// A generation's checks go on past a lost one, and past a rate limit that outlasts the one wait `send` makes
+        /// (decision 1421).
+        @Test func aGenerationOutlastsFailedChecks() async throws {
+            let limited = StandInTransport.Stub.body(
+                Data(#"{"code": 1007, "message": "made-up limit"}"#.utf8), status: 429, headers: ["Retry-After": "0"])
+            let transport = StandInTransport(sequences: [
+                Self.task: [.failure(.timedOut), limited, limited, Self.response("success")],
+                Self.model: [.file(try glb())],
+            ])
+            let made = try await client(transport).wait(
+                for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
+            ) { _ in }
+            #expect(made.taskID == "made-up-task-0001")
+            #expect(transport.requests.filter { $0.url.absoluteString == Self.task }.count == 4)
         }
 
         @Test func cancelStopsPolling() async throws {

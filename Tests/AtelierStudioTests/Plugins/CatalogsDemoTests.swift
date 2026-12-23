@@ -5,16 +5,19 @@ import Testing
 @testable import AtelierStudio
 
 /// The made-up plugins `--catalogs-demo` installs (decision 954): installed as an owner who accepted them, one run
-/// just now and one 40 days ago, both indexed, over a stand-in network.
+/// just now and one 40 days ago, both indexed, over a stand-in network. The demo blocks its thread until a task of its own
+/// ends, as it may on the main thread at launch, so the tests make it on a thread of its own.
 @Suite("CatalogsDemo")
 struct CatalogsDemoTests {
-    @Test func twoPluginsAreInstalledRunAndIndexed() throws {
+    @Test func twoPluginsAreInstalledRunAndIndexed() async throws {
         let data = FileManager.default.temporaryDirectory.appending(
             path: "catalogs-demo-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: data) }
         let suggestions = SuggestionStore(dataDirectory: data)
         let now = Date(timeIntervalSince1970: 1_797_315_300)
-        try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
+        try await onItsOwnThread {
+            try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
+        }
         let rows = try PluginSummary.read(
             store: PluginStore(dataDirectory: data), suggestions: suggestions, secrets: InMemoryPluginSecrets(),
             now: now)
@@ -40,8 +43,10 @@ struct CatalogsDemoTests {
         defer { try? FileManager.default.removeItem(at: data) }
         let suggestions = SuggestionStore(dataDirectory: data)
         let now = Date(timeIntervalSince1970: 1_797_315_300)
-        try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
-        try CatalogsDemo.publishUpdate(of: "example-home", in: data)
+        try await onItsOwnThread {
+            try CatalogsDemo.install(into: data, suggestions: suggestions, now: now)
+            try CatalogsDemo.publishUpdate(of: "example-home", in: data)
+        }
         let updater = PluginUpdater(
             store: PluginStore(dataDirectory: data), fetcher: StandInSourceFetcher(), now: { now },
             secrets: InMemoryPluginSecrets(), suggestionStore: suggestions)

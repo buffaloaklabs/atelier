@@ -71,6 +71,10 @@
         /// The largest edited image downloaded, 20 MB: the most Tripo takes back for the generation.
         public static let maximumEditBytes: Int64 = 20 * 1024 * 1024
 
+        /// How often the edited image's download is tried in all, as long between tries as between status checks
+        /// (decision 1421).
+        static let editDownloadTries = 3
+
         public var model: String { editModel.rawValue }
 
         public func estimate() -> Money { editModel.price }
@@ -110,9 +114,8 @@
                 throw .downloadFailed(error.localizedDescription)
             }
             defer { try? FileManager.default.removeItem(at: received) }
-            do {
-                // The key is not sent with the image's address.
-                try await transport.download(url, to: received, maximumBytes: Self.maximumEditBytes) { _ in }
+            do throws(TransportError) {
+                try await downloadEdit(url, to: received)
             } catch {
                 if error == .canceled { throw .canceled }
                 if case .tooLarge = error {
@@ -129,6 +132,25 @@
             }
             let (cost, source) = editCost(in: data)
             return EditedPhoto(file: file, taskID: task.taskID, cost: cost, costSource: source)
+        }
+
+        /// Downloads the edited image, trying again after a failure that may pass, `editDownloadTries` times in all: its
+        /// address stays valid for a while, and nothing else could fetch the image later (decision 1421).
+        private func downloadEdit(_ url: URL, to file: URL) async throws(TransportError) {
+            for _ in 1..<Self.editDownloadTries {
+                do throws(TransportError) {
+                    // The key is not sent with the image's address.
+                    return try await transport.download(url, to: file, maximumBytes: Self.maximumEditBytes) { _ in }
+                } catch {
+                    guard Self.isTransient(error) else { throw error }
+                }
+                do {
+                    try await Task.sleep(for: pollInterval)
+                } catch {
+                    throw .canceled
+                }
+            }
+            try await transport.download(url, to: file, maximumBytes: Self.maximumEditBytes) { _ in }
         }
 
         /// What one of Tripo's credits is worth, by its billing page: $0.01.
