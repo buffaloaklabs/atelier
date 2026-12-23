@@ -747,7 +747,7 @@
                 model.selectFoundRoom(index)
                 layOut(StudioWindow(model: model))
                 let found = try #require(model.importReview?.found)
-                layOut(AddRoomSheet(model: model, form: AddRoomForm(index: index, found: found)))
+                layOut(AddRoomSheet(model: model, form: AddRoomForm(importID: "made-up", index: index, found: found)))
             }
             let record = try #require(model.importReview?.record)
             #expect(AddRoomClosets.isSeparateRoom(closet, in: record))

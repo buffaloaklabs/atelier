@@ -43,7 +43,7 @@
                         rooms(targets)
                     }
                 }
-                .disabled(model.isAnswering)
+                .disabled(model.isAnswering || model.isReadingImport)
             }
         }
 

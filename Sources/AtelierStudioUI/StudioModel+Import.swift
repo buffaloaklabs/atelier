@@ -43,7 +43,7 @@
             !isDragging && repairProposal == nil && improvementProposal == nil && mode != .compareAll
                 && !isReadingImport && piecePicker == nil && pieceSheet == nil && !showsStyleGallery
                 && sendState == nil && finishSheet == nil && coveringSheet == nil
-                && closetAttachRequest == nil && closetSheet == nil
+                && closetAttachRequest == nil && closetSheet == nil && addRoomForm == nil
         }
 
         var importLibrary: ImportLibrary { ImportLibrary(house: house) }
@@ -78,8 +78,10 @@
             }
         }
 
-        /// Shows the record `id` in the import mode, its first room selected.
+        /// Shows the record `id` in the import mode, its first room selected; nothing while the Add sheet is up over
+        /// another import's room.
         func openImport(_ id: String) {
+            guard addRoomForm == nil else { return }
             let record: ImportRecord
             do {
                 record = try importLibrary.record(id)
@@ -108,12 +110,13 @@
             importFurniture?.isShown = false
         }
 
-        /// Opens Add to House… for the found room `index`; nothing while another sheet is up.
+        /// Opens Add to House… for the found room `index`; nothing while another sheet is up, or while an import is read
+        /// or a room answered, which may open another import when done.
         func openAddRoomForm(_ index: Int) {
-            guard let rooms = importReview?.record.rooms, rooms.indices.contains(index), !isPresentingSheet else {
-                return
-            }
-            addRoomForm = AddRoomForm(index: index, found: rooms[index])
+            guard let review = importReview, !isPresentingSheet, !isReadingImport, !isAnswering else { return }
+            let rooms = review.record.rooms
+            guard rooms.indices.contains(index) else { return }
+            addRoomForm = AddRoomForm(importID: review.record.id, index: index, found: rooms[index])
         }
 
         /// The fixed objects the import's plan has in the found room `index` under `ceilingHeight`, read off the main
@@ -160,6 +163,19 @@
             case .failure(let error):
                 notice = Notice(message: error.description)
             }
+        }
+
+        /// Adds what the Add sheet's `form` holds; refused with a notice when another import is open by then, since
+        /// `form.index` would name one of its rooms.
+        func addFoundRoom(_ form: AddRoomForm, closets: [Int]) async {
+            guard let height = form.ceiling.value else { return }
+            guard importReview?.record.id == form.importID else {
+                notice = Notice(message: "Another import is open now, so the room was not added.")
+                return
+            }
+            await addFoundRoom(
+                form.index, name: form.name, ceilingHeight: height, roomType: form.roomType, closets: closets,
+                features: form.chosenFeatures)
         }
 
         /// Marks the found room `index` skipped.
@@ -212,6 +228,7 @@
             if mode != .importing { importEntryRoom = selectedRoom }
             leaveEditing()
             importReview = nil
+            addRoomForm = nil
             mode = .importing
             let recordID = importLibrary.recordAdding(slug)
             let pending = recordID.map { importLibrary.pending(forRoom: slug, in: $0) } ?? (.none, [])

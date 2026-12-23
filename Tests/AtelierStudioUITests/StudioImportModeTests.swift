@@ -468,6 +468,68 @@
 
         // MARK: A plan's cabinets (decision 1374)
 
+        /// The Add sheet's rooms are its import's: no other import opens under it, by File > Import… or the sidebar.
+        @Test func nothingReplacesTheImportUnderTheAddSheet() async throws {
+            let model = await model()
+            await model.importFile(at: try plan())
+            let first = try #require(model.importReview?.record.id)
+            await model.importFile(at: try plan(traps: true))
+            let open = try #require(model.importReview?.record.id)
+            #expect(open != first && model.canImport)
+            model.openAddRoomForm(0)
+            #expect(model.addRoomForm?.importID == open && !model.canImport)
+            await model.importFile(at: try plan())
+            #expect(model.imports.count == 2)
+            model.openImport(first)
+            #expect(model.importReview?.record.id == open && model.addRoomForm != nil)
+            model.addRoomForm = nil
+            #expect(model.canImport)
+        }
+
+        /// An import still being read opens when it is done, so the Add sheet waits for it.
+        @Test func theAddSheetDoesNotOpenWhileAnImportIsRead() async throws {
+            let model = await model()
+            await model.importFile(at: try plan())
+            model.isReadingImport = true
+            model.openAddRoomForm(0)
+            #expect(model.addRoomForm == nil)
+            model.isReadingImport = false
+            model.openAddRoomForm(0)
+            #expect(model.addRoomForm != nil)
+        }
+
+        /// A form whose import is not the open one adds nothing and says so.
+        @Test func aFormOfAnotherImportAddsNothing() async throws {
+            let model = await model()
+            await model.importFile(at: try plan())
+            model.openAddRoomForm(0)
+            let form = try #require(model.addRoomForm)
+            model.addRoomForm = nil
+            await model.importFile(at: try plan(traps: true))
+            let rooms = try house.rooms().count
+            await model.addFoundRoom(form, closets: [])
+            #expect(try house.rooms().count == rooms && model.importReview != nil && !model.isAnswering)
+            #expect(model.notice?.message == "Another import is open now, so the room was not added.")
+            model.openImport(form.importID)
+            await model.addFoundRoom(form, closets: [])
+            #expect(try house.rooms().count == rooms + 1 && model.annotation != nil)
+        }
+
+        /// Leaving the import for a room, or for a room's checklist, takes the Add sheet with it.
+        @Test func leavingTheImportClosesTheAddSheet() async throws {
+            let model = await model()
+            await model.importFile(at: try plan())
+            let id = try #require(model.importReview?.record.id)
+            model.openAddRoomForm(0)
+            model.selectRoom("living-rect")
+            #expect(model.addRoomForm == nil && !model.isPresentingSheet && model.mode == .edit)
+            await model.waitForVariants()
+            model.openImport(id)
+            model.openAddRoomForm(0)
+            model.annotateRoom("living-rect")
+            #expect(model.addRoomForm == nil && !model.isPresentingSheet && model.annotation != nil)
+        }
+
         /// `dining-rect` with the made-up run of cabinets, or the export `change` makes of it, imported; the Add
         /// sheet's form over its first room, its objects read.
         private func cabinetForm(_ change: (inout SyntheticMagicPlanExport) -> Void = { _ in }) async throws

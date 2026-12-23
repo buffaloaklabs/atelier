@@ -105,8 +105,8 @@ public enum BuiltInsFinder {
 
     /// Whether the answers and type changes of `lines`, given to `kept` in order, make `room`. An `addCloset` line does
     /// not hold the ID the room gave the closet, which skips those the layouts' ignored findings named that day (decision
-    /// 1432), so each ID the closet may have is tried: the lowest free one, and those `room` or a later line names. An
-    /// answer is not asked again what was not asked when it was given, as a closet's ceiling was not before decision 1430.
+    /// 1432), so the lines are read first with the lowest free IDs, and then with each ID a closet may have: that one,
+    /// and those `room` or a later line names.
     private static func replays(_ lines: ArraySlice<HistoryEntry>, on kept: Room, giving room: Room) -> Bool {
         var named = Set((room.closets ?? []).map(\.id))
         for line in lines {
@@ -116,15 +116,32 @@ public enum BuiltInsFinder {
             default: break
             }
         }
-        // Too many closets to try every order of leave the line undecided.
+        return replays(lines, on: kept, giving: room, named: [])
+            || replays(lines, on: kept, giving: room, named: named)
+    }
+
+    /// `replays`, a new closet taking the lowest free ID or one of `named`. A closet no later line removes is in `room`,
+    /// which lists its closets in the order they were added, so a reading that says otherwise is dropped. An answer is not
+    /// asked again what was not asked when it was given, as a closet's ceiling was not before decision 1430.
+    private static func replays(
+        _ lines: ArraySlice<HistoryEntry>, on kept: Room, giving room: Room, named: Set<String>
+    ) -> Bool {
+        // More readings than this leave the line undecided: closets added and removed again and again.
         let most = 100
+        let closetIDs = (room.closets ?? []).map(\.id)
         var possible = [kept]
-        for line in lines {
+        for (index, line) in zip(lines.indices, lines) {
             if let answer = line.roomAnswer {
+                let removedLater = Set(
+                    lines[(index + 1)...].compactMap { later -> String? in
+                        if case .removeCloset(let closetID) = later.roomAnswer { closetID } else { nil }
+                    })
                 var answered: [Room] = []
                 for before in possible {
                     for reserved in reservations(for: answer, in: before, named: named) {
                         guard let after = try? before.applying(answer, reservingClosetIDs: reserved).validated(),
+                            closetIDs.starts(
+                                with: (after.closets ?? []).map(\.id).filter { !removedLater.contains($0) }),
                             !answered.contains(after)
                         else { continue }
                         answered.append(after)

@@ -71,6 +71,8 @@
     /// The Add sheet's fields: the name, the ceiling height in feet and inches, the type, and the plan's fixed objects.
     struct AddRoomForm: Identifiable, Equatable {
         var id: Int { index }
+        /// The import whose found room this is.
+        let importID: String
         var index: Int
         var name: String
         /// The ceiling over the found room's exact height: untouched, it adds that height (decision 367).
@@ -86,7 +88,8 @@
         /// The owner's checks by proposal, kept while another ceiling is read.
         private var checks: [String: Bool] = [:]
 
-        init(index: Int, found: FoundRoom) {
+        init(importID: String, index: Int, found: FoundRoom) {
+            self.importID = importID
             self.index = index
             name = found.name
             ceiling = LengthEntry(found.room.ceilingHeight)
@@ -181,7 +184,7 @@
                     model.selectFoundRoom(index)
                     model.openAddRoomForm(index)
                 }
-                .disabled(!found.canAdd || model.isAnswering)
+                .disabled(!found.canAdd || model.isAnswering || model.isReadingImport)
             }
             AttachToMenu(model: model, index: index)
             Button("Skip") {
@@ -312,7 +315,7 @@
             if !model.foundClosets.attached.contains(review.selectedRoom) {
                 Button("Add to House…") { model.openAddRoomForm(review.selectedRoom) }
                     .fixedSize()
-                    .disabled(!found.canAdd || model.isAnswering)
+                    .disabled(!found.canAdd || model.isAnswering || model.isReadingImport)
             }
         }
 
@@ -612,15 +615,10 @@
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Add to House") {
-                    guard let height = form.ceiling.value else { return }
                     let form = form
                     let closets = model.checkedClosets(forFound: form.index)
                     dismiss()
-                    Task {
-                        await model.addFoundRoom(
-                            form.index, name: form.name, ceilingHeight: height, roomType: form.roomType,
-                            closets: closets, features: form.chosenFeatures)
-                    }
+                    Task { await model.addFoundRoom(form, closets: closets) }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!form.canAdd)

@@ -503,6 +503,28 @@ struct BuiltInsFinderTests {
         #expect(try sourceID(fixture) == fixture.beforeID)
     }
 
+    /// Five narrow closets, more than every order of their IDs is tried for, each behind a door of its own. With an ID
+    /// skipped, so none has the lowest free one, the room's own order of closets says which each took.
+    @Test(arguments: [[], ["closet-1"], ["closet-2", "closet-4"]] as [Set<String>])
+    func anUndoneUpdateNamesNoPlanAfterFiveClosets(reserved: Set<String>) throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        var room = try fixture.store.room()
+        var answers: [RoomAnswer] = []
+        for (wall, step) in room.walls.flatMap({ wall in (0..<4).map { (wall, $0) } }) where answers.count < 5 {
+            var form = ClosetForm.adding(to: room, behind: nil, onWall: wall.id)
+            form.door = .new(
+                wallID: wall.id, offset: LengthEntry(0.1 + Double(step)), width: LengthEntry(0.6))
+            (form.left, form.width) = (LengthEntry(0.05), LengthEntry(0.7))
+            guard let answer = form.answer(in: room) else { continue }
+            answers.append(answer)
+            room = try room.answering(answer)
+        }
+        try #require(answers.count == 5)
+        #expect(try undone(then: answers, reserving: reserved, in: fixture).closets?.count == 5)
+        #expect(try sourceID(fixture) == fixture.beforeID)
+    }
+
     /// A line may hold a closet lower than its door, written before that was asked (decision 1430).
     @Test func anUndoneUpdateNamesNoPlanOverAStoredLowCloset() throws {
         let fixture = try CabinetUpdateHouse.make(features: [])

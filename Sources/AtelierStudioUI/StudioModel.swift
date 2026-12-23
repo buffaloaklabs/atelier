@@ -1145,6 +1145,7 @@
             if mode == .importing {
                 mode = .edit
                 importReview = nil
+                addRoomForm = nil
                 annotation = nil
                 importEntryRoom = nil
             }
