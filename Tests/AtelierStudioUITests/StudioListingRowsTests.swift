@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import Foundation
+    import Observation
     import Testing
 
     @testable import AtelierStudio
@@ -177,12 +178,27 @@
             await model.waitForListing()
             confirm(model, id)
             if tookAPlace {
-                // The confirmation's task takes the place and starts another, which has not run yet.
-                for _ in 0..<10_000 where model.generationLine.running.isEmpty { await Task.yield() }
-                #expect(model.generationLine.running == [id])
+                // The confirmation's task takes the place, marks the row as generating and starts another task. The quit
+                // is queued as the row changes, so it runs before that task: a test polling for the change with
+                // `Task.yield()` goes through the global pool, and on an idle main actor runs after it (decision 1452).
+                var quit: Task<Void, Never>?
+                withObservationTracking {
+                    _ = model.listingRow(id)
+                } onChange: {
+                    MainActor.assumeIsolated {
+                        quit = Task {
+                            #expect(model.generationLine.running == [id])
+                            #expect(chair.spending.reservations == 0)
+                            await model.stopEverything(endChildProcesses: {})
+                        }
+                    }
+                }
+                try await waitFor { quit != nil }
+                await quit?.value
+            } else {
+                #expect(chair.spending.reservations == 0)
+                await model.stopEverything(endChildProcesses: {})
             }
-            #expect(chair.spending.reservations == 0)
-            await model.stopEverything(endChildProcesses: {})
             try await Task.sleep(for: .milliseconds(200))
             #expect(chair.generator?.submitCount == 0 && chair.spending.reservations == 0)
         }

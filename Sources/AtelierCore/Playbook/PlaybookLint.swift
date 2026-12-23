@@ -251,7 +251,9 @@ public struct ThresholdPlaceholder: Sendable, Equatable {
 
     /// Every `{threshold:…}` in `text`, in order.
     public static func all(in text: String) -> [ThresholdPlaceholder] {
-        text.matches(of: /\{threshold:([^{}]*)\}/).map { match in
+        // Most texts hold none, and building the expression costs far more than looking for its first character.
+        guard text.utf8.contains(UInt8(ascii: "{")) else { return [] }
+        return text.matches(of: /\{threshold:([^{}]*)\}/).map { match in
             let parts = match.1.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
             let wellFormed =
                 (parts.count == 2 || (parts.count == 3 && parts[2] == Bound.acceptable.rawValue))
