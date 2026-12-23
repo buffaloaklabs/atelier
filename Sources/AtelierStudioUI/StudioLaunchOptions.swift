@@ -628,6 +628,7 @@
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (importPath != nil, "--import"),
                     (annotate != nil, "--annotate"), (finishSheet != nil, "--finish-sheet"),
+                    (useSentPage != nil, "--use-sent-page"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
                 if house == nil && fixtureHouse == nil { throw .missingHouse(mode) }
