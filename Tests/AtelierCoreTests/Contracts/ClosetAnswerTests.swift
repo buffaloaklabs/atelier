@@ -183,7 +183,7 @@ struct ClosetAnswerTests {
     @Test func closetAnswersRoundTripAndTakeTheClosetHistoryVersion() throws {
         #expect(HistoryEntry.closetSchemaVersion == 16)
         #expect(HistoryEntry.closetSchemaVersion < HistoryEntry.currentSchemaVersion)
-        #expect(HistoryEntry.currentSchemaVersion == 17)
+        #expect(HistoryEntry.currentSchemaVersion == 19)
         let door = NewClosetDoor(wallID: "wall-2", offset: 1.0, width: 0.8, height: RoomAnswer.standardDoorHeight)
         let answers: [(RoomAnswer, Set<String>)] = [
             (.addCloset(ClosetSamples.hallCloset(), door: door), ["type", "closet", "door"]),

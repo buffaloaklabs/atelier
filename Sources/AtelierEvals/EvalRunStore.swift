@@ -34,6 +34,13 @@ public struct RunInfo: Codable, Sendable, Equatable {
     /// Whether the critic of a critiqued run could add an item (`atelier eval critique --critic-adds`; decision 1217);
     /// `nil`, and absent from the file, when it could not.
     public var criticAdds: Bool?
+    /// Whether the run's prompts were asked to say what each room looks like (`atelier eval run --appearance`; decision
+    /// 1269), which `--finishes` asks for too; `nil`, and absent from the file, when they were not. A room with nothing
+    /// recorded has the same prompt either way.
+    public var includeAppearance: Bool?
+    /// Whether the run's prompts ask for wall and floor finishes (`atelier eval run --finishes`; decision 1269); a
+    /// run that does records `includeAppearance` too. `nil`, and absent from the file, when they do not.
+    public var includeFinishes: Bool?
 
     public init(
         schemaVersion: Int = 1,
@@ -49,7 +56,9 @@ public struct RunInfo: Codable, Sendable, Equatable {
         playbook: Bool? = nil,
         profiles: [String]? = nil,
         includeCoverings: Bool? = nil,
-        criticAdds: Bool? = nil
+        criticAdds: Bool? = nil,
+        includeAppearance: Bool? = nil,
+        includeFinishes: Bool? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.name = name
@@ -65,6 +74,8 @@ public struct RunInfo: Codable, Sendable, Equatable {
         self.profiles = profiles
         self.includeCoverings = includeCoverings
         self.criticAdds = criticAdds
+        self.includeAppearance = includeAppearance
+        self.includeFinishes = includeFinishes
     }
 
     /// Whether the run's prompts carry the playbook: `playbook`, read as `false` when absent.
@@ -72,6 +83,12 @@ public struct RunInfo: Codable, Sendable, Equatable {
 
     /// Whether the run's prompts ask for window coverings: `includeCoverings`, read as `false` when absent.
     public var usesCoverings: Bool { includeCoverings ?? false }
+
+    /// Whether the run was made with `--appearance` or `--finishes`: `includeAppearance`, read as `false` when absent.
+    public var usesAppearance: Bool { includeAppearance ?? false }
+
+    /// Whether the run's prompts ask for wall and floor finishes: `includeFinishes`, read as `false` when absent.
+    public var usesFinishes: Bool { includeFinishes ?? false }
 
     /// The profiles the run's cases were run under, `none` for no profile: `profiles`, read as `["none"]` when absent.
     public var profileSet: [String] { profiles ?? [RunInfo.noProfile] }
@@ -98,7 +115,9 @@ public struct RunInfo: Codable, Sendable, Equatable {
             playbook: try container.decodeIfPresent(Bool.self, forKey: .playbook),
             profiles: try container.decodeIfPresent([String].self, forKey: .profiles),
             includeCoverings: try container.decodeIfPresent(Bool.self, forKey: .includeCoverings),
-            criticAdds: try container.decodeIfPresent(Bool.self, forKey: .criticAdds))
+            criticAdds: try container.decodeIfPresent(Bool.self, forKey: .criticAdds),
+            includeAppearance: try container.decodeIfPresent(Bool.self, forKey: .includeAppearance),
+            includeFinishes: try container.decodeIfPresent(Bool.self, forKey: .includeFinishes))
     }
 }
 

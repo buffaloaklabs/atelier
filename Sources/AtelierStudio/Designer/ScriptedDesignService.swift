@@ -5,9 +5,10 @@ import Foundation
 /// `Fixtures/studio/design-script.json`: no model call and no ledger entry (decision 377).
 ///
 /// Each style's attempt is a fixture layout, which comes back with its items, provenance path `intent`, model
-/// `made-up:script` and the attempt's style; a failure; or a hold, which waits until its task is canceled. The critic
-/// keeps every candidate in one round and chooses the script's, which comes back with a `CritiqueNote`; every score it
-/// reports is Core's. The tally and the models are the script's.
+/// `made-up:script`, the attempt's style and, when the call asks for finishes, the script's (decision 1271); a failure;
+/// or a hold, which waits until its task is canceled. The critic keeps every candidate in one round and chooses the
+/// script's, which comes back with a `CritiqueNote`; every score it reports is Core's. The tally and the models are the
+/// script's.
 public struct ScriptedDesignService: DesignCalling, CritiqueCalling, CallLedgerReading {
     /// The script's file.
     public struct Script: Codable, Sendable, Equatable {
@@ -21,6 +22,8 @@ public struct ScriptedDesignService: DesignCalling, CritiqueCalling, CallLedgerR
             public var hold: Bool?
             /// How long the made-up call takes.
             public var seconds: Double?
+            /// The wall and floor finishes the layout proposes when the call asks for them (decision 1271).
+            public var finishes: ScriptedFinishes?
         }
 
         public struct Critique: Codable, Sendable, Equatable {
@@ -110,6 +113,16 @@ public struct ScriptedDesignService: DesignCalling, CritiqueCalling, CallLedgerR
         layout.roomID = call.room.id
         layout.provenance = LayoutProvenance(
             path: .intent, model: Self.modelName, createdAt: Date(), profileID: call.brief.profileID)
+        if call.suggestFinishes, let finishes = attempt.finishes {
+            do {
+                layout = try finishes.applied(to: layout, in: call.room)
+            } catch {
+                return DesignCallResult(
+                    failure: DesignFailure(
+                        kind: .setup, message: "The made-up script's finishes do not fit the room: \(error)"),
+                    counted: false, record: record)
+            }
+        }
         return DesignCallResult(layout: layout, counted: false, record: record)
     }
 

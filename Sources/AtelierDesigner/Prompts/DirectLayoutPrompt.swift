@@ -26,30 +26,45 @@ public struct PromptSection: Sendable, Equatable {
 /// The prompt that asks a model for a complete layout with coordinates (spec section 8, the direct path).
 public enum DirectLayoutPrompt {
     /// The instructions (the model's role, the language, that its coordinates will be measured, and the coordinate
-    /// conventions) and the prompt (`sections(room:brief:playbook:coverings:keptPieces:)`, rendered).
+    /// conventions) and the prompt (`sections(room:brief:playbook:coverings:finishes:keptPieces:appearance:)`,
+    /// rendered).
     public static func build(
         room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
-        keptPieces: [String: KeptPieceStyle] = [:]
+        finishes: Bool = false, keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
     ) -> (instructions: String, prompt: String) {
         (
             instructions,
             PromptSection.render(
-                sections(room: room, brief: brief, playbook: playbook, coverings: coverings, keptPieces: keptPieces))
+                sections(
+                    room: room, brief: brief, playbook: playbook, coverings: coverings, finishes: finishes,
+                    keptPieces: keptPieces, appearance: appearance))
         )
     }
 
+    /// The type a direct call's answer decodes as: `LayoutProposal`, or the type that adds what is asked for. Each
+    /// combination has its own, so asking for one thing never changes the schema of a call that does not.
+    static func answerType(coverings: Bool, finishes: Bool) -> any LayoutAnswer.Type {
+        switch (coverings, finishes) {
+        case (false, false): LayoutProposal.self
+        case (true, false): LayoutProposalWithCoverings.self
+        case (false, true): LayoutProposalWithSurfaces.self
+        case (true, true): LayoutProposalWithCoveringsAndSurfaces.self
+        }
+    }
+
     /// The answer format as JSON Schema: `LayoutProposal`'s generation schema (or with window coverings when
-    /// `coverings` is true), whose guides the model reads, with sorted keys.
-    public static func schemaText(coverings: Bool) -> String {
-        let schema = coverings ? LayoutProposalWithCoverings.generationSchema : LayoutProposal.generationSchema
+    /// `coverings` is true and wall and floor finishes when `finishes` is), whose guides the model reads, with sorted
+    /// keys.
+    public static func schemaText(coverings: Bool, finishes: Bool = false) -> String {
+        let schema = answerType(coverings: coverings, finishes: finishes).generationSchema
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(schema) else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// The answer format as JSON Schema: `LayoutProposal`'s generation schema, whose guides the model reads, with sorted
-    /// keys. The session sends the model this schema with every call.
+    /// The answer format as JSON Schema: `LayoutProposal`'s generation schema, whose guides the model reads, with
+    /// sorted keys. The session sends the model this schema with every call.
     public static var schemaText: String {
         schemaText(coverings: false)
     }
@@ -66,16 +81,19 @@ public enum DirectLayoutPrompt {
         \(Conventions.promptText)
         """
 
-    /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `keptStyles` (only when a kept
-    /// item has a note in `keptPieces`; decision 1065), `brief`, `requirements`,
-    /// `rules`, then, with a `playbook`, the sections `PlaybookSection` gives for the brief's room type and profile
-    /// (`playbook`, `profile`, `personal`, each when it has something to say), then `coverings` (only when
-    /// `coverings` is true), then `furniture` and `procedure`. With `playbook` `nil` and `coverings` `false`, the
-    /// sections are the ones this prompt had before the playbook existed, byte for byte, whatever the brief's
-    /// `profileID`, and with no `keptPieces` the sections are the ones before kept pieces' styles existed.
+    /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `keptStyles` (only when a
+    /// kept item has a note in `keptPieces`; decision 1065), `appearance` (only when `appearance` has notes, or with
+    /// `finishes` when `room` has some to make; decisions 1265 and 1268), `brief`, `requirements`, `rules`, then, with
+    /// a `playbook`, the sections `PlaybookSection` gives for the brief's room type and profile (`playbook`, `profile`,
+    /// `personal`, each when it has something to say), then `coverings` (only when `coverings` is true), `finishes`
+    /// (only when `finishes` is true; decision 1267), then `furniture` and `procedure`. With `playbook` `nil` and
+    /// `coverings` and `finishes` `false`, the sections are the ones this prompt had before the playbook existed, byte
+    /// for byte, whatever the brief's `profileID`, and with no `keptPieces` the sections are the ones before kept
+    /// pieces' styles existed. With `appearance` `nil` or empty, they are the ones before the room's appearance could
+    /// be told. With `coverings`, the notes leave out the room's window coverings, which their own section lists.
     public static func sections(
         room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
-        keptPieces: [String: KeptPieceStyle] = [:]
+        finishes: Bool = false, keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         let shown = ClosetItemsNote.shown(brief.keptItems, in: room)
@@ -85,6 +103,12 @@ public enum DirectLayoutPrompt {
         if let styles = keptStyles(shown.items.map(\.id), notes: keptPieces, closing: keptStylesClosing) {
             sections.append(styles)
         }
+        if let looks = AppearancePromptSection.section(
+            AppearancePromptSection.notes(appearance, room: room, coverings: coverings, finishes: finishes),
+            closing: AppearancePromptSection.designerClosing)
+        {
+            sections.append(looks)
+        }
         sections += [
             PromptSection(id: "brief", title: "The brief", body: brief.text),
             PromptSection(id: "requirements", title: "Requirements", body: requirements(brief)),
@@ -92,10 +116,19 @@ public enum DirectLayoutPrompt {
         let (withPlaybook, selection) = PlaybookSection.inserting(
             into: sections + fixedSections, brief: brief, playbook: playbook, forIntent: false,
             includeCoveringGuidance: coverings)
-        guard coverings else { return withPlaybook }
-        var result = withPlaybook
-        let index = result.firstIndex { $0.id == "furniture" } ?? result.endIndex
-        result.insert(CoveringsPromptSection.section(room: room, selection: selection), at: index)
+        return inserting(coverings: coverings, finishes: finishes, room: room, selection: selection, into: withPlaybook)
+    }
+
+    /// `sections` with those that ask for window `coverings` and for wall and floor `finishes`, in that order, right
+    /// before `furniture`; `sections` as given when neither is asked.
+    static func inserting(
+        coverings: Bool, finishes: Bool, room: Room, selection: PlaybookSelection?, into sections: [PromptSection]
+    ) -> [PromptSection] {
+        var asked: [PromptSection] = []
+        if coverings { asked.append(CoveringsPromptSection.section(room: room, selection: selection)) }
+        if finishes { asked.append(AppearancePromptSection.proposalSection(room: room, selection: selection)) }
+        var result = sections
+        result.insert(contentsOf: asked, at: result.firstIndex { $0.id == "furniture" } ?? result.endIndex)
         return result
     }
 
@@ -119,9 +152,10 @@ public enum DirectLayoutPrompt {
     /// Everything a direct-layout call tells the model that does not depend on the case: the instructions, the fixed
     /// sections, the image note and the answer format's schema. An eval run stores it, with its digest, so runs made
     /// with different prompts can be told apart.
-    public static func templateText(coverings: Bool) -> String {
+    public static func templateText(coverings: Bool, finishes: Bool = false) -> String {
         "=== instructions ===\n\(instructions)\n=== fixed sections ===\n\(PromptSection.render(fixedSections))\n"
-            + "=== image note ===\n\(imageNote)\n=== schema ===\n\(schemaText(coverings: coverings))\n"
+            + "=== image note ===\n\(imageNote)\n"
+            + "=== schema ===\n\(schemaText(coverings: coverings, finishes: finishes))\n"
     }
 
     public static var templateText: String {
@@ -130,9 +164,12 @@ public enum DirectLayoutPrompt {
 
     /// The instructions and prompt one case sends, as an eval run stores them.
     public static func caseText(
-        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false, finishes: Bool = false,
+        appearance: AppearanceNotes? = nil
     ) -> String {
-        let (instructions, prompt) = build(room: room, brief: brief, playbook: playbook, coverings: coverings)
+        let (instructions, prompt) = build(
+            room: room, brief: brief, playbook: playbook, coverings: coverings, finishes: finishes,
+            appearance: appearance)
         return "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
     }
 

@@ -188,4 +188,24 @@ public struct SurfaceImageLibrary: Sendable {
         case .directory, .other: return .failure(.notAFile(fileName: image.fileName))
         }
     }
+
+    /// A stored image's pixels: its file checked by `fileURL(for:)`, read up to the largest an image may be, decoded.
+    public func pixels(
+        of image: SurfaceImage, coder: any SwatchImageCoding
+    ) -> Result<SwatchImage, SurfaceImageProblem> {
+        let file: URL
+        switch fileURL(for: image) {
+        case .success(let found): file = found
+        case .failure(let problem): return .failure(problem)
+        }
+        let maximum = SurfaceImageLibrary.maximumSourceBytes
+        guard let handle = try? FileHandle(forReadingFrom: file) else {
+            return .failure(.missing(fileName: image.fileName))
+        }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maximum + 1), data.count <= maximum,
+            let pixels = coder.decode(data)
+        else { return .failure(.notAnImage(fileName: image.fileName)) }
+        return .success(pixels)
+    }
 }

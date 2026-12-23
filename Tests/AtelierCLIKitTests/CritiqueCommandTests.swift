@@ -172,6 +172,51 @@ extension StandInCLISuites {
             }
         }
 
+        /// Each review carries its own candidate's proposals; the choice the room's appearance alone (decision 1265).
+        @Test func critiquePassesEachCandidatesNotes() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let finished = try FinishedRoom("living-rect", in: data)
+            // One candidate as the room is, and one that would paint every wall.
+            let plain = try FixtureCatalog(root: fixturesRoot).layout(room: "living-rect", variant: "good")
+            var painted = plain
+            painted.proposedSurfaces = RoomSurfaces(
+                walls: SurfaceFinish(
+                    kind: .paint, color: LabColor(srgbHex: "#2F4A3C"), name: "Deep sage", source: .designer))
+            painted.schemaVersion = painted.lowestSchemaVersion
+            for (name, layout) in [("plain", plain), ("painted", painted)] {
+                try ContractCoding.encoder.encode(layout).write(to: data.appending(path: "\(name).layout.json"))
+            }
+            let output = data.appending(path: "chosen.json")
+            for asks in [true, false] {
+                let model = ScriptedLanguageModel { request in
+                    request.prompt.contains("## How to choose")
+                        ? .text(ScriptedCritiqueAnswers.choose("painted"))
+                        : .text(#"{"keep": true, "rationale": "Fine.", "revisions": []}"#)
+                }
+                let captured = CapturedConsole()
+                try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+                    try await CritiqueCommand.parse(
+                        [
+                            finished.url.path, "--brief", "x", "--model", "scripted:one", "--no-image", "--output",
+                            output.path, data.appending(path: "plain.layout.json").path,
+                            data.appending(path: "painted.layout.json").path,
+                        ] + (asks ? ["--appearance", "--images", finished.images.path] : [])
+                    ).run(console: captured.console)
+                }
+                let prompts = model.requests.map(\.prompt)
+                try #require(prompts.count == 3)
+                #expect(prompts.allSatisfy { $0.contains("## The room's appearance") == asks })
+                #expect(prompts.allSatisfy { $0.contains("\"Made-up Oak\"") == asks })
+                let wallColor = try finished.wallColorWords
+                #expect(prompts.map { $0.contains(wallColor) } == [asks, false, asks])
+                #expect(prompts.map { $0.contains("\"Deep sage\"") } == [false, asks, false])
+                let chosen = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: output))
+                #expect(chosen.proposedSurfaces == painted.proposedSurfaces)
+                #expect(chosen.schemaVersion == Layout.designerFinishSchemaVersion)
+            }
+        }
+
         @Test func anUnknownChoiceExitsOne() async throws {
             let data = try temporaryDirectory()
             defer { try? FileManager.default.removeItem(at: data) }

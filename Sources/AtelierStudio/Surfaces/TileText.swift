@@ -35,11 +35,7 @@ public enum TileText {
 
     /// A length in inches alone, to the half inch: "5″", "5½″", "30″".
     public static func inches(_ meters: Double) -> String {
-        guard meters.isFinite else { return "—" }
-        let halves = Int((meters / Length.metersPerInch * 2).rounded())
-        let whole = halves / 2
-        if halves % 2 == 0 { return "\(whole)″" }
-        return whole == 0 ? "½″" : "\(whole)½″"
+        Length.inches(meters)
     }
 
     /// A floor's default direction, along the room's longest wall (decision 1190).

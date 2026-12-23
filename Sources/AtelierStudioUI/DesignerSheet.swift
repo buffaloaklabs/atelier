@@ -87,6 +87,10 @@
                 }
                 Toggle("Show the model the plan", isOn: binding(\.attachPlanImage, in: sheet))
                 Toggle("Suggest window coverings", isOn: binding(\.suggestCoverings, in: sheet))
+                Toggle(DesignerText.considerAppearance, isOn: binding(\.sendsAppearance, in: sheet))
+                    .disabled(sheet.suggestFinishes)
+                    .help(sheet.suggestFinishes ? DesignerText.suggestNeedsAppearance : "")
+                Toggle(DesignerText.suggestFinishes, isOn: binding(\.suggestFinishes, in: sheet))
                 Text(sheet.callCountLine).font(.callout)
                 Divider()
                 ModelCallsView(tally: model.callTally, models: model.modelChoices)
@@ -146,6 +150,13 @@
 
         /// The line under the brief.
         static let briefCaption = "Write the brief in plain words; the styles below steer the look."
+
+        /// The box on both sheets that puts the room's appearance in the prompts, and the Designer sheet's that asks for
+        /// finishes (decision 1272).
+        static let considerAppearance = "Consider the room's finishes and coverings"
+        static let suggestFinishes = "Suggest wall and floor colors"
+        /// Why the first is checked and cannot be changed while the second is on.
+        static let suggestNeedsAppearance = "Suggesting colors always considers what the room has."
 
         /// "Keep the 1 locked piece of good".
         static func keepLine(count: Int, layout: String) -> String {

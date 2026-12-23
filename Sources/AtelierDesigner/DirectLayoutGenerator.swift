@@ -28,8 +28,15 @@ public struct DirectLayoutGenerator: Sendable {
     public var playbook: Playbook?
     /// Whether to ask the model for window coverings (`CoveringsPromptSection`).
     public var coverings: Bool
+    /// Whether to ask the model for wall and floor finishes, in `AppearancePromptSection.proposalSection` (decision
+    /// 1267). The prompt then carries the room's appearance too, from `appearance` or, without it, made from the room
+    /// (decision 1268).
+    public var finishes: Bool
     /// By kept item ID, its piece's style in words, which the prompt lists (decision 1065); empty by default.
     public var keptPieces: [String: KeptPieceStyle] = [:]
+    /// The room's appearance in words, which the prompt carries (decision 1265); `nil`, the default, adds nothing
+    /// unless `finishes` is asked for.
+    public var appearance: AppearanceNotes?
 
     public init(
         modelName: String,
@@ -38,7 +45,8 @@ public struct DirectLayoutGenerator: Sendable {
         attachPlanImage: Bool = true,
         planImages: (any PlanImageProviding)? = nil,
         playbook: Playbook? = nil,
-        coverings askForCoverings: Bool = false
+        coverings askForCoverings: Bool = false,
+        finishes askForFinishes: Bool = false
     ) {
         self.modelName = modelName
         self.model = model
@@ -47,6 +55,7 @@ public struct DirectLayoutGenerator: Sendable {
         self.planImages = planImages
         self.playbook = playbook
         coverings = askForCoverings
+        finishes = askForFinishes
     }
 
     /// A generator for the model `descriptor` makes, named by the descriptor. Throws what making the model throws.
@@ -56,11 +65,13 @@ public struct DirectLayoutGenerator: Sendable {
         attachPlanImage: Bool = true,
         planImages: (any PlanImageProviding)? = nil,
         playbook: Playbook? = nil,
-        coverings: Bool = false
+        coverings: Bool = false,
+        finishes askForFinishes: Bool = false
     ) throws {
         self.init(
             modelName: descriptor.name, model: try descriptor.make(), reasoning: reasoning,
-            attachPlanImage: attachPlanImage, planImages: planImages, playbook: playbook, coverings: coverings)
+            attachPlanImage: attachPlanImage, planImages: planImages, playbook: playbook, coverings: coverings,
+            finishes: askForFinishes)
         classifyFailure = descriptor.classifyFailure
     }
 
@@ -86,7 +97,8 @@ public struct DirectLayoutGenerator: Sendable {
             return GeneratedLayout(layout: nil, report: nil, record: record)
         }
         let (instructions, text) = DirectLayoutPrompt.build(
-            room: room, brief: brief, playbook: playbook, coverings: coverings, keptPieces: keptPieces)
+            room: room, brief: brief, playbook: playbook, coverings: coverings, finishes: finishes,
+            keptPieces: keptPieces, appearance: appearance)
         let image = planImage(room: room, brief: brief)
         let prompt = Prompt {
             if let image {
@@ -99,20 +111,14 @@ public struct DirectLayoutGenerator: Sendable {
         let session = LanguageModelSession(model: model, instructions: instructions)
         let provenance = LayoutProvenance(
             path: .direct, model: modelName, createdAt: startedAt, profileID: profile?.id)
-        let converted: ConvertedLayout
-        if coverings {
-            guard
-                let response = await respond(
-                    LayoutProposalWithCoverings.self, to: prompt, in: session, record: &record)
-            else {
-                return GeneratedLayout(layout: nil, report: nil, record: record)
-            }
-            converted = response.content.converted(for: room, brief: brief, provenance: provenance)
-        } else {
-            guard let response = await respond(LayoutProposal.self, to: prompt, in: session, record: &record) else {
-                return GeneratedLayout(layout: nil, report: nil, record: record)
-            }
-            converted = response.content.converted(for: room, brief: brief, provenance: provenance)
+        func converted<Answer: LayoutAnswer>(_ type: Answer.Type) async -> ConvertedLayout? {
+            await respond(type, to: prompt, in: session, record: &record)?.content
+                .convertedLayout(for: room, brief: brief, provenance: provenance)
+        }
+        guard
+            let converted = await converted(DirectLayoutPrompt.answerType(coverings: coverings, finishes: finishes))
+        else {
+            return GeneratedLayout(layout: nil, report: nil, record: record)
         }
         record.issues = converted.issues
         guard converted.layout.items.contains(where: { $0.placedBy != .user }) else {

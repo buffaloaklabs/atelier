@@ -23,6 +23,11 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
             candidate is judged under the profile --profile-of names for it, else the profile its provenance names, \
             else none.
 
+            --appearance adds the room's recorded finishes and window coverings to every prompt, in words; a \
+            candidate's own reviews describe the room with what that candidate proposes. With --images, a house's \
+            images folder, an image on the floor or a wall is described with its main color; a note is printed for \
+            each image that cannot be read.
+
             Exits 0 with a choice; 1 without one (a failed or unknown choice, or the model's usage limit); 2 on a \
             usage or load error, before any call; 3 when the budget is spent before the choice; and 130 on an \
             interrupt.
@@ -61,6 +66,19 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
     @Flag(help: "Let the critic also add an item by kind and zone, placed where the design rules find room.")
     var criticAdds = false
 
+    @Flag(
+        help: """
+            Tell the critic what the room looks like, in words: the recorded finishes and window coverings, with what \
+            each candidate proposes in its own reviews.
+            """)
+    var appearance = false
+
+    @Option(
+        help: ArgumentHelp(
+            "A house's images folder, for --appearance to say the main color of an image on the floor or a wall.",
+            valueName: "dir"))
+    var images: String?
+
     @Option(help: "The subscription call cap; defaults to ATELIER_EVAL_CALL_CAP, else 100.")
     var cap: Int?
 
@@ -74,6 +92,7 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
             throw ArgumentParser.ValidationError("--rounds must be from 1 to \(CritiqueLoop.roundLimit).")
         }
         guard !layouts.isEmpty else { throw ArgumentParser.ValidationError("Give at least one candidate layout.") }
+        if images != nil && !appearance { throw ArgumentParser.ValidationError("--images needs --appearance.") }
         for pair in profileOf {
             guard let (layout, id) = Self.split(pair) else {
                 throw ArgumentParser.ValidationError("--profile-of takes <layout.json>=<profile id>, not '\(pair)'.")
@@ -122,7 +141,7 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
         let environment = CommandEnvironment.current
         let loader = InputLoader(fixturesRoot: environment.fixturesRoot)
         let prepared: PreparedRoom
-        let candidates: [CritiqueCandidate]
+        var candidates: [CritiqueCandidate]
         let playbook: Playbook
         let designBrief: DesignBrief
         do {
@@ -150,6 +169,18 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
             descriptor: descriptor, attachPlanImages: !noImage, planImages: RenderedPlanImages(),
             maximumRounds: rounds, accounting: .counted(in: ledger))
         if criticAdds { loop.addPlacer = Self.addPlacer }
+        if appearance {
+            let room = prepared.room
+            // Each review describes the room as its candidate would have it, and the choice as it is (decision 1265).
+            let layouts: [Layout?] = [nil] + candidates.map(\.layout)
+            let colors = AppearanceImages.colors(
+                of: layouts.flatMap { AppearanceNotes.images(room: room, layout: $0) }, in: images, console: console)
+            loop.appearance = AppearanceNotes.make(room: room, layout: nil, images: colors)
+            for index in candidates.indices {
+                candidates[index].appearance = AppearanceNotes.make(
+                    room: room, layout: candidates[index].layout, images: colors)
+            }
+        }
 
         let outcome = await loop.run(
             room: prepared, brief: designBrief, candidates: candidates, playbook: playbook)

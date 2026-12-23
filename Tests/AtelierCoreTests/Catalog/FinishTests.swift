@@ -32,6 +32,12 @@ struct FinishTests {
         #expect(LabColor(srgbHex: hex) == nil)
     }
 
+    /// `Int` reads a sign, and a digit is an ASCII one here: a full-width F is a hex digit to `Character`.
+    @Test(arguments: ["+F2EDE", "-12345", "#+F2EDE", "#-12345", "##F2ED", "F2EDE\u{FF26}", "#F2EDE\u{FF26}"])
+    func onlySixASCIIHexDigitsMakeAColor(hex: String) {
+        #expect(LabColor(srgbHex: hex) == nil)
+    }
+
     @Test func hexMayStartWithAHash() {
         #expect(LabColor(srgbHex: "#5d402b") == LabColor(srgbHex: "5D402B"))
     }

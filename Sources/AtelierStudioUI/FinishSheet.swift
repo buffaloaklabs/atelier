@@ -229,13 +229,16 @@
 
         private var wallList: some View {
             List(selection: selection) {
-                row(title: "All walls", detail: walls.flatMap(made).map(FinishText.chip) ?? unsetText, form: walls)
-                    .tag("")
+                row(
+                    title: "All walls", detail: walls.flatMap(made).map(FinishText.chip) ?? unsetText, form: walls,
+                    isSuggested: walls?.isDesigners == true
+                )
+                .tag("")
                 ForEach(room.walls, id: \.id) { wall in
                     row(
                         title: "\(wall.id) · \(Length.feetAndInches(wall.segment.length))",
                         detail: own[wall.id].flatMap(made).map(FinishText.chip) ?? inheritedText,
-                        form: own[wall.id] ?? walls
+                        form: own[wall.id] ?? walls, isSuggested: own[wall.id]?.isDesigners == true
                     )
                     .tag(wall.id)
                 }
@@ -244,7 +247,7 @@
             .frame(width: 220, height: 300)
         }
 
-        private func row(title: String, detail: String, form: FinishForm?) -> some View {
+        private func row(title: String, detail: String, form: FinishForm?, isSuggested: Bool) -> some View {
             HStack(spacing: 8) {
                 FinishChip(
                     color: form.flatMap(made)?.shownColor,
@@ -255,6 +258,10 @@
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.callout)
                     Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    // On a line of its own, so a long name never cuts it off (decision 1272).
+                    if isSuggested {
+                        Text(FinishText.designerMark).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
             }
             .padding(.vertical, 2)
@@ -489,7 +496,7 @@
                         TextField("b*", text: $form.b, prompt: Text(verbatim: "b*"))
                     }
                     .labelsHidden()
-                    note(FinishText.labNote)
+                    note(FinishText.labNote(for: form))
                 case .hex:
                     TextField("Hex", text: $form.hex, prompt: Text("#F2EFE6"))
                 case .photo:

@@ -5,13 +5,16 @@ import Foundation
 /// floor and stretches every image it draws, and a headset running an older build refuses a room at version 9 or a
 /// layout at version 7 and reads a floor's image as missing; so the Mac sends a copy with every floor image removed and
 /// every tiled image removed from its finish, the color kept. The layout's ignored findings, which the headset never
-/// reads, are removed too, since they raise a layout to `Layout.ignoredFindingsSchemaVersion` (decision 1403).
+/// reads, are removed too, since they raise a layout to `Layout.ignoredFindingsSchemaVersion` (decision 1403), and a
+/// proposed finish of the designer's is sent as a typed hex color, since `designer` raises a layout to
+/// `Layout.designerFinishSchemaVersion` and the headset draws both alike (decision 1264).
 public enum HeadsetSurfaces {
     /// `room` and `layout` with every floor image removed and every tiled image removed from its finish, its color kept;
     /// a finish whose source was `.image` becomes `.lab` with no color (its kind's default, which the headset does not
-    /// paint, `isPainted` false); and the layout's ignored findings removed. Both validated again, so their versions
-    /// fall to the lowest that holds them. When nothing is removed, `room` and `layout` are returned as given and
-    /// `changed` is false.
+    /// paint, `isPainted` false); a proposed finish whose source is `.designer` becomes `.hex`; and the layout's ignored
+    /// findings are removed. A room's finish keeps the source `.designer`, which validation then refuses, since no room
+    /// may hold it. Both are validated again, so their versions fall to the lowest that holds them. When nothing is
+    /// changed, `room` and `layout` are returned as given and `changed` is false.
     ///
     /// The room never has closets (`HeadsetClosets.stripped`, decision 1320), which `changed` does not count, since the
     /// headset shows the same without them; the layout keeps the items that stand in them.
@@ -28,6 +31,10 @@ public enum HeadsetSurfaces {
         }
         if let proposed = layout.proposedSurfaces, let stripped = strip(proposed) {
             copyLayout.proposedSurfaces = stripped
+            changed = true
+        }
+        if let proposed = copyLayout.proposedSurfaces, proposed.hasDesignerFinish {
+            copyLayout.proposedSurfaces = withDesignerAsHex(proposed)
             changed = true
         }
         if layout.ignoredFindings != nil {
@@ -57,6 +64,17 @@ public enum HeadsetSurfaces {
             changed = true
         }
         return changed ? copy : nil
+    }
+
+    /// `surfaces` with every finish of the designer's said to be typed as hex, its color and the rest kept.
+    private static func withDesignerAsHex(_ surfaces: RoomSurfaces) -> RoomSurfaces {
+        var copy = surfaces
+        if copy.floor?.source == .designer { copy.floor?.source = .hex }
+        if copy.walls?.source == .designer { copy.walls?.source = .hex }
+        for index in copy.wallFinishes.indices where copy.wallFinishes[index].finish.source == .designer {
+            copy.wallFinishes[index].finish.source = .hex
+        }
+        return copy
     }
 
     /// `finish` without its image; a finish that was only its image says its color was typed, and has none.

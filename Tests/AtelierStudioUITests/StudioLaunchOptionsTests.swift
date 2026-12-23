@@ -140,7 +140,8 @@
         /// `--finishes` and `--finish-sheet` (decision 768).
         @Test func finishFlagsParse() throws {
             let options = try StudioLaunchOptions.parse([
-                "app", "--room", "living-rect", "--finishes", "/tmp/finishes.json", "--finish-sheet", "walls@wall-2",
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--finishes", "/tmp/finishes.json",
+                "--finish-sheet", "walls@wall-2",
             ])
             #expect(options.finishes == URL(fileURLWithPath: "/tmp/finishes.json"))
             #expect(options.finishSheet == FinishSheetLaunch(target: .room, surface: .walls, wallID: "wall-2"))
@@ -154,7 +155,7 @@
                         == sheet)
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finishes", "without --room")) {
-                try StudioLaunchOptions.parse(["app", "--finishes", "/tmp/finishes.json"])
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--finishes", "/tmp/finishes.json"])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finish-sheet", "without --room")) {
                 try StudioLaunchOptions.parse(["app", "--finish-sheet", "floor"])
@@ -172,6 +173,32 @@
             }
         }
 
+        /// `--finishes` saves made-up finishes in the room and the layout, so it runs only over the fixture house, as
+        /// `--tiled-finish` does (decision 1274).
+        @Test func finishesNeedsTheFixtureHouse() {
+            let finishes = ["--room", "living-rect", "--finishes", "/tmp/finishes.json"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finishes", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app"] + finishes)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finishes", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/tmp/h"] + finishes)
+            }
+        }
+
+        /// `--coverings` saves made-up coverings in the room and the layout, as `--finishes` does finishes, while
+        /// `--covering-sheet` alone only opens the sheet (decision 1274).
+        @Test func coveringsNeedsTheFixtureHouse() throws {
+            let coverings = ["--room", "living-rect", "--coverings", "/tmp/coverings.json"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app"] + coverings)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/tmp/h"] + coverings)
+            }
+            let sheet = ["app", "--house", "/tmp/h", "--room", "living-rect", "--covering-sheet", "window-1"]
+            #expect(try StudioLaunchOptions.parse(sheet).coveringSheet?.openingID == "window-1")
+        }
+
         /// `--house-board` (decision 897).
         @Test func houseBoardFlagParses() throws {
             let options = try StudioLaunchOptions.parse(["app", "--house-board", "/tmp/board"])
@@ -182,7 +209,7 @@
         /// `--coverings`, `--covering-sheet` and `--covering-catalog` (decision 888).
         @Test func coveringFlagsParse() throws {
             let options = try StudioLaunchOptions.parse([
-                "app", "--room", "living-rect", "--coverings", "/tmp/coverings.json",
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--coverings", "/tmp/coverings.json",
                 "--covering-sheet", "proposed@window-2", "--covering-catalog", "/tmp/catalogs",
             ])
             #expect(options.coverings == URL(fileURLWithPath: "/tmp/coverings.json"))
@@ -192,14 +219,17 @@
                 try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--covering-sheet", "window-1"])
                     .coveringSheet == CoveringSheetLaunch(target: .room, openingID: "window-1"))
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "without --room")) {
-                try StudioLaunchOptions.parse(["app", "--coverings", "/tmp/coverings.json"])
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--coverings", "/tmp/coverings.json",
+                ])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--covering-sheet", "without --room")) {
                 try StudioLaunchOptions.parse(["app", "--covering-sheet", "window-1"])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "--compare-all")) {
                 try StudioLaunchOptions.parse([
-                    "app", "--room", "living-rect", "--coverings", "/tmp/coverings.json", "--compare-all",
+                    "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--coverings",
+                    "/tmp/coverings.json", "--compare-all",
                 ])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--covering-sheet", "--compare-all")) {
@@ -1003,6 +1033,81 @@
                 try StudioLaunchOptions.parse(script + ["--design", "--designer-sheet"])
             }
         }
+
+        // MARK: The appearance boxes (decision 1273)
+
+        private static let scripted = ["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"]
+
+        /// Only the Designer sheet has the Suggest box, so a critique refuses the flag rather than ignore it.
+        @Test func suggestFinishesNeedsADesignerLaunch() throws {
+            for mode in ["--designer-sheet", "--design"] {
+                #expect(try StudioLaunchOptions.parse(Self.scripted + [mode, "--suggest-finishes"]).suggestFinishes)
+                #expect(try !StudioLaunchOptions.parse(Self.scripted + [mode]).suggestFinishes)
+            }
+            let refusal = StudioLaunchOptions.ParseError.conflicting(
+                "--suggest-finishes", "without --design or --designer-sheet")
+            for arguments in [[], ["--critique", "good,no-lamps"]] {
+                #expect(throws: refusal) {
+                    try StudioLaunchOptions.parse(Self.scripted + arguments + ["--suggest-finishes"])
+                }
+            }
+        }
+
+        /// Suggesting finishes sends the room's appearance whatever the Consider box says, so off would say nothing.
+        @Test func suggestFinishesRefusesConsiderAppearanceOff() throws {
+            for mode in ["--designer-sheet", "--design"] {
+                let launch = Self.scripted + [mode, "--suggest-finishes", "--consider-appearance"]
+                #expect(
+                    throws: StudioLaunchOptions.ParseError.conflicting(
+                        "--consider-appearance off", "--suggest-finishes")
+                ) {
+                    try StudioLaunchOptions.parse(launch + ["off"])
+                }
+                #expect(try StudioLaunchOptions.parse(launch + ["on"]).considerAppearance == true)
+            }
+        }
+
+        @Test func considerAppearanceParsesOnAndOff() throws {
+            for mode in [["--designer-sheet"], ["--design"], ["--critique", "good,no-lamps"]] {
+                let launch = Self.scripted + mode
+                #expect(try StudioLaunchOptions.parse(launch).considerAppearance == nil)
+                for (text, value) in [("on", true), ("off", false)] {
+                    let options = try StudioLaunchOptions.parse(launch + ["--consider-appearance", text])
+                    #expect(options.considerAppearance == value)
+                }
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--consider-appearance", "yes")) {
+                    try StudioLaunchOptions.parse(launch + ["--consider-appearance", "yes"])
+                }
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting(
+                    "--consider-appearance", "without --design, --designer-sheet or --critique")
+            ) {
+                try StudioLaunchOptions.parse(Self.scripted + ["--consider-appearance", "on"])
+            }
+        }
+
+        /// `--critique-sheet` leaves the sheet open in place of starting the critique, so it has no result to show.
+        @Test func critiqueSheetNeedsACritiqueAndHasNoResult() throws {
+            let critique = Self.scripted + ["--critique", "good,no-lamps"]
+            #expect(try StudioLaunchOptions.parse(critique + ["--critique-sheet"]).critiqueSheet)
+            #expect(try !StudioLaunchOptions.parse(critique).critiqueSheet)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--critique-sheet", "without --critique")) {
+                try StudioLaunchOptions.parse(Self.scripted + ["--critique-sheet"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--critique-sheet", "--critique-result")) {
+                try StudioLaunchOptions.parse(critique + ["--critique-sheet", "--critique-result"])
+            }
+        }
+
+        @Test func showDesignedNeedsADesign() throws {
+            #expect(try StudioLaunchOptions.parse(Self.scripted + ["--design", "--show-designed"]).showDesigned)
+            #expect(try !StudioLaunchOptions.parse(Self.scripted + ["--design"]).showDesigned)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--show-designed", "without --design")) {
+                try StudioLaunchOptions.parse(Self.scripted + ["--designer-sheet", "--show-designed"])
+            }
+        }
+
         @Test func parsesACritique() throws {
             let options = try StudioLaunchOptions.parse([
                 "app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json", "--critique",

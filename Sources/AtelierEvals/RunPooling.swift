@@ -10,7 +10,8 @@ public enum RunPoolingError: Error, Equatable, CustomStringConvertible {
     case checksDiffer(caseID: String, runs: [String])
     /// A directory is not a run: it has no readable `run.json`.
     case notARun(String)
-    /// The runs were made with different playbook settings or profile sets (`RunInfo.playbook`, `.profiles`).
+    /// The runs were made with different settings: the playbook, window coverings, appearance, finishes or the profile
+    /// set.
     case settingsDiffer(first: String, second: String, detail: String)
     /// A run asked for one profile's outcomes did not run that profile (`none` for no profile).
     case profileNotRun(run: String, profile: String)
@@ -38,10 +39,11 @@ public enum RunPoolingError: Error, Equatable, CustomStringConvertible {
 public enum RunPooling {
     /// Each run's `run.json` and all their latest outcomes, in the order given. Refuses runs whose latest prompt
     /// records differ (the template digest, or a shared case's digest), including a run that recorded no prompt with
-    /// one that did, runs made with different playbook settings or profile sets (an older run reads as playbook off and no
-    /// profile), and runs whose shared cases differ in `expectedRules` or `requiredFocalPoints`. Runs that recorded
-    /// no prompt pool only with each other, and the summary says so. A run derived from another (`RunInfo.derivedFrom`)
-    /// copies its source's prompts and cases, so it pools as its source would.
+    /// one that did, runs made with different playbook, coverings, appearance or finishes settings or profile sets (an
+    /// older run reads as each off and no profile), and runs whose shared cases differ in `expectedRules` or
+    /// `requiredFocalPoints`. Runs that recorded no prompt pool only with each other, and the summary says so. A run
+    /// derived from another (`RunInfo.derivedFrom`) copies its source's prompts and cases, so it pools as its source
+    /// would.
     ///
     /// Given `profile` (a profile's ID, or `RunInfo.noProfile` for none), only the outcomes made under that profile are
     /// kept from each run, and the profile sets are compared as filtered: every run must have run that profile, and
@@ -64,17 +66,16 @@ public enum RunPooling {
         // Every pair, so two later runs sharing a case the first lacks are compared too.
         for (i, first) in runs.enumerated() {
             for (j, run) in runs.enumerated() where j > i {
-                if first.usesPlaybook != run.usesPlaybook {
+                for (setting, one, other) in [
+                    ("playbook", first.usesPlaybook, run.usesPlaybook),
+                    ("coverings", first.usesCoverings, run.usesCoverings),
+                    // Finishes bring the appearance, so runs that differ in both are refused for the finishes.
+                    ("finishes", first.usesFinishes, run.usesFinishes),
+                    ("appearance", first.usesAppearance, run.usesAppearance),
+                ] where one != other {
                     throw .settingsDiffer(
                         first: names[i], second: names[j],
-                        detail: "playbook \(first.usesPlaybook ? "on" : "off") and \(run.usesPlaybook ? "on" : "off")")
-                }
-                if first.usesCoverings != run.usesCoverings {
-                    throw .settingsDiffer(
-                        first: names[i], second: names[j],
-                        detail:
-                            "coverings \(first.usesCoverings ? "on" : "off") and "
-                            + "\(run.usesCoverings ? "on" : "off")")
+                        detail: "\(setting) \(one ? "on" : "off") and \(other ? "on" : "off")")
                 }
                 if profile == nil, Set(first.profileSet) != Set(run.profileSet) {
                     throw .settingsDiffer(

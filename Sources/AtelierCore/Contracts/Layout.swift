@@ -2,40 +2,53 @@ import Foundation
 
 /// One design for a room: the items placed in it and the zones they serve.
 public struct Layout: Codable, Sendable, Equatable {
-    /// Version 2 adds `proposedSurfaces` (decision 762), version 3 a wall's image in them (decision 820) and version 4
-    /// an item of a later kind (`FurnitureKind.laterKinds`, decisions 836 and 837) and version 5 `proposedCoverings`
-    /// (decision 882) and version 6 a drapery over a proposed covering (decision 902) and version 7 a proposed floor
-    /// image or a tiled image (decisions 1183 and 1184) and the next, `ignoredFindingsSchemaVersion`, a finding the
-    /// owner ignored (decision 1403); a build refuses a layout newer than it reads. A layout is written at the lowest
-    /// version that holds it (`lowestSchemaVersion`, which `init` and `validated(in:)` apply), so a layout without
-    /// proposals, later kinds or ignores stays version 1.
-    public static let currentSchemaVersion = ignoredFindingsSchemaVersion
+    /// Version 2 adds `proposedSurfaces` (decision 762), version 3 a wall's image in them (decision 820), version 4 an
+    /// item of a later kind (`FurnitureKind.laterKinds`, decisions 836 and 837), version 5 `proposedCoverings`
+    /// (decision 882), version 6 a drapery over a proposed covering (decision 902), version 7 a proposed floor image or
+    /// a tiled image (decisions 1183 and 1184), version 8, `ignoredFindingsSchemaVersion`, a finding the owner ignored
+    /// (decision 1403) and version 9, `designerFinishSchemaVersion`, a proposed finish of the designer's (decision
+    /// 1263); a build refuses a layout newer than it reads. A layout is written at the lowest version that holds it
+    /// (`lowestSchemaVersion`, which `init` and `validated(in:)` apply), so a layout without proposals, later kinds or
+    /// ignores stays version 1.
+    public static let currentSchemaVersion = designerFinishSchemaVersion
+    /// The version that first holds a proposed finish whose source is `designer` (decision 1263).
+    public static let designerFinishSchemaVersion = 9
 
-    /// The lowest version that holds a layout with these proposals: 7 with a floor image or a tiled image among them, 3
-    /// with another image, 2 with proposals, else 1.
+    /// The lowest version that holds a layout with these proposals: 9 with a designer's finish among them, 7 with a
+    /// floor image or a tiled image, 3 with another image, 2 with proposals, else 1.
     public static func schemaVersion(forProposedSurfaces proposed: RoomSurfaces?) -> Int {
         guard let proposed else { return 1 }
+        if proposed.hasDesignerFinish { return designerFinishSchemaVersion }
         return proposed.hasFloorImageOrTile ? 7 : proposed.hasImage ? 3 : 2
     }
 
-    /// The lowest version that holds a layout with these proposals and items: 7 with a proposed floor image or a tiled
-    /// image, 6 with a drapery over a proposed covering, 5 with proposed coverings, 4 when an
-    /// item is of a later kind, else `schemaVersion(forProposedSurfaces:)`.
+    /// The lowest version that holds a layout with these proposals and items: 9 with a designer's finish, 7 with a
+    /// proposed floor image or a tiled image, 6 with a drapery over a proposed covering, 5 with proposed coverings, 4
+    /// when an item is of a later kind, else `schemaVersion(forProposedSurfaces:)`.
     public static func schemaVersion(
         forProposedSurfaces proposed: RoomSurfaces?, items: [PlacedItem], proposedCoverings: [OpeningCovering]? = nil
     ) -> Int {
+        if proposed?.hasDesignerFinish == true { return designerFinishSchemaVersion }
         if proposed?.hasFloorImageOrTile == true { return 7 }
         if OpeningCovering.anyLayered(proposedCoverings) { return 6 }
         if proposedCoverings != nil { return 5 }
         return items.contains { $0.kind.isLaterKind } ? 4 : schemaVersion(forProposedSurfaces: proposed)
     }
 
-    /// The lowest version that holds this layout as it stands: `ignoredFindingsSchemaVersion` with an ignored finding,
-    /// else `schemaVersion(forProposedSurfaces:items:proposedCoverings:)`.
+    /// The lowest version that holds this layout as it stands: `schemaVersion(forProposedSurfaces:items:
+    /// proposedCoverings:)`, and with an ignored finding never below `ignoredFindingsSchemaVersion`.
     public var lowestSchemaVersion: Int {
-        if ignoredFindings?.isEmpty == false { return Layout.ignoredFindingsSchemaVersion }
-        return Layout.schemaVersion(
-            forProposedSurfaces: proposedSurfaces, items: items, proposedCoverings: proposedCoverings)
+        Layout.schemaVersion(
+            forProposedSurfaces: proposedSurfaces, items: items, proposedCoverings: proposedCoverings,
+            ignoredFindings: ignoredFindings)
+    }
+
+    private static func schemaVersion(
+        forProposedSurfaces proposed: RoomSurfaces?, items: [PlacedItem], proposedCoverings: [OpeningCovering]?,
+        ignoredFindings: [IgnoredFinding]?
+    ) -> Int {
+        let version = schemaVersion(forProposedSurfaces: proposed, items: items, proposedCoverings: proposedCoverings)
+        return ignoredFindings?.isEmpty == false ? max(version, ignoredFindingsSchemaVersion) : version
     }
 
     public var schemaVersion: Int
@@ -48,12 +61,12 @@ public struct Layout: Codable, Sendable, Equatable {
     public var rationale: String?
     public var provenance: LayoutProvenance
     /// The floor and wall finishes this variant proposes instead of the room's (decision 762); `nil` means "as the
-    /// room". No rule, solver, plan or prompt reads it; the USDZ export and the studio do, through
-    /// `RoomSurfaces.effective(room:layout:)`.
+    /// room". No rule, solver or plan reads it; the USDZ export and the studio do, through
+    /// `RoomSurfaces.effective(room:layout:)`, and a prompt only as `AppearanceNotes`, when asked (decision 1266).
     public var proposedSurfaces: RoomSurfaces?
     /// The window coverings this variant proposes instead of the room's (decision 882), in opening order; `nil` means
     /// "as the room". No rule, solver or plan reads it; the USDZ export and the studio do, through
-    /// `OpeningCovering.effective(room:layout:)`, and of the prompts only the designer's.
+    /// `OpeningCovering.effective(room:layout:)`, and a prompt only as `AppearanceNotes`, when asked (decision 1266).
     public var proposedCoverings: [OpeningCovering]?
     /// The findings the owner chose to ignore in this variant (decisions 1402 and 1403); `nil`, never empty, after
     /// validation, and absent from the encoding when `nil`, so a layout without ignores encodes as before. An ignore
@@ -76,10 +89,9 @@ public struct Layout: Codable, Sendable, Equatable {
     ) {
         self.schemaVersion =
             schemaVersion
-            ?? (ignoredFindings?.isEmpty == false
-                ? Layout.ignoredFindingsSchemaVersion
-                : Layout.schemaVersion(
-                    forProposedSurfaces: proposedSurfaces, items: items, proposedCoverings: proposedCoverings))
+            ?? Layout.schemaVersion(
+                forProposedSurfaces: proposedSurfaces, items: items, proposedCoverings: proposedCoverings,
+                ignoredFindings: ignoredFindings)
         self.id = id
         self.roomID = roomID
         self.name = name
@@ -103,8 +115,9 @@ public struct Layout: Codable, Sendable, Equatable {
         return copy
     }
 
-    /// This layout without proposed finishes or coverings, at the version that holds it: what the critic's and the
-    /// judge's prompts show (decisions 765 and 885).
+    /// This layout without proposed finishes or coverings, at the version that holds it: the placement the critic's and
+    /// the judge's prompts show (decisions 765 and 885). The critic may hear of the proposals in words
+    /// (`AppearanceNotes`); the judge never does (decision 1266).
     public func withoutProposals() -> Layout {
         var copy = withoutProposedSurfaces()
         copy.proposedCoverings = nil

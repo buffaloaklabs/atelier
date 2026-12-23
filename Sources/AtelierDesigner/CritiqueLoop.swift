@@ -4,17 +4,22 @@ import Foundation
 import FoundationModels
 import ImageIO
 
-/// One candidate layout the critique loop reviews: its ID, the layout, validated in the room, and the design profile it
-/// was made under.
+/// One candidate layout the critique loop reviews: its ID, the layout, validated in the room, the design profile it
+/// was made under, and the room's appearance as it would have it.
 public struct CritiqueCandidate: Sendable {
     public var id: String
     public var layout: Layout
     public var profile: DesignProfile?
+    /// The room's appearance in words with this candidate's proposals, which its own reviews carry and nothing else
+    /// does (decision 1265); `nil` adds nothing. No revision changes a finish, a covering or a locked item, so the
+    /// notes hold for every round.
+    public var appearance: AppearanceNotes?
 
-    public init(id: String, layout: Layout, profile: DesignProfile?) {
+    public init(id: String, layout: Layout, profile: DesignProfile?, appearance: AppearanceNotes? = nil) {
         self.id = id
         self.layout = layout
         self.profile = profile
+        self.appearance = appearance
     }
 }
 
@@ -206,6 +211,9 @@ public struct CritiqueLoop: Sendable {
     public var accounting: CallAccounting
     /// By kept item ID, its piece's style in words, which every review and the choice list (decision 1065).
     public var keptPieces: [String: KeptPieceStyle] = [:]
+    /// The room's own appearance in words, with no candidate's proposals, which the choice carries; each review carries
+    /// its candidate's instead (`CritiqueCandidate.appearance`; decision 1265). `nil`, the default, adds nothing.
+    public var appearance: AppearanceNotes?
     /// Places an item the critic adds (decision 1217). `nil`, the default, is a critic that may not add, and then every
     /// prompt and schema is byte for byte what it was before a critic could.
     public var addPlacer: (any CriticAddPlacing)?
@@ -287,7 +295,7 @@ public struct CritiqueLoop: Sendable {
                         feedback: feedback[id] ?? []),
                     comparison: comparison,
                     selection: Self.selection(brief: brief, profile: candidate.profile, playbook: playbook),
-                    keptPieces: keptPieces, allowAdds: addPlacer != nil)
+                    keptPieces: keptPieces, allowAdds: addPlacer != nil, appearance: candidate.appearance)
                 let image = planImage(room: room.room, layout: candidate.layout)
                 guard let answer = await review(prompt: prompt, image: image, state: &state) else {
                     if let stop = state.halt {
@@ -321,7 +329,7 @@ public struct CritiqueLoop: Sendable {
         let prompt = CritiquePrompt.choice(
             room: room.room, brief: brief, comparison: comparison, rationales: rationales,
             selection: Self.selection(brief: brief, profile: nil, playbook: playbook), keptPieces: keptPieces,
-            allowAdds: addPlacer != nil)
+            allowAdds: addPlacer != nil, appearance: appearance)
         let ids = state.candidates.map(\.id)
         guard
             let choice = await call(

@@ -3,9 +3,10 @@ import Testing
 
 @testable import AtelierCore
 
-/// No rule, plan, solver, repair, improve or prompt reads a finish; designer and solver results start "as the room",
-/// and repair and improve keep a layout's proposals (decision 765). No such reader names an image either (decision 821),
-/// nor a window covering (decision 885).
+/// No rule, plan, solver, repair or improve reads a finish; designer and solver results start "as the room", and repair
+/// and improve keep a layout's proposals (decision 765). No such reader names an image either (decision 821), nor a
+/// window covering (decision 885). A designer's or critic's prompt says what the room looks like only in the words of
+/// `AppearanceNotes`, and the blind judge's prompt not at all (decision 1266).
 struct FinishGuardTests {
     static let white = SurfaceFinish(
         kind: .paint, color: LabColor(l: 95, a: 0, b: 2), name: "Made-up White", source: .lab)
@@ -82,12 +83,55 @@ struct FinishGuardTests {
     ]
     static let forbidden = surfaceForbidden + coveringForbidden
 
-    /// The designer's prompt section and wire conversion are the only files in `guardedFolders` that may name
-    /// coverings (decision 892); the critic and judge still strip them.
+    /// The designer's window-coverings section and wire conversion may name coverings and no finish (decision 892); the
+    /// critic's and judge's placements still strip both.
     static let coveringExemptPaths: Set<String> = [
         "Sources/AtelierDesigner/Prompts/CoveringsPromptSection.swift",
         "Sources/AtelierDesigner/Wire/CoveringConversion.swift",
     ]
+
+    /// The appearance section and the finishes' wire conversion are exempt from both lists (decision 1266), beside
+    /// `coveringExemptPaths`; no other file in `guardedFolders` is. The section uses its exemption for nothing
+    /// (`appearanceSectionNamesOnlyTheNotes`).
+    static let appearanceExemptPaths: Set<String> = [
+        "Sources/AtelierDesigner/Prompts/AppearancePromptSection.swift",
+        "Sources/AtelierDesigner/Wire/SurfaceConversion.swift",
+    ]
+
+    /// The words of a room's appearance and the section that prints them, which nothing that measures and not the blind
+    /// judge may name.
+    static let appearanceWords = ["AppearanceNotes", "ColorWords", "CoveringWords", "AppearancePromptSection"]
+
+    /// Core's guarded folders, and the blind judge's prompt.
+    static let appearanceGuarded =
+        guardedFolders.filter { $0.hasPrefix("Sources/AtelierCore/") } + [
+            "Sources/AtelierDesigner/Prompts/JudgePrompt.swift"
+        ]
+
+    /// The Swift files at `path` in the repository: the file itself, or every one under the folder.
+    private static func swiftFiles(at path: String) -> [URL] {
+        let url = fixturesRoot.deletingLastPathComponent().appending(path: path)
+        guard url.pathExtension != "swift" else { return [url] }
+        let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil)
+        return (enumerator?.allObjects ?? []).compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+    }
+
+    @Test func appearanceSectionNamesOnlyTheNotes() throws {
+        let path = "Sources/AtelierDesigner/Prompts/AppearancePromptSection.swift"
+        let text = try String(contentsOf: try #require(Self.swiftFiles(at: path).first), encoding: .utf8)
+        #expect(text.contains("AppearanceNotes"))
+        #expect(Self.forbidden.filter { text.contains($0) }.isEmpty)
+    }
+
+    @Test(arguments: appearanceGuarded)
+    func appearanceIsReadByNoGuardedCoreFolder(path: String) throws {
+        let files = Self.swiftFiles(at: path)
+        #expect(!files.isEmpty, "\(path) holds no Swift file")
+        for url in files {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            #expect(Self.appearanceWords.filter { text.contains($0) }.isEmpty, "\(url.lastPathComponent)")
+        }
+    }
 
     @Test func noReaderNamesFinishes() throws {
         let repo = fixturesRoot.deletingLastPathComponent()
@@ -97,6 +141,7 @@ struct FinishGuardTests {
             let enumerator = FileManager.default.enumerator(at: folderURL, includingPropertiesForKeys: nil)
             while let url = enumerator?.nextObject() as? URL {
                 guard url.pathExtension == "swift" else { continue }
+                guard !Self.appearanceExemptPaths.contains(where: { url.path.hasSuffix("/\($0)") }) else { continue }
                 let isCoveringExempt = Self.coveringExemptPaths.contains { url.path.hasSuffix("/\($0)") }
                 let names = isCoveringExempt ? Self.surfaceForbidden : Self.forbidden
                 // `AtelierDesigner` may strip proposals for a prompt, and nothing else.

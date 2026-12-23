@@ -221,6 +221,59 @@
             #expect(layout.proposedCoverings?.first?.covering.type == .drapery)
             #expect(layout.schemaVersion == 5)
         }
+
+        /// The request's notes and its ask for finishes reach the model, and the saved layout carries what it proposed
+        /// (decision 1271).
+        @Test(arguments: DesignPath.allCases)
+        func suggestFinishesReachesTheGenerator(path: DesignPath) async throws {
+            let base = path == .direct ? ScriptedProposals.livingRect : ScriptedProposals.livingRectIntent
+            let finishes = """
+                {"walls": [{"wallID": "wall-3", "kind": "paint", "colorHex": "#2F4A3C", "name": "Deep sage"}]}
+                """
+            let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+            let answer = String(trimmed.dropLast()) + ",\n \"finishes\": \(finishes)}"
+            let model = ScriptedLanguageModel(responses: [answer])
+            let house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: catalog)
+            let store = try house.store(forRoom: "living-rect")
+            let line = "Floor: wood, a made-up brown."
+            let record = await DesignJob.run(
+                DesignRequest(
+                    roomSlug: "living-rect", briefText: "Movies every night.", profileIDs: [nil],
+                    modelName: "scripted", path: path, attachPlanImage: false,
+                    appearance: AppearanceNotes(lines: [.init(group: .floor, text: line)]), suggestFinishes: true),
+                room: try PreparedRoom(try store.room()), store: store, library: DesignRunLibrary(house: house),
+                designer: designer(budget(model)), playbook: nil, profiles: [:]
+            ) { _ in }
+            let prompt = try #require(model.requests.first?.prompt)
+            #expect(prompt.contains(line))
+            let attempt = try #require(record.attempts.first)
+            let saved = try store.layout(
+                variant: try #require(attempt.variant, "\(String(describing: attempt.failure))"))
+            #expect(
+                saved.proposedSurfaces?.wallFinishes == [
+                    WallFinish(
+                        wallID: "wall-3",
+                        finish: SurfaceFinish(
+                            kind: .paint, color: LabColor(srgbHex: "#2F4A3C"), name: "Deep sage", source: .designer))
+                ])
+            #expect(saved.schemaVersion == Layout.designerFinishSchemaVersion)
+        }
+
+        /// Notes alone describe the room and ask for no finishes.
+        @Test(arguments: DesignPath.allCases)
+        func notesAloneAskForNoFinishes(path: DesignPath) async throws {
+            let line = "Floor: wood, a made-up brown."
+            let model = ScriptedLanguageModel { _ in .text("not JSON") }
+            var noted = call(path)
+            noted.appearance = AppearanceNotes(lines: [.init(group: .floor, text: line)])
+            var asking = noted
+            asking.suggestFinishes = true
+            for each in [call(path), noted, asking] { _ = await designer(budget(model)).design(each) { _ in } }
+            let prompts = model.requests.map(\.prompt)
+            #expect(prompts.map { $0.contains(line) } == [false, true, true])
+            let title = "## \(AppearancePromptSection.proposalTitle)"
+            #expect(prompts.map { $0.contains(title) } == [false, false, true])
+        }
     }
 
     /// The repo's root, found from this source file's location.

@@ -7,25 +7,26 @@ extension SceneMessage {
 
     /// The scene of `layout` in `room`, built from `HeadsetSurfaces.stripped(room:layout:)`'s copy, so it names no
     /// floor image and no tiled image, and `notes` ends with `tiledFinishesNote` when a finish's image was removed
-    /// (decision 1186), never for the ignored findings it also removes (decision 1403); in it, each item whose piece
-    /// maps to a file in `pieceModels` (by piece ID) naming that file's digest; and the files by digest, for answering
-    /// `needModels`. The copy holds no closets, and the items standing in them are kept (decision 1320). With images
-    /// (decision 842): each rug item whose piece is in `rugImages` (by piece ID) and not in `pieceModels` carries its
-    /// piece's image, and each image file a proposed wall finish (`RoomSurfaces.proposedWallFinishes`, never the room's
-    /// own) or such a rug names is listed when `imageFiles` (by `SurfaceImage.fileName`) has it, its size read from the
-    /// file and its digest from its name, as the Mac stores it; `imageFiles` in the result is by digest. An image larger
-    /// than `limits.imageBody` is left out, so the headset never refuses the scene for it, and `notes` says so: its wall
-    /// is drawn in its color, or not at all, and its rug as a box (decision 843, as amended).
+    /// (decision 1186), never for the ignored findings it also removes (decision 1403) or a designer's finish it sends
+    /// as hex (decision 1264); in it, each item whose piece maps to a file in `pieceModels` (by piece ID) naming that
+    /// file's digest; and the files by digest, for answering `needModels`. The copy holds no closets, and the items
+    /// standing in them are kept (decision 1320). With images (decision 842): each rug item whose piece is in
+    /// `rugImages` (by piece ID) and not in `pieceModels` carries its piece's image, and each image file a proposed
+    /// wall finish (`RoomSurfaces.proposedWallFinishes`, never the room's own) or such a rug names is listed when
+    /// `imageFiles` (by `SurfaceImage.fileName`) has it, its size read from the file and its digest from its name, as
+    /// the Mac stores it; `imageFiles` in the result is by digest. An image larger than `limits.imageBody` is left out,
+    /// so the headset never refuses the scene for it, and `notes` says so: its wall is drawn in its color, or not at
+    /// all, and its rug as a box (decision 843, as amended).
     public static func make(
         room: Room, layout: Layout, layoutName: String, invalidSummary: String?, pieceModels: [String: URL],
         imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:], digests: ModelDigests,
         limits: FrameLimits = .standard, sendID: UUID = UUID()
     ) async throws -> (scene: SceneMessage, files: [String: URL], imageFiles: [String: URL], notes: [String]) {
         let copy = try HeadsetSurfaces.stripped(room: room, layout: layout)
-        // Removing the layout's ignored findings alone (decision 1403) changes nothing the headset shows.
-        let stripped =
-            copy.changed
-            && (copy.room.surfaces != room.surfaces || copy.layout.proposedSurfaces != layout.proposedSurfaces)
+        // The images the copy leaves out. Its other changes, the layout's ignored findings removed (decision 1403) and
+        // a designer's finish sent as hex (decision 1264), change nothing the headset shows.
+        let removedImage =
+            room.surfaces?.hasFloorImageOrTile == true || layout.proposedSurfaces?.hasFloorImageOrTile == true
         let (room, layout) = (copy.room, copy.layout)
         var models: [ItemModel] = []
         var files: [String: URL] = [:]
@@ -63,7 +64,7 @@ extension SceneMessage {
             imagesByDigest[image.digest] = file
         }
         scene.images = images.isEmpty ? nil : images
-        if stripped { notes.append(tiledFinishesNote) }
+        if removedImage { notes.append(tiledFinishesNote) }
         return (scene, files, imagesByDigest, notes)
     }
 }
