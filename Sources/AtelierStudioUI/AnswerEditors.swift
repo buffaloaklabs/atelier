@@ -76,7 +76,7 @@
             case .confirmOpening(let id):
                 if let opening = room.opening(id) {
                     LengthsEditor(
-                        fields: [("Offset from the wall's right end", opening.offset), ("Width", opening.width)],
+                        fields: [(DoorText.fromWallStart("Offset"), opening.offset), ("Width", opening.width)],
                         note: "Check its position and width with the tape. \(DoorText.wallSide)", action: "Confirm"
                     ) { values in
                         await save(.confirmOpening(openingID: id, offset: values[0], width: values[1]))

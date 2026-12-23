@@ -576,6 +576,7 @@
         @Test func aLaunchKeepsTheReasonTheSheetGave() async throws {
             let model = await model(room: "bedroom-closets")
             let edit = Task.immediate { await model.apply(.lock(itemID: "bed-1")) }
+            #expect(model.queuedCommitCount == 1)
             model.openClosetSheet(for: ClosetSheetLaunch(.change("closet-1")))
             #expect(model.closetSheet == nil)
             #expect(model.notice?.message == ClosetText.editBeingSaved)

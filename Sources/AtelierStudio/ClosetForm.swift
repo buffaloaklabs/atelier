@@ -256,7 +256,7 @@ public struct ClosetForm: Sendable, Equatable {
     private var fields: [Field] {
         var fields: [Field] = []
         if case .new(_, let offset, let width) = door {
-            fields.append(Field(name: "distance from the wall's right end", entry: offset, mayBeZero: true))
+            fields.append(Field(name: DoorText.fromWallStart("distance"), entry: offset, mayBeZero: true))
             fields.append(Field(name: "door width", entry: width))
         }
         if isRectangle {
