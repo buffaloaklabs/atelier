@@ -123,7 +123,7 @@
                 }
                 length("From the wall's start", newDoor(\.offset))
                 length("Door width", newDoor(\.width))
-                note(ClosetText.newDoorNote)
+                if let note = form.newDoorNote(in: room) { self.note(note) }
             }
         }
 

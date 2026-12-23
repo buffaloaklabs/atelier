@@ -85,7 +85,8 @@
         /// After every commit queued before it, the room is read from disk off the main actor. When it is no longer the
         /// room the sheet opened over, nothing is written and the room read is taken; the sheet then goes on over it,
         /// unless the closet it changes is itself another. A change that would leave an item in no closet is refused
-        /// before the store is asked, in words (decision 1314). A refusal leaves the sheet open.
+        /// before the store is asked, in words (decision 1314). A refusal leaves the sheet open. A closet written without
+        /// its history line is saved, and the notice says so.
         @discardableResult
         func saveCloset(_ answer: RoomAnswer) async -> Bool {
             guard canEditClosets, !isAnswering, let state = closetSheet else { return false }
@@ -110,8 +111,8 @@
                 StudioModel.writeCloset(answer, expecting: expected, recording: entry, in: store)
             }.value
             switch result {
-            case .written(let prepared):
-                notice = nil
+            case .written(let prepared, let note):
+                notice = note.map { Notice(message: $0) }
                 if case .setCloset(let closet) = answer {
                     let ceiling = UnconfirmedValue.closetCeiling(closetID: closet.id)
                     if ImportLibrary.answer(answer, settles: ceiling, in: expected) {
@@ -160,7 +161,8 @@
 
         /// What a closet answer's write came to.
         private enum ClosetWrite: Sendable {
-            case written(PreparedRoom)
+            /// With a note for the person, when its history line may be missing.
+            case written(PreparedRoom, note: String?)
             case unchanged
             case changedElsewhere(PreparedRoom?)
             case refused(String)
@@ -187,11 +189,17 @@
                     return .refused(ClosetText.strands(variant: stranded.variant, count: stranded.itemIDs.count))
                 }
                 try store.replaceRoom(with: answered, expecting: stored, recording: entry)
-                return .written(try preparedRoom(in: store))
+                return .written(try preparedRoom(in: store), note: nil)
             } catch .roomChanged {
                 return .changedElsewhere(try? preparedRoom(in: store))
             } catch .layoutInvalidated(let variant, _) {
                 return .refused(ClosetText.layoutNoLongerFits(variant))
+            } catch .unconfirmedSave {
+                // The room was written, and only its history was not.
+                guard let prepared = try? preparedRoom(in: store) else {
+                    return .refused(ClosetText.savedWithoutHistory)
+                }
+                return .written(prepared, note: ClosetText.savedWithoutHistory)
             } catch {
                 // The store's words name a file, or a path in it with meters.
                 return .refused(ClosetText.cannotReachRoom)

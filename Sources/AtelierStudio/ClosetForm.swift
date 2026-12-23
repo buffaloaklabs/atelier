@@ -113,11 +113,16 @@ public struct ClosetForm: Sendable, Equatable {
 
     /// The new door, for the preview; `nil` for an existing one or while a field holds no usable length.
     public func newDoor(in room: Room) -> NewClosetDoor? {
-        guard case .new(let wallID, let offset, let width) = door, room.wall(wallID) != nil,
+        guard case .new(let wallID, let offset, let width) = door, let wall = room.wall(wallID),
             let offsetLength = Self.length(offset, mayBeZero: true), let widthLength = Self.length(width)
         else { return nil }
         return NewClosetDoor(
-            wallID: wallID, offset: offsetLength, width: widthLength, height: RoomAnswer.standardDoorHeight)
+            wallID: wallID, offset: offsetLength, width: widthLength, height: Self.newDoorHeight(on: wall))
+    }
+
+    /// A standard door's height, or the wall's when that is lower: no field gives a new door's height.
+    private static func newDoorHeight(on wall: Wall) -> Double {
+        min(RoomAnswer.standardDoorHeight, wall.height)
     }
 
     /// `addCloset` (with `door` for a new one, the closet then naming no opening) or `setCloset`; `nil` with a problem.
@@ -171,6 +176,12 @@ public struct ClosetForm: Sendable, Equatable {
         } catch {
             return ClosetText.refusal(error)
         }
+    }
+
+    /// Under a new door's fields: how tall it will be, whatever is being typed; `nil` for a door the room has.
+    public func newDoorNote(in room: Room) -> String? {
+        guard case .new(let wallID, _, _) = door, let wall = room.wall(wallID) else { return nil }
+        return ClosetText.newDoorNote(height: Self.newDoorHeight(on: wall))
     }
 
     /// Under Depth: a door that swings into the closet and is wider than the closet is deep. Never a problem.
@@ -282,7 +293,6 @@ public struct ClosetForm: Sendable, Equatable {
     /// Why `door` cannot stand on its wall, as validation judges it.
     private static func problem(with door: NewClosetDoor, in room: Room) -> String? {
         guard let wall = room.wall(door.wallID) else { return nil }
-        if door.height > wall.height + 1e-6 { return ClosetText.newDoorTooTall(door, for: wall) }
         if door.offset + door.width > wall.length + 1e-6 { return ClosetText.newDoorRunsPast(wall) }
         return room.openings
             .first {

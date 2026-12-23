@@ -94,11 +94,43 @@ struct ClosetFormTests {
     }
 
     @Test func aNewDoorStartsOnTheFirstWallWhenNoWallIsFree() throws {
-        var low = living
-        for index in low.walls.indices { low.walls[index].height = 1.98 }
-        let form = ClosetForm.adding(to: low, behind: nil, onWall: nil)
-        #expect(form == ClosetForm.adding(to: low, behind: nil, onWall: "wall-1"))
-        #expect(form.problem(in: low) == "The new door is 6′ 8″ tall, higher than wall-1 (6′ 6″).")
+        var full = living
+        full.openings = living.walls.enumerated().map { index, wall in
+            Opening(
+                id: "window-\(index + 1)", kind: .window, wallID: wall.id, offset: 0.2, width: wall.length - 0.4,
+                sillHeight: 0.8, height: 1)
+        }
+        let form = ClosetForm.adding(to: full, behind: nil, onWall: nil)
+        #expect(form == ClosetForm.adding(to: full, behind: nil, onWall: "wall-1"))
+        #expect(form.problem(in: full) == "The door would overlap window-1.")
+    }
+
+    /// A standard door does not fit under a lower wall, and no field gives the door's height, so it starts at the wall's.
+    @Test(arguments: [(1.98, "6′ 6″"), (2.03, "6′ 8″"), (2.44, "6′ 8″")])
+    func aNewDoorIsNoTallerThanItsWall(wallHeight: Double, tall: String) throws {
+        var room = living
+        room.ceilingHeight = wallHeight
+        for index in room.walls.indices { room.walls[index].height = wallHeight }
+        for index in room.openings.indices {
+            room.openings[index].height = room.openings[index].sillHeight > 0 ? 1 : 1.9
+        }
+        room = try room.validated()
+        var form = ClosetForm.adding(to: room, behind: nil, onWall: "wall-2")
+        #expect(form.problem(in: room) == nil)
+        #expect(form.newDoor(in: room)?.height == min(RoomAnswer.standardDoorHeight, wallHeight))
+        #expect(
+            form.newDoorNote(in: room)
+                == "The new door is \(tall) tall. It stays in the room if the closet is removed later. Say how it opens on "
+                + "the room's checklist.")
+        let answer = try #require(form.answer(in: room))
+        #expect(try room.answering(answer).openings.last?.height == min(RoomAnswer.standardDoorHeight, wallHeight))
+        // The note keeps to the wall while a length is being typed, and the ceiling is still checked.
+        form.ceiling.text = "6′ 0″"
+        #expect(
+            form.problem(in: room) == "The ceiling has to be at least as high as the top of the new door (\(tall)).")
+        form.door = .new(wallID: "wall-2", offset: LengthEntry(0), width: LengthEntry(0))
+        #expect(form.newDoorNote(in: room)?.hasPrefix("The new door is \(tall) tall.") == true)
+        #expect(ClosetForm.changing(bedroom.closets![0], in: bedroom).newDoorNote(in: bedroom) == nil)
     }
 
     @Test func freeDoorsLeaveOutEveryDoorAClosetNames() throws {
@@ -207,13 +239,6 @@ struct ClosetFormTests {
         let living = try! fixtureCatalog.room("living-rect").validated()
         // swift-format-ignore: NeverUseForceTry
         let lShaped = try! fixtureCatalog.room("living-l-shaped").validated()
-        var low = living
-        low.ceilingHeight = 1.98
-        for index in low.walls.indices { low.walls[index].height = 1.98 }
-        for index in low.openings.indices { low.openings[index].height = low.openings[index].sillHeight > 0 ? 1 : 1.9 }
-        // 2 mm under the new door, so both read 6′ 8″.
-        var barelyLow = low
-        for index in barelyLow.walls.indices { barelyLow.walls[index].height = 2.03 }
 
         func change(_ name: String, _ words: String, _ edit: (inout ClosetForm) -> Void) -> BadEntry {
             var form = ClosetForm.changing(bedroom.closets![0], in: bedroom)
@@ -248,8 +273,6 @@ struct ClosetFormTests {
             change("no ceiling", "Enter the ceiling as a length, such as 2′ 0″.") { $0.ceiling.text = "8" },
             add("no offset", offset: "x", "Enter the distance from the wall's start as a length, such as 2′ 0″."),
             add("zero door", doorWidth: "0″", "Enter the door width as a length, such as 2′ 0″."),
-            add("a wall lower than the door", to: low, "The new door is 6′ 8″ tall, higher than wall-2 (6′ 6″)."),
-            add("a wall a hair lower than the door", to: barelyLow, "The new door is 6′ 8″ tall, higher than wall-2."),
             add("past the wall's end", offset: "12′ 0″", "The door doesn't fit on wall-2, which is 14′ 0″ long."),
             add("over a window", on: "wall-1", "The door would overlap window-1."),
             change(

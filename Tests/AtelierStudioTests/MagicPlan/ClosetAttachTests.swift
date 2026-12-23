@@ -132,9 +132,14 @@ struct ClosetAttachTests {
         var record = try create(ClosetSamples.hallPlan(), in: setup)
         record.rooms[0].adjoining?[0].closet.ceilingHeight = 1.9
         try setup.library.save(record)
-        let added = try addHall(record, in: setup)
+        let (added, notAttached) = try setup.library.addReporting(
+            0, of: record.id, name: "Upper Hall", ceilingHeight: 2.5, roomType: .other, closets: nil)
         let store = try setup.house.store(forRoom: added.slug)
         #expect(try store.room().closets == nil)
+        // The log keeps meters; what a person reads has none.
+        let said = try #require(notAttached.first)
+        #expect(said.hasPrefix("Closet was not attached: The ceiling has to be at least as high as the top of "))
+        #expect(said.hasSuffix("(6′ 8½″). If the door's height is wrong, correct that instead."))
         let note = try setup.library.record(record.id).rooms[0].log.entries.last?.message
         #expect(note?.hasPrefix("Closet was not attached: ") == true)
         let words = "is 1.90 m, below the top of opening"
@@ -142,7 +147,8 @@ struct ClosetAttachTests {
         #expect {
             try setup.library.attach(1, of: record.id, toRoom: added.slug, at: date)
         } throws: { error in
-            (error as? ImportLibraryError)?.description.contains(words) == true
+            (error as? ImportLibraryError)?.description.hasSuffix(
+                "(6′ 8½″). If the door's height is wrong, correct that instead.") == true
         }
         #expect(try store.room().closets == nil && store.history().isEmpty)
     }
@@ -173,9 +179,9 @@ struct ClosetAttachTests {
         #expect {
             try attach()
         } throws: { error in
-            (error as? ImportLibraryError)?.description.contains(
-                "is 2.40 m, below the top of opening '\(doorID)' (2.45 m)")
-                == true
+            (error as? ImportLibraryError)?.description
+                == "The closet was not attached: The ceiling has to be at least as high as the top of \(doorID) "
+                + "(8′ ½″). If the door's height is wrong, correct that instead."
         }
         let bare = try store.room()
         #expect(bare.closets == nil)

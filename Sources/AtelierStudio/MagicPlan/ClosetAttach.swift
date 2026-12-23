@@ -58,6 +58,13 @@ extension FoundRoom {
     }
 }
 
+/// A proposed closet its room refused: why, in the answer's own words for the log, and in words for a person.
+struct RefusedCloset {
+    var proposal: ClosetProposal
+    var reason: String
+    var words: String
+}
+
 extension ImportRecord {
     /// The found room's name, for words about it.
     func name(ofRoom index: Int) -> String {
@@ -202,18 +209,22 @@ extension ImportLibrary {
     /// `room` with each proposal attached in turn, the closets' IDs in it, and why any was left out.
     static func attaching(_ proposals: [ClosetProposal], to room: Room) -> (
         room: Room, attached: [(proposal: ClosetProposal, closetID: String)],
-        refused: [(proposal: ClosetProposal, reason: String)]
+        refused: [RefusedCloset]
     ) {
         var room = room
         var attached: [(proposal: ClosetProposal, closetID: String)] = []
-        var refused: [(proposal: ClosetProposal, reason: String)] = []
+        var refused: [RefusedCloset] = []
         for proposal in proposals {
             let closetID = room.nextClosetID
             do throws(RoomAnswerError) {
                 room = try room.answering(.addCloset(proposal.closet, door: nil))
                 attached.append((proposal, closetID))
             } catch {
-                refused.append((proposal, error.description))
+                refused.append(
+                    RefusedCloset(
+                        proposal: proposal, reason: error.description,
+                        words: ClosetText.refusal(
+                            error, of: proposal.closet, in: room, otherwise: ClosetText.cannotBeAttached)))
             }
         }
         return (room, attached, refused)
@@ -231,7 +242,11 @@ extension ImportLibrary {
         do throws(RoomAnswerError) {
             answered = try room.answering(answer, reservingClosetIDs: reserved)
         } catch {
-            throw .answer(error)
+            guard case .invalid = error else { throw .answer(error) }
+            throw .closetRefused(
+                ClosetText.notAttached(
+                    closet.name ?? "The closet",
+                    reason: ClosetText.refusal(error, of: closet, in: room, otherwise: ClosetText.cannotBeAttached)))
         }
         do throws(ProjectStoreError) {
             let variant = try store.manifest().activeVariant

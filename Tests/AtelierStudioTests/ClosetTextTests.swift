@@ -76,7 +76,8 @@ struct ClosetTextTests {
                 == "No door to another room was found. Add it as a room.")
         #expect(
             ClosetText.removeNote
-                == "Its doors stay in the room. You can't undo this here, but you can attach it again.")
+                == "Its doors stay in the room. You can't undo this here. You can add the closet again, or attach it again "
+                + "if it came from an imported room.")
     }
 
     @Test func improveSaysAClosetComesFirst() {
@@ -108,7 +109,9 @@ struct ClosetTextTests {
         #expect(ClosetText.sheetTitle(changing: nil) == "Add a Closet")
         #expect(ClosetText.sheetTitle(changing: closet) == "Change closet-1")
         #expect(ClosetText.leftNote == "Seen from inside the room, facing the closet.")
-        #expect(ClosetText.newDoorNote == "The new door is 6′ 8″ tall. Say how it opens on the room's checklist.")
+        #expect(
+            ClosetText.addHelp
+                == "Draw a closet behind one of the room's walls. This can't be undone, but the closet can be removed.")
         #expect(
             ClosetText.notARectangle
                 == "This closet isn't a rectangle square to its wall, so its shape can't be changed here. You can rename "

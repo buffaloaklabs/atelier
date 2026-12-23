@@ -65,8 +65,9 @@
     }
 
     extension StudioModel {
-        /// Opens the closet sheet as `launch` asks, or says that the room has nothing by that ID.
+        /// Opens the closet sheet as `launch` asks, or says that it could not, unless the sheet said why itself.
         func openClosetSheet(for launch: ClosetSheetLaunch) {
+            let earlier = notice
             let room = session?.room.room
             switch launch.action {
             case .change(let closetID): openClosetSheet(changing: closetID)
@@ -77,7 +78,9 @@
                     openClosetSheet(adding: launch.target)
                 }
             }
-            if closetSheet == nil { notice = Notice(message: "The closet sheet could not be opened over this room.") }
+            if closetSheet == nil && notice == earlier {
+                notice = Notice(message: "The closet sheet could not be opened over this room.")
+            }
         }
     }
 #endif

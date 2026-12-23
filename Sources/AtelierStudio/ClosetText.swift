@@ -64,7 +64,9 @@ public enum ClosetText {
         "Remove \(title(closet)) from the room?"
     }
 
-    public static let removeNote = "Its doors stay in the room. You can't undo this here, but you can attach it again."
+    public static let removeNote =
+        "Its doors stay in the room. You can't undo this here. You can add the closet again, or attach it again if it came "
+        + "from an imported room."
 
     /// How many of a layout's items stand in a closet: "No items", "1 item", "2 items".
     public static func itemCount(_ count: Int) -> String {
@@ -169,10 +171,15 @@ public enum ClosetText {
         "\(opening.id) · \(Length.feetAndInches(opening.width)) on \(opening.wallID)"
     }
 
+    public static let addHelp =
+        "Draw a closet behind one of the room's walls. This can't be undone, but the closet can be removed."
     public static let leftNote = "Seen from inside the room, facing the closet."
-    public static let newDoorNote =
-        "The new door is \(Length.feetAndInches(RoomAnswer.standardDoorHeight)) tall. Say how it opens on the room's "
-        + "checklist."
+    /// Under a new door's fields: "The new door is 6′ 8″ tall. It stays in the room if the closet is removed later. …"
+    static func newDoorNote(height: Double) -> String {
+        "The new door is \(Length.feetAndInches(height)) tall. It stays in the room if the closet is removed later. Say "
+            + "how it opens on the room's checklist."
+    }
+
     public static let notARectangle =
         "This closet isn't a rectangle square to its wall, so its shape can't be changed here. You can rename it and set "
         + "its ceiling."
@@ -183,13 +190,6 @@ public enum ClosetText {
     /// "Enter the depth as a length, such as 2′ 0″."
     static func enterLength(_ field: String) -> String {
         "Enter the \(field) as a length, such as 2′ 0″."
-    }
-
-    /// "The new door is 6′ 8″ tall, higher than wall-2 (6′ 6″)." The wall's height is left out when it would read the same.
-    static func newDoorTooTall(_ door: NewClosetDoor, for wall: Wall) -> String {
-        let tall = Length.feetAndInches(door.height)
-        let height = Length.feetAndInches(wall.height)
-        return "The new door is \(tall) tall, higher than \(wall.id)\(height == tall ? "" : " (\(height))")."
     }
 
     /// "The door doesn't fit on wall-2, which is 12′ 0″ long." The length is rounded down to the half inch, so it is never
@@ -249,6 +249,25 @@ public enum ClosetText {
             + "it. Move \(count == 1 ? "it" : "them") first."
     }
 
+    /// Why the room refused `closet` outside the sheet, on the checklist or while attaching it: the ceiling's sentence when
+    /// that is the reason, `otherwise` for validation's other words, else the answer's own (decision 1430). The door may be
+    /// the wrong number there, not the ceiling.
+    public static func refusal(
+        _ error: RoomAnswerError, of closet: Closet, in room: Room, otherwise: String = cannotBeSaved
+    ) -> String {
+        guard case .invalid = error else { return error.description }
+        if let opening = closet.openingAboveCeiling(in: room) {
+            let sentence = ceilingBelow(
+                opening.id, top: opening.sillHeight + opening.height,
+                typed: Length.feetAndInches(closet.ceilingHeight))
+            return "\(sentence) If the door's height is wrong, correct that instead."
+        }
+        return closet.ceilingHeight > RoomAnswer.highestCeiling ? ceilingTooHigh : otherwise
+    }
+
+    /// Why a closet was not attached when validation refuses it for more than its ceiling.
+    static let cannotBeAttached = "The closet doesn't fit behind the room's door as they are drawn."
+
     /// Why the room refused a closet: the answer's own words, unless they are validation's, which name a path in the room's
     /// file and give meters.
     public static func refusal(_ error: RoomAnswerError) -> String {
@@ -269,6 +288,9 @@ public enum ClosetText {
     /// The room's files could not be read or written, with no path.
     public static let cannotReachRoom =
         "The room couldn't be saved. Check that the house's folder is there and can be written to, then try again."
+
+    /// The room holds the closet, and neither its history line nor the earlier room could be written.
+    public static let savedWithoutHistory = "The closet was saved, but its history line may be missing."
 
     /// Why the sheet does not open now.
     public static let editBeingSaved = "An edit is still being saved. Open the closet again in a moment."

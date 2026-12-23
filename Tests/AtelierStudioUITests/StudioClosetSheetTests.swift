@@ -3,6 +3,7 @@
     import AtelierCore
     import Foundation
     import SwiftUI
+    import Synchronization
     import Testing
 
     @testable import AtelierStudio
@@ -249,22 +250,63 @@
             let before = try room("bedroom-closets")
             model.openClosetSheet(changing: "closet-1")
             let answer = try answer(model) { $0.name = "Linen closet" }
-            // The main actor runs these three in order, each to where it waits, before the edit's commit starts.
-            let edit = Task { await model.apply(.lock(itemID: "bed-1")) }
-            let save = Task { await model.saveCloset(answer) }
-            let leave = Task {
-                #expect(model.isAnswering && model.queuedCommitCount == 1)
-                model.closeClosetSheet()
-                if isReplaced {
-                    model.closetSheet = .init(id: UUID(), slug: "bedroom-closets", room: before, closetID: "closet-2")
-                }
+            // Each runs at once to where it waits, so nothing here gives up the main actor before the sheet is gone.
+            let edit = Task.immediate { await model.apply(.lock(itemID: "bed-1")) }
+            let save = Task.immediate { await model.saveCloset(answer) }
+            #expect(model.isAnswering && model.queuedCommitCount == 1)
+            model.closeClosetSheet()
+            if isReplaced {
+                model.closetSheet = .init(id: UUID(), slug: "bedroom-closets", room: before, closetID: "closet-2")
             }
-            await leave.value
             #expect(await save.value == false)
             _ = await edit.value
             #expect(try room("bedroom-closets") == before)
             #expect(model.closetSheet?.closetID == (isReplaced ? "closet-2" : nil))
             #expect(model.closetSheet?.refusal == nil)
+        }
+
+        /// The history's write fails, and so does putting the earlier room back: the closet is in the room all the same.
+        /// With `isUnreadable` the room cannot be read again either.
+        private final class FailingHistory: FileCoordinating {
+            struct Refused: Error {}
+            let isUnreadable: Bool
+            private let roomWrites = Mutex(0)
+
+            init(isUnreadable: Bool) {
+                self.isUnreadable = isUnreadable
+            }
+
+            func coordinateWriting(at url: URL, _ body: (URL) throws -> Void) throws {
+                guard url.lastPathComponent == "room.json" else { throw Refused() }
+                let isFirst = roomWrites.withLock {
+                    $0 += 1
+                    return $0 == 1
+                }
+                if isFirst { return try body(url) }
+                if isUnreadable { try Data("not a room".utf8).write(to: url) }
+                throw Refused()
+            }
+        }
+
+        @Test(arguments: [false, true])
+        func aClosetSavedWithoutItsHistoryIsSaidToBeSaved(isUnreadable: Bool) async throws {
+            let coordinator = FailingHistory(isUnreadable: isUnreadable)
+            let model = StudioModel(house: House(url: house.url, coordinator: coordinator), playbook: nil)
+            model.selectRoom("bedroom-closets")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            model.openClosetSheet(changing: "closet-1")
+            let isSaved = await model.saveCloset(try answer(model) { $0.name = "Linen closet" })
+            #expect(isSaved == !isUnreadable)
+            let words = "The closet was saved, but its history line may be missing."
+            #expect(model.notice?.message == words)
+            if isUnreadable {
+                #expect(model.closetSheet?.refusal == words)
+            } else {
+                #expect(model.closetSheet == nil)
+                #expect(try room("bedroom-closets").closet("closet-1")?.name == "Linen closet")
+                #expect(model.session?.room.room == (try room("bedroom-closets")))
+            }
         }
 
         @Test func everyOpenLayoutTakesTheSavedRoom() async throws {
@@ -359,6 +401,65 @@
             #expect(model.closetSheet == nil)
         }
 
+        /// The checklist's Closet ceiling row and an attach say a low ceiling as the sheet does, with no path and no
+        /// meters (decision 1430).
+        @Test func theChecklistRefusesALowCeilingInWords() async throws {
+            let model = await model(room: "living-rect")
+            model.annotateRoom("bedroom-closets", row: "closet-closet-1")
+            let before = try room("bedroom-closets")
+            var closet = try #require(before.closet("closet-1"))
+            for (height, words) in [
+                (
+                    1.9,
+                    "The ceiling has to be at least as high as the top of closetDoor-1 (6′ 8″). If the door's height is "
+                        + "wrong, correct that instead."
+                ), (11, "The ceiling can't be higher than 32′ 9½″."),
+            ] {
+                closet.ceilingHeight = height
+                await model.answer(.setCloset(closet))
+                #expect(model.notice?.message == words)
+            }
+            closet.ceilingHeight = 2.44
+            closet.outline = closet.outline.map { $0 + Vec2(x: -1, z: 0) }
+            await model.answer(.setCloset(closet))
+            #expect(model.notice?.message == ClosetText.cannotBeSaved)
+            #expect(try room("bedroom-closets") == before)
+        }
+
+        @Test func anAttachRefusesALowCeilingInWords() async throws {
+            let model = try await importHall(closetCeiling: 2.3)
+            let record = try #require(model.importReview?.record.id)
+            await model.addFoundRoom(
+                try index(of: "Made-up Hall", in: model), name: "Upper Hall", ceilingHeight: 2.5, roomType: .other,
+                closets: [])
+            model.openImport(record)
+            let closet = try index(of: "Closet", in: model)
+            await model.addFoundRoom(closet, name: "Coats", ceilingHeight: 2.3, roomType: .other)
+            // The hall's side of the door is measured taller than the closet.
+            let hall = try room("upper-hall")
+            for opening in hall.openings {
+                try writeElsewhere(
+                    .measurement(openingID: opening.id, sillHeight: nil, height: 2.4384), to: "upper-hall")
+            }
+            model.endImport()
+            await model.waitForVariants()
+            await model.requestClosetAttach("coats")
+            let request = try #require(model.closetAttachRequest)
+            await model.attachRoomAsCloset(
+                request, to: try #require(request.candidates.first), removingRoom: false)
+            let message = try #require(model.notice?.message)
+            #expect(message.hasPrefix("Coats was not attached: The ceiling has to be at least as high as the top of "))
+            #expect(message.hasSuffix("(8′ 0″). If the door's height is wrong, correct that instead."))
+            #expect(!message.contains("/") && !message.contains(" m"))
+            #expect(try room("upper-hall").closets == nil)
+            // The found room's own Attach to… says the same.
+            model.openImport(record)
+            await model.attachFoundRoom(closet, toRoom: "upper-hall")
+            #expect(
+                model.notice?.message.hasSuffix("(8′ 0″). If the door's height is wrong, correct that instead.") == true
+            )
+        }
+
         /// A found room is no house room yet, so nothing can be written to it.
         @Test func noSheetOpensOverAFoundRoom() async throws {
             let model = try await importHall(closetCeiling: 2.4)
@@ -419,9 +520,8 @@
         /// A queued change of the room's type would leave the sheet over a room that is no longer the stored one.
         @Test func noSheetOpensWhileAnEditIsQueued() async throws {
             let model = await model(room: "bedroom-closets")
-            let edit = Task { await model.apply(.lock(itemID: "bed-1")) }
-            // The edit runs first, to where it waits for its commit.
-            await Task.yield()
+            // The edit runs at once to where it waits for its commit.
+            let edit = Task.immediate { await model.apply(.lock(itemID: "bed-1")) }
             #expect(model.queuedCommitCount == 1)
             model.openClosetSheet(changing: "closet-1")
             #expect(model.closetSheet == nil)
@@ -448,6 +548,16 @@
             for missing in [ClosetSheetLaunch(.change("closet-9")), ClosetSheetLaunch(.add, target: "wall-9")] {
                 #expect(open(missing) == nil && model.notice != nil)
             }
+        }
+
+        /// The sheet's own reason for staying shut is not written over.
+        @Test func aLaunchKeepsTheReasonTheSheetGave() async throws {
+            let model = await model(room: "bedroom-closets")
+            let edit = Task.immediate { await model.apply(.lock(itemID: "bed-1")) }
+            model.openClosetSheet(for: ClosetSheetLaunch(.change("closet-1")))
+            #expect(model.closetSheet == nil)
+            #expect(model.notice?.message == ClosetText.editBeingSaved)
+            _ = await edit.value
         }
 
         @Test func anOpenSheetHoldsTheOtherSheetsOff() async throws {

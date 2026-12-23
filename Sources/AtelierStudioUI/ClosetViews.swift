@@ -152,6 +152,8 @@
         let room: Room
         let layout: AtelierCore.Layout
         @State private var isShown = false
+        /// The closet Change… was pressed for: its sheet opens once the popover has gone, never over it.
+        @State private var changing: String?
 
         var body: some View {
             let closets = room.closets ?? []
@@ -161,7 +163,12 @@
                         .controlSize(.small)
                         .popover(isPresented: $isShown, arrowEdge: .leading) {
                             ClosetsList(room: room, layout: layout, canChange: model.canEditClosets) { closetID in
+                                changing = closetID
                                 isShown = false
+                            }
+                            .onDisappear {
+                                guard let closetID = changing else { return }
+                                changing = nil
                                 model.openClosetSheet(changing: closetID)
                             }
                         }
@@ -171,7 +178,7 @@
                 Button("Add a Closet…") { model.openClosetSheet() }
                     .controlSize(.small)
                     .disabled(!model.canEditClosets)
-                    .help("Draw a closet behind one of the room's walls. This can't be undone, but it can be removed.")
+                    .help(ClosetText.addHelp)
             }
         }
     }

@@ -248,7 +248,12 @@
             do {
                 answered = try state.room.answering(answer)
             } catch {
-                notice = Notice(message: error.description)
+                // A closet's ceiling, from its To Measure row, in words with no path and no meters (decision 1430).
+                let words =
+                    if case .setCloset(let closet) = answer {
+                        ClosetText.refusal(error, of: closet, in: state.room)
+                    } else { error.description }
+                notice = Notice(message: words)
                 return
             }
             await waitForQueuedCommits()
