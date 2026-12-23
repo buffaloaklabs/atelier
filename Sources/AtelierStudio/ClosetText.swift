@@ -118,6 +118,12 @@ public enum ClosetText {
             + "brought in."
     }
 
+    /// The same for a closet whose plan cannot be read, as when iCloud has not brought it: "Made-up Closet's plan could
+    /// not be read, so its built-ins could not be checked."
+    static func builtInsNotChecked(_ name: String) -> String {
+        "\(name)'s plan could not be read, so its built-ins could not be checked."
+    }
+
     static func builtInCount(_ count: Int) -> String {
         "\(count) built-in\(count == 1 ? "" : "s")"
     }

@@ -899,14 +899,119 @@ struct ClosetAttachTests {
         #expect(
             try attach(false)
                 == "Made-up Closet's 2 built-ins were not brought in, since a closet can't hold any. They stay in that "
-                + "room.")
+                + "room. " + ClosetSamples.cabinetsLeft)
         #expect(
             try attach(true)
                 == "Made-up Closet's 2 built-ins were not brought in, since a closet can't hold any. They stay in its "
-                + "package, in the Trash.")
+                + "package, in the Trash. " + ClosetSamples.cabinetsLeft)
         #expect(
             FileManager.default.fileExists(
                 atPath: setup.directory.appending(path: "Trash/\(closet).atelier/room.json").path))
+    }
+
+    /// The plan's sentence is said beside the room's own only when the plan has more than the room took.
+    @Test func thePlansBuiltInsAreSaidWhenTheyAreMore() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        var export = ClosetSamples.cabinetPlan()
+        export.floors[0].rooms[1].furniture.removeAll { !["mu-inside-1", "mu-inside-2"].contains($0.uid) }
+        let record = try create(export, in: setup)
+        _ = try addHall(record, in: setup, closets: [])
+        let closet = try addMadeUpCloset(record, in: setup, features: ["mu-inside-1", "mu-inside-2"])
+        let said =
+            "Made-up Closet has 2 base cabinets in its plan. A closet can't hold built-ins, so they are not brought in."
+        #expect(HouseClosetAttach.planBuiltIns(of: closet, beyond: 2, imports: setup.library) == nil)
+        #expect(HouseClosetAttach.planBuiltIns(of: closet, beyond: 1, imports: setup.library) == said)
+        #expect(HouseClosetAttach.planBuiltIns(of: closet, beyond: 0, imports: setup.library) == said)
+        #expect(HouseClosetAttach.planBuiltIns(of: "made-up-gone", beyond: 0, imports: setup.library) == nil)
+        let outcome = try HouseClosetAttach.attach(
+            closet, to: try #require(candidates(closet, in: setup).first), removingRoom: false, house: setup.house,
+            imports: setup.library, trash: trash(in: setup), at: date)
+        #expect(
+            outcome.builtInsLeft
+                == "Made-up Closet's 2 built-ins were not brought in, since a closet can't hold any. They stay in that "
+                + "room.")
+    }
+
+    /// A plan that cannot be read, or that iCloud has not brought, is not a closet without cabinets.
+    @Test func aPlanThatCannotBeReadIsSaid() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.cabinetPlan(), in: setup)
+        let file = setup.library.url.appending(path: record.id).appending(path: "plan.xml")
+        let stored = try Data(contentsOf: file)
+        try Data("not a plan".utf8).write(to: file)
+        let unread = "Made-up Closet's plan could not be read, so its built-ins could not be checked."
+        #expect(setup.library.builtInsLeft(in: record, at: [1]) == [1: unread])
+        let added = try setup.library.addReporting(
+            0, of: record.id, name: "Made-up Hall", ceilingHeight: 2.5, roomType: .other, closets: nil)
+        #expect(added.builtInsLeft == [unread] && added.notAttached.isEmpty)
+        #expect(try said(record, in: setup) == [unread])
+        let closet = try addMadeUpCloset(record, in: setup)
+        #expect(HouseClosetAttach.planBuiltIns(of: closet, beyond: 5, imports: setup.library) == unread)
+        try FileManager.default.removeItem(at: file)
+        #expect(setup.library.builtInsLeft(in: record, at: [1]) == [1: unread])
+        // Read by the time it is attached to another room, it says what it has, in place of that.
+        try stored.write(to: file)
+        #expect(setup.library.builtInsLeft(in: record, at: [1]) == [1: ClosetSamples.cabinetsLeft])
+        let store = try setup.house.store(forRoom: added.room.slug)
+        let room = try store.room()
+        let answer = RoomAnswer.removeCloset(closetID: "closet-1")
+        try store.replaceRoom(
+            with: try room.answering(answer), expecting: room,
+            recording: HistoryEntry(timestamp: date, variant: "layout", roomAnswer: answer, actor: .user))
+        try setup.library.attach(1, of: record.id, toRoom: added.room.slug, at: date)
+        #expect(try said(record, in: setup) == [ClosetSamples.cabinetsLeft])
+    }
+
+    /// The note is about an attachment, so it goes with the last one: the closet taken off, or the room deleted.
+    @Test func theNoteGoesWithTheLastAttachment() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let id = try create(ClosetSamples.cabinetPlan(), in: setup).id
+        let hall = try addHall(try setup.library.record(id), in: setup).slug
+        var record = try setup.library.record(id)
+        #expect(try said(record, in: setup) == [ClosetSamples.cabinetsLeft])
+        let attached = record
+        record.rooms[1].attach(ClosetAttachment(slug: "made-up-den", closetID: "closet-4", ceilingUnconfirmed: false))
+        try setup.library.save(record)
+        try setup.library.detach(["closet-4"], fromRoom: "made-up-den")
+        #expect(try said(record, in: setup) == [ClosetSamples.cabinetsLeft])
+        try setup.library.detach(["closet-1"], fromRoom: hall)
+        #expect(try said(record, in: setup).isEmpty)
+        #expect(try setup.library.record(id).rooms[1].attachments == nil)
+        try setup.library.save(attached)
+        _ = try setup.library.release(hall)
+        #expect(try said(record, in: setup).isEmpty)
+    }
+
+    /// Two closets with cabinets added with their room: both are said, each in its own log (decision 1380).
+    @Test func twoClosetsWithCabinetsAreBothSaid() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        var export = ClosetSamples.cabinetPlan()
+        export.floors[0].rooms[0].items.append(
+            Export.ItemSpec(element: .door, symbolID: "doorhinged", wallIndex: 3, u: 0.5, width: 0.8, uid: "west-1"))
+        var pantry = export.floors[0].rooms[1]
+        pantry.label = "Made-up Pantry"
+        pantry.uid = "made-up-pantry"
+        pantry.origin = Vec2(x: -2.12, z: 0)
+        pantry.furniture = [
+            .plain("basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: Vec2(x: 0.3, z: 2.7), uid: "mu-pantry")
+        ]
+        export.floors[0].rooms.append(pantry)
+        let record = try create(export, in: setup)
+        let added = try setup.library.addReporting(
+            0, of: record.id, name: "Made-up Hall", ceilingHeight: 2.5, roomType: .other, closets: nil)
+        let pantryLeft =
+            "Made-up Pantry has 1 base cabinet in its plan. A closet can't hold built-ins, so it is not brought in."
+        #expect(added.notAttached.isEmpty)
+        #expect(added.builtInsLeft.sorted() == [ClosetSamples.cabinetsLeft, pantryLeft])
+        #expect(try setup.house.store(forRoom: added.room.slug).room().closets?.count == 2)
+        let logs = try setup.library.record(record.id).rooms.map { room in
+            room.log.warnings.map(\.message).filter { $0.contains("built-in") }
+        }
+        #expect(logs == [[], [ClosetSamples.cabinetsLeft], [pantryLeft]])
     }
 
     /// An update's review and Find Built-Ins say it of each closet the room holds, and offer and remove nothing.

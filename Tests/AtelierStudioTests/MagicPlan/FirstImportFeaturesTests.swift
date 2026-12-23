@@ -67,8 +67,31 @@ struct FirstImportFeaturesTests {
             #expect(lines[0].hasPrefix("Base cabinet against \(wall), "))
             #expect(lines[1].contains(" · slid 0′ 1″ back inside"))
             #expect(lines.indices.filter { lines[$0].contains("slid") } == [1])
-            #expect(lines.indices.filter { lines[$0].contains(" · height assumed") } == [3])
+            #expect(lines.indices.filter { lines[$0].contains(" · height to confirm") } == [3])
             #expect(lines.indices.filter { lines[$0].contains(" · hung at 4′ 6″, to confirm") } == [5, 6, 7])
+        }
+    }
+
+    /// The Add sheet's line and the review's box say what was assumed of an object in the same words.
+    @Test func theAddSheetAndTheReviewSayTheSameOfAnObject() throws {
+        try withLibrary { library, directory in
+            let record = try create(try cabinets(), in: library, directory)
+            let reading = library.features(of: 0, in: record.id)
+            let slug = try library.add(
+                0, of: record.id, name: "Made-up Kitchen", ceilingHeight: record.rooms[0].room.ceilingHeight,
+                roomType: .other
+            ).slug
+            let plan = try BuiltInsFinder.review(forRoom: slug, house: library.house).plan
+            func said(_ line: String) -> [String] {
+                line.components(separatedBy: " · ").filter {
+                    $0.hasPrefix("slid ") || $0.hasSuffix("to confirm") || $0.contains("assumed")
+                }
+            }
+            #expect(plan.proposals.map(\.id) == reading.proposals.map(\.id))
+            let lines = reading.proposals.map { said(FeatureProposalGroups.line(for: $0, in: record.rooms[0].room)) }
+            #expect(plan.proposals.map { said(RoomUpdateText.label($0, in: plan)) } == lines)
+            #expect(lines[1] == ["slid 0′ 1″ back inside"] && lines[3] == ["height to confirm"])
+            #expect(lines[5] == ["hung at 4′ 6″, to confirm"])
         }
     }
 

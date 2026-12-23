@@ -11,15 +11,19 @@
         var name: String
         var candidates: [HouseClosetAttach.Candidate]
         var contents: HouseClosetAttach.Contents
+        /// What is said of its plan's built-ins when they are more than the room holds (decision 1380).
+        var planBuiltIns: String?
     }
 
     extension ClosetAttachRequest {
         /// What the house and its imports say now, read from disk.
         init(slug: String, name: String, house: House, imports: ImportLibrary) {
+            let contents = HouseClosetAttach.contents(of: slug, house: house)
             self.init(
                 slug: slug, name: name,
                 candidates: HouseClosetAttach.candidates(for: slug, house: house, imports: imports),
-                contents: HouseClosetAttach.contents(of: slug, house: house))
+                contents: contents,
+                planBuiltIns: HouseClosetAttach.planBuiltIns(of: slug, beyond: contents.builtIns, imports: imports))
         }
     }
 
@@ -40,6 +44,8 @@
             /// What each found room that can be a closet would leave behind, by its index (decision 1380), read from the
             /// plan once per import.
             var builtInsLeft: [Int: String] = [:]
+            /// Whether that plan could be read; one that could not is read again when the import changes.
+            var isPlanRead = true
         }
 
         // MARK: The import mode
@@ -58,7 +64,9 @@
             }
             let record = review.record
             let roomNames = Dictionary(rooms.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-            var read = FoundClosets(checked: foundClosets.checked, builtInsLeft: foundClosets.builtInsLeft)
+            var read = FoundClosets(
+                checked: foundClosets.checked, builtInsLeft: foundClosets.builtInsLeft,
+                isPlanRead: foundClosets.isPlanRead)
             read.marks = RoomUpdateMatcher.attachedClosets(record: record, rooms: updatableRooms)
             read.attached = Set(read.marks.keys)
             let recorded = imports.flatMap(\.rooms).flatMap { $0.attachments ?? [] }
@@ -92,6 +100,18 @@
                 }
             }
             foundClosets = read
+            // The plan may be there by now.
+            if !read.isPlanRead { startReadingClosetBuiltIns(record) }
+        }
+
+        /// Reads what the closets of `record` leave behind after any read already started, which
+        /// `importFurnitureRead` is.
+        private func startReadingClosetBuiltIns(_ record: ImportRecord) {
+            let previous = importFurnitureRead
+            importFurnitureRead = Task { [weak self] in
+                await previous?.value
+                await self?.readClosetBuiltIns(record)
+            }
         }
 
         /// Reads, off the main actor, what the rooms of `record` that can be closets leave behind.
@@ -99,11 +119,12 @@
             guard record.kind == .magicPlan else { return }
             let library = importLibrary
             let indices = Set(record.rooms.flatMap { ($0.adjoining ?? []).map(\.foundIndex) }).sorted()
-            let left = await Task.detached(priority: .userInitiated) {
-                library.builtInsLeft(in: record, at: indices)
+            let read = await Task.detached(priority: .userInitiated) {
+                library.readBuiltInsLeft(in: record, at: indices)
             }.value
             guard importReview?.record.id == record.id else { return }
-            foundClosets.builtInsLeft = left
+            foundClosets.builtInsLeft = read.left
+            foundClosets.isPlanRead = read.isPlanRead
         }
 
         /// The adjoining rooms checked for the found room `index`, as indices into its `adjoining`, in order: the

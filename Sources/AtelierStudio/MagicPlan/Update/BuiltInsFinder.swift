@@ -11,7 +11,8 @@ public enum BuiltInsFinderError: Error, Sendable, Equatable, CustomStringConvert
     case planMissing(importID: String)
     /// `importID` is empty when an import record cannot be read and no other names the room.
     case planUnreadable(importID: String)
-    /// The plan is in iCloud with no copy on this Mac.
+    /// The plan, or the record of an import that may be the room's (`importID` is then empty), is in iCloud with no copy
+    /// on this Mac.
     case planNotDownloaded(importID: String)
     case update(RoomUpdateError)
 
@@ -70,7 +71,8 @@ public enum BuiltInsFinder {
         for index in history.indices.reversed() {
             guard let update = history[index].roomUpdate else { continue }
             if wasUndone(
-                update, before: history[(index + 1)...], room: room, slug: slug, store: store, library: library)
+                update, before: history[(index + 1)...], after: history[..<index], room: room, slug: slug, store: store,
+                library: library)
             {
                 continue
             }
@@ -80,18 +82,20 @@ public enum BuiltInsFinder {
             }
             return (record, found)
         }
-        return try adding(slug, room: room, library: library)
+        return try adding(slug, room: room, library: library, isPending: isPending)
     }
 
     /// Whether the update `line` records was undone when it failed, its line left behind (decisions 1051 and 1081): its
-    /// import is not marked as updating the room, and the room is the one the update kept as the room before it, with
-    /// the answers of `later`, the lines after it, given to that. Undecided, it stands.
+    /// import is not marked as updating the room, or a line of `earlier` may have marked it, and the room is the one the
+    /// update kept as the room before it, with the answers of `later`, the lines after it, given to that. Undecided, it
+    /// stands.
     private static func wasUndone(
-        _ line: RoomUpdateRecord, before later: ArraySlice<HistoryEntry>, room: Room, slug: String, store: ProjectStore,
-        library: ImportLibrary
+        _ line: RoomUpdateRecord, before later: ArraySlice<HistoryEntry>, after earlier: ArraySlice<HistoryEntry>,
+        room: Room, slug: String, store: ProjectStore, library: ImportLibrary
     ) -> Bool {
         guard let record = try? library.record(line.importID),
-            !record.rooms.contains(where: { $0.status == .updated(slug: slug) }),
+            !record.rooms.contains(where: { $0.status == .updated(slug: slug) })
+                || earlier.contains(where: { $0.roomUpdate?.importID == line.importID }),
             line.beforeFile.hasPrefix("room-before-"), !line.beforeFile.contains("/"),
             let data = try? SourceFile.read(store.url.appending(path: line.beforeFile)).data,
             var replayed = try? ContractCoding.decoder.decode(Room.self, from: data).validated()
@@ -116,9 +120,13 @@ public enum BuiltInsFinder {
         } catch .unknownRecord {
             throw .planMissing(importID: id)
         } catch {
-            let file = library.url.appending(path: id).appending(path: ImportLibrary.recordFile)
-            throw isPending(file) ? .planNotDownloaded(importID: id) : .planUnreadable(importID: id)
+            throw isPending(recordFile(id, in: library))
+                ? .planNotDownloaded(importID: id) : .planUnreadable(importID: id)
         }
+    }
+
+    private static func recordFile(_ id: String, in library: ImportLibrary) -> URL {
+        library.url.appending(path: id).appending(path: ImportLibrary.recordFile)
     }
 
     /// The found room of `record` the update `line` read: the one marked with the room's slug among those of its name and
@@ -135,18 +143,21 @@ public enum BuiltInsFinder {
     /// The record that added the room. A room deleted and added again under one name leaves two that say so: the one the
     /// room's own date names, else the newest.
     private static func adding(
-        _ slug: String, room: Room, library: ImportLibrary
+        _ slug: String, room: Room, library: ImportLibrary, isPending: (URL) -> Bool
     ) throws(BuiltInsFinderError) -> (record: ImportRecord, foundIndex: Int) {
-        let (records, problems) = library.records()
+        let (records, unreadable) = library.readRecords()
         let adding = records.filter { $0.kind == .magicPlan }.compactMap { record in
-            record.rooms.firstIndex { $0.status.slug == slug }.map { (record: record, foundIndex: $0) }
+            record.rooms.firstIndex { $0.status == .added(slug: slug) }.map { (record: record, foundIndex: $0) }
         }
         let dated = adding.first {
             abs($0.record.importedAt.timeIntervalSince(room.provenance.capturedAt)) < 1
         }
         if let dated { return dated }
         // The one that cannot be read may be the one that added the room.
-        guard problems.isEmpty else { throw .planUnreadable(importID: "") }
+        guard unreadable.isEmpty else {
+            throw unreadable.contains { isPending(recordFile($0.id, in: library)) }
+                ? .planNotDownloaded(importID: "") : .planUnreadable(importID: "")
+        }
         guard let newest = adding.first else { throw .noImportNamesRoom(slug: slug) }
         return newest
     }

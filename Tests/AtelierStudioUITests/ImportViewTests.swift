@@ -55,11 +55,34 @@
                     == "Named only in MagicPlan")
             #expect(
                 FurnitureRow.summary(try #require(model.importFurniture).plan)
-                    == "16 pieces · 2 types with no kind · 4 left out")
+                    == "9 pieces · 2 types with no kind · 4 left out")
             #expect(
                 FoundRooms.floors(try #require(model.importReview).record).map(\.name) == [
                     "Made-up Floor", "Floor 2", "Made-up Upstairs",
                 ])
+        }
+
+        /// The Furniture row counts what becomes a piece: cabinets and other fixtures are none.
+        @Test func theFurnitureRowCountsPiecesAlone() throws {
+            func item(_ id: String, _ type: String) -> MagicPlanFurniture.Item {
+                MagicPlanFurniture.Item(
+                    furnitureID: id, type: type, floor: "Made-up Floor", room: "Made-up Kitchen", width: 0.6,
+                    depth: 0.6, height: 0.9, idSource: .elementUID, typeSource: .element)
+            }
+            func plan(_ items: [MagicPlanFurniture.Item], catalog: [Piece] = []) -> FurnitureImportPlan {
+                FurnitureImportPlan(
+                    furniture: MagicPlanFurniture(items: items, problems: [], reasons: []), catalog: catalog)
+            }
+            let cabinets = [item("mu-1", "basecabinet15.us"), item("mu-2", "islandkitchen")]
+            let none = plan(cabinets)
+            #expect(FurnitureRow.summary(none) == "No pieces" && FurnitureRow.status(none).isEmpty)
+            let one = plan(cabinets + [item("mu-3", "sofa")])
+            #expect(FurnitureRow.summary(one) == "1 piece" && FurnitureRow.status(one) == "1 to add")
+            var sofa = try #require(one.additions.first)
+            sofa.id = "made-up-sofa"
+            let added = plan(cabinets + [item("mu-3", "sofa")], catalog: [sofa])
+            #expect(FurnitureRow.summary(added) == "1 piece · 1 in the catalog")
+            #expect(FurnitureRow.status(added) == "Added")
         }
 
         @Test func aChecklistAndEachEditorLayOut() async throws {

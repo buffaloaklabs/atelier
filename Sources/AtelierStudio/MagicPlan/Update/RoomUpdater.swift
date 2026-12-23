@@ -237,7 +237,7 @@ public enum RoomUpdater {
         furniture.problems = []
         furniture.reasons = []
         let pieces = (try? PieceCatalog(house: house).pieces()) ?? []
-        return FurnitureImportPlan(furniture: furniture, catalog: pieces)
+        return FurnitureImportPlan(furniture: furniture, catalog: pieces, names: SymbolNames(house: house))
     }
 
     /// Applies `review`: the room and the new variants in one store operation (`ProjectStore.updateRoom`), then the

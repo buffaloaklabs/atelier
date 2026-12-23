@@ -69,11 +69,17 @@ public struct ImportLibrary: Sendable {
 
     /// Every record, newest first, and a line for each that could not be read.
     public func records() -> (records: [ImportRecord], problems: [String]) {
+        let read = readRecords()
+        return (read.records, read.unreadable.map { "\($0.id): \($0.error.description)" })
+    }
+
+    /// The same, with the ID of each import whose record cannot be read.
+    func readRecords() -> (records: [ImportRecord], unreadable: [(id: String, error: ImportLibraryError)]) {
         guard PieceCatalog.FileKind.of(url) == .directory,
             let names = try? FileManager.default.contentsOfDirectory(atPath: url.path)
         else { return ([], []) }
         var records: [ImportRecord] = []
-        var problems: [String] = []
+        var unreadable: [(id: String, error: ImportLibraryError)] = []
         // The names file stands beside the imports, and so does iCloud's copy of it (decision 752).
         let copies = ConflictCopies.find(in: url, listed: [], subfolders: []).map(\.lastPathComponent)
             .filter { ConflictCopies.originalName(of: $0) == SymbolNames.fileName }
@@ -82,11 +88,11 @@ public struct ImportLibrary: Sendable {
             do throws(ImportLibraryError) {
                 records.append(try record(name))
             } catch {
-                problems.append("\(name): \(error.description)")
+                unreadable.append((name, error))
             }
         }
         records.sort { ($0.importedAt, $0.id) > ($1.importedAt, $1.id) }
-        return (records, problems)
+        return (records, unreadable)
     }
 
     /// The record `id`.

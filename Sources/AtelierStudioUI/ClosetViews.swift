@@ -238,6 +238,12 @@
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if let inPlan = request.planBuiltIns {
+                        Text(inPlan)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if !removesRoom {
                         Text(ClosetText.itemsStay)
                             .font(.caption)

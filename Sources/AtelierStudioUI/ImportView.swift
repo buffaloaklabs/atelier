@@ -352,7 +352,7 @@
                 HStack {
                     Text("Furniture as owned pieces").font(.callout.weight(.medium))
                     Spacer()
-                    Text(plan.additions.isEmpty ? "Added" : "\(plan.additions.count) to add")
+                    Text(FurnitureRow.status(plan))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -365,9 +365,17 @@
             .background(isSelected ? colors.accent.opacity(0.18) : Color.clear)
         }
 
-        /// "16 pieces · 2 types with no kind · 4 left out".
+        /// "2 to add", "Added" once each is in the catalog, and nothing for a plan without a piece.
+        static func status(_ plan: FurnitureImportPlan) -> String {
+            guard plan.additions.isEmpty else { return "\(plan.additions.count) to add" }
+            return plan.alreadyInCatalog > 0 ? "Added" : ""
+        }
+
+        /// "9 pieces · 2 types with no kind · 4 left out": the furniture that is a piece or becomes one, not cabinets and
+        /// other fixtures.
         static func summary(_ plan: FurnitureImportPlan) -> String {
-            var parts = ["\(plan.furnitureCount) piece\(plan.furnitureCount == 1 ? "" : "s")"]
+            let count = plan.additions.count + plan.alreadyInCatalog
+            var parts = [count == 0 ? "No pieces" : "\(count) piece\(count == 1 ? "" : "s")"]
             if plan.alreadyInCatalog > 0 { parts.append("\(plan.alreadyInCatalog) in the catalog") }
             if !plan.unmapped.isEmpty {
                 parts.append("\(plan.unmapped.count) type\(plan.unmapped.count == 1 ? "" : "s") with no kind")

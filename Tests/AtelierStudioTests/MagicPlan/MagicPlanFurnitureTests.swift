@@ -327,6 +327,25 @@ final class MagicPlanFurnitureTests {
         #expect(try catalog.pieces().count == 10)
     }
 
+    /// A cabinet recognized by its symbol, or only by MagicPlan's catalog name for it, is built in and becomes no piece.
+    @Test func addingFurnitureMakesNoPieceOfACabinet() throws {
+        let catalog = catalog()
+        let library = "furniture-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10"
+        let types = ["basecabinet15.us", "wallcabinet", "islandkitchen", library, "sofa"]
+        let items = types.enumerated().map { index, type in
+            "<furniture uid=\"mu-\(index)\" symbolId=\"\(type)\" width=\"0.9\" depth=\"0.6\" height=\"0.9\"/>"
+        }
+        let furniture = try MagicPlanFurniture.read(planXML: plan(room: items.joined()))
+        #expect(furniture.items.count == 5)
+        let named = FurnitureImportPlan(
+            furniture: furniture, catalog: [], names: SymbolNames([library: "Base Cabinet 15\""]))
+        #expect(named.unmapped.isEmpty && named.notFurniture.map(\.count).reduce(0, +) == 4)
+        #expect(named.furnitureCount == 5)
+        #expect(FurnitureImportPlan(furniture: furniture, catalog: []).unmapped.map(\.type) == [library])
+        #expect(try catalog.addFurniture(named).added.map(\.kind) == [.sofa])
+        #expect(try catalog.pieces().map(\.kind) == [.sofa])
+    }
+
     @Test func aPlanMadeBeforeAnotherAddAddsNothingTwice() throws {
         let catalog = catalog()
         let furniture = try MagicPlanFurniture.read(planXML: traps())

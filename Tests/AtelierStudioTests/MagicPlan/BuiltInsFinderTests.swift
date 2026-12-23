@@ -419,6 +419,57 @@ struct BuiltInsFinderTests {
         #expect(try sourceID(fixture) == fixture.beforeID)
     }
 
+    /// The older plan applied, the newer one applied before it and tried again after it: undone, the second try names
+    /// nothing, though the first left its import marked.
+    @Test func anUndoneRepeatNamesNoPlan() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        _ = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
+        let older = try RoomUpdater.review(
+            record: try fixture.library.record(fixture.beforeID),
+            match: RoomUpdateMatch(foundIndex: 0, slug: fixture.slug, how: .importRecord), house: fixture.house)
+        _ = try RoomUpdater.apply(older, house: fixture.house)
+        let roomFile = try fixture.store.url.appending(path: "room.json")
+        let earlier = try bytes(roomFile)
+        _ = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
+        // It stands: the newer plan is the room's.
+        #expect(try bytes(roomFile) != earlier)
+        #expect(try sourceID(fixture) == fixture.afterRecord.id)
+        try earlier.write(to: roomFile)
+        let marked = try fixture.library.record(fixture.afterRecord.id).rooms.map(\.status)
+        #expect(marked.contains(.updated(slug: fixture.slug)))
+        #expect(try fixture.store.history().last?.roomUpdate?.importID == fixture.afterRecord.id)
+        #expect(try sourceID(fixture) == fixture.beforeID)
+    }
+
+    /// With no line in the history, only the import that added the room says it is its own, not one that updated it.
+    @Test func anImportThatOnlyUpdatedTheRoomDidNotAddIt() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        _ = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
+        try FileManager.default.removeItem(at: try fixture.store.url.appending(path: "history.jsonl"))
+        try FileManager.default.removeItem(at: fixture.library.url.appending(path: fixture.beforeID))
+        #expect(throws: BuiltInsFinderError.noImportNamesRoom(slug: fixture.slug)) { try sourceID(fixture) }
+    }
+
+    /// The record that added the room is in iCloud alone: the words say to go online.
+    @Test func aRecordStillInICloudSaysToGoOnline() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        let file = recordFile(fixture.beforeID, in: fixture)
+        try Data().write(to: file)
+        func error(_ isPending: (URL) -> Bool) -> BuiltInsFinderError? {
+            do throws(BuiltInsFinderError) {
+                _ = try BuiltInsFinder.source(of: fixture.slug, house: fixture.house, isPending: isPending)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        #expect(error { $0.path == file.path } == .planNotDownloaded(importID: ""))
+        #expect(error { _ in false } == .planUnreadable(importID: ""))
+    }
+
     /// A room deleted and added again under its name was added twice: its own date says from which import.
     @Test func aRoomAddedAgainIsReadFromTheImportThatAddedIt() throws {
         let fixture = try CabinetUpdateHouse.make(features: [])

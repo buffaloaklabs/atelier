@@ -43,16 +43,17 @@ public struct FurnitureImportPlan: Sendable, Equatable {
     /// The plan for `furniture` against the catalog's `pieces`. A piece's name is `<words> · <room>` (the floor's name
     /// for furniture outside any room), numbered "Armchair 2 · …" past any name the catalog or an earlier addition
     /// holds (decision 574); its height is the file's, else the middle of its kind's typical range, and unconfirmed
-    /// either way (decision 576).
-    public init(furniture: MagicPlanFurniture, catalog pieces: [Piece]) {
+    /// either way (decision 576). A cabinet known only by its name in `names` is no piece either (decision 1371).
+    public init(furniture: MagicPlanFurniture, catalog pieces: [Piece], names: SymbolNames = .none) {
         let recorded = Set(pieces.compactMap(\.magicPlan?.furnitureID))
-        var names = Set(pieces.map(\.name))
+        var taken = Set(pieces.map(\.name))
         var additions: [Piece] = []
         var already = 0
         var unmapped: [String: Int] = [:]
         var fixtures: [String: (words: String, count: Int)] = [:]
         for item in furniture.items {
-            switch MagicPlanFurnitureKinds.entry(for: item.type) {
+            let named = { names.name(of: item.type).flatMap(MagicPlanFurnitureKinds.entry(forCatalogName:)) }
+            switch MagicPlanFurnitureKinds.entry(for: item.type) ?? named() {
             case nil:
                 unmapped[item.type, default: 0] += 1
             case .notAPiece(let words), .feature(_, let words):
@@ -65,11 +66,11 @@ public struct FurnitureImportPlan: Sendable, Equatable {
                 let place = item.room ?? item.floor
                 var number = 1
                 var name = "\(words) · \(place)"
-                while names.contains(name) {
+                while taken.contains(name) {
                     number += 1
                     name = "\(words) \(number) · \(place)"
                 }
-                names.insert(name)
+                taken.insert(name)
                 let typical = kind.typicalSize.height
                 let height = item.height ?? (typical.lowerBound + typical.upperBound) / 2
                 additions.append(

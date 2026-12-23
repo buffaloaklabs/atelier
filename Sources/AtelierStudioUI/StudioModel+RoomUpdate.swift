@@ -93,9 +93,12 @@
 
         /// Brings the proposed features `ids` in or leaves them out, and reads the review again.
         func setRoomUpdateFeatures(_ ids: [String], included: Bool) {
-            // A group's box sets its members one after another, all to the same value: one reading is enough.
-            guard let shown = roomUpdate?.choices.features, ids.contains(where: { shown[$0] != included })
+            // A group's box sets its members one after another, all to the same value: one reading is enough. After a
+            // reading that failed the box still shows the review before it, so the same value is asked for again.
+            guard let state = roomUpdate,
+                state.problem != nil || ids.contains(where: { state.choices.features[$0] != included })
             else { return }
+            roomUpdate!.problem = nil
             for id in ids { roomUpdate!.choices.features[id] = included }
             readRoomUpdate()
         }

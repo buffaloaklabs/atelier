@@ -263,11 +263,8 @@ extension ImportLibrary {
     public func detach(_ closetIDs: Set<String>, fromRoom slug: String) throws(ImportLibraryError) {
         for var record in records().records {
             var changed = false
-            for index in record.rooms.indices {
-                guard let attachments = record.rooms[index].attachments else { continue }
-                let kept = attachments.filter { $0.slug != slug || !closetIDs.contains($0.closetID) }
-                guard kept.count < attachments.count else { continue }
-                record.rooms[index].attachments = kept.isEmpty ? nil : kept
+            for index in record.rooms.indices
+            where record.rooms[index].dropAttachments(where: { $0.slug == slug && closetIDs.contains($0.closetID) }) {
                 changed = true
             }
             if changed { try save(record) }
@@ -357,7 +354,8 @@ public enum HouseClosetAttach {
         public var removed: Bool
         /// What followed the attaching and failed, which did not undo it.
         public var warnings: [String]
-        /// What the closet could not take along: the room's built-ins, or those its plan has (decision 1380).
+        /// What the closet could not take along: the room's built-ins, and those its plan has when they are more
+        /// (decision 1380).
         public var builtInsLeft: String?
 
         public init(closetID: String, removed: Bool, warnings: [String], builtInsLeft: String? = nil) {
@@ -422,6 +420,19 @@ public enum HouseClosetAttach {
             builtIns: room.fixedFeatures.count)
     }
 
+    /// What is said of the plan the room `slug` was added from when it has more built-ins than the `builtIns` the room
+    /// holds, or cannot be read; else `nil`.
+    public static func planBuiltIns(of slug: String, beyond builtIns: Int, imports: ImportLibrary) -> String? {
+        guard let origin = imports.adding(slug) else { return nil }
+        return imports.closetBuiltIns(in: origin.record, at: [origin.index])[origin.index]
+            .flatMap { beyond(builtIns, $0) }
+    }
+
+    private static func beyond(_ builtIns: Int, _ plan: ClosetBuiltIns) -> String? {
+        guard let count = plan.count else { return plan.words }
+        return count > builtIns ? plan.words : nil
+    }
+
     /// Whether the room is removed unless the owner says otherwise: no layout holds an item, every one was read, and the
     /// room has no closet of its own and no built-in.
     public static func removesByDefault(_ contents: Contents) -> Bool {
@@ -445,11 +456,14 @@ public enum HouseClosetAttach {
         // Read before the room may go.
         let builtIns = contents(of: slug, house: house).builtIns
         let name = (try? house.rooms())?.first { $0.slug == slug }?.name ?? candidate.closet.name ?? slug
-        let left = origin.flatMap { imports.builtInsLeft(in: $0.record, at: [$0.index])[$0.index] }
+        let left = origin.flatMap { imports.closetBuiltIns(in: $0.record, at: [$0.index])[$0.index] }
+        let unsaid = left.flatMap { beyond(builtIns, $0) }
         func outcome(_ closetID: String, removed: Bool, warnings: [String]) -> Outcome {
-            Outcome(
+            let stayed = builtIns > 0 ? ClosetText.builtInsStayed(name, builtIns, removed: removed) : nil
+            let words = [stayed, unsaid].compactMap(\.self)
+            return Outcome(
                 closetID: closetID, removed: removed, warnings: warnings,
-                builtInsLeft: builtIns > 0 ? ClosetText.builtInsStayed(name, builtIns, removed: removed) : left)
+                builtInsLeft: words.isEmpty ? nil : words.joined(separator: " "))
         }
         let recorded = origin.flatMap { origin in
             origin.record.rooms[origin.index].attachments?.first { $0.slug == candidate.parentSlug }
@@ -468,7 +482,7 @@ public enum HouseClosetAttach {
             let unconfirmed = ImportLibrary.pending(of: record.rooms[index]).unconfirmed.contains(.ceiling)
             record.rooms[index].attach(
                 ClosetAttachment(slug: candidate.parentSlug, closetID: closetID, ceilingUnconfirmed: unconfirmed))
-            if let left { record.rooms[index].note(builtInsLeft: left) }
+            if let left { record.rooms[index].note(builtInsLeft: left.words) }
             do throws(ImportLibraryError) {
                 try imports.save(record)
             } catch {

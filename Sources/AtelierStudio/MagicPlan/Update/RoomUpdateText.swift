@@ -140,10 +140,7 @@ public enum RoomUpdateText {
         }
         switch proposal.placement {
         case .placed:
-            if !proposal.heightFromFile { label += " · height to confirm" }
-            if let elevation = proposal.feature.elevation {
-                label += " · hung at \(Length.feetAndInches(elevation)), to confirm"
-            }
+            for assumed in FeatureProposalGroups.assumed(proposal) { label += " · \(assumed)" }
         case .outsideRoom: label += " · outside the room"
         case .noPosition: label += " · no position in the plan"
         }

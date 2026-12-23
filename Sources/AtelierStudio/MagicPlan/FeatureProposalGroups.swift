@@ -47,21 +47,28 @@ public enum FeatureProposalGroups {
         } + alone.map { FeatureProposalGroup(id: $0.id, title: $0.words, proposalIDs: [$0.id]) }
     }
 
-    /// One line for a proposal: its words and where it lands (`RoomUpdateText.place`), then what was assumed: "slid
-    /// 0′ 1″ back inside", "height assumed", "hung at 4′ 6″, to confirm", "matched by name". One that is not placed
-    /// says why it cannot be brought in.
+    /// One line for a proposal: its words and where it lands (`RoomUpdateText.place`), then what was assumed
+    /// (`assumed(_:)`), and "matched by name". One that is not placed says why it cannot be brought in.
     public static func line(for proposal: FeatureProposal, in room: Room) -> String {
         guard proposal.placement == .placed else {
             return "\(proposal.words): \(RoomUpdateText.whyNotBroughtIn(proposal.placement))"
         }
         var parts = ["\(proposal.words) \(RoomUpdateText.place(of: proposal.feature, in: room))"]
+        parts += assumed(proposal)
+        if let note = RoomUpdateText.matchNote(proposal) { parts.append(note) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// What a placed proposal has that the plan does not say, for the Add sheet and an update's review alike: "slid 0′ 1″
+    /// back inside", "height to confirm", "hung at 4′ 6″, to confirm".
+    static func assumed(_ proposal: FeatureProposal) -> [String] {
+        var parts: [String] = []
         if let slid = proposal.slid { parts.append("slid \(Length.feetAndInches(slid)) back inside") }
-        if !proposal.heightFromFile { parts.append("height assumed") }
+        if !proposal.heightFromFile { parts.append("height to confirm") }
         if let elevation = proposal.feature.elevation {
             parts.append("hung at \(Length.feetAndInches(elevation)), to confirm")
         }
-        if let note = RoomUpdateText.matchNote(proposal) { parts.append(note) }
-        return parts.joined(separator: " · ")
+        return parts
     }
 
     /// What a run is called: the cabinets standing on the floor, or the hung ones when there are no others, along their

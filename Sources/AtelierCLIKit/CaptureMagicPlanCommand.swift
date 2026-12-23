@@ -153,11 +153,11 @@ extension CaptureCommand {
                 taken.insert(stem)
                 if let room = closets?.rooms[index] { found.extracted.room = room }
                 let parents = closets?.parents[index]
-                for line in Self.lines(found, stem: stem, insideRooms: parents) { print(line) }
-                for reason in closets?.refusals[index] ?? [] { print("  \(reason)") }
+                for line in Self.lines(found, stem: stem, insideRooms: parents) { Self.output(line) }
+                for reason in closets?.refusals[index] ?? [] { Self.output("  \(reason)") }
                 let isWritten = found.issues.isEmpty && parents == nil
-                for line in features.lines(for: index, isWritten: isWritten) { print(line) }
-                if parents != nil, let left = features.leftBehind(by: index) { print("  \(left)") }
+                for line in features.lines(for: index, isWritten: isWritten) { Self.output(line) }
+                if parents != nil, let left = features.leftBehind(by: index) { Self.output("  \(left)") }
                 guard isWritten else { continue }
                 written.append(index)
                 try ContractCoding.encoder.encode(found.extracted.room).write(
@@ -167,9 +167,9 @@ extension CaptureCommand {
                         to: folder.appending(path: "\(stem).log.json"), options: .atomic)
                 }
             }
-            print("Plan:")
-            for entry in result.log.entries { print("  \(entry)") }
-            if let hint = features.hint(for: written) { print(hint) }
+            Self.output("Plan:")
+            for entry in result.log.entries { Self.output("  \(entry)") }
+            if let hint = features.hint(for: written) { Self.output(hint) }
         }
 
         /// `--update`: matches, reviews and (without `--dry-run`) applies each room's update.
@@ -319,7 +319,7 @@ extension CaptureCommand {
             if failed { throw ExitCode.failure }
         }
 
-        /// Prints a line of an update's review; a test binds its own.
+        /// Prints a line of a plan's rooms or of an update's review; a test binds its own.
         @TaskLocal static var output: @Sendable (String) -> Void = { print($0) }
 
         /// What an update takes out, for a dry run, and what it leaves that --accept-features would take out.

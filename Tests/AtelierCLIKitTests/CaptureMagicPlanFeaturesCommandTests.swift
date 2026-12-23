@@ -2,6 +2,7 @@ import ArgumentParser
 import AtelierCore
 import AtelierStudio
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierCLIKit
@@ -165,6 +166,27 @@ struct CaptureMagicPlanFeaturesCommandTests {
         }
     }
 
+    /// What `run()` prints under a closet written inside its room, and nowhere else.
+    @Test func attachClosetsPrintsWhatTheClosetLeavesBehind() throws {
+        try withDirectory { directory in
+            let plan = directory.appending(path: "plan")
+            try writeClosets(to: plan)
+            let sentence =
+                "  Made-up Reach-in has 1 island in its plan. A closet can't hold built-ins, so it is not brought in."
+            func printed(_ extra: [String]) throws -> [String] {
+                let lines = PrintedLines()
+                try Magicplan.$output.withValue({ lines.add($0) }) {
+                    _ = try rooms(plan, into: directory.appending(path: "rooms-\(extra.count)"), extra)
+                }
+                return lines.all
+            }
+            let attached = try printed(["--attach-closets"])
+            #expect(attached.filter { $0 == sentence }.count == 1)
+            #expect(attached.contains("Plan:"))
+            #expect(try !printed([]).contains(sentence))
+        }
+    }
+
     @Test func aRoomThatWouldNotValidateWithThemIsWrittenWithout() throws {
         try withDirectory { directory in
             try writeCabinets(to: directory)
@@ -194,4 +216,11 @@ struct CaptureMagicPlanFeaturesCommandTests {
             "capture", "magicplan", "/nonexistent/plan", "--output", "/nonexistent/rooms", "--accept-features",
         ])
     }
+}
+
+/// The lines a command prints, in order.
+private final class PrintedLines: Sendable {
+    private let lines = Mutex<[String]>([])
+    var all: [String] { lines.withLock { $0 } }
+    func add(_ line: String) { lines.withLock { $0.append(line) } }
 }

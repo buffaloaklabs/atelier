@@ -172,6 +172,33 @@
             #expect(model.roomUpdate?.review?.plan.accepted == Set(ids))
         }
 
+        /// A reading that fails leaves the review as it was, so its box asks for the same again, once for a group.
+        @Test func aBoxAnswersAfterAReadingFailed() async throws {
+            let (model, slug, recordID) = try addedWithoutCabinets()
+            model.findBuiltIns(inRoom: slug)
+            await model.waitForRoomUpdate()
+            let plan = try #require(model.roomUpdate?.review?.plan)
+            let ids = try #require(RoomUpdateText.featureGroups(plan).first { $0.proposalIDs.count > 1 }).proposalIDs
+            let file = ImportLibrary(house: house).url.appending(path: recordID).appending(path: "plan.xml")
+            let stored = try Data(contentsOf: file)
+            try Data("not a plan".utf8).write(to: file)
+            model.setRoomUpdateFeatures(ids, included: true)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.problem != nil && model.roomUpdate?.review?.plan.accepted.isEmpty == true)
+            try stored.write(to: file)
+            let bindings = FeatureChoiceRows.bindings(ids, chosen: plan.accepted) {
+                model.setRoomUpdateFeatures($0, included: $1)
+            }
+            let failed = model.roomUpdateTask
+            bindings[0].wrappedValue = true
+            let again = model.roomUpdateTask
+            #expect(again != failed)
+            for index in bindings.indices.dropFirst() { bindings[index].wrappedValue = true }
+            #expect(model.roomUpdateTask == again)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.problem == nil && model.roomUpdate?.review?.plan.accepted == Set(ids))
+        }
+
         /// `--accept-features` brings a room's cabinets in with it, and `--check-feature` checks one box of the review,
         /// so its run's box is mixed (decision 1378).
         @Test func aLaunchReviewsAnUpdateWithOneCabinetChecked() async throws {

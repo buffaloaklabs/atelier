@@ -129,14 +129,8 @@ extension ImportLibrary {
                 changed = true
                 count += 1
             }
-            for index in record.rooms.indices {
-                guard let attachments = record.rooms[index].attachments,
-                    attachments.contains(where: { $0.slug == slug })
-                else { continue }
-                let kept = attachments.filter { $0.slug != slug }
-                record.rooms[index].attachments = kept.isEmpty ? nil : kept
-                changed = true
-            }
+            for index in record.rooms.indices
+            where record.rooms[index].dropAttachments(where: { $0.slug == slug }) { changed = true }
             if changed { try save(record) }
         }
         return count
