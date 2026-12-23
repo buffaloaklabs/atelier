@@ -1,0 +1,157 @@
+import AtelierCore
+import Foundation
+
+/// A row of the inspector's Built-ins group (decision 1377): the cabinets of one kind in one run, or one other finished
+/// feature.
+public struct BuiltInRow: Sendable, Equatable, Identifiable {
+    /// The run's ID and the kind, "run:baseCabinet-1/baseCabinet", or the feature's ID.
+    public var id: String
+    /// "Base cabinets · wall-2 · 4", "Island · island-1", "Fireplace · fireplace-1".
+    public var title: String
+    /// In run order.
+    public var featureIDs: [String]
+    /// What their bodies are finished in.
+    public var body: Finish
+
+    /// What several features are finished in together.
+    public enum Finish: Sendable, Equatable {
+        case notSet
+        case one(SurfaceFinish)
+        /// Not all alike; one with a finish beside one without counts too.
+        case mixed
+
+        /// What the bodies of `features` are finished in.
+        init(_ features: [FixedFeature]) {
+            let first = features.first?.bodyFinish
+            guard features.allSatisfy({ $0.bodyFinish == first }) else {
+                self = .mixed
+                return
+            }
+            self = first.map(Finish.one) ?? .notSet
+        }
+    }
+
+    public init(id: String, title: String, featureIDs: [String], body: Finish) {
+        self.id = id
+        self.title = title
+        self.featureIDs = featureIDs
+        self.body = body
+    }
+}
+
+/// The features one save of the finish sheet reaches (decision 1377).
+public struct FeatureFinishScope: Sendable, Equatable, Identifiable {
+    /// Narrow to wide.
+    public enum Reach: String, Sendable, CaseIterable { case feature, kindInRun, run, kindInRoom, allCabinetry }
+    public var reach: Reach
+    public var featureIDs: [String]
+    /// "This cabinet", "The base cabinets of this run (4)", "This run (7)", "Every base cabinet in the room (6)", "All
+    /// cabinetry in the room (9)".
+    public var label: String
+    public var id: String { reach.rawValue }
+
+    public init(reach: Reach, featureIDs: [String], label: String) {
+        self.reach = reach
+        self.featureIDs = featureIDs
+        self.label = label
+    }
+}
+
+/// The finishes of a room's built-in cabinets, by run and kind (decision 1377). Only the body's: nothing here reads or
+/// changes a counter's.
+public enum BuiltInFinishes {
+    /// One row per run and kind, in run order, then one per feature outside every run that has a `bodyFinish`.
+    public static func rows(in room: Room) -> [BuiltInRow] {
+        let runs = CabinetRuns.find(in: room)
+        var rows: [BuiltInRow] = []
+        for run in runs {
+            let members = run.memberIDs.compactMap(room.fixedFeature)
+            for kind in FixedFeature.Kind.allCases {
+                let alike = members.filter { $0.kind == kind }
+                guard !alike.isEmpty else { continue }
+                rows.append(
+                    BuiltInRow(
+                        id: "\(run.id)/\(kind.rawValue)", title: title(of: alike, in: room),
+                        featureIDs: alike.map(\.id), body: BuiltInRow.Finish(alike)))
+            }
+        }
+        // Two runs along one wall would read alike.
+        for title in Set(rows.map(\.title)) where rows.filter({ $0.title == title }).count > 1 {
+            for index in rows.indices where rows[index].title == title {
+                rows[index].title += " from \(rows[index].featureIDs[0])"
+            }
+        }
+        let inRuns = Set(runs.flatMap(\.memberIDs))
+        rows += room.fixedFeatures.filter { !inRuns.contains($0.id) && $0.bodyFinish != nil }.map {
+            BuiltInRow(id: $0.id, title: title(of: [$0], in: room), featureIDs: [$0.id], body: BuiltInRow.Finish([$0]))
+        }
+        return rows
+    }
+
+    /// Narrow to wide, leaving out a reach whose set equals a narrower one's. A feature that is not cabinetry has
+    /// `feature` alone, and one the room does not have has none.
+    public static func scopes(for featureID: String, in room: Room) -> [FeatureFinishScope] {
+        guard let feature = room.fixedFeature(featureID) else { return [] }
+        let isCabinet = [.baseCabinet, .wallCabinet, .tallCabinet].contains(feature.kind)
+        var scopes = [
+            FeatureFinishScope(
+                reach: .feature, featureIDs: [featureID],
+                label: "This \(isCabinet ? "cabinet" : words(feature.kind, count: 1))")
+        ]
+        guard feature.kind.isCabinetry else { return scopes }
+        let run = CabinetRuns.run(of: featureID, in: room)?.memberIDs.compactMap(room.fixedFeature) ?? [feature]
+        let cabinetry = room.fixedFeatures.filter(\.kind.isCabinetry)
+        let isKind = { (other: FixedFeature) in other.kind == feature.kind }
+        let kinds = words(feature.kind, count: 2)
+        let everyKind = feature.kind == .shelving ? "All \(kinds)" : "Every \(words(feature.kind, count: 1))"
+        let wider: [(FeatureFinishScope.Reach, [FixedFeature], String)] = [
+            (.kindInRun, run.filter(isKind), "The \(kinds) of this run"), (.run, run, "This run"),
+            (.kindInRoom, cabinetry.filter(isKind), "\(everyKind) in the room"),
+            (.allCabinetry, cabinetry, "All cabinetry in the room"),
+        ]
+        for (reach, features, label) in wider {
+            let ids = features.map(\.id)
+            guard !scopes.contains(where: { Set($0.featureIDs) == Set(ids) }) else { continue }
+            scopes.append(FeatureFinishScope(reach: reach, featureIDs: ids, label: "\(label) (\(ids.count))"))
+        }
+        return scopes
+    }
+
+    /// What the scope's features are finished in now.
+    public static func finish(of scope: FeatureFinishScope, in room: Room) -> BuiltInRow.Finish {
+        BuiltInRow.Finish(scope.featureIDs.compactMap(room.fixedFeature))
+    }
+
+    /// The answer a save writes, with the counters kept: `finish` for every body of the scope, or `nil` to clear them;
+    /// `nil` when `finish` equals what every feature of the scope already has.
+    public static func answer(_ finish: SurfaceFinish?, for scope: FeatureFinishScope, in room: Room) -> RoomAnswer? {
+        let features = scope.featureIDs.map(room.fixedFeature)
+        guard features.contains(where: { $0 == nil || $0?.bodyFinish != finish }) else { return nil }
+        return .featureFinishes(
+            featureIDs: scope.featureIDs, body: finish.map(FinishChange.set) ?? .clear, counter: .keep)
+    }
+
+    /// "The island island-1 is no longer in this room, so the finish was not saved." for features gone from it.
+    public static func gone(_ features: [FixedFeature]) -> String {
+        let kinds = Set(features.map(\.kind))
+        let what = kinds.count == 1 ? words(features[0].kind, count: features.count) : "built-ins"
+        return
+            "The \(what) \(RoomUpdateText.list(features.map(\.id))) \(features.count == 1 ? "is" : "are") no longer in "
+            + "this room, so the finish was not saved."
+    }
+
+    /// "Base cabinets · wall-2 · 4" for several, "Island · island-1" for one.
+    private static func title(of features: [FixedFeature], in room: Room) -> String {
+        let what = words(features[0].kind, count: features.count)
+        let name = what.prefix(1).uppercased() + what.dropFirst()
+        guard features.count > 1 else { return "\(name) · \(features[0].id)" }
+        let found = Set(CabinetRuns.find(among: features, walls: room.walls).flatMap(\.wallIDs))
+        let walls = room.walls.map(\.id).filter(found.contains)
+        return ([name] + (walls.isEmpty ? [] : [RoomUpdateText.list(walls)]) + ["\(features.count)"])
+            .joined(separator: " · ")
+    }
+
+    private static func words(_ kind: FixedFeature.Kind, count: Int) -> String {
+        FeatureProposalGroups.words(for: kind, count: count)
+    }
+}

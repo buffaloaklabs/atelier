@@ -40,6 +40,15 @@ public enum FinishText {
         return image.tile == nil ? "\(named) · image" : "\(named) · tiled"
     }
 
+    /// What several features are finished in together: "Paint · Hale Navy", "Mixed" or "Not set" (decision 1377).
+    public static func builtIns(_ finish: BuiltInRow.Finish) -> String {
+        switch finish {
+        case .notSet: chip(nil)
+        case .one(let finish): chip(finish)
+        case .mixed: "Mixed"
+        }
+    }
+
     /// A finish by its name alone: "Hale Navy", else its color's hex, "#2B3A4F", else its kind, "paint".
     static func name(_ finish: SurfaceFinish) -> String {
         finish.name ?? finish.color.map(FinishForm.hex(of:)) ?? kind(finish.kind).lowercased()

@@ -58,7 +58,7 @@
             if let room = model.session?.room.room {
                 let openings = room.openings.filter(\.canTakeCovering)
                 if !openings.isEmpty {
-                    CoveringSubheader(title: "Coverings", colors: colors)
+                    RoomSubheader(title: "Coverings", colors: colors)
                     ForEach(openings, id: \.id) { opening in
                         let entry = room.coverings?.first { $0.openingID == opening.id }
                         CoveringRow(
@@ -84,7 +84,7 @@
                 let room = session.room.room
                 let openings = room.openings.filter(\.canTakeCovering)
                 if !openings.isEmpty {
-                    CoveringSubheader(title: "Proposed coverings", colors: colors)
+                    RoomSubheader(title: "Proposed coverings", colors: colors)
                     ForEach(openings, id: \.id) { opening in
                         let roomEntry = room.coverings?.first { $0.openingID == opening.id }
                         let proposal = session.layout.proposedCoverings?.first { $0.openingID == opening.id }
@@ -102,7 +102,8 @@
         }
     }
 
-    private struct CoveringSubheader: View {
+    /// A group's title inside the Room section or the layout's proposals: its coverings, its built-ins.
+    struct RoomSubheader: View {
         let title: String
         let colors: StudioColors
 
