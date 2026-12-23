@@ -23,6 +23,16 @@
             trashFolder = house.url.deletingLastPathComponent().appending(path: "Trash")
         }
 
+        /// A changed closet changes the 3D view's shell, so the next export opens with a new camera (decision 1438).
+        @Test func aChangedClosetIsAnotherRoomToThe3DCamera() throws {
+            let room = try fixtureCatalog.room("bedroom-closets").validated()
+            let key = StudioModel.Room3DRoomKey(slug: "bedroom", room: room)
+            #expect(key == StudioModel.Room3DRoomKey(slug: "bedroom", room: room))
+            var changed = room
+            changed.closets?[0].ceilingHeight = 2.2
+            #expect(key != StudioModel.Room3DRoomKey(slug: "bedroom", room: changed))
+        }
+
         // MARK: Setup
 
         private func model(room: String = "living-rect", variant: String? = nil) async -> StudioModel {

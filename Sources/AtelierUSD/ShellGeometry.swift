@@ -162,26 +162,36 @@ enum ShellGeometry {
     /// the corner by `thickness × tan(turn / 2)`, which closes the corner exactly (`thickness` at a right angle): the
     /// line it runs along lies outside the room there. At a reflex corner, such as an L-shaped room's inner corner,
     /// it stops at the corner, since running on would take it into the room.
-    static func wallPieces(of index: Int, in room: Room, thickness: Double) -> [Prism] {
+    ///
+    /// In each of `thickenings` the band has that stretch's own depth instead, its sills and lintels too, so a jamb is as
+    /// deep as the wall (`ClosetGeometry.thickenings`, decision 1437).
+    static func wallPieces(
+        of index: Int, in room: Room, thickness: Double, thickenings: [ClosetGeometry.Thickening] = []
+    ) -> [Prism] {
         let walls = room.walls
         let wall = walls[index]
         let length = wall.length
         guard length > 1e-9 else { return [] }
         let direction = wall.segment.direction
         let outward = -wall.inwardNormal
-        let previous = walls[(index + walls.count - 1) % walls.count]
-        let next = walls[(index + 1) % walls.count]
-        let startExtension = cornerExtension(
-            incoming: previous.segment.direction, outgoing: direction, thickness: thickness)
-        let endExtension = cornerExtension(incoming: direction, outgoing: next.segment.direction, thickness: thickness)
+        let past = cornerExtensions(ofWall: index, in: room, thickness: thickness)
         let height = wall.height
 
-        func piece(from start: Double, to end: Double, bottom: Double, top: Double) -> Prism? {
-            guard end - start > 1e-9, top - bottom > 1e-9 else { return nil }
-            let a = wall.start + direction * start
-            let b = wall.start + direction * end
-            return Prism(
-                base: [a, b, b + outward * thickness, a + outward * thickness], bottom: bottom, top: top)
+        func band(from start: Double, to end: Double, bottom: Double, top: Double) -> [Prism] {
+            guard end - start > 1e-9, top - bottom > 1e-9 else { return [] }
+            let cuts = thickenings.flatMap { [$0.start, $0.end] }.filter { $0 > start && $0 < end }
+            let ends = [start] + cuts.sorted() + [end]
+            return zip(ends, ends.dropFirst()).compactMap { from, to in
+                guard to - from > 1e-9 else { return nil }
+                let middle = (from + to) / 2
+                let own = thickenings.first { $0.start < middle && middle < $0.end }
+                let fromDepth = own?.depth(at: from) ?? thickness
+                let toDepth = own?.depth(at: to) ?? thickness
+                guard max(fromDepth, toDepth) > 0 else { return nil }
+                let a = wall.start + direction * from
+                let b = wall.start + direction * to
+                return Prism(base: [a, b, b + outward * toDepth, a + outward * fromDepth], bottom: bottom, top: top)
+            }
         }
 
         let openings = room.openings.filter { $0.wallID == wall.id }
@@ -192,18 +202,16 @@ enum ShellGeometry {
             .sorted { ($0.start, $0.end) < ($1.start, $1.end) }
 
         var pieces: [Prism] = []
-        var cursor = -startExtension
+        var cursor = -past.start
         for gap in openings {
-            if let solid = piece(from: cursor, to: gap.start, bottom: 0, top: height) { pieces.append(solid) }
+            pieces += band(from: cursor, to: gap.start, bottom: 0, top: height)
             cursor = max(cursor, gap.end)
             let opening = gap.opening
             let head = min(height, opening.sillHeight + opening.height)
-            if let sill = piece(from: gap.start, to: gap.end, bottom: 0, top: min(height, opening.sillHeight)) {
-                pieces.append(sill)
-            }
-            if let lintel = piece(from: gap.start, to: gap.end, bottom: head, top: height) { pieces.append(lintel) }
+            pieces += band(from: gap.start, to: gap.end, bottom: 0, top: min(height, opening.sillHeight))
+            pieces += band(from: gap.start, to: gap.end, bottom: head, top: height)
         }
-        if let solid = piece(from: cursor, to: length + endExtension, bottom: 0, top: height) { pieces.append(solid) }
+        pieces += band(from: cursor, to: length + past.end, bottom: 0, top: height)
         return pieces
     }
 
@@ -214,11 +222,14 @@ enum ShellGeometry {
     /// height (1), turned `quarterTurns` clockwise. A tiled one is repeated at its tile's size
     /// (`SurfaceTexture.tiledWall`, decision 1185): `u` in tile widths from `image.before` meters ahead of the wall's
     /// start, `v` in tile heights from the room's ceiling. An opening's gap has no face, so it shows no image; a sill's
-    /// and a lintel's inside faces show the part of the image that would be there.
+    /// and a lintel's inside faces show the part of the image that would be there. The wall is drawn as deep as the gap
+    /// in front of each of the room's closets (`ClosetGeometry.thickenings`, decision 1437).
     static func addWall(
         _ index: Int, in room: Room, thickness: Double, image: WallImage?, to mesh: inout MeshData
     ) {
-        let pieces = wallPieces(of: index, in: room, thickness: thickness)
+        let pieces = wallPieces(
+            of: index, in: room, thickness: thickness,
+            thickenings: ClosetGeometry.thickenings(ofWall: index, in: room, thickness: thickness))
         guard let image else {
             for piece in pieces { mesh.addPrism(piece) }
             return
@@ -250,18 +261,38 @@ enum ShellGeometry {
             // A wall piece's base runs a, b along the wall line, then out: split it at 0 and `length`.
             let a = piece.base[0]
             let b = piece.base[1]
-            let outward = piece.base[3] - a
+            // Each end's own depth, which differ where the wall meets a skewed closet.
+            let startOutward = piece.base[3] - a
+            let endOutward = piece.base[2] - b
             let start = along(a)
             let end = along(b)
             let cuts = [start, max(start, min(end, 0)), max(start, min(end, length)), end]
             for (from, to) in zip(cuts, cuts.dropFirst()) where to - from > 1e-9 {
                 let p = wall.start + direction * from
                 let q = wall.start + direction * to
-                let part = Prism(base: [p, q, q + outward, p + outward], bottom: piece.bottom, top: piece.top)
+                func outward(at distance: Double) -> Vec2 {
+                    startOutward + (endOutward - startOutward) * ((distance - start) / (end - start))
+                }
+                let part = Prism(
+                    base: [p, q, q + outward(at: to), p + outward(at: from)], bottom: piece.bottom, top: piece.top)
                 let inside = from >= -1e-9 && to <= length + 1e-9
                 mesh.addPrism(part, image: inside ? coordinates : nil)
             }
         }
+    }
+
+    /// How far wall `index`'s band runs past its start and its end.
+    static func cornerExtensions(
+        ofWall index: Int, in room: Room, thickness: Double
+    ) -> (start: Double, end: Double) {
+        let walls = room.walls
+        let direction = walls[index].segment.direction
+        let previous = walls[(index + walls.count - 1) % walls.count].segment.direction
+        let next = walls[(index + 1) % walls.count].segment.direction
+        return (
+            cornerExtension(incoming: previous, outgoing: direction, thickness: thickness),
+            cornerExtension(incoming: direction, outgoing: next, thickness: thickness)
+        )
     }
 
     /// How far a wall's band runs past a corner so it meets the next wall's band: `thickness × tan(turn / 2)` at a
