@@ -508,6 +508,13 @@
             #expect(AddRoomFeatures.footer == "Check where each lands before bringing it in.")
         }
 
+        /// Decision 1378.
+        @Test func aLengthInAFixedObjectsLineStaysOnOneLine() {
+            #expect(
+                FeatureChoiceRows.keepingLengths("Wall cabinet, 1′ 6″ × 1′ 0″ · hung at 4′ 6″, to confirm")
+                    == "Wall cabinet, 1′\u{00A0}6″ × 1′\u{00A0}0″ · hung at 4′\u{00A0}6″, to confirm")
+        }
+
         /// Through the bindings the group's box uses: a click on a mixed box checks every member, the next none.
         @Test func checkingARunChecksItsCabinets() async throws {
             let (_, start) = try await cabinetForm()

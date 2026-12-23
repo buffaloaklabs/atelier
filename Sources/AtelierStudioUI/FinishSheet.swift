@@ -29,7 +29,9 @@
                     }
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 3).strokeBorder(colors.border, lineWidth: 1)
+                    // The border's gray vanishes on a selected row, and a mixed chip has no fill to show its shape.
+                    RoundedRectangle(cornerRadius: 3)
+                        .strokeBorder(isMixed ? colors.secondaryText : colors.border, lineWidth: 1)
                     if isMixed {
                         Image(systemName: "ellipsis").font(.system(size: size * 0.6)).foregroundStyle(
                             colors.secondaryText)

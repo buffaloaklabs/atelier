@@ -33,9 +33,14 @@
         }
 
         private func text(_ words: String, isOff: Bool = false) -> some View {
-            Text(words)
+            Text(Self.keepingLengths(words))
                 .foregroundStyle(isOff ? colors.secondaryText : colors.text)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+
+        /// `words` with a length's feet and inches kept on one line: "4′ 6″" does not break after "4′".
+        static func keepingLengths(_ words: String) -> String {
+            words.replacingOccurrences(of: "′ ", with: "′\u{00A0}")
         }
 
         static func canChoose(_ proposal: FeatureProposal) -> Bool { proposal.placement == .placed }
