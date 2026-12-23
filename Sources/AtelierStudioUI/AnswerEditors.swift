@@ -76,8 +76,8 @@
             case .confirmOpening(let id):
                 if let opening = room.opening(id) {
                     LengthsEditor(
-                        fields: [("Offset from the wall's start", opening.offset), ("Width", opening.width)],
-                        note: "Check its position and width with the tape.", action: "Confirm"
+                        fields: [(DoorText.fromWallStart("Offset"), opening.offset), ("Width", opening.width)],
+                        note: "Check its position and width with the tape. \(DoorText.wallSide)", action: "Confirm"
                     ) { values in
                         await save(.confirmOpening(openingID: id, offset: values[0], width: values[1]))
                     }
@@ -433,10 +433,11 @@
                     }
                 }
                 HStack {
-                    Text("From the wall's start").font(.callout)
+                    Text(DoorText.fromWallStart).font(.callout)
                     Spacer()
                     TextField("Offset", text: $offset).labelsHidden().frame(width: 100)
                 }
+                Text(DoorText.wallSide).font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Text("Width").font(.callout)
                     Spacer()

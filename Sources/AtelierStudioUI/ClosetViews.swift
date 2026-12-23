@@ -167,8 +167,9 @@
         let room: Room
         let layout: AtelierCore.Layout
         @State private var isShown = false
-        /// The closet Change… was pressed for: its sheet opens once the popover has gone, never over it.
-        @State private var changing: String?
+        /// The closet Change… was pressed for, and its room then: its sheet opens once the popover has gone, never over
+        /// it, and not at all when the window has gone on to another room (decision 1456).
+        @State private var changing: (slug: String, closetID: String)?
 
         var body: some View {
             let closets = room.closets ?? []
@@ -178,13 +179,13 @@
                         .controlSize(.small)
                         .popover(isPresented: $isShown, arrowEdge: .leading) {
                             ClosetsList(room: room, layout: layout, canChange: model.canEditClosets) { closetID in
-                                changing = closetID
+                                changing = model.selectedRoom.map { (slug: $0, closetID: closetID) }
                                 isShown = false
                             }
                             .onDisappear {
-                                guard let closetID = changing else { return }
+                                guard let (slug, closetID) = changing else { return }
                                 changing = nil
-                                model.openClosetSheet(changing: closetID)
+                                model.openClosetSheet(changing: closetID, ofRoom: slug)
                             }
                         }
                 }

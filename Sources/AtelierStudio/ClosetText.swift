@@ -78,18 +78,6 @@ public enum ClosetText {
         "\(name) was not attached: \(reason)"
     }
 
-    /// Why a room update leaves the closet behind (decision 1324): "closet-1 was not carried: door-6 is no longer in the
-    /// room.", and with `items` above 0, how many stood in it.
-    public static func droppedInUpdate(_ closet: Closet, reason: String, items: Int) -> String {
-        "\(title(closet)) was not carried: \(reason)."
-            + (items > 0 ? " \(items) item\(items == 1 ? "" : "s") stood in it." : "")
-    }
-
-    /// The closets a room update keeps: "closets carried: closet-1 and Linen closet".
-    static func carriedInUpdate(_ closets: [Closet]) -> String {
-        "closets carried: \(RoomUpdateText.list(closets.map(title)))"
-    }
-
     /// The checklist's row for a ceiling MagicPlan did not have, as the room's own ceiling's row says it.
     static func ceilingToMeasure(_ closet: Closet) -> String {
         "Ceiling \(Length.feetAndInches(closet.ceilingHeight)) is not the closet's own in MagicPlan; measure it"
@@ -97,6 +85,8 @@ public enum ClosetText {
 
     public static let noWayInWarning =
         "With these closets attached the room has no door or passage left. Add the way in after adding the room."
+    /// The same for a room update.
+    public static let noWayInAfterUpdate = "The room would have no way in: every door leads into a closet."
     public static let separateRoomNote = "It will be a separate room, not part of another room's plan."
     /// What to do with a closet no room takes.
     static let unattachedAdvice = "Add it as a room."

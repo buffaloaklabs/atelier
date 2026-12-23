@@ -4,9 +4,9 @@
     import SwiftUI
 
     /// A room update's review (decision 1048): the match and its check, then each section in `RoomUpdateText`'s words,
-    /// a box per fixed object MagicPlan places, in their groups, a choice per value that changed, and what happens to
-    /// each layout, read only until Update Room. Also Find Built-Ins in Its Plan…'s, over the room's own plan (decision
-    /// 1376).
+    /// a box per new closet and per closet that may go (decision 1465), a box per fixed object MagicPlan places, in their
+    /// groups, a choice per value or closet's shape that changed, and what happens to each layout, read only until Update
+    /// Room. Also Find Built-Ins in Its Plan…'s, over the room's own plan (decision 1376).
     struct RoomUpdateSheet: View {
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
@@ -36,7 +36,7 @@
                     .frame(maxWidth: .infinity, minHeight: 120)
                 }
                 if let problem = state.problem {
-                    Text(problem)
+                    Text(ProblemText.inFeet(problem))
                         .font(.callout)
                         .foregroundStyle(colors.problem)
                         .fixedSize(horizontal: false, vertical: true)
@@ -74,9 +74,11 @@
                     .frame(width: 92, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     switch section.label {
+                    case RoomUpdateText.closetsLabel:
+                        closets(review)
                     case RoomUpdateText.featuresLabel where !review.plan.proposals.isEmpty:
                         features(review)
-                    case "Answers" where !review.plan.conflicts.isEmpty:
+                    case "Answers" where !RoomUpdateText.answerConflicts(review.plan).isEmpty:
                         lines(section.parts.filter { !$0.contains(": yours ") })
                         conflicts(review)
                     case "Layouts" where state.isChecking:
@@ -92,10 +94,11 @@
             }
         }
 
-        private func lines(_ parts: [String]) -> some View {
+        /// A line per part, those of `problems` in the problem color.
+        private func lines(_ parts: [String], problems: [String] = []) -> some View {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                 Text(part)
-                    .foregroundStyle(colors.text)
+                    .foregroundStyle(problems.contains(part) ? colors.problem : colors.text)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -126,10 +129,76 @@
                     ? RoomUpdateText.builtInNotes(review.plan) : RoomUpdateText.featuresWithoutBoxes(review.plan))
         }
 
-        /// A choice per value MagicPlan changed that the owner may have measured.
+        /// A box per new closet, checked when it is added, one per closet the owner may take out, checked when it is, a
+        /// choice per shape and ceiling both sides changed, then what those do not say. Why a closet stops the update is
+        /// in the problem color, and its words say so too.
+        @ViewBuilder
+        private func closets(_ review: RoomUpdateReview) -> some View {
+            let plan = review.plan
+            ForEach(RoomUpdateText.newClosets(plan), id: \.foundIndex) { closet in
+                let label = RoomUpdateText.newClosetLabel(closet.foundIndex, in: plan)
+                box(
+                    label, isOn: closet.isAdded, accessibilityLabel: "Add \(label)",
+                    set: { model.setRoomUpdateCloset(closet.foundIndex, included: $0) })
+            }
+            ForEach(RoomUpdateText.closetRemovals(plan), id: \.closetID) { removal in
+                let label = RoomUpdateText.closetRemovalLabel(removal.closetID, in: review)
+                box(
+                    label, isOn: removal.isRemoved, accessibilityLabel: label,
+                    set: { model.setRoomUpdateClosetRemoval(removal.closetID, removed: $0) })
+            }
+            ForEach(RoomUpdateText.closetShapeConflicts(plan)) { conflict in
+                let shapes = RoomUpdateText.shapes(of: conflict, in: plan)
+                closetChoice(
+                    RoomUpdateText.shapeTitle(conflict.closetID, in: plan), magicPlans: shapes.magicPlans,
+                    yours: shapes.yours, keepsOld: conflict.keepsOld,
+                    set: { model.setRoomUpdateKeepsShape(conflict.closetID, $0) })
+            }
+            ForEach(RoomUpdateText.closetCeilingConflicts(plan)) { conflict in
+                closetChoice(
+                    RoomUpdateText.value(conflict.value, in: plan), magicPlans: Length.feetAndInches(conflict.new),
+                    yours: Length.feetAndInches(conflict.old), keepsOld: conflict.keepsOld,
+                    set: { model.setRoomUpdateKeepsOld(conflict.value, $0) })
+            }
+            lines(RoomUpdateText.closetsWithoutControls(review), problems: RoomUpdateText.whyUpdateIsOff(plan))
+        }
+
+        private func box(
+            _ label: String, isOn: Bool, accessibilityLabel: String, set: @escaping (Bool) -> Void
+        ) -> some View {
+            Toggle(isOn: Binding(get: { isOn }, set: set)) {
+                Text(FeatureChoiceRows.keepingLengths(label))
+                    .foregroundStyle(colors.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityLabel(accessibilityLabel)
+            .disabled(state.isChecking || model.isAnswering)
+        }
+
+        /// `title` over MagicPlan's and the owner's, one under the other, since two shapes do not fit side by side.
+        private func closetChoice(
+            _ title: String, magicPlans: String, yours: String, keepsOld: Bool, set: @escaping (Bool) -> Void
+        ) -> some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .foregroundStyle(colors.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+                Picker(title, selection: Binding(get: { keepsOld }, set: set)) {
+                    Text(FeatureChoiceRows.keepingLengths("MagicPlan's \(magicPlans)")).tag(false)
+                    Text(FeatureChoiceRows.keepingLengths("Yours \(yours)")).tag(true)
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                .accessibilityLabel(title)
+                .disabled(state.isChecking || model.isAnswering)
+            }
+        }
+
+        /// A choice per value MagicPlan changed that the owner may have measured, the closets' ceilings aside.
         @ViewBuilder
         private func conflicts(_ review: RoomUpdateReview) -> some View {
-            ForEach(review.plan.conflicts) { conflict in
+            ForEach(RoomUpdateText.answerConflicts(review.plan)) { conflict in
                 Picker(
                     RoomUpdateText.value(conflict.value),
                     selection: Binding(

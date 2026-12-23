@@ -1,9 +1,10 @@
 import AtelierCore
 import Foundation
 
-/// What the owner decides on a room update's review (decisions 1043, 1052 and 1375): for each conflicting value, whether
-/// to keep theirs, where they changed the default; which proposed features to bring in; and which features gone from the
-/// plan to take out. Empty means every default.
+/// What the owner decides on a room update's review (decisions 1043, 1052, 1375, 1458, 1460 and 1461): for each
+/// conflicting value and closet shape, whether to keep theirs, where they changed the default; which proposed features and
+/// new closets to bring in; and which features gone from the plan and which closets to take out. Empty means every
+/// default.
 public struct RoomUpdateChoices: Sendable, Equatable {
     /// A value, by the updated room's IDs, to whether the owner's old value is kept over MagicPlan's new one.
     public var keepOld: [UnconfirmedValue: Bool]
@@ -14,6 +15,20 @@ public struct RoomUpdateChoices: Sendable, Equatable {
     public var removals: [String: Bool]
     /// What becomes of a feature gone from the plan that `removals` does not name.
     public var gone: GoneFeatures
+    /// A closet's ID to whether the owner's shape is kept over MagicPlan's, where the owner changed the default.
+    public var keepOldShape: [String: Bool]
+    /// The ID of a closet gone from the plan, or of one with no place in the updated room, to whether it is taken out
+    /// (decisions 1459 and 1461). It does nothing to any other closet.
+    public var closetRemovals: [String: Bool]
+    /// A new closet's `foundIndex` to whether it is added, where the owner changed its box (decision 1460).
+    public var closets: [Int: Bool]
+    /// Whether the defaults add new closets and take out those gone from the plan. When false only `closets` and
+    /// `closetRemovals` do.
+    public var bringsClosets: Bool
+    /// Whether those defaults also add a new closet whose only reason to stay out is that an earlier import offered it
+    /// (`UncheckedReason.hadEarlier`). The app leaves its box unchecked; the command's `--accept-closets` adds it
+    /// (decision 1464).
+    public var bringsClosetsLeftOut: Bool
 
     /// What becomes of the features gone from the plan. One that stays keeps its uid, so a later update can still take
     /// it out.
@@ -29,9 +44,16 @@ public struct RoomUpdateChoices: Sendable, Equatable {
 
     public init(
         keepOld: [UnconfirmedValue: Bool] = [:], features: [String: Bool] = [:], removals: [String: Bool] = [:],
-        gone: GoneFeatures = .removeUnlessRedrawn
+        gone: GoneFeatures = .removeUnlessRedrawn, keepOldShape: [String: Bool] = [:],
+        closetRemovals: [String: Bool] = [:], closets: [Int: Bool] = [:], bringsClosets: Bool = true,
+        bringsClosetsLeftOut: Bool = false
     ) {
         self.gone = gone
+        self.keepOldShape = keepOldShape
+        self.closetRemovals = closetRemovals
+        self.closets = closets
+        self.bringsClosets = bringsClosets
+        self.bringsClosetsLeftOut = bringsClosetsLeftOut
         self.keepOld = keepOld
         self.features = features
         self.removals = removals
@@ -67,9 +89,6 @@ public struct DroppedAnswer: Sendable, Equatable {
     public var what: String
     /// "the window is gone".
     public var why: String
-    /// The whole line for the review, where "what (why)" does not say enough: a closet's, which counts its items
-    /// (`ClosetText.droppedInUpdate`).
-    public var sentence: String? = nil
 }
 
 /// A value the owner may have measured that MagicPlan now gives another number for (decision 1043).
@@ -101,7 +120,8 @@ public struct RoomUpdatePlan: Sendable {
         case moved(openingID: String, by: Double)
         case resized(openingID: String, from: Double, to: Double)
         case added(openingID: String, kind: Opening.Kind, needsSwing: Bool)
-        case removed(openingID: String, kind: Opening.Kind)
+        /// `why` says why one the owner added by hand could not be kept (decision 1459).
+        case removed(openingID: String, kind: Opening.Kind, why: String? = nil)
         case kindChanged(openingID: String, from: Opening.Kind, to: Opening.Kind)
     }
 
@@ -136,6 +156,54 @@ public struct RoomUpdatePlan: Sendable {
                 .perhapsRedrawn(let id), .keptUnplaced(let id, _):
                 id
             case .notBroughtIn: nil
+            }
+        }
+    }
+
+    /// What happens to a closet the room has, or to one that is new in the plan (decisions 1457 to 1461).
+    public enum ClosetOutcome: Sendable, Equatable {
+        case unchanged(closetID: String)
+        /// MagicPlan's shape, ceiling, name or doors taken, or a door lost; `from` is the house's old closet, to compare.
+        case changed(closetID: String, from: Closet)
+        /// A drawn closet moved with its door.
+        case movedWithDoor(closetID: String, by: Double)
+        /// Kept as it was although the plan says otherwise, and why.
+        case kept(closetID: String, why: String)
+        /// Still MagicPlan's, with no place and nothing to choose that would give it one: dropped.
+        case dropped(closetID: String, why: String)
+        /// The owner's in shape or ceiling, or gone from the plan and kept by the owner, with no place: Update is off
+        /// until its removal is chosen (`RoomUpdateChoices.closetRemovals`).
+        case blocked(closetID: String, why: String)
+        /// Taken out: gone from the plan, or by the owner's choice.
+        case removed(closetID: String)
+        /// New in the plan and added as `closetID`.
+        case added(closetID: String, foundIndex: Int)
+        /// New in the plan and not added: `reason` says why it is not checked by default, when there is one beyond the
+        /// owner's choice.
+        case offered(foundIndex: Int, reason: UncheckedReason?)
+        /// New in the plan and cannot be added, and why.
+        case refused(foundIndex: Int, why: String)
+        /// Gone from the plan and still in the room. `canRemove` is false while a layout that cannot be read may have
+        /// furniture in it.
+        case leftThoughGone(closetID: String, canRemove: Bool)
+
+        /// Why a new closet starts unchecked (decision 1460).
+        public enum UncheckedReason: Sendable, Equatable {
+            /// It is a room of its own in the house, of this name.
+            case ownRoom(name: String)
+            /// An earlier import offered it and the room does not have it: it was left out then, or removed since.
+            case hadEarlier
+        }
+
+        /// The box that takes the closet out, and whether it is checked; `nil` for a closet with none. One gone from the
+        /// plan has none while a layout that cannot be read may have furniture in it, nor has one that is dropped, since
+        /// neither choice would change anything.
+        var removalBox: (closetID: String, isRemoved: Bool)? {
+            switch self {
+            case .removed(let id): (id, true)
+            case .blocked(let id, _), .leftThoughGone(let id, canRemove: true): (id, false)
+            case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .added, .offered, .refused, .leftThoughGone:
+                nil
             }
         }
     }
@@ -180,9 +248,22 @@ public struct RoomUpdatePlan: Sendable {
     /// The owner's answers carried: "door-1's swing", "the room's type".
     public var carried: [String]
     public var dropped: [DroppedAnswer]
-    /// The IDs of the closets carried, unchanged and in the old frame; every other closet of `before` is in `dropped`
-    /// (decision 1324).
-    public var closetsCarried: [String]
+    /// What happens to each closet of `before`, in its order, then to each that is new in the plan, in the plan's.
+    public var closets: [ClosetOutcome] = []
+    /// Each new closet `closets` lists, added or not, by its `foundIndex`: in the frame and by the opening IDs of `room`.
+    public var closetProposals: [Int: Closet] = [:]
+    /// Whether the room had a door or passage that leads out of it and now every door it has leads into a closet, one
+    /// it had or a new one. A warning: the update is still allowed (decision 1460).
+    public var leavesNoWayIn = false
+    public var closetConflicts: [ClosetShapeConflict] = []
+    /// Each closet of `before` gone from the plan, to whether the defaults take it out: nothing stands in it, its shape
+    /// is MagicPlan's and every layout was read. The owner's choices do not change it.
+    public var goneClosets: [String: Bool] = [:]
+    /// What the box that takes a closet out shows with no choice made of that closet's removal and every other choice as
+    /// it is, by the closet's ID. One that would then have no box is not here.
+    public var closetRemovalDefaults: [String: Bool] = [:]
+    /// The found rooms to record as closets of the updated room.
+    var attachments: [PlannedAttachment] = []
     public var finishesCarried: [String]
     public var finishesDropped: [DroppedAnswer]
     /// The values still to measure on the updated room, by its IDs.
@@ -193,6 +274,23 @@ public struct RoomUpdatePlan: Sendable {
     public var openingAgreement: OpeningAgreement
     /// Whether this is the room's own plan read again for its built-ins alone (decision 1376).
     public var isRereading = false
+
+    /// The IDs of the closets of `before` that the updated room still has.
+    public var closetsCarried: [String] {
+        (before.closets ?? []).map(\.id).filter { room.closet($0) != nil }
+    }
+
+    /// The IDs of the closets that stop the update: those with no place in the updated room that are the owner's
+    /// (decision 1459), or gone from the plan and kept by the owner (decision 1461).
+    public var blockedClosets: [String] {
+        closets.compactMap { if case .blocked(let id, _) = $0 { id } else { nil } }
+    }
+
+    /// Whether the owner still has a choice to make between their value or shape of a closet and MagicPlan's: not for a
+    /// closet that is taken out. One that stops the update has it, since the other answer may give it a place.
+    public func hasLiveConflicts(_ closetID: String) -> Bool {
+        !closets.contains(.removed(closetID: closetID))
+    }
 
     /// The proposals a rereading offers: those that are not in the room yet, one the plan cannot place included, and
     /// those that would make an earlier built-in the cabinet it is.
@@ -216,14 +314,16 @@ public struct RoomUpdatePlan: Sendable {
     /// The update of `old`, the validated house room, from `found`, the room a newer plan found for it, with
     /// `oldUnconfirmed`, the values the old room's import record still lists as unmeasured, `previous`, what MagicPlan
     /// said at that import, `reading`, the found room's fixed objects, `usedIDs`, every ID the room, its variants'
-    /// references and its earlier rooms have used, which no new element takes (decision 1054), `closetItems`, how many
-    /// items stand in each closet by its ID, `facing`, the variants with a focal point on each feature, by its ID,
-    /// `unread`, the variants whose layout cannot be read, and the owner's `choices`.
-    public static func make(
+    /// references and its earlier rooms have used, which no new element takes (decision 1054), `closets`, what the plan
+    /// and the records say of the room's closets, `closetContents`, the items standing in each, `facing`, the variants
+    /// with a focal point on each feature, by its ID, `unread`, the variants whose layout cannot be read, and the owner's
+    /// `choices`.
+    static func make(
         old: Room, oldUnconfirmed: [UnconfirmedValue], previous previousImport: PreviousImport? = nil,
         found: FoundRoom,
         reading: FeatureReading, match: RoomUpdateMatch, usedIDs: Set<String> = [],
-        closetItems: [String: Int] = [:], facing: [String: [String]] = [:], unread: [String] = [],
+        closets closetReading: ClosetReading = .none, closetContents: ClosetContents = [:],
+        facing: [String: [String]] = [:], unread: [String] = [],
         choices: RoomUpdateChoices = .defaults
     ) -> RoomUpdatePlan {
         let correspondence = RoomCorrespondence.make(old: old, new: found.room, usedIDs: usedIDs)
@@ -338,19 +438,77 @@ public struct RoomUpdatePlan: Sendable {
             guard let opening = room.opening(id) else { continue }
             openingChanges.append(.added(openingID: id, kind: opening.kind, needsSwing: opening.isDoor))
         }
-        for id in correspondence.removedOpenings {
-            guard let opening = old.opening(id) else { continue }
-            openingChanges.append(.removed(openingID: id, kind: opening.kind))
+        // Those the owner added by hand, which no plan has (decision 1459).
+        let handAdded = HandAddedOpenings.keep(
+            of: old, on: room, correspondence: correspondence, previous: previousImport)
+        room = handAdded.room
+        for id in handAdded.kept {
+            guard let opening = room.opening(id) else { continue }
+            if opening.swing != nil { carried.append("\(id)'s swing") }
+            if opening.kind == .closetDoor { carried.append("\(id) as a closet door") }
+            if opening.glazed != nil { carried.append("\(id)'s glass") }
+            if let before = old.opening(id)?.segment(in: old), let after = opening.segment(in: room) {
+                let distance = before.midpoint.distance(to: after.midpoint)
+                if distance > unchanged { openingChanges.append(.moved(openingID: id, by: distance)) }
+            }
         }
-        let removed = Set(correspondence.removedOpenings)
+        let removed = Set(correspondence.removedOpenings).subtracting(handAdded.kept)
+        for id in correspondence.removedOpenings where removed.contains(id) {
+            guard let opening = old.opening(id) else { continue }
+            openingChanges.append(
+                .removed(
+                    openingID: id, kind: opening.kind, why: handAdded.removed.first { $0.openingID == id }?.why))
+        }
         let gone = { (id: String) -> String in
             "the \(old.opening(id).map { Self.noun($0.kind) } ?? "opening") is gone"
         }
 
         // Closets, before the main entry, which cannot be a passage into one (decision 1324).
-        let closetsCarried = carryClosets(
-            of: old, onto: &room, correspondence: correspondence, items: closetItems, changes: &openingChanges,
-            dropped: &dropped)
+        let roomConflicts = conflicts
+        var closets = ClosetUpdate.make(choices: choices) { choices, asking in
+            // The conflicts of an earlier run are not this one's.
+            conflicts = roomConflicts
+            return ClosetUpdate.make(
+                old: old, room: room, correspondence: correspondence, reading: closetReading, contents: closetContents,
+                unread: unread, usedIDs: usedIDs, choices: choices, asking: asking,
+                settleCeiling: { id, old, new, was in
+                    let value = UnconfirmedValue.closetCeiling(closetID: id)
+                    let height = settle(value, old: old, new: new, was: was)
+                    return (height, conflicts.contains { $0.value == value })
+                })
+        }
+        room = closets.room
+        for index in closets.attachments.indices {
+            let id = closets.attachments[index].closetID
+            let ceiling = UnconfirmedValue.closetCeiling(closetID: id)
+            // Nobody has measured a new closet's.
+            guard let before = old.closet(id), !oldUnmeasured.contains(ceiling) else { continue }
+            // An update that failed to save its record left MagicPlan's closet attached nowhere, so nothing says
+            // whether its ceiling was measured. While it is still the plan's, the proposal says (decision 1463).
+            let proposal = closetReading.proposals.first { $0.foundIndex == closets.attachments[index].foundIndex }
+            let isPlans =
+                proposal.map { abs($0.closet.ceilingHeight - before.ceilingHeight) <= Self.sameValue } ?? false
+            if closetReading.attached.contains(id) || !isPlans {
+                closets.attachments[index].ceilingUnconfirmed = false
+            }
+        }
+        // MagicPlan calls the doors into a closet plain doors.
+        openingChanges = openingChanges.map { change in
+            switch change {
+            case .kindChanged(let id, let from, .door) where room.opening(id)?.kind == .closetDoor:
+                .kindChanged(openingID: id, from: from, to: .closetDoor)
+            case .added(let id, .door, let needsSwing) where room.opening(id)?.kind == .closetDoor:
+                .added(openingID: id, kind: .closetDoor, needsSwing: needsSwing)
+            default: change
+            }
+        }
+        // A door of the room that a closet took, new in the plan or larger than it was.
+        for opening in room.openings where opening.kind == .closetDoor && old.opening(opening.id)?.kind == .door {
+            let isSaid = openingChanges.contains {
+                if case .kindChanged(opening.id, _, _) = $0 { true } else { false }
+            }
+            if !isSaid { openingChanges.append(.kindChanged(openingID: opening.id, from: .door, to: .closetDoor)) }
+        }
 
         // The main entry.
         if let entry = old.mainEntryID {
@@ -416,10 +574,10 @@ public struct RoomUpdatePlan: Sendable {
             room.surfaces = kept.isEmpty ? nil : kept.sorted(by: room.walls)
         }
 
-        // Fixed features (decisions 1045 and 1375), under the ceiling settled above.
+        // Fixed features (decisions 1045 and 1375), under the ceiling settled above. One may be called `closet-<n>` too.
         let features = FeatureUpdate.make(
-            old: old, room: room, reading: reading, shift: correspondence.shift, usedIDs: usedIDs, facing: facing,
-            unread: unread, choices: choices)
+            old: old, room: room, reading: reading, shift: correspondence.shift,
+            usedIDs: usedIDs.union((room.closets ?? []).map(\.id)), facing: facing, unread: unread, choices: choices)
         room.fixedFeatures = features.features
         dropped += features.dropped
 
@@ -434,6 +592,12 @@ public struct RoomUpdatePlan: Sendable {
 
         var (normalized, issues) = room.normalized()
         if correspondence.alignment == .none && !old.walls.isEmpty { issues.insert(unaligned, at: 0) }
+        // A room left with no door at all, or with one that is no way in and leads into no closet, is the openings' to
+        // say.
+        let doors = normalized.openings.filter { $0.kind != .window }
+        let leavesNoWayIn =
+            !old.waysIn().isEmpty && normalized.waysIn().isEmpty && !doors.isEmpty
+            && doors.allSatisfy { $0.kind == .closetDoor || normalized.closet(behind: $0.id) != nil }
         var seen = Set<UnconfirmedValue>()
         unconfirmed = unconfirmed.filter { seen.insert($0).inserted }
         return RoomUpdatePlan(
@@ -443,10 +607,14 @@ public struct RoomUpdatePlan: Sendable {
             matchedFeatures: features.matches, finishesTaken: features.finishesTaken,
             movedWithWall: features.movedWithWall, slidIn: features.slidIn, lowered: features.lowered,
             wallMounted: reading.wallMounted, otherObjects: reading.others,
-            conflicts: conflicts, carried: carried, dropped: dropped, closetsCarried: closetsCarried,
+            conflicts: conflicts, carried: carried, dropped: dropped, closets: closets.outcomes,
+            closetProposals: closets.proposals, leavesNoWayIn: leavesNoWayIn,
+            closetConflicts: closets.shapeConflicts, goneClosets: closets.gone,
+            closetRemovalDefaults: closets.removalDefaults, attachments: closets.attachments,
             finishesCarried: finishesCarried, finishesDropped: finishesDropped, unconfirmed: unconfirmed,
             magicPlanProposals: magicPlanProposals,
-            openingAgreement: OpeningAgreement.of(old: old, correspondence: correspondence))
+            openingAgreement: OpeningAgreement.of(
+                old: old, correspondence: correspondence, keeping: Set(handAdded.kept)))
     }
 
     /// `old` with the built-ins `choices` names from `reading`, its own plan's, and nothing else changed: `found`, the
@@ -473,8 +641,8 @@ public struct RoomUpdatePlan: Sendable {
             openings: [], proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
             matchedFeatures: features.matches, finishesTaken: features.finishesTaken, movedWithWall: [:], slidIn: [:],
             lowered: features.lowered, wallMounted: reading.wallMounted, otherObjects: reading.others, conflicts: [],
-            carried: [], dropped: [], closetsCarried: (old.closets ?? []).map(\.id), finishesCarried: [],
-            finishesDropped: [], unconfirmed: pending.unconfirmed, magicPlanProposals: pending.proposals,
+            carried: [], dropped: [], finishesCarried: [], finishesDropped: [], unconfirmed: pending.unconfirmed,
+            magicPlanProposals: pending.proposals,
             openingAgreement: OpeningAgreement.of(old: old, correspondence: same), isRereading: true)
     }
 
@@ -485,75 +653,29 @@ public struct RoomUpdatePlan: Sendable {
             + "them: the room may have moved on its floor in MagicPlan. Choose the right room, or add the "
             + "plan's room as a new one.")
 
-    /// Puts each closet of `old` on `room`, the updated room with its openings settled, as it was and where it was, when
-    /// every opening it names is still in the room and no window, and the room with it validates; a door into it is made
-    /// a closet door again, in `changes` too. Any other closet goes to `dropped`, with why and how many of `items` stood
-    /// in it. Returns the IDs of the closets carried (decision 1324).
-    private static func carryClosets(
-        of old: Room, onto room: inout Room, correspondence: RoomCorrespondence, items: [String: Int],
-        changes: inout [OpeningChange], dropped: inout [DroppedAnswer]
-    ) -> [String] {
-        let matched = Set(correspondence.matchedOpenings)
-        var carried: [String] = []
-        for closet in old.closets ?? [] {
-            func drop(_ reason: String) {
-                dropped.append(
-                    DroppedAnswer(
-                        what: closet.id, why: reason,
-                        sentence: ClosetText.droppedInUpdate(closet, reason: reason, items: items[closet.id] ?? 0)))
-            }
-            let gone = closet.openingIDs.filter { !matched.contains($0) }
-            guard gone.isEmpty else {
-                drop("\(RoomUpdateText.list(gone)) \(gone.count == 1 ? "is" : "are") no longer in the room")
-                continue
-            }
-            if let window = closet.openingIDs.first(where: { room.opening($0)?.kind == .window }) {
-                drop("\(window) is now a window")
-                continue
-            }
-            var candidate = room
-            for index in candidate.openings.indices
-            where candidate.openings[index].kind == .door && closet.openingIDs.contains(candidate.openings[index].id) {
-                candidate.openings[index].kind = .closetDoor
-            }
-            candidate.closets = (room.closets ?? []) + [closet]
-            // Only what is wrong with the closets: the room's other problems are the review's to show.
-            let issues = candidate.normalized().issues.filter { $0.path.hasPrefix("/closets") }
-            guard issues.isEmpty else {
-                drop(closetReason(issues))
-                continue
-            }
-            room = candidate
-            carried.append(closet.id)
-            changes = changes.map { change in
-                guard case .kindChanged(let id, let from, .door) = change, closet.openingIDs.contains(id) else {
-                    return change
-                }
-                return .kindChanged(openingID: id, from: from, to: .closetDoor)
-            }
-        }
-        return carried
-    }
-
-    /// Why a closet with `issues`, validation's under `/closets`, is dropped: "it no longer fits behind its wall" when it
-    /// reaches into the room or no longer faces its door, else what validation says of the part at fault.
-    static func closetReason(_ issues: [ValidationIssue]) -> String {
+    /// Why a closet with `issues`, validation's under `/closets`, cannot be on the room: "it no longer fits behind its
+    /// wall" when it reaches into the room or no longer faces its door, else what validation says of the part at fault.
+    /// With `ofPlan` it is of the plan's version: "MagicPlan's shape no longer fits behind its wall". With `isNew` it
+    /// was never there: "it does not fit behind its wall".
+    static func closetReason(_ issues: [ValidationIssue], ofPlan: Bool = false, isNew: Bool = false) -> String {
+        let whose = ofPlan ? "MagicPlan's" : "its"
+        let whole = ofPlan ? "MagicPlan's shape" : "it"
         let isPlacement = { (issue: ValidationIssue) in
             issue.problem.hasPrefix("reaches into the room")
                 || issue.path.contains("/openingIDs/") && issue.problem.contains("does not face the closet")
         }
         guard let issue = issues.first, !issues.contains(where: isPlacement) else {
-            return "it no longer fits behind its wall"
+            return "\(whole) \(isNew ? "does not fit" : "no longer fits") behind its wall"
         }
         let parts = issue.path.split(separator: "/")
         let part =
             switch parts.count > 2 ? parts[2] : "" {
             case "id": "its ID"
-            case "ceilingHeight": "its ceiling"
-            case "openingIDs": "it"
-            default: "its outline"
+            case "ceilingHeight": "\(whose) ceiling"
+            case "openingIDs": whole
+            default: "\(whose) outline"
             }
-        return "\(part) \(issue.problem)"
+        return "\(part) \(ProblemText.inFeet(issue.problem))"
     }
 
     /// The walls' changes, old walls first in the old room's order, then the walls added.
@@ -621,14 +743,17 @@ public struct OpeningAgreement: Sendable, Equatable {
     /// `sourceUID` agrees; an unmatched old opening with a uid disagrees when an opening of the same class (a window
     /// with a window, anything else with anything else) of another uid stands within `SourceUIDMatcher.centerTolerance`
     /// of its place and was matched to no old opening, else it is removed; an old opening without a uid, matched by
-    /// position or not, neither agrees nor disagrees, and counts as removed when unmatched.
-    public static func of(old: Room, correspondence: RoomCorrespondence) -> OpeningAgreement {
+    /// position or not, neither agrees nor disagrees, and counts as removed when unmatched. The openings `kept`, which
+    /// the owner added by hand and the updated room still has, count as nothing.
+    public static func of(
+        old: Room, correspondence: RoomCorrespondence, keeping kept: Set<String> = []
+    ) -> OpeningAgreement {
         let new = correspondence.aligned
         let matched = Set(correspondence.matchedOpenings)
         var agree = 0
         var removed = 0
         var disagree = 0
-        for opening in old.openings {
+        for opening in old.openings where !kept.contains(opening.id) {
             if matched.contains(opening.id) {
                 if opening.sourceUID != nil && !correspondence.matchedByPosition.contains(opening.id) { agree += 1 }
                 continue

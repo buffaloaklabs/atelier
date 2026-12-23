@@ -281,6 +281,59 @@ struct ProjectStoreUpdateRoomTests {
         }
     }
 
+    // MARK: Furniture in a closet that goes or changes (decision 1462)
+
+    /// The made-up hall with its closet, an empty `main` and a variant `dressed` with a dresser in the closet.
+    private func hall() throws -> (directory: URL, store: ProjectStore, room: Room) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = try ProjectStore.create(
+            at: directory.appendingPathComponent("Hall.atelier"), name: "Hall", room: ClosetSamples.hallWithCloset())
+        var layout = try store.layout(variant: "main")
+        layout.items = [ClosetSamples.dresser(at: Vec2(x: 7.5, z: 1.5))]
+        try store.addVariant(named: "dressed", layout: layout)
+        return (directory, store, try store.room())
+    }
+
+    @Test func updateRoomRefusesAnItemThatEnteredAGoneCloset() throws {
+        let (directory, store, room) = try hall()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var next = room
+        next.closets = nil
+        let earlier = try snapshot(store)
+        func update(_ items: [String: [String: [String]]], unread: [String] = []) -> RoomUpdateWrite {
+            var update = write(next, expected: room, variants: [])
+            update.closetItems = items
+            update.unreadVariants = unread
+            return update
+        }
+        // Seen in no layout, in another layout, and with another item in this one.
+        for seen in [[:], ["main": ["dresser-9"]], ["dressed": ["dresser-1"]]] as [[String: [String]]] {
+            #expect(throws: ProjectStoreError.variantsChanged) { try store.updateRoom(update(["closet-1": seen])) }
+        }
+        #expect(try snapshot(store) == earlier)
+        // A layout that cannot be read is passed over only when the review could not read it either.
+        let file = store.url.appendingPathComponent("designs/dressed.json")
+        try Data("not a layout".utf8).write(to: file)
+        #expect(throws: ProjectStoreError.variantsChanged) { try store.updateRoom(update(["closet-1": [:]])) }
+        #expect(try store.room() == room)
+        try store.updateRoom(update(["closet-1": [:]], unread: ["dressed"]))
+        #expect(try store.room().closets == nil)
+    }
+
+    /// The items the review saw, all of them or fewer.
+    @Test(arguments: [["dresser-9"], ["bench-1", "dresser-9"]])
+    func updateRoomTakesAClosetWhoseItemsWereSeen(seen: [String]) throws {
+        let (directory, store, room) = try hall()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var next = room
+        next.closets = nil
+        var update = write(next, expected: room, variants: [])
+        update.closetItems = ["closet-1": ["dressed": seen]]
+        try store.updateRoom(update)
+        #expect(try store.room().closets == nil)
+    }
+
     // MARK: Decision 1081
 
     private func line(_ variant: String) -> HistoryEntry {

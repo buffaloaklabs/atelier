@@ -324,7 +324,7 @@ struct ClosetFormTests {
             },
             change("zero wall", "Enter the wall thickness as a length, such as 2′ 0″.") { $0.wall.text = "0″" },
             change("no ceiling", "Enter the ceiling as a length, such as 2′ 0″.") { $0.ceiling.text = "8" },
-            add("no offset", offset: "x", "Enter the distance from the wall's start as a length, such as 2′ 0″."),
+            add("no offset", offset: "x", "Enter the distance from the wall's right end as a length, such as 2′ 0″."),
             add("zero door", doorWidth: "0″", "Enter the door width as a length, such as 2′ 0″."),
             add("past the wall's end", offset: "12′ 0″", "The door doesn't fit on wall-2, which is 14′ 0″ long."),
             add("over a window", on: "wall-1", "The door would overlap window-1."),
@@ -499,6 +499,20 @@ struct ClosetFormTests {
         // Into the room, they do not matter.
         room.openings[1].swing?.direction = .inward
         #expect(try changing("closet-1", in: room).depthNote(in: room) == nil)
+    }
+
+    /// A person in the room sees the wall's start on the right (decision 1456).
+    @Test func aMissingOffsetNamesTheWallsEnd() throws {
+        var form = ClosetForm.adding(to: living, behind: nil, onWall: "wall-2")
+        guard case .new(let wallID, var offset, let width) = form.door else {
+            Issue.record("not a new door")
+            return
+        }
+        offset.text = ""
+        form.door = .new(wallID: wallID, offset: offset, width: width)
+        let problem = try #require(form.problem(in: living))
+        #expect(problem.contains("distance from the wall's right end"))
+        #expect(DoorText.fromWallStart == "From the wall's right end")
     }
 
     // MARK: Items a change would leave behind

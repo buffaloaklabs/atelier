@@ -14,7 +14,7 @@
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if let notice = model.notice {
-                    Text(notice.message)
+                    Text(ProblemText.inFeet(notice.message))
                         .font(.callout)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -265,7 +265,7 @@
                     .foregroundStyle(colors.problem)
                     ForEach(review.checklist.open.filter { $0.group == .problem }) { row in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(row.detail).font(.callout)
+                            Text(ProblemText.inFeet(row.detail)).font(.callout)
                             let scope = "\(review.record.id)/\(review.selectedRoom)"
                             AnswerEditor(
                                 room: found.room, row: row, proposals: .none, isFixing: true,
@@ -299,7 +299,7 @@
                         "\(warnings.count) warning\(warnings.count == 1 ? "" : "s")", isExpanded: $showsWarnings
                     ) {
                         ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
-                            Text("\(warning.subject): \(warning.message)")
+                            Text("\(warning.subject): \(ProblemText.inFeet(warning.message))")
                                 .font(.caption)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -436,7 +436,7 @@
                 if !plan.problems.isEmpty {
                     DisclosureGroup("\(plan.problems.count) left out", isExpanded: $showsProblems) {
                         ForEach(Array(plan.problems.enumerated()), id: \.offset) { _, problem in
-                            Text(problem)
+                            Text(ProblemText.inFeet(problem))
                                 .font(.caption)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -739,7 +739,7 @@
                         saveType: { roomType in await model.setRoomType(roomType, ofRoom: state.slug) },
                         preview: { answer in model.previewAnswer(answer) }, closetItems: state.closetItems,
                         addCloset: { model.openClosetSheet(adding: $0) },
-                        changeCloset: { model.openClosetSheet(changing: $0) }
+                        changeCloset: { model.openClosetSheet(changing: $0, ofRoom: state.slug) }
                     )
                     .id(AnswerEditor.identity(scope: state.slug, row: row, room: state.room))
                     .disabled(model.isAnswering)

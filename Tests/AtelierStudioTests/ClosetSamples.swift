@@ -44,11 +44,12 @@ enum ClosetSamples {
     static let eastDoors = [(uid: "east-1", u: 0.8 / 3), (uid: "east-2", u: 2.2 / 3)]
 
     /// A made-up floor whose uids stay the same from plan to plan: a hall 3 m deep, `west` meters longer to the west than
-    /// 6 m, with `eastDoors` in its east wall and `others` elsewhere, and behind the east wall a 2 m × 3 m room.
+    /// 6 m, with `eastDoors` in its east wall and `others` elsewhere, and behind the east wall a room 3 m along it and
+    /// `depth` deep, `gap` from it, unless `hasCloset` is false.
     static func hallPlan(
         west: Double = 0, eastDoors: [(uid: String, u: Double)] = eastDoors,
         others: [(uid: String, wall: Int)] = [("front", 0)], neighbor: (type: String, label: String?) = ("Closet", nil),
-        neighborCeiling: Double? = 2.4
+        neighborCeiling: Double? = 2.4, depth: Double = 2, gap: Double = 0.12, hasCloset: Bool = true
     ) -> SyntheticMagicPlanExport {
         typealias Export = SyntheticMagicPlanExport
         func rectangle(_ width: Double) -> [Vec2] {
@@ -64,9 +65,9 @@ enum ClosetSamples {
                 + eastDoors.map { door($0.uid, wall: 1, u: $0.u) },
             uid: "made-up-hall")
         let closet = Export.RoomSpec(
-            type: neighbor.type, label: neighbor.label, origin: Vec2(x: 6.12, z: 0), points: rectangle(2),
+            type: neighbor.type, label: neighbor.label, origin: Vec2(x: 6 + gap, z: 0), points: rectangle(depth),
             ceilingHeight: neighborCeiling, uid: "made-up-closet")
-        return Export(floors: [.init(floorType: 0, ceilingHeight: 2.5, rooms: [hall, closet])])
+        return Export(floors: [.init(floorType: 0, ceilingHeight: 2.5, rooms: hasCloset ? [hall, closet] : [hall])])
     }
 
     /// `hallPlan` whose closet, "Made-up Closet", holds three base cabinets and a wall shelf, one cabinet lying outside

@@ -323,6 +323,7 @@ struct CaptureMagicPlanCommandTests {
         } throws: { error in
             AtelierCommand.exitStatus(for: error) == 2
                 && AtelierCommand.message(for: error).contains("--attach-closets")
+                && AtelierCommand.message(for: error).contains("--accept-closets")
         }
     }
 
@@ -343,7 +344,47 @@ struct CaptureMagicPlanCommandTests {
         #expect(files["bedroom.room.json"]?.closets?.map(\.name) == ["Made-up Reach-in"])
     }
 
-    @Test(arguments: [["--traps"], ["--after", "/nonexistent/b"]])
+    @Test func acceptClosetsNeedsUpdate() {
+        #expect {
+            _ = try AtelierCommand.parseAsRoot([
+                "capture", "magicplan", "/nonexistent/plan", "--output", "/nonexistent/rooms", "--accept-closets",
+            ])
+        } throws: { error in
+            AtelierCommand.exitStatus(for: error) == 2
+                && AtelierCommand.message(for: error).contains("--accept-closets needs --update.")
+        }
+    }
+
+    @Test func closetsWithAfterWritesTheSuite() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (before, after) = (directory.appending(path: "before"), directory.appending(path: "after"))
+        var command = try AtelierCommand.parseAsRoot([
+            "capture", "synthesize-magicplan", "--closets", "--output", before.path, "--after", after.path,
+        ])
+        try command.run()
+        let pair = SyntheticMagicPlanUpdate.closetPair()
+        for (folder, export) in [(before, pair.before), (after, pair.after)] {
+            #expect(
+                try String(contentsOf: folder.appending(path: "plan.xml"), encoding: .utf8) == export.planXML())
+        }
+    }
+
+    /// The pair with closets is a made-up suite of its own, so it takes no fixture room, no traps and no cabinets.
+    @Test(arguments: [["--room", "bedroom-rect"], ["--traps"], ["--cabinets"]])
+    func closetsWithAfterTakesNothingElse(other: [String]) throws {
+        #expect {
+            _ = try AtelierCommand.parseAsRoot(
+                [
+                    "capture", "synthesize-magicplan", "--closets", "--output", "/nonexistent/a", "--after",
+                    "/nonexistent/b",
+                ] + other)
+        } throws: { error in
+            AtelierCommand.exitStatus(for: error) == 2 && AtelierCommand.message(for: error).contains("--closets")
+        }
+    }
+
+    @Test(arguments: [["--traps"]])
     func closetsWithTrapsIsAUsageError(other: [String]) {
         #expect {
             _ = try AtelierCommand.parseAsRoot(
