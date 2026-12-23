@@ -4,7 +4,7 @@ import UIKit
 /// Fingers on the plan or the 3D view, each event the change since the last. UIKit's recognizers, since SwiftUI's do not
 /// tell a two-finger drag from a one-finger one.
 struct TouchSurface: UIViewRepresentable {
-    enum Touch {
+    enum Touch: Equatable {
         case drag(CGPoint)
         case twoFingerDrag(CGPoint)
         case pinch(scale: Double, center: CGPoint)
@@ -24,11 +24,13 @@ struct TouchSurface: UIViewRepresentable {
         twoFingers.minimumNumberOfTouches = 2
         // A trackpad's two-finger scroll on an iPad moves the view too.
         twoFingers.allowedScrollTypesMask = .all
+        coordinator.twoFingers = twoFingers
         let pinch = UIPinchGestureRecognizer(target: coordinator, action: #selector(Coordinator.pinched))
         let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped))
         tap.numberOfTapsRequired = 2
         for recognizer in [drag, twoFingers, pinch, tap] {
             recognizer.delegate = coordinator
+            coordinator.surface = view
             view.addGestureRecognizer(recognizer)
         }
         return view
@@ -41,6 +43,8 @@ struct TouchSurface: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onTouch: @MainActor (Touch) -> Void
+        weak var surface: UIView?
+        weak var twoFingers: UIPanGestureRecognizer?
 
         init(onTouch: @escaping @MainActor (Touch) -> Void) {
             self.onTouch = onTouch
@@ -51,7 +55,11 @@ struct TouchSurface: UIViewRepresentable {
             return recognizer.translation(in: recognizer.view)
         }
 
-        @objc func dragged(_ recognizer: UIPanGestureRecognizer) { onTouch(.drag(change(recognizer))) }
+        @objc func dragged(_ recognizer: UIPanGestureRecognizer) {
+            let by = change(recognizer)
+            // A second finger that lands late turns the drag into a two-finger one.
+            if twoFingers?.state != .began, twoFingers?.state != .changed { onTouch(.drag(by)) }
+        }
 
         @objc func twoFingersDragged(_ recognizer: UIPanGestureRecognizer) {
             onTouch(.twoFingerDrag(change(recognizer)))
@@ -71,6 +79,14 @@ struct TouchSurface: UIViewRepresentable {
             _ first: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith second: UIGestureRecognizer
         ) -> Bool {
             first.view === second.view
+        }
+
+        /// A drag here moves the view rather than swiping back to the rooms, which the screen's edge still does.
+        func gestureRecognizer(
+            _ ours: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
+        ) -> Bool {
+            ours is UIPanGestureRecognizer && other is UIPanGestureRecognizer && other.view !== surface
+                && !(other is UIScreenEdgePanGestureRecognizer)
         }
     }
 }

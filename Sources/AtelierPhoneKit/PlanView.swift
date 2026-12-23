@@ -24,6 +24,9 @@ public struct PlanZoom: Sendable, Equatable {
         clamp(in: size)
     }
 
+    /// The view took another size.
+    public mutating func fit(in size: CGSize) { clamp(in: size) }
+
     public mutating func move(x: Double, y: Double, in size: CGSize) {
         pan.width += x
         pan.height += y
@@ -42,14 +45,22 @@ public struct PlanZoom: Sendable, Equatable {
 public struct PlanView: View {
     private let open: OpenRoom
     private let zoom: PlanZoom
+    private let pictures: Set<URL>
     @State private var drawn: DrawnPlan?
     @State private var images: [String: PlanCanvas.RugImage] = [:]
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
-    public init(_ open: OpenRoom, zoom: PlanZoom) {
+    /// `pictures` are the rugs' images that are on this device.
+    public init(_ open: OpenRoom, zoom: PlanZoom, pictures: Set<URL>) {
         self.open = open
         self.zoom = zoom
+        self.pictures = pictures
+    }
+
+    private struct Pictures: Equatable {
+        var open: OpenRoom
+        var here: Set<URL>
     }
 
     private struct Request: Equatable {
@@ -72,9 +83,10 @@ public struct PlanView: View {
                 if !Task.isCancelled { drawn = plan }
             }
         }
-        .task(id: open) {
-            let open = open
-            images = await Task.detached { Self.rugImages(open) }.value
+        .task(id: Pictures(open: open, here: pictures)) {
+            let (open, pictures) = (open, pictures)
+            let decoded = await Task.detached { Self.rugImages(open, here: pictures) }.value
+            if !Task.isCancelled { images = decoded }
         }
         .environment(
             \.studioAppearance,
@@ -85,10 +97,11 @@ public struct PlanView: View {
     }
 
     /// The rugs' images that are on this device, decoded.
-    nonisolated private static func rugImages(_ open: OpenRoom) -> [String: PlanCanvas.RugImage] {
+    nonisolated private static func rugImages(_ open: OpenRoom, here: Set<URL>) -> [String: PlanCanvas.RugImage] {
         var images: [String: PlanCanvas.RugImage] = [:]
         for (id, image) in PlanPieces.rugImages(in: open.layout, pieces: open.pieces) {
             let file = open.house.appending(path: "images").appending(path: image.fileName)
+            guard here.contains(file) else { continue }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 1024,

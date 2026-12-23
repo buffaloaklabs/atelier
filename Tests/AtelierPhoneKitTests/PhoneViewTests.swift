@@ -88,6 +88,29 @@ struct PhoneViewTests {
         #expect(!camera.isOutside(wallsOf: room).contains(true))
     }
 
+    /// A file still in iCloud and the folder it is in are spelled two ways, and are the same.
+    @Test func aPathIsComparedWithoutPrivate() {
+        let long = URL(filePath: "/private/var/mobile/Made-up/house.json")
+        #expect(PathKey.of(long) == "/var/mobile/Made-up/house.json")
+        #expect(PathKey.of(URL(filePath: "/var/mobile/Made-up/", directoryHint: .isDirectory)) == "/var/mobile/Made-up")
+        #expect(HouseIndex.needed(among: [long], of: URL(filePath: "/var/mobile/Made-up")) == [long])
+    }
+
+    @Test func onlyWhatThePhoneReadsIsFetched() {
+        let house = URL(filePath: "/made-up")
+        let read = [
+            "house.json", "den.atelier/project.json", "den.atelier/room.json", "den.atelier/designs/good.json",
+            "pieces/catalog.json", "imports/a/import.json",
+        ]
+        let left = [
+            "house 2.json", "den.atelier/room-before-a.json", "designer/run.json", "imports/a/capture.json",
+            "den.atelier/captures/scan.json", "pieces/models/chair.usdz",
+        ]
+        let files = (read + left).map { house.appending(path: $0) }
+        #expect(HouseIndex.needed(among: files, of: house) == Array(files.prefix(read.count)))
+        #expect(HouseIndex.houses(among: [house.appending(path: ".Trash/Old/house.json")]).isEmpty)
+    }
+
     @Test func aPlanFillsAPhonesView() throws {
         let catalog = try FixtureCatalog()
         let open = OpenRoom(

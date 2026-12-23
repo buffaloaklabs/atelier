@@ -4,14 +4,17 @@ import SwiftUI
 /// The rooms beside the room open, or on a narrow screen the rooms and then the room.
 struct HouseView: View {
     let model: PhoneModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         NavigationSplitView {
-            RoomList(model: model)
+            RoomList(model: model, showsStatus: sizeClass == .compact)
         } detail: {
             NavigationStack {
                 if let slug = model.selectedRoom {
                     RoomView(model: model).id(slug)
+                } else if model.phase != .ready {
+                    HouseStatus(model: model)
                 } else {
                     ContentUnavailableView("Choose a Room", systemImage: "square.split.bottomrightquarter")
                 }
@@ -22,6 +25,8 @@ struct HouseView: View {
 
 private struct RoomList: View {
     let model: PhoneModel
+    /// Beside the detail pane, which says it, the list does not say it too.
+    let showsStatus: Bool
 
     var body: some View {
         List(selection: Binding(get: { model.selectedRoom }, set: { model.select(room: $0) })) {
@@ -41,7 +46,7 @@ private struct RoomList: View {
                 }
             }
         }
-        .overlay { status }
+        .overlay { if showsStatus || model.phase == .ready { HouseStatus(model: model) } }
         .navigationTitle(model.house?.name ?? "Drawing Room")
         .refreshable { await model.start() }
         .toolbar {
@@ -50,7 +55,7 @@ private struct RoomList: View {
                     Picker(
                         "House",
                         selection: Binding(
-                            get: { model.house?.url }, set: { if let url = $0 { model.chooseHouse(url) } })
+                            get: { model.chosenHouse }, set: { if let url = $0 { model.chooseHouse(url) } })
                     ) {
                         ForEach(model.houses, id: \.self) { Text($0.lastPathComponent).tag(Optional($0)) }
                     }
@@ -58,8 +63,13 @@ private struct RoomList: View {
             }
         }
     }
+}
 
-    @ViewBuilder private var status: some View {
+/// Why there are no rooms to show, or nothing when there are.
+private struct HouseStatus: View {
+    let model: PhoneModel
+
+    var body: some View {
         switch model.phase {
         case .looking:
             ProgressView("Looking for your house in iCloud…")

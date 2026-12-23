@@ -28,6 +28,22 @@ struct PhoneModelTests {
             sceneFolder: folder.appending(path: "scenes-\(UUID().uuidString)"))
     }
 
+    /// Gives `armchair-1` in `living-rect` a piece with a made-up model, and returns the model's file.
+    private func placeModel() async throws -> URL {
+        let store = try house.store(forRoom: "living-rect")
+        var layout = try store.layout(variant: "good")
+        let index = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
+        let catalog = PieceCatalog(house: house)
+        let made = folder.appending(path: "chair.usdz")
+        try SyntheticPieceModel.write(
+            [.init(min: [-0.4, 0, -0.4], max: [0.4, 0.8, 0.4], color: [0.4, 0.3, 0.2])], to: made)
+        let piece = try #require(try catalog.pieces().first { $0.kind == layout.items[index].kind })
+        _ = try catalog.attachModel(from: made, to: piece.id)
+        layout.items[index].pieceID = piece.id
+        try store.save(layout: layout, variant: "good")
+        return try catalog.modelURL(for: try #require(try catalog.piece(piece.id))).get()
+    }
+
     @Test func listsTheHousesRooms() async throws {
         let model = model()
         await model.start()
@@ -159,18 +175,8 @@ struct PhoneModelTests {
     }
 
     @Test func aModelThatHasNotArrivedIsABoxThenIsTriedAgain() async throws {
-        let store = try house.store(forRoom: "living-rect")
-        var layout = try store.layout(variant: "good")
-        let index = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
-        let catalog = PieceCatalog(house: house)
-        let made = folder.appending(path: "chair.usdz")
-        try SyntheticPieceModel.write(
-            [.init(min: [-0.4, 0, -0.4], max: [0.4, 0.8, 0.4], color: [0.4, 0.3, 0.2])], to: made)
-        let piece = try #require(try catalog.pieces().first { $0.kind == layout.items[index].kind })
-        _ = try catalog.attachModel(from: made, to: piece.id)
-        layout.items[index].pieceID = piece.id
-        try store.save(layout: layout, variant: "good")
-        source.unreachable = ["\(piece.id).usdz"]
+        let file = try await placeModel()
+        source.unreachable = [file.lastPathComponent]
 
         let model = model()
         await model.start()
@@ -178,12 +184,110 @@ struct PhoneModelTests {
         await model.settle()
         model.show(.room3D)
         await model.settle()
-        #expect(source.fetched.contains { $0.lastPathComponent == "\(piece.id).usdz" })
+        #expect(source.fetched.contains { $0.lastPathComponent == file.lastPathComponent })
         #expect(model.scene?.notes.contains { $0.contains("has not arrived from iCloud") } == true)
         source.unreachable = []
         model.show(.room3D)
         await model.settle()
         #expect(model.scene?.notes.contains { $0.contains("has not arrived") } == false)
+    }
+
+    /// A piece's model keeps its name when the Mac replaces it, so only the file's version tells.
+    @Test func aReplacedModelIsDrawnAgain() async throws {
+        let model = model()
+        let file = try await placeModel()
+        await model.start()
+        model.select(room: "living-rect")
+        await model.settle()
+        model.show(.room3D)
+        await model.settle()
+        let first = try #require(model.scene)
+        source.onChange?()
+        await model.settle()
+        #expect(model.scene == first)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: file.path)
+        source.onChange?()
+        await model.settle()
+        #expect(model.scene != first)
+        // Drawn from an older copy, it is asked for again at the next change.
+        source.stale = [file.lastPathComponent]
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 2)], ofItemAtPath: file.path)
+        source.onChange?()
+        await model.settle()
+        let older = model.scene
+        source.stale = []
+        source.onChange?()
+        await model.settle()
+        #expect(model.scene != older)
+    }
+
+    /// A file that is not here is never read, and what needs it opens when it comes.
+    @Test func whatHasNotArrivedOpensWhenItDoes() async throws {
+        source.unreachable = ["house.json"]
+        let model = model()
+        await model.start()
+        guard case .failed(let reason) = model.phase else {
+            Issue.record("\(model.phase)")
+            return
+        }
+        #expect(reason.contains("still arriving"))
+        source.unreachable = ["no-lamps.json"]
+        source.onChange?()
+        await model.settle()
+        #expect(model.phase == .ready)
+        model.select(room: "living-rect")
+        await model.settle()
+        #expect(model.open?.variant == "good")
+        source.unreachable = ["good.json"]
+        source.onChange?()
+        await model.settle()
+        #expect(model.open?.variant == "good")
+        model.select(room: "bedroom-rect")
+        await model.settle()
+        #expect(model.open == nil)
+        #expect(model.roomProblem?.contains("still arriving") == true)
+        source.unreachable = []
+        source.onChange?()
+        await model.settle()
+        #expect(model.open?.slug == "bedroom-rect")
+        #expect(model.roomProblem == nil)
+    }
+
+    @Test func aHouseThatCannotBeReadCanBeLeftAgain() async throws {
+        let broken = folder.appending(path: "Zebra")
+        try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: true)
+        try Data("{".utf8).write(to: broken.appending(path: "house.json"))
+        let model = model()
+        await model.start()
+        #expect(model.houses.map(\.lastPathComponent) == ["Made-up", "Zebra"])
+        let first = try #require(model.chosenHouse)
+        model.chooseHouse(model.houses[1])
+        await model.settle()
+        #expect(model.house == nil)
+        #expect(model.chosenHouse == model.houses[1])
+        model.chooseHouse(first)
+        await model.settle()
+        #expect(model.phase == .ready)
+        // Changing one's mind before the other house is read ends on the last one picked.
+        model.chooseHouse(model.houses[1])
+        model.chooseHouse(first)
+        await model.settle()
+        #expect(model.house?.url == first)
+    }
+
+    @Test func keepsTwoSceneFilesAtMost() async throws {
+        let scenes = folder.appending(path: "scenes")
+        let model = PhoneModel(source: source, defaults: defaults, sceneFolder: scenes)
+        await model.start()
+        model.show(.room3D)
+        for room in ["living-rect", "bedroom-rect", "office-small", "dining-rect"] {
+            model.select(room: room)
+            await model.settle()
+            #expect(model.scene3D == .ready)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: scenes.path).count == 2)
     }
 
     /// Looking at rooms both ways leaves every file of the house as it was, and adds none.

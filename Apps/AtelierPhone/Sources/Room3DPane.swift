@@ -8,6 +8,9 @@ struct Room3DPane: View {
     @State private var root = Entity()
     @State private var camera = PerspectiveCamera()
     @State private var orbit: OrbitCamera?
+    /// Whether fingers have moved the camera, which then stays where they put it when the view changes size.
+    @State private var isMoved = false
+    @State private var aspect = 1.0
     @State private var shown: RoomScene?
     /// The scene's walls, in the room's order.
     @State private var walls: [Entity?] = []
@@ -16,7 +19,6 @@ struct Room3DPane: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let aspect = geometry.size.width / max(geometry.size.height, 1)
             RealityView { content in
                 content.camera = .virtual
                 camera.camera.fieldOfViewInDegrees = Float(OrbitCamera.fieldOfView)
@@ -35,6 +37,7 @@ struct Room3DPane: View {
             }
             .overlay {
                 TouchSurface { touch in
+                    isMoved = touch != .doubleTap
                     switch touch {
                     case .drag(let by): orbit?.orbit(x: by.x, y: by.y)
                     case .twoFingerDrag(let by):
@@ -45,9 +48,10 @@ struct Room3DPane: View {
                     }
                 }
             }
-            .task(id: model.scene) { await load(model.scene, aspect: aspect) }
-            .onChange(of: aspect) {
-                if let shown { orbit = OrbitCamera(framing: shown.room, aspect: aspect) }
+            .task(id: model.scene) { await load(model.scene) }
+            .onChange(of: geometry.size, initial: true) { _, size in
+                aspect = size.width / max(size.height, 1)
+                if let shown, !isMoved { orbit = OrbitCamera(framing: shown.room, aspect: aspect) }
             }
         }
         .background(Color(.secondarySystemBackground))
@@ -67,8 +71,16 @@ struct Room3DPane: View {
         return [key, fill]
     }
 
-    private func load(_ scene: RoomScene?, aspect: Double) async {
+    private func load(_ scene: RoomScene?) async {
         guard let scene else { return }
+        if let shown, shown.key != scene.key {
+            // Another layout: the models of the one before go first, so that both are never in memory.
+            root.children.removeAll()
+            walls = []
+            self.shown = nil
+            orbit = nil
+            isMoved = false
+        }
         do {
             let room = try await Entity(contentsOf: scene.file)
             guard !Task.isCancelled else { return }
@@ -77,7 +89,7 @@ struct Room3DPane: View {
             let shell = room.findEntity(named: "Walls")
             walls = scene.wallNames.map { shell?.findEntity(named: $0) }
             // An edit to the layout keeps the camera where the person put it.
-            if orbit == nil || shown?.key != scene.key { orbit = OrbitCamera(framing: scene.room, aspect: aspect) }
+            if orbit == nil { orbit = OrbitCamera(framing: scene.room, aspect: aspect) }
             shown = scene
             problem = nil
         } catch {

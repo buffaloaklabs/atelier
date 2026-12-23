@@ -36,12 +36,16 @@ public final class PhoneModel {
     public private(set) var phase = Phase.looking
     /// Every house found, by path.
     public private(set) var houses: [URL] = []
+    /// The house chosen, shown or not yet.
+    public private(set) var chosenHouse: URL?
     public private(set) var house: HouseIndex?
     /// The room selected in the list.
     public private(set) var selectedRoom: String?
     public private(set) var open: OpenRoom?
     /// Why the selected room cannot be shown; `nil` when it can.
     public private(set) var roomProblem: String?
+    /// The open room's rug images that are on this device, for the plan.
+    public private(set) var pictures: Set<URL> = []
     public private(set) var look = Look.plan
     public private(set) var scene3D = Scene3D.none
     /// The scene last exported, kept while a newer one is made.
@@ -54,13 +58,19 @@ public final class PhoneModel {
     /// The layout asked for; `nil` follows the room's active one.
     @ObservationIgnored private var chosenVariant: String?
     @ObservationIgnored private var reloading: Task<Void, Never>?
-    @ObservationIgnored private var reloadAgain = false
     @ObservationIgnored private var opening: Task<Void, Never>?
-    /// The export under way and what it draws.
-    @ObservationIgnored private var exporting: (room: OpenRoom, task: Task<Void, Never>)?
-    /// What the current scene draws in full; `nil` when something it needs had not arrived.
-    @ObservationIgnored private var drawn: OpenRoom?
-    @ObservationIgnored private var previousFile: URL?
+    @ObservationIgnored private var picturing: Task<Void, Never>?
+    /// The paths of the house's files that are not on this device, as the last fetch left them.
+    @ObservationIgnored private var absent: Set<String> = []
+    /// The export under way and what it draws, `nil` while its files still arrive.
+    @ObservationIgnored private var exporting: (room: OpenRoom, files: [Date?]?, task: Task<Void, Never>)?
+    /// The newest export, canceled or not: the next waits for it, so only one is ever written at a time.
+    @ObservationIgnored private var lastExport: Task<Void, Never>?
+    /// What the current scene draws in full, with its files' versions; `nil` when something was missing or out of date.
+    @ObservationIgnored private var drawn: (room: OpenRoom, files: [Date?])?
+    /// The scene files written, oldest first. The view holds a scene in memory once it has loaded it, so the newest two
+    /// are kept.
+    @ObservationIgnored private var sceneFiles: [URL] = []
 
     private static let houseKey = "house"
     private static let roomKey = "room"
@@ -90,45 +100,64 @@ public final class PhoneModel {
         while let task = reloading ?? opening ?? exporting?.task { await task.value }
     }
 
-    /// Reads the house again; a change that lands meanwhile reads it once more.
+    /// Reads the house again, in place of a reading under way.
     private func reload() {
-        guard reloading == nil else {
-            reloadAgain = true
-            return
-        }
+        reloading?.cancel()
         reloading = Task {
-            repeat {
-                reloadAgain = false
-                await readHouse()
-            } while reloadAgain
-            reloading = nil
+            await readHouse()
+            if !Task.isCancelled { reloading = nil }
         }
     }
 
     private func readHouse() async {
-        guard let found = await source.houses() else {
+        let found = await source.houses()
+        guard !Task.isCancelled else { return }
+        guard let found else {
             if house == nil { phase = .noCloud }
             return
         }
         houses = found
         let remembered = defaults.string(forKey: Self.houseKey)
-        guard let url = found.first(where: { $0.lastPathComponent == remembered }) ?? found.first else {
+        guard let url = found.first(where: { Self.name(of: $0) == remembered }) ?? found.first else {
+            chosenHouse = nil
             house = nil
             closeRoom()
             phase = .noHouse
             return
         }
-        // Every contract in the house is under a megabyte together, so all of it comes: each plan then opens offline.
-        let files = source.files(in: url).filter { $0.pathExtension == "json" }
-        _ = await source.fetch(files) { _ in }
-        do {
-            let index = try await Task.detached { try HouseIndex.read(at: url) }.value
+        chosenHouse = url
+        // The JSON every plan needs is small, so all of it comes: each plan then opens offline. With some version of
+        // all of it here, the house shows at once and again when newer files have come.
+        let files = HouseIndex.needed(among: source.files(in: url), of: url)
+        let showsNow = files.allSatisfy(source.isHere)
+        if showsNow {
+            absent = []
+            await read(url)
+            guard !Task.isCancelled else { return }
+        }
+        let fetched = await source.fetch(files) { _ in }
+        guard !Task.isCancelled, !showsNow || fetched.brought > 0 else { return }
+        // A file deleted meanwhile is gone rather than absent.
+        let listed = Set(source.files(in: url).map(PathKey.of))
+        absent = Set(fetched.absent.map(PathKey.of)).intersection(listed)
+        if fetched.absent.contains(where: { absent.contains(PathKey.of($0)) && HouseIndex.isListed($0, in: url) }) {
+            if house?.url != url { fail(NotArrived(what: "Your house")) }
+            return
+        }
+        await read(url)
+    }
+
+    private func read(_ url: URL) async {
+        let result = await Task.detached { Result { try HouseIndex.read(at: url) } }.value
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success(let index):
             if house?.url != url { closeRoom() }
             house = index
             phase = .ready
-        } catch {
+        case .failure(let error):
             // A house already shown stays: a read can land between two of iCloud's writes.
-            if house?.url != url { phase = .failed(String(describing: error)) }
+            if house?.url != url { fail(error) }
             return
         }
         if selectedRoom == nil, let last = defaults.string(forKey: Self.roomKey) { selectedRoom = last }
@@ -136,10 +165,23 @@ public final class PhoneModel {
         readRoom()
     }
 
+    private func fail(_ error: any Error) {
+        house = nil
+        closeRoom()
+        phase = .failed(String(describing: error))
+    }
+
     public func chooseHouse(_ url: URL) {
-        guard url != house?.url else { return }
-        defaults.set(url.lastPathComponent, forKey: Self.houseKey)
+        guard url != chosenHouse else { return }
+        chosenHouse = url
+        defaults.set(Self.name(of: url), forKey: Self.houseKey)
         reload()
+    }
+
+    /// A house's path inside iCloud Drive's folder, which stays the same when the app is installed again.
+    private static func name(of house: URL) -> String {
+        let path = PathKey.of(house)
+        return path.range(of: "/Documents/").map { String(path[$0.upperBound...]) } ?? path
     }
 
     // MARK: The room
@@ -167,6 +209,8 @@ public final class PhoneModel {
     private func closeRoom() {
         opening?.cancel()
         opening = nil
+        picturing?.cancel()
+        pictures = []
         stopDrawing()
         selectedRoom = nil
         chosenVariant = nil
@@ -180,10 +224,10 @@ public final class PhoneModel {
     private func readRoom() {
         opening?.cancel()
         guard let house, let slug = selectedRoom else { return }
-        let variant = chosenVariant
+        let (variant, absent) = (chosenVariant, absent)
         opening = Task {
             let result = await Task.detached {
-                Result { try OpenRoom.read(house: house.url, slug: slug, variant: variant) }
+                Result { try OpenRoom.read(house: house.url, slug: slug, variant: variant, absent: absent) }
             }.value
             guard !Task.isCancelled else { return }
             opening = nil
@@ -191,10 +235,21 @@ public final class PhoneModel {
             case .success(let read):
                 roomProblem = nil
                 open = read
+                fetchPictures(of: read)
                 if look == .room3D { drawScene() }
             case .failure(let error):
                 if open?.slug != slug { roomProblem = String(describing: error) }
             }
+        }
+    }
+
+    /// Brings the rugs' images, which the plan draws once they are here.
+    private func fetchPictures(of open: OpenRoom) {
+        picturing?.cancel()
+        let files = open.rugFiles
+        picturing = Task {
+            let absent = files.isEmpty ? [] : await source.fetch(files) { _ in }.absent
+            if !Task.isCancelled { pictures = Set(files).subtracting(absent) }
         }
     }
 
@@ -209,23 +264,29 @@ public final class PhoneModel {
     /// Fetches what the open layout draws and exports it, unless the scene shows it already.
     private func drawScene() {
         guard let open else { return }
-        if open == exporting?.room { return }
+        let files = open.drawnFiles
+        let versions = files.map(source.version)
+        if let exporting, exporting.room == open, exporting.files == nil || exporting.files == versions { return }
         stopDrawing()
-        guard open != drawn else {
+        if let drawn, drawn.room == open, drawn.files == versions {
             scene3D = .ready
             return
         }
-        let files = open.drawnFiles
         let folder = sceneFolder
+        let previous = lastExport
         scene3D = files.isEmpty ? .drawing : .fetching(done: 0, total: files.count)
         let task = Task {
-            let missing = await source.fetch(files) { done in
+            let fetched = await source.fetch(files) { done in
                 if !Task.isCancelled { self.scene3D = .fetching(done: done, total: files.count) }
             }
             guard !Task.isCancelled else { return }
+            let versions = files.map(source.version)
+            exporting?.files = versions
             scene3D = .drawing
+            await previous?.value
+            guard !Task.isCancelled else { return }
             let result = await Task.detached {
-                Result { try RoomScene.write(open, missing: missing, in: folder) }
+                Result { try RoomScene.write(open, missing: fetched.absent, in: folder) }
             }.value
             guard !Task.isCancelled else {
                 if case .success(let late) = result { try? FileManager.default.removeItem(at: late.file) }
@@ -234,17 +295,17 @@ public final class PhoneModel {
             exporting = nil
             switch result {
             case .success(let made):
-                // The view holds the scene in memory once it has loaded it, so only the newest two files are kept.
-                if let previousFile { try? FileManager.default.removeItem(at: previousFile) }
-                previousFile = scene?.file
+                sceneFiles.append(made.file)
+                while sceneFiles.count > 2 { try? FileManager.default.removeItem(at: sceneFiles.removeFirst()) }
                 scene = made
                 // With files still to come, showing 3D again or the next change tries for them again.
-                drawn = missing.isEmpty ? open : nil
+                drawn = fetched.absent.isEmpty && fetched.outdated.isEmpty ? (open, versions) : nil
                 scene3D = .ready
             case .failure(let error):
                 scene3D = .failed(String(describing: error))
             }
         }
-        exporting = (open, task)
+        exporting = (open, nil, task)
+        lastExport = task
     }
 }

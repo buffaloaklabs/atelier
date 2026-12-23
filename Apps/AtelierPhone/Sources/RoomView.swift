@@ -9,7 +9,7 @@ struct RoomView: View {
         Group {
             if let open = model.open {
                 switch model.look {
-                case .plan: PlanPane(open: open)
+                case .plan: PlanPane(open: open, pictures: model.pictures)
                 case .room3D: Room3DPane(model: model)
                 }
             } else if let problem = model.roomProblem {
@@ -51,11 +51,12 @@ struct RoomView: View {
 
 private struct PlanPane: View {
     let open: OpenRoom
+    let pictures: Set<URL>
     @State private var zoom = PlanZoom()
 
     var body: some View {
         GeometryReader { geometry in
-            PlanView(open, zoom: zoom)
+            PlanView(open, zoom: zoom, pictures: pictures)
                 .overlay {
                     TouchSurface { touch in
                         switch touch {
@@ -65,7 +66,7 @@ private struct PlanPane: View {
                         }
                     }
                 }
-                .onChange(of: geometry.size) { zoom = PlanZoom() }
+                .onChange(of: geometry.size) { zoom.fit(in: geometry.size) }
         }
     }
 }
