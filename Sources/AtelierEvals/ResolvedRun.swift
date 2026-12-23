@@ -27,14 +27,15 @@ public enum ResolvedRun {
     /// `report.html`. Returns the outcomes in the source's order, calling `progress` with each.
     ///
     /// Each outcome's recorded answer (`record.rawJSON`) is decoded and converted for its case as the source's
-    /// `run.json` records it (`GeneratedIntent.recorded(_:room:brief:)`), solved with the case's kept items, `seed` and
-    /// `options` (the defaults for a run compared with anything), one case at a time, scored and judged by the case's
-    /// checks. The outcome keeps the call's record (model, start, latency, tokens, answer) with the path
-    /// `intent-resolved` and this solve's `solverSeconds`, and the source's attempt. An outcome whose call produced no
-    /// answer is copied with the new path. The new `run.json` copies the source's start, models, cases, plan-image
-    /// setting and prompts, names the source in `derivedFrom`, and records the path `intent-resolved`. No model is
-    /// called and no ledger is read or written; the source directory is not changed. A run made with the playbook or
-    /// under profiles is refused (`refusal(for:)`) before anything is written.
+    /// `run.json` records it (`GeneratedIntent.recorded(_:room:brief:coverings:finishes:)`), solved with the case's
+    /// kept items, `seed` and `options` (the defaults for a run compared with anything), one case at a time, scored and
+    /// judged by the case's checks. The outcome keeps the call's record (model, start, latency, tokens, answer) with
+    /// the path `intent-resolved` and this solve's `solverSeconds`, and the source's attempt. An outcome whose call
+    /// produced no answer is copied with the new path. The new `run.json` copies the source's start, models, cases,
+    /// prompts and settings (plan image, coverings, appearance, finishes), names the source in `derivedFrom`, and
+    /// records the path `intent-resolved`. No model is called and no ledger is read or written; the source directory is
+    /// not changed. A run made with the playbook or under profiles is refused (`refusal(for:)`) before anything is
+    /// written.
     public static func make(
         from source: EvalRunStore, into destination: EvalRunStore, fixtures: FixtureCatalog, seed: UInt64 = 1,
         options: SolverOptions = SolverOptions(), planSVG: (any PlanSVGProviding)?, name: String? = nil,
@@ -51,7 +52,8 @@ public enum ResolvedRun {
         var written = RunInfo(
             name: name ?? destination.root.lastPathComponent, startedAt: info.startedAt, models: info.models,
             cases: info.cases, attachPlanImage: info.attachPlanImage, prompts: info.prompts,
-            derivedFrom: source.root.lastPathComponent, path: path, includeCoverings: info.includeCoverings)
+            derivedFrom: source.root.lastPathComponent, path: path, includeCoverings: info.includeCoverings,
+            includeAppearance: info.includeAppearance, includeFinishes: info.includeFinishes)
         try destination.writeRunInfo(written)
         let cases = Dictionary(info.cases.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var rooms: [String: Room] = [:]
@@ -71,7 +73,8 @@ public enum ResolvedRun {
             var call = recorded.record
             call.path = path
             let intent = GeneratedIntent.recorded(
-                call, room: room, brief: evalCase.brief, coverings: info.usesCoverings)
+                call, room: room, brief: evalCase.brief, coverings: info.usesCoverings,
+                finishes: info.usesFinishes)
             let generated = await intent.solved(room: room, options: options, seed: seed).generated
             let outcome = CaseOutcome(evalCase: evalCase, generated: generated, attempt: recorded.attempt)
             if let layout = generated.layout, let report = generated.report {

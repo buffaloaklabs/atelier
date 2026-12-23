@@ -133,4 +133,39 @@ extension RunPoolingTests {
         _ = try RepairedRun.make(from: source, into: destination, fixtures: fixtures, planSVG: nil)
         #expect(try destination.runInfo().startedAt == source.runInfo().startedAt)
     }
+
+    /// Two runs whose prompts agree are still not pooled when only one asked, since a room with nothing recorded has the
+    /// same prompt either way (decision 1269).
+    @Test func poolingRefusesMixedAppearanceRuns() throws {
+        try Self.expectMixedRunsRefused(setting: "appearance") { $0.includeAppearance = true }
+    }
+
+    @Test func poolingRefusesMixedFinishesRuns() throws {
+        try Self.expectMixedRunsRefused(setting: "finishes") { $0.includeFinishes = true }
+    }
+
+    private static func expectMixedRunsRefused(setting: String, turnOn: (inout RunInfo) -> Void) throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let prompts = [prompt(template: "t1", cases: ["living-rect--good": "c1"])]
+        let plain = try run(in: data, "plain", prompts: prompts)
+        let asked = try ["asked-1", "asked-2"].map { name in
+            let store = try run(in: data, name, prompts: prompts)
+            var info = try store.runInfo()
+            turnOn(&info)
+            try store.writeRunInfo(info)
+            return store
+        }
+        #expect(try RunPooling.pool(asked).runs.count == 2)
+        for (pair, detail) in [
+            ([plain, asked[0]], "\(setting) off and on"), ([asked[0], plain], "\(setting) on and off"),
+        ] {
+            #expect {
+                try RunPooling.pool(pair)
+            } throws: { error in
+                guard case RunPoolingError.settingsDiffer(_, _, let found) = error else { return false }
+                return found == detail
+            }
+        }
+    }
 }

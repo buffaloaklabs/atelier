@@ -106,6 +106,18 @@ public struct EvalCommand: AsyncParsableCommand {
                     + "a resume keeps the run's setting."))
         var coverings = false
 
+        @Flag(
+            help: ArgumentHelp(
+                "Say in the prompts what each case's room looks like, from the finishes and window coverings it "
+                    + "records; a room that records none has the same prompt. A resume keeps the run's setting."))
+        var appearance = false
+
+        @Flag(
+            help: ArgumentHelp(
+                "Ask the model to propose wall and floor finishes, which also says what each room looks like; "
+                    + "a resume keeps the run's setting."))
+        var finishes = false
+
         public init() {}
 
         public func validate() throws {
@@ -135,6 +147,16 @@ public struct EvalCommand: AsyncParsableCommand {
             if coverings { return true }
             if let previous { return previous.usesCoverings }
             return false
+        }
+
+        /// The appearance setting a run uses: `--appearance` when given, else the resumed run's own setting, else false.
+        func appearanceSetting(resuming previous: RunInfo?) -> Bool {
+            appearance || previous?.usesAppearance == true
+        }
+
+        /// The finishes setting a run uses: `--finishes` when given, else the resumed run's own setting, else false.
+        func finishesSetting(resuming previous: RunInfo?) -> Bool {
+            finishes || previous?.usesFinishes == true
         }
 
         /// The playbook with the owner's override and personal profile when `setting` is on, else `nil`, and the
@@ -244,6 +266,8 @@ public struct EvalCommand: AsyncParsableCommand {
             }
             let setting = playbookSetting(resuming: previous)
             let useCoverings = coveringsSetting(resuming: previous)
+            let useAppearance = appearanceSetting(resuming: previous)
+            let useFinishes = finishesSetting(resuming: previous)
             let (loadedPlaybook, runProfiles) = try profiles(environment, console: console, setting: setting)
             let ledger = try environment.ledger(cap: cap)
             if path == .intent,
@@ -254,17 +278,19 @@ public struct EvalCommand: AsyncParsableCommand {
             }
             let profileNote =
                 runProfiles == [nil] ? "" : " × \(runProfiles.count) profiles"
-            let coveringsNote = useCoverings ? ", coverings on" : ""
+            let askedNote = [("coverings", useCoverings), ("appearance", useAppearance), ("finishes", useFinishes)]
+                .filter(\.1).map { ", \($0.0) on" }.joined()
             console.output(
                 "Running \(selected.count) cases × \(descriptors.count) models\(profileNote) on the \(path.rawValue) "
-                    + "path, playbook \(setting.rawValue)\(coveringsNote), in \(store.root.path); ledger "
+                    + "path, playbook \(setting.rawValue)\(askedNote), in \(store.root.path); ledger "
                     + "\(try await ledger.subscriptionCallsUsed) of \(ledger.cap.map(String.init) ?? "no cap") "
                     + "subscription calls used.")
             let runner = EvalRunner(
                 cases: selected, models: descriptors, fixtures: fixtures, store: store, ledger: ledger,
                 attachPlanImage: !noImage, planImages: RenderedPlanImages(), planSVG: RenderedPlanSVG(),
                 commit: SourceCommit.current(), allowPromptChange: allowPromptChange, path: path,
-                playbook: loadedPlaybook, profileIDs: runProfiles, coverings: useCoverings)
+                playbook: loadedPlaybook, profileIDs: runProfiles, coverings: useCoverings,
+                appearance: useAppearance, finishes: useFinishes)
             let status: RunStatus
             let limitsReported = Mutex(Set<String>())
             do {

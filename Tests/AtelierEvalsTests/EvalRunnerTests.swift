@@ -700,3 +700,214 @@ struct EvalRunnerTests {
         #expect(store.plans().isEmpty)
     }
 }
+
+/// `eval run --appearance` and `--finishes` (decision 1269).
+extension EvalRunnerTests {
+    static let finishesAnswerField = """
+        "finishes": {"floor": {"kind": "wood", "colorHex": "#5C4033", "name": "Dark walnut"}, "walls": []}
+        """
+
+    /// `json`, a scripted answer, with `field` added at its top level.
+    static func adding(_ field: String, to json: String) -> String {
+        let trimmed = json.trimmingCharacters(in: .whitespacesAndNewlines)
+        precondition(trimmed.hasSuffix("}"))
+        return "\(trimmed.dropLast()),\n \(field)}"
+    }
+
+    /// A catalog under `directory` holding `names`' fixture rooms, each with a made-up floor recorded.
+    static func finishedRooms(_ names: [String], in directory: URL) throws -> FixtureCatalog {
+        let catalog = FixtureCatalog(root: directory.appending(path: "Fixtures"))
+        for name in names {
+            var room = try fixtures.room(name)
+            room.surfaces = RoomSurfaces(
+                floor: SurfaceFinish(
+                    kind: .wood, color: LabColor(l: 30, a: 10, b: 25), name: "Made-up Walnut", source: .lab))
+            room.schemaVersion = Room.currentSchemaVersion
+            let url = catalog.roomURL(name)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try ContractCoding.encoder.encode(room).write(to: url)
+        }
+        return catalog
+    }
+
+    /// A small intent-path case: the office the scripted intent answers.
+    static func officeCase() -> EvalCase {
+        EvalCase(
+            id: "office-small--a", room: "office-small",
+            brief: DesignBrief(
+                text: "A quiet office for video calls.", roomType: .homeOffice, requiredZones: [.work],
+                requiredKinds: [.desk, .deskChair], keptItems: []),
+            minimumSoftScore: 0)
+    }
+
+    static let smallSolve = SolverOptions(
+        count: 1, beamWidth: 4, posesPerItem: 6, hillClimbSteps: 10, evaluationBudget: 150, workers: 2)
+
+    @Test(arguments: EvalPath.allCases)
+    func appearanceAndFinishesAreRecorded(path: EvalPath) async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let evalCase = path == .direct ? livingRectCase("living-rect--a") : Self.officeCase()
+        let rooms = try Self.finishedRooms([evalCase.room], in: directory)
+        let answer = path == .direct ? ScriptedProposals.livingRect : ScriptedProposals.officeSmallIntent
+        for (appearance, finishes) in [(true, false), (false, true), (true, true)] {
+            let store = try EvalRunStore.newRun(in: directory, name: "asked")
+            let model = ScriptedLanguageModel { _ in
+                .text(finishes ? Self.adding(Self.finishesAnswerField, to: answer) : answer)
+            }
+            let status = try await EvalRunner(
+                cases: [evalCase], models: [descriptor("m", model: model)], fixtures: rooms, store: store,
+                ledger: BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil), attachPlanImage: false,
+                path: path, solverOptions: Self.smallSolve, appearance: appearance, finishes: finishes
+            ).run { _ in }
+            #expect(status == .completed)
+
+            let info = try store.runInfo()
+            #expect(info.includeAppearance == (appearance ? true : nil))
+            #expect(info.includeFinishes == (finishes ? true : nil))
+            #expect(info.usesAppearance == appearance && info.usesFinishes == finishes)
+
+            // The model was sent the room's appearance, and the run stored the text it was sent.
+            let sent = try #require(model.requests.first?.prompt)
+            #expect(sent.contains("## The room's appearance") && sent.contains("\"Made-up Walnut\""))
+            #expect(sent.contains("## Wall and floor colors") == finishes)
+            let record = try #require(info.prompts.last)
+            let digest = try #require(record.caseDigests[evalCase.id])
+            let stored = try String(
+                contentsOf: store.casePromptURL(caseID: evalCase.id, digest: digest), encoding: .utf8)
+            #expect(stored.contains(sent))
+            let template =
+                path == .direct
+                ? DirectLayoutPrompt.templateText(coverings: false, finishes: finishes)
+                : IntentPrompt.templateText(coverings: false, finishes: finishes)
+            #expect(record.templateDigest == PromptRecord.digest(template))
+
+            let outcome = try #require(store.outcomes().first)
+            let layout = try ContractCoding.decoder.decode(
+                Layout.self, from: Data(contentsOf: store.layoutURL(for: outcome)))
+            #expect((layout.proposedSurfaces?.floor?.source == .designer) == finishes)
+        }
+    }
+
+    @Test func aRunWithoutThemWritesTheSameRunJSON() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let rooms = try Self.finishedRooms(["living-rect"], in: directory)
+        let store = try EvalRunStore.newRun(in: directory, name: "plain")
+        let model = scriptedModel()
+        _ = try await EvalRunner(
+            cases: [livingRectCase("living-rect--a")], models: [descriptor("m", model: model)], fixtures: rooms,
+            store: store, ledger: BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil),
+            attachPlanImage: false
+        ).run { _ in }
+        let raw = try #require(
+            JSONSerialization.jsonObject(with: Data(contentsOf: store.runInfoURL)) as? [String: Any])
+        #expect(
+            Set(raw.keys) == [
+                "schemaVersion", "name", "startedAt", "models", "cases", "attachPlanImage", "status", "prompts", "path",
+            ])
+        let info = try store.runInfo()
+        #expect(!info.usesAppearance && !info.usesFinishes)
+        #expect(info.prompts.last?.templateDigest == PromptRecord.digest(DirectLayoutPrompt.templateText))
+        // Unasked, a room with finishes recorded is not described.
+        #expect(model.requests.first?.prompt.contains("The room's appearance") == false)
+    }
+
+    /// The settings a resume and a pool compare, by the name each refusal gives.
+    enum Asked: String, CaseIterable, Sendable {
+        case appearance, finishes
+    }
+
+    @Test(arguments: Asked.allCases, [true, false])
+    func aResumeWithAnotherAppearanceSettingIsRefused(asked: Asked, startedOn: Bool) async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "run")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        // The first call fails, so a resume that was not refused would call the model.
+        func pass(on: Bool, model: ScriptedLanguageModel) -> EvalRunner {
+            var runner = EvalRunner(
+                cases: [livingRectCase("living-rect--a", marker: "FAIL")], models: [descriptor("m", model: model)],
+                fixtures: fixtures, store: store, ledger: ledger, attachPlanImage: false,
+                appearance: asked == .appearance && on, finishes: asked == .finishes && on)
+            // The refusal is of the setting, whatever is allowed of the prompt.
+            runner.allowPromptChange = true
+            return runner
+        }
+        _ = try await pass(on: startedOn, model: scriptedModel()).run { _ in }
+        let written = try Data(contentsOf: store.runInfoURL)
+
+        let model = scriptedModel()
+        await #expect(
+            throws: EvalRunError.settingDiffers(
+                setting: asked.rawValue, recorded: startedOn ? "on" : "off", requested: startedOn ? "off" : "on")
+        ) {
+            _ = try await pass(on: !startedOn, model: model).run { _ in }
+        }
+        #expect(model.requests.isEmpty)
+        #expect(try Data(contentsOf: store.runInfoURL) == written)
+
+        _ = try await pass(on: startedOn, model: model).run { _ in }
+        #expect(model.requests.count == 1)
+    }
+
+    @Test func repairedAndResolvedRunsCarryBoth() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let rooms = try Self.finishedRooms(["living-rect", "office-small"], in: directory)
+        func run(_ evalCase: EvalCase, path: EvalPath, answer: String) async throws -> EvalRunStore {
+            let store = try EvalRunStore.newRun(in: directory, name: path.rawValue)
+            let model = ScriptedLanguageModel { _ in .text(Self.adding(Self.finishesAnswerField, to: answer)) }
+            let status = try await EvalRunner(
+                cases: [evalCase], models: [descriptor("m", model: model)], fixtures: rooms, store: store,
+                ledger: BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil), attachPlanImage: false,
+                path: path, solverOptions: Self.smallSolve, appearance: true, finishes: true
+            ).run { _ in }
+            #expect(status == .completed)
+            return store
+        }
+        let repaired = try EvalRunStore.newRun(in: directory, name: "repaired")
+        _ = try RepairedRun.make(
+            from: try await run(
+                livingRectCase("living-rect--a"), path: .direct, answer: ScriptedProposals.livingRect),
+            into: repaired, fixtures: rooms, planSVG: nil)
+        let resolved = try EvalRunStore.newRun(in: directory, name: "resolved")
+        _ = try await ResolvedRun.make(
+            from: try await run(Self.officeCase(), path: .intent, answer: ScriptedProposals.officeSmallIntent),
+            into: resolved, fixtures: rooms, options: Self.smallSolve, planSVG: nil)
+        for store in [repaired, resolved] {
+            let info = try store.runInfo()
+            #expect(info.includeAppearance == true && info.includeFinishes == true, "\(info.name)")
+            let outcomes = store.outcomes()
+            #expect(!outcomes.isEmpty)
+            for outcome in outcomes {
+                let layout = try ContractCoding.decoder.decode(
+                    Layout.self, from: Data(contentsOf: store.layoutURL(for: outcome)))
+                #expect(layout.proposedSurfaces?.floor?.name == "Dark walnut", "\(outcome.path)")
+            }
+        }
+    }
+
+    /// No fixture room records a finish or a covering, so asking for the appearance alone changes no eval prompt.
+    @Test(arguments: EvalPath.allCases)
+    func aFixtureRoomsPromptIsUnchangedWithAppearance(path: EvalPath) async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cases = try EvalSuite.load(from: repositoryRoot.appending(path: "Evals/cases"), fixtures: fixtures)
+        var records: [PromptRecord] = []
+        for appearance in [false, true] {
+            let store = try EvalRunStore.newRun(in: directory, name: "\(appearance)")
+            _ = try await EvalRunner(
+                cases: cases, models: [descriptor("m", model: ScriptedLanguageModel { _ in .failure(ModelFailure()) })],
+                fixtures: fixtures, store: store,
+                ledger: BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil), attachPlanImage: false,
+                path: path, appearance: appearance
+            ).run { _ in }
+            records.append(try #require(try store.runInfo().prompts.last))
+        }
+        #expect(records[0].caseDigests.count == cases.count)
+        #expect(records[0].templateDigest == records[1].templateDigest)
+        #expect(records[0].caseDigests == records[1].caseDigests)
+    }
+}

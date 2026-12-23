@@ -132,6 +132,12 @@ public struct EvalRunner: Sendable {
     public var profileIDs: [String?]
     /// Whether prompts ask the model to propose window coverings (`--coverings`).
     public var coverings: Bool
+    /// Whether prompts say what each case's room looks like, from what the room records (`--appearance`; decision
+    /// 1269). A room with nothing recorded, as every fixture room is, has the same prompt either way.
+    public var appearance: Bool
+    /// Whether prompts ask the model to propose wall and floor finishes (`--finishes`; decision 1269). The prompt then
+    /// says what the room looks like even without `appearance` (decision 1268).
+    public var finishes: Bool
     /// Called with `true` as a solve starts and `false` as it ends, for tests that check solves never overlap.
     var onSolve: (@Sendable (Bool) -> Void)?
 
@@ -166,7 +172,9 @@ public struct EvalRunner: Sendable {
         solverOptions: SolverOptions = SolverOptions(),
         playbook: Playbook? = nil,
         profileIDs: [String?] = [nil],
-        coverings askForCoverings: Bool = false
+        coverings askForCoverings: Bool = false,
+        appearance askForAppearance: Bool = false,
+        finishes askForFinishes: Bool = false
     ) {
         self.cases = cases
         self.models = models
@@ -183,6 +191,8 @@ public struct EvalRunner: Sendable {
         self.playbook = playbook
         self.profileIDs = profileIDs.isEmpty ? [nil] : profileIDs
         coverings = askForCoverings
+        appearance = askForAppearance
+        finishes = askForFinishes
     }
 
     /// One case for one model under one profile, not yet run.
@@ -241,14 +251,15 @@ public struct EvalRunner: Sendable {
     /// recorded as `<case>--<profile>`; under none, as the case. Every profile must be in the playbook, or
     /// `EvalRunError.unknownProfile` is thrown before anything is run.
     ///
-    /// A rerun must use the settings `run.json` records (`attachPlanImage`, `path`, the playbook and the profile set;
-    /// a run recorded before the playbook reads as off with no profile) and, for every case id it
-    /// records, the same room, brief, thresholds and checks; otherwise `EvalRunError.settingDiffers`, `.caseDiffers`
-    /// or, when the checks differ, `.checksDiffer` is thrown before anything is run or recorded. `allowPromptChange`
-    /// does not override `.checksDiffer`. Every pass records the prompt it uses (`RunInfo.prompts`) and stores its
-    /// texts. A rerun whose prompt differs from the run's latest record, in its template or in a recorded case's text,
-    /// throws `.promptDiffers`, and a rerun of a run that recorded no prompt throws `.promptUnrecorded`, unless
-    /// `allowPromptChange` is set; then the new prompt is recorded after the earlier one.
+    /// A rerun must use the settings `run.json` records (`attachPlanImage`, `path`, the playbook, `coverings`,
+    /// `appearance`, `finishes` and the profile set; a setting absent from the file reads as off, or as no profile)
+    /// and, for every case id it records, the same room, brief, thresholds and checks; otherwise
+    /// `EvalRunError.settingDiffers`, `.caseDiffers` or, when the checks differ, `.checksDiffer` is thrown before
+    /// anything is run or recorded. `allowPromptChange` does not override `.checksDiffer`. Every pass records the
+    /// prompt it uses (`RunInfo.prompts`) and stores its texts. A rerun whose prompt differs from the run's latest
+    /// record, in its template or in a recorded case's text, throws `.promptDiffers`, and a rerun of a run that
+    /// recorded no prompt throws `.promptUnrecorded`, unless `allowPromptChange` is set; then the new prompt is
+    /// recorded after the earlier one.
     public func run(progress: @Sendable (CaseOutcome) -> Void) async throws(EvalRunError) -> RunStatus {
         let latest = Dictionary(store.outcomes().map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
         let previous = try? store.runInfo()
@@ -259,15 +270,14 @@ public struct EvalRunner: Sendable {
         if let previous, previous.path != path.rawValue {
             throw .settingDiffers(setting: "path", recorded: previous.path, requested: path.rawValue)
         }
-        if let previous, previous.usesPlaybook != (playbook != nil) {
-            throw .settingDiffers(
-                setting: "playbook", recorded: previous.usesPlaybook ? "on" : "off",
-                requested: playbook != nil ? "on" : "off")
-        }
-        if let previous, previous.usesCoverings != coverings {
-            throw .settingDiffers(
-                setting: "coverings", recorded: previous.usesCoverings ? "on" : "off",
-                requested: coverings ? "on" : "off")
+        if let previous {
+            for (setting, recorded, requested) in [
+                ("playbook", previous.usesPlaybook, playbook != nil), ("coverings", previous.usesCoverings, coverings),
+                ("appearance", previous.usesAppearance, appearance), ("finishes", previous.usesFinishes, finishes),
+            ] where recorded != requested {
+                throw .settingDiffers(
+                    setting: setting, recorded: recorded ? "on" : "off", requested: requested ? "on" : "off")
+            }
         }
         let profileNames = profileIDs.map { $0 ?? RunInfo.noProfile }
         if let previous, Set(previous.profileSet) != Set(profileNames) {
@@ -319,7 +329,8 @@ public struct EvalRunner: Sendable {
             name: previous?.name ?? store.root.lastPathComponent, startedAt: previous?.startedAt ?? Date(),
             models: mergedModels, cases: mergedCases, attachPlanImage: attachPlanImage, prompts: prompts,
             path: path.rawValue, playbook: playbook != nil ? true : nil, profiles: runsProfiles ? profileNames : nil,
-            includeCoverings: coverings ? true : nil)
+            includeCoverings: coverings ? true : nil, includeAppearance: appearance ? true : nil,
+            includeFinishes: finishes ? true : nil)
         try? store.writeRunInfo(info)
 
         var queues = models.indices.map { index in
@@ -349,12 +360,12 @@ public struct EvalRunner: Sendable {
                     .direct(
                         try DirectLayoutGenerator(
                             descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages,
-                            playbook: playbook, coverings: coverings))
+                            playbook: playbook, coverings: coverings, finishes: finishes))
                 case .intent:
                     .intent(
                         try IntentGenerator(
                             descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages,
-                            playbook: playbook, coverings: coverings),
+                            playbook: playbook, coverings: coverings, finishes: finishes),
                         options: solverOptions, gate: solveGate, onSolve: onSolve)
                 }
             }
@@ -475,7 +486,8 @@ public struct EvalRunner: Sendable {
     ) throws(EvalRunError) -> [PromptRecord] {
         let template =
             path == .intent
-            ? IntentPrompt.templateText(coverings: coverings) : DirectLayoutPrompt.templateText(coverings: coverings)
+            ? IntentPrompt.templateText(coverings: coverings, finishes: finishes)
+            : DirectLayoutPrompt.templateText(coverings: coverings, finishes: finishes)
         var texts: [String: String] = [:]
         for evalCase in cases {
             // A case whose room cannot be loaded is not run, so it has no prompt.
@@ -484,8 +496,12 @@ public struct EvalRunner: Sendable {
                 let brief = brief(for: evalCase, profileID: profileID)
                 texts[Self.promptKey(caseID: evalCase.id, profileID: profileID)] =
                     path == .intent
-                    ? IntentPrompt.caseText(room: room, brief: brief, playbook: playbook, coverings: coverings)
-                    : DirectLayoutPrompt.caseText(room: room, brief: brief, playbook: playbook, coverings: coverings)
+                    ? IntentPrompt.caseText(
+                        room: room, brief: brief, playbook: playbook, coverings: coverings, finishes: finishes,
+                        appearance: notes(for: room))
+                    : DirectLayoutPrompt.caseText(
+                        room: room, brief: brief, playbook: playbook, coverings: coverings, finishes: finishes,
+                        appearance: notes(for: room))
             }
         }
         var current = PromptRecord(
@@ -527,6 +543,12 @@ public struct EvalRunner: Sendable {
         return brief
     }
 
+    /// What the prompts of `room`'s cases say it looks like with `appearance`; `nil` without. A case has no layout and
+    /// no pieces, so the notes come from the room alone, and an image in it is described without a color.
+    private func notes(for room: Room) -> AppearanceNotes? {
+        appearance ? AppearanceNotes.make(room: room, layout: nil) : nil
+    }
+
     /// `outcome` with the profile its work was run under and, in a run with profiles or the playbook, the layout's fit
     /// to it (its readings alone under none). A run with neither records neither, as before profiles existed.
     private func profiled(_ outcome: CaseOutcome, work: Work, room: Room, layout: Layout?) -> CaseOutcome {
@@ -547,7 +569,7 @@ public struct EvalRunner: Sendable {
         reservation: BudgetLedger.Reservation
     ) async -> Finished {
         let generated = await generator.generate(
-            room: room, brief: brief(for: work.evalCase, profileID: work.profileID))
+            room: room, brief: brief(for: work.evalCase, profileID: work.profileID), appearance: notes(for: room))
         // A call that failed while the run was being canceled was stopped by the cancellation: it says nothing about
         // the model or the service.
         let interrupted = Task.isCancelled && generated.record.failure != nil
@@ -609,12 +631,15 @@ private enum Generator: Sendable {
         IntentGenerator, options: SolverOptions, gate: SolveGate, onSolve: (@Sendable (Bool) -> Void)?)
 
     /// The layout for `brief` in `room`: the model's own on the direct path, the solver's placing of the model's intent
-    /// on the intent path.
-    func generate(room: Room, brief: DesignBrief) async -> GeneratedLayout {
+    /// on the intent path. `appearance` is what the prompt says the room looks like, which differs by case, so it is
+    /// given to a copy of the model's generator.
+    func generate(room: Room, brief: DesignBrief, appearance: AppearanceNotes?) async -> GeneratedLayout {
         switch self {
-        case .direct(let generator):
+        case .direct(var generator):
+            generator.appearance = appearance
             return await generator.generate(room: room, brief: brief)
-        case .intent(let generator, let options, let gate, let onSolve):
+        case .intent(var generator, let options, let gate, let onSolve):
+            generator.appearance = appearance
             let intent = await generator.generate(room: room, brief: brief)
             guard intent.intent != nil, intent.record.failure == nil else {
                 return await intent.solved(room: room, options: options).generated
