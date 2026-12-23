@@ -382,8 +382,9 @@
             let first = start + Vec2(x: 0.1, z: 0)
             model.beginDrag(itemID: "armchair-1", at: start)
             model.drag(to: first)
-            let release = Task { await model.endDrag() }
-            await Task.yield()
+            // Runs at once to where it waits for its commit.
+            let release = Task.immediate { await model.endDrag() }
+            #expect(model.queuedCommitCount == 1)
             model.beginDrag(itemID: "armchair-1", at: first)
             #expect(model.isDragging)
             model.drag(to: first + Vec2(x: 0, z: -0.1))
@@ -403,8 +404,9 @@
             for step in 1...10 { model.drag(to: start + Vec2(x: 0.01 * Double(step), z: 0)) }
             await model.waitForLiveCheck(generation: 10)
             #expect(model.liveCheck?.generation == 10)
-            let release = Task { await model.endDrag() }
-            await Task.yield()
+            // Runs at once to where it waits for its commit.
+            let release = Task.immediate { await model.endDrag() }
+            #expect(model.queuedCommitCount == 1)
             let middle = start + Vec2(x: 0.1, z: 0)
             model.beginDrag(itemID: "armchair-1", at: middle)
             #expect(model.liveCheck == nil)
@@ -426,8 +428,9 @@
             _ = try #require(model.displayedLayout)
             await model.waitForLiveCheck(generation: try #require(model.drag).generation)
             #expect(model.displayedReport?.isValid == false)
-            let release = Task { await model.endDrag() }
-            await Task.yield()
+            // Runs at once to where it waits for its commit.
+            let release = Task.immediate { await model.endDrag() }
+            #expect(model.queuedCommitCount == 1)
             #expect(!model.isDragging)
             #expect(model.displayedReport?.isValid == false)
             await release.value
@@ -456,14 +459,15 @@
             let first = start + Vec2(x: 0, z: -0.1)
             model.beginDrag(itemID: "armchair-1", at: start)
             model.drag(to: first)
-            let releaseA = Task { await model.endDrag() }
-            await Task.yield()
+            // Runs at once to where it waits for its commit.
+            let releaseA = Task.immediate { await model.endDrag() }
+            #expect(model.queuedCommitCount == 1)
             // B: into the door swing, so its banner is invalid while A's layout is valid.
             let second = Vec2(x: 3.35, z: 0.75)
             model.beginDrag(itemID: "armchair-1", at: first)
             model.drag(to: second)
-            let releaseB = Task { await model.endDrag() }
-            await Task.yield()
+            let releaseB = Task.immediate { await model.endDrag() }
+            #expect(model.queuedCommitCount == 2)
             await releaseA.value
             #expect(model.dragPreview != nil)
             let shown = try #require(model.displayedLayout?.item("armchair-1")).position
@@ -483,16 +487,16 @@
             let first = start + Vec2(x: 0, z: -0.1)
             model.beginDrag(itemID: "armchair-1", at: start)
             model.drag(to: first)
-            let releaseA = Task { await model.endDrag() }
-            await Task.yield()
+            // Runs at once to where it waits for its commit.
+            let releaseA = Task.immediate { await model.endDrag() }
+            #expect(model.queuedCommitCount == 1)
             model.beginDrag(itemID: "armchair-1", at: first)
             model.drag(to: Vec2(x: -5, z: -5))
             await model.endDrag()
-            if model.session?.layout.item("armchair-1")?.position == start {
-                // A has not landed yet: its move is still drawn.
-                #expect(model.dragPreview != nil)
-                #expect(isClose(try #require(model.displayedLayout?.item("armchair-1")).position, first))
-            }
+            // A has not landed yet, since a refused release waits for nothing: its move is still drawn.
+            #expect(model.session?.layout.item("armchair-1")?.position == start)
+            #expect(model.dragPreview != nil)
+            #expect(isClose(try #require(model.displayedLayout?.item("armchair-1")).position, first))
             await releaseA.value
             #expect(model.dragPreview == nil)
             #expect(isClose(try #require(model.session?.layout.item("armchair-1")).position, first))
@@ -505,8 +509,9 @@
             let start = try #require(model.session?.layout.item("armchair-1")).position
             let step = Vec2(x: 0, z: -Length.metersPerInch)
             let offset = Vec2(x: -0.1, z: 0)
-            let nudge = Task { await model.nudgeSelected(by: step) }
-            await Task.yield()
+            // Runs at once to where it waits for its commit.
+            let nudge = Task.immediate { await model.nudgeSelected(by: step) }
+            #expect(model.queuedCommitCount == 1)
             model.beginDrag(itemID: "armchair-1", at: start)
             model.drag(to: start + offset)
             await nudge.value

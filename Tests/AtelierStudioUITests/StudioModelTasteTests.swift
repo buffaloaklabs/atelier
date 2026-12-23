@@ -591,9 +591,9 @@
             let model = await open("good", taste: SlowTaste(log: log, gate: gate))
             // Holds the rating's own turn back until the second edit has landed.
             model.setPieceStyleChoice(typical: ["japandi"], compatible: [], of: "harbor-sofa")
-            let move = Task { await model.apply(.move(itemID: "armchair-1", position: Self.openSpot)) }
-            // Or already landed: a loop that saw only the count could miss the commit and never end.
-            while model.queuedCommitCount == 0, model.session?.canUndo == false { await Task.yield() }
+            // Runs at once to where it waits for its commit, which has not landed when the rating is asked for.
+            let move = Task.immediate { await model.apply(.move(itemID: "armchair-1", position: Self.openSpot)) }
+            #expect(model.queuedCommitCount == 1)
             let rating = Task { await model.rate(4) }
             _ = await move.value
             let moved = TasteSnapshot.digest(of: try #require(model.session?.layout))
@@ -1003,9 +1003,10 @@
             room.ceilingHeight += 0.1
             let answered = try PreparedRoom(room)
             let after = try playbook(learned: .symmetry)
-            let change = Task { await model.roomChanged(to: answered, slug: "living-rect") }
-            // The copy of the first session is under way once the room is the new one.
-            while model.openRoom?.room.room != room { await Task.yield() }
+            // Runs at once to where it waits for the copy of the first session, with no session stored yet.
+            let change = Task.immediate { await model.roomChanged(to: answered, slug: "living-rect") }
+            #expect(model.openRoom?.room.room == room)
+            #expect(model.sessions.values.allSatisfy { $0.room.room != room })
             model.playbook = after
             await change.value
             #expect(model.sessions.count == 2)
@@ -1033,10 +1034,20 @@
             // And one saved behind a reading of the whole strip is not dropped when that reading ends.
             layout.id = "living-rect-later"
             _ = try store().addVariant(named: "later", layout: layout)
-            let later = Task { await model.addSavedVariant("later", room: "living-rect") }
-            await Task.yield()
-            model.refreshThumbnails()
-            await later.value
+            // The reading starts as the layout joins the strip, so it began without it and ends after it
+            // (decision 1444).
+            let began = Mutex(false)
+            withObservationTracking {
+                _ = model.variants
+            } onChange: {
+                MainActor.assumeIsolated {
+                    #expect(!model.variants.contains { $0.id == "later" })
+                    model.refreshThumbnails()
+                }
+                began.withLock { $0 = true }
+            }
+            await model.addSavedVariant("later", room: "living-rect")
+            #expect(began.withLock { $0 })
             await model.waitForVariants()
             #expect(model.variants.contains { $0.id == "later" } && model.variants.contains { $0.id == "made" })
         }
@@ -1044,8 +1055,9 @@
         @Test func aRepairUnderTheOldTargetsSaysTheTargetsChanged() async throws {
             let model = try await openUnderLearnedTaste()
             let after = try playbook(learned: .symmetry)
-            let repair = Task { await model.proposeRepair() }
-            while !model.isRepairing { await Task.yield() }
+            // Runs at once to where it waits for the repair.
+            let repair = Task.immediate { await model.proposeRepair() }
+            #expect(model.isRepairing)
             model.playbookLoader = { .success(after) }
             // The session takes the profile while the repair's result is on its way.
             model.sessions["living-rect/good"]?.adoptProfiles(StudioModel.profiles(in: after))

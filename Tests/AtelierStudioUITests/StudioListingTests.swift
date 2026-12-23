@@ -893,11 +893,11 @@
             let model = setup.model
             let id = try await open(model, url: Self.artURL)
             model.dropListingPhotos(try droppedArt(setup, count: 3))
+            // The search takes the drop's place in `listingTasks`, so `waitForListing()` does not wait for the drop.
+            let drop = try #require(model.listingTasks[id])
             model.lookForModelInstead()
             await model.waitForListing()
-            for _ in 0..<200 {
-                await Task.yield()
-            }
+            await drop.value
             let row = try #require(model.listingRow(id))
             #expect(row.artCandidates == nil)
             #expect(row.review?.isWallArt == false)

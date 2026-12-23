@@ -91,8 +91,9 @@
             await model.proposeRepair()
             #expect(model.repairProposal?.layout != nil)
             let moved = Vec2(x: 3.9, z: 4.4)
-            let edit = Task { await model.apply(.move(itemID: "plant-1", position: moved)) }
-            await Task.yield()
+            // Runs at once to where it waits for its commit, which has not landed when the repair is accepted.
+            let edit = Task.immediate { await model.apply(.move(itemID: "plant-1", position: moved)) }
+            #expect(model.queuedCommitCount == 1 && model.repairProposal != nil)
             await model.acceptRepair()
             _ = await edit.value
             #expect(model.session?.layout.item("plant-1")?.position == moved)
@@ -104,8 +105,9 @@
         /// An edit made while repair runs drops the proposal, and says so.
         @Test func anEditDuringRepairDropsTheProposal() async throws {
             let model = try await openBroken()
-            let repair = Task { await model.proposeRepair() }
-            await Task.yield()
+            // Runs at once to where it waits for the repair.
+            let repair = Task.immediate { await model.proposeRepair() }
+            #expect(model.isRepairing)
             await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)))
             await repair.value
             #expect(model.repairProposal == nil)

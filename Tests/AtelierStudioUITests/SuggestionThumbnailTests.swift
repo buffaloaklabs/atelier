@@ -326,11 +326,17 @@
             cache.setLoader(
                 SuggestionThumbnailLoader(
                     base: network, dataDirectory: data, now: { clock.now }, sleep: { try await clock.sleep($0) }))
-            // Each row comes on screen and leaves as the next arrives; the last four stay.
+            // Each row comes on screen and leaves as the next arrives; the last four stay. Every row but the first, which
+            // goes at once, is waiting at the clock for its turn before the next arrives, so each took one.
             for (index, request) in requests.enumerated() {
                 cache.want(request)
                 if index >= 4 { cache.release(requests[index - 4]) }
-                await Task.yield()
+                var looks = 0
+                while clock.sleeps.count < index, looks < 1_000_000 {
+                    looks += 1
+                    await Task.yield()
+                }
+                try #require(clock.sleeps.count == index)
             }
             clock.open()
             await cache.waitForLoads()

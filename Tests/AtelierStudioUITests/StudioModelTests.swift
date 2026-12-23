@@ -204,9 +204,12 @@
         /// in the room now shown, even though that room has a variant of the same name.
         @Test func aCommitFinishingAfterARoomChangeLeavesTheNewRoomAlone() async throws {
             let model = try await openLivingRect()
-            let edit = Task { await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6))) }
-            // Let the edit start, so it has taken `living-rect/good` as its variant, then switch rooms at once.
-            await Task.yield()
+            // Runs at once to where it waits for its commit, so it has taken `living-rect/good` as its variant and has
+            // not landed when the room changes.
+            let edit = Task.immediate {
+                await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            }
+            #expect(model.queuedCommitCount == 1)
             model.selectRoom("living-narrow")
             let outcome = await edit.value
             guard case .applied = outcome else {
@@ -289,11 +292,19 @@
             model.selectRoom("living-rect")
             model.selectVariant("chair-in-door-swing")
             await model.waitForVariants()
-            let edit = Task { await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4))) }
-            await Task.yield()
+            // Runs at once to where it waits for its commit.
+            let edit = Task.immediate {
+                await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)))
+            }
+            #expect(model.queuedCommitCount == 1)
             model.selectVariant("good")
             await model.deleteVariant("chair-in-door-swing")
-            _ = await edit.value
+            // The deletion waited: an edit that lands after it finds no session, and applies nothing.
+            let outcome = await edit.value
+            guard case .applied = outcome else {
+                Issue.record("expected the move to land first, got \(String(describing: outcome))")
+                return
+            }
             let store = try house.store(forRoom: "living-rect")
             #expect(!(try store.manifest().variants.contains { $0.name == "chair-in-door-swing" }))
             #expect(throws: (any Error).self) { try store.layout(variant: "chair-in-door-swing") }
