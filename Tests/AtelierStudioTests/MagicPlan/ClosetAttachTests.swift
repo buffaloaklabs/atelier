@@ -526,6 +526,23 @@ struct ClosetAttachTests {
             ])
     }
 
+    /// An update keeps the question on the newer record and settles it on the others.
+    @Test func confirmingACeilingCanLeaveOneRecordOut() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let first = try create(ClosetSamples.hallPlan(neighborCeiling: nil), in: setup)
+        let hall = try addHall(first, in: setup)
+        var second = try create(
+            ClosetSamples.hallPlan(neighborCeiling: nil), in: setup, at: date.addingTimeInterval(60))
+        second.rooms[1].attach(ClosetAttachment(slug: hall.slug, closetID: "closet-1", ceilingUnconfirmed: true))
+        try setup.library.save(second)
+        try setup.library.confirmClosetCeiling("closet-1", forRoom: hall.slug, except: second.id)
+        #expect(try setup.library.record(first.id).rooms[1].attachments?.map(\.ceilingUnconfirmed) == [false])
+        #expect(try setup.library.record(second.id).rooms[1].attachments?.map(\.ceilingUnconfirmed) == [true])
+        try setup.library.confirmClosetCeiling("closet-1", forRoom: hall.slug)
+        #expect(setup.library.closetCeilings(forRoom: hall.slug).isEmpty)
+    }
+
     @Test func aNewCeilingOrARemovedClosetSettlesTheCeiling() throws {
         let room = try ClosetSamples.hallWithCloset()
         let value = UnconfirmedValue.closetCeiling(closetID: "closet-1")

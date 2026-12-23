@@ -314,14 +314,14 @@ struct RoomUpdaterTests {
         #expect(room.schemaVersion == 10)
         #expect(room.closets == closets && closets?.count == 1)
         #expect(room.outline.map(\.x).min().map { abs($0 + 0.1) < 1e-6 } == true)
-        // The import that attached it still says so.
+        // The import that attached it still says so, and so does the newer one.
         let attachments = fixture.library.records().records.flatMap(\.rooms).compactMap(\.attachments)
-        #expect(attachments.flatMap { $0 }.map(\.closetID) == ["closet-1"])
+        #expect(attachments.flatMap { $0 }.map(\.closetID) == ["closet-1", "closet-1"])
     }
 
     @Test func applyingAnUpdateThatDropsAClosetDetachesIt() throws {
         let fixture = try ClosetUpdateHouse.make(
-            after: ClosetSamples.hallPlan(eastDoors: []))
+            after: ClosetSamples.hallPlan(eastDoors: [], hasCloset: false))
         defer { fixture.remove() }
         #expect(fixture.library.records().records.contains { $0.schemaVersion == 3 })
         let outcome = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
@@ -335,7 +335,7 @@ struct RoomUpdaterTests {
     /// The newer import's record cannot be written; the older one's attachment to the dropped closet still goes.
     @Test func aFailedRecordStillDetachesADroppedCloset() throws {
         let fixture = try ClosetUpdateHouse.make(
-            after: ClosetSamples.hallPlan(eastDoors: []))
+            after: ClosetSamples.hallPlan(eastDoors: [], hasCloset: false))
         defer { fixture.remove() }
         let review = try fixture.review()
         let folder = fixture.library.url.appending(path: fixture.afterRecord.id).path
@@ -362,5 +362,299 @@ struct RoomUpdaterTests {
             try RoomUpdater.apply(review, house: fixture.house)
         }
         #expect(try Data(contentsOf: file) == before)
+    }
+
+    // MARK: Closets read from the records (decision 1463)
+
+    private static let closetUID = "made-up-closet"
+
+    private func same(_ one: [Vec2]?, _ other: [Vec2]?) -> Bool {
+        guard let one, let other, one.count == other.count else { return false }
+        return other.allSatisfy { corner in one.contains { $0.distance(to: corner) < 1e-3 } }
+    }
+
+    /// Whether the closet was in the room all along or came with the update.
+    @Test(arguments: [false, true])
+    func aSecondUpdateFromTheSamePlanChangesNothing(isNew: Bool) throws {
+        let plan = ClosetSamples.hallPlan(west: 0.1, depth: 2.3)
+        let fixture = try ClosetUpdateHouse.make(
+            before: ClosetSamples.hallPlan(hasCloset: !isNew), after: plan, dressed: !isNew)
+        defer { fixture.remove() }
+        let first = try fixture.review()
+        #expect(first.plan.closetConflicts.isEmpty && first.plan.closets.count == 1)
+        #expect(first.plan.closets != [.unchanged(closetID: "closet-1")])
+        _ = try RoomUpdater.apply(first, house: fixture.house)
+        let room = try fixture.store.room()
+        #expect(room.closets?.map(\.id) == ["closet-1"])
+        let again = try fixture.review(of: try fixture.importing(plan))
+        #expect(again.plan.closets == [.unchanged(closetID: "closet-1")])
+        #expect(again.plan.conflicts.isEmpty && again.plan.closetConflicts.isEmpty)
+        #expect(again.plan.room.closets == room.closets && again.newVariants.isEmpty)
+    }
+
+    /// The house keeps the frame of its first import, and each later plan has its own: 0.5 m apart here. Read in the wrong
+    /// frame, a closet nobody touched would look reshaped by the owner.
+    @Test func thePreviousShapeIsReadInTheHousesFrame() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(west: 0.5))
+        defer { fixture.remove() }
+        try fixture.update()
+        let old = try fixture.store.room()
+        let newer = try fixture.importing(ClosetSamples.hallPlan(west: 0.5, depth: 2.3))
+        let records = fixture.library.records().records
+        // The import before this one is in a frame of its own.
+        let earlier = try #require(records.first { $0.id == fixture.afterRecord.id }?.rooms[0].adjoining?.first)
+        #expect(!same(earlier.closet.outline, old.closets?.first?.outline))
+        let reading = ClosetReading.make(
+            record: newer, foundIndex: 0, old: old, slug: fixture.slug, house: fixture.house, records: records)
+        #expect(same(reading.previous[Self.closetUID]?.outline, old.closets?.first?.outline))
+        // So MagicPlan's change is taken without a question.
+        let review = try fixture.review(of: newer)
+        #expect(review.plan.closetConflicts.isEmpty)
+        #expect(review.plan.closets == [.changed(closetID: "closet-1", from: try #require(old.closets?.first))])
+    }
+
+    /// The owner's own shape against the same two frames: MagicPlan did not change, so theirs stands.
+    @Test func theOwnersShapeStandsAcrossFrames() throws {
+        let plan = ClosetSamples.hallPlan(west: 0.5)
+        let fixture = try ClosetUpdateHouse.make(after: plan, dressed: false)
+        defer { fixture.remove() }
+        try fixture.update()
+        var closet = try #require(try fixture.store.room().closets?.first)
+        closet.outline = closet.outline.map { Vec2(x: min($0.x, 7.6), z: $0.z) }
+        try fixture.answer(.setCloset(closet))
+        let mine = try fixture.store.room().closets
+        let review = try fixture.review(of: try fixture.importing(plan))
+        #expect(review.plan.closets == [.unchanged(closetID: "closet-1")] && review.plan.closetConflicts.isEmpty)
+        #expect(review.plan.room.closets == mine)
+        let changed = try fixture.review(of: try fixture.importing(ClosetSamples.hallPlan(depth: 2.3), days: 2))
+        #expect(changed.plan.closetConflicts.map(\.keepsOld) == [false])
+    }
+
+    /// Nothing says how the earlier plan lies on the house's room, so nothing is said of its closets' shapes.
+    @Test func aPreviousPlanThatCannotBeAlignedGivesNoShape() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan())
+        defer { fixture.remove() }
+        var old = try fixture.store.room()
+        let away = Vec2(x: 50, z: 50)
+        old.outline = old.outline.map { $0 + away }
+        for index in old.walls.indices {
+            old.walls[index].start = old.walls[index].start + away
+            old.walls[index].end = old.walls[index].end + away
+        }
+        for index in old.openings.indices { old.openings[index].sourceUID = nil }
+        let reading = ClosetReading.make(
+            record: fixture.afterRecord, foundIndex: 0, old: old, slug: fixture.slug, house: fixture.house,
+            records: fixture.library.records().records)
+        #expect(reading.previous.isEmpty && reading.offered == [Self.closetUID])
+        #expect(reading.tellsGone && reading.uids == ["made-up-hall", Self.closetUID] && reading.sharedUIDs.isEmpty)
+    }
+
+    @Test func aClosetTheOwnerRemovedIsNotOfferedChecked() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(depth: 2.3), dressed: false)
+        defer { fixture.remove() }
+        try fixture.answer(.removeCloset(closetID: "closet-1"))
+        let review = try fixture.review()
+        #expect(review.plan.closets == [.offered(foundIndex: 1, note: "you left it out before")])
+        #expect(review.plan.room.closets == nil)
+    }
+
+    @Test func aClosetThatIsAHouseRoomIsNotOfferedChecked() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(), closets: [], dressed: false)
+        defer { fixture.remove() }
+        let before = try #require(fixture.library.recordAdding(fixture.slug))
+        _ = try fixture.library.add(1, of: before, name: "Made-up Pantry", ceilingHeight: 2.4, roomType: .other)
+        let review = try fixture.review()
+        #expect(
+            review.plan.closets == [
+                .offered(foundIndex: 1, note: "it is a room of its own in the house, Made-up Pantry")
+            ])
+    }
+
+    /// A neighbor MagicPlan did not call a closet had no box, so nobody left it out.
+    @Test func aNeighborNowCalledAClosetStartsChecked() throws {
+        let fixture = try ClosetUpdateHouse.make(
+            before: ClosetSamples.hallPlan(neighbor: ("Other", "Made-up Nook")), after: ClosetSamples.hallPlan(),
+            dressed: false)
+        defer { fixture.remove() }
+        #expect(try fixture.store.room().closets == nil)
+        #expect(try fixture.review().plan.closets == [.added(closetID: "closet-1", foundIndex: 1)])
+    }
+
+    /// Any furniture may stand in the closet, in a layout that cannot be read.
+    @Test(arguments: [nil, true])
+    func anUnreadableLayoutKeepsAGoneCloset(removing: Bool?) throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(hasCloset: false), dressed: false)
+        defer { fixture.remove() }
+        let store = try fixture.store
+        try Data("not a layout".utf8).write(to: store.url.appending(path: "designs/dressed.json"))
+        let choices = RoomUpdateChoices(closetRemovals: removing.map { ["closet-1": $0] } ?? [:])
+        let review = try fixture.review(choices: choices)
+        #expect(review.unread == ["dressed"])
+        #expect(review.plan.closets == [.leftThoughGone(closetID: "closet-1", canRemove: false)])
+        let closets = try store.room().closets
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(try store.room().closets == closets)
+    }
+
+    // MARK: Closets in the import records (decision 1463)
+
+    @Test func applyingAddsANewClosetAndItsAttachment() throws {
+        var after = ClosetSamples.cabinetPlan()
+        after.floors[0].rooms[1].ceilingHeight = nil
+        let fixture = try ClosetUpdateHouse.make(
+            before: ClosetSamples.hallPlan(hasCloset: false), after: after, dressed: false)
+        defer { fixture.remove() }
+        let outcome = try fixture.update()
+        #expect(outcome.warnings.isEmpty)
+        let room = try fixture.store.room()
+        #expect(room.closets?.map(\.sourceUID) == [Self.closetUID] && room.closets?.map(\.id) == ["closet-1"])
+        let record = try fixture.library.record(fixture.afterRecord.id)
+        #expect(record.schemaVersion == 3 && record.rooms[0].status == .updated(slug: fixture.slug))
+        #expect(
+            record.rooms[1].attachments == [
+                ClosetAttachment(slug: fixture.slug, closetID: "closet-1", ceilingUnconfirmed: true)
+            ])
+        // Its found room is still its own, and says what the closet leaves behind.
+        #expect(record.rooms[1].status == .pending)
+        let notes = record.rooms[1].log.warnings.map(\.message).filter { $0.contains("built-in") }
+        #expect(notes == [ClosetSamples.cabinetsLeft])
+        let ceiling = UnconfirmedValue.closetCeiling(closetID: "closet-1")
+        #expect(fixture.library.pending(forRoom: fixture.slug).unconfirmed.contains(ceiling))
+    }
+
+    /// The floor's ceiling in both plans. One the owner measured in between is not asked about again.
+    @Test(arguments: [false, true])
+    func aMatchedClosetsCeilingIsAskedOnce(isMeasured: Bool) throws {
+        let plan = ClosetSamples.hallPlan(neighborCeiling: nil)
+        let fixture = try ClosetUpdateHouse.make(before: plan, after: plan)
+        defer { fixture.remove() }
+        let ceiling = UnconfirmedValue.closetCeiling(closetID: "closet-1")
+        #expect(fixture.library.closetCeilings(forRoom: fixture.slug) == [ceiling])
+        if isMeasured { try fixture.library.confirm(ceiling, forRoom: fixture.slug) }
+        #expect(try fixture.update().warnings.isEmpty)
+        #expect(fixture.library.closetCeilings(forRoom: fixture.slug) == (isMeasured ? [] : [ceiling]))
+        // The newer record is the one that asks.
+        #expect(fixture.attachments.map(\.closetID) == ["closet-1", "closet-1"])
+        #expect(fixture.attachments.map(\.ceilingUnconfirmed) == [!isMeasured, false])
+    }
+
+    /// While the newer record is not written, the older one still asks for the ceiling.
+    @Test func aFailedRecordLeavesTheOlderOneAsking() throws {
+        let plan = ClosetSamples.hallPlan(neighborCeiling: nil)
+        let fixture = try ClosetUpdateHouse.make(before: plan, after: plan)
+        defer { fixture.remove() }
+        let review = try fixture.review()
+        let folder = fixture.library.url.appending(path: fixture.afterRecord.id).path
+        chmod(folder, 0o555)
+        defer { chmod(folder, 0o755) }
+        #expect(try RoomUpdater.apply(review, house: fixture.house).warnings.count == 1)
+        #expect(
+            fixture.attachments == [
+                ClosetAttachment(slug: fixture.slug, closetID: "closet-1", ceilingUnconfirmed: true)
+            ])
+    }
+
+    @Test func applyingARemovalDetachesEverywhere() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(), dressed: false)
+        defer { fixture.remove() }
+        try fixture.update()
+        #expect(fixture.attachments.count == 2)
+        let review = try fixture.review(of: try fixture.importing(ClosetSamples.hallPlan(hasCloset: false)))
+        #expect(review.plan.closets == [.removed(closetID: "closet-1")])
+        #expect(try RoomUpdater.apply(review, house: fixture.house).warnings.isEmpty)
+        #expect(try fixture.store.room().closets == nil && fixture.attachments.isEmpty)
+    }
+
+    /// It is still in the room, so its ceiling is still to measure; the plan is not asked about it again.
+    @Test func aGoneClosetTheOwnerKeepsStaysAttached() throws {
+        let gone = ClosetSamples.hallPlan(hasCloset: false)
+        let fixture = try ClosetUpdateHouse.make(
+            before: ClosetSamples.hallPlan(neighborCeiling: nil), after: gone, dressed: false)
+        defer { fixture.remove() }
+        let attachments = fixture.attachments
+        try fixture.update(choices: RoomUpdateChoices(closetRemovals: ["closet-1": false]))
+        let kept = try fixture.store.room().closets
+        #expect(kept?.count == 1 && kept?.first?.sourceUID == nil)
+        #expect(fixture.attachments == attachments && attachments.map(\.ceilingUnconfirmed) == [true])
+        let review = try fixture.review(of: try fixture.importing(gone))
+        #expect(review.plan.closets == [.unchanged(closetID: "closet-1")])
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(try fixture.store.room().closets == kept && fixture.attachments == attachments)
+        #expect(
+            fixture.library.pending(forRoom: fixture.slug).unconfirmed.contains(.closetCeiling(closetID: "closet-1")))
+    }
+
+    // MARK: Furniture moved since the review (decision 1462)
+
+    /// Every file of the house but its locks, by path.
+    private func files(_ fixture: ClosetUpdateHouse) throws -> [String: Data] {
+        let enumerator = try #require(FileManager.default.enumerator(atPath: fixture.house.url.path))
+        var files: [String: Data] = [:]
+        while let path = enumerator.nextObject() as? String {
+            let url = fixture.house.url.appending(path: path)
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+                url.lastPathComponent != ".lock"
+            else { continue }
+            files[path] = try Data(contentsOf: url)
+        }
+        return files
+    }
+
+    /// The closet removed, made deeper, or moved off its wall.
+    @Test(arguments: [
+        ClosetSamples.hallPlan(hasCloset: false), ClosetSamples.hallPlan(depth: 2.3), ClosetSamples.hallPlan(gap: 0.18),
+    ])
+    func anItemMovedIntoARemovedClosetRefusesTheUpdate(after: SyntheticMagicPlanExport) throws {
+        let fixture = try ClosetUpdateHouse.make(after: after, dressed: false)
+        defer { fixture.remove() }
+        let store = try fixture.store
+        let review = try fixture.review()
+        #expect(review.closetContents.isEmpty && review.plan.room.closets != review.plan.before.closets)
+        try store.save(layout: ClosetUpdateHouse.dressed(try store.room()), variant: "dressed")
+        let before = try files(fixture)
+        #expect(throws: RoomUpdateError.store(.variantsChanged)) { try RoomUpdater.apply(review, house: fixture.house) }
+        #expect(try files(fixture) == before)
+        // The review run again sees it.
+        #expect(try fixture.review().closetContents == ["closet-1": ["dressed": ["dresser-9"]]])
+    }
+
+    @Test func anItemMovedIntoAnUnchangedClosetIsAllowed() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(), dressed: false)
+        defer { fixture.remove() }
+        let store = try fixture.store
+        let review = try fixture.review()
+        try store.save(layout: ClosetUpdateHouse.dressed(try store.room()), variant: "dressed")
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+    }
+
+    @Test func anItemMovedOutOfAReshapedClosetIsAllowed() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(depth: 2.3))
+        defer { fixture.remove() }
+        let store = try fixture.store
+        let review = try fixture.review()
+        #expect(review.closetContents == ["closet-1": ["dressed": ["dresser-9"]]])
+        #expect(review.layouts.first { $0.variant == "dressed" }?.fate == .kept)
+        var layout = try store.layout(variant: "dressed")
+        layout.items[0].position = Vec2(x: 3, z: 1.5)
+        try store.save(layout: layout, variant: "dressed")
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(same(try store.room().closets?.first?.outline, review.plan.room.closets?.first?.outline))
+    }
+
+    /// The layout the review could not read, back by the time the update is applied: the review never saw the dresser in it.
+    @Test func aLayoutReadableAgainWithFurnitureRefusesTheUpdate() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(depth: 2.3))
+        defer { fixture.remove() }
+        let file = try fixture.store.url.appending(path: "designs/dressed.json")
+        let stored = try Data(contentsOf: file)
+        try Data("not a layout".utf8).write(to: file)
+        let review = try fixture.review()
+        #expect(review.unread == ["dressed"] && review.canApply)
+        try stored.write(to: file)
+        #expect(throws: RoomUpdateError.store(.variantsChanged)) { try RoomUpdater.apply(review, house: fixture.house) }
+        // Still unreadable, it is passed over.
+        try Data("not a layout".utf8).write(to: file)
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(same(try fixture.store.room().closets?.first?.outline, review.plan.room.closets?.first?.outline))
     }
 }

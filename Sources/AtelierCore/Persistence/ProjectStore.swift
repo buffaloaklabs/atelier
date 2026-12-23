@@ -327,8 +327,8 @@ public struct ProjectStore: Sendable {
     /// validated; the file is read once, so the before file holds exactly the room compared); `variantsChanged` when the
     /// manifest's variants or active variant are no longer `update.expectedVariants` and `expectedActiveVariant`, or a
     /// copied variant's layout is no longer the one its copy was made from, or a layout has come to face one of
-    /// `update.goneFeatures`, or can no longer be read while there are any; `invalid` when the new room does not
-    /// validate, or a new variant's layout does not validate in it; `roomIDChanged` for another `id`; `wrongRoom` for a
+    /// `update.goneFeatures`, or to hold an item the review did not see in a closet of `update.closetItems`, or can no
+    /// longer be read while there are any of either; `invalid` when the new room does not validate, or a new variant's layout does not validate in it; `roomIDChanged` for another `id`; `wrongRoom` for a
     /// layout of another room; `variantExists` for a name the project or another new variant already has. Unlike
     /// `replaceRoom`, an existing variant whose layout no longer validates is allowed: it stays as it is, beside its
     /// repaired copy. Then, in order: the earlier `room.json`'s bytes are kept as `room-before-<import-id>.json`
@@ -372,7 +372,7 @@ public struct ProjectStore: Sendable {
                     (try? stored.validated(in: current)) == (try? source.validated(in: current))
                 else { throw .variantsChanged }
             }
-            if !update.goneFeatures.isEmpty {
+            if !update.goneFeatures.isEmpty || !update.closetItems.isEmpty {
                 for info in original.variants {
                     guard let layout = rawLayout(info) else {
                         guard update.unreadVariants.contains(info.name) else { throw .variantsChanged }
@@ -380,6 +380,12 @@ public struct ProjectStore: Sendable {
                     }
                     for case .feature(let id)? in layout.zones.map(\.focalPoint) {
                         guard update.goneFeatures[id]?.contains(info.name) ?? true else { throw .variantsChanged }
+                    }
+                    for closet in ClosetRegions.split(layout, in: current).closets {
+                        guard let seen = update.closetItems[closet.closetID] else { continue }
+                        guard Set(closet.items.map(\.id)).isSubset(of: seen[info.name] ?? []) else {
+                            throw .variantsChanged
+                        }
                     }
                 }
             }
@@ -1050,6 +1056,9 @@ public struct RoomUpdateWrite: Sendable {
     /// Each fixed feature of `expected` that `room` lacks, by its ID, to the variants whose layouts faced it when the
     /// update was planned; no other may face it now (decision 1375).
     public var goneFeatures: [String: [String]] = [:]
+    /// Each closet of `expected` that `room` lacks or gives another outline, by its ID, to the items that stood in it when
+    /// the update was planned, by variant; no other may stand in it now (decision 1462).
+    public var closetItems: [String: [String: [String]]] = [:]
     /// The variants whose layouts could not be read when the update was planned.
     public var unreadVariants: [String] = []
 

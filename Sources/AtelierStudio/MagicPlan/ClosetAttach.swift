@@ -288,9 +288,12 @@ extension ImportLibrary {
         }
     }
 
-    /// Marks the ceiling of the closet `closetID` of the house room `slug` measured, in whichever record holds it.
-    func confirmClosetCeiling(_ closetID: String, forRoom slug: String) throws(ImportLibraryError) {
-        for var record in records().records {
+    /// Marks the ceiling of the closet `closetID` of the house room `slug` measured, in whichever records hold it but
+    /// `recordID`, the one that goes on asking for it (decision 1463).
+    func confirmClosetCeiling(
+        _ closetID: String, forRoom slug: String, except recordID: String? = nil
+    ) throws(ImportLibraryError) {
+        for var record in records().records where record.id != recordID {
             var changed = false
             for index in record.rooms.indices {
                 for position in (record.rooms[index].attachments ?? []).indices {
