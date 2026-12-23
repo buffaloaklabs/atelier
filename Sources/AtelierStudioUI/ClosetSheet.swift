@@ -1,0 +1,213 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import SwiftUI
+
+    /// Add a Closet… and Change… (decision 1440): a name, the door a new closet stands behind, the closet's four lengths
+    /// and its ceiling, drawn dashed over the plan as they are typed. The logic and every word are `ClosetForm`'s and
+    /// `ClosetText`'s.
+    struct ClosetSheet: View {
+        let model: StudioModel
+        let state: StudioModel.ClosetSheetState
+        @State private var form: ClosetForm
+        /// Why the last Save was refused, until a field changes: the window's notice is behind the sheet.
+        @State private var refusal: String?
+        @Environment(\.studioColors) private var colors
+
+        init(model: StudioModel, state: StudioModel.ClosetSheetState) {
+            self.model = model
+            self.state = state
+            _form = State(initialValue: ClosetSheet.form(for: state))
+        }
+
+        /// The form the sheet opens with.
+        static func form(for state: StudioModel.ClosetSheetState) -> ClosetForm {
+            if let closet = state.closetID.flatMap({ state.room.closet($0) }) {
+                return .changing(closet, in: state.room)
+            }
+            return .adding(to: state.room, behind: state.openingID, onWall: state.wallID)
+        }
+
+        /// `form` with the door `openingID`, or a new one for `nil`: the closet is as wide as suits the door again, and
+        /// everything else typed stays.
+        static func form(_ form: ClosetForm, behind openingID: String?, in room: Room) -> ClosetForm {
+            let start = ClosetForm.adding(to: room, behind: openingID, onWall: nil)
+            var changed = form
+            changed.door = start.door
+            changed.left = start.left
+            changed.width = start.width
+            return changed
+        }
+
+        /// `form` with its new door centered on the wall `wallID`; unchanged for a door the room has.
+        static func form(_ form: ClosetForm, onWall wallID: String, in room: Room) -> ClosetForm {
+            guard case .new(_, _, let width) = form.door, let wall = room.wall(wallID) else { return form }
+            var changed = form
+            let offset = max((wall.length - (width.value ?? Closet.standardNewDoorWidth)) / 2, 0)
+            changed.door = .new(wallID: wallID, offset: LengthEntry(offset), width: width)
+            return changed
+        }
+
+        private var room: Room { state.room }
+
+        var body: some View {
+            let problem = form.problem(in: room)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(ClosetText.sheetTitle(changing: state.closetID.flatMap { room.closet($0) }))
+                    .font(.headline)
+                    .foregroundStyle(colors.text)
+                HStack {
+                    Text("Name").font(.callout)
+                    Spacer()
+                    TextField("Name", text: $form.name, prompt: Text("Optional")).labelsHidden().frame(width: 200)
+                }
+                if state.closetID == nil { doorFields }
+                if form.isRectangle {
+                    length("Width", $form.width)
+                    length("Depth", $form.depth)
+                    if let note = form.depthNote(in: room) { self.note(note) }
+                    length("Left of the door", $form.left)
+                    note(ClosetText.leftNote)
+                    length("Wall thickness", $form.wall)
+                } else {
+                    note(ClosetText.notARectangle)
+                }
+                length("Ceiling", $form.ceiling)
+                if let reason = problem ?? refusal {
+                    Text(reason)
+                        .font(.callout)
+                        .foregroundStyle(colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel", role: .cancel) { model.closeClosetSheet() }
+                        .keyboardShortcut(.cancelAction)
+                    Button(state.closetID == nil ? "Add" : "Save", action: save)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(problem != nil)
+                }
+                .disabled(model.isAnswering)
+            }
+            .padding(20)
+            .frame(width: 400)
+            .onChange(of: form, initial: true) {
+                refusal = nil
+                model.previewCloset(form)
+            }
+            .onChange(of: state.room) { model.previewCloset(form) }
+        }
+
+        private func save() {
+            guard let answer = form.answer(in: room) else { return }
+            Task {
+                if await !model.saveCloset(answer) { refusal = model.notice?.message }
+            }
+        }
+
+        // MARK: The door
+
+        /// The door a new closet stands behind, and where a new one goes.
+        @ViewBuilder private var doorFields: some View {
+            Picker("Door", selection: door) {
+                ForEach(ClosetForm.freeDoors(in: room), id: \.id) { opening in
+                    Text(ClosetText.doorChoice(opening)).tag(Optional(opening.id))
+                }
+                Text("New closet door…").tag(String?.none)
+            }
+            if case .new(let wallID, _, _) = form.door {
+                Picker(
+                    "Wall",
+                    selection: Binding(
+                        get: { wallID }, set: { form = ClosetSheet.form(form, onWall: $0, in: room) })
+                ) {
+                    ForEach(room.walls, id: \.id) { wall in
+                        Text("\(wall.id) · \(Length.feetAndInches(wall.length))").tag(wall.id)
+                    }
+                }
+                length("From the wall's start", newDoor(\.offset))
+                length("Door width", newDoor(\.width))
+                note(ClosetText.newDoorNote)
+            }
+        }
+
+        private var door: Binding<String?> {
+            Binding(
+                get: { if case .existing(let openingID) = form.door { openingID } else { nil } },
+                set: { form = ClosetSheet.form(form, behind: $0, in: room) })
+        }
+
+        private struct NewDoorEntries {
+            var offset: LengthEntry
+            var width: LengthEntry
+        }
+
+        /// One of a new door's two lengths.
+        private func newDoor(_ entry: WritableKeyPath<NewDoorEntries, LengthEntry>) -> Binding<LengthEntry> {
+            Binding(
+                get: {
+                    guard case .new(_, let offset, let width) = form.door else { return LengthEntry(0) }
+                    return NewDoorEntries(offset: offset, width: width)[keyPath: entry]
+                },
+                set: {
+                    guard case .new(let wallID, let offset, let width) = form.door else { return }
+                    var entries = NewDoorEntries(offset: offset, width: width)
+                    entries[keyPath: entry] = $0
+                    form.door = .new(wallID: wallID, offset: entries.offset, width: entries.width)
+                })
+        }
+
+        // MARK: Fields
+
+        private func length(_ title: String, _ entry: Binding<LengthEntry>) -> some View {
+            HStack {
+                Text(title).font(.callout)
+                Spacer()
+                TextField(title, text: entry.text).labelsHidden().frame(width: 100)
+            }
+        }
+
+        private func note(_ text: String) -> some View {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// What the closet sheet's fields describe, over the plan and never by the renderer (decision 1440): the closet's
+    /// outline dashed in the accent, and a new door as a solid bar on its wall.
+    struct ClosetPreview: View {
+        let closet: Closet?
+        let door: NewClosetDoor?
+        let room: Room
+        let mapping: PlanMapping
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            ZStack {
+                Path { path in
+                    let corners = (closet?.outline ?? []).compactMap(mapping.viewPoint)
+                    guard corners.count > 2 else { return }
+                    path.addLines(corners)
+                    path.closeSubpath()
+                }
+                .stroke(colors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                Path { path in
+                    let ends = ClosetPreview.ends(of: door, in: room).compactMap(mapping.viewPoint)
+                    guard ends.count == 2 else { return }
+                    path.addLines(ends)
+                }
+                .stroke(colors.accent, style: StrokeStyle(lineWidth: 5))
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+
+        /// The new door's two ends on its wall, in room meters; none without a door or its wall.
+        static func ends(of door: NewClosetDoor?, in room: Room) -> [Vec2] {
+            guard let door, let wall = room.wall(door.wallID) else { return [] }
+            return [door.offset, door.offset + door.width].map { wall.start + wall.segment.direction * $0 }
+        }
+    }
+#endif

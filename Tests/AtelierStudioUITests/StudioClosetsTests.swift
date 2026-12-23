@@ -659,7 +659,7 @@
             model.selectedItemID = "dresser-2"
             layOut(StudioWindow(model: model))
             let session = try #require(model.session)
-            layOut(ClosetsList(room: session.room.room, layout: session.layout))
+            layOut(ClosetsList(room: session.room.room, layout: session.layout) { _ in })
             let contents = HouseClosetAttach.Contents(layouts: 2, items: 5)
             layOut(
                 ClosetAttachSheet(

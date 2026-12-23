@@ -634,7 +634,9 @@
                         room: state.room, row: row, proposals: state.proposals, isFixing: false,
                         save: { answer in await save(answer) },
                         saveType: { roomType in await model.setRoomType(roomType, ofRoom: state.slug) },
-                        preview: { answer in model.previewAnswer(answer) }, closetItems: state.closetItems
+                        preview: { answer in model.previewAnswer(answer) }, closetItems: state.closetItems,
+                        addCloset: { model.openClosetSheet(adding: $0) },
+                        changeCloset: { model.openClosetSheet(changing: $0) }
                     )
                     .id(AnswerEditor.identity(scope: state.slug, row: row, room: state.room))
                     .disabled(model.isAnswering)

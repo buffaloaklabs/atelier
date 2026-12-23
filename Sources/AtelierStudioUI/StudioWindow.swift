@@ -197,6 +197,12 @@
                     if let request = model.closetAttachRequest { ClosetAttachSheet(model: model, request: request) }
                 }
             }
+            // Add a Closet… and a closet's Change… (decision 1440).
+            .background {
+                Color.clear.sheet(isPresented: closetSheetPresented) {
+                    if let state = model.closetSheet { ClosetSheet(model: model, state: state) }
+                }
+            }
             // Delete Room…'s confirmation, from a room's row or the File menu (decision 722).
             .background {
                 Color.clear.modifier(RoomDeletionDialog(model: model))
@@ -237,6 +243,10 @@
 
         private var closetAttachPresented: Binding<Bool> {
             Binding(get: { model.closetAttachRequest != nil }, set: { if !$0 { model.closetAttachRequest = nil } })
+        }
+
+        private var closetSheetPresented: Binding<Bool> {
+            Binding(get: { model.closetSheet != nil }, set: { if !$0 { model.closeClosetSheet() } })
         }
 
         private var coveringSheetPresented: Binding<Bool> {
