@@ -69,7 +69,7 @@
         /// transport as `--surface-page`'s (decision 1192). Needs `--listing-inbox` and `--room`.
         var useSentPage: Int?
         /// `--coverings <file.json>`: give the room and the layout the coverings in the file at launch, the room's as
-        /// an answer and the layout's as an edit (decision 888). Needs `--room`.
+        /// an answer and the layout's as an edit (decision 888). Needs `--room` and `--fixture-house` (decision 1274).
         var coverings: URL?
         /// `--covering-sheet <opening-id>` or `proposed@<opening-id>`: open the covering sheet at launch (decision
         /// 888). Needs `--room`.
@@ -1286,8 +1286,12 @@
         }
 
         /// The covering options (decision 888): `--coverings` and `--covering-sheet` each need `--room` and exclude
-        /// Compare All, whose inspector has no Room section.
+        /// Compare All, whose inspector has no Room section. `--coverings` saves made-up coverings in the room and the
+        /// layout, so it needs `--fixture-house`, never `--house`, as `--finishes` does (decision 1274).
         func checkCoveringOptions() throws(ParseError) {
+            if coverings != nil && (house != nil || fixtureHouse == nil) {
+                throw .conflicting("--coverings", house != nil ? "--house" : "without --fixture-house")
+            }
             for (isSet, name) in [(coverings != nil, "--coverings"), (coveringSheet != nil, "--covering-sheet")]
             where isSet {
                 if room == nil { throw .conflicting(name, "without --room") }

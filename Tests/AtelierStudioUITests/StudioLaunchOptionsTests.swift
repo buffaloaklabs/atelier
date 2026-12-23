@@ -185,6 +185,20 @@
             }
         }
 
+        /// `--coverings` saves made-up coverings in the room and the layout, as `--finishes` does finishes, while
+        /// `--covering-sheet` alone only opens the sheet (decision 1274).
+        @Test func coveringsNeedsTheFixtureHouse() throws {
+            let coverings = ["--room", "living-rect", "--coverings", "/tmp/coverings.json"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app"] + coverings)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/tmp/h"] + coverings)
+            }
+            let sheet = ["app", "--house", "/tmp/h", "--room", "living-rect", "--covering-sheet", "window-1"]
+            #expect(try StudioLaunchOptions.parse(sheet).coveringSheet?.openingID == "window-1")
+        }
+
         /// `--house-board` (decision 897).
         @Test func houseBoardFlagParses() throws {
             let options = try StudioLaunchOptions.parse(["app", "--house-board", "/tmp/board"])
@@ -195,7 +209,7 @@
         /// `--coverings`, `--covering-sheet` and `--covering-catalog` (decision 888).
         @Test func coveringFlagsParse() throws {
             let options = try StudioLaunchOptions.parse([
-                "app", "--room", "living-rect", "--coverings", "/tmp/coverings.json",
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--coverings", "/tmp/coverings.json",
                 "--covering-sheet", "proposed@window-2", "--covering-catalog", "/tmp/catalogs",
             ])
             #expect(options.coverings == URL(fileURLWithPath: "/tmp/coverings.json"))
@@ -205,14 +219,17 @@
                 try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--covering-sheet", "window-1"])
                     .coveringSheet == CoveringSheetLaunch(target: .room, openingID: "window-1"))
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "without --room")) {
-                try StudioLaunchOptions.parse(["app", "--coverings", "/tmp/coverings.json"])
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--coverings", "/tmp/coverings.json",
+                ])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--covering-sheet", "without --room")) {
                 try StudioLaunchOptions.parse(["app", "--covering-sheet", "window-1"])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "--compare-all")) {
                 try StudioLaunchOptions.parse([
-                    "app", "--room", "living-rect", "--coverings", "/tmp/coverings.json", "--compare-all",
+                    "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--coverings",
+                    "/tmp/coverings.json", "--compare-all",
                 ])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--covering-sheet", "--compare-all")) {
