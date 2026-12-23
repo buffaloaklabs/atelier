@@ -90,7 +90,7 @@ public enum DirectLayoutPrompt {
     /// `coverings` and `finishes` `false`, the sections are the ones this prompt had before the playbook existed, byte
     /// for byte, whatever the brief's `profileID`, and with no `keptPieces` the sections are the ones before kept
     /// pieces' styles existed. With `appearance` `nil` or empty, they are the ones before the room's appearance could
-    /// be told.
+    /// be told. With `coverings`, the notes leave out the room's window coverings, which their own section lists.
     public static func sections(
         room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
         finishes: Bool = false, keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
@@ -104,7 +104,7 @@ public enum DirectLayoutPrompt {
             sections.append(styles)
         }
         if let looks = AppearancePromptSection.section(
-            AppearancePromptSection.notes(appearance, room: room, finishes: finishes),
+            AppearancePromptSection.notes(appearance, room: room, coverings: coverings, finishes: finishes),
             closing: AppearancePromptSection.designerClosing)
         {
             sections.append(looks)

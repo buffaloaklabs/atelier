@@ -171,6 +171,106 @@ struct AppearancePromptTests {
         }
     }
 
+    /// Both designer prompts' sections, by path.
+    private func designerSections(
+        room: Room, brief: DesignBrief, coverings: Bool, finishes: Bool = false, appearance: AppearanceNotes?
+    ) -> [(path: String, sections: [PromptSection])] {
+        [
+            (
+                "direct",
+                DirectLayoutPrompt.sections(
+                    room: room, brief: brief, coverings: coverings, finishes: finishes, appearance: appearance)
+            ),
+            (
+                "intent",
+                IntentPrompt.sections(
+                    room: room, brief: brief, coverings: coverings, finishes: finishes, appearance: appearance)
+            ),
+        ]
+    }
+
+    /// Asked for window coverings too, a designer reads the room's in their own section and not again in the notes,
+    /// which lose nothing else (decision 1265).
+    @Test func aPromptThatAsksForCoveringsListsTheRoomsOnce() throws {
+        let (plain, brief) = try movieNights()
+        let room = try Self.dressed(plain)
+        var notes = AppearanceNotes.make(room: room, layout: nil)
+        notes.lines.append(AppearanceNotes.Line(group: .keptPieces, text: "- sofa-1, the person's piece: legs, gray."))
+        let without = AppearanceNotes(lines: notes.lines.filter { $0.group != .coverings })
+        #expect(notes.lines.count == without.lines.count + 1)
+        func body(_ sections: [PromptSection], _ id: String) -> String? { sections.first { $0.id == id }?.body }
+        for finishes in [false, true] {
+            for (path, sections) in designerSections(
+                room: room, brief: brief, coverings: true, finishes: finishes, appearance: notes)
+            {
+                #expect(
+                    body(sections, "appearance")
+                        == AppearancePromptSection.section(
+                            without, closing: AppearancePromptSection.designerClosing)?.body, "\(path)")
+                #expect(
+                    body(sections, "coverings") == CoveringsPromptSection.section(room: room, selection: nil).body,
+                    "\(path)")
+                let listed = sections.map(\.body).joined().components(separatedBy: "- window-1: honeycomb").count - 1
+                #expect(listed == 1, "\(path)")
+            }
+            // Not asked for coverings, the notes are the only place that lists them.
+            for (path, sections) in designerSections(
+                room: room, brief: brief, coverings: false, finishes: finishes, appearance: notes)
+            {
+                #expect(body(sections, "appearance")?.contains(notes.text) == true, "\(path)")
+            }
+        }
+        // Notes the prompt makes itself leave them out the same way.
+        for (path, sections) in designerSections(
+            room: room, brief: brief, coverings: true, finishes: true, appearance: nil)
+        {
+            let made = try #require(body(sections, "appearance"), "\(path)")
+            #expect(made.contains("Floor: wood") && !made.contains("Window coverings:"), "\(path)")
+        }
+        // A critic is not asked for coverings, so its notes keep them.
+        for asked in [Asked.review, .choice] {
+            #expect(try build(asked, room: room, brief: brief, appearance: notes).prompt.contains(notes.text))
+        }
+    }
+
+    /// Notes that say nothing but the coverings leave no section behind.
+    @Test func aRoomWithOnlyCoveringsHasNoSectionWhenTheyAreAskedFor() throws {
+        let (plain, brief) = try movieNights()
+        var room = try Self.dressed(plain)
+        room.surfaces = nil
+        room = try room.validated()
+        let notes = AppearanceNotes.make(room: room, layout: nil)
+        for given in [notes, nil] {
+            for (path, sections) in designerSections(
+                room: room, brief: brief, coverings: true, finishes: true, appearance: given)
+            {
+                #expect(!sections.contains { $0.id == "appearance" }, "\(path)")
+                #expect(sections.contains { $0.id == "coverings" }, "\(path)")
+            }
+        }
+        for (path, sections) in designerSections(room: room, brief: brief, coverings: false, appearance: notes) {
+            #expect(sections.contains { $0.id == "appearance" }, "\(path)")
+        }
+    }
+
+    /// Every caller asks through a generator, whose prompt lists them once too.
+    @Test func theGeneratorsListTheRoomsCoveringsOnce() async throws {
+        let (plain, brief) = try movieNights()
+        let room = try Self.dressed(plain)
+        let model = ScriptedLanguageModel([.failure(Boom()), .failure(Boom())])
+        var direct = DirectLayoutGenerator(modelName: "scripted", model: model, attachPlanImage: false, coverings: true)
+        direct.appearance = AppearanceNotes.make(room: room, layout: nil)
+        _ = await direct.generate(room: room, brief: brief)
+        var intent = IntentGenerator(modelName: "scripted", model: model, attachPlanImage: false, coverings: true)
+        intent.appearance = AppearanceNotes.make(room: room, layout: nil)
+        _ = await intent.generate(room: room, brief: brief)
+        #expect(model.requests.count == 2)
+        for request in model.requests {
+            #expect(request.prompt.contains("Floor: wood"))
+            #expect(request.prompt.components(separatedBy: "- window-1: honeycomb").count == 2)
+        }
+    }
+
     @Test func theSectionComesBeforeTheBrief() throws {
         let (room, brief) = try movieNights()
         let notes = Self.finished(room)

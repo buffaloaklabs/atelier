@@ -37,6 +37,12 @@ public struct AppearanceNotes: Sendable, Equatable {
 
     public var isEmpty: Bool { lines.isEmpty }
 
+    /// The notes without the window coverings, for a prompt that lists the room's in a section of its own (decision
+    /// 1265).
+    public func withoutCoverings() -> AppearanceNotes {
+        AppearanceNotes(lines: lines.filter { $0.group != .coverings })
+    }
+
     /// The lines as a prompt prints them, grouped in `Group` order, one per line, each list under its heading.
     public var text: String {
         Group.allCases.flatMap { group -> [String] in

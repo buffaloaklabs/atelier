@@ -55,6 +55,14 @@ struct AppearanceNotesTests {
         #expect(notes == AppearanceNotes(lines: []))
     }
 
+    @Test func withoutCoveringsKeepsEveryOtherLine() {
+        let lines = AppearanceNotes.Group.allCases.map { AppearanceNotes.Line(group: $0, text: "- \($0.rawValue)") }
+        let notes = AppearanceNotes(lines: lines)
+        #expect(notes.withoutCoverings().lines.map(\.group) == [.floor, .walls, .keptPieces])
+        #expect(notes.lines == lines)
+        #expect(AppearanceNotes(lines: [lines[2]]).withoutCoverings().isEmpty)
+    }
+
     @Test func floorLineNamesKindColorLrvAndName() {
         let lrv = ColorWords.lrv(of: LabColor(l: 30, a: 10, b: 25))
         #expect(Self.floorLine(Self.walnut) == "Floor: wood, dark brown (LRV \(lrv)), named \"Walnut\".")

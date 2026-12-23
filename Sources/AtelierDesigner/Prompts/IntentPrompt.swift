@@ -84,7 +84,7 @@ public enum IntentPrompt {
             sections.append(styles)
         }
         if let looks = AppearancePromptSection.section(
-            AppearancePromptSection.notes(appearance, room: room, finishes: finishes),
+            AppearancePromptSection.notes(appearance, room: room, coverings: coverings, finishes: finishes),
             closing: AppearancePromptSection.designerClosing)
         {
             sections.append(looks)

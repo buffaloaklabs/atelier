@@ -29,9 +29,16 @@ public enum AppearancePromptSection {
     /// The notes a designer's prompt carries: `given` when it says something, else, when the call asks for `finishes`,
     /// the ones made from `room` alone, so the designer sees what it would change (decision 1268). Both designer
     /// prompts ask here and nothing above them needs to, so a caller with notes of its own never gets a second set.
-    static func notes(_ given: AppearanceNotes?, room: Room, finishes: Bool) -> AppearanceNotes? {
-        if let given, !given.isEmpty { return given }
-        return finishes ? AppearanceNotes.make(room: room, layout: nil) : nil
+    /// With `coverings` the notes leave out the room's window coverings, which `CoveringsPromptSection` lists (decision
+    /// 1265).
+    static func notes(_ given: AppearanceNotes?, room: Room, coverings: Bool, finishes: Bool) -> AppearanceNotes? {
+        let notes: AppearanceNotes?
+        if let given, !given.isEmpty {
+            notes = given
+        } else {
+            notes = finishes ? AppearanceNotes.make(room: room, layout: nil) : nil
+        }
+        return coverings ? notes?.withoutCoverings() : notes
     }
 
     public static let proposalID = "finishes"
