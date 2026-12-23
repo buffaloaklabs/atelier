@@ -8,8 +8,9 @@ import Foundation
 /// does not list is added to that neighbor too. Heights and sills come from the edited values of the floor-level symbol
 /// instance whose `id` the item names, else from `MagicPlanDefaults`, recorded as unconfirmed. Nothing is inferred in a
 /// person's place: every door is imported without a swing and every room `unspecified`; MagicPlan's hinge, swing and
-/// room type are kept beside the room as proposals. A room that does not validate is kept with its problems, never
-/// clamped to fit, and the rest of the plan imports.
+/// room type are kept beside the room as proposals. A floor type a person chose in MagicPlan is the room's floor finish
+/// (decision 1385). A room that does not validate is kept with its problems, never clamped to fit, and the rest of the
+/// plan imports.
 public struct MagicPlanImporter: Sendable {
     /// Meters beyond the plan's thicker wall width within which an opening one room lists stands in another room's
     /// edge (interpretation).
@@ -134,6 +135,8 @@ public struct MagicPlanImporter: Sendable {
         /// left out (decision 365).
         var problems: [String] = []
         var ceilingProblem: String?
+        /// MagicPlan's floor type, in its words (decision 1385).
+        var floorTypeWord: String?
 
         func edge(_ index: Int) -> Segment {
             Segment(a: vertices[index], b: vertices[(index + 1) % vertices.count])
@@ -227,7 +230,7 @@ public struct MagicPlanImporter: Sendable {
             sourceLabel: room.label.map(Self.capped), proposedType: Self.proposedType(room.type),
             vertices: vertices, ceiling: ceiling,
             ceilingUnconfirmed: unconfirmed, ceilingSource: source, openings: [], log: log, problems: room.problems,
-            ceilingProblem: ceilingProblem)
+            ceilingProblem: ceilingProblem, floorTypeWord: room.floorTypeWord)
         var skipped = 0
         var defaulted = 0
         for item in room.items {
@@ -459,6 +462,7 @@ public struct MagicPlanImporter: Sendable {
             provenance: CaptureProvenance(
                 source: .magicPlan, capturedAt: capturedAt, notes: "Imported from MagicPlan plan.xml, \(floor).",
                 worldFromRoom: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, minimum.x, 0, minimum.z, 1]),
+            surfaces: draft.floorTypeWord.map { RoomSurfaces(floor: MagicPlanFloorTypes.finish(for: $0)) },
             sourceUID: draft.sourceUID)
         // Normalizing turns the room counterclockwise and moves each opening, and its proposed hinge, with its wall.
         var (normalized, _) = room.normalized()

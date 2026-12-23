@@ -57,6 +57,43 @@ struct SyntheticMagicPlanExportTests {
             SyntheticMagicPlanExport.withTraps(rooms).planXML() == SyntheticMagicPlanExport.withTraps(rooms).planXML())
     }
 
+    /// A plan made without floor types is the one made before they existed (decision 1386): the digest is of the text the
+    /// writer gave then.
+    @Test func aPlanWithoutFloorTypesIsUnchanged() {
+        let points = [Vec2(x: 0, z: 0), Vec2(x: 4, z: 0), Vec2(x: 4, z: 3), Vec2(x: 0, z: 3)]
+        let export = SyntheticMagicPlanExport(floors: [
+            .init(
+                floorType: 0, floorName: "Made-up Floor", ceilingHeight: 2.5,
+                rooms: [
+                    .init(
+                        type: "Kitchen", label: "Made-up Kitchen", origin: .zero, points: points, ceilingHeight: 2.4,
+                        items: [.init(element: .door, symbolID: "doorhinged", wallIndex: 0, u: 0.5, width: 0.8)],
+                        furniture: [.plain("sofa", width: 2, depth: 0.9)]),
+                    .init(type: "Hall", origin: Vec2(x: 5, z: 0), points: points),
+                ])
+        ])
+        let digest = SHA256Digest.hex(of: Data(export.planXML().utf8))
+        #expect(digest == "3438106e83d34b5dbb2714a7ea29b0b7f48e463b953b86315fd0287cab8e1719")
+    }
+
+    /// The forms a floor type comes from and another floor type in every repeated room (decision 1386).
+    @Test func theTrapsFloorTypesAreWritten() throws {
+        let export = SyntheticMagicPlanExport.withTraps([try fixture("living-rect"), try fixture("bedroom-rect")])
+        let xml = export.planXML()
+        let file = try MagicPlanPlanFile(data: Data(xml.utf8))
+        #expect(
+            file.floors.flatMap(\.rooms).map(\.floorTypeWord) == [
+                "Hardwood", "Carpet", "Tile", "Concrete", "Made-up Cork", nil, "Decking",
+            ])
+        let field = try #require(file.floorTypeField)
+        #expect(field.isNamedFloorType && field.options.map(\.name) == SyntheticMagicPlanExport.floorTypes.map(\.name))
+        // One value more than the rooms that have one, for each repeated room.
+        let values = xml.components(separatedBy: "<value key=\"\(field.id)\">").count - 1
+        #expect(values == 6 + 7)
+        #expect(xml.contains("<symbol id=\"room\"/><symbol id=\"made-up-other\"/>"))
+        #expect(xml.contains("<category id=\"made-up-category\"/>") && xml.contains("type=\"titleLabel\""))
+    }
+
     @Test func theReachInIsWrittenBehindItsDoor() throws {
         let rooms = [try fixture("living-rect"), try fixture("bedroom-rect")]
         let file = try MagicPlanPlanFile(data: Data(SyntheticMagicPlanExport.withClosets(rooms).planXML().utf8))
