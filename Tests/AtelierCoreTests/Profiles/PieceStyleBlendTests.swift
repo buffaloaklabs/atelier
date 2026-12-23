@@ -162,6 +162,27 @@ struct PieceStyleBlendTests {
         #expect(QuotedName.clean(String(repeating: "a", count: 200)).count == QuotedName.maximumLength)
     }
 
+    /// A combining mark joins the character before it, which is then no longer equal to a double quote or a `#`.
+    @Test func aCombiningMarkDoesNotHideAQuote() {
+        for mark in ["\u{0301}", "\u{20DD}", "\u{200D}", "\u{FE0F}"] {
+            let cleaned = QuotedName.clean("Sofa\"\(mark) and #\(mark) more")
+            #expect(cleaned.unicodeScalars.allSatisfy { $0 != "\"" && $0 != "#" }, "\(cleaned.debugDescription)")
+            #expect(Array(cleaned.unicodeScalars) == Array("Sofa'\(mark) and more".unicodeScalars))
+            // A caller that keeps Markdown's characters still gets no double quote.
+            let kept = QuotedName.clean("a\"\(mark) #b", dropping: [])
+            #expect(!kept.unicodeScalars.contains("\"") && kept.hasSuffix(" #b"))
+        }
+        // A character that joins the one after it hides a quote the same way.
+        #expect(!QuotedName.clean("a \u{0600}\"b").unicodeScalars.contains("\""))
+    }
+
+    @Test(arguments: [
+        "Fauteuil Élégant", "Cafe\u{0301} Table 24″", "椅子 2.0", "Söderhamn 👩‍👩‍👧 sofa", "O'Neill & Co. (left)",
+    ])
+    func ordinaryNamesAreUnchanged(name: String) {
+        #expect(Array(QuotedName.clean(name).unicodeScalars) == Array(name.unicodeScalars))
+    }
+
     @Test func allOffMarksNothing() {
         let blend = Self.measure(
             [Self.item("a", piece: "p")], [Self.piece("p", ["japandi": .off, "modern": .off])])
