@@ -23,8 +23,8 @@ public struct FinishForm: Sendable, Equatable {
     public var sampled: LabColor?
     /// The image the finish shows, stored in the house's `images/` when it was entered (decision 826).
     public var image: SurfaceImage?
-    /// The finish the form was opened over, given back when an imported or a designer's finish is saved
-    /// unchanged (decision 1271).
+    /// The finish the form was opened over: an imported one is given back when it is saved unchanged, and a designer's
+    /// color stays the designer's while it is the one entered (decision 1271).
     public let original: SurfaceFinish?
 
     /// A form over `finish`, or an empty one of paint.
@@ -58,35 +58,9 @@ public struct FinishForm: Sendable, Equatable {
     /// The finish the fields make, or the first problem with them.
     public func finish() -> Result<SurfaceFinish, FinishFormError> {
         let color: LabColor?
-        let source: FinishSource
-        switch entry {
-        case .lab:
-            let fields = [("L*", l), ("a*", a), ("b*", b)].map { ($0.0, $0.1.trimmingCharacters(in: .whitespaces)) }
-            if fields.allSatisfy({ $0.1.isEmpty }) {
-                color = nil
-            } else {
-                if fields.contains(where: { $0.1.isEmpty }) { return .failure(.labIncomplete) }
-                var values: [Double] = []
-                for (field, text) in fields {
-                    guard let value = Self.number(text) else { return .failure(.notANumber(field: field)) }
-                    values.append(value)
-                }
-                guard (0...100).contains(values[0]) else { return .failure(.lightnessOutOfRange) }
-                color = LabColor(l: values[0], a: values[1], b: values[2])
-            }
-            // An image with no color is a finish entered as an image (decision 826).
-            source = color == nil && image != nil ? .image : .lab
-        case .hex:
-            let trimmed = hex.trimmingCharacters(in: .whitespaces)
-            let digits = trimmed.hasPrefix("#") ? trimmed.dropFirst() : Substring(trimmed)
-            guard digits.count == 6, digits.allSatisfy(\.isHexDigit), let parsed = LabColor(srgbHex: String(digits))
-            else { return .failure(.hexNotSixDigits) }
-            color = parsed
-            source = .hex
-        case .photo:
-            guard let sampled else { return .failure(.noPhotoSample) }
-            color = sampled
-            source = .photo
+        switch enteredColor() {
+        case .success(let entered): color = entered
+        case .failure(let problem): return .failure(problem)
         }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedName.count <= SurfaceFinish.maximumTextLength else { return .failure(.nameTooLong) }
@@ -97,10 +71,21 @@ public struct FinishForm: Sendable, Equatable {
             guard (0...100).contains(value) else { return .failure(.lrvOutOfRange) }
             reflectance = value
         }
+        let source: FinishSource =
+            if isDesigners {
+                .designer
+            } else {
+                switch entry {
+                // An image with no color is a finish entered as an image (decision 826).
+                case .lab: color == nil && image != nil ? .image : .lab
+                case .hex: .hex
+                case .photo: .photo
+                }
+            }
         let made = SurfaceFinish(
             kind: kind, color: color, lrv: reflectance, name: trimmedName.isEmpty ? nil : trimmedName, source: source,
             image: image)
-        if let original, keepsSource(of: original), original.kind == made.kind, original.color == made.color,
+        if let original, case .imported = original.source, original.kind == made.kind, original.color == made.color,
             original.lrv == made.lrv, original.name == made.name, original.image == made.image
         {
             return .success(original)
@@ -108,20 +93,40 @@ public struct FinishForm: Sendable, Equatable {
         return .success(made)
     }
 
-    /// Whether the fields still make the designer's finish the form was opened over, which a person has not changed
-    /// (decision 1272).
+    /// Whether the form still holds what the designer suggested: the color in the L*a*b* fields it opened in, and the
+    /// image, are the designer's finish's own. The color was never measured, so a new name, kind or LRV does not make it
+    /// a person's reading; a color typed as hex or sampled from a photo is the person's even when it comes out the same
+    /// (decision 1271).
     public var isDesigners: Bool {
-        (try? finish().get())?.source == .designer
+        guard let original, original.source == .designer, entry == .lab, original.image == image,
+            case .success(let color) = enteredColor()
+        else { return false }
+        return color == original.color
     }
 
-    /// Whether `original`, saved unchanged, keeps where it came from instead of becoming the person's entry: an imported
-    /// finish does, and a designer's while its color is still in the L*a*b* fields it opened in, since a color typed as
-    /// hex or sampled from a photo is the person's even when it comes out the same (decision 1271).
-    private func keepsSource(of original: SurfaceFinish) -> Bool {
-        switch original.source {
-        case .imported: true
-        case .designer: entry == .lab
-        case .lab, .hex, .photo, .image: false
+    /// The color entered, `nil` when the L*a*b* fields are all empty, or the first problem with the entry.
+    private func enteredColor() -> Result<LabColor?, FinishFormError> {
+        switch entry {
+        case .lab:
+            let fields = [("L*", l), ("a*", a), ("b*", b)].map { ($0.0, $0.1.trimmingCharacters(in: .whitespaces)) }
+            if fields.allSatisfy({ $0.1.isEmpty }) { return .success(nil) }
+            if fields.contains(where: { $0.1.isEmpty }) { return .failure(.labIncomplete) }
+            var values: [Double] = []
+            for (field, text) in fields {
+                guard let value = Self.number(text) else { return .failure(.notANumber(field: field)) }
+                values.append(value)
+            }
+            guard (0...100).contains(values[0]) else { return .failure(.lightnessOutOfRange) }
+            return .success(LabColor(l: values[0], a: values[1], b: values[2]))
+        case .hex:
+            let trimmed = hex.trimmingCharacters(in: .whitespaces)
+            let digits = trimmed.hasPrefix("#") ? trimmed.dropFirst() : Substring(trimmed)
+            guard digits.count == 6, digits.allSatisfy(\.isHexDigit), let parsed = LabColor(srgbHex: String(digits))
+            else { return .failure(.hexNotSixDigits) }
+            return .success(parsed)
+        case .photo:
+            guard let sampled else { return .failure(.noPhotoSample) }
+            return .success(sampled)
         }
     }
 

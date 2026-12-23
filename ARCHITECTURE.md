@@ -1037,7 +1037,7 @@ The import is a mode of the window, `StudioModel.Mode.importing` (decision 363),
 
 **Closets elsewhere in the studio.** A MagicPlan room's row in the sidebar offers Attach to a Room as a Closet… (`ClosetAttachSheet`, decision 1323). The inspector's Closets row ("2 · 43 sq ft") lists each closet's size, doors and items, and a selected item in one says "In Walk-in", or "In closet-2" for a closet without a name. A drag, a dropped piece and Add Item's click reach into a closet, where a new item takes that closet's walls, directions and ceiling (`ItemFactory.region(at:in:)`); Add to Room looks only in the room. The words are all `ClosetText`'s. The launch options `--add-sheet`, `--no-closets`, `--attach-found` and `--attach-room`, and `--add-found` given more than once, reach the closets' states for the screenshots.
 
-A finish the designer suggested ends "suggested by the designer" in the inspector's proposed rows, and in the walls' list on a line of its own; its form shows "The designer suggested this color. It was not measured." until a person changes the finish, which makes it theirs (decisions 1271 and 1272).
+A finish the designer suggested ends "suggested by the designer" in the inspector's proposed rows, and in the walls' list on a line of its own; its form shows "The designer suggested this color. It was not measured." until a person changes the color or the image, which makes it theirs; a new name, kind or LRV does not (decisions 1271 and 1272).
 
 ### Designer runs
 

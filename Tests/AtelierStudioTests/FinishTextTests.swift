@@ -42,11 +42,16 @@ struct FinishTextTests {
     }
 
     /// The sheet's words under a designer's color are not a Nix reading's, until a person changes it (decision 1272).
-    @Test func aDesignersColorIsNotCalledAReading() {
+    @Test func aDesignersColorIsNotCalledAReading() throws {
         let sage = SurfaceFinish(kind: .paint, color: LabColor(l: 68, a: -9, b: 12), source: .designer)
         var form = FinishForm(sage)
         #expect(form.isDesigners)
         #expect(FinishText.labNote(for: form) == FinishText.designerNote)
+        // Renamed, it is still the designer's color, in the sheet and in the inspector.
+        form.name = "Our sage"
+        #expect(FinishText.labNote(for: form) == FinishText.designerNote)
+        #expect(
+            try FinishText.proposed(form.finish().get(), room: oak) == "Paint · Our sage · suggested by the designer")
         form.l = "60"
         #expect(!form.isDesigners)
         #expect(FinishText.labNote(for: form) == FinishText.labNote)
