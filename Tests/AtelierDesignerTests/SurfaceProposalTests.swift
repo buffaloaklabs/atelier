@@ -91,6 +91,19 @@ struct SurfaceProposalTests {
         #expect(issues.allSatisfy { $0.problem.hasSuffix("the finish was dropped") }, "\(issues)")
     }
 
+    /// The one place an answer could name a built-in is a wall's ID, where it is no wall (decision 1379).
+    @Test func aFinishProposedForABuiltInIsDropped() throws {
+        let room = try catalog.room("dining-cabinets")
+        let named = ["island-1", "baseCabinet-1", "baseCabinet-1 to baseCabinet-4"]
+        let proposal = SurfaceProposalWire(floor: nil, walls: named.map { Self.wall($0) } + [Self.wall("wall-2")])
+        let (finishes, issues) = SurfaceConversion.convert(proposal, for: room)
+        #expect(finishes.surfaces?.wallFinishes.map(\.wallID) == ["wall-2"])
+        #expect(issues.map(\.path) == (0..<3).map { "/finishes/walls/\($0)/wallID" })
+        for (id, issue) in zip(named, issues) {
+            #expect(issue.problem.hasPrefix("names unknown wall '\(id)'"), "\(issue)")
+        }
+    }
+
     @Test func aFloorIsDroppedForEachOfItsFaults() throws {
         var room = try catalog.room("living-rect")
         room.surfaces = RoomSurfaces(

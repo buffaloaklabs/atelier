@@ -1,18 +1,20 @@
 import Foundation
 
 /// A room's appearance in words for a designer's or critic's prompt (decision 1262): its floor, walls and window
-/// coverings as `layout` would have them, and the finishes of the kept items' pieces. Every color word, LRV and length
-/// is Core's, and every typed name is cleaned by `QuotedName` and in double quotes (decision 1071). Nothing here holds
-/// a digest, an L\*a\*b\* value, a file name or where a finish came from.
+/// coverings as `layout` would have them, what its built-ins are finished in (decision 1379), and the finishes of the
+/// kept items' pieces. Every color word, LRV and length is Core's, and every typed name is cleaned by `QuotedName` and
+/// in double quotes (decision 1071). Nothing here holds a digest, an L\*a\*b\* value, a file name or where a finish came
+/// from.
 public struct AppearanceNotes: Sendable, Equatable {
     /// What a line is about, in the order a prompt prints them.
     public enum Group: String, Sendable, CaseIterable {
-        case floor, walls, coverings, keptPieces
+        case floor, walls, builtIns, coverings, keptPieces
 
         /// The line `text` prints above the group's own, for the groups that are lists.
         var heading: String? {
             switch self {
             case .floor, .walls: nil
+            case .builtIns: "Built-ins:"
             case .coverings: "Window coverings:"
             case .keptPieces: "Kept pieces' finishes:"
             }
@@ -68,6 +70,7 @@ public struct AppearanceNotes: Sendable, Equatable {
             lines.append(Line(group: .floor, text: "Floor: \(words(floor, images: images))\(mark(isProposed))."))
         }
         lines += wallLines(surfaces.wallFinishes, room: room, layout: layout, images: images)
+        lines += builtInLines(room, images: images)
         lines += OpeningCovering.effective(room: room, layout: layout).map { entry in
             let isProposed = layout?.proposedCoverings?.contains { $0.openingID == entry.openingID } == true
             var words = CoveringWords.words(entry.covering, color: .words)
@@ -85,12 +88,13 @@ public struct AppearanceNotes: Sendable, Equatable {
         return AppearanceNotes(lines: lines)
     }
 
-    /// The images the notes would describe for `room` and `layout`, the effective floor's and walls', each once by its
-    /// digest: what a caller samples for `make`'s `images`.
+    /// The images the notes would describe for `room` and `layout`, the effective floor's and walls' and the built-ins',
+    /// each once by its digest: what a caller samples for `make`'s `images`.
     public static func images(room: Room, layout: Layout?) -> [SurfaceImage] {
         let surfaces = RoomSurfaces.effective(room: room, layout: layout)
         var seen = Set<String>()
-        return ([surfaces.floor?.image] + surfaces.wallFinishes.map(\.finish.image))
+        let builtIns = room.fixedFeatures.flatMap { [$0.bodyFinish?.image, $0.counterFinish?.image] }
+        return ([surfaces.floor?.image] + surfaces.wallFinishes.map(\.finish.image) + builtIns)
             .compactMap { $0 }
             .filter { seen.insert($0.digest).inserted }
     }
@@ -122,9 +126,48 @@ public struct AppearanceNotes: Sendable, Equatable {
             }
         }
         return groups.map { group in
-            let walls = group.wallIDs.count == room.walls.count ? "All walls" : list(group.wallIDs)
+            let walls = group.wallIDs.count == room.walls.count ? "All walls" : WordList.and(group.wallIDs)
             return Line(group: .walls, text: "\(walls): \(group.words).")
         }
+    }
+
+    /// One line per finish in words, in the order of each line's first feature: the features of one cabinet run that are
+    /// of one kind and read the same share one, and any other finished feature goes by its ID, both named as the room's
+    /// description names them (decision 1368). A feature with neither finish is left out.
+    private static func builtInLines(_ room: Room, images: [String: LabColor]) -> [Line] {
+        var runIDs: [String: String] = [:]
+        for run in CabinetRuns.find(in: room) {
+            for id in run.memberIDs { runIDs[id] = run.id }
+        }
+        var groups: [(runID: String?, words: String, members: [FixedFeature])] = []
+        for feature in room.fixedFeatures {
+            let body = feature.bodyFinish.map { words($0, images: images) }
+            let counter = feature.counterFinish.map { "counter: \(words($0, images: images))" }
+            guard body != nil || counter != nil else { continue }
+            let text = [body, counter].compactMap { $0 }.joined(separator: "; ")
+            let runID = runIDs[feature.id]
+            if let runID,
+                let index = groups.firstIndex(where: {
+                    $0.runID == runID && $0.members[0].kind == feature.kind && $0.words == text
+                })
+            {
+                groups[index].members.append(feature)
+            } else {
+                groups.append((runID, text, [feature]))
+            }
+        }
+        return groups.map { group in
+            Line(group: .builtIns, text: "- \(name(of: group.members, in: room)): \(group.words).")
+        }
+    }
+
+    /// "Base cabinets along wall-2 (baseCabinet-1 to baseCabinet-4)", or the ID of one alone.
+    private static func name(of members: [FixedFeature], in room: Room) -> String {
+        guard members.count > 1 else { return members[0].id }
+        let kind = members[0].kind.pluralWords
+        let walls = CabinetRuns.wallIDs(of: members, in: room)
+        return kind.prefix(1).uppercased() + kind.dropFirst() + (walls.isEmpty ? "" : " along \(WordList.and(walls))")
+            + " (\(FixedFeature.names(of: members.map(\.id))))"
     }
 
     /// A finish's kind, color, LRV and name, each only when it records one, then its image. An image covers the
@@ -171,7 +214,7 @@ public struct AppearanceNotes: Sendable, Equatable {
     }
 
     /// The repeat as read, not the stored unit, how it matches, and a plank floor's plank width. An odd quarter turn,
-    /// which only a wall's tile may have, lays the repeat on its side, so its two lengths change places.
+    /// which a floor's tile never has, lays the repeat on its side, so its two lengths change places.
     private static func tileWords(_ tile: SurfaceTile, quarterTurns: Int) -> String {
         let match =
             switch tile.match {
@@ -192,11 +235,5 @@ public struct AppearanceNotes: Sendable, Equatable {
 
     private static func mark(_ isProposed: Bool) -> String {
         isProposed ? " (proposed for this layout)" : ""
-    }
-
-    /// "wall-1", "wall-1 and wall-2", "wall-1, wall-2 and wall-4".
-    private static func list(_ ids: [String]) -> String {
-        guard ids.count > 1, let last = ids.last else { return ids.first ?? "" }
-        return "\(ids.dropLast().joined(separator: ", ")) and \(last)"
     }
 }

@@ -54,6 +54,7 @@
                 }
                 Toggle("Show the critic each plan", isOn: binding(\.attachPlanImages, in: sheet))
                 Toggle(DesignerText.considerAppearance, isOn: binding(\.considerAppearance, in: sheet))
+                    .help(DesignerText.considerHelp(suggesting: false))
                 Text("At most \(sheet.mostCalls) model calls").font(.callout)
                 Divider()
                 ModelCallsView(tally: model.callTally, models: model.modelChoices)

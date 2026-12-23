@@ -23,10 +23,10 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
             candidate is judged under the profile --profile-of names for it, else the profile its provenance names, \
             else none.
 
-            --appearance adds the room's recorded finishes and window coverings to every prompt, in words; a \
-            candidate's own reviews describe the room with what that candidate proposes. With --images, a house's \
-            images folder, an image on the floor or a wall is described with its main color; a note is printed for \
-            each image that cannot be read.
+            --appearance adds the room's recorded finishes, those of cabinets and other built-ins included, and its \
+            window coverings to every prompt, in words; a candidate's own reviews describe the room with what that \
+            candidate proposes. With --images, a house's images folder, an image on the floor, a wall or a built-in \
+            is described with its main color; a note is printed for each image that cannot be read.
 
             Exits 0 with a choice; 1 without one (a failed or unknown choice, or the model's usage limit); 2 on a \
             usage or load error, before any call; 3 when the budget is spent before the choice; and 130 on an \
@@ -68,14 +68,15 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
 
     @Flag(
         help: """
-            Tell the critic what the room looks like, in words: the recorded finishes and window coverings, with what \
-            each candidate proposes in its own reviews.
+            Tell the critic what the room looks like, in words: the recorded finishes, built-ins' included, and \
+            window coverings, with what each candidate proposes in its own reviews.
             """)
     var appearance = false
 
     @Option(
         help: ArgumentHelp(
-            "A house's images folder, for --appearance to say the main color of an image on the floor or a wall.",
+            "A house's images folder, for --appearance to say the main color of an image on the floor, a wall or a "
+                + "built-in.",
             valueName: "dir"))
     var images: String?
 
