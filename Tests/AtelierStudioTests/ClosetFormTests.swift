@@ -80,13 +80,25 @@ struct ClosetFormTests {
         #expect(answered.openings.count == living.openings.count + 1)
     }
 
-    @Test func aNewDoorStartsOnTheFirstWallWhenNoneIsNamed() throws {
-        guard case .new(let wallID, _, let width) = ClosetForm.adding(to: living, behind: nil, onWall: nil).door else {
+    /// living-rect's wall-1 has a window where a centered door would go.
+    @Test func aNewDoorStartsOnTheFirstFreeWallWhenNoneIsNamed() throws {
+        let form = ClosetForm.adding(to: living, behind: nil, onWall: nil)
+        guard case .new(let wallID, _, let width) = form.door else {
             Issue.record("not a new door")
             return
         }
-        #expect(wallID == "wall-1")
+        #expect(ClosetForm.adding(to: living, behind: nil, onWall: "wall-1").problem(in: living) != nil)
+        #expect(wallID == "wall-2")
         #expect(width.text == "2′ 6″")
+        #expect(form.problem(in: living) == nil)
+    }
+
+    @Test func aNewDoorStartsOnTheFirstWallWhenNoWallIsFree() throws {
+        var low = living
+        for index in low.walls.indices { low.walls[index].height = 1.98 }
+        let form = ClosetForm.adding(to: low, behind: nil, onWall: nil)
+        #expect(form == ClosetForm.adding(to: low, behind: nil, onWall: "wall-1"))
+        #expect(form.problem(in: low) == "The new door is 6′ 8″ tall, higher than wall-1 (6′ 6″).")
     }
 
     @Test func freeDoorsLeaveOutEveryDoorAClosetNames() throws {
@@ -283,6 +295,33 @@ struct ClosetFormTests {
         #expect(!entry.words.contains("/"))
     }
 
+    /// 3.96 m rounds to 13′ 0″, a hair longer than the wall is, so the sentence rounds down.
+    @Test(arguments: [("0′ 0″", "13′ 0″"), ("10′ 6″", "2′ 6″")])
+    func aWallsLengthIsNeverTheOneTyped(offset: String, doorWidth: String) throws {
+        let wall = try #require(bedroom.walls.first { abs($0.length - 3.96) < 1e-9 })
+        var form = ClosetForm.adding(to: bedroom, behind: nil, onWall: wall.id)
+        guard case .new(let wallID, var offsetEntry, var widthEntry) = form.door else {
+            Issue.record("not a new door")
+            return
+        }
+        offsetEntry.text = offset
+        widthEntry.text = doorWidth
+        form.door = .new(wallID: wallID, offset: offsetEntry, width: widthEntry)
+        #expect(
+            form.problem(in: bedroom) == "The door doesn't fit on \(wall.id), which is 12′ 11½″ long.")
+    }
+
+    @Test func aPassageThatIsTheMainEntryIsRefusedInWords() throws {
+        let dining = try fixtureCatalog.room("dining-rect").validated()
+        #expect(dining.mainEntryID == "passage-1")
+        let form = ClosetForm.adding(to: dining, behind: "passage-1", onWall: nil)
+        #expect(
+            form.problem(in: dining)
+                == "passage-1 is the room's main entry, and a closet door or a passage into a closet cannot be one: "
+                + "choose another main entry first.")
+        #expect(form.answer(in: dining) == nil)
+    }
+
     @Test func theHighestCeilingAndThickestWallAsShownAreAccepted() throws {
         var form = try changing("closet-1", in: bedroom)
         form.ceiling.text = "32′ 9½″"
@@ -304,7 +343,7 @@ struct ClosetFormTests {
         let close = try #require(words.lastIndex(of: ")"))
         form.ceiling.text = String(words[words.index(after: open)..<close])
         #expect(form.problem(in: room) == nil, "\(words)")
-        #expect(try Length.parse(form.ceiling.text).map { $0 - top < 0.0127 } == true)
+        #expect(Length.parse(form.ceiling.text).map { $0 - top < 0.0127 } == true)
         let answer = try #require(form.answer(in: room))
         #expect(throws: Never.self) { try room.answering(answer) }
     }

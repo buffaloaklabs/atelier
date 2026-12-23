@@ -54,8 +54,10 @@ public struct ClosetRectangle: Sendable, Equatable {
         else { return nil }
         let direction = wall.segment.direction
         let outward = -wall.inwardNormal
+        // A vertex within the tolerance of an edge is no corner of its own.
+        let polygon = closet.polygon.normalized(collinearTolerance: ClosetRectangle.squareTolerance)
         // Each corner as its distance along the wall and out from it.
-        let corners = closet.polygon.normalized().vertices.map {
+        let corners = polygon.vertices.map {
             Vec2(x: ($0 - wall.start).dot(direction), z: ($0 - wall.start).dot(outward))
         }
         let bounds = Polygon(vertices: corners).boundingBox
@@ -63,7 +65,7 @@ public struct ClosetRectangle: Sendable, Equatable {
             Vec2(x: bounds.min.x, z: bounds.min.z), Vec2(x: bounds.max.x, z: bounds.min.z),
             Vec2(x: bounds.max.x, z: bounds.max.z), Vec2(x: bounds.min.x, z: bounds.max.z),
         ]
-        guard corners.count == 4,
+        guard corners.count == 4, polygon.isSimple,
             square.allSatisfy({ corner in
                 corners.contains { $0.distance(to: corner) <= ClosetRectangle.squareTolerance }
             })

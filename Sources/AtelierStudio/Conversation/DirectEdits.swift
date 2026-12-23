@@ -189,13 +189,15 @@ enum DirectEdits {
             let closetSize = closet.map { ClosetText.size($0, in: room.room) }
             let room = ItemFactory.region(at: item.footprint.center, in: room.room)
             let box = room.outlinePolygon.boundingBox
-            let floor = closetSize ?? "\(Length.feetAndInches(box.width)) × \(Length.feetAndInches(box.depth))"
+            let sizeText = closetSize ?? "\(Length.feetAndInches(box.width)) × \(Length.feetAndInches(box.depth))"
             let longest = max(box.width, box.depth) + ConversationConstants.boundTolerance
             if let width, width > longest {
-                return .refused(ConversationText.tooLongForRoom(item.kind, width, "wide", size: floor, closet: place))
+                return .refused(
+                    ConversationText.tooLongForRoom(item.kind, width, "wide", size: sizeText, closet: place))
             }
             if let depth, depth > longest {
-                return .refused(ConversationText.tooLongForRoom(item.kind, depth, "deep", size: floor, closet: place))
+                return .refused(
+                    ConversationText.tooLongForRoom(item.kind, depth, "deep", size: sizeText, closet: place))
             }
             let ceiling = room.ceilingPeakHeight ?? room.ceilingHeight
             if let height, height > ceiling + ConversationConstants.boundTolerance {

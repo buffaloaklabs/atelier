@@ -7,7 +7,8 @@ import Foundation
 /// edge is the wall's thickness, which nothing stores. It names the room's openings that lead into it. It has no
 /// walls, openings or finishes of its own.
 public struct Closet: Codable, Sendable, Equatable {
-    /// `closet-<n>`, unique among the room's closets, openings, walls and fixed features (`Room.nextClosetID`).
+    /// `closet-<n>`, unique among the room's closets, openings, walls and fixed features
+    /// (`Room.nextClosetID(reserving:)`).
     public var id: String
     /// What the owner calls it, "Linen closet", or MagicPlan's label; `nil` when there is none.
     public var name: String?

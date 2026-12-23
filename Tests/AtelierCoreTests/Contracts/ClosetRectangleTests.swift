@@ -100,6 +100,26 @@ struct ClosetRectangleTests {
         #expect(ClosetRectangle(closet, in: room) == nil)
     }
 
+    /// The importer rounds to 0.1 mm, which can leave a vertex in the middle of a side just off it.
+    @Test func aFifthVertexAHairOffAnEdgeIsNoCorner() throws {
+        var closet = closet1
+        let middle = (closet1.outline[0] + closet1.outline[1]) * 0.5
+        let along = (closet1.outline[1] - closet1.outline[0]).normalized
+        let across = along.rotated(byDegrees: 90)
+        closet.outline.insert(middle + across * 0.0001, at: 1)
+        #expect(closet.polygon.normalized().vertices.count == 5)
+        let read = try #require(ClosetRectangle(closet, in: room))
+        #expect(Self.isClose(read, ClosetRectangle(left: 0.15, width: 1.82, depth: 0.61, wall: 0.114), within: 1e-3))
+        closet.outline[1] = middle + across * 0.01
+        #expect(ClosetRectangle(closet, in: room) == nil)
+    }
+
+    @Test func anOutlineThatCrossesItselfIsNoRectangle() {
+        var closet = closet1
+        closet.outline.swapAt(1, 2)
+        #expect(ClosetRectangle(closet, in: room) == nil)
+    }
+
     @Test func aClosetWithDoorsOnTwoWallsIsNoRectangle() throws {
         let notched = try ClosetDrawingTests.roomWithNotchCloset()
         var closet = try #require(notched.closet("closet-1"))

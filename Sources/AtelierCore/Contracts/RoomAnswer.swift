@@ -40,7 +40,8 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     /// Gives openings the source's own IDs (decision 896): the one-time match of an older MagicPlan room's openings to
     /// the plan's, which the person confirms. Sets `sourceUID` on each named opening and nothing else. Not a gap.
     case sourceUIDs([OpeningSourceUID])
-    /// Adds a closet behind one of the room's walls (decision 1312) under `Room.nextClosetID`, whatever `id` it carries.
+    /// Adds a closet behind one of the room's walls (decision 1312) under `Room.nextClosetID(reserving:)`, whatever `id`
+    /// it carries.
     /// With `door`, a closet door is first added on a wall as `addWayIn` adds a door, named `closetDoor-<n>`, and the
     /// closet names it. Every named opening must exist and not be a window; a named `door` becomes a closet door, its ID
     /// and swing kept. The closet keeps the `origin` it carries (the importer's `detected` with its `sourceUID`, a

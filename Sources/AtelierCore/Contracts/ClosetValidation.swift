@@ -166,6 +166,7 @@ extension Room {
 
     /// What `outline` would reach into as a closet of this room, the closet `replacing` left out: the room first, then
     /// each closet in the room's order; `nil` for nothing, or for an outline with no area (decision 1436).
+    /// An outline that crosses itself is not reported as such; `validated()` refuses it.
     public func closetConflict(of outline: [Vec2], replacing closetID: String?) -> ClosetConflict? {
         let polygon = Polygon(vertices: outline).normalized()
         guard polygon.vertices.count >= 3 else { return nil }

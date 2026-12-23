@@ -175,6 +175,23 @@
             try check("Closet of Upper Hall")
         }
 
+        /// A closet of a room this import does not name still reads along its door's wall, by the found room whose door
+        /// opens into it (decision 1434).
+        @Test func aClosetMarkedForAnotherRoomReadsItsSizeByTheDoorIntoIt() async throws {
+            let model = try await importing()
+            var record = try #require(model.importReview?.record)
+            let hall = try index(of: "Made-up Hall", in: model)
+            let closet = try index(of: "Closet", in: model)
+            record.rooms[hall].adjoining?[0].recognized = false
+            record.rooms[closet].attachments = [
+                ClosetAttachment(slug: "living-rect", closetID: "closet-1", ceilingUnconfirmed: false)
+            ]
+            try model.importLibrary.save(record)
+            model.openImport(record.id)
+            #expect(model.foundClosets.marks[closet]?.hasPrefix("Closet of ") == true)
+            #expect(model.foundClosets.sizes[closet] == "9′ 10″ × 6′ 6½″")
+        }
+
         /// What the import shows of closets comes from what the model holds: nothing is read from disk for a room.
         @Test func theFoundClosetsAreWorkedOutWithoutReadingTheDisk() async throws {
             let model = try await importing()

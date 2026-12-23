@@ -93,10 +93,11 @@
                 if read.marks[index] == nil, !found.isAdded, !recognizing.isEmpty {
                     read.marks[index] = ClosetText.closetOf(recognizing)
                 }
-                // The first parent the mark names: a room that has it already, else one it would be added with.
+                // The first parent, in the import's order, that has it already; else that would be added with it; else
+                // whose door opens into it.
                 if read.marks[index] != nil,
                     let parent = targets.first(where: { heldCloset($0) != nil || isRecorded($0) })
-                        ?? targets.first(where: \.proposal.recognized)
+                        ?? targets.first(where: \.proposal.recognized) ?? targets.first
                 {
                     read.sizes[index] = ClosetText.size(
                         parent.proposal.closet, in: record.rooms[parent.parentIndex].room)

@@ -29,15 +29,22 @@ public struct ClosetForm: Sendable, Equatable {
 
     // MARK: Opening the form
 
-    /// A new closet behind `openingID`, or behind a new door centered on `wallID` (the room's first wall when `nil`).
+    /// A new closet behind `openingID`, or behind a new door centered on `wallID`. With neither, the door goes on the
+    /// first wall where the form has no problem, or on the room's first wall when each has one.
     public static func adding(to room: Room, behind openingID: String?, onWall wallID: String?) -> ClosetForm {
         if let openingID, let opening = room.opening(openingID) {
             return ClosetForm(
                 closetID: nil, name: "", door: .existing(openingID: openingID),
                 lengths: .standard(doorWidth: opening.width), ceiling: room.ceilingHeight, isRectangle: true)
         }
+        if let wall = wallID.flatMap({ room.wall($0) }) { return adding(to: room, onWall: wall) }
+        let forms = room.walls.lazy.map { adding(to: room, onWall: $0) }
+        return forms.first { $0.problem(in: room) == nil } ?? adding(to: room, onWall: room.walls.first)
+    }
+
+    /// A new closet behind a new door centered on `wall`.
+    private static func adding(to room: Room, onWall wall: Wall?) -> ClosetForm {
         let doorWidth = Closet.standardNewDoorWidth
-        let wall = wallID.flatMap { room.wall($0) } ?? room.walls.first
         let offset = max(((wall?.length ?? 0) - doorWidth) / 2, 0)
         return ClosetForm(
             closetID: nil, name: "",

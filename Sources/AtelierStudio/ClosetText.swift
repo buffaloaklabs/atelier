@@ -187,9 +187,13 @@ public enum ClosetText {
         return "The new door is \(tall) tall, higher than \(wall.id)\(height == tall ? "" : " (\(height))")."
     }
 
-    /// "The door doesn't fit on wall-2, which is 12′ 0″ long."
+    /// "The door doesn't fit on wall-2, which is 12′ 0″ long." The length is rounded down to the half inch, so it is never
+    /// the length just typed, a hair too long for the wall.
     static func newDoorRunsPast(_ wall: Wall) -> String {
-        "The door doesn't fit on \(wall.id), which is \(Length.feetAndInches(wall.length)) long."
+        let halfInch = Length.metersPerInch / 2
+        // A length on the half inch, but for rounding, is not taken down to the one before.
+        let longest = Length.feetAndInches((wall.length / halfInch + 1e-5).rounded(.down) * halfInch)
+        return "The door doesn't fit on \(wall.id), which is \(longest) long."
     }
 
     static func newDoorOverlaps(_ openingID: String) -> String {
