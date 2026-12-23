@@ -40,7 +40,7 @@ struct BuiltInsFinderTests {
                 recording: HistoryEntry(timestamp: Date(), variant: "main", roomAnswer: answer, actor: .user))
         }
         let room = try store.room()
-        let source = try #require(BuiltInsFinder.source(of: fixture.slug, house: fixture.house))
+        let source = try BuiltInsFinder.source(of: fixture.slug, house: fixture.house)
         #expect(source.record.id == fixture.beforeID && source.foundIndex == 0)
         let review = try BuiltInsFinder.review(forRoom: fixture.slug, house: fixture.house)
         let plan = review.plan
@@ -125,7 +125,7 @@ struct BuiltInsFinderTests {
         defer { fixture.remove() }
         _ = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
         let room = try fixture.store.room()
-        #expect(BuiltInsFinder.source(of: fixture.slug, house: fixture.house)?.record.id == fixture.afterRecord.id)
+        #expect(try BuiltInsFinder.source(of: fixture.slug, house: fixture.house).record.id == fixture.afterRecord.id)
         // The updated room keeps the frame of the first import, 4 cm from the newer plan's.
         let review = try BuiltInsFinder.review(
             forRoom: fixture.slug, house: fixture.house, choices: choosing([UID.kept]))
@@ -312,7 +312,7 @@ struct BuiltInsFinderTests {
             try fixtureCatalog.room("bedroom-rect").validated(), name: "Made-up Bedroom")
         var earlier = try snapshot()
         let notFrom = BuiltInsFinderError.notFromMagicPlan(slug: captured.slug)
-        #expect(BuiltInsFinder.source(of: captured.slug, house: fixture.house) == nil)
+        #expect(throws: notFrom) { try BuiltInsFinder.source(of: captured.slug, house: fixture.house) }
         #expect(throws: notFrom) { try BuiltInsFinder.review(forRoom: captured.slug, house: fixture.house) }
         #expect(notFrom.description == "This room did not come from a MagicPlan plan.")
         #expect(BuiltInsFinder.problem(forRoom: captured.slug, house: fixture.house) == notFrom)
@@ -332,5 +332,190 @@ struct BuiltInsFinderTests {
         #expect(BuiltInsFinder.problem(forRoom: fixture.slug, house: fixture.house) == missing)
         #expect(missing.description == "The plan this room came from is not in the house's imports folder.")
         #expect(try snapshot() == earlier)
+    }
+
+    // MARK: Which plan is the room's
+
+    private func recordFile(_ id: String, in fixture: CabinetUpdateHouse) -> URL {
+        fixture.library.url.appending(path: id).appending(path: "import.json")
+    }
+
+    private func sourceID(_ fixture: CabinetUpdateHouse) throws -> String {
+        try BuiltInsFinder.source(of: fixture.slug, house: fixture.house).record.id
+    }
+
+    /// The room's history says which plan updated it, also when the import could not be marked.
+    @Test func anUpdateWhoseImportWasNeverMarkedStillNamesItsPlan() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        let file = recordFile(fixture.afterRecord.id, in: fixture)
+        let unmarked = try bytes(file)
+        _ = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
+        try unmarked.write(to: file)
+        #expect(try sourceID(fixture) == fixture.afterRecord.id)
+        let review = try BuiltInsFinder.review(forRoom: fixture.slug, house: fixture.house)
+        #expect(review.recordID == fixture.afterRecord.id && review.plan.issues.isEmpty)
+    }
+
+    /// The plan applied last is the room's, whichever was imported last.
+    @Test func anOlderPlanAppliedLastIsTheOneRead() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        _ = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
+        let older = try RoomUpdater.review(
+            record: try fixture.library.record(fixture.beforeID),
+            match: RoomUpdateMatch(foundIndex: 0, slug: fixture.slug, how: .importRecord), house: fixture.house)
+        _ = try RoomUpdater.apply(older, house: fixture.house)
+        #expect(try sourceID(fixture) == fixture.beforeID)
+    }
+
+    /// The plan the room was last updated from is missing or cannot be read: the older one is not read in its place.
+    @Test func noOtherPlanIsReadInPlaceOfTheRooms() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        _ = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
+        let id = fixture.afterRecord.id
+        func error() -> BuiltInsFinderError? {
+            do throws(BuiltInsFinderError) {
+                _ = try BuiltInsFinder.review(forRoom: fixture.slug, house: fixture.house)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        #expect(error() == nil)
+        let marked = try bytes(recordFile(id, in: fixture))
+        try Data("{}".utf8).write(to: recordFile(id, in: fixture))
+        #expect(error() == .planUnreadable(importID: id))
+        #expect(BuiltInsFinder.problem(forRoom: fixture.slug, house: fixture.house) == .planUnreadable(importID: id))
+        try marked.write(to: recordFile(id, in: fixture))
+        try FileManager.default.removeItem(at: fixture.library.url.appending(path: id).appending(path: "plan.xml"))
+        #expect(error() == .planMissing(importID: id))
+        try FileManager.default.removeItem(at: fixture.library.url.appending(path: id))
+        #expect(error() == .planMissing(importID: id))
+        // A history that cannot be read says nothing, so no plan is taken for the room's.
+        try Data("{}\n".utf8).write(to: try fixture.store.url.appending(path: "history.jsonl"))
+        #expect(error() == .historyUnreadable(slug: fixture.slug))
+    }
+
+    /// An update whose room was written back may leave its line behind (decision 1051): the line names nothing, also
+    /// after the owner has gone on answering.
+    @Test func anUndoneUpdateNamesNoPlan() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        let store = try fixture.store
+        let roomFile = store.url.appending(path: "room.json")
+        let (earlier, unmarked) = try (bytes(roomFile), bytes(recordFile(fixture.afterRecord.id, in: fixture)))
+        _ = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
+        try earlier.write(to: roomFile)
+        try unmarked.write(to: recordFile(fixture.afterRecord.id, in: fixture))
+        #expect(try store.history().last?.roomUpdate?.importID == fixture.afterRecord.id)
+        #expect(try sourceID(fixture) == fixture.beforeID)
+        let room = try store.room()
+        let answer = RoomAnswer.ceilingHeight(2.6)
+        try store.replaceRoom(
+            with: try room.answering(answer), expecting: room,
+            recording: HistoryEntry(timestamp: Date(), variant: "main", roomAnswer: answer, actor: .user))
+        #expect(try sourceID(fixture) == fixture.beforeID)
+    }
+
+    /// A room deleted and added again under its name was added twice: its own date says from which import.
+    @Test func aRoomAddedAgainIsReadFromTheImportThatAddedIt() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        let older = try fixture.library.create(
+            from: fixture.directory.appending(path: "before"),
+            at: UpdateTestHouse.beforeDate.addingTimeInterval(-86_400))
+        for id in [fixture.afterRecord.id, older.id] {
+            _ = try fixture.house.removeRoom(
+                fixture.slug, trash: StandInTrash(folder: fixture.directory.appending(path: "trash-\(id)")))
+            let slug = try fixture.library.add(
+                0, of: id, name: "Made-up Living", ceilingHeight: 2.5, roomType: .livingRoom
+            ).slug
+            #expect(slug == fixture.slug)
+            #expect(try sourceID(fixture) == id)
+        }
+        // With its import unreadable, neither of the others is taken for it.
+        try Data("{}".utf8).write(to: recordFile(older.id, in: fixture))
+        #expect(throws: BuiltInsFinderError.planUnreadable(importID: "")) { try sourceID(fixture) }
+    }
+
+    /// The plan is there and no import names the room; the plan is in iCloud and cannot be fetched.
+    @Test func whyThereIsNoPlanIsSaidInWords() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        let plan = fixture.library.url.appending(path: fixture.beforeID).appending(path: "plan.xml")
+        let contents = try bytes(plan)
+        try Data().write(to: plan)
+        let away = BuiltInsFinderError.planNotDownloaded(importID: fixture.beforeID)
+        #expect(throws: away) {
+            try BuiltInsFinder.review(forRoom: fixture.slug, house: fixture.house, isPending: { $0.path == plan.path })
+        }
+        #expect(
+            away.description
+                == "The plan this room came from is in iCloud and not on this Mac. Go online, then try again.")
+        try contents.write(to: plan)
+
+        var record = try fixture.library.record(fixture.beforeID)
+        record.rooms[0].status = .pending
+        try fixture.library.save(record)
+        let unnamed = BuiltInsFinderError.noImportNamesRoom(slug: fixture.slug)
+        #expect(throws: unnamed) { try BuiltInsFinder.review(forRoom: fixture.slug, house: fixture.house) }
+        #expect(
+            BuiltInsFinder.problem(
+                forRoom: fixture.slug, isMagicPlan: true, records: fixture.library.records().records,
+                house: fixture.house) == unnamed)
+        #expect(unnamed.description == "None of the house's imports says which plan this room came from.")
+    }
+
+    // MARK: The room's own ceiling
+
+    /// A hall MagicPlan measured 8′ 0″ high, with one cabinet `height` tall, added at `ceiling`; the review bringing it
+    /// in.
+    private func tallCabinet(_ height: Double, underCeiling ceiling: Double) throws -> RoomUpdateReview {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var export = ClosetSamples.hallPlan()
+        export.floors[0].rooms[0].ceilingHeight = 2.4384
+        export.floors[0].rooms[0].furniture = [
+            .plain(
+                "basecabinet", width: 0.6, depth: 0.6, height: height, at: Vec2(x: 1, z: 2.7), angle: .pi,
+                uid: "mu-tall")
+        ]
+        try export.write(to: directory.appending(path: "plan"))
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "Made-up House")
+        let library = ImportLibrary(house: house)
+        let record = try library.create(from: directory.appending(path: "plan"), at: UpdateTestHouse.beforeDate)
+        let slug = try library.add(
+            0, of: record.id, name: "Made-up Hall", ceilingHeight: ceiling, roomType: .other, closets: []
+        ).slug
+        return try BuiltInsFinder.review(forRoom: slug, house: house, choices: choosing(["mu-tall"]))
+    }
+
+    @Test func aCabinetTallerThanMagicPlansCeilingKeepsItsHeightUnderTheOwners() throws {
+        let review = try tallCabinet(2.5908, underCeiling: 2.7432)
+        #expect(review.plan.issues.isEmpty, "\(review.plan.issues)")
+        let cabinet = try #require(review.plan.room.fixedFeature("baseCabinet-1"))
+        #expect(abs(cabinet.height - 2.5908) < 1e-3 && review.plan.proposals[0].heightFromFile)
+    }
+
+    @Test func aCabinetNeverComesInTallerThanTheRoom() throws {
+        let review = try tallCabinet(2.3876, underCeiling: 2.286)
+        #expect(review.plan.issues.isEmpty, "\(review.plan.issues)")
+        let cabinet = try #require(review.plan.room.fixedFeature("baseCabinet-1"))
+        #expect(cabinet.height <= 2.286 && !review.plan.proposals[0].heightFromFile)
+    }
+
+    // MARK: The import record
+
+    /// A rereading has nothing to write in the import record, so one that cannot be read by then is no warning.
+    @Test func aRereadingLeavesTheImportRecordAlone() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        let review = try BuiltInsFinder.review(forRoom: fixture.slug, house: fixture.house, choices: choosing(all))
+        try Data("{}".utf8).write(to: recordFile(fixture.beforeID, in: fixture))
+        let outcome = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(outcome.warnings.isEmpty, "\(outcome.warnings)")
+        #expect(try fixture.store.room().fixedFeatures.count == 3)
     }
 }

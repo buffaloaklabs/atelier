@@ -309,9 +309,13 @@ public enum RoomUpdateText {
     }
 
     /// "wallCabinet-1 lowered to fit under the ceiling: its bottom at 4′ 4″, 3′ 6″ tall", or "is lower or
-    /// shorter in the plan" for one that is clear of the ceiling.
+    /// shorter in the plan" for one that is clear of the ceiling; "shelving-1 stands on the floor in the plan: it hung at
+    /// 4′ 6″" for one that no longer hangs.
     private static func lowered(_ plan: RoomUpdatePlan) -> [String] {
         plan.lowered.compactMap { plan.room.fixedFeature($0) }.map { feature in
+            if feature.elevation == nil, let hung = plan.before.fixedFeature(feature.id)?.elevation {
+                return "\(feature.id) stands on the floor in the plan: it hung at \(Length.feetAndInches(hung))"
+            }
             let isAtCeiling = feature.top > plan.room.ceilingHeight - 0.01
             return
                 "\(feature.id) \(isAtCeiling ? "lowered to fit under the ceiling" : "is lower or shorter in the plan"): "

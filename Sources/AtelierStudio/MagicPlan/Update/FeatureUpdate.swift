@@ -264,19 +264,22 @@ struct FeatureUpdate {
     }
 
     /// Lists in `lowered` each hung feature that hangs lower or is shorter than it was, and each added one that the
-    /// ceiling holds lower than usual or cut (`fitted`, the proposals cut or lowered to the owner's ceiling).
+    /// ceiling holds lower than usual or cut (`fitted`, the proposals cut or lowered to the owner's ceiling). One that
+    /// hung and now stands is as low as it goes.
     private mutating func noteLowered(old: Room, ceiling: Double, fitted: Set<String>) {
         var added: [String: String] = [:]
         for case .added(let id, let proposal) in outcomes { added[id] = proposal }
-        for feature in features where feature.elevation != nil {
+        for feature in features {
             if let before = old.fixedFeature(feature.id) {
                 guard before.elevation != nil else { continue }
-                if feature.bottom < before.bottom - RoomUpdatePlan.sameValue
+                if feature.elevation == nil || feature.bottom < before.bottom - RoomUpdatePlan.sameValue
                     || feature.height < before.height - RoomUpdatePlan.sameValue
                 {
                     lowered.append(feature.id)
                 }
-            } else if let proposal = added[feature.id], feature.isOverhead || fitted.contains(proposal) {
+            } else if feature.elevation != nil, let proposal = added[feature.id],
+                feature.isOverhead || fitted.contains(proposal)
+            {
                 let isLow = feature.bottom < FeatureDefaults.wallCabinetElevation - RoomUpdatePlan.sameValue
                 if fitted.contains(proposal) || isLow && feature.top > ceiling - 0.01 { lowered.append(feature.id) }
             }

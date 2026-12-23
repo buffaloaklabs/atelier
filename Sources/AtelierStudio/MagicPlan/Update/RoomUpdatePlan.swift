@@ -151,8 +151,8 @@ public struct RoomUpdatePlan: Sendable {
     /// A feature the plan does not place and the updated outline no longer held, by its ID, to how far it was slid back
     /// inside.
     public var slidIn: [String: Double]
-    /// The hung features that hang lower or are shorter than they were, and those added that the ceiling holds lower than
-    /// usual.
+    /// The hung features that hang lower or are shorter than they were or now stand, and those added that the ceiling
+    /// holds lower than usual.
     public var lowered: [String]
     /// Wall- and ceiling-mounted objects not brought over.
     public var wallMounted: Int

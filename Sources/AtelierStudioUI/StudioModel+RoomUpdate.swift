@@ -76,8 +76,15 @@
         /// 1376).
         func findBuiltIns(inRoom slug: String) {
             guard let room = rooms.first(where: { $0.id == slug }), builtInsProblems[slug] == nil, !isAnswering,
-                !isPresentingSheet, let source = BuiltInsFinder.source(of: slug, house: house)
+                !isPresentingSheet
             else { return }
+            let source: (record: ImportRecord, foundIndex: Int)
+            do throws(BuiltInsFinderError) {
+                source = try BuiltInsFinder.source(of: slug, house: house)
+            } catch {
+                notice = Notice(message: error.description)
+                return
+            }
             roomUpdate = RoomUpdateSheetState(
                 recordID: source.record.id, foundIndex: source.foundIndex, slug: slug, how: .importRecord,
                 choices: .defaults, review: nil, isChecking: true, problem: nil, builtInsRoom: room.name)

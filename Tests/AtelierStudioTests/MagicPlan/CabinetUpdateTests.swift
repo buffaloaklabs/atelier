@@ -406,6 +406,27 @@ struct CabinetUpdateTests {
             })
     }
 
+    /// A wall shelf the plan now has standing on the floor loses its elevation, and the review says so.
+    @Test func aHungShelfThePlanNowStandsIsSaid() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [CabinetUpdateHouse.UID.kept])
+        defer { fixture.remove() }
+        let store = try fixture.store
+        var room = try store.room()
+        room.fixedFeatures[0].id = "shelving-1"
+        room.fixedFeatures[0].kind = .shelving
+        room.fixedFeatures[0].elevation = 1.3716
+        room.fixedFeatures[0].blocksFloor = false
+        room.schemaVersion = room.lowestSchemaVersion
+        try ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+        let plan = try fixture.review(
+            choices: RoomUpdateChoices(features: [CabinetUpdateHouse.UID.kept: true])
+        ).plan
+        #expect(plan.room.fixedFeature("shelving-1")?.elevation == nil)
+        #expect(plan.lowered == ["shelving-1"])
+        let line = "shelving-1 stands on the floor in the plan: it hung at 4′ 6″"
+        #expect(RoomUpdateText.features(plan).contains(line), "\(RoomUpdateText.features(plan))")
+    }
+
     // MARK: A wall moved in, a ceiling lowered (decision 1375, fix round 1)
 
     /// A made-up kitchen, 5 m by `depth`, read before and after a change in its plan: the house room holds every fixed

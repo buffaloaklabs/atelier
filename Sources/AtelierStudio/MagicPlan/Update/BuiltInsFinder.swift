@@ -4,16 +4,27 @@ import Foundation
 /// Why a room's own plan cannot be read for its built-ins.
 public enum BuiltInsFinderError: Error, Sendable, Equatable, CustomStringConvertible {
     case notFromMagicPlan(slug: String)
-    /// `importID` is empty when no record says which plan it was.
+    /// Nothing in the house says which plan it was, or the import that should holds no such room.
+    case noImportNamesRoom(slug: String)
+    /// The room's history, which says which plan it was last updated from, cannot be read.
+    case historyUnreadable(slug: String)
     case planMissing(importID: String)
+    /// `importID` is empty when an import record cannot be read and no other names the room.
     case planUnreadable(importID: String)
+    /// The plan is in iCloud with no copy on this Mac.
+    case planNotDownloaded(importID: String)
     case update(RoomUpdateError)
 
     public var description: String {
         switch self {
         case .notFromMagicPlan: "This room did not come from a MagicPlan plan."
+        case .noImportNamesRoom: "None of the house's imports says which plan this room came from."
+        case .historyUnreadable:
+            "The room's history cannot be read, so which plan the room came from is not known."
         case .planMissing: "The plan this room came from is not in the house's imports folder."
         case .planUnreadable: "The plan this room came from cannot be read."
+        case .planNotDownloaded:
+            "The plan this room came from is in iCloud and not on this Mac. Go online, then try again."
         case .update(let error): error.description
         }
     }
@@ -22,37 +33,153 @@ public enum BuiltInsFinderError: Error, Sendable, Equatable, CustomStringConvert
 /// Finds the built-ins of a house room in the plan it came from, for a room added before Drawing Room read them
 /// (decision 1376): a room update from the room's own plan that offers what is not in the room yet and removes nothing.
 public enum BuiltInsFinder {
-    /// The newest MagicPlan record that added or updated `slug`, and the room's index in it; `nil` for a capture or a
-    /// hand-authored room.
-    public static func source(of slug: String, house: House) -> (record: ImportRecord, foundIndex: Int)? {
-        source(of: slug, records: ImportLibrary(house: house).records().records)
+    /// The import whose plan the room `slug` came from, and the room's index in it: the one the newest `roomUpdate` line
+    /// of the room's history names, or, with none, the one that added the room. No other plan is taken in its place when
+    /// that one is missing or cannot be read. A line whose update did not stand (`wasUndone`) names nothing.
+    public static func source(
+        of slug: String, house: House
+    ) throws(BuiltInsFinderError) -> (record: ImportRecord, foundIndex: Int) {
+        try source(of: slug, house: house, isPending: SystemCloudFiles.isPending)
     }
 
-    /// The same among `records`, newest first.
-    static func source(of slug: String, records: [ImportRecord]) -> (record: ImportRecord, foundIndex: Int)? {
-        for record in records where record.kind == .magicPlan {
-            if let index = record.rooms.firstIndex(where: { $0.status.slug == slug }) { return (record, index) }
+    static func source(
+        of slug: String, house: House, isPending: (URL) -> Bool
+    ) throws(BuiltInsFinderError) -> (record: ImportRecord, foundIndex: Int) {
+        let library = ImportLibrary(house: house)
+        let store: ProjectStore
+        let room: Room
+        do {
+            store = try house.store(forRoom: slug)
+            room = try store.room()
+        } catch let error as HouseError {
+            throw .update(.house(error))
+        } catch let error as ProjectStoreError {
+            throw .update(.store(error))
+        } catch {
+            throw .noImportNamesRoom(slug: slug)
         }
-        return nil
+        guard room.provenance.source == .magicPlan else { throw .notFromMagicPlan(slug: slug) }
+        let history: [HistoryEntry]
+        do throws(ProjectStoreError) {
+            history = try store.history()
+        } catch .missingFile {
+            history = []
+        } catch {
+            throw .historyUnreadable(slug: slug)
+        }
+        for index in history.indices.reversed() {
+            guard let update = history[index].roomUpdate else { continue }
+            if wasUndone(
+                update, before: history[(index + 1)...], room: room, slug: slug, store: store, library: library)
+            {
+                continue
+            }
+            let record = try record(update.importID, in: library, isPending: isPending)
+            guard let found = foundIndex(of: update, slug: slug, in: record) else {
+                throw .noImportNamesRoom(slug: slug)
+            }
+            return (record, found)
+        }
+        return try adding(slug, room: room, library: library)
+    }
+
+    /// Whether the update `line` records was undone when it failed, its line left behind (decisions 1051 and 1081): its
+    /// import is not marked as updating the room, and the room is the one the update kept as the room before it, with
+    /// the answers of `later`, the lines after it, given to that. Undecided, it stands.
+    private static func wasUndone(
+        _ line: RoomUpdateRecord, before later: ArraySlice<HistoryEntry>, room: Room, slug: String, store: ProjectStore,
+        library: ImportLibrary
+    ) -> Bool {
+        guard let record = try? library.record(line.importID),
+            !record.rooms.contains(where: { $0.status == .updated(slug: slug) }),
+            line.beforeFile.hasPrefix("room-before-"), !line.beforeFile.contains("/"),
+            let data = try? SourceFile.read(store.url.appending(path: line.beforeFile)).data,
+            var replayed = try? ContractCoding.decoder.decode(Room.self, from: data).validated()
+        else { return false }
+        for entry in later {
+            if let answer = entry.roomAnswer {
+                guard let answered = try? replayed.answering(answer) else { return false }
+                replayed = answered
+            } else if let change = entry.roomTypeChange {
+                replayed.roomType = change.to
+            }
+        }
+        return replayed == room
+    }
+
+    /// The record `id`, or why it cannot be read.
+    private static func record(
+        _ id: String, in library: ImportLibrary, isPending: (URL) -> Bool
+    ) throws(BuiltInsFinderError) -> ImportRecord {
+        do throws(ImportLibraryError) {
+            return try library.record(id)
+        } catch .unknownRecord {
+            throw .planMissing(importID: id)
+        } catch {
+            let file = library.url.appending(path: id).appending(path: ImportLibrary.recordFile)
+            throw isPending(file) ? .planNotDownloaded(importID: id) : .planUnreadable(importID: id)
+        }
+    }
+
+    /// The found room of `record` the update `line` read: the one marked with the room's slug among those of its name and
+    /// floor, else the one with its uid, else the only one.
+    private static func foundIndex(of line: RoomUpdateRecord, slug: String, in record: ImportRecord) -> Int? {
+        let named = record.rooms.indices.filter {
+            record.rooms[$0].name == line.foundRoom && record.rooms[$0].floor == line.floor
+        }
+        return named.first { record.rooms[$0].status.slug == slug }
+            ?? named.first { line.sourceUID != nil && record.rooms[$0].room.sourceUID == line.sourceUID }
+            ?? (named.count == 1 ? named[0] : nil)
+    }
+
+    /// The record that added the room. A room deleted and added again under one name leaves two that say so: the one the
+    /// room's own date names, else the newest.
+    private static func adding(
+        _ slug: String, room: Room, library: ImportLibrary
+    ) throws(BuiltInsFinderError) -> (record: ImportRecord, foundIndex: Int) {
+        let (records, problems) = library.records()
+        let adding = records.filter { $0.kind == .magicPlan }.compactMap { record in
+            record.rooms.firstIndex { $0.status.slug == slug }.map { (record: record, foundIndex: $0) }
+        }
+        let dated = adding.first {
+            abs($0.record.importedAt.timeIntervalSince(room.provenance.capturedAt)) < 1
+        }
+        if let dated { return dated }
+        // The one that cannot be read may be the one that added the room.
+        guard problems.isEmpty else { throw .planUnreadable(importID: "") }
+        guard let newest = adding.first else { throw .noImportNamesRoom(slug: slug) }
+        return newest
     }
 
     /// Why the room `slug` has no stored plan to read, `nil` when it has one; the plan itself is not read.
     public static func problem(forRoom slug: String, house: House) -> BuiltInsFinderError? {
-        let source = (try? house.store(forRoom: slug).room())?.provenance.source
-        return problem(
-            forRoom: slug, isMagicPlan: source == .magicPlan, records: ImportLibrary(house: house).records().records,
-            house: house)
+        do throws(BuiltInsFinderError) {
+            let id = try source(of: slug, house: house).record.id
+            return hasPlan(id, house: house) ? nil : .planMissing(importID: id)
+        } catch {
+            return error
+        }
     }
 
-    /// The same for a room already read, among `records`, newest first.
+    /// The same for a room already read, among `records`, for a menu: `nil` without reading the room's history when one
+    /// of them names it and holds its plan, since `review` settles which plan it is.
     public static func problem(
         forRoom slug: String, isMagicPlan: Bool, records: [ImportRecord], house: House
     ) -> BuiltInsFinderError? {
-        guard let record = source(of: slug, records: records)?.record else {
-            return isMagicPlan ? .planMissing(importID: "") : .notFromMagicPlan(slug: slug)
+        guard isMagicPlan else { return .notFromMagicPlan(slug: slug) }
+        let hasOne = records.contains { record in
+            record.kind == .magicPlan && record.rooms.contains { $0.status.slug == slug }
+                && hasPlan(record.id, house: house)
         }
-        let file = ImportLibrary(house: house).url.appending(path: record.id).appending(path: "plan.xml")
-        return FileManager.default.fileExists(atPath: file.path) ? nil : .planMissing(importID: record.id)
+        return hasOne ? nil : problem(forRoom: slug, house: house)
+    }
+
+    private static func plan(_ id: String, house: House) -> URL {
+        ImportLibrary(house: house).url.appending(path: id).appending(path: "plan.xml")
+    }
+
+    private static func hasPlan(_ id: String, house: House) -> Bool {
+        FileManager.default.fileExists(atPath: plan(id, house: house).path)
     }
 
     /// The review of bringing the built-ins `choices` names into the room `slug` from its stored plan. Writes nothing;
@@ -60,10 +187,21 @@ public enum BuiltInsFinder {
     public static func review(
         forRoom slug: String, house: House, choices: RoomUpdateChoices = .defaults
     ) throws(BuiltInsFinderError) -> RoomUpdateReview {
-        if let problem = problem(forRoom: slug, house: house) { throw problem }
-        guard let (record, index) = source(of: slug, house: house) else { throw .notFromMagicPlan(slug: slug) }
+        try review(forRoom: slug, house: house, choices: choices, isPending: SystemCloudFiles.isPending)
+    }
+
+    /// `isPending` says whether iCloud holds a file this Mac has no copy of.
+    static func review(
+        forRoom slug: String, house: House, choices: RoomUpdateChoices = .defaults, isPending: (URL) -> Bool
+    ) throws(BuiltInsFinderError) -> RoomUpdateReview {
+        let (record, index) = try source(of: slug, house: house, isPending: isPending)
+        guard hasPlan(record.id, house: house) else { throw .planMissing(importID: record.id) }
         guard let data = ImportLibrary(house: house).planXML(of: record.id), (try? MagicPlanPlanFile(data: data)) != nil
-        else { throw .planUnreadable(importID: record.id) }
+        else {
+            // Reading a file in iCloud fetches it, so one still not here could not be fetched.
+            throw isPending(plan(record.id, house: house))
+                ? .planNotDownloaded(importID: record.id) : .planUnreadable(importID: record.id)
+        }
         do throws(RoomUpdateError) {
             return try RoomUpdater.review(
                 record: record, match: RoomUpdateMatch(foundIndex: index, slug: slug, how: .importRecord), house: house,

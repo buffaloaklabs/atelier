@@ -121,10 +121,13 @@ public enum RoomUpdater {
         let library = ImportLibrary(house: house)
         let pending = library.pending(forRoom: match.slug)
         let data = planXML ?? library.planXML(of: record.id)
+        // A rereading's objects stand under the ceiling the house room has now, whatever the plan says.
+        var foundRoom = found.room
+        if rereading { foundRoom.ceilingHeight = old.ceilingHeight }
         let reading =
             data.map {
                 FeatureReading.read(
-                    planXML: $0, floor: found.floor ?? "", room: found.name, found: found.room,
+                    planXML: $0, floor: found.floor ?? "", room: found.name, found: foundRoom,
                     names: SymbolNames(house: house))
             } ?? .none
         let plan =
@@ -270,20 +273,22 @@ public enum RoomUpdater {
         }
         var warnings: [String] = []
         let library = ImportLibrary(house: house)
-        do throws(ImportLibraryError) {
-            var record = try library.record(review.recordID)
-            if !review.isRereading, record.rooms.indices.contains(review.plan.match.foundIndex) {
-                var found = record.rooms[review.plan.match.foundIndex]
-                // The found room stays as MagicPlan gave it, so the next update can tell what MagicPlan changed
-                // (decision 1052); the values to measure and the proposals are by the house room's IDs.
-                found.status = .updated(slug: review.slug)
-                found.houseUnconfirmed = review.plan.unconfirmed
-                found.houseProposals = review.plan.magicPlanProposals
-                record.rooms[review.plan.match.foundIndex] = found
-                try library.save(record)
+        if !review.isRereading {
+            do throws(ImportLibraryError) {
+                var record = try library.record(review.recordID)
+                if record.rooms.indices.contains(review.plan.match.foundIndex) {
+                    var found = record.rooms[review.plan.match.foundIndex]
+                    // The found room stays as MagicPlan gave it, so the next update can tell what MagicPlan changed
+                    // (decision 1052); the values to measure and the proposals are by the house room's IDs.
+                    found.status = .updated(slug: review.slug)
+                    found.houseUnconfirmed = review.plan.unconfirmed
+                    found.houseProposals = review.plan.magicPlanProposals
+                    record.rooms[review.plan.match.foundIndex] = found
+                    try library.save(record)
+                }
+            } catch {
+                warnings.append("The import record could not be marked: \(error.description)")
             }
-        } catch {
-            warnings.append("The import record could not be marked: \(error.description)")
         }
         // A closet the update dropped is attached to nothing any more (decision 1324), whether or not the record above
         // was written: the room no longer has it, so no later update would drop its attachments.
