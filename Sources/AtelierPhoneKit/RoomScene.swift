@@ -22,7 +22,11 @@ public struct RoomScene: Sendable, Equatable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let house = try House.open(at: open.house)
         let absent = Set(missing.map(\.lastPathComponent))
-        let (models, modelNotes) = VisionExport.pieceModels(for: open.layout, in: PieceCatalog(house: house))
+        // The pieces as the room was opened with: reading a catalog that has not arrived would wait for iCloud.
+        let (models, modelNotes) =
+            open.hasCatalog
+            ? VisionExport.pieceModels(for: open.layout, pieces: open.pieces, in: PieceCatalog(house: house))
+            : ([:], ["The house's pieces have not arrived from iCloud, so every piece is drawn as a box."])
         let images = VisionExport.surfaceImages(
             room: open.room, layout: open.layout, pieces: open.pieces, library: SurfaceImageLibrary(house: house))
         // A file iCloud has not delivered may still be listed, and reading it would block until it arrives.

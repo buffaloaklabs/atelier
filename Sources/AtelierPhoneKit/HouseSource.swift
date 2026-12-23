@@ -12,6 +12,8 @@ public protocol HouseSource: AnyObject {
     func files(in folder: URL) -> [URL]
     /// Whether some version of `file` is on this device, so that reading it does not wait for iCloud.
     func isHere(_ file: URL) -> Bool
+    /// Whether the newest version of `file` is on this device.
+    func isCurrent(_ file: URL) -> Bool
     /// When `file` last changed, which tells a replaced file from the one before; `nil` for a file not listed.
     func version(of file: URL) -> Date?
     /// Brings the newest version of each of `files` to this device, telling `progress` how many are here. It gives up
@@ -71,6 +73,8 @@ public final class FolderHouseSource: HouseSource {
         !unreachable.contains(file.lastPathComponent) && FileManager.default.fileExists(atPath: file.path)
     }
 
+    public func isCurrent(_ file: URL) -> Bool { isHere(file) && !stale.contains(file.lastPathComponent) }
+
     public func version(of file: URL) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
     }
@@ -80,6 +84,6 @@ public final class FolderHouseSource: HouseSource {
         let absent = files.filter { !isHere($0) }
         progress(files.count - absent.count)
         return Fetched(
-            absent: absent, outdated: files.filter { isHere($0) && stale.contains($0.lastPathComponent) })
+            absent: absent, outdated: files.filter { isHere($0) && !isCurrent($0) })
     }
 }

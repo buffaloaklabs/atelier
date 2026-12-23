@@ -57,6 +57,10 @@ public final class CloudHouseSource: HouseSource {
         return status == .current || status == .downloaded
     }
 
+    public func isCurrent(_ file: URL) -> Bool {
+        Self.isCurrent(listing[PathKey.of(file)]?.url ?? file)
+    }
+
     public func version(of file: URL) -> Date? {
         listing[PathKey.of(file)]?.changed
     }

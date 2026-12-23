@@ -58,6 +58,7 @@ public final class PhoneModel {
     /// The layout asked for; `nil` follows the room's active one.
     @ObservationIgnored private var chosenVariant: String?
     @ObservationIgnored private var reloading: Task<Void, Never>?
+    @ObservationIgnored private var reloadAgain = false
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var picturing: Task<Void, Never>?
     /// The paths of the house's files that are not on this device, as the last fetch left them.
@@ -100,11 +101,18 @@ public final class PhoneModel {
         while let task = reloading ?? opening ?? exporting?.task { await task.value }
     }
 
-    /// Reads the house again, in place of a reading under way.
+    /// Reads the house again; a change that lands meanwhile reads it once more. The reading under way goes on, so that
+    /// steady changes never keep a fetch from giving up, and nothing from showing.
     private func reload() {
-        reloading?.cancel()
+        guard reloading == nil else {
+            reloadAgain = true
+            return
+        }
         reloading = Task {
-            await readHouse()
+            repeat {
+                reloadAgain = false
+                await readHouse()
+            } while reloadAgain && !Task.isCancelled
             if !Task.isCancelled { reloading = nil }
         }
     }
@@ -129,18 +137,20 @@ public final class PhoneModel {
         // The JSON every plan needs is small, so all of it comes: each plan then opens offline. With some version of
         // all of it here, the house shows at once and again when newer files have come.
         let files = HouseIndex.needed(among: source.files(in: url), of: url)
-        let showsNow = files.allSatisfy(source.isHere)
+        absent = Set(files.filter { !source.isHere($0) }.map(PathKey.of))
+        let showsNow = absent.isEmpty
+        // A newer file can land while the older one is read, before the fetch that would have counted it.
+        let isSettled = files.allSatisfy(source.isCurrent)
         if showsNow {
-            absent = []
             await read(url)
             guard !Task.isCancelled else { return }
         }
         let fetched = await source.fetch(files) { _ in }
-        guard !Task.isCancelled, !showsNow || fetched.brought > 0 else { return }
+        guard !Task.isCancelled, !showsNow || !isSettled || fetched.brought > 0 else { return }
         // A file deleted meanwhile is gone rather than absent.
         let listed = Set(source.files(in: url).map(PathKey.of))
         absent = Set(fetched.absent.map(PathKey.of)).intersection(listed)
-        if fetched.absent.contains(where: { absent.contains(PathKey.of($0)) && HouseIndex.isListed($0, in: url) }) {
+        if absent.contains(PathKey.of(url.appending(path: "house.json"))) {
             if house?.url != url { fail(NotArrived(what: "Your house")) }
             return
         }
@@ -148,7 +158,8 @@ public final class PhoneModel {
     }
 
     private func read(_ url: URL) async {
-        let result = await Task.detached { Result { try HouseIndex.read(at: url) } }.value
+        let absent = absent
+        let result = await Task.detached { Result { try HouseIndex.read(at: url, absent: absent) } }.value
         guard !Task.isCancelled else { return }
         switch result {
         case .success(let index):
@@ -175,6 +186,8 @@ public final class PhoneModel {
         guard url != chosenHouse else { return }
         chosenHouse = url
         defaults.set(Self.name(of: url), forKey: Self.houseKey)
+        reloading?.cancel()
+        reloading = nil
         reload()
     }
 
@@ -268,7 +281,7 @@ public final class PhoneModel {
         let versions = files.map(source.version)
         if let exporting, exporting.room == open, exporting.files == nil || exporting.files == versions { return }
         stopDrawing()
-        if let drawn, drawn.room == open, drawn.files == versions {
+        if let drawn, drawn.room == open, drawn.files == versions, files.allSatisfy(source.isCurrent) {
             scene3D = .ready
             return
         }
@@ -279,10 +292,12 @@ public final class PhoneModel {
             let fetched = await source.fetch(files) { done in
                 if !Task.isCancelled { self.scene3D = .fetching(done: done, total: files.count) }
             }
-            guard !Task.isCancelled else { return }
             let versions = files.map(source.version)
-            exporting?.files = versions
-            scene3D = .drawing
+            if !Task.isCancelled {
+                exporting?.files = versions
+                scene3D = .drawing
+            }
+            // Canceled or not, this ends after the export before it, so the next one waits for both.
             await previous?.value
             guard !Task.isCancelled else { return }
             let result = await Task.detached {
@@ -301,6 +316,8 @@ public final class PhoneModel {
                 // With files still to come, showing 3D again or the next change tries for them again.
                 drawn = fetched.absent.isEmpty && fetched.outdated.isEmpty ? (open, versions) : nil
                 scene3D = .ready
+                // A newer version showed up while this one was being drawn.
+                if drawn != nil, !files.allSatisfy(source.isCurrent) { drawScene() }
             case .failure(let error):
                 scene3D = .failed(String(describing: error))
             }

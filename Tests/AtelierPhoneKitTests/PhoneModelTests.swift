@@ -217,6 +217,7 @@ struct PhoneModelTests {
         source.onChange?()
         await model.settle()
         let older = model.scene
+        #expect(older != nil)
         source.stale = []
         source.onChange?()
         await model.settle()
@@ -253,6 +254,50 @@ struct PhoneModelTests {
         await model.settle()
         #expect(model.open?.slug == "bedroom-rect")
         #expect(model.roomProblem == nil)
+    }
+
+    /// One room still in iCloud leaves the others open, and pieces that have not arrived are boxes.
+    @Test func whatIsMissingKeepsOnlyItselfClosed() async throws {
+        let file = try await placeModel()
+        source.unreachable = ["catalog.json", "import.json"]
+        let model = model()
+        await model.start()
+        #expect(model.phase == .ready)
+        model.select(room: "living-rect")
+        model.show(.room3D)
+        await model.settle()
+        #expect(model.scene3D == .ready)
+        #expect(model.scene?.notes.contains { $0.contains("pieces have not arrived") } == true)
+        #expect(!source.fetched.contains(file))
+        source.unreachable = []
+        source.onChange?()
+        await model.settle()
+        #expect(model.scene?.notes.contains { $0.contains("have not arrived") } == false)
+
+        let slug = "living-rect"
+        let absent = PathKey.of(try house.store(forRoom: slug).url.appending(path: "project.json"))
+        let index = try HouseIndex.read(at: house.url, absent: [absent])
+        #expect(index.rooms.filter { $0.problem != nil }.map(\.id) == [slug])
+        #expect(throws: NotArrived.self) {
+            try OpenRoom.read(house: house.url, slug: slug, variant: nil, absent: [absent])
+        }
+    }
+
+    /// Going back and forth never writes two scenes at once, and ends on the last one asked for.
+    @Test func exportsWaitForEachOther() async throws {
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        await model.settle()
+        for _ in 0..<4 {
+            model.show(.room3D)
+            await Task.yield()
+            model.show(.plan)
+        }
+        model.show(.room3D)
+        await model.settle()
+        #expect(model.scene3D == .ready)
+        #expect(model.scene != nil)
     }
 
     @Test func aHouseThatCannotBeReadCanBeLeftAgain() async throws {

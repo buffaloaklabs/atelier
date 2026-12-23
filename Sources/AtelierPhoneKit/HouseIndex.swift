@@ -49,29 +49,37 @@ public struct HouseIndex: Sendable, Equatable {
         }
     }
 
-    /// Whether listing the house at `url` reads `file`, one of those it needs.
-    static func isListed(_ file: URL, in url: URL) -> Bool {
-        ["house.json", "project.json", "import.json"].contains(file.lastPathComponent)
-            && relativePath(of: file, in: url).dropFirst().first != "designs"
-    }
-
     private static func relativePath(of file: URL, in url: URL) -> [String] {
         let (path, folder) = (PathKey.of(file), PathKey.of(url) + "/")
         return path.hasPrefix(folder) ? path.dropFirst(folder.count).split(separator: "/").map(String.init) : []
     }
 
-    /// Reads the house at `url`, whose listed files are here.
-    static func read(at url: URL) throws(HouseError) -> HouseIndex {
+    /// Reads the house at `url`, whose `house.json` is here. `absent` holds the paths of the files that are not, which
+    /// are never read: that would wait for iCloud.
+    static func read(at url: URL, absent: Set<String> = []) throws(HouseError) -> HouseIndex {
         let house = try House.open(at: url)
-        let rooms = try house.rooms().map { Room(id: $0.slug, name: $0.name, problem: $0.problem) }
+        let manifest = try house.manifest()
+        let rooms = try manifest.rooms.map { slug throws(HouseError) -> Room in
+            let store = try house.store(forRoom: slug)
+            guard !absent.contains(PathKey.of(store.url.appending(path: "project.json"))) else {
+                return Room(id: slug, name: slug, problem: NotArrived(what: "This room").description)
+            }
+            do throws(ProjectStoreError) {
+                return Room(id: slug, name: try store.manifest().name, problem: nil)
+            } catch {
+                return Room(id: slug, name: slug, problem: error.description)
+            }
+        }
         let byID = Dictionary(rooms.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let groups = SidebarGroups.floors(
-            roomSlugs: rooms.map(\.id), imports: ImportLibrary(house: house).records().records)
+        // Imports only name the floors, so the rooms are listed without them until every record is here.
+        let hasImports = !absent.contains { $0.hasSuffix("/import.json") }
+        let imports = hasImports ? ImportLibrary(house: house).records().records : []
+        let groups = SidebarGroups.floors(roomSlugs: rooms.map(\.id), imports: imports)
         let floors =
             groups.isEmpty
             ? [Floor(title: "", rooms: rooms)]
             : groups.map { Floor(title: $0.title, rooms: $0.slugs.compactMap { byID[$0] }) }
-        return HouseIndex(url: url, name: try house.manifest().name, floors: floors)
+        return HouseIndex(url: url, name: manifest.name, floors: floors)
     }
 }
 
@@ -96,12 +104,17 @@ public struct OpenRoom: Sendable, Equatable {
     public var layout: Layout
     /// The catalog's pieces the layout names.
     public var pieces: [Piece]
+    /// Whether the catalog had arrived when the room was read; without it `pieces` is empty.
+    public var hasCatalog = true
 
     /// Reads the room `slug` with the layout `variant`, or its active one when `variant` is `nil` or gone. `absent` holds
     /// the paths of the files not on this device, which are never read: that would wait for iCloud.
     static func read(house url: URL, slug: String, variant: String?, absent: Set<String> = []) throws -> OpenRoom {
         let house = try House.open(at: url)
         let store = try house.store(forRoom: slug)
+        guard !absent.contains(PathKey.of(store.url.appending(path: "project.json"))) else {
+            throw NotArrived(what: "This room")
+        }
         let manifest = try store.manifest()
         let variants = manifest.variants.map(\.name)
         let shown = variant.flatMap { variants.contains($0) ? $0 : nil } ?? manifest.activeVariant
@@ -117,7 +130,7 @@ public struct OpenRoom: Sendable, Equatable {
         return OpenRoom(
             house: url, slug: slug, name: manifest.name, variant: shown, variants: variants,
             activeVariant: manifest.activeVariant, room: try store.room(), layout: layout,
-            pieces: pieces.filter { named.contains($0.id) })
+            pieces: pieces.filter { named.contains($0.id) }, hasCatalog: hasCatalog)
     }
 
     /// The models and images the 3D view draws, on this device or not.
