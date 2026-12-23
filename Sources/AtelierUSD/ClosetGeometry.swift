@@ -51,6 +51,7 @@ enum ClosetGeometry {
         var otherWalls = room.outlinePolygon.edges
         otherWalls.remove(at: index)
         // Before a face, a wall of the room farther off than the face leaves the depth to the face.
+        // `aWallBeyondTheClosetDoesNotThinTheOneBeforeIt` fails without `limitsOnlyWithinTarget`.
         let theRoom = Obstacle(
             edges: otherWalls, polygon: room.outlinePolygon, share: 0.5, limitsOnlyWithinTarget: true)
 
@@ -111,7 +112,8 @@ enum ClosetGeometry {
         let others = (otherClosets.map(\.polygon) + otherClosets.flatMap { stretchesBeforeFaces(of: $0, in: room) })
             .map { Obstacle(edges: $0.edges, polygon: $0, share: 1) }
         // Each wall of the room counts half a thickness past its ends too, so a box that grows deeper beyond the room's
-        // corner does so inside the band there, not level with the inside of the next wall.
+        // corner does so inside the band there, not level with the inside of the next wall. Without it,
+        // `noWallsOfDifferentLooksLieOnOnePlane` fails for the closet in the notch.
         let theRoom = Obstacle(
             edges: room.outlinePolygon.edges.map { edge in
                 Segment(
