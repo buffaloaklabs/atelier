@@ -126,6 +126,29 @@ struct BuiltInFinishesTests {
             ])
     }
 
+    /// Shelving has no plural, and a built-in from before cabinets had kinds is called a built-in.
+    @Test func shelvingAndAnOlderBuiltInAreInWords() throws {
+        var room = room
+        for (index, x) in [1.0, 4.0].enumerated() {
+            room.fixedFeatures.append(
+                FixedFeature(
+                    id: "shelving-\(index + 1)", kind: .shelving,
+                    footprint: OrientedBox(center: Vec2(x: x, z: 2.2), width: 0.6, depth: 0.3, yawDegrees: 0),
+                    height: 2, blocksFloor: true))
+        }
+        room.fixedFeatures.append(
+            FixedFeature(
+                id: "builtIn-1", kind: .builtIn,
+                footprint: OrientedBox(center: Vec2(x: 2.5, z: 3.2), width: 0.6, depth: 0.3, yawDegrees: 0), height: 2,
+                blocksFloor: true, bodyFinish: sage))
+        #expect(
+            BuiltInFinishes.scopes(for: "shelving-1", in: room).map(\.label) == [
+                "This built-in shelving", "All built-in shelving in the room (2)", "All cabinetry in the room (11)",
+            ])
+        #expect(BuiltInFinishes.scopes(for: "builtIn-1", in: room).map(\.label) == ["This built-in"])
+        #expect(BuiltInFinishes.rows(in: room).last?.title == "Built-in · builtIn-1")
+    }
+
     @Test func savingTheSameFinishIsNoAnswer() throws {
         let navy = try #require(room.fixedFeature("baseCabinet-1")?.bodyFinish)
         let base = try scope(.kindInRun, of: "baseCabinet-1", in: room)
@@ -142,6 +165,11 @@ struct BuiltInFinishesTests {
             BuiltInFinishes.answer(nil, for: base, in: room)
                 == .featureFinishes(featureIDs: base.featureIDs, body: .clear, counter: .keep))
         #expect(BuiltInFinishes.answer(nil, for: try scope(.feature, of: "tallCabinet-1", in: room), in: room) == nil)
+        // A feature that is gone makes an answer, which the room refuses, rather than nothing to do.
+        let gone = FeatureFinishScope(reach: .feature, featureIDs: ["made-up-9"], label: "This cabinet")
+        #expect(
+            BuiltInFinishes.answer(nil, for: gone, in: room)
+                == .featureFinishes(featureIDs: ["made-up-9"], body: .clear, counter: .keep))
     }
 
     @Test func aGoneFeatureIsNamed() throws {

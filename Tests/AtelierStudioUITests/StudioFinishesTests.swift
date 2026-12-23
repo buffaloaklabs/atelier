@@ -287,20 +287,24 @@
         @Test func aPaintImportFillsItsRow() throws {
             let paint = try PaintPageReader.read(try paintPage()).get()
             var floor: FinishForm? = nil
+            var builtIn: FinishForm? = nil
             var walls: FinishForm? = FinishForm(nil)
             var own: [String: FinishForm] = ["wall-2": FinishForm(nil)]
             own["wall-2"]?.lrv = "20"
             let wall = FinishSheet.importing(
-                paint, surface: .walls, toRow: "wall-2", floor: &floor, walls: &walls, own: &own)
+                paint, surface: .walls, toRow: "wall-2", floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
             #expect(wall?.offeredLRV == "16" && own["wall-2"]?.lrv == "20" && own["wall-2"]?.hex == "#5A7380")
             #expect(walls == FinishForm(nil))
-            _ = FinishSheet.importing(paint, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own)
+            _ = FinishSheet.importing(
+                paint, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
             #expect(walls?.lrv == "16")
             #expect(
-                FinishSheet.importing(paint, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own)
+                FinishSheet.importing(
+                    paint, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
                     == nil)
             #expect(
-                FinishSheet.importing(paint, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own)
+                FinishSheet.importing(
+                    paint, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
                     == nil)
         }
 
@@ -336,20 +340,25 @@
         @Test func aNixReadingFillsItsRow() {
             let scan = NixScan.reading(NixReading(hex: "#ECE9DF", lab: LabColor(l: 92.23, a: -0.10, b: 4.88)))
             var floor: FinishForm? = nil
+            var builtIn: FinishForm? = nil
             var walls: FinishForm? = FinishForm(nil)
             var own: [String: FinishForm] = [:]
-            let made = FinishSheet.importing(scan, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own)
+            let made = FinishSheet.importing(
+                scan, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
             #expect(made?.notes.first == NixReadingText.adapted)
             #expect(walls?.entry == .lab && walls?.l == "92.18" && walls?.lrv == "81")
             #expect(
-                FinishSheet.importing(scan, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own)
-                    == nil)
-            #expect(
-                FinishSheet.importing(scan, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own)
+                FinishSheet.importing(
+                    scan, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
                     == nil)
             #expect(
                 FinishSheet.importing(
-                    .failure(.noColor), surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own) == nil)
+                    scan, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
+                    == nil)
+            #expect(
+                FinishSheet.importing(
+                    .failure(.noColor), surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own,
+                    builtIn: &builtIn) == nil)
         }
 
         // MARK: Floor images and tiles (decision 1190)

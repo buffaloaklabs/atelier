@@ -31,16 +31,26 @@
             return try #require(BuiltInFinishes.rows(in: room).first { $0.id.hasSuffix("/\(kind)") })
         }
 
+        /// Selects a row of the sheet's list of scopes.
+        private func choose(_ reach: FeatureFinishScope.Reach, in model: StudioModel) throws {
+            model.finishSheet?.builtIn?.select(reach, in: try #require(model.session?.room.room))
+        }
+
         private func openScope(_ model: StudioModel) throws -> FeatureFinishScope {
             let room = try #require(model.session?.room.room)
             return try #require(model.finishSheet?.scope(in: room))
         }
 
         @Test func savingAScopeWritesOneAnswerAndOneHistoryLine() async throws {
+            let top = SurfaceFinish(kind: .other, name: "Made-up Quartz", source: .lab)
+            _ = try change { room in
+                for index in room.fixedFeatures.indices where room.fixedFeatures[index].kind == .baseCabinet {
+                    room.fixedFeatures[index].counterFinish = top
+                }
+            }
             let model = try await open()
             let store = try house.store(forRoom: "dining-cabinets")
             let lines = try store.history().count
-            let top = try store.room().fixedFeature("baseCabinet-1")?.counterFinish
             model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
             let scope = try openScope(model)
             #expect(scope.reach == .kindInRun && scope.featureIDs.count == 4)
@@ -49,7 +59,7 @@
             #expect(model.finishSheet == nil && model.notice == nil && model.highlightedFeatures.isEmpty)
             let stored = try store.room()
             #expect(scope.featureIDs.allSatisfy { stored.fixedFeature($0)?.bodyFinish == sage })
-            #expect(stored.fixedFeature("baseCabinet-1")?.counterFinish == top)
+            #expect(scope.featureIDs.allSatisfy { stored.fixedFeature($0)?.counterFinish == top })
             let history = try store.history()
             #expect(history.count == lines + 1)
             #expect(
@@ -75,7 +85,7 @@
             #expect(answers.count == 2)
             // The run as a whole is mixed, and reads so before a save over it.
             model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
-            model.finishSheet?.reach = .run
+            try choose(.run, in: model)
             let scope = try openScope(model)
             let room = try #require(model.session?.room.room)
             #expect(scope.reach == .run && BuiltInFinishes.finish(of: scope, in: room) == .mixed)
@@ -146,17 +156,86 @@
             #expect(offersImage(FinishSheetState(target: .room, surface: .floor)))
         }
 
-        /// The form starts from the scope's one finish, never from one of several, and keeps what was entered.
+        /// The sheet opens on the row's one finish, and a mixed run chosen over it shows none and has nothing to save.
         @Test func theFormStartsFromTheOneFinish() async throws {
             let model = try await open()
             let room = try #require(model.session?.room.room)
             let navy = try #require(room.fixedFeature("baseCabinet-1")?.bodyFinish)
-            var state = FinishSheetState(target: .room, surface: .builtIns(featureID: "baseCabinet-1"), reach: .run)
-            #expect(FinishSheet.builtInForm(nil, over: state, in: room) == nil)
-            state.reach = .kindInRun
-            #expect(FinishSheet.builtInForm(nil, over: state, in: room) == FinishForm(navy))
-            state.reach = .run
-            #expect(FinishSheet.builtInForm(FinishForm(sage), over: state, in: room) == FinishForm(sage))
+            model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
+            #expect(model.finishSheet?.builtIn?.form == FinishForm(navy))
+            try choose(.run, in: model)
+            #expect(model.finishSheet?.builtIn?.form == nil)
+            #expect(model.finishSheet?.builtIn?.save(in: room) == nil)
+        }
+
+        /// What the sheet's Save writes, its form being `form`.
+        private func save(_ form: FinishForm?, in model: StudioModel) async throws -> Room {
+            model.finishSheet?.builtIn?.form = form
+            let room = try #require(model.session?.room.room)
+            let save = try #require(model.finishSheet?.builtIn?.save(in: room))
+            await model.saveBuiltInFinish(save.finish, scope: save.scope)
+            #expect(model.notice == nil)
+            return try house.store(forRoom: "dining-cabinets").room()
+        }
+
+        /// A paint color's page fills the built-ins' form, and Save gives it to the scope chosen and to nothing else.
+        @Test func aPaintPageFillsTheFormAndSavesToTheScope() async throws {
+            let model = try await open()
+            let page = fixtureCatalog.root.appending(path: "listings/pages/paint-labeled.page.json")
+            model.paintPageLoader = StandInPageLoader(
+                result: .success(try ProductPage.decoded(from: Data(contentsOf: page))))
+            let before = try house.store(forRoom: "dining-cabinets").room()
+            model.openBuiltInFinishSheet(row: try row("wallCabinet", in: model))
+            try choose(.run, in: model)
+            #expect(try openScope(model).featureIDs.count == 8)
+            let paint = try await model.readPaintPage("https://www.example.com/colors/lp-218").get()
+            func fill(_ form: inout FinishForm?) -> PaintImport? {
+                var (floor, walls): (FinishForm?, FinishForm?) = (FinishForm(nil), FinishForm(nil))
+                var own = ["wall-1": FinishForm(nil)]
+                defer { #expect(floor == FinishForm(nil) && walls == floor && own["wall-1"] == floor) }
+                return FinishSheet.importing(
+                    paint, surface: .builtIns, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &form)
+            }
+            var form: FinishForm? = FinishForm(nil)
+            #expect(fill(&form)?.form == form)
+            #expect(form?.hex == "#5A7380")
+            let after = try await save(form, in: model)
+            for feature in after.fixedFeatures {
+                if feature.id == "island-1" {
+                    #expect(feature == before.fixedFeature("island-1"))
+                } else {
+                    #expect(feature.bodyFinish?.name == "Larkspur Paint Harbor Fog LP-218", "\(feature.id)")
+                    #expect(feature.counterFinish == before.fixedFeature(feature.id)?.counterFinish)
+                }
+            }
+            // A form cleared meanwhile takes nothing.
+            var cleared: FinishForm? = nil
+            #expect(fill(&cleared) == nil && cleared == nil)
+        }
+
+        /// A Nix reading does the same, its color adapted to D65.
+        @Test func aNixReadingFillsTheFormAndSavesToTheScope() async throws {
+            let model = try await open()
+            model.scanTextReader = StandInScanTextReader(lines: ["#ece9df", "92.23, -0.10, 4.88", "nix"])
+            let before = try house.store(forRoom: "dining-cabinets").room()
+            model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
+            try choose(.feature, in: model)
+            let scan = await model.readNixImage(.data(Data("made up".utf8), name: nil))
+            func fill(_ scan: NixScan, _ form: inout FinishForm?) -> PaintImport? {
+                var (floor, walls): (FinishForm?, FinishForm?) = (nil, nil)
+                var own: [String: FinishForm] = [:]
+                return FinishSheet.importing(
+                    scan, surface: .builtIns, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &form)
+            }
+            var form: FinishForm? = FinishForm(sage)
+            #expect(fill(scan, &form) != nil)
+            #expect(form?.entry == .lab && form?.l == "92.18")
+            let after = try await save(form, in: model)
+            #expect(after.fixedFeature("baseCabinet-1")?.bodyFinish?.color?.l == 92.18)
+            #expect(after.fixedFeatures.dropFirst() == before.fixedFeatures.dropFirst())
+            // A reading with no color leaves the form as it is.
+            let filled = form
+            #expect(fill(.failure(.noColor), &form) == nil && form == filled)
         }
 
         @Test func theBuiltInsGroupIsHiddenWithoutRows() async throws {
@@ -173,6 +252,43 @@
             #expect(try height(dining) > 100)
         }
 
+        /// The Room section holds the group: a room without its cabinets is as much shorter as the group is tall.
+        @Test func theRoomSectionShowsTheBuiltInsGroup() async throws {
+            func height(_ view: some View) -> CGFloat {
+                NSHostingView(rootView: VStack(spacing: 0) { view }.frame(width: 296)).fittingSize.height
+            }
+            let full = try await open()
+            let group = height(BuiltInRows(model: full, room: try #require(full.session?.room.room)))
+            let whole = height(RoomSection(model: full))
+            _ = try change { $0.fixedFeatures.removeAll { $0.kind.isCabinetry } }
+            let bare = try await open()
+            #expect(group > 100 && abs(whole - height(RoomSection(model: bare)) - group) < 1)
+        }
+
+        /// Nothing opens over a sheet that is already up.
+        @Test func theSheetDoesNotReplaceAnother() async throws {
+            let model = try await open()
+            model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
+            let opened = model.finishSheet
+            #expect(opened != nil && !model.canChangeFinishes)
+            model.openBuiltInFinishSheet(row: try row("island", in: model))
+            #expect(model.finishSheet == opened)
+        }
+
+        /// Save compares the room on disk with the features the sheet opened over, not with the room the window holds by
+        /// then.
+        @Test func aSaveIsHeldAgainstTheFinishesTheSheetOpenedOver() async throws {
+            let model = try await open()
+            model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
+            let scope = try openScope(model)
+            let index = try #require(model.finishSheet?.startFeatures.firstIndex { $0.id == "baseCabinet-2" })
+            model.finishSheet?.startFeatures[index].bodyFinish = sage
+            let before = try house.store(forRoom: "dining-cabinets").room()
+            await model.saveBuiltInFinish(nil, scope: scope)
+            #expect(model.notice?.message == StudioModel.finishesChangedElsewhere)
+            #expect(try house.store(forRoom: "dining-cabinets").room() == before)
+        }
+
         @Test func aBuiltInFinishIsNotOnUndo() async throws {
             let model = try await open()
             model.openBuiltInFinishSheet(row: try row("island", in: model))
@@ -187,6 +303,8 @@
             let scene = try #require(model.displayedScene)
             #expect(FeatureHighlight.isDrawnOverhead("wallCabinet-1", in: scene))
             #expect(!FeatureHighlight.isDrawnOverhead("baseCabinet-1", in: scene))
+            #expect(
+                !FeatureHighlight.dash(isOverhead: true).isEmpty && FeatureHighlight.dash(isOverhead: false).isEmpty)
         }
     }
 #endif

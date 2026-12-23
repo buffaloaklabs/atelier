@@ -445,11 +445,15 @@
                 let isOverhead = Self.isDrawnOverhead(feature.id, in: scene)
                 outline(feature).fill(colors.accent.opacity(isOverhead ? 0 : 0.2))
                 outline(feature).stroke(
-                    colors.accent.opacity(0.85), style: StrokeStyle(lineWidth: 3, dash: isOverhead ? [6, 4] : []))
+                    colors.accent.opacity(0.85),
+                    style: StrokeStyle(lineWidth: 3, dash: Self.dash(isOverhead: isOverhead)))
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+
+        /// Dashed over a feature the plan draws dashed.
+        static func dash(isOverhead: Bool) -> [CGFloat] { isOverhead ? [6, 4] : [] }
 
         static func isDrawnOverhead(_ id: String, in scene: PlanScene) -> Bool {
             scene.elements.contains { $0.subject == id && $0.style == .featureOverhead }

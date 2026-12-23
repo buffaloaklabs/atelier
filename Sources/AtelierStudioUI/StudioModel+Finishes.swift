@@ -5,13 +5,12 @@
     import Foundation
 
     /// The finish sheet's target while it is up (decision 767): the room's finishes or the layout's proposal, its floor,
-    /// its walls or, for the room, its built-ins (decision 1377), the wall whose row is selected, which the plan highlights, and the finishes it opened over.
+    /// its walls or, for the room, its built-ins (decision 1377), the wall whose row is selected, which the plan
+    /// highlights, and the finishes it opened over.
     struct FinishSheetState: Equatable {
         enum Target: Equatable { case room, layout }
         enum Surface: Equatable {
-            case floor, walls
-            /// The feature whose scopes the sheet offers.
-            case builtIns(featureID: String)
+            case floor, walls, builtIns
         }
 
         var target: Target
@@ -33,19 +32,14 @@
         var nixImage: SurfaceImageSource?
         /// The finishes the sheet opened over, the room's or the layout's: Save refuses when they changed meanwhile.
         var start: RoomSurfaces?
-        /// How far around the feature a built-in's Save reaches, which the plan highlights.
-        var reach: FeatureFinishScope.Reach?
+        /// The built-ins' scope, which the plan highlights, and their form.
+        var builtIn: BuiltInFinishDraft?
         /// The room's features a built-in's sheet opened over: Save refuses when a finish of its scope changed
         /// meanwhile or a feature of it is gone.
         var startFeatures: [FixedFeature] = []
 
-        /// The scope of a built-in's sheet in `room`: that of `reach`, else the narrowest; `nil` when the feature is
-        /// gone and for any other surface.
-        func scope(in room: Room) -> FeatureFinishScope? {
-            guard case .builtIns(let featureID) = surface else { return nil }
-            let scopes = BuiltInFinishes.scopes(for: featureID, in: room)
-            return scopes.first { $0.reach == reach } ?? scopes.first
-        }
+        /// The scope of a built-in's sheet in `room`; `nil` when it is gone and for any other surface.
+        func scope(in room: Room) -> FeatureFinishScope? { builtIn?.scope(in: room) }
 
         /// The sent pages a tiled image was stored from in this sheet.
         var consumedSentPages: Set<UUID> { Set(sentPageTiles.keys) }
@@ -92,7 +86,8 @@
             }
             guard let within else { return }
             finishSheet = FinishSheetState(
-                target: .room, surface: .builtIns(featureID: featureID), reach: within.reach,
+                target: .room, surface: .builtIns,
+                builtIn: BuiltInFinishDraft(featureID: featureID, reach: within.reach, in: room),
                 startFeatures: room.fixedFeatures)
         }
 
