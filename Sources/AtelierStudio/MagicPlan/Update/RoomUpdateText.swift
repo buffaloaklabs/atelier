@@ -176,7 +176,7 @@ public enum RoomUpdateText {
             case .resized(let id, let from, let to):
                 "\(id) \(Length.feetAndInches(from)) → \(Length.feetAndInches(to)) wide"
             case .added(let id, _, let needsSwing): "\(id) added" + (needsSwing ? " (needs its swing)" : "")
-            case .removed(let id, _): "\(id) removed"
+            case .removed(let id, _, let why): "\(id) removed" + (why.map { " (\($0))" } ?? "")
             case .kindChanged(let id, let from, let to):
                 "\(id) is now a \(RoomUpdatePlan.noun(to)), not a \(RoomUpdatePlan.noun(from))"
             }
@@ -386,6 +386,7 @@ public enum RoomUpdateText {
             parts.append("dropped: " + dropped.map { "\($0.what) (\($0.why))" }.joined(separator: ", "))
         }
         parts += plan.dropped.compactMap(\.sentence)
+        parts += plan.closets.compactMap { ClosetText.heldInUpdate($0, in: plan.before) }
         for conflict in plan.conflicts {
             parts.append(
                 "\(value(conflict.value)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "

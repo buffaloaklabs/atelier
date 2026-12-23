@@ -321,7 +321,7 @@ struct RoomUpdaterTests {
 
     @Test func applyingAnUpdateThatDropsAClosetDetachesIt() throws {
         let fixture = try ClosetUpdateHouse.make(
-            after: ClosetSamples.hallPlan(eastDoors: [ClosetSamples.eastDoors[0]]))
+            after: ClosetSamples.hallPlan(eastDoors: []))
         defer { fixture.remove() }
         #expect(fixture.library.records().records.contains { $0.schemaVersion == 3 })
         let outcome = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
@@ -335,7 +335,7 @@ struct RoomUpdaterTests {
     /// The newer import's record cannot be written; the older one's attachment to the dropped closet still goes.
     @Test func aFailedRecordStillDetachesADroppedCloset() throws {
         let fixture = try ClosetUpdateHouse.make(
-            after: ClosetSamples.hallPlan(eastDoors: [ClosetSamples.eastDoors[0]]))
+            after: ClosetSamples.hallPlan(eastDoors: []))
         defer { fixture.remove() }
         let review = try fixture.review()
         let folder = fixture.library.url.appending(path: fixture.afterRecord.id).path
@@ -346,5 +346,21 @@ struct RoomUpdaterTests {
         #expect(outcome.warnings.first?.hasPrefix("The import record could not be marked: ") == true)
         #expect(try fixture.store.room().closets == nil)
         #expect(fixture.library.records().records.flatMap(\.rooms).allSatisfy { $0.attachments == nil })
+    }
+
+    /// Nothing is written while a closet of the owner's has no place (decision 1459).
+    @Test func applyingRefusesAClosetWithNoPlace() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan())
+        defer { fixture.remove() }
+        var review = try fixture.review()
+        #expect(review.canApply)
+        review.plan.closets = [.blocked(closetID: "closet-1", why: "door-6 is no longer in the room")]
+        #expect(!review.canApply)
+        let file = try fixture.store.url.appending(path: "room.json")
+        let before = try Data(contentsOf: file)
+        #expect(throws: RoomUpdateError.closetHasNoPlace("closet-1")) {
+            try RoomUpdater.apply(review, house: fixture.house)
+        }
+        #expect(try Data(contentsOf: file) == before)
     }
 }

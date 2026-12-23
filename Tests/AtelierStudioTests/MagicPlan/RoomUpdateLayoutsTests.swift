@@ -144,7 +144,7 @@ struct RoomUpdateLayoutsTests {
 
     @Test func aDroppedClosetsItemsFailInTheUpdatedLayout() throws {
         let fixture = try ClosetUpdateHouse.make(
-            after: ClosetSamples.hallPlan(eastDoors: [ClosetSamples.eastDoors[0]]))
+            after: ClosetSamples.hallPlan(eastDoors: []))
         defer { fixture.remove() }
         // The same dresser in another layout is one item, not two.
         let store = try fixture.store

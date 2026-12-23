@@ -298,7 +298,10 @@ extension CaptureCommand {
                 for line in Self.removalLines(review.plan, dryRun: dryRun) { Self.output(line) }
                 guard !dryRun else { continue }
                 guard review.canApply else {
-                    print("  Not updated: the updated room would not validate.", to: &standardError)
+                    let why =
+                        review.plan.blockedClosets.first.map { RoomUpdateError.closetHasNoPlace($0).description }
+                        ?? "the updated room would not validate."
+                    print("  Not updated: \(why)", to: &standardError)
                     failed = true
                     continue
                 }

@@ -539,10 +539,12 @@ public enum HouseClosetAttach {
     /// closets of one room never share one, since they may not overlap.
     static let sameOutlineTolerance = 0.01
 
-    /// Whether the two outlines have the same corners within `sameOutlineTolerance`, wherever each starts.
-    static func sameOutline(_ one: Closet, _ other: Closet) -> Bool {
+    /// Whether the two outlines have the same corners within `tolerance`, in meters, wherever each starts.
+    static func sameOutline(
+        _ one: Closet, _ other: Closet, within tolerance: Double = sameOutlineTolerance
+    ) -> Bool {
         func holds(_ outline: [Vec2], _ corners: [Vec2]) -> Bool {
-            corners.allSatisfy { corner in outline.contains { $0.distance(to: corner) <= sameOutlineTolerance } }
+            corners.allSatisfy { corner in outline.contains { $0.distance(to: corner) <= tolerance } }
         }
         return one.outline.count == other.outline.count && holds(one.outline, other.outline)
             && holds(other.outline, one.outline)

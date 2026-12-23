@@ -85,6 +85,23 @@ public enum ClosetText {
             + (items > 0 ? " \(items) item\(items == 1 ? "" : "s") stood in it." : "")
     }
 
+    /// What a room update says of a closet it keeps as it was, cannot place or takes out; `nil` for any other.
+    static func heldInUpdate(_ outcome: RoomUpdatePlan.ClosetOutcome, in room: Room) -> String? {
+        let name = { (id: String) in room.closet(id).map(title) ?? id }
+        return switch outcome {
+        case .kept(let id, let why): "\(name(id)) was kept as it was: \(why)."
+        case .blocked(let id, let why): noPlace(name(id), reason: why)
+        case .removed(let id): "\(name(id)) will be removed."
+        case .unchanged, .changed, .movedWithDoor, .dropped: nil
+        }
+    }
+
+    /// "closet-1, whose shape is yours, has no place in the updated room: it no longer fits behind its wall. Remove it to
+    /// update the room."
+    private static func noPlace(_ name: String, reason: String) -> String {
+        "\(name), whose shape is yours, has no place in the updated room: \(reason). Remove it to update the room."
+    }
+
     /// The closets a room update keeps: "closets carried: closet-1 and Linen closet".
     static func carriedInUpdate(_ closets: [Closet]) -> String {
         "closets carried: \(RoomUpdateText.list(closets.map(title)))"

@@ -1,0 +1,484 @@
+import AtelierCore
+import Foundation
+
+/// A closet whose shape both the owner and MagicPlan changed since the previous import, or that may have been (decision
+/// 1458).
+public struct ClosetShapeConflict: Sendable, Equatable, Identifiable {
+    public var closetID: String
+    /// The house's closet before the update.
+    public var old: Closet
+    /// The same closet in MagicPlan's shape, in the house room's frame.
+    public var new: Closet
+    /// Whether the owner's shape is kept, by the owner's choice or by default.
+    public var keepsOld: Bool
+    public var keepsOldByDefault: Bool
+
+    public var id: String { closetID }
+}
+
+/// A found room of the newer plan to record as a closet of the updated room.
+struct PlannedAttachment: Sendable, Equatable {
+    var foundIndex: Int
+    var closetID: String
+    /// Whether the closet's ceiling is still to measure.
+    var ceilingUnconfirmed: Bool
+}
+
+/// What a room update does with the closets the room has (decisions 1457 to 1459).
+struct ClosetUpdate {
+    /// The updated room with its closets and closet doors.
+    var room: Room
+    /// One for each closet of the room before the update, in its order.
+    var outcomes: [RoomUpdatePlan.ClosetOutcome]
+    var shapeConflicts: [ClosetShapeConflict]
+    /// One for each closet matched to a found room and still in the room. `ceilingUnconfirmed` is as the plan has it: the
+    /// caller, which knows what the owner measured, clears it for those.
+    var attachments: [PlannedAttachment]
+
+    /// A drawn closet's door turned less than this, in degrees, has not turned.
+    static let unturned = 0.1
+
+    /// The closets of `old` on `room`, the updated room with its ceiling and openings settled and those the owner added
+    /// by hand kept. `reading` is what the plan and the records say of them, `contents` the items in each, `unread` the
+    /// variants whose layout cannot be read and `usedIDs` the IDs no new closet takes. `settleCeiling` chooses between the
+    /// owner's ceiling and MagicPlan's as for any other value (decision 1052), given MagicPlan's at the previous import.
+    ///
+    /// A closet is on the room only when the room with it reports nothing under `/closets`. Its ceiling is held against
+    /// its doors only when the update changes it or adds one, so a closet stored too low is still carried (decision
+    /// 1430).
+    static func make(
+        old: Room, room: Room, correspondence: RoomCorrespondence, reading: ClosetReading, contents: ClosetContents,
+        unread: [String], usedIDs: Set<String>, choices: RoomUpdateChoices,
+        settleCeiling: (_ closetID: String, _ old: Double, _ new: Double, _ was: Double?) -> Double
+    ) -> ClosetUpdate {
+        var update = ClosetUpdate(room: room, outcomes: [], shapeConflicts: [], attachments: [])
+        update.room.closets = nil
+        let closets = old.closets ?? []
+        let sources = Sources(old: old, room: room, correspondence: correspondence, reading: reading, choices: choices)
+        for (index, closet) in closets.enumerated() {
+            let owners = closets[(index + 1)...].compactMap(sources.ownersPlace)
+            if let proposal = sources.matches[closet.id] {
+                update.settle(
+                    closet, as: proposal, sources: sources, clearOf: owners, settleCeiling: settleCeiling)
+            } else {
+                update.carry(closet, sources: sources, clearOf: owners)
+            }
+        }
+        return update
+    }
+
+    // MARK: One closet
+
+    /// Puts a closet the plan does not have on the room as it is, with the doors it still has: moved with the first of
+    /// them when the owner drew it.
+    private mutating func carry(_ closet: Closet, sources: Sources, clearOf owners: [Closet]) {
+        var house = closet
+        house.openingIDs = sources.remainingDoors(of: closet)
+        var whyUnmoved: String?
+        if sources.isDrawn(closet), let move = sources.followed(closet) {
+            var moved = house
+            moved.outline = move.outline
+            let problems = problems(with: moved, asksCeiling: false, clearOf: owners)
+            if problems.isEmpty {
+                place(moved)
+                outcomes.append(.movedWithDoor(closetID: closet.id, by: move.distance))
+                return
+            }
+            whyUnmoved = "moved with \(move.doorID), \(RoomUpdatePlan.closetReason(problems))"
+        }
+        let problems = problems(with: house, asksCeiling: false)
+        guard problems.isEmpty else {
+            lose(closet, problems: problems, sources: sources)
+            return
+        }
+        place(house)
+        outcomes.append(whyUnmoved.map { .kept(closetID: closet.id, why: $0) } ?? Self.outcome(of: house, from: closet))
+    }
+
+    /// Settles a closet that is `proposal` in the plan: its shape by three-way comparison, its ceiling by
+    /// `settleCeiling`, its name and its doors. MagicPlan's version is left alone when it cannot be used.
+    private mutating func settle(
+        _ closet: Closet, as proposal: ClosetProposal, sources: Sources, clearOf owners: [Closet],
+        settleCeiling: (_ closetID: String, _ old: Double, _ new: Double, _ was: Double?) -> Double
+    ) {
+        let plan = proposal.closet
+        let was = sources.previous(of: closet, as: proposal)
+        var house = closet
+        house.openingIDs = sources.remainingDoors(of: closet)
+        house.sourceUID = plan.sourceUID ?? closet.sourceUID
+
+        if let entry = sources.old.mainEntryID, plan.openingIDs.contains(entry), !closet.openingIDs.contains(entry) {
+            keep(
+                house, of: closet, as: proposal, sources: sources,
+                why: "MagicPlan's doors into it include \(entry), the room's main entry")
+            return
+        }
+
+        let doorSets = sources.doorSets(for: house, plan: plan)
+        // `version` with the first of `doorSets` it fits with, or what is wrong with it with the last.
+        func fitted(
+            _ version: Closet, asksCeiling: (Closet) -> Bool
+        ) -> (closet: Closet?, problems: [ValidationIssue]) {
+            var found: [ValidationIssue] = []
+            for doors in doorSets {
+                var candidate = version
+                candidate.openingIDs = doors
+                found = problems(with: candidate, asksCeiling: asksCeiling(candidate), clearOf: owners)
+                if found.isEmpty { return (candidate, []) }
+            }
+            return (nil, found)
+        }
+
+        // The shape.
+        var shaped = house
+        shaped.outline = plan.outline
+        let planProblems = fitted(shaped, asksCeiling: { _ in false }).problems
+        let isOwners: Bool
+        switch Self.comparison(house: closet, plan: plan, was: was) {
+        case .same:
+            isOwners = true
+        case .plansAlone:
+            isOwners = false
+        case .ownersAlone:
+            // Nothing to ask, unless the owner's has no place left and MagicPlan's has.
+            let asks = planProblems.isEmpty && !problems(with: house, asksCeiling: false).isEmpty
+            isOwners = asks ? conflict(closet, plan: plan, keepsOldByDefault: true, sources: sources) : true
+        case .both(let keepsOldByDefault):
+            isOwners =
+                planProblems.isEmpty
+                ? conflict(closet, plan: plan, keepsOldByDefault: keepsOldByDefault, sources: sources) : false
+        }
+        if !isOwners, !planProblems.isEmpty {
+            keep(
+                house, of: closet, as: proposal, sources: sources,
+                why: RoomUpdatePlan.closetReason(planProblems, ofPlan: true))
+            return
+        }
+        if isOwners { shaped.outline = closet.outline }
+
+        // The ceiling. One MagicPlan took from the floor or a default says nothing new, so it is settled as unchanged.
+        let isCeilingChanged = abs(plan.ceilingHeight - closet.ceilingHeight) > RoomUpdatePlan.sameValue
+        if isCeilingChanged {
+            var raised = shaped
+            raised.ceilingHeight = plan.ceilingHeight
+            let earlier = proposal.ceilingUnconfirmed ? plan.ceilingHeight : was?.ceilingHeight
+            let ceilingProblems = fitted(raised, asksCeiling: { _ in true }).problems.filter {
+                $0.path.hasSuffix("/ceilingHeight")
+            }
+            // One that cannot be used is no choice, so it is settled as unchanged too, which asks nothing.
+            shaped.ceilingHeight = settleCeiling(
+                closet.id, closet.ceilingHeight, plan.ceilingHeight,
+                ceilingProblems.isEmpty ? earlier : plan.ceilingHeight)
+            let isUnchangedInPlan = earlier.map { abs($0 - plan.ceilingHeight) <= RoomUpdatePlan.sameValue } ?? false
+            let isTaken = shaped.ceilingHeight != closet.ceilingHeight
+            if !ceilingProblems.isEmpty, isTaken || !isUnchangedInPlan {
+                keep(
+                    house, of: closet, as: proposal, sources: sources,
+                    why: RoomUpdatePlan.closetReason(ceilingProblems, ofPlan: true))
+                return
+            }
+        }
+
+        // The name: the owner's, unless there is none or it is still MagicPlan's earlier label.
+        if closet.name == nil || closet.name == was?.name { shaped.name = plan.name ?? closet.name }
+
+        let result = fitted(shaped) {
+            $0.ceilingHeight != closet.ceilingHeight || !Set($0.openingIDs).isSubset(of: closet.openingIDs)
+        }
+        guard let fitting = result.closet else {
+            // The owner's shape has no room for a door the plan adds: it keeps its own, and the ceiling settled above.
+            var raised = house
+            raised.ceilingHeight = shaped.ceilingHeight
+            if isOwners, problems(with: raised, asksCeiling: true).isEmpty { house = raised }
+            keep(
+                house, of: closet, as: proposal, sources: sources,
+                why: isOwners
+                    ? "MagicPlan's doors into it do not fit your version of it"
+                    : RoomUpdatePlan.closetReason(result.problems, ofPlan: true))
+            return
+        }
+        place(fitting)
+        outcomes.append(Self.outcome(of: fitting, from: closet))
+        attach(fitting, from: closet, as: proposal)
+    }
+
+    /// Keeps the house's version of a matched closet, `why` saying what is wrong with MagicPlan's, or loses the closet
+    /// when that has no place either.
+    private mutating func keep(
+        _ house: Closet, of closet: Closet, as proposal: ClosetProposal, sources: Sources, why: String
+    ) {
+        let problems = problems(with: house, asksCeiling: false)
+        guard problems.isEmpty else {
+            // With no door of its own left, only the plan's version had a way in.
+            lose(closet, problems: problems, sources: sources, whyWithoutDoors: why)
+            return
+        }
+        // MagicPlan's shape was chosen and is not used, so there is nothing to choose.
+        shapeConflicts.removeAll { $0.closetID == closet.id && !$0.keepsOld }
+        place(house)
+        outcomes.append(.kept(closetID: closet.id, why: why))
+        attach(house, from: closet, as: proposal)
+    }
+
+    /// Leaves a closet with no place off the room: MagicPlan's own is dropped, and one whose shape is the owner's stops
+    /// the update until its removal is chosen.
+    private mutating func lose(
+        _ closet: Closet, problems: [ValidationIssue], sources: Sources, whyWithoutDoors: String? = nil
+    ) {
+        let why =
+            sources.remainingDoors(of: closet).isEmpty
+            ? whyWithoutDoors ?? sources.lostDoors(of: closet) : RoomUpdatePlan.closetReason(problems)
+        if !sources.isOwnersShape(closet) {
+            outcomes.append(.dropped(closetID: closet.id, why: why))
+        } else if sources.choices.closetRemovals[closet.id] == true {
+            outcomes.append(.removed(closetID: closet.id))
+        } else {
+            outcomes.append(.blocked(closetID: closet.id, why: why))
+        }
+    }
+
+    /// Records a shape conflict and returns whether the owner's shape is kept.
+    private mutating func conflict(
+        _ closet: Closet, plan: Closet, keepsOldByDefault: Bool, sources: Sources
+    ) -> Bool {
+        var new = closet
+        new.outline = plan.outline
+        let keepsOld = sources.choices.keepOldShape[closet.id] ?? keepsOldByDefault
+        shapeConflicts.append(
+            ClosetShapeConflict(
+                closetID: closet.id, old: closet, new: new, keepsOld: keepsOld, keepsOldByDefault: keepsOldByDefault))
+        return keepsOld
+    }
+
+    private mutating func attach(_ closet: Closet, from old: Closet, as proposal: ClosetProposal) {
+        // MagicPlan's own ceiling left aside says nothing of the one that stands.
+        let isLeftAside =
+            abs(proposal.closet.ceilingHeight - old.ceilingHeight) > RoomUpdatePlan.sameValue
+            && closet.ceilingHeight == old.ceilingHeight
+        attachments.append(
+            PlannedAttachment(
+                foundIndex: proposal.foundIndex, closetID: closet.id,
+                ceilingUnconfirmed: proposal.ceilingUnconfirmed || isLeftAside))
+    }
+
+    private static func outcome(of closet: Closet, from old: Closet) -> RoomUpdatePlan.ClosetOutcome {
+        let isSame =
+            closet.outline == old.outline && closet.ceilingHeight == old.ceilingHeight && closet.name == old.name
+            && closet.openingIDs == old.openingIDs
+        return isSame ? .unchanged(closetID: old.id) : .changed(closetID: old.id, from: old)
+    }
+
+    // MARK: Checks
+
+    /// What validation finds wrong with the closets of the room with `closet` added, and with its ceiling under its doors
+    /// when `asksCeiling`. `owners` are the owner's closets still to come, which nothing may
+    /// take the place of.
+    private func problems(with closet: Closet, asksCeiling: Bool, clearOf owners: [Closet] = []) -> [ValidationIssue] {
+        let candidate = adding(closet)
+        var issues = candidate.normalized().issues.filter { $0.path.hasPrefix("/closets") }
+        if asksCeiling, let issue = candidate.closetCeilingIssue(closet.id) { issues.append(issue) }
+        var others = candidate
+        others.closets = owners
+        if case .closet(let id) = others.closetConflict(of: closet.outline, replacing: nil) {
+            issues.append(
+                ValidationIssue(
+                    path: "/closets/\((candidate.closets?.count ?? 1) - 1)/outline",
+                    problem: "reaches into closet '\(id)'"))
+        }
+        return issues
+    }
+
+    /// The room with `closet` and its doors made closet doors; a passage stays one.
+    private func adding(_ closet: Closet) -> Room {
+        var candidate = room
+        for index in candidate.openings.indices
+        where candidate.openings[index].kind == .door && closet.openingIDs.contains(candidate.openings[index].id) {
+            candidate.openings[index].kind = .closetDoor
+        }
+        candidate.closets = (room.closets ?? []) + [closet]
+        return candidate
+    }
+
+    private mutating func place(_ closet: Closet) {
+        room = adding(closet)
+    }
+
+    // MARK: Comparison
+
+    /// Whose shape a closet has, comparing the house's, MagicPlan's now and MagicPlan's at the previous import.
+    private enum Comparison {
+        /// The house's is MagicPlan's.
+        case same
+        /// Only MagicPlan changed it, or nothing says the owner did.
+        case plansAlone
+        /// Only the owner changed it.
+        case ownersAlone
+        case both(keepsOldByDefault: Bool)
+    }
+
+    private static func comparison(house: Closet, plan: Closet, was: Closet?) -> Comparison {
+        if isSameShape(house, plan) { return .same }
+        guard let was else { return house.origin == .annotated ? .both(keepsOldByDefault: true) : .plansAlone }
+        if isSameShape(house, was) { return .plansAlone }
+        return isSameShape(plan, was) ? .ownersAlone : .both(keepsOldByDefault: false)
+    }
+
+    static func isSameShape(_ one: Closet, _ other: Closet) -> Bool {
+        HouseClosetAttach.sameOutline(one, other, within: RoomUpdatePlan.unchanged)
+    }
+}
+
+// MARK: - What is known of each closet
+
+extension ClosetUpdate {
+    /// The two rooms, the plan's closets brought into the house room's frame and opening IDs, and which is which.
+    private struct Sources {
+        let old: Room
+        /// The updated room before any closet.
+        let room: Room
+        let choices: RoomUpdateChoices
+        let previous: [String: Closet]
+        /// A house closet's ID to the plan's closet it is.
+        let matches: [String: ClosetProposal]
+
+        init(
+            old: Room, room: Room, correspondence: RoomCorrespondence, reading: ClosetReading,
+            choices: RoomUpdateChoices
+        ) {
+            self.old = old
+            self.room = room
+            self.choices = choices
+            previous = reading.previous
+            let proposals = reading.proposals.map { proposal in
+                var moved = proposal
+                moved.closet.outline = proposal.closet.outline.map {
+                    MagicPlanImporter.round($0 + correspondence.shift)
+                }
+                moved.closet.openingIDs = proposal.closet.openingIDs.compactMap { correspondence.openingIDs[$0] }
+                return moved
+            }
+            matches = Self.matches(of: old.closets ?? [], among: proposals, reading: reading, room: room)
+        }
+
+        /// By uid; then a detected closet without one by its outline; then one whose uid the plan no longer has by a
+        /// recognized closet behind the same door, else over the same place, which MagicPlan drew again (decision 1457).
+        /// A uid two found rooms or two house closets hold matches neither.
+        private static func matches(
+            of closets: [Closet], among proposals: [ClosetProposal], reading: ClosetReading, room: Room
+        ) -> [String: ClosetProposal] {
+            let held = Dictionary(grouping: closets.compactMap(\.sourceUID), by: { $0 }).mapValues(\.count)
+            var free = proposals.filter { proposal in
+                guard let uid = proposal.closet.sourceUID else { return true }
+                return !reading.sharedUIDs.contains(uid) && held[uid, default: 0] <= 1
+            }
+            var matches: [String: ClosetProposal] = [:]
+            func match(_ closet: Closet, _ isSame: (ClosetProposal) -> Bool) {
+                guard matches[closet.id] == nil, let index = free.firstIndex(where: isSame) else { return }
+                matches[closet.id] = free.remove(at: index)
+            }
+            for closet in closets {
+                guard let uid = closet.sourceUID else { continue }
+                match(closet) { $0.closet.sourceUID == uid }
+            }
+            for closet in closets where closet.sourceUID == nil && closet.origin == .detected {
+                match(closet) { HouseClosetAttach.sameOutline(closet, $0.closet) }
+            }
+            let gone = closets.filter { closet in
+                closet.sourceUID.map { !reading.uids.contains($0) && held[$0] == 1 } ?? false
+            }
+            for closet in gone {
+                match(closet) { $0.recognized && !Set($0.closet.openingIDs).isDisjoint(with: closet.openingIDs) }
+            }
+            for closet in gone {
+                var alone = room
+                alone.closets = [closet]
+                match(closet) {
+                    $0.recognized
+                        && alone.closetConflict(of: $0.closet.outline, replacing: nil) == .closet(id: closet.id)
+                }
+            }
+            return matches
+        }
+
+        /// The owner's drawing: MagicPlan never had it, so nothing in a plan replaces it.
+        func isDrawn(_ closet: Closet) -> Bool {
+            closet.sourceUID == nil && closet.origin != .detected
+        }
+
+        /// Whether the closet's shape is the owner's: drawn, or not MagicPlan's at the previous import, or with nothing to
+        /// compare not marked as MagicPlan's.
+        func isOwnersShape(_ closet: Closet) -> Bool {
+            if isDrawn(closet) { return true }
+            guard let was = previous(of: closet, as: matches[closet.id]) else { return closet.origin != .detected }
+            return !ClosetUpdate.isSameShape(closet, was)
+        }
+
+        /// MagicPlan's version of `closet` at the previous import.
+        func previous(of closet: Closet, as proposal: ClosetProposal?) -> Closet? {
+            (closet.sourceUID ?? proposal?.closet.sourceUID).flatMap { previous[$0] }
+        }
+
+        /// The doors of `closet` that are still in the room and no window.
+        func remainingDoors(of closet: Closet) -> [String] {
+            closet.openingIDs.filter { id in room.opening(id).map { $0.kind != .window } ?? false }
+        }
+
+        /// "door-6 and door-7 are no longer in the room", or "door-6 is now a window".
+        func lostDoors(of closet: Closet) -> String {
+            let gone = closet.openingIDs.filter { room.opening($0) == nil }
+            if let window = closet.openingIDs.first(where: { room.opening($0) != nil }), gone.isEmpty {
+                return "\(window) is now a window"
+            }
+            return "\(RoomUpdateText.list(gone)) \(gone.count == 1 ? "is" : "are") no longer in the room"
+        }
+
+        /// The doors to try for `house`, its own remaining doors named: those with the plan's added, then the plan's
+        /// alone with those the plan does not know, for a door that no longer leads into it.
+        func doorSets(for house: Closet, plan: Closet) -> [[String]] {
+            let own = house.openingIDs
+            let all = own + plan.openingIDs.filter { !own.contains($0) }
+            let planned = all.filter { plan.openingIDs.contains($0) || room.opening($0)?.sourceUID == nil }
+            return planned == all || planned.isEmpty ? [all] : [all, planned]
+        }
+
+        /// Where the owner's version of `closet` is to stand, when the update keeps it: nothing else may be put there.
+        /// `nil` for one that takes MagicPlan's shape or has no door left.
+        func ownersPlace(_ closet: Closet) -> Closet? {
+            guard isOwnersShape(closet), !remainingDoors(of: closet).isEmpty else { return nil }
+            var placed = closet
+            if isDrawn(closet) {
+                placed.outline = followed(closet)?.outline ?? closet.outline
+            } else if let proposal = matches[closet.id] {
+                let comparison = ClosetUpdate.comparison(
+                    house: closet, plan: proposal.closet, was: previous(of: closet, as: proposal))
+                switch comparison {
+                case .plansAlone: return nil
+                case .both(let byDefault):
+                    guard choices.keepOldShape[closet.id] ?? byDefault else { return nil }
+                case .same, .ownersAlone: break
+                }
+            }
+            return placed
+        }
+
+        /// The outline of a drawn closet moved and turned as its first remaining door was, and how far its middle went;
+        /// `nil` when the door moved no more than `RoomUpdatePlan.unchanged` and turned no more than `unturned`.
+        func followed(_ closet: Closet) -> (outline: [Vec2], distance: Double, doorID: String)? {
+            guard let doorID = remainingDoors(of: closet).first, let before = old.opening(doorID),
+                let after = room.opening(doorID), let from = before.segment(in: old), let to = after.segment(in: room),
+                let fromInward = before.inwardNormal(in: old), let toInward = after.inwardNormal(in: room)
+            else { return nil }
+            let turned =
+                abs(atan2(from.direction.cross(to.direction), from.direction.dot(to.direction))) * 180 / .pi
+            guard from.midpoint.distance(to: to.midpoint) > RoomUpdatePlan.unchanged || turned > ClosetUpdate.unturned
+            else { return nil }
+            let outline = closet.outline.map { corner in
+                let offset = corner - from.midpoint
+                return MagicPlanImporter.round(
+                    to.midpoint + to.direction * offset.dot(from.direction) + toInward * offset.dot(fromInward))
+            }
+            let middle = { (corners: [Vec2]) in corners.reduce(Vec2.zero, +) * (1 / Double(max(corners.count, 1))) }
+            return (outline, middle(closet.outline).distance(to: middle(outline)), doorID)
+        }
+    }
+}
