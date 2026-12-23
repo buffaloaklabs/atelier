@@ -179,6 +179,10 @@ mac-app-shots:
     swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
     # A made-up before and after plan of one room, for the room update's review (decision 1048).
     swift run atelier capture synthesize-magicplan --room living-rect --output "$PWD/build/import-shot/update-before" --after "$PWD/build/import-shot/update-after" >&2
+    # Made-up plans with cabinets (decision 1378): a dining room with a run, wall cabinets and an island, and a before
+    # and after plan of a living room where one cabinet stays, one moves, one is gone and one is new.
+    swift run atelier capture synthesize-magicplan --room dining-rect --cabinets --output "$PWD/build/import-shot/cabinets" >&2
+    swift run atelier capture synthesize-magicplan --room living-rect --cabinets --output "$PWD/build/import-shot/cabinets-before" --after "$PWD/build/import-shot/cabinets-after" >&2
     # The taste shots' data directory, always empty: a launch with `--taste-script` keeps its made-up log elsewhere.
     rm -r -f "${PWD:?}/build/taste-shot"
     mkdir -p build/taste-shot
@@ -510,6 +514,19 @@ mac-app-shots:
         shot bedroom-closets --fixture-house "$house" --room bedroom-closets --layout good
         shot bedroom-closets-dresser --fixture-house "$house" --room bedroom-closets --layout dresser-in-walk-in --select-item dresser-2 --show-selected
         shot bedroom-closets-attach-room --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 2=Made-up-Hall --add-found 3=Made-up-Closet --no-closets --attach-room made-up-closet
+        # Cabinetry (decision 1378): the made-up kitchen run on the plan and in the Built-ins group, a run's finish sheet
+        # with its scopes, a scope of several finishes, the wall cabinets in another color, and the room in 3D.
+        shot dining-cabinets --fixture-house "$house" --room dining-cabinets --layout good --hide-sidebar
+        shot dining-cabinets-built-ins --fixture-house "$house" --room dining-cabinets --layout good
+        shot dining-cabinets-finish-sheet --fixture-house "$house" --room dining-cabinets --layout good --finish-sheet built-ins@baseCabinet-1
+        shot dining-cabinets-finish-sheet-mixed --fixture-house "$house" --room dining-cabinets --layout good --finish-sheet built-ins@baseCabinet-1@run
+        shot dining-cabinets-two-tone --fixture-house "$house" --room dining-cabinets --layout good --built-in-finish wallCabinet-1=#f2efe6
+        shot dining-cabinets-3d --fixture-house "$house" --room dining-cabinets --layout good --show-3d
+        # A plan's cabinets by run: in the Add sheet, in Find Built-Ins' review of a room added without them, and in an
+        # update's review, one of the run's three boxes checked and a cabinet gone from the plan checked for removal.
+        shot import-cabinets --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/cabinets" --select-found 0 --add-sheet
+        shot import-find-built-ins --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/cabinets" --add-found 0=Made-up-Dining --find-built-ins made-up-dining
+        shot import-cabinets-update --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/cabinets-before" --add-found 0=Made-up-Living --accept-features --update-from "$PWD/build/import-shot/cabinets-after" --check-feature a17e0204.00000204 --now 2026-12-22T18:00:00Z
     done
     # The board view under the accessibility settings, forced by the studio's own flags (decision 404).
     mkdir -p "$shots/accessibility"

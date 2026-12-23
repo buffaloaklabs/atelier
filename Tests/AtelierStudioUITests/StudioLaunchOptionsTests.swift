@@ -319,6 +319,111 @@
             }
         }
 
+        /// `--finish-sheet built-ins@<feature-id>`, and with a reach the scope chosen in it (decision 1378).
+        @Test func theBuiltInsFinishSheetParses() throws {
+            let start = ["app", "--fixture-house", "/tmp/h", "--room", "dining-cabinets", "--finish-sheet"]
+            #expect(
+                try StudioLaunchOptions.parse(start + ["built-ins@baseCabinet-1"]).finishSheet
+                    == FinishSheetLaunch(target: .room, surface: .builtIns, featureID: "baseCabinet-1"))
+            #expect(
+                try StudioLaunchOptions.parse(start + ["built-ins@baseCabinet-1@run"]).finishSheet
+                    == FinishSheetLaunch(target: .room, surface: .builtIns, featureID: "baseCabinet-1", reach: .run))
+            for text in [
+                "built-ins", "built-ins@", "built-ins@baseCabinet-1@", "built-ins@baseCabinet-1@wall", "floor@a",
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--finish-sheet", text)) {
+                    try StudioLaunchOptions.parse(start + [text])
+                }
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finish-sheet", "without --room")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--finish-sheet", "built-ins@island-1",
+                ])
+            }
+        }
+
+        /// `--built-in-finish` writes the room, so it needs `--fixture-house`, never `--house` (decision 1378).
+        @Test func builtInFinishNeedsTheFixtureHouse() throws {
+            let finish = ["--room", "dining-cabinets", "--built-in-finish", "wallCabinet-1=#f2efe6"]
+            let options = try StudioLaunchOptions.parse(
+                ["app", "--fixture-house", "/tmp/h"] + finish + ["--built-in-finish", "island-1=#445566"])
+            #expect(options.builtInFinishes.map(\.featureID) == ["wallCabinet-1", "island-1"])
+            #expect(options.builtInFinishes.first?.finish.source == .hex)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--built-in-finish", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/made-up/house"] + finish)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--built-in-finish", "without --fixture-house"))
+            {
+                try StudioLaunchOptions.parse(["app"] + finish)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--built-in-finish", "without --room")) {
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h"] + finish.suffix(2))
+            }
+            for text in ["wallCabinet-1", "=#f2efe6", "wallCabinet-1=#f2ef", "wallCabinet-1=cream"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--built-in-finish", text)) {
+                    try StudioLaunchOptions.parse(
+                        ["app", "--fixture-house", "/tmp/h", "--room", "dining-cabinets", "--built-in-finish", text])
+                }
+            }
+        }
+
+        /// A feature the room does not have, or one the Built-ins group has no row for, is refused once the room is
+        /// open (decision 1378).
+        @Test func anUnknownFeatureIsAUsageError() throws {
+            let room = try fixtureCatalog.room("dining-cabinets").validated()
+            func parse(_ extra: [String]) throws -> StudioLaunchOptions {
+                try StudioLaunchOptions.parse(
+                    ["app", "--fixture-house", "/tmp/h", "--room", "dining-cabinets"] + extra)
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.invalidValue("--finish-sheet", "built-ins@baseCabinet-9")
+            ) { try parse(["--finish-sheet", "built-ins@baseCabinet-9"]).checkFeatures(in: room) }
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--built-in-finish", "sofa-1=#112233")) {
+                try parse(["--built-in-finish", "sofa-1=#112233"]).checkFeatures(in: room)
+            }
+            // The island's every scope is the island alone.
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--finish-sheet", "built-ins@island-1@run")) {
+                try parse(["--finish-sheet", "built-ins@island-1@run"]).checkFeatures(in: room)
+            }
+            try parse([
+                "--finish-sheet", "built-ins@baseCabinet-1@run", "--built-in-finish", "island-1=#112233",
+            ]).checkFeatures(in: room)
+            try parse(["--finish-sheet", "walls@wall-1"]).checkFeatures(in: room)
+        }
+
+        /// `--find-built-ins` reads the plan of a room this launch added, so the plan is a made-up one, and
+        /// `--accept-features` and `--check-feature` go with what they choose in (decision 1378).
+        @Test func findBuiltInsNeedsAnImportedRoom() throws {
+            typealias ParseError = StudioLaunchOptions.ParseError
+            let house = ["app", "--fixture-house", "/tmp/h"]
+            let added = house + ["--import", "/tmp/plan", "--add-found", "0=Made-up-Dining"]
+            let find = ["--find-built-ins", "made-up-dining"]
+            let options = try StudioLaunchOptions.parse(added + find + ["--check-feature", "mu-cab-1"])
+            #expect(options.findBuiltIns == "made-up-dining" && options.checkFeatures == ["mu-cab-1"])
+            #expect(throws: ParseError.conflicting("--find-built-ins", "without --import")) {
+                try StudioLaunchOptions.parse(house + find)
+            }
+            #expect(throws: ParseError.conflicting("--find-built-ins", "without --add-found")) {
+                try StudioLaunchOptions.parse(house + ["--import", "/tmp/plan"] + find)
+            }
+            #expect(throws: ParseError.invalidValue("--find-built-ins", "living-rect")) {
+                try StudioLaunchOptions.parse(added + ["--find-built-ins", "living-rect"])
+            }
+            #expect(throws: ParseError.conflicting("--find-built-ins", "--update-from")) {
+                try StudioLaunchOptions.parse(added + find + ["--update-from", "/tmp/after"])
+            }
+            #expect(throws: ParseError.conflicting("--find-built-ins", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/made-up/house"] + added.dropFirst(3) + find)
+            }
+            #expect(try StudioLaunchOptions.parse(added + ["--accept-features"]).acceptFeatures)
+            #expect(throws: ParseError.conflicting("--accept-features", "without --add-found")) {
+                try StudioLaunchOptions.parse(house + ["--import", "/tmp/plan", "--accept-features"])
+            }
+            #expect(throws: ParseError.conflicting("--check-feature", "without --update-from or --find-built-ins")) {
+                try StudioLaunchOptions.parse(added + ["--check-feature", "mu-cab-1"])
+            }
+        }
+
         /// `--surface-page` stores a made-up tile when the sheet is saved, so it needs `--fixture-house`, never
         /// `--house` (decision 1192).
         @Test func surfacePageNeedsTheFixtureHouse() {

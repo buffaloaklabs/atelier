@@ -63,6 +63,9 @@
         /// made-up swatch at launch, its original and unit stored as the finish sheet stores them, as `--wall-image`
         /// gives a wall an image (decision 1192). Needs `--room`.
         var tiledFinishes: [TiledFinishLaunch] = []
+        /// `--built-in-finish <feature-id>=<#rrggbb>`, repeatable: a made-up paint on that built-in's kind in its run,
+        /// saved as the finish sheet saves it (decision 1378). Needs `--room` and `--fixture-house`.
+        var builtInFinishes: [BuiltInFinishLaunch] = []
         /// `--use-sent-page <n>`: once the made-up inbox is collected, use the n-th waiting page, newest first, as a
         /// floor or wall image, as its row's Use as Floor or Wall Image… does, its swatches from the same stand-in
         /// transport as `--surface-page`'s (decision 1192). Needs `--listing-inbox` and `--room`.
@@ -155,6 +158,9 @@
         var addFound: [FoundChoice] = []
         /// `--no-closets`: with `--add-found`, add each room without its closets (decision 1325).
         var noClosets = false
+        /// `--accept-features`: with `--add-found`, bring in the fixed objects MagicPlan places in each room, as
+        /// `atelier capture magicplan --accept-features` does (decision 1378).
+        var acceptFeatures = false
         /// `--attach-found <index>=<slug>`: attach that found room to the house room as a closet, after `--add-found`,
         /// and show that room's checklist (decision 1325).
         var attachFound: FoundChoice?
@@ -165,6 +171,12 @@
         var updateFrom: URL?
         /// `--apply-update`: with `--update-from`, press Update Room once the review is read, showing the checklist after.
         var applyUpdate = false
+        /// `--find-built-ins <slug>`: open Find Built-Ins in Its Plan…'s review of a room `--add-found` added (decision
+        /// 1378).
+        var findBuiltIns: String?
+        /// `--check-feature <id>`, repeatable: check that fixed object's box, by its MagicPlan uid, in the review
+        /// `--update-from` or `--find-built-ins` opens (decision 1378).
+        var checkFeatures: [String] = []
         /// `--select-furniture`: select the Furniture row of the MagicPlan import shown (decision 577).
         var selectFurniture = false
         /// `--add-furniture`: add the furniture of the MagicPlan import shown as owned pieces, and show its row.
@@ -505,6 +517,7 @@
                     (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
                     (artPhoto != nil, "--art-photo"), (artImage != nil, "--art-image"),
                     (!tiledFinishes.isEmpty, "--tiled-finish"), (useSentPage != nil, "--use-sent-page"),
+                    (!builtInFinishes.isEmpty, "--built-in-finish"),
                     (coverings != nil, "--coverings"), (coveringSheet != nil, "--covering-sheet"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
@@ -532,6 +545,48 @@
             if updateFrom != nil && attachRoom != nil { throw .conflicting("--update-from", "--attach-room") }
             if updateFrom != nil && answerRow != nil { throw .conflicting("--update-from", "--answer-row") }
             if applyUpdate && updateFrom == nil { throw .conflicting("--apply-update", "without --update-from") }
+        }
+
+        /// The fixed objects' options (decision 1378). `--accept-features` and `--find-built-ins` go with `--add-found`,
+        /// the second naming a room it adds, so the plan read is this launch's; both write or read a room of the house,
+        /// so each needs `--fixture-house`, never `--house`. `--check-feature` needs a review to check a box in.
+        func checkBuiltInOptions() throws(ParseError) {
+            for (isSet, name) in [(findBuiltIns != nil, "--find-built-ins"), (acceptFeatures, "--accept-features")]
+            where isSet {
+                if house != nil || fixtureHouse == nil {
+                    throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
+                }
+                if importPath == nil { throw .conflicting(name, "without --import") }
+                if addFound.isEmpty { throw .conflicting(name, "without --add-found") }
+            }
+            if let findBuiltIns {
+                guard addFound.contains(where: { Slug.base(of: $0.name, fallback: "") == findBuiltIns }) else {
+                    throw .invalidValue("--find-built-ins", findBuiltIns)
+                }
+                let others = [
+                    (updateFrom != nil, "--update-from"), (attachRoom != nil, "--attach-room"),
+                    (attachFound != nil, "--attach-found"), (answerRow != nil, "--answer-row"),
+                ]
+                if let other = others.first(where: \.0) { throw .conflicting("--find-built-ins", other.1) }
+            }
+            if !checkFeatures.isEmpty && updateFrom == nil && findBuiltIns == nil {
+                throw .conflicting("--check-feature", "without --update-from or --find-built-ins")
+            }
+        }
+
+        /// Refuses a built-in `--finish-sheet` or `--built-in-finish` names that `room`, the room opened, does not have,
+        /// that has no row in the Built-ins group, or that has no such scope (decision 1378).
+        func checkFeatures(in room: Room) throws(ParseError) {
+            for launch in builtInFinishes where room.fixedFeature(launch.featureID) == nil {
+                throw .invalidValue("--built-in-finish", launch.text)
+            }
+            guard let sheet = finishSheet, let id = sheet.featureID else { return }
+            let hasRow = BuiltInFinishes.rows(in: room).contains { $0.featureIDs.contains(id) }
+            let reaches = BuiltInFinishes.scopes(for: id, in: room).map(\.reach)
+            guard hasRow, sheet.reach.map(reaches.contains) ?? true else {
+                throw .invalidValue(
+                    "--finish-sheet", "built-ins@\(id)" + (sheet.reach.map { "@\($0.rawValue)" } ?? ""))
+            }
         }
 
         /// The designer's options (decision 376): `--design`, `--designer-sheet` and `--critique` need
@@ -862,6 +917,10 @@
                     let text = try value(for: argument)
                     guard let tiled = TiledFinishLaunch(text) else { throw .invalidValue(argument, text) }
                     options.tiledFinishes.append(tiled)
+                case "--built-in-finish":
+                    let text = try value(for: argument)
+                    guard let finish = BuiltInFinishLaunch(text) else { throw .invalidValue(argument, text) }
+                    options.builtInFinishes.append(finish)
                 case "--use-sent-page":
                     let text = try value(for: argument)
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
@@ -915,6 +974,9 @@
                     }
                     options.addFound.append(FoundChoice(index: index, name: parts[1]))
                 case "--no-closets": options.noClosets = true
+                case "--accept-features": options.acceptFeatures = true
+                case "--find-built-ins": options.findBuiltIns = try value(for: argument)
+                case "--check-feature": options.checkFeatures.append(try value(for: argument))
                 case "--attach-found":
                     let text = try value(for: argument)
                     let parts = text.split(separator: "=", maxSplits: 1).map(String.init)
@@ -1103,6 +1165,7 @@
             try options.checkIgnoreOptions()
             try options.checkImportOptions()
             try options.checkClosetOptions()
+            try options.checkBuiltInOptions()
             try options.checkFinishOptions()
             try options.checkCoveringOptions()
             if options.showsRoom3D {
@@ -1171,12 +1234,13 @@
         /// through the loader `--paint-page` would, so not both; `--tile-correction` needs `--surface-page`; and
         /// `--use-sent-page` opens the sheet itself, from the made-up inbox. `--tiled-finish` and `--surface-page`
         /// store made-up tiles in the house and save its finishes, so each needs `--fixture-house`, never `--house`, as
-        /// `--piece-styles` does (decision 1192); so do `--wall-image`, `--rug-image`, `--art-photo` and `--art-image`,
-        /// which store made-up images or pieces (decision 1200). `--art-photo` and `--art-image` each make the piece
+        /// `--piece-styles` does (decision 1192); so does `--built-in-finish` (decision 1378), and so do `--wall-image`,
+        /// `--rug-image`, `--art-photo` and `--art-image`, which store made-up images or pieces (decision 1200). `--art-photo` and `--art-image` each make the piece
         /// `made-up-art`, so not both.
         func checkFinishOptions() throws(ParseError) {
             let stored = [
                 (!tiledFinishes.isEmpty, "--tiled-finish"), (surfacePage != nil, "--surface-page"),
+                (!builtInFinishes.isEmpty, "--built-in-finish"),
                 (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
                 (artPhoto != nil, "--art-photo"), (artImage != nil, "--art-image"),
             ]
@@ -1189,6 +1253,7 @@
                 (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
                 (artPhoto != nil, "--art-photo"), (artImage != nil, "--art-image"),
                 (!tiledFinishes.isEmpty, "--tiled-finish"), (useSentPage != nil, "--use-sent-page"),
+                (!builtInFinishes.isEmpty, "--built-in-finish"),
             ]
             if paintPage != nil, finishSheet == nil { throw .conflicting("--paint-page", "without --finish-sheet") }
             if nixReading != nil, finishSheet == nil { throw .conflicting("--nix-reading", "without --finish-sheet") }
@@ -1315,21 +1380,40 @@
         }
     }
 
-    /// `--finish-sheet`'s value: which sheet, and the wall whose row is selected.
+    /// `--finish-sheet`'s value: which sheet, and the wall whose row is selected or the built-in whose row is opened,
+    /// with the scope chosen in it.
     struct FinishSheetLaunch: Sendable, Equatable {
         var target: FinishSheetState.Target
         var surface: FinishSheetState.Surface
         var wallID: String?
+        var featureID: String?
+        var reach: FeatureFinishScope.Reach?
 
-        init(target: FinishSheetState.Target, surface: FinishSheetState.Surface, wallID: String? = nil) {
+        init(
+            target: FinishSheetState.Target, surface: FinishSheetState.Surface, wallID: String? = nil,
+            featureID: String? = nil, reach: FeatureFinishScope.Reach? = nil
+        ) {
             self.target = target
             self.surface = surface
             self.wallID = wallID
+            self.featureID = featureID
+            self.reach = reach
         }
 
-        /// From `floor`, `walls`, `proposed-floor` or `proposed-walls`, a walls sheet with `@<wall-id>`; `nil` for
+        /// From `floor`, `walls`, `proposed-floor` or `proposed-walls`, a walls sheet with `@<wall-id>`, or
+        /// `built-ins@<feature-id>`, with `@<reach>` for another scope than the row's (decision 1378); `nil` for
         /// anything else.
         init?(_ text: String) {
+            if text.hasPrefix("built-ins@") {
+                let parts = text.split(separator: "@", omittingEmptySubsequences: false).dropFirst().map(String.init)
+                guard (1...2).contains(parts.count), !parts[0].isEmpty else { return nil }
+                (target, surface, featureID) = (.room, .builtIns, parts[0])
+                if parts.count == 2 {
+                    guard let reach = FeatureFinishScope.Reach(rawValue: parts[1]) else { return nil }
+                    self.reach = reach
+                }
+                return
+            }
             let parts = text.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
             switch parts[0] {
             case "floor": (target, surface) = (.room, .floor)
@@ -1368,6 +1452,28 @@
             default: return nil
             }
             self.swatch = swatch
+        }
+    }
+
+    /// `--built-in-finish`'s value: a built-in and the made-up paint its kind in its run is finished in (decision 1378).
+    struct BuiltInFinishLaunch: Sendable, Equatable {
+        var featureID: String
+        var finish: SurfaceFinish
+        /// The value as given, for an error that names it.
+        var text: String
+
+        /// From `<feature-id>=<#rrggbb>`; `nil` for anything else.
+        init?(_ text: String) {
+            let parts = text.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 2, !parts[0].isEmpty else { return nil }
+            var form = FinishForm(nil)
+            form.entry = .hex
+            form.hex = parts[1]
+            form.name = "Made-up Paint"
+            guard case .success(let finish) = form.finish() else { return nil }
+            featureID = parts[0]
+            self.finish = finish
+            self.text = text
         }
     }
 

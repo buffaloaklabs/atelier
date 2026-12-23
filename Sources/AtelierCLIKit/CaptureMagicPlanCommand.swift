@@ -546,7 +546,8 @@ extension CaptureCommand {
                 room as it is to --output, and to --after the plan after the owner corrected it in MagicPlan, with a \
                 wall moved, a wall split, the ceiling raised, a window moved, a window removed, a door added, a \
                 fireplace and a radiator placed and two pieces of furniture, the uids kept, for trying an update \
-                (capture magicplan --update).
+                (capture magicplan --update). With --cabinets too, the pair has a cabinet that stays, one moved, \
+                one gone and one new, in place of the cabinets --cabinets adds to one plan.
                 """
         )
 
@@ -585,7 +586,6 @@ extension CaptureCommand {
             if after != nil {
                 guard rooms.count == 1 else { throw ValidationError("--after takes exactly one --room.") }
                 guard !traps else { throw ValidationError("--after cannot be used with --traps.") }
-                guard !cabinets else { throw ValidationError("--after cannot be used with --cabinets.") }
             }
         }
 
@@ -595,7 +595,7 @@ extension CaptureCommand {
             if let after {
                 let pair: (before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport)
                 do {
-                    pair = try SyntheticMagicPlanUpdate.pair(of: fixtureRooms[0])
+                    pair = try SyntheticMagicPlanUpdate.pair(of: fixtureRooms[0], cabinets: cabinets)
                 } catch {
                     var standardError = StandardError()
                     print(error.description, to: &standardError)

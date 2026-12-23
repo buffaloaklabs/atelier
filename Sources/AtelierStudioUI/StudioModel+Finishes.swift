@@ -244,6 +244,26 @@
             await setProposedSurfaces(script.layout, replacing: proposedSurfaces)
         }
 
+        /// `--built-in-finish` (decision 1378): finishes each built-in's kind in its run, as the sheet's Save would.
+        func applyLaunchBuiltInFinishes(_ launches: [BuiltInFinishLaunch]) async {
+            for launch in launches {
+                guard let room = session?.room.room else { return }
+                let scopes = BuiltInFinishes.scopes(for: launch.featureID, in: room)
+                guard let scope = scopes.first(where: { $0.reach == .kindInRun }) ?? scopes.first else { continue }
+                await saveBuiltInFinish(launch.finish, scope: scope)
+            }
+        }
+
+        /// `--finish-sheet built-ins@<feature-id>` (decision 1378): the sheet on the row that holds the feature, at
+        /// `reach` when given one.
+        func openLaunchBuiltInSheet(featureID: String, reach: FeatureFinishScope.Reach?) {
+            guard let room = session?.room.room,
+                let row = BuiltInFinishes.rows(in: room).first(where: { $0.featureIDs.contains(featureID) })
+            else { return }
+            openBuiltInFinishSheet(row: row)
+            if let reach { finishSheet?.builtIn?.select(reach, in: room) }
+        }
+
         /// Prepares the image `source` holds and stores it in the house's `images/`, off the main actor (decision 826):
         /// the image a finish or a rug shows from then on, stored when it is entered, before any Save. The same image
         /// entered twice is one file. A tiled image, an original and its unit, is stored by `proposeTile` and

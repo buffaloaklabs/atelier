@@ -352,14 +352,23 @@ struct CaptureMagicPlanCommandTests {
         #expect(!FileManager.default.fileExists(atPath: directory.appending(path: "plan.xml").path))
     }
 
-    @Test func cabinetsWithAfterIsAUsageError() {
-        #expect {
-            _ = try AtelierCommand.parseAsRoot([
-                "capture", "synthesize-magicplan", "--room", "living-rect", "--cabinets", "--output",
-                "/nonexistent/a", "--after", "/nonexistent/b",
-            ])
-        } throws: { error in
-            AtelierCommand.exitStatus(for: error) == 2 && AtelierCommand.message(for: error).contains("--cabinets")
+    /// With `--after`, a cabinet kept, one moved, one gone and one new (decision 1378).
+    @Test func cabinetsWithAfterAreInBothPlans() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var command = try AtelierCommand.parseAsRoot([
+            "capture", "synthesize-magicplan", "--room", "living-rect", "--cabinets", "--output",
+            directory.appending(path: "before").path, "--after", directory.appending(path: "after").path,
+            "--fixtures", fixtures.path,
+        ])
+        try command.run()
+        typealias UID = SyntheticMagicPlanUpdate.CabinetUID
+        for (folder, uids, missing) in [
+            ("before", [UID.kept, UID.moved, UID.gone], UID.added),
+            ("after", [UID.kept, UID.moved, UID.added], UID.gone),
+        ] {
+            let xml = try String(contentsOf: directory.appending(path: "\(folder)/plan.xml"), encoding: .utf8)
+            #expect(uids.allSatisfy(xml.contains) && !xml.contains(missing))
         }
     }
 }

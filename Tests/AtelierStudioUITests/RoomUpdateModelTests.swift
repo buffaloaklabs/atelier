@@ -172,6 +172,33 @@
             #expect(model.roomUpdate?.review?.plan.accepted == Set(ids))
         }
 
+        /// `--accept-features` brings a room's cabinets in with it, and `--check-feature` checks one box of the review,
+        /// so its run's box is mixed (decision 1378).
+        @Test func aLaunchReviewsAnUpdateWithOneCabinetChecked() async throws {
+            typealias UID = SyntheticMagicPlanUpdate.CabinetUID
+            let folder = try temporaryDirectory()
+            let pair = try SyntheticMagicPlanUpdate.pair(
+                of: try fixtureCatalog.room("living-rect").validated(), cabinets: true)
+            try pair.before.write(to: folder.appending(path: "before"))
+            try pair.after.write(to: folder.appending(path: "after"))
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", house.url.path, "--import", folder.appending(path: "before").path,
+                "--add-found", "0=Made-up-Living", "--accept-features", "--update-from",
+                folder.appending(path: "after").path, "--check-feature", UID.added,
+            ])
+            let model = StudioModel(house: house, playbook: nil)
+            await model.importFile(at: folder.appending(path: "before"))
+            await StudioLaunch.addFound(options, model: model)
+            let slug = try #require(model.annotation?.slug)
+            #expect(try house.store(forRoom: slug).room().fixedFeatures.count == 3)
+            await StudioLaunch.reviewUpdate(from: folder.appending(path: "after"), options, model: model)
+            let plan = try #require(model.roomUpdate?.review?.plan)
+            #expect(plan.accepted == [UID.added])
+            let group = try #require(RoomUpdateText.featureGroups(plan).first { $0.proposalIDs.contains(UID.added) })
+            #expect(group.proposalIDs.count == 3)
+            #expect(RoomUpdateText.removals(plan).map(\.isRemoved) == [true])
+        }
+
         /// A house whose "Made-up Living" was added from a plan with a run of three cabinets, with none brought in.
         private func addedWithoutCabinets() throws -> (model: StudioModel, slug: String, recordID: String) {
             let folder = try temporaryDirectory()

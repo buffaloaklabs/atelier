@@ -332,7 +332,10 @@
             }
             do {
                 let model = try StudioLaunch.open(options, source: source)
+                if let room = model.openRoom?.room.room { try options.checkFeatures(in: room) }
                 start(model, location: location)
+            } catch let error as StudioLaunchOptions.ParseError {
+                failure = error.description
             } catch {
                 failure = "The house could not be opened: \(error)"
             }
@@ -661,7 +664,7 @@
                 }
             }
             if options.finishes != nil || options.finishSheet != nil || options.wallImage != nil
-                || options.rugImage != nil || !options.tiledFinishes.isEmpty
+                || options.rugImage != nil || !options.tiledFinishes.isEmpty || !options.builtInFinishes.isEmpty
             {
                 let previous = pendingEdit
                 pendingEdit = Task {
@@ -681,7 +684,10 @@
                     }
                     // Made-up tiles, stored as the finish sheet stores them (decision 1192).
                     if !options.tiledFinishes.isEmpty { await model.applyLaunchTiles(options.tiledFinishes) }
-                    if let sheet = options.finishSheet {
+                    await model.applyLaunchBuiltInFinishes(options.builtInFinishes)
+                    if let sheet = options.finishSheet, let featureID = sheet.featureID {
+                        model.openLaunchBuiltInSheet(featureID: featureID, reach: sheet.reach)
+                    } else if let sheet = options.finishSheet {
                         var pageAddress: String?
                         if let url = options.paintPage {
                             do {
@@ -784,20 +790,18 @@
                     }
                     if options.selectFurniture || options.addFurniture { model.selectImportFurniture() }
                     if options.addFurniture { await model.addImportFurniture() }
-                    for choice in options.addFound {
-                        if model.importReview == nil, let id = model.imports.first?.id { model.openImport(id) }
-                        guard let rooms = model.importReview?.record.rooms, rooms.indices.contains(choice.index)
-                        else { continue }
-                        await model.addFoundRoom(
-                            choice.index, name: choice.name, ceilingHeight: rooms[choice.index].room.ceilingHeight,
-                            roomType: .unspecified, closets: options.noClosets ? [] : nil)
-                    }
+                    await StudioLaunch.addFound(options, model: model)
                     if let choice = options.attachFound {
                         if model.importReview == nil, let id = model.imports.first?.id { model.openImport(id) }
                         await model.attachFoundRoom(choice.index, toRoom: choice.name)
                     }
                     if let after = options.updateFrom {
                         await StudioLaunch.reviewUpdate(from: after, options, model: model)
+                    }
+                    if let slug = options.findBuiltIns {
+                        model.findBuiltIns(inRoom: slug)
+                        await model.waitForRoomUpdate()
+                        await StudioLaunch.checkFeatures(options, model: model)
                     }
                     StudioLaunch.answerRow(options, model: model)
                 }
@@ -1198,6 +1202,31 @@
             if let method = options.designMethod { model.designerSheet!.path = method }
         }
 
+        /// `--add-found`: each found room added in turn, with its ceiling height as found and no type, without closets
+        /// under `--no-closets`, and with the fixed objects MagicPlan places in it under `--accept-features`.
+        @MainActor static func addFound(_ options: StudioLaunchOptions, model: StudioModel) async {
+            for choice in options.addFound {
+                if model.importReview == nil, let id = model.imports.first?.id { model.openImport(id) }
+                guard let record = model.importReview?.record, record.rooms.indices.contains(choice.index)
+                else { continue }
+                var features: Set<String> = []
+                if options.acceptFeatures {
+                    let reading = model.importLibrary.features(of: choice.index, in: record.id)
+                    features = Set(reading.proposals.filter(\.isRecommended).map(\.id))
+                }
+                await model.addFoundRoom(
+                    choice.index, name: choice.name, ceilingHeight: record.rooms[choice.index].room.ceilingHeight,
+                    roomType: .unspecified, closets: options.noClosets ? [] : nil, features: features)
+            }
+        }
+
+        /// `--check-feature` (decision 1378): the boxes checked in the review shown, which is read again.
+        @MainActor private static func checkFeatures(_ options: StudioLaunchOptions, model: StudioModel) async {
+            guard !options.checkFeatures.isEmpty else { return }
+            model.setRoomUpdateFeatures(options.checkFeatures, included: true)
+            await model.waitForRoomUpdate()
+        }
+
         /// `--update-from` (decision 1048): the made-up sample layouts saved into the room `--add-found` added, the newer
         /// plan imported, and the review of the room it updates opened and read; with `--apply-update`, applied.
         @MainActor static func reviewUpdate(from after: URL, _ options: StudioLaunchOptions, model: StudioModel) async {
@@ -1215,6 +1244,7 @@
             model.selectFoundRoom(match.foundIndex)
             model.openRoomUpdate(foundRoom: match.foundIndex, slug: match.slug, how: match.how)
             await model.waitForRoomUpdate()
+            await checkFeatures(options, model: model)
             if options.applyUpdate { await model.applyRoomUpdate() }
         }
 

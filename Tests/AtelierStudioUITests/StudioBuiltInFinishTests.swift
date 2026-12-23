@@ -306,5 +306,27 @@
             #expect(
                 !FeatureHighlight.dash(isOverhead: true).isEmpty && FeatureHighlight.dash(isOverhead: false).isEmpty)
         }
+
+        /// `--built-in-finish` finishes its feature's kind in its run, and `--finish-sheet built-ins@…` opens the row
+        /// that holds the feature, at another scope when given one (decision 1378).
+        @Test func aLaunchFinishesAKindAndOpensItsSheet() async throws {
+            let model = try await open()
+            let launch = try #require(BuiltInFinishLaunch("wallCabinet-1=#f2efe6"))
+            await model.applyLaunchBuiltInFinishes([launch])
+            #expect(model.notice == nil && model.finishSheet == nil)
+            #expect(try row("wallCabinet", in: model).body == .one(launch.finish))
+            let line = try house.store(forRoom: "dining-cabinets").history().last?.roomAnswer
+            #expect(
+                line
+                    == .featureFinishes(
+                        featureIDs: ["wallCabinet-1", "wallCabinet-2", "wallCabinet-3"], body: .set(launch.finish),
+                        counter: .keep))
+            model.openLaunchBuiltInSheet(featureID: "baseCabinet-2", reach: nil)
+            #expect(try openScope(model).reach == .kindInRun)
+            model.closeFinishSheet()
+            model.openLaunchBuiltInSheet(featureID: "baseCabinet-2", reach: .run)
+            #expect(try openScope(model).featureIDs.count == 8)
+            #expect(model.finishSheet?.builtIn?.form == nil)
+        }
     }
 #endif
