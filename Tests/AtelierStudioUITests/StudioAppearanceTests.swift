@@ -175,16 +175,20 @@
             #expect(model.designerSheet?.considerAppearance == false)
         }
 
-        /// `--consider-appearance`, `--suggest-finishes`, `--critique-sheet` and `--show-designed` (decision 1273).
-        @Test func launchFlagsSetTheBoxesAndShowTheResult() async throws {
-            let script = ["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"]
+        private let script = ["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"]
+
+        /// `--consider-appearance` and `--suggest-finishes` (decision 1273).
+        @Test func launchFlagsSetTheDesignerBoxes() async throws {
             let designer = StandIn([:])
-            let critic = RecordingCritic()
-            let model = try await open(designer: designer, critic: critic)
-            let sheet = try StudioLaunchOptions.parse(
-                script + ["--designer-sheet", "--consider-appearance", "off", "--suggest-finishes"])
-            await StudioLaunch.launchDesigner(sheet, model: model)
+            let model = try await open(designer: designer)
+            let off = try StudioLaunchOptions.parse(script + ["--designer-sheet", "--consider-appearance", "off"])
+            await StudioLaunch.launchDesigner(off, model: model)
             #expect(model.designerSheet?.considerAppearance == false)
+            #expect(model.designerSheet?.suggestFinishes == false)
+            model.dismissDesigner()
+            let suggest = try StudioLaunchOptions.parse(script + ["--designer-sheet", "--suggest-finishes"])
+            await StudioLaunch.launchDesigner(suggest, model: model)
+            #expect(model.designerSheet?.considerAppearance == true)
             #expect(model.designerSheet?.suggestFinishes == true)
             #expect(designer.receivedCalls.isEmpty)
             model.dismissDesigner()
@@ -193,8 +197,12 @@
             await StudioLaunch.launchDesigner(plain, model: model)
             #expect(model.designerSheet?.considerAppearance == true)
             #expect(model.designerSheet?.suggestFinishes == false)
-            model.dismissDesigner()
+        }
 
+        /// `--consider-appearance`, `--critique-sheet` and `--show-designed` (decision 1273).
+        @Test func launchFlagsSetTheCritiqueBoxAndShowTheResult() async throws {
+            let critic = RecordingCritic()
+            let model = try await open(critic: critic)
             let critique = script + ["--critique", "good,no-lamps"]
             let open = try StudioLaunchOptions.parse(critique + ["--critique-sheet", "--consider-appearance", "off"])
             await StudioLaunch.launchCritique(open, variants: ["good", "no-lamps"], model: model)

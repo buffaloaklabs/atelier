@@ -1005,6 +1005,20 @@
             }
         }
 
+        /// Suggesting finishes sends the room's appearance whatever the Consider box says, so off would say nothing.
+        @Test func suggestFinishesRefusesConsiderAppearanceOff() throws {
+            for mode in ["--designer-sheet", "--design"] {
+                let launch = Self.scripted + [mode, "--suggest-finishes", "--consider-appearance"]
+                #expect(
+                    throws: StudioLaunchOptions.ParseError.conflicting(
+                        "--consider-appearance off", "--suggest-finishes")
+                ) {
+                    try StudioLaunchOptions.parse(launch + ["off"])
+                }
+                #expect(try StudioLaunchOptions.parse(launch + ["on"]).considerAppearance == true)
+            }
+        }
+
         @Test func considerAppearanceParsesOnAndOff() throws {
             for mode in [["--designer-sheet"], ["--design"], ["--critique", "good,no-lamps"]] {
                 let launch = Self.scripted + mode

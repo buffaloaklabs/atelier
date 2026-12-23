@@ -550,7 +550,8 @@
         /// `--design-script`, so a screenshot never calls a model, exclude each other and every other mode or sheet,
         /// and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
         /// `--designer-sheet`, as does `--suggest-finishes`, since the Critique sheet has no such box, while
-        /// `--consider-appearance` takes `--critique` too; `--show-designed` needs `--design`; `--critique` takes two or
+        /// `--consider-appearance` takes `--critique` too, and its `off` refuses `--suggest-finishes`, which sends the
+        /// room's appearance anyway; `--show-designed` needs `--design`; `--critique` takes two or
         /// more layouts; `--critique-result` and `--critique-sheet` need `--critique` and exclude each other; `--now`
         /// needs `--design-script`; and `--design-script` needs `--fixture-house`, never `--house`, so its made-up layouts
         /// and records never reach a real house (decision 385).
@@ -581,6 +582,9 @@
             }
             if considerAppearance != nil && modes.isEmpty {
                 throw .conflicting("--consider-appearance", "without --design, --designer-sheet or --critique")
+            }
+            if considerAppearance == false && suggestFinishes {
+                throw .conflicting("--consider-appearance off", "--suggest-finishes")
             }
             if showDesigned && !design { throw .conflicting("--show-designed", "without --design") }
             if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
