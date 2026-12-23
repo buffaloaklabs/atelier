@@ -524,7 +524,7 @@ struct RoomUpdatePlanTests {
             path: "/closets/1/outline", problem: "reaches into closet 'closet-1' by more than 0.02 m")
         #expect(
             RoomUpdatePlan.closetReason([overlap])
-                == "its outline reaches into closet 'closet-1' by more than 0.02 m")
+                == "its outline reaches into closet 'closet-1' by more than 0′ 1″")
     }
 
     @Test func updateNeverSilentlyLosesACloset() throws {

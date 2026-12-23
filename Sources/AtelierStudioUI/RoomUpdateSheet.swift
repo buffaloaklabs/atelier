@@ -36,7 +36,7 @@
                     .frame(maxWidth: .infinity, minHeight: 120)
                 }
                 if let problem = state.problem {
-                    Text(problem)
+                    Text(ProblemText.inFeet(problem))
                         .font(.callout)
                         .foregroundStyle(colors.problem)
                         .fixedSize(horizontal: false, vertical: true)

@@ -42,9 +42,10 @@
             closetSheet = ClosetSheetState(id: UUID(), slug: slug, room: room, openingID: openingID, wallID: wallID)
         }
 
-        /// Opens the sheet to change the closet `closetID`; nothing when the room has no such closet.
-        func openClosetSheet(changing closetID: String) {
-            guard let (slug, room) = roomForClosetSheet(), room.closet(closetID) != nil else { return }
+        /// Opens the sheet to change the closet `closetID` of the room `slug`; nothing when the sheet would open over
+        /// another room, whose closet of that ID is not the one meant, or when the room has no such closet.
+        func openClosetSheet(changing closetID: String, ofRoom slug: String) {
+            guard let (open, room) = roomForClosetSheet(), open == slug, room.closet(closetID) != nil else { return }
             closetSheet = ClosetSheetState(id: UUID(), slug: slug, room: room, closetID: closetID)
         }
 

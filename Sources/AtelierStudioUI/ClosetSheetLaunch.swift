@@ -70,7 +70,8 @@
             let earlier = notice
             let room = session?.room.room
             switch launch.action {
-            case .change(let closetID): openClosetSheet(changing: closetID)
+            case .change(let closetID):
+                if let slug = selectedRoom { openClosetSheet(changing: closetID, ofRoom: slug) }
             case .add:
                 if let target = launch.target, room?.wall(target) != nil {
                     openClosetSheet(onWall: target)

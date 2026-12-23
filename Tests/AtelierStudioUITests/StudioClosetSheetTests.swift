@@ -89,7 +89,7 @@
         @Test func changingAClosetWritesSetClosetAndMakesItAnnotated() async throws {
             let model = await model(room: "bedroom-closets")
             #expect(try room("bedroom-closets").closet("closet-1")?.origin != .annotated)
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             let answer = try answer(model) {
                 $0.name = "Linen closet"
                 $0.depth.text = "3′ 0″"
@@ -108,7 +108,7 @@
         @Test func aChangeThatStrandsAnItemWritesNothing() async throws {
             let model = await model(room: "bedroom-closets")
             let before = try room("bedroom-closets")
-            model.openClosetSheet(changing: "closet-2")
+            model.openClosetSheet(changing: "closet-2", ofRoom: "bedroom-closets")
             let answer = try answer(model) { $0.depth.text = "0.61 m" }
             #expect(await model.saveCloset(answer) == false)
             #expect(try room("bedroom-closets") == before)
@@ -141,7 +141,7 @@
         /// The fields hold the closet as it was, so saving them again would undo the other change.
         @Test func aClosetChangedElsewhereClosesItsSheet() async throws {
             let model = await model(room: "bedroom-closets")
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             let answer = try answer(model) { $0.depth.text = "3′ 0″" }
             var renamed = try #require(try room("bedroom-closets").closet("closet-1"))
             renamed.name = "Linen closet"
@@ -173,7 +173,7 @@
         @Test func aRefusedAnswerIsSaidInWords() async throws {
             let model = await model(room: "bedroom-closets")
             let before = try room("bedroom-closets")
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             var closet = try #require(before.closet("closet-1"))
             closet.outline = closet.outline.map { $0 + Vec2(x: -1, z: 0) }
             #expect(await model.saveCloset(.setCloset(closet)) == false)
@@ -189,7 +189,7 @@
             low.closets?[0].ceilingHeight = 1.9
             try ContractCoding.encoder.encode(low).write(to: file)
             let model = await model(room: "bedroom-closets")
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             let opened = try form(model)
             #expect(
                 opened.problem(in: try #require(model.closetSheet?.room))
@@ -203,7 +203,7 @@
         /// The store's own words name the file it cannot read.
         @Test func aRoomThatCannotBeReadIsSaidWithNoPath() async throws {
             let model = await model(room: "bedroom-closets")
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             let answer = try answer(model) { $0.name = "Linen closet" }
             let file = try house.store(forRoom: "bedroom-closets").url.appending(path: "room.json")
             try Data("not a room".utf8).write(to: file)
@@ -215,7 +215,7 @@
         /// The sheet shows what its own save was refused for, never an older notice.
         @Test func theSheetShowsOnlyAReasonItsSaveGave() async throws {
             let model = await model(room: "bedroom-closets")
-            model.openClosetSheet(changing: "closet-2")
+            model.openClosetSheet(changing: "closet-2", ofRoom: "bedroom-closets")
             let stranding = try answer(model) { $0.depth.text = "0.61 m" }
             model.notice = .init(message: "Something else.")
             model.isRenamingHouse = true
@@ -236,7 +236,7 @@
             let before = try store.room()
             let lines = try store.history().count
             #expect(before.closet("closet-1")?.origin != .annotated)
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             #expect(await model.saveCloset(try answer(model)))
             #expect(model.closetSheet == nil && model.notice == nil)
             #expect(try store.room() == before)
@@ -248,7 +248,7 @@
         func aSheetGoneWhileItsSaveWaitsWritesNothing(isReplaced: Bool) async throws {
             let model = await model(room: "bedroom-closets")
             let before = try room("bedroom-closets")
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             let answer = try answer(model) { $0.name = "Linen closet" }
             // Each runs at once to where it waits, so nothing here gives up the main actor before the sheet is gone.
             let edit = Task.immediate { await model.apply(.lock(itemID: "bed-1")) }
@@ -295,7 +295,7 @@
             model.selectRoom("bedroom-closets")
             model.selectVariant("good")
             await model.waitForVariants()
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             let isSaved = await model.saveCloset(try answer(model) { $0.name = "Linen closet" })
             #expect(isSaved == !isUnreadable)
             let words = "The closet was saved, but its history line may be missing."
@@ -314,7 +314,7 @@
             model.selectVariant("good")
             await model.waitForVariants()
             #expect(model.sessions.count == 2)
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             #expect(await model.saveCloset(try answer(model) { $0.name = "Linen closet" }))
             let stored = try room("bedroom-closets")
             #expect(model.sessions.values.map(\.room.room) == [stored, stored])
@@ -322,7 +322,7 @@
 
         @Test func noClosetAnswerEntersTheUndoStack() async throws {
             let model = await model(room: "bedroom-closets")
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             #expect(await model.saveCloset(try answer(model) { $0.name = "Linen closet" }))
             #expect(model.session?.canUndo == false)
             await model.undo()
@@ -372,10 +372,10 @@
             let value = UnconfirmedValue.closetCeiling(closetID: "closet-1")
             #expect(model.annotation?.unconfirmed.contains(value) == true)
             // A new name alone settles nothing.
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "upper-hall")
             #expect(await model.saveCloset(try answer(model) { $0.name = "Coats" }))
             #expect(model.annotation?.unconfirmed.contains(value) == true)
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "upper-hall")
             #expect(await model.saveCloset(try answer(model) { $0.ceiling.text = "7′ 6″" }))
             #expect(model.annotation?.unconfirmed.contains(value) == false)
             #expect(model.importLibrary.pending(forRoom: "upper-hall").unconfirmed.contains(value) == false)
@@ -387,7 +387,7 @@
             let model = await model(room: "living-rect")
             model.annotateRoom("bedroom-closets", row: "closet-closet-2")
             #expect(model.canEditClosets)
-            model.openClosetSheet(changing: "closet-2")
+            model.openClosetSheet(changing: "closet-2", ofRoom: "bedroom-closets")
             #expect(model.closetSheet?.slug == "bedroom-closets")
             #expect(model.closetSheet?.room == model.annotation?.room)
             #expect(await model.saveCloset(try answer(model) { $0.name = "Wardrobe" }))
@@ -395,7 +395,7 @@
             #expect(model.annotation?.selectedRow == "closet-closet-2")
             #expect(try room("living-rect").closets == nil)
             // Leaving the import mode takes the sheet with it.
-            model.openClosetSheet(changing: "closet-2")
+            model.openClosetSheet(changing: "closet-2", ofRoom: "bedroom-closets")
             #expect(model.closetSheet != nil)
             model.endImport()
             #expect(model.closetSheet == nil)
@@ -513,8 +513,30 @@
             model.openClosetSheet(onWall: "wall-1")
             #expect(model.closetSheet?.openingID == nil && model.closetSheet?.wallID == "wall-1")
             model.closeClosetSheet()
-            model.openClosetSheet(changing: "closet-9")
+            model.openClosetSheet(changing: "closet-9", ofRoom: "bedroom-closets")
             #expect(model.closetSheet == nil)
+        }
+
+        /// Change… names its closet's room, so one pressed as the window went on to another room never opens over that
+        /// room's closet of the same ID (decision 1456).
+        @Test func changeForARoomNoLongerOpenOpensNothing() async throws {
+            let living = try room("living-rect")
+            let form = ClosetForm.adding(to: living, behind: nil, onWall: "wall-2")
+            try writeElsewhere(try #require(form.answer(in: living)), to: "living-rect")
+            #expect(try room("living-rect").closet("closet-1") != nil)
+            let model = await model(room: "bedroom-closets")
+            model.selectRoom("living-rect")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
+            #expect(model.closetSheet == nil)
+            model.openClosetSheet(changing: "closet-1", ofRoom: "living-rect")
+            #expect(model.closetSheet?.slug == "living-rect")
+            model.closeClosetSheet()
+            model.selectRoom("bedroom-closets")
+            await model.waitForVariants()
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
+            #expect(model.closetSheet?.slug == "bedroom-closets")
         }
 
         /// A queued change of the room's type would leave the sheet over a room that is no longer the stored one.
@@ -523,12 +545,12 @@
             // The edit runs at once to where it waits for its commit.
             let edit = Task.immediate { await model.apply(.lock(itemID: "bed-1")) }
             #expect(model.queuedCommitCount == 1)
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             #expect(model.closetSheet == nil)
             #expect(model.notice?.message == ClosetText.editBeingSaved)
             _ = await edit.value
             await model.waitForQueuedCommits()
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             #expect(model.closetSheet?.closetID == "closet-1")
         }
 
@@ -572,7 +594,7 @@
             model.selectAdjacentVariant(1)
             #expect(model.activeVariant == "good")
             // A second Add or Change… leaves the open one alone.
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             #expect(model.closetSheet == sheet)
             model.closeClosetSheet()
             #expect(model.canRenameHouse && model.canRepair)
@@ -649,7 +671,11 @@
             let model = await model(room: "bedroom-closets")
             layOut(StudioWindow(model: model))
             for closetID in [nil, "closet-1", "closet-2"] {
-                if let closetID { model.openClosetSheet(changing: closetID) } else { model.openClosetSheet() }
+                if let closetID {
+                    model.openClosetSheet(changing: closetID, ofRoom: "bedroom-closets")
+                } else {
+                    model.openClosetSheet()
+                }
                 layOut(ClosetSheet(model: model, state: try #require(model.closetSheet)))
                 model.previewCloset(try form(model))
                 layOut(StudioWindow(model: model))
@@ -658,7 +684,7 @@
             let session = try #require(model.session)
             layOut(ClosetsList(room: session.room.room, layout: session.layout) { _ in })
             model.annotateRoom("bedroom-closets", row: "closetDoor-1")
-            model.openClosetSheet(changing: "closet-1")
+            model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
             model.previewCloset(try form(model))
             layOut(StudioWindow(model: model))
         }

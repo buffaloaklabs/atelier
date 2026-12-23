@@ -553,7 +553,7 @@ public struct RoomUpdatePlan: Sendable {
             case "openingIDs": "it"
             default: "its outline"
             }
-        return "\(part) \(issue.problem)"
+        return "\(part) \(ProblemText.inFeet(issue.problem))"
     }
 
     /// The walls' changes, old walls first in the old room's order, then the walls added.

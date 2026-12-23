@@ -8,6 +8,11 @@ import Foundation
 public enum DoorText {
     public enum Hand: Sendable, Equatable { case left, right }
 
+    /// The label of a length measured along a wall from its start, and the note that says where one stands to read it
+    /// (decision 1456).
+    public static let fromWallStart = "From the wall's right end"
+    public static let wallSide = "Seen from inside the room, facing the wall."
+
     /// The hinge end as seen from inside the room facing the door.
     public static func hand(of hinge: DoorSwing.Hinge) -> Hand {
         hinge == .nearStart ? .right : .left

@@ -19,6 +19,17 @@ struct RoomUpdaterTests {
             features: Dictionary(uniqueKeysWithValues: first.plan.proposals.map { ($0.id, $0.isRecommended) }))
     }
 
+    /// Validation writes meters; the review shows feet and inches (decision 1456).
+    @Test func theReviewsProblemsAreInFeet() throws {
+        let fixture = try UpdateTestHouse.make()
+        defer { fixture.remove() }
+        var review = try review(fixture)
+        review.plan.issues = [ValidationIssue(path: "/ceilingHeight", problem: "is 1.93 m, below 2.03 m")]
+        let problems = try #require(RoomUpdateText.sections(review).first)
+        #expect(problems.label == "Problems")
+        #expect(problems.parts == ["/ceilingHeight: is 6′ 4″, below 6′ 8″"])
+    }
+
     @Test func anUpdateReplacesTheRoomInPlaceAndAddsTheRepairedVariant() throws {
         let fixture = try UpdateTestHouse.make()
         defer { fixture.remove() }

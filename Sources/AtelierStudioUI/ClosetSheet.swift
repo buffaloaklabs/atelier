@@ -121,7 +121,8 @@
                         Text("\(wall.id) · \(Length.feetAndInches(wall.length))").tag(wall.id)
                     }
                 }
-                length("From the wall's start", newDoor(\.offset))
+                length(DoorText.fromWallStart, newDoor(\.offset))
+                note(DoorText.wallSide)
                 length("Door width", newDoor(\.width))
                 if let note = form.newDoorNote(in: room) { self.note(note) }
                 if let note = form.blockedDoorNote(in: room) { self.note(note) }

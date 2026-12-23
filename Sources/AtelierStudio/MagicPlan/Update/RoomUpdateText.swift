@@ -60,7 +60,7 @@ public enum RoomUpdateText {
         let plan = review.plan
         var sections: [Section] = []
         if !plan.issues.isEmpty {
-            sections.append(Section(label: "Problems", parts: plan.issues.map(\.description)))
+            sections.append(Section(label: "Problems", parts: plan.issues.map { ProblemText.inFeet($0.description) }))
         }
         let layouts = Section(label: "Layouts", parts: layoutsChecked ? review.layouts.map(layout) : ["checking…"])
         if plan.isRereading {
