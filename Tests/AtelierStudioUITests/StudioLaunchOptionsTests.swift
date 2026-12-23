@@ -985,6 +985,67 @@
                 try StudioLaunchOptions.parse(script + ["--design", "--designer-sheet"])
             }
         }
+
+        // MARK: The appearance boxes (decision 1273)
+
+        private static let scripted = ["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"]
+
+        /// Only the Designer sheet has the Suggest box, so a critique refuses the flag rather than ignore it.
+        @Test func suggestFinishesNeedsADesignerLaunch() throws {
+            for mode in ["--designer-sheet", "--design"] {
+                #expect(try StudioLaunchOptions.parse(Self.scripted + [mode, "--suggest-finishes"]).suggestFinishes)
+                #expect(try !StudioLaunchOptions.parse(Self.scripted + [mode]).suggestFinishes)
+            }
+            let refusal = StudioLaunchOptions.ParseError.conflicting(
+                "--suggest-finishes", "without --design or --designer-sheet")
+            for arguments in [[], ["--critique", "good,no-lamps"]] {
+                #expect(throws: refusal) {
+                    try StudioLaunchOptions.parse(Self.scripted + arguments + ["--suggest-finishes"])
+                }
+            }
+        }
+
+        @Test func considerAppearanceParsesOnAndOff() throws {
+            for mode in [["--designer-sheet"], ["--design"], ["--critique", "good,no-lamps"]] {
+                let launch = Self.scripted + mode
+                #expect(try StudioLaunchOptions.parse(launch).considerAppearance == nil)
+                for (text, value) in [("on", true), ("off", false)] {
+                    let options = try StudioLaunchOptions.parse(launch + ["--consider-appearance", text])
+                    #expect(options.considerAppearance == value)
+                }
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--consider-appearance", "yes")) {
+                    try StudioLaunchOptions.parse(launch + ["--consider-appearance", "yes"])
+                }
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting(
+                    "--consider-appearance", "without --design, --designer-sheet or --critique")
+            ) {
+                try StudioLaunchOptions.parse(Self.scripted + ["--consider-appearance", "on"])
+            }
+        }
+
+        /// `--critique-sheet` leaves the sheet open in place of starting the critique, so it has no result to show.
+        @Test func critiqueSheetNeedsACritiqueAndHasNoResult() throws {
+            let critique = Self.scripted + ["--critique", "good,no-lamps"]
+            #expect(try StudioLaunchOptions.parse(critique + ["--critique-sheet"]).critiqueSheet)
+            #expect(try !StudioLaunchOptions.parse(critique).critiqueSheet)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--critique-sheet", "without --critique")) {
+                try StudioLaunchOptions.parse(Self.scripted + ["--critique-sheet"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--critique-sheet", "--critique-result")) {
+                try StudioLaunchOptions.parse(critique + ["--critique-sheet", "--critique-result"])
+            }
+        }
+
+        @Test func showDesignedNeedsADesign() throws {
+            #expect(try StudioLaunchOptions.parse(Self.scripted + ["--design", "--show-designed"]).showDesigned)
+            #expect(try !StudioLaunchOptions.parse(Self.scripted + ["--design"]).showDesigned)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--show-designed", "without --design")) {
+                try StudioLaunchOptions.parse(Self.scripted + ["--designer-sheet", "--show-designed"])
+            }
+        }
+
         @Test func parsesACritique() throws {
             let options = try StudioLaunchOptions.parse([
                 "app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json", "--critique",

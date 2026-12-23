@@ -200,10 +200,21 @@
         var designStyles: [String?]?
         /// `--design-method <intent|direct>`
         var designMethod: DesignPath?
+        /// `--consider-appearance <on|off>`: the Designer or Critique sheet's "Consider the room's finishes and coverings"
+        /// box, as the sheet opens it when absent (decision 1273).
+        var considerAppearance: Bool?
+        /// `--suggest-finishes`: check the Designer sheet's "Suggest wall and floor colors" (decision 1273).
+        var suggestFinishes = false
+        /// `--show-designed`: with `--design`, select the first layout the run saved, as a click on its card would, so a
+        /// screenshot shows what it proposes (decision 1273).
+        var showDesigned = false
         /// `--now <ISO 8601>`: the clock a run names its layouts by, and the date of `--ignore-finding`'s ignores.
         var now: Date?
         /// `--critique <variant,variant,…>`: start a critique of these layouts at launch.
         var critique: [String]?
+        /// `--critique-sheet`: with `--critique`, leave the Critique sheet open with those layouts checked in place of
+        /// starting the critique (decision 1273).
+        var critiqueSheet = false
         /// `--critique-result`: open the critique's result sheet when it ends.
         var critiqueResult = false
         /// `--send-to-vision-pro`: open the Send sheet over the layout at launch (decision 393).
@@ -538,7 +549,9 @@
         /// The designer's options (decision 376): `--design`, `--designer-sheet` and `--critique` need
         /// `--design-script`, so a screenshot never calls a model, exclude each other and every other mode or sheet,
         /// and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
-        /// `--designer-sheet`; `--critique` takes two or more layouts; `--critique-result` needs `--critique`; `--now`
+        /// `--designer-sheet`, as does `--suggest-finishes`, since the Critique sheet has no such box, while
+        /// `--consider-appearance` takes `--critique` too; `--show-designed` needs `--design`; `--critique` takes two or
+        /// more layouts; `--critique-result` and `--critique-sheet` need `--critique` and exclude each other; `--now`
         /// needs `--design-script`; and `--design-script` needs `--fixture-house`, never `--house`, so its made-up layouts
         /// and records never reach a real house (decision 385).
         func checkDesignerOptions() throws(ParseError) {
@@ -564,9 +577,16 @@
                 if designBrief != nil { throw .conflicting("--design-brief", "without --design or --designer-sheet") }
                 if designStyles != nil { throw .conflicting("--design-styles", "without --design or --designer-sheet") }
                 if designMethod != nil { throw .conflicting("--design-method", "without --design or --designer-sheet") }
+                if suggestFinishes { throw .conflicting("--suggest-finishes", "without --design or --designer-sheet") }
             }
+            if considerAppearance != nil && modes.isEmpty {
+                throw .conflicting("--consider-appearance", "without --design, --designer-sheet or --critique")
+            }
+            if showDesigned && !design { throw .conflicting("--show-designed", "without --design") }
             if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
             if critiqueResult && critique == nil { throw .conflicting("--critique-result", "without --critique") }
+            if critiqueSheet && critique == nil { throw .conflicting("--critique-sheet", "without --critique") }
+            if critiqueSheet && critiqueResult { throw .conflicting("--critique-sheet", "--critique-result") }
             if now != nil && designScript == nil && listingInbox == nil && importPath == nil && ignoreFindings.isEmpty {
                 throw .conflicting("--now", "without --design-script, --listing-inbox, --import or --ignore-finding")
             }
@@ -953,6 +973,12 @@
                     let text = try value(for: argument)
                     guard let method = DesignPath(rawValue: text) else { throw .invalidValue(argument, text) }
                     options.designMethod = method
+                case "--consider-appearance":
+                    let text = try value(for: argument)
+                    guard ["on", "off"].contains(text) else { throw .invalidValue(argument, text) }
+                    options.considerAppearance = text == "on"
+                case "--suggest-finishes": options.suggestFinishes = true
+                case "--show-designed": options.showDesigned = true
                 case "--now":
                     let text = try value(for: argument)
                     guard let date = ISO8601DateFormatter().date(from: text) else {
@@ -962,6 +988,7 @@
                 case "--critique":
                     let text = try value(for: argument)
                     options.critique = text.split(separator: ",").map(String.init)
+                case "--critique-sheet": options.critiqueSheet = true
                 case "--critique-result": options.critiqueResult = true
                 case "--send-to-vision-pro": options.sendToVisionPro = true
                 case "--spatial-preview":

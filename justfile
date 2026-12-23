@@ -442,6 +442,13 @@ mac-app-shots:
         # The same over the made-up suggestion index: each saved card's products and their total (decision 1234).
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed-products --fixture-house "$house" --room living-rect --layout good --design-script "$script" --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z
+        # The appearance boxes over made-up finishes (decision 1273): the Designer sheet with both boxes, a run whose
+        # Japandi layout proposes a floor and walls, selected so the inspector's Proposed rows show, and the Critique
+        # sheet with Consider.
+        finishes_script="$PWD/Fixtures/studio/design-script-finishes.json"
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designer-appearance --fixture-house "$house" --room living-rect --layout style-japandi --finishes "$PWD/Fixtures/studio/finishes.json" --design-script "$finishes_script" --designer-sheet --suggest-finishes --design-brief "$brief" --design-styles japandi,none
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed-finishes --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --design-script "$finishes_script" --design --suggest-finishes --show-designed --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique-appearance --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --design-script "$finishes_script" --critique good,no-lamps,style-japandi --critique-sheet
         # The designer conversation over a made-up script (decision 1218): no model call and no ledger entry. The script
         # adds the made-up Cove Sofa to the fixture house, and an empty suggestion index stands in for the owner's.
         mkdir -p build/conversation-shot-data

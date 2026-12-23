@@ -174,6 +174,45 @@
             #expect(model.designerSheet?.considerAppearance == false)
         }
 
+        /// `--consider-appearance`, `--suggest-finishes`, `--critique-sheet` and `--show-designed` (decision 1273).
+        @Test func launchFlagsSetTheBoxesAndShowTheResult() async throws {
+            let script = ["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"]
+            let designer = StandIn([:])
+            let critic = RecordingCritic()
+            let model = try await open(designer: designer, critic: critic)
+            let sheet = try StudioLaunchOptions.parse(
+                script + ["--designer-sheet", "--consider-appearance", "off", "--suggest-finishes"])
+            await StudioLaunch.launchDesigner(sheet, model: model)
+            #expect(model.designerSheet?.considerAppearance == false)
+            #expect(model.designerSheet?.suggestFinishes == true)
+            #expect(designer.receivedCalls.isEmpty)
+            model.dismissDesigner()
+            // With neither flag, the boxes open as they would for the owner.
+            let plain = try StudioLaunchOptions.parse(script + ["--designer-sheet"])
+            await StudioLaunch.launchDesigner(plain, model: model)
+            #expect(model.designerSheet?.considerAppearance == true)
+            #expect(model.designerSheet?.suggestFinishes == false)
+            model.dismissDesigner()
+
+            let critique = script + ["--critique", "good,no-lamps"]
+            let open = try StudioLaunchOptions.parse(critique + ["--critique-sheet", "--consider-appearance", "off"])
+            await StudioLaunch.launchCritique(open, variants: ["good", "no-lamps"], model: model)
+            #expect(model.critiqueSheet?.checked == ["good", "no-lamps"])
+            #expect(model.critiqueSheet?.considerAppearance == false)
+            #expect(critic.calls.isEmpty)
+            model.dismissCritique()
+            let run = try StudioLaunchOptions.parse(critique)
+            await StudioLaunch.launchCritique(run, variants: ["good", "no-lamps"], model: model)
+            #expect(model.critiqueSheet == nil)
+            #expect(critic.calls.count == 1)
+
+            let shown = try StudioLaunchOptions.parse(
+                script + ["--design", "--design-brief", "Movies.", "--design-styles", "none", "--show-designed"])
+            await StudioLaunch.launchDesigner(shown, model: model)
+            let saved = try #require(model.designRun?.cards.first?.variant)
+            #expect(model.activeVariant == saved)
+        }
+
         @Test func bothSheetsLayOutWithTheirBoxes() async throws {
             let model = try await open()
             func layOut<V: View>(_ view: V) {

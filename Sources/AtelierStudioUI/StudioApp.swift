@@ -822,37 +822,14 @@
                 let previous = pendingEdit
                 pendingEdit = Task {
                     await previous?.value
-                    await model.waitForVariants()
-                    model.openDesigner()
-                    await model.refreshTally()
-                    StudioLaunch.fillDesigner(options, model: model)
-                    if options.design {
-                        await model.startDesign()
-                        await model.waitForRunToSettle()
-                        // Each saved card's line over `--suggestion-script`'s index (decision 1234).
-                        await model.waitForCardProducts()
-                    }
+                    await StudioLaunch.launchDesigner(options, model: model)
                 }
             }
             if let variants = options.critique {
                 let previous = pendingEdit
                 pendingEdit = Task {
                     await previous?.value
-                    await model.waitForVariants()
-                    model.openCritique()
-                    await model.refreshTally()
-                    if model.critiqueSheet != nil {
-                        for index in model.critiqueSheet!.candidates.indices {
-                            let variant = model.critiqueSheet!.candidates[index].variant
-                            model.critiqueSheet!.candidates[index].isChecked = variants.contains(variant)
-                        }
-                        if model.critiqueSheet!.brief.isEmpty {
-                            model.critiqueSheet!.brief = "A reading corner by the window, and movies at night."
-                        }
-                    }
-                    await model.startCritique()
-                    await model.waitForRun()
-                    if options.critiqueResult { model.showCritiqueResult() }
+                    await StudioLaunch.launchCritique(options, variants: variants, model: model)
                 }
             }
             // Wall art's made-up photo or picture, after `--add` (decision 1200).
@@ -1185,7 +1162,49 @@
             }
         }
 
-        /// `--design-brief`, `--design-styles` and `--design-method` set in the Designer sheet.
+        /// `--designer-sheet` and `--design`: the sheet opened and filled, and with `--design` the run it describes
+        /// started and settled; with `--show-designed` the first layout it saved is then selected.
+        @MainActor static func launchDesigner(_ options: StudioLaunchOptions, model: StudioModel) async {
+            await model.waitForVariants()
+            model.openDesigner()
+            await model.refreshTally()
+            fillDesigner(options, model: model)
+            guard options.design else { return }
+            await model.startDesign()
+            await model.waitForRunToSettle()
+            // Each saved card's line over `--suggestion-script`'s index (decision 1234).
+            await model.waitForCardProducts()
+            if options.showDesigned, let variant = model.designRun?.cards.compactMap(\.variant).first {
+                model.selectVariant(variant)
+            }
+        }
+
+        /// `--critique`: the sheet opened with `variants` checked, and the critique it describes run to its end, unless
+        /// `--critique-sheet` leaves the sheet open.
+        @MainActor static func launchCritique(
+            _ options: StudioLaunchOptions, variants: [String], model: StudioModel
+        ) async {
+            await model.waitForVariants()
+            model.openCritique()
+            await model.refreshTally()
+            if model.critiqueSheet != nil {
+                for index in model.critiqueSheet!.candidates.indices {
+                    let variant = model.critiqueSheet!.candidates[index].variant
+                    model.critiqueSheet!.candidates[index].isChecked = variants.contains(variant)
+                }
+                if model.critiqueSheet!.brief.isEmpty {
+                    model.critiqueSheet!.brief = "A reading corner by the window, and movies at night."
+                }
+                if let consider = options.considerAppearance { model.critiqueSheet!.considerAppearance = consider }
+            }
+            guard !options.critiqueSheet else { return }
+            await model.startCritique()
+            await model.waitForRun()
+            if options.critiqueResult { model.showCritiqueResult() }
+        }
+
+        /// `--design-brief`, `--design-styles`, `--design-method`, `--consider-appearance` and `--suggest-finishes` set
+        /// in the Designer sheet.
         @MainActor private static func fillDesigner(_ options: StudioLaunchOptions, model: StudioModel) {
             guard model.designerSheet != nil else { return }
             if let brief = options.designBrief { model.designerSheet!.brief = brief }
@@ -1196,6 +1215,8 @@
                 }
             }
             if let method = options.designMethod { model.designerSheet!.path = method }
+            if let consider = options.considerAppearance { model.designerSheet!.considerAppearance = consider }
+            if options.suggestFinishes { model.designerSheet!.suggestFinishes = true }
         }
 
         /// `--update-from` (decision 1048): the made-up sample layouts saved into the room `--add-found` added, the newer
