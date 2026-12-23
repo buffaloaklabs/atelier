@@ -191,10 +191,10 @@
 
         // MARK: The sheet
 
-        /// Whether New Piece… may open its sheet: no piece sheet is up, nor the Send, finish or covering sheet
-        /// (decisions 398, 767 and 888).
+        /// Whether New Piece… may open its sheet: no piece sheet is up, nor the Send, finish, covering or closet
+        /// sheet (decisions 398, 767, 888 and 1440).
         var canOpenNewPiece: Bool {
-            pieceSheet == nil && sendState == nil && finishSheet == nil && coveringSheet == nil
+            pieceSheet == nil && sendState == nil && finishSheet == nil && coveringSheet == nil && closetSheet == nil
         }
 
         func openNewPiece() {

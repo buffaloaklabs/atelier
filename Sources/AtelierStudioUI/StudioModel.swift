@@ -538,6 +538,8 @@
         var addRoomForm: AddRoomForm?
         /// Attach to a Room as a Closet…'s question (decision 1323); `nil` when its sheet is down.
         var closetAttachRequest: ClosetAttachRequest?
+        /// Add a Closet… or Change…, over the open room or the checklist's (decision 1440); `nil` when its sheet is down.
+        var closetSheet: ClosetSheetState?
         /// The room update under review, its sheet up (decision 1048).
         var roomUpdate: RoomUpdateSheetState?
         /// The review being read off the main actor, which a newer choice cancels.
@@ -1146,6 +1148,7 @@
             cancelFindingRoom()
             closeFinishSheet()
             closeCoveringSheet()
+            closeClosetSheet()
             // Compare All follows the room: its table is built again for the room selected.
             let comparing = mode == .compareAll
             if comparing { leaveCompareAll() }
@@ -1179,6 +1182,7 @@
             cancelFindingRoom()
             closeFinishSheet()
             closeCoveringSheet()
+            closeClosetSheet()
             if mode == .compareAll { leaveCompareAll() }
             if mode == .products { leaveProducts() }
             openRoom = nil
@@ -1259,10 +1263,11 @@
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
         /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
-        /// fewer than two, during a drag, in Compare All, or while the style gallery, the finish sheet or the closet attach sheet is up.
+        /// fewer than two, during a drag, in Compare All, or while the style gallery, the finish sheet or a
+        /// closet's sheet is up.
         func selectAdjacentVariant(_ offset: Int) {
             guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery, finishSheet == nil,
-                coveringSheet == nil, closetAttachRequest == nil
+                coveringSheet == nil, closetAttachRequest == nil, closetSheet == nil
             else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
@@ -1992,7 +1997,7 @@
         var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
                 && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil && !isFindingRoom
-                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil
+                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && closetSheet == nil
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.

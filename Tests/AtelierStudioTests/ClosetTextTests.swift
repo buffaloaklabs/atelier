@@ -19,6 +19,19 @@ struct ClosetTextTests {
         #expect(ClosetText.doorDetail(closet, through: .passage) == "Passage, into closet-1")
     }
 
+    @Test func theSheetNamesADoorAndSaysARefusalInWords() throws {
+        let bedroom = try fixtureCatalog.room("bedroom-closets").validated()
+        #expect(
+            ClosetText.doorChoice(try #require(bedroom.opening("closetDoor-1"))) == "closetDoor-1 · 5′ 0″ on wall-3")
+        // Validation's words name a path and meters.
+        let issue = ValidationIssue(path: "/closets/0/outline", problem: "is 1.93 m from the room")
+        #expect(ClosetText.refusal(.invalid([issue])) == ClosetText.cannotBeSaved)
+        #expect(ClosetText.refusal(.unknownElement("door-9")) == "The room has no 'door-9'.")
+        #expect(
+            ClosetText.layoutNoLongerFits("good")
+                == "The layout “good” would no longer fit the room, so the closet was not saved.")
+    }
+
     @Test func aProposalSaysWhatItIs() {
         let proposal = ClosetProposal(
             foundIndex: 3, closet: closet, recognized: true, ceilingUnconfirmed: false, gap: 0.12)

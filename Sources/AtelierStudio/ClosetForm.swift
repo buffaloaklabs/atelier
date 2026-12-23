@@ -169,7 +169,7 @@ public struct ClosetForm: Sendable, Equatable {
             _ = try room.answering(answer(with: closet, in: room))
             return nil
         } catch {
-            return error.description
+            return ClosetText.refusal(error)
         }
     }
 

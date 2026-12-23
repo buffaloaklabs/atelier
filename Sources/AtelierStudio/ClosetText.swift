@@ -164,6 +164,11 @@ public enum ClosetText {
         closet.map { "Change \(title($0))" } ?? "Add a Closet"
     }
 
+    /// A door the sheet offers: "closetDoor-1 · 5′ 0″ on wall-3".
+    public static func doorChoice(_ opening: Opening) -> String {
+        "\(opening.id) · \(Length.feetAndInches(opening.width)) on \(opening.wallID)"
+    }
+
     public static let leftNote = "Seen from inside the room, facing the closet."
     public static let newDoorNote =
         "The new door is \(Length.feetAndInches(RoomAnswer.standardDoorHeight)) tall. Say how it opens on the room's "
@@ -242,6 +247,20 @@ public enum ClosetText {
     public static func strands(variant: String, count: Int) -> String {
         "The layout “\(variant)” has \(count) item\(count == 1 ? "" : "s") in this closet that would no longer be inside "
             + "it. Move \(count == 1 ? "it" : "them") first."
+    }
+
+    /// Why the room refused a closet: the answer's own words, unless they are validation's, which name a path in the room's
+    /// file and give meters.
+    public static func refusal(_ error: RoomAnswerError) -> String {
+        if case .invalid = error { cannotBeSaved } else { error.description }
+    }
+
+    public static let cannotBeSaved =
+        "The closet doesn't fit the room this way, so it was not saved. Check its lengths and its door."
+
+    /// "The layout “good” would no longer fit the room, so the closet was not saved."
+    public static func layoutNoLongerFits(_ variant: String) -> String {
+        "The layout “\(variant)” would no longer fit the room, so the closet was not saved."
     }
 
     public static let changedElsewhere =
