@@ -42,11 +42,12 @@
         }
 
         private func client(
-            _ transport: any HTTPTransport, model: TripoClient.EditModel = TripoClient.editModel
+            _ transport: any HTTPTransport, model: TripoClient.EditModel = TripoClient.editModel,
+            pollInterval: Duration = .milliseconds(10), timeout: Duration = .seconds(5)
         ) -> TripoClient {
             TripoClient(
-                transport: transport, secrets: InMemorySecretStore.withMadeUpKey(), pollInterval: .milliseconds(10),
-                timeout: .seconds(5), editModel: model)
+                transport: transport, secrets: InMemorySecretStore.withMadeUpKey(), pollInterval: pollInterval,
+                timeout: timeout, editModel: model)
         }
 
         private func photo() throws -> URL {
@@ -197,6 +198,7 @@
                     _ = try await client(transport).submit(photo: photo, instruction: "Remove the books.")
                 }
                 #expect(error?.wasCharged == true, "\(String(describing: error))")
+                #expect(transport.requests.map(\.url.absoluteString) == [Self.files, Self.create])
             }
             let silent = StandInTransport([
                 Self.files: Self.response("upload"), Self.create: .body(Data(#"{"code": 0, "data": {}}"#.utf8)),
@@ -420,6 +422,175 @@
                 _ = try await client(transport).waitForEdit(Self.submitted, into: folder)
             }
             #expect(error == .ended(status: "failed"))
+        }
+
+        // MARK: Passing failures
+
+        /// Failures that say nothing about the task or the image: the next try may succeed (decision 1421).
+        private static let passing: [StandInTransport.Stub] = [
+            .failure(.unreachable("made-up reset")), .failure(.timedOut),
+            .body(Data("<html>Bad Gateway</html>".utf8), status: 502),
+            .body(Data(#"{"code": 1000, "message": "Made-up server error"}"#.utf8), status: 500),
+        ]
+
+        /// The answers to a whole paid edit, the status checks and the downloads as given.
+        private func paidEdit(
+            checks: [StandInTransport.Stub], downloads: [StandInTransport.Stub]
+        ) -> StandInTransport {
+            StandInTransport(sequences: [
+                Self.files: [Self.response("upload")], Self.create: [Self.response("edit-create")],
+                Self.task: checks, Self.image: downloads,
+            ])
+        }
+
+        private func run(_ client: TripoClient, spending: StandInSpending) async throws -> EditedPhoto {
+            try await PaidPhotoEdit.run(
+                photo: try photo(), instruction: "Remove the books.", estimate: client.estimate(), editor: client,
+                spending: spending, into: folder.appending(path: "out"))
+        }
+
+        private func count(_ url: String, in transport: StandInTransport) -> Int {
+            transport.requests.filter { $0.url.absoluteString == url }.count
+        }
+
+        @Test(arguments: [1, 5])
+        func aStatusCheckThatFailsAndThenAnswersKeepsTheEdit(failures: Int) async throws {
+            let failing = (0..<failures).map { Self.passing[$0 % Self.passing.count] }
+            let transport = paidEdit(
+                checks: failing + [Self.response("edit-running")] + failing + [Self.response("edit-success")],
+                downloads: [.body(Self.png())])
+            let spending = StandInSpending()
+            let edited = try await run(client(transport), spending: spending)
+            #expect(edited.cost.words == "$0.04" && edited.taskID == "made-up-edit-0001")
+            #expect(spending.settled.map(\.words) == ["$0.04"] && spending.released == 0)
+            #expect(count(Self.create, in: transport) == 1 && count(Self.files, in: transport) == 1)
+            #expect(count(Self.task, in: transport) == 2 * failures + 2)
+            #expect(count(Self.image, in: transport) == 1)
+        }
+
+        /// An answer that will not change ends the wait at its first check, though a later one would succeed.
+        @Test(arguments: [
+            (401, #"{"code": 1002, "message": "Made-up refusal"}"#, 1002), (404, "not found", 404),
+            (200, #"{"code": 2001, "message": "Made-up refusal"}"#, 2001),
+        ])
+        func aRefusedStatusCheckEndsTheWaitAtOnce(status: Int, body: String, code: Int) async throws {
+            let transport = StandInTransport(sequences: [
+                Self.task: [.body(Data(body.utf8), status: status), Self.response("edit-success")],
+                Self.image: [.body(Self.png())],
+            ])
+            let error = await failure { () throws(GenerationError) in
+                _ = try await client(transport).waitForEdit(Self.submitted, into: folder)
+            }
+            guard case .rejected(code, _) = error else {
+                Issue.record("expected a refusal, got \(String(describing: error))")
+                return
+            }
+            #expect(transport.requests.count == 1)
+        }
+
+        /// Checks that fail until the time is up end as a timeout, the edit still counted and never sent again.
+        @Test func checksThatOnlyFailEndAtTheTimeout() async throws {
+            let transport = paidEdit(checks: [.failure(.unreachable("made-up reset"))], downloads: [])
+            let spending = StandInSpending()
+            await #expect(throws: ListingFailure.photoEdit(.timedOut, submitted: true)) {
+                _ = try await run(client(transport, timeout: .milliseconds(100)), spending: spending)
+            }
+            #expect(spending.settled.isEmpty && spending.released == 0)
+            #expect(count(Self.create, in: transport) == 1 && count(Self.image, in: transport) == 0)
+        }
+
+        /// Tells `began` once `url` has been asked for, and otherwise answers as `answers` does.
+        private struct SignalingTransport: HTTPTransport {
+            let answers: StandInTransport
+            let url: String
+            let began: @Sendable () -> Void
+
+            func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
+                defer { if request.url.absoluteString == url { began() } }
+                return try await answers.data(for: request)
+            }
+
+            func download(
+                _ url: URL, to file: URL, maximumBytes: Int64, progress: @escaping @Sendable (Double) -> Void
+            ) async throws(TransportError) {
+                defer { if url.absoluteString == self.url { began() } }
+                try await answers.download(url, to: file, maximumBytes: maximumBytes, progress: progress)
+            }
+        }
+
+        /// The pause before the next try is a minute here, so only the cancel can end the wait.
+        @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+        func aCancelBetweenTriesIsCanceled(whileChecking: Bool) async throws {
+            let lost = StandInTransport.Stub.failure(.unreachable("made-up reset"))
+            let answers = StandInTransport([
+                Self.task: whileChecking ? lost : Self.response("edit-success"), Self.image: lost,
+            ])
+            let (begun, began) = AsyncStream.makeStream(of: Void.self)
+            let transport = SignalingTransport(
+                answers: answers, url: whileChecking ? Self.task : Self.image, began: { began.finish() })
+            let client = client(transport, pollInterval: .seconds(60), timeout: .seconds(600))
+            let out = folder.appending(path: "out")
+            let waiting = Task { () -> GenerationError? in
+                defer { began.finish() }
+                do throws(GenerationError) {
+                    _ = try await client.waitForEdit(Self.submitted, into: out)
+                    return nil
+                } catch {
+                    return error
+                }
+            }
+            for await _ in begun {}
+            waiting.cancel()
+            #expect(await waiting.value == .canceled)
+            #expect(answers.requests.count == (whileChecking ? 1 : 2))
+        }
+
+        @Test(arguments: 1..<TripoClient.editDownloadTries)
+        func aDownloadThatFailsAndThenAnswersKeepsTheEdit(failures: Int) async throws {
+            for failing in Self.passing {
+                let transport = paidEdit(
+                    checks: [Self.response("edit-success")],
+                    downloads: Array(repeating: failing, count: failures) + [.body(Self.png())])
+                let spending = StandInSpending()
+                _ = try await run(client(transport), spending: spending)
+                #expect(spending.settled.map(\.words) == ["$0.04"] && spending.released == 0)
+                #expect(count(Self.create, in: transport) == 1 && count(Self.task, in: transport) == 1)
+                let downloads = transport.requests.filter { $0.url.absoluteString == Self.image }
+                #expect(downloads.count == failures + 1)
+                #expect(downloads.allSatisfy { $0.headers["Authorization"] == nil })
+            }
+        }
+
+        /// The last try's failure is the one told, without the signed address, and the edit stays counted.
+        @Test func aDownloadIsTriedOnlySoManyTimes() async throws {
+            let transport = paidEdit(
+                checks: [Self.response("edit-success")],
+                downloads: [.failure(.unreachable("made-up reset for \(Self.image)"))])
+            let spending = StandInSpending()
+            do {
+                _ = try await run(client(transport), spending: spending)
+                Issue.record("expected a failed download")
+            } catch ListingFailure.photoEdit(.downloadFailed(let reason), submitted: true) {
+                #expect(reason.contains("made-up reset for [address]") && !reason.contains("made-up-signature"))
+            }
+            #expect(count(Self.image, in: transport) == TripoClient.editDownloadTries)
+            #expect(spending.settled.isEmpty && spending.released == 0)
+        }
+
+        @Test func aDownloadThatCannotSucceedIsTriedOnce() async throws {
+            let answers: [StandInTransport.Stub] = [
+                .declaring(length: TripoClient.maximumEditBytes + 1), .body(Data("made-up page".utf8)),
+                .body(Data(), status: 403), .failure(.canceled),
+            ]
+            for answer in answers {
+                let transport = StandInTransport(sequences: [
+                    Self.task: [Self.response("edit-success")], Self.image: [answer, .body(Self.png())],
+                ])
+                _ = await failure { () throws(GenerationError) in
+                    _ = try await client(transport).waitForEdit(Self.submitted, into: folder.appending(path: "out"))
+                }
+                #expect(count(Self.image, in: transport) == 1)
+            }
         }
     }
 #endif
