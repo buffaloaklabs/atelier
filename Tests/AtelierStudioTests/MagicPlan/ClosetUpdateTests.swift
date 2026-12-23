@@ -708,9 +708,8 @@ struct ClosetUpdateTests {
             height: 2, blocksFloor: true, origin: uid == nil ? .annotated : .detected, sourceUID: uid)
     }
 
-    @Test func aNewClosetNeverTakesAUsedID() throws {
-        var old = try found()
-        old.fixedFeatures = [closetFeature("closet-2", x: 2)]
+    /// A plan's object of the kind `closet`, with the uid `uid-built`.
+    private func closetToBuild() -> FeatureReading {
         var features = FeatureReading.none
         features.proposals = [
             FeatureProposal(
@@ -718,9 +717,15 @@ struct ClosetUpdateTests {
                 heightFromFile: true, isExact: true, placement: .placed)
         ]
         features.furnitureUIDs = ["uid-built"]
+        return features
+    }
+
+    @Test func aNewClosetNeverTakesAUsedID() throws {
+        var old = try found()
+        old.fixedFeatures = [closetFeature("closet-2", x: 2)]
         let plan = plan(
-            try old.validated(), from: try found(), reading: offering(), features: features, usedIDs: ["closet-1"],
-            choices: RoomUpdateChoices(features: ["uid-built": true]))
+            try old.validated(), from: try found(), reading: offering(), features: closetToBuild(),
+            usedIDs: ["closet-1"], choices: RoomUpdateChoices(features: ["uid-built": true]))
         #expect(plan.closets == [.added(closetID: "closet-3", foundIndex: 1)])
         #expect(plan.room.closets?.map(\.id) == ["closet-3"])
         #expect(plan.room.fixedFeatures.map(\.id) == ["closet-2", "closet-4"])
@@ -737,6 +742,24 @@ struct ClosetUpdateTests {
         let plan = plan(old, from: try found(), reading: offering())
         #expect(plan.openings.contains(.removed(openingID: "closet-1", kind: .closetDoor)))
         #expect(plan.closets == [.added(closetID: "closet-2", foundIndex: 1)])
+    }
+
+    /// A door of the room may be called `closet-1`, whether the plan still has it or not.
+    @Test(arguments: [false, true])
+    func aFeatureNeverTakesADoorsID(isGone: Bool) throws {
+        func withDoor(_ id: String) throws -> Room {
+            try found { room in
+                room.openings.append(
+                    Opening(
+                        id: id, kind: .closetDoor, wallID: "wall-1", offset: 1, width: 0.8, sillHeight: 0,
+                        height: 2.03, origin: .detected, sourceUID: "uid-old-door"))
+            }
+        }
+        let plan = plan(
+            try withDoor("closet-1"), from: isGone ? try found() : try withDoor("door-9"), features: closetToBuild(),
+            choices: RoomUpdateChoices(features: ["uid-built": true]))
+        #expect((plan.room.opening("closet-1") == nil) == isGone)
+        #expect(plan.room.fixedFeatures.map(\.id) == ["closet-2"])
     }
 
     /// The hall with `door-6` 0.1 m farther along its wall.
@@ -860,6 +883,16 @@ struct ClosetUpdateTests {
     @Test func anEmptyClosetGoneWithItsDoorsIsRemoved() throws {
         let plan = plan(try house(), from: try found(without: ["door-6", "door-7"]), reading: goneReading())
         #expect(plan.closets == [.removed(closetID: "closet-1")] && plan.dropped.isEmpty)
+    }
+
+    /// With no choice made it is MagicPlan's still, so it is dropped and named, with the furniture that stood in it.
+    @Test func aFurnishedGoneClosetWithNoPlaceIsDropped() throws {
+        let plan = plan(
+            try house(), from: try found(without: ["door-6", "door-7"]), reading: goneReading(), contents: Self.dressed)
+        let why = "door-6 and door-7 are no longer in the room"
+        #expect(plan.closets == [.dropped(closetID: "closet-1", why: why)] && canApply(plan))
+        #expect(plan.room.closets == nil && plan.dropped.map(\.what) == ["closet-1"])
+        #expect(plan.dropped.first?.sentence?.hasSuffix(" 1 item stood in it.") == true, "\(plan.dropped)")
     }
 
     /// The owner unchecked its removal, so it is theirs, and with no place it stops the update until its removal is

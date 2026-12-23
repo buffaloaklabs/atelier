@@ -47,8 +47,8 @@ struct FeatureUpdate {
         }
         let twins = twins(of: update.proposals, among: old.fixedFeatures, inPlan: reading.furnitureUIDs)
         update.bringIn(
-            twins: twins, numbers: FeatureNumbers(room: old, usedIDs: usedIDs), inPlan: reading.furnitureUIDs,
-            rereading: rereading, choices: choices)
+            twins: twins, numbers: FeatureNumbers(room: old, usedIDs: usedIDs.union(room.openings.map(\.id))),
+            inPlan: reading.furnitureUIDs, rereading: rereading, choices: choices)
         if rereading {
             for (index, feature) in old.fixedFeatures.enumerated() where !twins.values.contains(index) {
                 update.outcomes.append(.onlyInDrawingRoom(featureID: feature.id))

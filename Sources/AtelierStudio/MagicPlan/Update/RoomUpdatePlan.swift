@@ -250,7 +250,8 @@ public struct RoomUpdatePlan: Sendable {
         (before.closets ?? []).map(\.id).filter { room.closet($0) != nil }
     }
 
-    /// The IDs of the closets that stop the update: the owner's, with no place in the updated room (decision 1459).
+    /// The IDs of the closets that stop the update: those with no place in the updated room that are the owner's
+    /// (decision 1459), or gone from the plan and kept by the owner (decision 1461).
     public var blockedClosets: [String] {
         closets.compactMap { if case .blocked(let id, _) = $0 { id } else { nil } }
     }

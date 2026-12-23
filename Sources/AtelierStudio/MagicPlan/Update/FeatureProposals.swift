@@ -121,9 +121,11 @@ enum FurnitureFrame {
 struct FeatureNumbers {
     private var highest: [FixedFeature.Kind: Int] = [:]
 
-    /// `usedIDs` are the IDs used besides those of the room's features and closets.
+    /// `usedIDs` are the IDs used besides those of the room's features, closets and openings: a door may be called
+    /// `closet-1`, and a feature's kind can be `closet`.
     init(room: Room, usedIDs: Set<String> = []) {
         let ids = usedIDs.union(room.fixedFeatures.map(\.id)).union((room.closets ?? []).map(\.id))
+            .union(room.openings.map(\.id))
         for kind in FixedFeature.Kind.allCases {
             highest[kind] = ids.compactMap { RoomCorrespondence.number(in: $0, kind: kind.rawValue) }.max() ?? 0
         }
