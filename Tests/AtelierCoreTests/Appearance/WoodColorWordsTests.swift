@@ -26,6 +26,8 @@ struct WoodColorWordsTests {
         ("fumed oak", 36, 3, 7, "dark brown"),
         ("cherry", 44, 22, 26, "medium reddish brown"),
         ("mahogany", 32, 20, 17, "dark reddish brown"),
+        ("padauk", 38, 30, 16, "dark reddish brown"),
+        ("barn red stain", 30, 32, 24, "dark reddish brown"),
         ("gray-washed oak", 66, 2, 8, "light gray, slightly warm"),
         ("driftwood", 55, 3, 9, "medium gray, slightly warm"),
         ("whitewashed", 88, 2, 9, "near white, slightly warm"),
@@ -56,6 +58,13 @@ struct WoodColorWordsTests {
         // Reddish.
         (50, 17.99, 40, "medium brown"), (50, 18.01, 40, "medium reddish brown"),
         (50, 20, 54.99, "medium reddish brown"), (50, 20, 55.01, "medium brown"),
+        // A strong red that `describe` calls red.
+        (30, 45, 24.99, "dark vivid red"), (30, 45, 25.01, "dark reddish brown"),
+        (30, 34.99, 23, "dark reddish brown"), (30, 35.01, 23, "dark vivid red"),
+        // A strong red too light for wood.
+        (54.99, 45, 40, "medium reddish brown"), (55, 45, 40, "medium vivid orange"),
+        (60, 37.99, 40, "light reddish brown"), (60, 38.01, 40, "medium vivid orange"),
+        (60, 45, 54.99, "medium vivid orange"), (60, 45, 55.01, "light golden brown"),
     ])
     func wordsAtTheBandEdges(l: Double, chroma: Double, hue: Double, words: String) {
         #expect(ColorWords.describeWood(Self.color(l: l, chroma: chroma, hue: hue)) == words)
@@ -72,6 +81,16 @@ struct WoodColorWordsTests {
         #expect(ColorWords.describeWood(color) == words)
     }
 
+    /// Burgundy, coral and salmon.
+    @Test(arguments: [
+        ("#800020", "dark vivid red"), ("#E07A5F", "medium vivid orange"), ("#E88F7D", "light vivid orange"),
+    ])
+    func aStrongRedKeepsItsWords(hex: String, words: String) throws {
+        let color = try #require(LabColor(srgbHex: hex))
+        #expect(ColorWords.describe(color) == words)
+        #expect(ColorWords.describeWood(color) == words)
+    }
+
     @Test func theHuesAndChromaOfWoodEndAtTheirEdges() {
         for (chroma, hue, isWood) in [
             (30.0, 19.99, false), (30, 20.01, true), (30, 99.99, true), (30, 100.01, false),
@@ -83,7 +102,7 @@ struct WoodColorWordsTests {
     }
 
     /// From dark to light along a hue, no words come back once left, and no lightness word is darker than the last.
-    @Test(arguments: [40.0, 48, 62, 68, 74, 77], [4.0, 7, 9, 12, 18, 22, 28, 36, 45])
+    @Test(arguments: [22.0, 24, 30, 40, 48, 62, 68, 74, 77], [4.0, 7, 9, 12, 18, 22, 28, 36, 45])
     func theWordsNeverJumpBack(hue: Double, chroma: Double) {
         let ranks = ["near black", "very dark", "dark", "medium", "light", "very light", "pale", "near white"]
         var seen: [String] = []
@@ -103,9 +122,12 @@ struct WoodColorWordsTests {
     @Test func aWoodsColorIsNeverCalledYellowOrangeOrBeige() {
         var generator = SeededGenerator(seed: 1443)
         for _ in 0..<2000 {
-            let color = Self.color(
-                l: Double.random(in: 0...100, using: &generator), chroma: Double.random(in: 0..<55, using: &generator),
-                hue: Double.random(in: 20..<100, using: &generator))
+            let lightness = Double.random(in: 0...100, using: &generator)
+            let chroma = Double.random(in: 0..<55, using: &generator)
+            let hue = Double.random(in: 20..<100, using: &generator)
+            // The strong reds, which keep `describe`'s words.
+            if (hue < 25 && chroma >= 35) || (hue < 55 && lightness >= 55 && chroma >= 38) { continue }
+            let color = Self.color(l: lightness, chroma: chroma, hue: hue)
             let words = ColorWords.describeWood(color)
             #expect(!words.isEmpty && !words.contains(where: \.isNumber), "\(color): \(words)")
             // A gray and its tint are `describe`'s own words, "very light gray, slightly warm".

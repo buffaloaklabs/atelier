@@ -103,6 +103,14 @@ public enum ColorWords {
         public static let reddishHue = 55.0
         /// Chroma from which a wood's red is seen.
         public static let reddishChroma = 18.0
+        /// Hue below which a color of a chroma from `vividChroma` up is a red and not a wood's, as burgundy is: where
+        /// `describe` stops saying red.
+        public static let strongRedHue = 25.0
+        /// Lightness from which a color of a hue below `reddishHue` and a chroma from `lightRedChroma` up is not a
+        /// wood's, as coral and salmon are not: a wood that red is dark.
+        public static let lightRedLightness = 55.0
+        /// Chroma from which a color that light and that red is not a wood's.
+        public static let lightRedChroma = 38.0
         /// Chroma from which a wood is "golden".
         public static let goldenChroma = 32.0
         /// Chroma from which a brown wood is "warm". Blond is warm already.
@@ -114,9 +122,11 @@ public enum ColorWords {
     public static func describeWood(_ color: LabColor) -> String {
         let chroma = (color.a * color.a + color.b * color.b).squareRoot()
         let hue = hueDegrees(of: color)
-        guard chroma < neutralChroma || (Wood.hues.contains(hue) && chroma < Wood.maximumChroma) else {
-            return describe(color)
-        }
+        let isStrongRed =
+            (hue < Wood.strongRedHue && chroma >= vividChroma)
+            || (hue < Wood.reddishHue && color.l >= Wood.lightRedLightness && chroma >= Wood.lightRedChroma)
+        guard chroma < neutralChroma || (Wood.hues.contains(hue) && chroma < Wood.maximumChroma && !isStrongRed)
+        else { return describe(color) }
         if color.l < Wood.nearBlackLightness, chroma < Wood.nearBlackChroma { return "near black" }
         let isDark = color.l < Wood.darkLightness
         if chroma < (isDark ? neutralChroma : Wood.grayChroma) {

@@ -287,8 +287,9 @@ struct AppearanceNotesTests {
         // The built-in finish it was matched to.
         ("Dark legs", "walnut", true), ("Dark legs", "black ash", true), ("Ebonized", "ebony", true),
         ("Warm legs", "brass", false), ("Dark legs", "black metal", false), ("Pale legs", "white", false),
-        // Metal named in either wins.
-        ("Walnut-look steel", "walnut", false), ("Oak", "black metal", false),
+        // The page's own words come first, and in them a metal outweighs a wood.
+        ("Black Oak", "black metal", true), ("Oak", "black metal", true), ("Walnut-look steel", "walnut", false),
+        ("Brass", "walnut", false),
     ])
     func onlyLegsNamedAsWoodTakeWoodsWords(option: String, builtIn: String, isWood: Bool) {
         let source =
