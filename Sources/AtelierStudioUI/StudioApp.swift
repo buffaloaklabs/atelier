@@ -1257,7 +1257,7 @@
         }
 
         /// Where a launch keeps the Designer and Critique sheets' Consider box: the app's defaults, but nowhere under
-        /// `--screenshot`, so a shot shows it on whatever the owner chose, and never writes it (decision 1272).
+        /// `--screenshot`, so a shot shows it on, whatever the owner chose, and never writes it (decision 1272).
         static func appearanceDefaults(for options: StudioLaunchOptions, defaults: UserDefaults = .standard)
             -> UserDefaults?
         {

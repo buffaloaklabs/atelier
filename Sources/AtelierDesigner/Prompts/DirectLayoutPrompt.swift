@@ -65,7 +65,6 @@ public enum DirectLayoutPrompt {
 
     /// The answer format as JSON Schema: `LayoutProposal`'s generation schema, whose guides the model reads, with
     /// sorted keys. The session sends the model this schema with every call.
-    /// keys. The session sends the model this schema with every call.
     public static var schemaText: String {
         schemaText(coverings: false)
     }
@@ -92,7 +91,6 @@ public enum DirectLayoutPrompt {
     /// for byte, whatever the brief's `profileID`, and with no `keptPieces` the sections are the ones before kept
     /// pieces' styles existed. With `appearance` `nil` or empty, they are the ones before the room's appearance could
     /// be told.
-    /// existed. With `appearance` `nil` or empty, they are the ones before the room's appearance could be told.
     public static func sections(
         room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false,
         finishes: Bool = false, keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil

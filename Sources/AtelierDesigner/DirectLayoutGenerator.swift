@@ -28,9 +28,9 @@ public struct DirectLayoutGenerator: Sendable {
     public var playbook: Playbook?
     /// Whether to ask the model for window coverings (`CoveringsPromptSection`).
     public var coverings: Bool
-    /// Whether to ask the model for wall and floor finishes, in `AppearancePromptSection.proposalSection(room:selection:)`
-    /// (decision 1267). The prompt then carries the room's appearance too, from `appearance` or, without it, made from
-    /// the room (decision 1268).
+    /// Whether to ask the model for wall and floor finishes, in `AppearancePromptSection.proposalSection` (decision
+    /// 1267). The prompt then carries the room's appearance too, from `appearance` or, without it, made from the room
+    /// (decision 1268).
     public var finishes: Bool
     /// By kept item ID, its piece's style in words, which the prompt lists (decision 1065); empty by default.
     public var keptPieces: [String: KeptPieceStyle] = [:]

@@ -19,9 +19,9 @@ public struct IntentGenerator: Sendable {
     public var playbook: Playbook?
     /// Whether to ask the model for window coverings (`CoveringsPromptSection`).
     public var coverings: Bool
-    /// Whether to ask the model for wall and floor finishes, in `AppearancePromptSection.proposalSection(room:selection:)`
-    /// (decision 1267). The prompt then carries the room's appearance too, from `appearance` or, without it, made from
-    /// the room (decision 1268).
+    /// Whether to ask the model for wall and floor finishes, in `AppearancePromptSection.proposalSection` (decision
+    /// 1267). The prompt then carries the room's appearance too, from `appearance` or, without it, made from the room
+    /// (decision 1268).
     public var finishes: Bool
     /// By kept item ID, its piece's style in words, which the prompt lists (decision 1065); empty by default.
     public var keptPieces: [String: KeptPieceStyle] = [:]
@@ -189,8 +189,9 @@ extension GeneratedIntent {
     /// model's answer (`record.rawJSON`) decoded as the type the call asked for, which `coverings` and `finishes` say
     /// (`IntentPrompt.answerType(coverings:finishes:)`), and converted as `IntentGenerator` converts a fresh one,
     /// keeping the call's model, start, latency and tokens. What the earlier conversion and solve added to the record
-    /// (issues, failure, `solverSeconds`) is dropped and made again. A record whose answer does not decode (a call that failed, or an answer the model got
-    /// wrong) is returned as recorded with no intent, without `solverSeconds`, so nothing is solved.
+    /// (issues, failure, `solverSeconds`) is dropped and made again. A record whose answer does not decode (a call that
+    /// failed, or an answer the model got wrong) is returned as recorded with no intent, without `solverSeconds`, so
+    /// nothing is solved.
     public static func recorded(
         _ record: GenerationRecord, room: Room, brief: DesignBrief, coverings: Bool = false,
         finishes: Bool = false

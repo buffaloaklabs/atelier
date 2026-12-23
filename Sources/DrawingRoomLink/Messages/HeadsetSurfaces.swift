@@ -11,10 +11,10 @@ import Foundation
 public enum HeadsetSurfaces {
     /// `room` and `layout` with every floor image removed and every tiled image removed from its finish, its color kept;
     /// a finish whose source was `.image` becomes `.lab` with no color (its kind's default, which the headset does not
-    /// paint, `isPainted` false); a proposed finish whose source is `.designer` becomes `.hex`, a room's, which no room
-    /// may hold, never; and the layout's ignored findings are removed. Both are validated again, so their versions fall
-    /// to the lowest that holds them. When nothing is changed, `room` and `layout` are returned as given and `changed`
-    /// is false.
+    /// paint, `isPainted` false); a proposed finish whose source is `.designer` becomes `.hex`; and the layout's ignored
+    /// findings are removed. A room's finish keeps the source `.designer`, which validation then refuses, since no room
+    /// may hold it. Both are validated again, so their versions fall to the lowest that holds them. When nothing is
+    /// changed, `room` and `layout` are returned as given and `changed` is false.
     ///
     /// The room never has closets (`HeadsetClosets.stripped`, decision 1320), which `changed` does not count, since the
     /// headset shows the same without them; the layout keeps the items that stand in them.
