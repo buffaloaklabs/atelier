@@ -109,15 +109,7 @@
         /// Each rug item's image in `layout`, by item ID: the image of the piece it names, when that piece has one and
         /// no model, since a model is drawn in its place.
         func rugImages(for layout: Layout) -> [String: SurfaceImage] {
-            let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            var images: [String: SurfaceImage] = [:]
-            for item in layout.items where item.kind == .rug {
-                guard let pieceID = item.pieceID, let piece = byID[pieceID], piece.modelFile == nil,
-                    let image = piece.surfaceImage
-                else { continue }
-                images[item.id] = image
-            }
-            return images
+            PlanPieces.rugImages(in: layout, pieces: pieces)
         }
 
         /// The rugs' images the main canvas draws, for the layout the drawn scene shows: each decoded one; one still

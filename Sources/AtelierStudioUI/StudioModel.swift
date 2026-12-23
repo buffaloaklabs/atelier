@@ -1774,9 +1774,7 @@
         /// and 65 scene units per meter, chosen when the text was drawn at a fixed size in scene units. The canvas's text
         /// scale now sets the text's size on screen (decision 420), so this scale sets only the lines' weights against
         /// the room.
-        nonisolated static let planOptions = PlanOptions(
-            showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false,
-            look: .blueprint)
+        nonisolated static let planOptions = PlanOptions.canvas
 
         /// `planOptions` at the canvas's text scale (decision 420): what every plan the canvas draws is built with, and
         /// what `canvasRegion` is measured at; the text scale itself is chosen over `baseCanvasRegion`.

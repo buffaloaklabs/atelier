@@ -1,3 +1,4 @@
+import AtelierCore
 import Foundation
 
 /// Prim names for the IDs of walls, features and items.
@@ -33,5 +34,12 @@ enum USDNames {
             name = "_" + name
         }
         return name
+    }
+}
+
+extension USDExporter {
+    /// The name of the prim each of `room`'s walls is drawn as, under `/Room/Walls`, in the walls' order.
+    public static func wallNames(of room: Room) -> [String] {
+        USDNames.primNames(for: room.walls.map(\.id))
     }
 }
