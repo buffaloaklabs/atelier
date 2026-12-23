@@ -265,8 +265,7 @@ extension ImportLibrary {
 
     /// Whether any import's record says a found room is the closet `closetID` of the house room `slug`.
     func isRecorded(_ closetID: String, ofRoom slug: String) -> Bool {
-        records().records.flatMap(\.rooms).flatMap { $0.attachments ?? [] }
-            .contains { $0.slug == slug && $0.closetID == closetID }
+        records().records.closetsAttached(toRoom: slug).contains(closetID)
     }
 
     /// The ceilings still to measure of the closets attached to the house room `slug`, in any record.
@@ -306,6 +305,13 @@ extension ImportLibrary {
             }
             if changed { try save(record) }
         }
+    }
+}
+
+extension [ImportRecord] {
+    /// The IDs of the closets of the house room `slug` that any of the records attaches to a found room.
+    func closetsAttached(toRoom slug: String) -> Set<String> {
+        Set(flatMap(\.rooms).flatMap { $0.attachments ?? [] }.filter { $0.slug == slug }.map(\.closetID))
     }
 }
 

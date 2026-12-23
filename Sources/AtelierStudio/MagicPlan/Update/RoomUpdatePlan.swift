@@ -437,7 +437,13 @@ public struct RoomUpdatePlan: Sendable {
             let id = closets.attachments[index].closetID
             let ceiling = UnconfirmedValue.closetCeiling(closetID: id)
             // Nobody has measured a new closet's.
-            if old.closet(id) != nil, !oldUnmeasured.contains(ceiling) {
+            guard let before = old.closet(id), !oldUnmeasured.contains(ceiling) else { continue }
+            // An update that failed to save its record left MagicPlan's closet attached nowhere, so nothing says whether
+            // its ceiling was measured. While it is still the plan's, the proposal says (decision 1463).
+            let proposal = closetReading.proposals.first { $0.foundIndex == closets.attachments[index].foundIndex }
+            let isPlans =
+                proposal.map { abs($0.closet.ceilingHeight - before.ceilingHeight) <= Self.sameValue } ?? false
+            if closetReading.attached.contains(id) || !isPlans {
                 closets.attachments[index].ceilingUnconfirmed = false
             }
         }

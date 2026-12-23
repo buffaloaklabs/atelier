@@ -16,6 +16,9 @@ struct ClosetReading: Sendable, Equatable {
     var offered: Set<String>
     /// The uids that are rooms of their own in the house, to the room's name.
     var ownRooms: [String: String]
+    /// The IDs of the room's closets an import record attaches to a found room, and so says whether the ceiling of each
+    /// was measured.
+    var attached: Set<String> = []
 
     /// Nothing known: every closet stays as it is, or goes with its door.
     static let none = ClosetReading(
@@ -57,6 +60,7 @@ extension ClosetReading {
                 reading.previous[uid] = closet
             }
         }
+        reading.attached = records.closetsAttached(toRoom: slug)
         reading.ownRooms = ownRooms(of: Set(reading.proposals.compactMap(\.closet.sourceUID)), but: slug, in: house)
         return reading
     }

@@ -216,6 +216,17 @@ struct ClosetUpdateTests {
         #expect(unmeasured.attachments.map(\.ceilingUnconfirmed) == [true])
     }
 
+    /// A closet no record names came with an update whose record was not saved. One a record names, with nothing left to
+    /// measure, has been measured.
+    @Test func aCeilingNoRecordNamesIsStillAskedFor() throws {
+        var reading = reading(closet: closet(), ceilingUnconfirmed: true)
+        #expect(
+            plan(try house(), from: try found(), reading: reading).attachments.map(\.ceilingUnconfirmed) == [true])
+        reading.attached = ["closet-1"]
+        #expect(
+            plan(try house(), from: try found(), reading: reading).attachments.map(\.ceilingUnconfirmed) == [false])
+    }
+
     @Test func aMeasuredCeilingAndAChangedPlanConflict() throws {
         var raised = closet()
         raised.ceilingHeight = 2.6

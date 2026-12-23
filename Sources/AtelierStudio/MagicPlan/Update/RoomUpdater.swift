@@ -336,17 +336,20 @@ public enum RoomUpdater {
                         + "be marked: \(error.description)")
             }
         }
-        // A closet the update dropped is attached to nothing any more (decision 1324), whether or not the record above
-        // was written: the room no longer has it, so no later update would drop its attachments.
-        let dropped = (review.plan.before.closets ?? []).map(\.id).filter {
-            !review.plan.closetsCarried.contains($0)
-        }
-        if !dropped.isEmpty {
+        // A closet the room no longer has is attached to nothing (decision 1324), whether or not the record above was
+        // written. One an earlier update dropped and could not detach goes with it (decision 1463).
+        let detached =
+            review.isRereading
+            ? []
+            : library.records().records.closetsAttached(toRoom: review.slug)
+                .subtracting((review.plan.room.closets ?? []).map(\.id))
+        if !detached.isEmpty {
             do throws(ImportLibraryError) {
-                try library.detach(Set(dropped), fromRoom: review.slug)
+                try library.detach(detached, fromRoom: review.slug)
             } catch {
                 warnings.append(
-                    "\(RoomUpdateText.list(dropped)) could not be taken off the import records: \(error.description)")
+                    "\(RoomUpdateText.list(detached.sorted())) could not be taken off the import records: "
+                        + error.description)
             }
         }
         var piecesAdded = 0

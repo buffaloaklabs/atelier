@@ -554,6 +554,69 @@ struct RoomUpdaterTests {
             ])
     }
 
+    /// The room took the closet but no record says so. Its guessed ceiling is still asked for once the update is run
+    /// again, unless the owner has given it another since.
+    @Test(arguments: [nil, 2.2])
+    func aClosetAddedWithoutItsRecordStillAsksForItsCeiling(measured: Double?) throws {
+        let fixture = try ClosetUpdateHouse.make(
+            before: ClosetSamples.hallPlan(hasCloset: false), after: ClosetSamples.hallPlan(neighborCeiling: nil),
+            dressed: false)
+        defer { fixture.remove() }
+        let review = try fixture.review()
+        let folder = fixture.library.url.appending(path: fixture.afterRecord.id).path
+        chmod(folder, 0o555)
+        defer { chmod(folder, 0o755) }
+        #expect(try RoomUpdater.apply(review, house: fixture.house).warnings.count == 1)
+        #expect(try fixture.store.room().closets?.map(\.id) == ["closet-1"] && fixture.attachments.isEmpty)
+        chmod(folder, 0o755)
+        if let measured {
+            var closet = try #require(try fixture.store.room().closets?.first)
+            closet.ceilingHeight = measured
+            try fixture.answer(.setCloset(closet))
+        }
+        #expect(try fixture.update().warnings.isEmpty)
+        #expect(
+            fixture.library.closetCeilings(forRoom: fixture.slug)
+                == (measured == nil ? [.closetCeiling(closetID: "closet-1")] : []))
+        #expect(
+            fixture.attachments == [
+                ClosetAttachment(slug: fixture.slug, closetID: "closet-1", ceilingUnconfirmed: measured == nil)
+            ])
+    }
+
+    /// The older record cannot be written, so it still names the closet the update took out. The next update mends it.
+    @Test func aFailedDetachIsMendedByTheNextUpdate() throws {
+        let gone = ClosetSamples.hallPlan(hasCloset: false)
+        let fixture = try ClosetUpdateHouse.make(after: gone, dressed: false)
+        defer { fixture.remove() }
+        let older = try #require(fixture.library.recordAdding(fixture.slug))
+        let folder = fixture.library.url.appending(path: older).path
+        let review = try fixture.review()
+        chmod(folder, 0o555)
+        defer { chmod(folder, 0o755) }
+        let warnings = try RoomUpdater.apply(review, house: fixture.house).warnings
+        #expect(warnings.count == 1)
+        #expect(warnings.first?.hasPrefix("closet-1 could not be taken off the import records: ") == true)
+        #expect(try fixture.store.room().closets == nil && fixture.attachments.map(\.closetID) == ["closet-1"])
+        chmod(folder, 0o755)
+        #expect(try fixture.update().warnings.isEmpty)
+        #expect(fixture.attachments.isEmpty)
+    }
+
+    /// The plan still has the closet's room, but no door leads to it.
+    @Test func aClosetInThePlanWithNoDoorLeftIsDroppedAndDetached() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(eastDoors: []))
+        defer { fixture.remove() }
+        let review = try fixture.review()
+        guard case .dropped(closetID: "closet-1", _)? = review.plan.closets.first, review.plan.closets.count == 1 else {
+            Issue.record("not dropped: \(review.plan.closets)")
+            return
+        }
+        #expect(review.plan.dropped.contains { $0.what == "closet-1" })
+        #expect(try RoomUpdater.apply(review, house: fixture.house).warnings.isEmpty)
+        #expect(try fixture.store.room().closets == nil && fixture.attachments.isEmpty)
+    }
+
     @Test func applyingARemovalDetachesEverywhere() throws {
         let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(), dressed: false)
         defer { fixture.remove() }

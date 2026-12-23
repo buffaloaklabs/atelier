@@ -328,13 +328,14 @@ public struct ProjectStore: Sendable {
     /// manifest's variants or active variant are no longer `update.expectedVariants` and `expectedActiveVariant`, or a
     /// copied variant's layout is no longer the one its copy was made from, or a layout has come to face one of
     /// `update.goneFeatures`, or to hold an item the review did not see in a closet of `update.closetItems`, or can no
-    /// longer be read while there are any of either; `invalid` when the new room does not validate, or a new variant's layout does not validate in it; `roomIDChanged` for another `id`; `wrongRoom` for a
-    /// layout of another room; `variantExists` for a name the project or another new variant already has. Unlike
-    /// `replaceRoom`, an existing variant whose layout no longer validates is allowed: it stays as it is, beside its
-    /// repaired copy. Then, in order: the earlier `room.json`'s bytes are kept as `room-before-<import-id>.json`
-    /// (numbered when taken), the room written, each new variant's file written, the manifest written with the variants
-    /// added and `update.activeVariant` active when given, and the history line appended with the before file and the
-    /// variants named.
+    /// longer be read while there are any of either; `invalid` when the new room does not validate, or a new variant's
+    /// layout does not validate in it; `roomIDChanged` for another `id`; `wrongRoom` for a layout of another room;
+    /// `variantExists` for a name the project or another new variant already has. Unlike `replaceRoom`, an existing
+    /// variant whose layout no longer validates is allowed: it stays as it is, beside its repaired copy. Then, in
+    /// order: the earlier `room.json`'s bytes are kept as `room-before-<import-id>.json` (numbered when taken), the
+    /// room written, each new variant's file written, the manifest written with the variants added and
+    /// `update.activeVariant` active when given, and the history line appended with the before file and the variants
+    /// named.
     ///
     /// A failure at any step is undone in reverse (decision 1051): the earlier manifest and room are written back and
     /// read again to confirm them; only when both are confirmed (or were never written) are the before file and the new
