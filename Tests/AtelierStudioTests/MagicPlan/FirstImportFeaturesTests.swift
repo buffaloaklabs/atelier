@@ -175,10 +175,54 @@ struct FirstImportFeaturesTests {
                     0, of: record.id, name: "Made-up Dining", ceilingHeight: record.rooms[0].room.ceilingHeight,
                     roomType: .other, features: ["mu-cab-1"])
             } throws: { error in
-                if case ImportLibraryError.roomDoesNotValidate = error { true } else { false }
+                if case ImportLibraryError.objectDoesNotValidate = error { true } else { false }
             }
             #expect(try library.house.rooms().isEmpty)
             #expect(try library.record(record.id).rooms[0].status == .pending)
+        }
+    }
+
+    /// The object that keeps the room out is named, not the room and not one chosen with it.
+    @Test func theObjectThatDoesNotFitIsNamed() throws {
+        let export = Export(floors: [
+            kitchen([
+                .plain("basecabinet15.us", width: 0.6, depth: 0.6, height: 0.9, at: Vec2(x: 1, z: 0.3), uid: "mu-a"),
+                // As deep as the kitchen, so its front is at the far wall.
+                .plain(
+                    "fireplace", width: 1, depth: 3.98, height: 1, at: Vec2(x: 2.5, z: 1.99), uid: "mu-fire"),
+            ])
+        ])
+        try withLibrary { library, directory in
+            let record = try create(export, in: library, directory)
+            let reading = library.features(of: 0, in: record.id)
+            #expect(reading.proposals.allSatisfy { $0.placement == .placed })
+            #expect {
+                try library.add(
+                    0, of: record.id, name: "Made-up Kitchen", ceilingHeight: 2.5, roomType: .other,
+                    features: ["mu-a", "mu-fire"])
+            } throws: { error in
+                let words = (error as? ImportLibraryError)?.description ?? ""
+                return words.hasPrefix("This object keeps the room from being added: Fireplace against ")
+                    && words.contains("faces a wall") && !words.contains("Base cabinet")
+            }
+            #expect(try library.house.rooms().isEmpty)
+        }
+    }
+
+    /// Read under another ceiling, what hangs fits under it.
+    @Test func theObjectsAreReadUnderTheCeilingTyped() throws {
+        let export = Export(floors: [
+            kitchen([
+                .plain("wallcabinet", width: 0.8, depth: 0.3, height: 0.762, at: Vec2(x: 2, z: 0.15), uid: "mu-wall")
+            ])
+        ])
+        try withLibrary { library, directory in
+            let record = try create(export, in: library, directory)
+            let low = try #require(library.features(of: 0, in: record.id, ceilingHeight: 2.1).proposals.first)
+            #expect(abs((low.feature.elevation ?? 0) - (2.1 - 0.762)) < 1e-9)
+            // A height no room can have reads the plan's.
+            #expect(
+                library.features(of: 0, in: record.id, ceilingHeight: -1) == library.features(of: 0, in: record.id))
         }
     }
 

@@ -114,11 +114,23 @@
             addRoomForm = AddRoomForm(index: index, found: rooms[index])
         }
 
+        /// The fixed objects the import's plan has in the found room `index` under `ceilingHeight`, read off the main
+        /// actor; none for a capture.
+        func foundFeatures(_ index: Int, ceilingHeight: Double) async -> FeatureReading {
+            guard let id = importReview?.record.id else { return .none }
+            let library = importLibrary
+            return await Task.detached(priority: .userInitiated) {
+                library.features(of: index, in: id, ceilingHeight: ceilingHeight)
+            }.value
+        }
+
         /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist. `closets` are the
         /// adjoining rooms to attach, as indices into the found room's `adjoining`: the recognized ones for `nil`, none
-        /// for an empty list (decision 1322).
+        /// for an empty list (decision 1322); `features` the fixed objects to bring in, by their proposals' IDs (decision
+        /// 1374).
         func addFoundRoom(
-            _ index: Int, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil
+            _ index: Int, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil,
+            features: Set<String> = []
         ) async {
             // A rename's write to `house.json` finishes first (decision 418).
             guard let review = importReview, !isAnswering, !isRenamingHouse else { return }
@@ -129,7 +141,8 @@
             let result = await Task.detached(priority: .userInitiated) {
                 Result { () throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String]) in
                     try library.addReporting(
-                        index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType, closets: closets)
+                        index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType, closets: closets,
+                        features: features)
                 }
             }.value
             switch result {

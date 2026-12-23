@@ -104,25 +104,12 @@
         /// several, and one per feature gone from the plan, checked when it is taken out; then the rest of the section.
         @ViewBuilder
         private func features(_ review: RoomUpdateReview) -> some View {
-            ForEach(RoomUpdateText.featureGroups(review.plan)) { group in
-                let proposals = group.proposalIDs.compactMap { id in review.plan.proposals.first { $0.id == id } }
-                if proposals.count > 1 {
-                    // On, off, or mixed when some of the group are chosen.
-                    Toggle(sources: groupBindings(proposals, in: review.plan), isOn: \.self) {
-                        Text(group.title).foregroundStyle(colors.text)
-                    }
-                    .disabled(state.isChecking)
-                }
-                ForEach(proposals) { proposal in
-                    Toggle(isOn: featureBinding(proposal, in: review.plan)) {
-                        Text(RoomUpdateText.label(proposal, in: review.plan))
-                            .foregroundStyle(colors.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .disabled(proposal.placement != .placed || state.isChecking)
-                    .padding(.leading, proposals.count > 1 ? 18 : 0)
-                }
-            }
+            FeatureChoiceRows(
+                groups: RoomUpdateText.featureGroups(review.plan), proposals: review.plan.proposals,
+                chosen: review.plan.accepted, label: { RoomUpdateText.label($0, in: review.plan) },
+                choose: { model.setRoomUpdateFeatures($0, included: $1) }
+            )
+            .disabled(state.isChecking)
             ForEach(RoomUpdateText.removals(review.plan), id: \.featureID) { removal in
                 Toggle(
                     isOn: Binding(
@@ -137,22 +124,6 @@
             lines(
                 review.isRereading
                     ? RoomUpdateText.builtInNotes(review.plan) : RoomUpdateText.featuresWithoutBoxes(review.plan))
-        }
-
-        /// A binding per member of a group, for its box: the box sets every one, and the first sets them all together, so
-        /// the review is read once.
-        private func groupBindings(_ proposals: [FeatureProposal], in plan: RoomUpdatePlan) -> [Binding<Bool>] {
-            proposals.indices.map { index in
-                Binding(
-                    get: { plan.accepted.contains(proposals[index].id) },
-                    set: { if index == 0 { model.setRoomUpdateFeatures(proposals.map(\.id), included: $0) } })
-            }
-        }
-
-        private func featureBinding(_ proposal: FeatureProposal, in plan: RoomUpdatePlan) -> Binding<Bool> {
-            Binding(
-                get: { plan.accepted.contains(proposal.id) },
-                set: { model.setRoomUpdateFeature(proposal.id, included: $0) })
         }
 
         /// A choice per value MagicPlan changed that the owner may have measured.

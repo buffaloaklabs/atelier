@@ -105,6 +105,73 @@
             #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.map(\.id) == ["baseCabinet-1"])
         }
 
+        /// A house room with the cabinets `features` of the made-up before plan, its first finished in Hale Navy, and
+        /// the review of the after plan over it.
+        private func cabinetReview(_ features: Set<String>) async throws -> StudioModel {
+            let folder = try temporaryDirectory()
+            let pair = try SyntheticMagicPlanUpdate.pair(
+                of: try fixtureCatalog.room("living-rect").validated(), cabinets: true)
+            try pair.before.write(to: folder.appending(path: "before"))
+            try pair.after.write(to: folder.appending(path: "after"))
+            let library = ImportLibrary(house: house)
+            let record = try library.create(from: folder.appending(path: "before"))
+            let slug = try library.add(
+                0, of: record.id, name: "Made-up Living", ceilingHeight: 2.44, roomType: .livingRoom,
+                features: features
+            ).slug
+            let store = try house.store(forRoom: slug)
+            var room = try store.room()
+            for index in room.fixedFeatures.indices {
+                room.fixedFeatures[index].bodyFinish = SurfaceFinish(kind: .paint, name: "Hale Navy", source: .lab)
+            }
+            room.schemaVersion = room.lowestSchemaVersion
+            try ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+            let model = StudioModel(house: house, playbook: nil)
+            await model.importFile(at: folder.appending(path: "after"))
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            await model.waitForRoomUpdate()
+            return model
+        }
+
+        @Test func theReviewListsARemovalChecked() async throws {
+            let model = try await cabinetReview([SyntheticMagicPlanUpdate.CabinetUID.gone])
+            let plan = try #require(model.roomUpdate?.review?.plan)
+            #expect(RoomUpdateText.removals(plan).map(\.featureID) == ["baseCabinet-1"])
+            #expect(RoomUpdateText.removals(plan).allSatisfy { $0.isRemoved })
+            #expect(
+                RoomUpdateText.removal(of: "baseCabinet-1", in: plan)
+                    == "Remove baseCabinet-1, finished in Hale Navy: no longer in the plan")
+        }
+
+        @Test func theReviewSaysWhichCabinetTakesItsRunsFinish() async throws {
+            typealias UID = SyntheticMagicPlanUpdate.CabinetUID
+            let model = try await cabinetReview([UID.kept, UID.moved])
+            model.setRoomUpdateFeature(UID.added, included: true)
+            await model.waitForRoomUpdate()
+            let plan = try #require(model.roomUpdate?.review?.plan)
+            let added = try #require(plan.proposals.first { $0.id == UID.added })
+            #expect(RoomUpdateText.label(added, in: plan).contains(" · takes its run's finish, Hale Navy"))
+            #expect(!RoomUpdateText.featuresWithoutBoxes(plan).contains { $0.contains("run's finish") })
+        }
+
+        /// A group's box writes each member, and each write sets the group: the review is read again once.
+        @Test func aGroupsBoxReadsTheReviewOnce() async throws {
+            let (model, slug, _) = try addedWithoutCabinets()
+            model.findBuiltIns(inRoom: slug)
+            await model.waitForRoomUpdate()
+            let plan = try #require(model.roomUpdate?.review?.plan)
+            let ids = try #require(RoomUpdateText.featureGroups(plan).first { $0.proposalIDs.count > 1 }).proposalIDs
+            let bindings = FeatureChoiceRows.bindings(ids, chosen: plan.accepted) {
+                model.setRoomUpdateFeatures($0, included: $1)
+            }
+            bindings[0].wrappedValue = true
+            let first = model.roomUpdateTask
+            for index in bindings.indices.dropFirst() { bindings[index].wrappedValue = true }
+            #expect(model.roomUpdateTask == first)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.review?.plan.accepted == Set(ids))
+        }
+
         /// A house whose "Made-up Living" was added from a plan with a run of three cabinets, with none brought in.
         private func addedWithoutCabinets() throws -> (model: StudioModel, slug: String, recordID: String) {
             let folder = try temporaryDirectory()

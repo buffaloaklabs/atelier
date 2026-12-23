@@ -152,11 +152,13 @@ public struct ImportLibrary: Sendable {
     }
 
     /// The fixed objects the plan places in the found room `index` of record `id` (decision 1374), read from the stored
-    /// plan with the house's catalog names; `.none` for a capture, or a plan or record that cannot be read.
-    public func features(of index: Int, in id: String) -> FeatureReading {
+    /// plan with the house's catalog names, under `ceilingHeight` when it is a height the room can have, else the
+    /// plan's; `.none` for a capture, or a plan or record that cannot be read.
+    public func features(of index: Int, in id: String, ceilingHeight: Double? = nil) -> FeatureReading {
         guard let record = try? record(id), record.rooms.indices.contains(index) else { return .none }
         let found = record.rooms[index]
-        return features(of: found, in: id, room: found.room)
+        let room = ceilingHeight.flatMap { try? found.room.answering(.ceilingHeight($0)) }
+        return features(of: found, in: id, room: room ?? found.room)
     }
 
     /// The same for `found`, as features of `room`: the found room, perhaps with another ceiling.
@@ -213,7 +215,7 @@ public struct ImportLibrary: Sendable {
             let placed = Set(reading.proposals.filter { $0.placement == .placed }.map(\.id))
             if let missing = chosen.subtracting(placed).min() { throw .unknownFeature(missing) }
             let (withFeatures, issues) = reading.adding(chosen, to: room).normalized()
-            if let first = issues.first { throw .roomDoesNotValidate(first) }
+            if let first = issues.first { throw Self.refusal(first, adding: chosen, from: reading, to: room) }
             room = withFeatures
         }
         let attaching = Self.attaching(proposals, to: room)
@@ -248,6 +250,22 @@ public struct ImportLibrary: Sendable {
         }
         try write(record)
         return (added, notAttached)
+    }
+
+    /// Why `room` does not validate with the `chosen` objects: the first of them, in the plan's order, that it does not
+    /// validate with, or the room itself when it does not without any.
+    private static func refusal(
+        _ issue: ValidationIssue, adding chosen: Set<String>, from reading: FeatureReading, to room: Room
+    ) -> ImportLibraryError {
+        if let own = room.normalized().issues.first { return .roomDoesNotValidate(own) }
+        var added = Set<String>()
+        for proposal in reading.proposals where chosen.contains(proposal.id) {
+            added.insert(proposal.id)
+            if let first = reading.adding(added, to: room).normalized().issues.first {
+                return .objectDoesNotValidate(FeatureProposalGroups.line(for: proposal, in: room), first)
+            }
+        }
+        return .roomDoesNotValidate(issue)
     }
 
     /// Marks the found room `index` skipped; refused for a room already added.
@@ -439,6 +457,8 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
     case alreadyAdded(Int)
     /// The found room does not validate yet; the first of its problems.
     case roomDoesNotValidate(ValidationIssue)
+    /// The room does not validate with a fixed object chosen for it, named by its line (decision 1374).
+    case objectDoesNotValidate(String, ValidationIssue)
     case answer(RoomAnswerError)
     case house(HouseError)
     /// The plan does not place a fixed object of this ID in the room (decision 1374).
@@ -459,6 +479,8 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
         case .unwritable(let reason): "The import could not be saved: \(reason)"
         case .alreadyAdded: "That room is already in the house."
         case .roomDoesNotValidate(let issue): "Fix the room's problems first: \(issue.problem)"
+        case .objectDoesNotValidate(let object, let issue):
+            "This object keeps the room from being added: \(object). It \(issue.problem)."
         case .answer(let error): error.description
         case .house(let error): error.description
         case .unknownFeature: "A fixed object chosen for that room is not placed in it in the import's stored plan."

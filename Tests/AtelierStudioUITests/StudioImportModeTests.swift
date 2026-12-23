@@ -465,5 +465,131 @@
             #expect(room.ceilingHeight == 2.0 && room.ceilingPeakHeight == 2.6)
             #expect(model.annotation?.checklist.row("ceilingPeak")?.detail.contains("vault") == true)
         }
+
+        // MARK: A plan's cabinets (decision 1374)
+
+        /// `dining-rect` with the made-up run of cabinets, or the export `change` makes of it, imported; the Add
+        /// sheet's form over its first room, its objects read.
+        private func cabinetForm(_ change: (inout SyntheticMagicPlanExport) -> Void = { _ in }) async throws
+            -> (model: StudioModel, form: AddRoomForm)
+        {
+            var export = SyntheticMagicPlanExport.row(of: [try fixture("dining-rect")])
+            try export.addCabinets()
+            change(&export)
+            let folder = try temporaryDirectory().appending(path: "cabinets")
+            try export.write(to: folder)
+            let model = await model()
+            await model.importFile(at: folder)
+            model.openAddRoomForm(0)
+            var form = try #require(model.addRoomForm)
+            #expect(!form.canAdd, "The objects are not read yet")
+            try await read(&form, model)
+            return (model, form)
+        }
+
+        /// What the sheet does when its ceiling changes.
+        private func read(_ form: inout AddRoomForm, _ model: StudioModel) async throws {
+            let height = try #require(form.ceiling.value)
+            form.show(await model.foundFeatures(form.index, ceilingHeight: height), at: height)
+        }
+
+        private func groups(_ form: AddRoomForm) -> [FeatureProposalGroup] {
+            FeatureProposalGroups.groups(of: form.features, in: form.room)
+        }
+
+        private let run = (1...8).map { "mu-cab-\($0)" }
+
+        @Test func theAddSheetListsTheCabinetsByRunUnchecked() async throws {
+            let (_, form) = try await cabinetForm()
+            #expect(groups(form).count == 2)
+            #expect(groups(form)[0].title.hasPrefix("Base cabinets along "))
+            #expect(Set(groups(form)[0].proposalIDs) == Set(run))
+            #expect(form.chosenFeatures.isEmpty && form.canAdd)
+            #expect(AddRoomFeatures.footer == "Check where each lands before bringing it in.")
+        }
+
+        /// Through the bindings the group's box uses: a click on a mixed box checks every member, the next none.
+        @Test func checkingARunChecksItsCabinets() async throws {
+            let (_, start) = try await cabinetForm()
+            let box = FormBox(form: start)
+            let ids = groups(start)[0].proposalIDs
+            func click(_ value: Bool) {
+                for binding in FeatureChoiceRows.bindings(
+                    ids, chosen: box.form.chosenFeatures, choose: { box.form.choose($0, $1) })
+                { binding.wrappedValue = value }
+            }
+            click(true)
+            #expect(box.form.chosenFeatures == Set(run))
+            box.form.choose(["mu-cab-3"], false)
+            let mixed = FeatureChoiceRows.bindings(ids, chosen: box.form.chosenFeatures, choose: { _, _ in })
+            #expect(Set(mixed.map(\.wrappedValue)) == [true, false])
+            // Whichever value SwiftUI writes for a mixed box.
+            click(false)
+            #expect(box.form.chosenFeatures == Set(run))
+            click(false)
+            #expect(box.form.chosenFeatures.isEmpty)
+            // One member's binding sets the whole group, whichever member SwiftUI writes.
+            FeatureChoiceRows.bindings(ids, chosen: [], choose: { box.form.choose($0, $1) })[4].wrappedValue = true
+            #expect(box.form.chosenFeatures == Set(run))
+        }
+
+        private final class FormBox {
+            var form: AddRoomForm
+            init(form: AddRoomForm) { self.form = form }
+        }
+
+        @Test func addingWithARunCheckedWritesItsFeatures() async throws {
+            var (model, form) = try await cabinetForm()
+            form.choose(groups(form)[0].proposalIDs, true)
+            await model.addFoundRoom(
+                0, name: "Made-up Dining", ceilingHeight: try #require(form.ceiling.value), roomType: .diningRoom,
+                features: form.chosenFeatures)
+            let room = try house.store(forRoom: "made-up-dining").room()
+            #expect(Set(room.fixedFeatures.compactMap(\.sourceUID)) == Set(run))
+            #expect(model.annotation?.slug == "made-up-dining" && model.notice == nil)
+        }
+
+        @Test func anOutsideProposalCannotBeChecked() async throws {
+            let (_, start) = try await cabinetForm {
+                $0.floors[0].rooms[0].furniture.append(
+                    .plain("islandkitchen", width: 1, depth: 0.6, height: 0.9, at: Vec2(x: 90, z: 90), uid: "mu-far"))
+            }
+            let box = FormBox(form: start)
+            let far = try #require(start.features.proposals.first { $0.id == "mu-far" })
+            #expect(!FeatureChoiceRows.canChoose(far))
+            let line = FeatureProposalGroups.line(for: far, in: start.room)
+            #expect(line == "Kitchen island: outside the room, so not brought in")
+            FeatureChoiceRows.binding(far, chosen: [], choose: { box.form.choose($0, $1) }).wrappedValue = true
+            #expect(box.form.chosenFeatures.isEmpty)
+            box.form.choose(["mu-far"], true)
+            #expect(box.form.chosenFeatures.isEmpty)
+        }
+
+        /// Another ceiling reads the objects again; the checks stay on those still there, and Add waits for the reading.
+        @Test func anotherCeilingOrTypeKeepsTheChecks() async throws {
+            var (model, form) = try await cabinetForm()
+            form.choose(["mu-cab-1", "mu-cab-6"], true)
+            form.roomType = .diningRoom
+            #expect(form.chosenFeatures == ["mu-cab-1", "mu-cab-6"] && form.canAdd)
+            let earlier = form.features
+            form.ceiling.text = "7′ 0″"
+            #expect(!form.canAdd)
+            form.show(earlier, at: start(form))
+            #expect(!form.canAdd, "A reading under the height typed before is not shown")
+            try await read(&form, model)
+            #expect(form.canAdd && form.features != earlier)
+            #expect(form.chosenFeatures == ["mu-cab-1", "mu-cab-6"])
+            // One gone from the reading is not brought in; back again, it is still checked.
+            let whole = form.features
+            var fewer = whole
+            fewer.proposals.removeAll { $0.id == "mu-cab-6" }
+            let height = try #require(form.ceiling.value)
+            form.show(fewer, at: height)
+            #expect(form.chosenFeatures == ["mu-cab-1"])
+            form.show(whole, at: height)
+            #expect(form.chosenFeatures == ["mu-cab-1", "mu-cab-6"])
+        }
+
+        private func start(_ form: AddRoomForm) -> Double { form.room.ceilingHeight }
     }
 #endif
