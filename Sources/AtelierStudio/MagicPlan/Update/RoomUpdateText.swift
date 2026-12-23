@@ -62,7 +62,8 @@ public enum RoomUpdateText {
         if !plan.issues.isEmpty {
             sections.append(Section(label: "Problems", parts: plan.issues.map { ProblemText.inFeet($0.description) }))
         }
-        let layouts = Section(label: "Layouts", parts: layoutsChecked ? review.layouts.map(layout) : ["checking…"])
+        let layouts = Section(
+            label: "Layouts", parts: layoutsChecked ? review.layouts.map { layout($0, in: plan) } : ["checking…"])
         if plan.isRereading {
             sections.append(Section(label: featuresLabel, parts: builtIns(plan)))
             return plan.room == plan.before ? sections : sections + [layouts]
@@ -76,6 +77,7 @@ public enum RoomUpdateText {
                         ?? "unchanged"
                 ]))
         sections.append(Section(label: "Openings", parts: openings(plan)))
+        sections.append(Section(label: closetsLabel, parts: closets(review)))
         sections.append(Section(label: featuresLabel, parts: features(plan)))
         sections.append(Section(label: "Pieces", parts: pieces(review.furniture)))
         sections.append(Section(label: "Answers", parts: answers(plan)))
@@ -379,21 +381,19 @@ public enum RoomUpdateText {
 
     static func answers(_ plan: RoomUpdatePlan) -> [String] {
         var parts = ["carried: \(plan.carried.count)"]
-        let closets = plan.closetsCarried.compactMap { plan.room.closet($0) }
-        if !closets.isEmpty { parts.append(ClosetText.carriedInUpdate(closets)) }
-        let dropped = plan.dropped.filter { $0.sentence == nil }
-        if !dropped.isEmpty {
-            parts.append("dropped: " + dropped.map { "\($0.what) (\($0.why))" }.joined(separator: ", "))
+        if !plan.dropped.isEmpty {
+            parts.append("dropped: " + plan.dropped.map { "\($0.what) (\($0.why))" }.joined(separator: ", "))
         }
-        parts += plan.dropped.compactMap(\.sentence)
-        parts += plan.closets.compactMap { ClosetText.heldInUpdate($0, of: plan) }
-        for conflict in plan.conflicts {
-            parts.append(
-                "\(value(conflict.value)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "
-                    + "\(Length.feetAndInches(conflict.new)) (\(conflict.keepsOld ? "yours" : "MagicPlan's") kept)")
-        }
-        return parts
+        return parts + plan.conflicts.filter { !isClosets($0) }.map { self.conflict($0, in: plan) }
     }
+
+    /// "window-1's sill: yours 2′ 11½″, MagicPlan's 3′ 3½″ (MagicPlan's kept)".
+    static func conflict(_ conflict: ValueConflict, in plan: RoomUpdatePlan) -> String {
+        "\(value(conflict.value, in: plan)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "
+            + "\(Length.feetAndInches(conflict.new)) \(kept(owners: conflict.keepsOld))"
+    }
+
+    static func kept(owners isOwners: Bool) -> String { "(\(isOwners ? "yours" : "MagicPlan's") kept)" }
 
     static func finishes(_ plan: RoomUpdatePlan) -> [String] {
         var parts: [String] = []
@@ -419,8 +419,16 @@ public enum RoomUpdateText {
         return "\(to), \(Length.feetAndInches(along)) along it"
     }
 
-    /// "good: still valid (0.91 → 0.89)".
-    public static func layout(_ outcome: LayoutOutcome) -> String {
+    /// "good: still valid (0.91 → 0.89)", and for a layout that fails with an item left outside its closet, "…; dresser-1
+    /// stood in Made-up Walk-in".
+    public static func layout(_ outcome: LayoutOutcome, in plan: RoomUpdatePlan) -> String {
+        let stood = (plan.before.closets ?? []).compactMap { closet in
+            outcome.stoodIn[closet.id].map { "; \(list($0)) stood in \(ClosetText.title(closet))" }
+        }
+        return layout(outcome) + stood.joined()
+    }
+
+    private static func layout(_ outcome: LayoutOutcome) -> String {
         let scores =
             outcome.before.flatMap { before in
                 outcome.after.map { " (\(score(before)) → \(score($0)))" }
@@ -451,6 +459,11 @@ public enum RoomUpdateText {
         case .height(let id): "\(id)'s height"
         case .closetCeiling(let id): "\(id)'s ceiling"
         }
+    }
+
+    /// `value(_:)` with a closet called by its name when it has one: "Made-up Walk-in's ceiling".
+    public static func value(_ value: UnconfirmedValue, in plan: RoomUpdatePlan) -> String {
+        if case .closetCeiling(let id) = value { "\(closetTitle(id, in: plan))'s ceiling" } else { self.value(value) }
     }
 
     static func score(_ value: Double) -> String {

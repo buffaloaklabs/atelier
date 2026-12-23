@@ -1,0 +1,308 @@
+import AtelierCore
+import Foundation
+
+// MARK: - The Closets section (decisions 1457 to 1461)
+
+extension RoomUpdateText {
+    /// The label of the section on the room's closets and those new in the plan.
+    public static let closetsLabel = "Closets"
+
+    /// What the update does to each closet: those it leaves alone on one line, then the others in the plan's order, the
+    /// shapes and ceilings both sides changed, and whether the room is left without a way in. "none" for a room with no
+    /// closet from a plan that offers none.
+    public static func closets(_ review: RoomUpdateReview) -> [String] {
+        let plan = review.plan
+        let shapeConflicts = plan.closetConflicts.map { conflict -> String in
+            let shapes = shapes(of: conflict, in: plan)
+            return "\(closetTitle(conflict.closetID, in: plan))'s shape: yours \(shapes.yours), MagicPlan's "
+                + "\(shapes.magicPlans) \(kept(owners: conflict.keepsOld))"
+        }
+        let parts =
+            unchangedClosets(plan) + plan.closets.flatMap { closetLines($0, in: review) } + shapeConflicts
+            + plan.conflicts.filter(isClosets).map { self.conflict($0, in: plan) } + noWayIn(plan)
+        return parts.isEmpty ? ["none"] : parts
+    }
+
+    /// The lines of `closets(_:)` the sheet prints beside its boxes and pickers: what `newClosetLabel`,
+    /// `closetRemovalLabel` and the conflicts do not say. Why a closet stops the update is here (`blockedClosets`),
+    /// since its box only offers to remove it.
+    public static func closetsWithoutControls(_ review: RoomUpdateReview) -> [String] {
+        let plan = review.plan
+        guard !plan.closets.isEmpty else { return closets(review) }
+        let lines = plan.closets.flatMap { outcome -> [String] in
+            switch outcome {
+            case .added, .offered, .removed: []
+            // Its box says why it stays.
+            case .leftThoughGone(let id, canRemove: true): doorLines(id, in: plan)
+            case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .blocked, .refused, .leftThoughGone:
+                closetLines(outcome, in: review)
+            }
+        }
+        return unchangedClosets(plan) + lines + noWayIn(plan)
+    }
+
+    /// A new closet's box: "Made-up Pantry · 3′ 11″ × 2′ 0″ · door-9".
+    public static func newClosetLabel(_ foundIndex: Int, in plan: RoomUpdatePlan) -> String {
+        guard let closet = plan.closetProposals[foundIndex] else { return newClosetName }
+        var parts = [closet.name ?? newClosetName]
+        if !closet.openingIDs.isEmpty {
+            parts += [ClosetText.size(closet, in: plan.room), closet.openingIDs.joined(separator: ", ")]
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The box that takes a closet out: "Remove Made-up Coat Closet: no longer in the plan; bookcase-1 stands in it in
+    /// good and dressed; its door stays".
+    public static func closetRemovalLabel(_ closetID: String, in review: RoomUpdateReview) -> String {
+        let plan = review.plan
+        let why = plan.goneClosets[closetID] == nil ? "it has no place in the updated room" : "no longer in the plan"
+        let parts = [why, reasonToKeep(closetID, in: review), doorsThatStay(closetID, in: plan)].compactMap { $0 }
+        return "Remove \(closetTitle(closetID, in: plan)): \(parts.joined(separator: "; "))"
+    }
+
+    /// What `--accept-closets` would do that this update does not: "add Made-up Pantry and remove Made-up Coat Closet".
+    /// `nil` when nothing.
+    public static func leftClosets(_ plan: RoomUpdatePlan) -> String? {
+        var added: [String] = []
+        var removed: [String] = []
+        for outcome in plan.closets {
+            switch outcome {
+            case .offered(let index, note: nil):
+                let closet = plan.closetProposals[index]
+                added.append(closet?.name ?? "a new closet behind \(list(closet?.openingIDs ?? []))")
+            case .leftThoughGone(let id, canRemove: true)
+            where plan.goneClosets[id] == true && !isKeptAsTheOwners(id, in: plan):
+                removed.append(closetTitle(id, in: plan))
+            case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .blocked, .removed, .added, .offered,
+                .refused, .leftThoughGone:
+                continue
+            }
+        }
+        let parts = [("add", added), ("remove", removed)].filter { !$0.1.isEmpty }.map { "\($0.0) \(list($0.1))" }
+        return parts.isEmpty ? nil : parts.joined(separator: " and ")
+    }
+
+    /// Why the update cannot be applied, a line for each closet with no place whose removal is not chosen: "closet-1,
+    /// which you drew, no longer fits behind its wall. Remove it to update the room."
+    public static func blockedClosets(_ plan: RoomUpdatePlan) -> [String] {
+        plan.closets.compactMap { outcome in
+            if case .blocked(let id, let why) = outcome { blocked(id, why: why, in: plan) } else { nil }
+        }
+    }
+
+    /// The two shapes of a conflict in words, "8′ 6½″ × 5′ 3″" and "8′ 6½″ × 6′ 7″"; when both read the same, the
+    /// second says how they differ: "the same size, 0′ 8″ away".
+    public static func shapes(
+        of conflict: ClosetShapeConflict, in plan: RoomUpdatePlan
+    ) -> (yours: String, magicPlans: String) {
+        let sizes = sizes(of: conflict.old, conflict.new, in: plan)
+        guard sizes.old == sizes.new else { return (sizes.old, sizes.new) }
+        guard let distance = distanceMoved(from: conflict.old, to: conflict.new) else {
+            return (sizes.old, "the same size with another outline")
+        }
+        return (sizes.old, "the same size, \(length(distance)) away")
+    }
+
+    static func isClosets(_ conflict: ValueConflict) -> Bool {
+        if case .closetCeiling = conflict.value { true } else { false }
+    }
+
+    /// The name the closet had before the update, else its ID.
+    static func closetTitle(_ closetID: String, in plan: RoomUpdatePlan) -> String {
+        plan.before.closet(closetID).map(ClosetText.title) ?? closetID
+    }
+
+    private static let newClosetName = "New closet"
+
+    // MARK: Each closet
+
+    private static func unchangedClosets(_ plan: RoomUpdatePlan) -> [String] {
+        let titles = plan.closets.compactMap { outcome in
+            if case .unchanged(let id) = outcome { closetTitle(id, in: plan) } else { nil }
+        }
+        return titles.isEmpty ? [] : ["unchanged: \(list(titles))"]
+    }
+
+    private static func noWayIn(_ plan: RoomUpdatePlan) -> [String] {
+        plan.leavesNoWayIn ? [ClosetText.noWayInAfterUpdate] : []
+    }
+
+    private static func closetLines(
+        _ outcome: RoomUpdatePlan.ClosetOutcome, in review: RoomUpdateReview
+    ) -> [String] {
+        let plan = review.plan
+        switch outcome {
+        case .unchanged: return []
+        case .changed(let id, _):
+            let changes = changeLines(id, in: plan)
+            // Nothing else is left to differ.
+            return changes.isEmpty ? ["\(closetTitle(id, in: plan)): its doors are in another order"] : changes
+        case .movedWithDoor(let id, let by):
+            // It follows the first door it still has.
+            let door = plan.room.closet(id)?.openingIDs.first
+            return ["\(closetTitle(id, in: plan)): moved \(length(by))" + (door.map { " with \($0)" } ?? "")]
+                + doorLines(id, in: plan)
+        case .kept(let id, let why):
+            let changes = changeLines(id, in: plan)
+            let asItWas = changes.isEmpty ? "kept as it was" : "otherwise kept as it was"
+            return changes + ["\(closetTitle(id, in: plan)): \(asItWas): \(why)"]
+        case .dropped(let id, let why):
+            let count = Set((review.closetContents[id] ?? [:]).values.joined()).count
+            let items = count == 0 ? "" : "; \(count) item\(count == 1 ? " stands" : "s stand") in it"
+            let gone = plan.goneClosets[id] == nil ? "" : " is gone from the plan and"
+            return ["\(closetTitle(id, in: plan))\(gone) will be removed: \(why)\(items)"]
+        case .blocked(let id, let why): return [blocked(id, why: why, in: plan)]
+        case .removed(let id):
+            let why = plan.goneClosets[id] == nil ? "has no place in the updated room" : "is gone from the plan"
+            let parts = ["will be removed", itemsInside(id, in: review), doorsThatStay(id, in: plan)].compactMap { $0 }
+            return ["\(closetTitle(id, in: plan)) \(why): \(parts.joined(separator: "; "))"]
+        case .added(let id, let index): return ["\(newClosetLabel(index, in: plan)): will be added as \(id)"]
+        case .offered(let index, let note):
+            return ["\(newClosetLabel(index, in: plan)): not chosen\(note.map { "; \($0)" } ?? "")"]
+        case .refused(let index, let why):
+            let name = plan.closetProposals[index]?.name ?? newClosetLabel(index, in: plan)
+            return ["\(name): can't be added: \(why)"]
+        case .leftThoughGone(let id, let canRemove):
+            let why: String
+            if !canRemove {
+                why = "kept; the layout\(review.unread.count == 1 ? "" : "s") \(list(review.unread)) cannot be read"
+            } else if isKeptAsTheOwners(id, in: plan) {
+                why = "kept, and yours from now on"
+            } else {
+                why = "kept" + (reasonToKeep(id, in: review).map { "; \($0)" } ?? "")
+            }
+            return ["\(closetTitle(id, in: plan)) is gone from the plan: \(why)"] + doorLines(id, in: plan)
+        }
+    }
+
+    private static func blocked(_ closetID: String, why: String, in plan: RoomUpdatePlan) -> String {
+        let title = closetTitle(closetID, in: plan)
+        let subject =
+            if plan.goneClosets[closetID] != nil {
+                "\(title) is gone from the plan and"
+            } else if plan.before.closet(closetID).map(ClosetUpdate.isDrawn) ?? false {
+                "\(title), which you drew,"
+            } else {
+                "\(title), whose shape may be yours,"
+            }
+        // "it no longer fits behind its wall" says it all.
+        let fault =
+            why.hasPrefix("it no longer fits") ? String(why.dropFirst(3)) : "has no place in the updated room: \(why)"
+        let mayTakePlans = plan.closetConflicts.contains { $0.closetID == closetID && $0.keepsOld }
+        return "\(subject) \(fault). Remove it\(mayTakePlans ? " or take MagicPlan's shape" : "") to update the room."
+    }
+
+    /// Whether the owner chose to keep a closet gone from the plan, which made it theirs (decision 1461).
+    private static func isKeptAsTheOwners(_ closetID: String, in plan: RoomUpdatePlan) -> Bool {
+        plan.room.closet(closetID).map(ClosetUpdate.isDrawn) ?? false
+    }
+
+    /// Why the defaults leave a closet gone from the plan, when they do for a reason of its own: its furniture, or a
+    /// shape that is not known to be MagicPlan's.
+    private static func reasonToKeep(_ closetID: String, in review: RoomUpdateReview) -> String? {
+        if let items = itemsInside(closetID, in: review) { return items }
+        return review.unread.isEmpty && review.plan.goneClosets[closetID] == false ? "its shape may be yours" : nil
+    }
+
+    /// "bookcase-1 stands in it in good and dressed", the layouts that hold the same items together; `nil` for an empty
+    /// closet.
+    private static func itemsInside(_ closetID: String, in review: RoomUpdateReview) -> String? {
+        var groups: [(items: [String], variants: [String])] = []
+        for variant in review.variantNames {
+            guard let items = review.closetContents[closetID]?[variant], !items.isEmpty else { continue }
+            if let index = groups.firstIndex(where: { $0.items == items }) {
+                groups[index].variants.append(variant)
+            } else {
+                groups.append((items, [variant]))
+            }
+        }
+        guard !groups.isEmpty else { return nil }
+        return groups.map { group in
+            "\(list(group.items)) \(group.items.count == 1 ? "stands" : "stand") in it in \(list(group.variants))"
+        }.joined(separator: "; ")
+    }
+
+    // MARK: What changed
+
+    /// A line for each of the closet's size or place, name, ceiling and doors that the update changes.
+    private static func changeLines(_ closetID: String, in plan: RoomUpdatePlan) -> [String] {
+        guard let old = plan.before.closet(closetID), let new = plan.room.closet(closetID) else { return [] }
+        var changes: [String] = []
+        if old.outline != new.outline {
+            let sizes = sizes(of: old, new, in: plan)
+            if sizes.old != sizes.new {
+                changes.append("\(sizes.old) → \(sizes.new)")
+            } else {
+                changes.append(distanceMoved(from: old, to: new).map { "moved \(length($0))" } ?? "its outline changed")
+            }
+        }
+        if let name = new.name, name != old.name { changes.append("now named \(name)") }
+        if old.ceilingHeight != new.ceilingHeight {
+            let (from, to) = (Length.feetAndInches(old.ceilingHeight), Length.feetAndInches(new.ceilingHeight))
+            changes.append(from == to ? "its ceiling changed by \(underHalfAnInch)" : "its ceiling \(from) → \(to)")
+        }
+        return changes.map { "\(ClosetText.title(old)): \($0)" } + doorLines(closetID, in: plan)
+    }
+
+    /// "closet-1: door-6 is gone; it keeps door-7", for a closet that loses or gains a door.
+    private static func doorLines(_ closetID: String, in plan: RoomUpdatePlan) -> [String] {
+        guard let old = plan.before.closet(closetID), let new = plan.room.closet(closetID) else { return [] }
+        let lost = old.openingIDs.filter { !new.openingIDs.contains($0) }
+        let gained = new.openingIDs.filter { !old.openingIDs.contains($0) }
+        let gone = lost.filter { plan.room.opening($0) == nil }
+        let windows = lost.filter { plan.room.opening($0)?.kind == .window }
+        let others = lost.filter { !gone.contains($0) && !windows.contains($0) }
+        func say(_ ids: [String], _ one: String, _ several: String) -> [String] {
+            ids.isEmpty ? [] : ["\(list(ids)) \(ids.count == 1 ? one : several)"]
+        }
+        var parts = say(gone, "is gone", "are gone")
+        parts += say(windows, "is now a window", "are now windows")
+        parts += say(others, "no longer leads into it", "no longer lead into it")
+        let kept = old.openingIDs.filter(new.openingIDs.contains)
+        if !lost.isEmpty, !kept.isEmpty { parts.append("it keeps \(list(kept))") }
+        parts += say(gained, "now leads into it", "now lead into it")
+        return parts.isEmpty ? [] : ["\(ClosetText.title(old)): \(parts.joined(separator: "; "))"]
+    }
+
+    /// "its doors stay", or "door-7 stays" when the other is gone; `nil` when none is left.
+    private static func doorsThatStay(_ closetID: String, in plan: RoomUpdatePlan) -> String? {
+        let doors = plan.before.closet(closetID)?.openingIDs ?? []
+        let left = doors.filter { id in plan.room.opening(id).map { $0.kind != .window } ?? false }
+        guard !left.isEmpty else { return nil }
+        guard left.count == doors.count else { return "\(list(left)) \(left.count == 1 ? "stays" : "stay")" }
+        return left.count == 1 ? "its door stays" : "its doors stay"
+    }
+
+    /// Both closets' sizes, along and across the wall of a door they share when they have one, so that the two compare.
+    private static func sizes(of old: Closet, _ new: Closet, in plan: RoomUpdatePlan) -> (old: String, new: String) {
+        let shared = old.openingIDs.filter(new.openingIDs.contains)
+        func size(_ closet: Closet, in rooms: [Room]) -> String {
+            var measured = closet
+            for room in rooms {
+                for door in shared + closet.openingIDs {
+                    measured.openingIDs = [door]
+                    if let size = measured.sizeText(in: room) { return size }
+                }
+            }
+            return ClosetText.size(closet, in: plan.room)
+        }
+        return (size(old, in: [plan.before]), size(new, in: [plan.room, plan.before]))
+    }
+
+    /// How far the middle of `new` is from that of `old`, in meters; `nil` when they differ in more than their place.
+    private static func distanceMoved(from old: Closet, to new: Closet) -> Double? {
+        let middle = { (corners: [Vec2]) in corners.reduce(Vec2.zero, +) * (1 / Double(max(corners.count, 1))) }
+        let offset = middle(new.outline) - middle(old.outline)
+        var moved = old
+        moved.outline = old.outline.map { $0 + offset }
+        return HouseClosetAttach.sameOutline(moved, new, within: Length.metersPerInch / 2) ? offset.length : nil
+    }
+
+    private static let underHalfAnInch = "less than half an inch"
+
+    /// `meters` in feet and inches, or "less than half an inch" for what would read as nothing.
+    private static func length(_ meters: Double) -> String {
+        let text = Length.feetAndInches(meters)
+        return text == Length.feetAndInches(0) ? underHalfAnInch : text
+    }
+}

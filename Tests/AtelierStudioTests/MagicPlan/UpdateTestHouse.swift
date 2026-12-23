@@ -182,3 +182,22 @@ struct CabinetUpdateHouse {
         try? FileManager.default.removeItem(at: directory)
     }
 }
+
+/// A review of `plan` with no layouts and no furniture, for its words alone.
+func madeUpReview(
+    of plan: RoomUpdatePlan, contents: ClosetContents = [:], variants: [String] = [], unread: [String] = []
+) -> RoomUpdateReview {
+    var review = RoomUpdateReview(
+        recordID: "made-up", importedAt: UpdateTestHouse.afterDate,
+        found: FoundRoom(
+            name: plan.before.name, floor: nil, proposals: .none, ceilingSource: nil, unconfirmed: [], issues: [],
+            room: plan.before, log: ExtractionLog(), status: .pending),
+        plan: plan, layouts: [],
+        furniture: FurnitureImportPlan(
+            furniture: MagicPlanFurniture(items: [], problems: [], reasons: []), catalog: []),
+        activeVariant: "main")
+    review.closetContents = contents
+    review.variantNames = variants
+    review.unread = unread
+    return review
+}

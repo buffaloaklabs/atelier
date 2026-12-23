@@ -111,6 +111,9 @@ public struct LayoutOutcome: Sendable, Equatable, Identifiable {
     /// The layout as it was read, which a copy must still match when it is written (decision 1053); `nil` when it did
     /// not read.
     public var original: Layout? = nil
+    /// A closet's ID to the items of `failures` that stood in it before the update and no longer do, in the layout's
+    /// order: the closet was taken out or changed.
+    public var stoodIn: [String: [String]] = [:]
 
     public var id: String { variant }
 }
@@ -183,6 +186,7 @@ public enum RoomUpdateLayouts {
             }
             let report = RuleCatalog.standard.evaluate(prepared: newRoom, layout: candidate, mode: .full)
             let failures = Self.failures(report)
+            let stoodIn = Self.stoodIn(layout, failing: report, plan: plan)
             let newName = variantName(for: name, taken: taken)
             if report.isValid {
                 taken.insert(newName)
@@ -200,13 +204,13 @@ public enum RoomUpdateLayouts {
                     LayoutOutcome(
                         variant: name, before: before, after: repair.report.softScore,
                         fate: .saved(name: newName, layout: repaired, repaired: true), changes: changes,
-                        failures: failures, original: layout))
+                        failures: failures, original: layout, stoodIn: stoodIn))
             } else {
                 outcomes.append(
                     LayoutOutcome(
                         variant: name, before: before, after: report.softScore,
                         fate: .rejected(reason: repair.rejection?.message ?? "repair found no layout"),
-                        changes: changes, failures: failures))
+                        changes: changes, failures: failures, stoodIn: stoodIn))
             }
         }
         return outcomes
@@ -216,6 +220,20 @@ public enum RoomUpdateLayouts {
     /// in `taken`, at most 80 characters (decision 1046).
     public static func variantName(for name: String, taken: Set<String>) -> String {
         Slug.unique(base: "\(name)-updated", maximumLength: 80) { taken.contains($0) }
+    }
+
+    /// The items of `layout` a hard finding of `report` names that stood in a closet of the room before the update and no
+    /// longer stand in it, by the closet's ID.
+    static func stoodIn(_ layout: Layout, failing report: RuleReport, plan: RoomUpdatePlan) -> [String: [String]] {
+        let failing = Set(report.findings.filter { $0.status == .fail && $0.severity == .hard }.flatMap(\.itemIDs))
+        var stood: [String: [String]] = [:]
+        for item in layout.items where failing.contains(item.id) {
+            guard let closetID = ClosetRegions.closetID(of: item, in: plan.before),
+                ClosetRegions.closetID(of: item, in: plan.room) != closetID
+            else { continue }
+            stood[closetID, default: []].append(item.id)
+        }
+        return stood
     }
 
     /// Each failing hard finding: the rule's name for people and the items it names.

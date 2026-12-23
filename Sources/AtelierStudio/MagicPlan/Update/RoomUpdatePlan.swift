@@ -83,9 +83,6 @@ public struct DroppedAnswer: Sendable, Equatable {
     public var what: String
     /// "the window is gone".
     public var why: String
-    /// The whole line for the review, where "what (why)" does not say enough: a closet's, which counts its items
-    /// (`ClosetText.droppedInUpdate`).
-    public var sentence: String? = nil
 }
 
 /// A value the owner may have measured that MagicPlan now gives another number for (decision 1043).
@@ -232,6 +229,9 @@ public struct RoomUpdatePlan: Sendable {
     /// Whether the new closets take the last door or passage that leads out of the room.
     public var leavesNoWayIn = false
     public var closetConflicts: [ClosetShapeConflict] = []
+    /// Each closet of `before` gone from the plan, to whether the defaults take it out: nothing stands in it, its shape is
+    /// MagicPlan's and every layout was read. The owner's choices do not change it.
+    public var goneClosets: [String: Bool] = [:]
     /// The found rooms to record as closets of the updated room.
     var attachments: [PlannedAttachment] = []
     public var finishesCarried: [String]
@@ -438,8 +438,8 @@ public struct RoomUpdatePlan: Sendable {
             let ceiling = UnconfirmedValue.closetCeiling(closetID: id)
             // Nobody has measured a new closet's.
             guard let before = old.closet(id), !oldUnmeasured.contains(ceiling) else { continue }
-            // An update that failed to save its record left MagicPlan's closet attached nowhere, so nothing says whether
-            // its ceiling was measured. While it is still the plan's, the proposal says (decision 1463).
+            // An update that failed to save its record left MagicPlan's closet attached nowhere, so nothing says
+            // whether its ceiling was measured. While it is still the plan's, the proposal says (decision 1463).
             let proposal = closetReading.proposals.first { $0.foundIndex == closets.attachments[index].foundIndex }
             let isPlans =
                 proposal.map { abs($0.closet.ceilingHeight - before.ceilingHeight) <= Self.sameValue } ?? false
@@ -463,13 +463,6 @@ public struct RoomUpdatePlan: Sendable {
                 if case .kindChanged(opening.id, _, _) = $0 { true } else { false }
             }
             if !isSaid { openingChanges.append(.kindChanged(openingID: opening.id, from: .door, to: .closetDoor)) }
-        }
-        for case .dropped(let id, let why) in closets.outcomes {
-            guard let closet = old.closet(id) else { continue }
-            let items = Set((closetContents[id] ?? [:]).values.joined()).count
-            dropped.append(
-                DroppedAnswer(
-                    what: id, why: why, sentence: ClosetText.droppedInUpdate(closet, reason: why, items: items)))
         }
 
         // The main entry.
@@ -565,7 +558,7 @@ public struct RoomUpdatePlan: Sendable {
             wallMounted: reading.wallMounted, otherObjects: reading.others,
             conflicts: conflicts, carried: carried, dropped: dropped, closets: closets.outcomes,
             closetProposals: closets.proposals, leavesNoWayIn: closets.leavesNoWayIn,
-            closetConflicts: closets.shapeConflicts, attachments: closets.attachments,
+            closetConflicts: closets.shapeConflicts, goneClosets: closets.gone, attachments: closets.attachments,
             finishesCarried: finishesCarried, finishesDropped: finishesDropped, unconfirmed: unconfirmed,
             magicPlanProposals: magicPlanProposals,
             openingAgreement: OpeningAgreement.of(

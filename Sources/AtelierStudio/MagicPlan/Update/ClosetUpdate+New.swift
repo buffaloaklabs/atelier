@@ -92,7 +92,7 @@ extension ClosetUpdate.Sources {
     func whyUnchecked(_ closet: Closet) -> String? {
         guard let uid = closet.sourceUID else { return nil }
         if let name = reading.ownRooms[uid] { return "it is a room of its own in the house, \(name)" }
-        return reading.offered.contains(uid) ? "you left it out before" : nil
+        return reading.offered.contains(uid) ? "an earlier plan had it and this room does not" : nil
     }
 }
 
@@ -109,9 +109,13 @@ extension ClosetUpdate.Sources {
     /// shape is MagicPlan's. Never while a layout that may have furniture in it cannot be read.
     func isTakenOut(_ closet: Closet) -> Bool {
         guard isGone(closet), unread.isEmpty else { return false }
-        if let choice = choices.closetRemovals[closet.id] { return choice }
-        let isEmpty = (contents[closet.id] ?? [:]).values.allSatisfy(\.isEmpty)
-        return choices.bringsClosets && isEmpty && !isOwnersShape(closet)
+        return choices.closetRemovals[closet.id] ?? (choices.bringsClosets && isTakenOutByDefault(closet))
+    }
+
+    /// Whether the defaults take out a closet gone from the plan, when they take out any: every layout was read, nothing
+    /// stands in it and its shape is MagicPlan's.
+    func isTakenOutByDefault(_ closet: Closet) -> Bool {
+        unread.isEmpty && (contents[closet.id] ?? [:]).values.allSatisfy(\.isEmpty) && !isOwnersShape(closet)
     }
 
     /// Whether the owner chose to keep a closet gone from the plan, which makes it theirs.

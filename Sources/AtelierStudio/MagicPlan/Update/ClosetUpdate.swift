@@ -38,6 +38,8 @@ struct ClosetUpdate {
     var proposals: [Int: Closet] = [:]
     /// Whether the new closets take the room's last way in.
     var leavesNoWayIn = false
+    /// Each closet gone from the plan, to whether the defaults take it out.
+    var gone: [String: Bool] = [:]
 
     /// A drawn closet's door turned less than this, in degrees, has not turned.
     static let unturned = 0.1
@@ -61,6 +63,9 @@ struct ClosetUpdate {
         let sources = Sources(
             old: old, room: room, correspondence: correspondence, reading: reading, contents: contents, unread: unread,
             choices: choices)
+        for closet in closets where sources.isGone(closet) {
+            update.gone[closet.id] = sources.isTakenOutByDefault(closet)
+        }
         for (index, closet) in closets.enumerated() {
             let owners = update.ownersPlaces(among: closets[(index + 1)...], sources: sources)
             if let proposal = sources.matches[closet.id] {
@@ -382,6 +387,11 @@ struct ClosetUpdate {
         return isSameShape(plan, was) ? .ownersAlone : .both(keepsOldByDefault: false)
     }
 
+    /// Whether a room's closet is the owner's drawing, which MagicPlan never had.
+    static func isDrawn(_ closet: Closet) -> Bool {
+        closet.sourceUID == nil && closet.origin != .detected
+    }
+
     static func isSameShape(_ one: Closet, _ other: Closet) -> Bool {
         HouseClosetAttach.sameOutline(one, other, within: RoomUpdatePlan.unchanged)
     }
@@ -467,9 +477,7 @@ extension ClosetUpdate {
         }
 
         /// The owner's drawing: MagicPlan never had it, so nothing in a plan replaces it.
-        func isDrawn(_ closet: Closet) -> Bool {
-            closet.sourceUID == nil && closet.origin != .detected
-        }
+        func isDrawn(_ closet: Closet) -> Bool { ClosetUpdate.isDrawn(closet) }
 
         /// Whether the closet's shape is the owner's: drawn, or not MagicPlan's at the previous import, or with nothing to
         /// compare not marked as MagicPlan's.

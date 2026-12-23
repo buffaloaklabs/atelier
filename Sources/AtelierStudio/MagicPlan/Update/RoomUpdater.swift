@@ -73,8 +73,8 @@ public enum RoomUpdateError: Error, Sendable, Equatable, CustomStringConvertible
     case foundRoomHasProblems(ValidationIssue)
     /// The updated room would not validate; the first of its problems.
     case roomDoesNotValidate(ValidationIssue)
-    /// The closet with this ID is the owner's and has no place in the updated room, and its removal was not chosen
-    /// (decision 1459).
+    /// A closet has no place in the updated room and its removal was not chosen (decisions 1459 and 1461): what the
+    /// review says of it (`RoomUpdateText.blockedClosets`).
     case closetHasNoPlace(String)
     case house(HouseError)
     case store(ProjectStoreError)
@@ -85,7 +85,7 @@ public enum RoomUpdateError: Error, Sendable, Equatable, CustomStringConvertible
         case .unknownFoundRoom(let index): "The import has no room \(index + 1)."
         case .foundRoomHasProblems(let issue): "Fix the found room's problems first: \(issue.problem)"
         case .roomDoesNotValidate(let issue): "The updated room would not validate: \(issue.description)"
-        case .closetHasNoPlace(let id): "\(id) has no place in the updated room. Remove it to update the room."
+        case .closetHasNoPlace(let sentence): sentence
         case .house(let error): error.description
         case .store(.roomChanged): "The room changed since the review; review the update again."
         case .store(.variantsChanged): "The room's layouts changed since the review; review the update again."
@@ -269,7 +269,7 @@ public enum RoomUpdater {
         _ review: RoomUpdateReview, house: House, at date: Date = Date()
     ) throws(RoomUpdateError) -> RoomUpdateOutcome {
         if let first = review.plan.issues.first { throw .roomDoesNotValidate(first) }
-        if let first = review.plan.blockedClosets.first { throw .closetHasNoPlace(first) }
+        if let first = RoomUpdateText.blockedClosets(review.plan).first { throw .closetHasNoPlace(first) }
         let store: ProjectStore
         do throws(HouseError) {
             store = try house.store(forRoom: review.slug)

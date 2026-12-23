@@ -122,13 +122,14 @@ struct RoomUpdaterTests {
         let sections = RoomUpdateText.sections(review)
         #expect(
             sections.map(\.label) == [
-                "Walls", "Ceiling", "Openings", "Fixed objects", "Pieces", "Answers", "Finishes", "Layouts",
+                "Walls", "Ceiling", "Openings", "Closets", "Fixed objects", "Pieces", "Answers", "Finishes", "Layouts",
             ])
         let text = Dictionary(uniqueKeysWithValues: sections.map { ($0.label, $0.parts.joined(separator: " · ")) })
         #expect(text["Walls"]?.contains("split into") == true && text["Walls"]?.contains("moved") == true)
         #expect(text["Ceiling"]?.contains("→") == true)
         #expect(text["Openings"]?.contains("door-2 added (needs its swing)") == true)
         #expect(text["Openings"]?.contains("removed") == true)
+        #expect(text["Closets"] == "none")
         #expect(text["Fixed objects"]?.contains("+ Fireplace as fireplace-1 against wall-") == true)
         #expect(text["Fixed objects"]?.contains("1 wall- or ceiling-mounted object not brought over") == true)
         #expect(text["Pieces"] == "2 new owned pieces for the catalog (Sofa and Armchair)")
@@ -192,7 +193,7 @@ struct RoomUpdaterTests {
         #expect(try store.manifest().variants.map(\.name) == names)
         #expect(try store.manifest().activeVariant == "blocked-corner")
         #expect(
-            RoomUpdateText.layout(second.layouts.first { $0.variant == "blocked-corner" }!)
+            RoomUpdateText.layout(second.layouts.first { $0.variant == "blocked-corner" }!, in: second.plan)
                 == "blocked-corner: already invalid before the update; left as it is")
     }
 
@@ -358,10 +359,27 @@ struct RoomUpdaterTests {
         #expect(!review.canApply)
         let file = try fixture.store.url.appending(path: "room.json")
         let before = try Data(contentsOf: file)
-        #expect(throws: RoomUpdateError.closetHasNoPlace("closet-1")) {
+        // The error says what the section says.
+        let line =
+            "closet-1, whose shape may be yours, has no place in the updated room: door-6 is no longer in the room. "
+            + "Remove it to update the room."
+        #expect(RoomUpdateText.closets(review) == [line])
+        #expect(RoomUpdateError.closetHasNoPlace(line).description == line)
+        #expect(throws: RoomUpdateError.closetHasNoPlace(line)) {
             try RoomUpdater.apply(review, house: fixture.house)
         }
         #expect(try Data(contentsOf: file) == before)
+    }
+
+    /// A rereading changes no closet and does not speak of them.
+    @Test func aRereadingHasNoClosetsSection() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan())
+        defer { fixture.remove() }
+        let review = try RoomUpdater.review(
+            record: fixture.afterRecord, match: RoomUpdateMatch(foundIndex: 0, slug: fixture.slug, how: .sourceUID),
+            house: fixture.house, rereading: true)
+        #expect(RoomUpdateText.sections(review).map(\.label) == ["Fixed objects"])
+        #expect(RoomUpdateText.sections(try fixture.review()).map(\.label).contains("Closets"))
     }
 
     // MARK: Closets read from the records (decision 1463)
@@ -454,7 +472,7 @@ struct RoomUpdaterTests {
         defer { fixture.remove() }
         try fixture.answer(.removeCloset(closetID: "closet-1"))
         let review = try fixture.review()
-        #expect(review.plan.closets == [.offered(foundIndex: 1, note: "you left it out before")])
+        #expect(review.plan.closets == [.offered(foundIndex: 1, note: "an earlier plan had it and this room does not")])
         #expect(review.plan.room.closets == nil)
     }
 
@@ -612,7 +630,9 @@ struct RoomUpdaterTests {
             Issue.record("not dropped: \(review.plan.closets)")
             return
         }
-        #expect(review.plan.dropped.contains { $0.what == "closet-1" })
+        let doors = try #require(review.plan.before.closets?.first?.openingIDs)
+        let why = "\(doors.joined(separator: " and ")) are no longer in the room"
+        #expect(RoomUpdateText.closets(review) == ["closet-1 will be removed: \(why); 1 item stands in it"])
         #expect(try RoomUpdater.apply(review, house: fixture.house).warnings.isEmpty)
         #expect(try fixture.store.room().closets == nil && fixture.attachments.isEmpty)
     }
