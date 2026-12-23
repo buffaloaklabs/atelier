@@ -72,7 +72,6 @@
         @State private var floor: FinishForm?
         @State private var walls: FinishForm?
         @State private var own: [String: FinishForm]
-        @State private var photoProblem: String?
         @Environment(\.studioColors) private var colors
 
         init(model: StudioModel, state: FinishSheetState, room: Room, start: RoomSurfaces?) {
@@ -358,6 +357,21 @@
                 builtIn: &builtIn)
         }
 
+        /// Gives the row's form the color `color` a photo was sampled at, as `importing(_:…)` fills it, and nothing else;
+        /// whether a form took it.
+        static func sampling(
+            _ color: LabColor, surface: FinishSheetState.Surface, toRow row: String?, floor: inout FinishForm?,
+            walls: inout FinishForm?, own: inout [String: FinishForm], builtIn: inout FinishForm?
+        ) -> Bool {
+            let made = filling(
+                { form in
+                    var form = form
+                    form.sampled = color
+                    return PaintImport(form: form, notes: [], offeredLRV: nil)
+                }, surface: surface, toRow: row, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
+            return made != nil
+        }
+
         private static func filling(
             _ make: (FinishForm) -> PaintImport?, surface: FinishSheetState.Surface, toRow row: String?,
             floor: inout FinishForm?, walls: inout FinishForm?, own: inout [String: FinishForm],
@@ -390,13 +404,8 @@
                 let key = model.finishSheet?.selectedWallID
                 guard let key else { return $walls }
                 return Binding(get: { own[key] }, set: { own[key] = $0 })
-            case .builtIns: return builtInForm
+            case .builtIns: return model.builtInForm(for: (model.finishSheet ?? state).ticket(row: nil))
             }
-        }
-
-        /// The built-ins' form, held by the window's sheet state.
-        private var builtInForm: Binding<FinishForm?> {
-            Binding(get: { model.finishSheet?.builtIn?.form }, set: { model.finishSheet?.builtIn?.form = $0 })
         }
 
         /// What a wall without its own finish reads: the walls' finish, or, in a proposal that proposes none for the
@@ -426,20 +435,34 @@
                     // The row the image is entered for, fixed now: the image lands on that row's form as it stands when
                     // the image is stored, never on a copy from before (the review's finding 3).
                     let row = model.finishSheet?.selectedWallID
+                    // The form as it stands now: what ends after it was cleared, or in another scope or sheet, is
+                    // dropped (decision 1377).
+                    let ticket = (model.finishSheet ?? state).ticket(row: row)
+                    let isCurrent = { model.finishSheet?.takes(ticket) == true }
+                    let builtInForm = model.builtInForm(for: ticket)
                     FinishFormView(
-                        form: Binding(get: { form }, set: { binding.wrappedValue = $0 }), photoProblem: $photoProblem,
+                        form: Binding(get: { form }, set: { if isCurrent() { binding.wrappedValue = $0 } }),
                         model: offersImage ? model : nil, room: room,
                         tileSurface: state.surface == .floor ? .floor : .wall,
                         enterImage: { image in
+                            guard isCurrent() else { return false }
                             switch state.surface {
                             case .floor: FinishSheet.applying(image, toFloor: &floor)
                             case .walls: FinishSheet.applying(image, toRow: row, walls: &walls, own: &own)
-                            case .builtIns: break
+                            case .builtIns: return false
                             }
+                            return true
+                        },
+                        enterSample: { color in
+                            guard isCurrent() else { return }
+                            _ = FinishSheet.sampling(
+                                color, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own,
+                                builtIn: &builtInForm.wrappedValue)
                         },
                         readPage: model.canReadPaintPage ? { await model.readPaintPage($0) } : nil,
                         importPaint: { paint in
-                            FinishSheet.importing(
+                            guard isCurrent() else { return nil }
+                            return FinishSheet.importing(
                                 paint, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own,
                                 builtIn: &builtInForm.wrappedValue)
                         },
@@ -449,7 +472,8 @@
                         },
                         readNix: { await model.readNixImage($0) },
                         importNix: { scan in
-                            FinishSheet.importing(
+                            guard isCurrent() else { return nil }
+                            return FinishSheet.importing(
                                 scan, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own,
                                 builtIn: &builtInForm.wrappedValue)
                         },
@@ -464,7 +488,7 @@
                         takeSentPageID: { model.takeSentPageID() }
                     )
                     // A row's own import notes, reset when another row or scope is selected.
-                    .id(state.builtIn?.reach?.rawValue ?? row ?? "")
+                    .id(ticket)
                     Button(
                         isWallRow
                             ? (inheritedText == "Same as the walls" ? "Same as the Walls" : "As the Room") : "Clear"
@@ -473,6 +497,7 @@
                             model.finishSheet?.builtIn?.clear()
                         } else {
                             binding.wrappedValue = nil
+                            model.finishSheet?.noteCleared(row: row)
                         }
                     }
                     .controlSize(.small)
@@ -529,15 +554,16 @@
     /// 826) or tiled (decision 1190).
     private struct FinishFormView: View {
         @Binding var form: FinishForm
-        @Binding var photoProblem: String?
         /// The window, when the form takes an image: the walls' forms and the floor's.
         let model: StudioModel?
         /// The room the forms are for: a floor tile's direction is along one of its walls.
         var room: Room?
         /// Which surface a tile is for.
         var tileSurface: TileSurface = .wall
-        /// Puts a stored image on the form's row as it stands then.
-        var enterImage: (SurfaceImage) -> Void = { _ in }
+        /// Puts a stored image on the form's row as it stands then; whether the row still took it.
+        var enterImage: (SurfaceImage) -> Bool = { _ in false }
+        /// Gives the form's row a photo's sampled color, as it stands then.
+        var enterSample: (LabColor) -> Void = { _ in }
         /// Reads a paint color's page (decision 838); `nil` when the app has no page loader.
         var readPage: ((String) async -> Result<PaintColor, PaintPageError>)?
         /// Fills the form's row with a page's paint color, as it stands then.
@@ -565,6 +591,7 @@
         @State private var offeredLRV: String?
         @State private var isTargeted = false
         @State private var imageProblem: String?
+        @State private var photoProblem: String?
         @Environment(\.studioColors) private var colors
 
         var body: some View {
@@ -639,8 +666,8 @@
                     TileArea(
                         model: model, surface: tileSurface, kind: form.kind, room: room, image: form.image,
                         enterImage: { image in
-                            enterImage(image)
                             imageProblem = nil
+                            return enterImage(image)
                         },
                         takePageAddress: takeSurfacePageAddress, takeSentPageID: takeSentPageID)
                 }
@@ -668,7 +695,7 @@
         private func enter(_ source: SurfaceImageSource, model: StudioModel) async {
             switch await model.storeSurfaceImage(from: source) {
             case .success(let image):
-                enterImage(image)
+                _ = enterImage(image)
                 imageProblem = nil
             case .failure(let error):
                 imageProblem = error.description
@@ -874,7 +901,7 @@
 
         private func sample(_ url: URL) async {
             if let color = await StudioModel.sampleColor(from: url) {
-                form.sampled = color
+                enterSample(color)
                 photoProblem = nil
             } else {
                 photoProblem = "That file is not a photo Drawing Room can read."

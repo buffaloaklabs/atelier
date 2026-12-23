@@ -3,6 +3,7 @@
     import AtelierStudio
     import AtelierUSD
     import Foundation
+    import SwiftUI
 
     /// The finish sheet's target while it is up (decision 767): the room's finishes or the layout's proposal, its floor,
     /// its walls or, for the room, its built-ins (decision 1377), the wall whose row is selected, which the plan
@@ -13,6 +14,8 @@
             case floor, walls, builtIns
         }
 
+        /// The sheet's own, new for each one opened.
+        var id = UUID()
         var target: Target
         var surface: Surface
         var selectedWallID: String?
@@ -40,6 +43,31 @@
 
         /// The scope of a built-in's sheet in `room`; `nil` when it is gone and for any other surface.
         func scope(in room: Room) -> FeatureFinishScope? { builtIn?.scope(in: room) }
+
+        /// How often each row's form was cleared: a wall's by its ID, the floor's or all the walls' under "".
+        private(set) var clears: [String: Int] = [:]
+
+        /// One form of one sheet as something slow was started for it (decision 1377): a page or a Nix reading read, a
+        /// photo sampled, an image stored.
+        struct FormTicket: Hashable {
+            fileprivate let sheet: UUID
+            /// The wall whose own form it is; `nil` for the floor's, all the walls' and the built-ins'.
+            let row: String?
+            fileprivate let clears: Int
+            fileprivate let builtIn: BuiltInFinishDraft.Ticket?
+        }
+
+        /// The ticket of the form of `row` as it stands.
+        func ticket(row: String?) -> FormTicket {
+            FormTicket(sheet: id, row: row, clears: clears[row ?? "", default: 0], builtIn: builtIn?.ticket)
+        }
+
+        /// Whether the form of `ticket` is still there: not when its sheet was closed, it was cleared since, or a
+        /// built-in's finish is for another scope by now. Another wall selected meanwhile changes nothing.
+        func takes(_ ticket: FormTicket) -> Bool { ticket == self.ticket(row: ticket.row) }
+
+        /// The form of `row` is cleared: what was started for it before is dropped, though it has a form again.
+        mutating func noteCleared(row: String?) { clears[row ?? "", default: 0] += 1 }
 
         /// The sent pages a tiled image was stored from in this sheet.
         var consumedSentPages: Set<UUID> { Set(sentPageTiles.keys) }
@@ -69,6 +97,16 @@
             finishSheet = FinishSheetState(
                 target: target, surface: surface, selectedWallID: nil,
                 start: target == .room ? roomSurfaces : proposedSurfaces)
+        }
+
+        /// The built-ins' form as `ticket` found it: none, and nothing written, once the sheet no longer takes it.
+        func builtInForm(for ticket: FinishSheetState.FormTicket) -> Binding<FinishForm?> {
+            Binding(
+                get: { self.finishSheet?.takes(ticket) == true ? self.finishSheet?.builtIn?.form : nil },
+                set: { form in
+                    guard self.finishSheet?.takes(ticket) == true else { return }
+                    self.finishSheet?.builtIn?.form = form
+                })
         }
 
         /// The features the plan highlights: the scope the built-ins' sheet has selected (decision 1377).

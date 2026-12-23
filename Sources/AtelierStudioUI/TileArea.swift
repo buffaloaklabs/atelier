@@ -53,8 +53,8 @@
         let room: Room
         /// The form's image now.
         let image: SurfaceImage?
-        /// Puts a stored tiled image on the form's row as it stands then.
-        let enterImage: (SurfaceImage) -> Void
+        /// Puts a stored tiled image on the form's row as it stands then; whether the row still took it.
+        let enterImage: (SurfaceImage) -> Bool
         /// The page the sheet was opened to read, taken once.
         var takePageAddress: () -> String? = { nil }
         /// The page sent from Safari the sheet was opened to read, taken once (decision 1191).
@@ -381,10 +381,10 @@
             if case .failure = form.tile() { return }
             switch await model.storeTiledImage(form, original: pixels) {
             case .success(let image):
-                enterImage(image)
+                let isTaken = enterImage(image)
                 problem = nil
                 // A tile from a page sent from Safari: a Save holding it removes the page (decision 1191).
-                if let sentID { model.noteSentPageTile(sentID, image: image) }
+                if isTaken, let sentID { model.noteSentPageTile(sentID, image: image) }
             case .failure(let error):
                 problem = error.description
             }

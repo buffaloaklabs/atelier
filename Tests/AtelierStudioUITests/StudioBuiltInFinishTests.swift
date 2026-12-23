@@ -328,5 +328,75 @@
             #expect(try openScope(model).featureIDs.count == 8)
             #expect(model.finishSheet?.builtIn?.form == nil)
         }
+
+        /// What a late paint page and a late photo sample do to the built-ins' form through the form's own ticket.
+        private func land(_ model: StudioModel, on ticket: FinishSheetState.FormTicket) throws {
+            let paint = PaintColor(name: "Made-up Fog", hex: "#5A7380")
+            let binding = model.builtInForm(for: ticket)
+            var (floor, walls): (FinishForm?, FinishForm?) = (nil, nil)
+            var own: [String: FinishForm] = [:]
+            #expect(
+                FinishSheet.importing(
+                    paint, surface: .builtIns, toRow: nil, floor: &floor, walls: &walls, own: &own,
+                    builtIn: &binding.wrappedValue) == nil)
+            #expect(
+                !FinishSheet.sampling(
+                    LabColor(l: 50, a: 1, b: 2), surface: .builtIns, toRow: nil, floor: &floor, walls: &walls,
+                    own: &own, builtIn: &binding.wrappedValue))
+            binding.wrappedValue = FinishForm(sage)
+        }
+
+        /// A page, a reading or a sample that ends after the scope changed, after Clear, or in a sheet closed and opened
+        /// again changes nothing (decision 1377).
+        @Test func aLateResultChangesNoOtherForm() async throws {
+            let model = try await open()
+            func ticket() throws -> FinishSheetState.FormTicket { try #require(model.finishSheet?.ticket(row: nil)) }
+            model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
+            model.finishSheet?.builtIn?.form?.name = "Made-up Dusk"
+            var late = try ticket()
+            #expect(model.finishSheet?.takes(late) == true)
+
+            try choose(.run, in: model)
+            var before = try #require(model.finishSheet)
+            try land(model, on: late)
+            #expect(model.finishSheet == before && model.finishSheet?.takes(late) == false)
+
+            late = try ticket()
+            model.finishSheet?.builtIn?.clear()
+            before = try #require(model.finishSheet)
+            try land(model, on: late)
+            #expect(model.finishSheet == before)
+            model.finishSheet?.builtIn?.setFinish()
+            before = try #require(model.finishSheet)
+            try land(model, on: late)
+            #expect(model.finishSheet == before)
+
+            late = try ticket()
+            model.closeFinishSheet()
+            try land(model, on: late)
+            #expect(model.finishSheet == nil)
+            model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
+            before = try #require(model.finishSheet)
+            try land(model, on: late)
+            #expect(model.finishSheet == before)
+        }
+
+        /// A photo's sample sets the sampled color alone, on the form as it stands when the sample is read.
+        @Test func aSampleSetsOnlyItsColor() async throws {
+            let model = try await open()
+            model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
+            let binding = model.builtInForm(for: try #require(model.finishSheet?.ticket(row: nil)))
+            model.finishSheet?.builtIn?.form?.name = "Typed Meanwhile"
+            var expected = try #require(model.finishSheet?.builtIn?.form)
+            var (floor, walls): (FinishForm?, FinishForm?) = (FinishForm(sage), nil)
+            var own: [String: FinishForm] = [:]
+            let color = LabColor(l: 50, a: 1, b: 2)
+            #expect(
+                FinishSheet.sampling(
+                    color, surface: .builtIns, toRow: nil, floor: &floor, walls: &walls, own: &own,
+                    builtIn: &binding.wrappedValue))
+            expected.sampled = color
+            #expect(model.finishSheet?.builtIn?.form == expected && floor == FinishForm(sage))
+        }
     }
 #endif

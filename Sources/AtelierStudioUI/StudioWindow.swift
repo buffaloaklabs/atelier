@@ -165,7 +165,8 @@
                 Color.clear.sheet(isPresented: finishSheetPresented) {
                     if let state = model.finishSheet {
                         if let room = model.session?.room.room {
-                            FinishSheet(model: model, state: state, room: room, start: state.start)
+                            // Another sheet opened in this one's place starts with forms of its own.
+                            FinishSheet(model: model, state: state, room: room, start: state.start).id(state.id)
                         } else {
                             // The layout closed under the sheet: say so, with a way out (decision 768).
                             FinishSheetGone(model: model)

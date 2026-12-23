@@ -97,6 +97,18 @@ struct BuiltInFinishDraftTests {
 
     /// A built-in's form takes no image. One already there stays until the finish is edited, and stays on its own scope.
     @Test func anImageGoesOnceTheFinishIsEdited() throws {
+        let (room, tiled) = tiledRoom()
+        var draft = draft(in: room)
+        #expect(draft.save(in: room)?.finish == tiled)
+        draft.form?.name = "Made-up Dusk"
+        #expect(draft.save(in: room)?.finish?.image == nil)
+        draft.select(.run, in: room)
+        let save = try #require(draft.save(in: room))
+        #expect(save.finish?.image == nil && save.finish?.name == "Made-up Dusk")
+    }
+
+    /// The room with a tiled image on its base cabinets' finish.
+    private func tiledRoom() -> (Room, SurfaceFinish) {
         var tiled = navy
         tiled.image = SurfaceImage(
             digest: String(repeating: "c3", count: 32), fileExtension: .png,
@@ -111,12 +123,61 @@ struct BuiltInFinishDraftTests {
         for index in room.fixedFeatures.indices where room.fixedFeatures[index].kind == .baseCabinet {
             room.fixedFeatures[index].bodyFinish = tiled
         }
+        return (room, tiled)
+    }
+
+    /// A form carried to a wider scope is the owner's for it, though it is edited back to the finish it was loaded with,
+    /// and its image stayed behind (decision 1377).
+    @Test func aCarriedFormEditedBackIsStillTheOwners() throws {
+        let (room, tiled) = tiledRoom()
         var draft = draft(in: room)
-        #expect(draft.save(in: room)?.finish == tiled)
         draft.form?.name = "Made-up Dusk"
-        #expect(draft.save(in: room)?.finish?.image == nil)
         draft.select(.run, in: room)
+        #expect(draft.form?.image == nil)
+        draft.form?.name = "Made-up Navy"
+        #expect(draft.isEdited)
         let save = try #require(draft.save(in: room))
-        #expect(save.finish?.image == nil && save.finish?.name == "Made-up Dusk")
+        var plain = tiled
+        plain.image = nil
+        #expect(save.finish == plain && save.scope.reach == .run)
+        // Another scope takes it too, where a loaded finish would have been replaced.
+        draft.select(.feature, in: room)
+        #expect(draft.isEdited && draft.save(in: room)?.finish == plain)
+        // Clear and Set a Finish start over.
+        draft.clear()
+        draft.setFinish()
+        #expect(!draft.isEdited)
+    }
+
+    /// The same without an image: edited back, the navy is still what the owner chose for the run.
+    @Test func aCarriedNavyEditedBackIsKeptForTheNextScope() throws {
+        var draft = draft()
+        draft.form?.name = "Made-up Dusk"
+        draft.select(.run, in: room)
+        draft.form = FinishForm(navy)
+        #expect(draft.isEdited)
+        draft.select(.feature, in: room)
+        #expect(draft.form == FinishForm(navy) && draft.save(in: room)?.finish == navy)
+    }
+
+    /// What was started for a form is for that form alone (decision 1377).
+    @Test func aTicketEndsWithItsScopeItsClearAndItsDraft() {
+        var draft = draft()
+        let first = draft.ticket
+        draft.form?.name = "Made-up Dusk"
+        draft.select(.kindInRun, in: room)
+        #expect(draft.ticket == first)
+        draft.select(.run, in: room)
+        let second = draft.ticket
+        #expect(second != first)
+        // Back on the first scope the form may be another one, so the first ticket stays ended.
+        draft.select(.kindInRun, in: room)
+        #expect(draft.ticket != first && draft.ticket != second)
+        let third = draft.ticket
+        draft.clear()
+        #expect(draft.ticket != third)
+        draft.setFinish()
+        #expect(draft.ticket != third)
+        #expect(self.draft().ticket != self.draft().ticket)
     }
 }
