@@ -98,7 +98,7 @@ struct ClosetUpdate {
                 outcomes.append(.movedWithDoor(closetID: closet.id, by: move.distance))
                 return
             }
-            whyUnmoved = "it would not fit behind its wall if it moved with \(move.doorID)"
+            whyUnmoved = "it would not fit if it moved with \(move.doorID)"
         }
         let problems = problems(with: house, asksCeiling: false)
         guard problems.isEmpty else {

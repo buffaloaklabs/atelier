@@ -258,12 +258,16 @@ public struct RoomUpdatePlan: Sendable {
     }
 
     /// Whether the owner still has a choice to make between their value or shape of a closet and MagicPlan's: not for a
-    /// closet that is taken out. One that stops the update has it, since MagicPlan's may have the place the owner's
-    /// lacks.
+    /// closet that is taken out. One with no place has it, since the other answer may give it one.
     public func hasLiveConflicts(_ closetID: String) -> Bool {
-        !closets.contains { outcome in
+        !closets.contains(.removed(closetID: closetID))
+    }
+
+    /// Whether the closet has no place in the updated room as things are chosen, so nothing of it is kept.
+    func hasNoPlace(_ closetID: String) -> Bool {
+        closets.contains { outcome in
             switch outcome {
-            case .removed(closetID), .dropped(closetID, _): true
+            case .blocked(closetID, _), .dropped(closetID, _): true
             default: false
             }
         }

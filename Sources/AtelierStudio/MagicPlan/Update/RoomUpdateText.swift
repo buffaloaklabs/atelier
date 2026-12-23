@@ -392,7 +392,7 @@ public enum RoomUpdateText {
         let line =
             "\(value(conflict.value, in: plan)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "
             + Length.feetAndInches(conflict.new)
-        if case .closetCeiling(let id) = conflict.value, plan.blockedClosets.contains(id) { return line }
+        if case .closetCeiling(let id) = conflict.value, plan.hasNoPlace(id) { return line }
         return line + kept(owners: conflict.keepsOld)
     }
 

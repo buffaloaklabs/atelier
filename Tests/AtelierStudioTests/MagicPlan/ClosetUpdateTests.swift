@@ -338,6 +338,49 @@ struct ClosetUpdateTests {
         #expect(plan.room.opening("door-7")?.kind == .door)
     }
 
+    /// The closet's doors were low and so is its ceiling. The plan has one taller door in their place and a higher
+    /// ceiling, and no earlier plan says which of the two changed, so the owner's is kept and the new door rises
+    /// above it.
+    @Test(arguments: [
+        (2, "MagicPlan's doors into it do not fit your version of it"),
+        (2.2, "its ceiling is \(Length.feetAndInches(1.95)), below the top of opening 'door-8'"),
+    ])
+    func aCeilingThatCostsAClosetItsPlaceMayTakeThePlans(depth: Double, reason: String) throws {
+        let low = try found { room in
+            for index in room.openings.indices where room.openings[index].id != "door-1" {
+                room.openings[index].height = 1.9
+            }
+        }
+        var shape = closet()
+        shape.ceilingHeight = 1.95
+        let new = try found(without: ["door-6", "door-7"]) { room in
+            room.openings.append(
+                Opening(
+                    id: "door-8", kind: .door, wallID: "wall-2", offset: 1.15, width: 0.7, sillHeight: 0, height: 2.03,
+                    origin: .detected, sourceUID: "uid-door-8"))
+        }
+        let old = try house(shape: shape, in: low)
+        let reading = reading(closet: closet(depth: depth, doors: ["door-8"]))
+        let dropped = plan(old, from: new, reading: reading)
+        guard case .dropped("closet-1", let why)? = dropped.closets.first, dropped.closets.count == 1 else {
+            Issue.record("not dropped: \(dropped.closets)")
+            return
+        }
+        #expect(why.hasPrefix(reason) && dropped.room.closets == nil, "\(why)")
+        #expect(dropped.hasLiveConflicts("closet-1"))
+        let feet = Length.feetAndInches
+        #expect(
+            lines(dropped) == [
+                "closet-1 will be removed: \(why)",
+                "closet-1's ceiling: yours \(feet(1.95)), MagicPlan's \(feet(2.44))",
+            ])
+        let value = UnconfirmedValue.closetCeiling(closetID: "closet-1")
+        let taken = plan(old, from: new, reading: reading, choices: RoomUpdateChoices(keepOld: [value: false]))
+        #expect(taken.closets == [.changed(closetID: "closet-1", from: try #require(old.closets?.first))])
+        #expect(taken.room.closets?.first?.ceilingHeight == 2.44)
+        #expect(lines(taken).last?.hasSuffix(" (MagicPlan's kept)") == true, "\(lines(taken))")
+    }
+
     /// The owner's shape has no place where the wall is now and the plan's has: the owner may choose it.
     @Test func anOwnersShapeWithNoPlaceMayTakeThePlans() throws {
         let old = try house(origin: .annotated, shape: closet(depth: 1.5))
@@ -494,7 +537,7 @@ struct ClosetUpdateTests {
             plan.closets == [
                 .kept(
                     closetID: "closet-1",
-                    why: "it would not fit behind its wall if it moved with door-6"),
+                    why: "it would not fit if it moved with door-6"),
                 .unchanged(closetID: "closet-2"),
             ])
     }
@@ -527,7 +570,7 @@ struct ClosetUpdateTests {
                     closetID: "closet-1",
                     why: "MagicPlan's outline reaches into closet 'closet-2'"),
                 .kept(
-                    closetID: "closet-2", why: "it would not fit behind its wall if it moved with door-7"),
+                    closetID: "closet-2", why: "it would not fit if it moved with door-7"),
                 .unchanged(closetID: "closet-3"),
             ])
     }

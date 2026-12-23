@@ -477,7 +477,7 @@ struct ClosetTextTests {
         )
     }
 
-    /// Nothing is chosen for a closet that goes, and nothing is kept of one that has no place yet.
+    /// Nothing is left to choose for a closet the owner takes out, and nothing is kept of one that has no place.
     @Test func aConflictOfAClosetNotInTheRoomIsNotSaidToBeKept() throws {
         let closet = made("closet-1", uid: nil)
         func said(_ outcome: RoomUpdatePlan.ClosetOutcome) throws -> (conflicts: [String], isLive: Bool) {
@@ -495,20 +495,21 @@ struct ClosetTextTests {
             }
             return (Array(RoomUpdateText.closets(review).dropFirst()), review.plan.hasLiveConflicts("closet-1"))
         }
+        let removed = try said(.removed(closetID: "closet-1"))
+        #expect(removed.conflicts.isEmpty && !removed.isLive, "\(removed)")
+        // The other answer may give it a place, so the choice stays.
         for outcome in [
-            RoomUpdatePlan.ClosetOutcome.removed(closetID: "closet-1"), .dropped(closetID: "closet-1", why: "made up"),
+            RoomUpdatePlan.ClosetOutcome.blocked(closetID: "closet-1", why: "it no longer fits behind its wall"),
+            .dropped(closetID: "closet-1", why: "made-up reason"),
         ] {
             let said = try said(outcome)
-            #expect(said.conflicts.isEmpty && !said.isLive, "\(said)")
+            #expect(said.isLive)
+            #expect(
+                said.conflicts == [
+                    "closet-1's shape: yours \(size(2.6, 1.6)), MagicPlan's \(size(2.6, 2))",
+                    "closet-1's ceiling: yours \(feet(2.44)), MagicPlan's \(feet(2.6))",
+                ])
         }
-        // Taking MagicPlan's may give it a place, so the choice stays.
-        let blocked = try said(.blocked(closetID: "closet-1", why: "it no longer fits behind its wall"))
-        #expect(blocked.isLive)
-        #expect(
-            blocked.conflicts == [
-                "closet-1's shape: yours \(size(2.6, 1.6)), MagicPlan's \(size(2.6, 2))",
-                "closet-1's ceiling: yours \(feet(2.44)), MagicPlan's \(feet(2.6))",
-            ])
         #expect(try said(.unchanged(closetID: "closet-1")).conflicts.allSatisfy { $0.hasSuffix(" (yours kept)") })
     }
 

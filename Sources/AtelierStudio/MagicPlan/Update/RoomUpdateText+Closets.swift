@@ -14,8 +14,8 @@ extension RoomUpdateText {
         let plan = review.plan
         let shapeConflicts = plan.closetConflicts.filter { plan.hasLiveConflicts($0.closetID) }.map { conflict in
             let shapes = shapes(of: conflict, in: plan)
-            // Nothing is kept of a closet with no place yet.
-            let kept = plan.blockedClosets.contains(conflict.closetID) ? "" : kept(owners: conflict.keepsOld)
+            // Nothing is kept of a closet with no place.
+            let kept = plan.hasNoPlace(conflict.closetID) ? "" : kept(owners: conflict.keepsOld)
             return "\(closetTitle(conflict.closetID, in: plan))'s shape: yours \(shapes.yours), MagicPlan's "
                 + shapes.magicPlans + kept
         }
