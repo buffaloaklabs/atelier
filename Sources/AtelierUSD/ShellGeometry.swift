@@ -261,7 +261,8 @@ enum ShellGeometry {
             // A wall piece's base runs a, b along the wall line, then out: split it at 0 and `length`.
             let a = piece.base[0]
             let b = piece.base[1]
-            // Each end's own depth, which differ where the wall meets a skewed closet.
+            // Each end's own depth. They differ only where the wall meets a skewed closet; everywhere else the start's is
+            // used as it is, so a room without closets is written as it always was.
             let startOutward = piece.base[3] - a
             let endOutward = piece.base[2] - b
             let start = along(a)
@@ -271,7 +272,8 @@ enum ShellGeometry {
                 let p = wall.start + direction * from
                 let q = wall.start + direction * to
                 func outward(at distance: Double) -> Vec2 {
-                    startOutward + (endOutward - startOutward) * ((distance - start) / (end - start))
+                    guard (endOutward - startOutward).length > 1e-9 else { return startOutward }
+                    return startOutward + (endOutward - startOutward) * ((distance - start) / (end - start))
                 }
                 let part = Prism(
                     base: [p, q, q + outward(at: to), p + outward(at: from)], bottom: piece.bottom, top: piece.top)

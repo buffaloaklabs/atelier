@@ -135,6 +135,177 @@ final class USDExporterClosetTests {
         SurfaceFinish(kind: .paint, color: LabColor(l: lightness, a: 5, b: 5), source: .lab, image: image)
     }
 
+    // MARK: Made-up layouts
+
+    /// The hall whose closet's face runs from 0.38 m behind the wall at z = 3 to 0.12 m at z = 0.
+    private func skewedRoom() throws -> Room {
+        var skewed = closet("closet-1", x: 6.12...8.12, z: 0...3, doors: ["door-6"])
+        skewed.outline = [Vec2(x: 6.38, z: 3), Vec2(x: 6.12, z: 0), Vec2(x: 8.12, z: 0), Vec2(x: 8.12, z: 3)]
+        return try room(
+            hall, openings: [closetDoor("door-6", wall: "wall-2", offset: 0.2, width: 1.2)], closets: [skewed])
+    }
+
+    /// The bedroom whose walk-in is `gap` behind the wall and runs from `left` to x = 1.6; the room's corner is x = 0.
+    private func bedroom(walkInBehind gap: Double, from left: Double) throws -> Room {
+        var room = try bedroom()
+        room.closets?[1].outline = [
+            Vec2(x: left, z: -gap), Vec2(x: 1.6, z: -gap), Vec2(x: 1.6, z: -1.9), Vec2(x: left, z: -1.9),
+        ]
+        return try room.validated()
+    }
+
+    /// Around the hall's corner at (6, 0), with a door on each of the two walls that meet there.
+    private func aroundTheCorner() throws -> Room {
+        var around = closet("closet-1", x: 4...7.5, z: -1.5...2, doors: ["door-6", "door-7"])
+        around.outline = [
+            Vec2(x: 6.12, z: 2), Vec2(x: 6.12, z: -0.12), Vec2(x: 4, z: -0.12), Vec2(x: 4, z: -1.5),
+            Vec2(x: 7.5, z: -1.5), Vec2(x: 7.5, z: 2),
+        ]
+        return try room(
+            hall,
+            openings: [
+                closetDoor("door-6", wall: "wall-2", offset: 1.7, width: 0.8),
+                closetDoor("door-7", wall: "wall-3", offset: 0.8, width: 0.8),
+            ], closets: [around])
+    }
+
+    /// Two closets behind one wall, 0.12 m and `secondGap` from it, the second ending `between` before the first, which
+    /// starts at z = 1.5. The second's door starts 0.01 m from its side.
+    private func sideBySide(secondGap: Double, between: Double = 0.05) throws -> Room {
+        try room(
+            hall,
+            openings: [
+                closetDoor("door-6", wall: "wall-2", offset: 0.4, width: 0.8),
+                closetDoor("door-7", wall: "wall-2", offset: 1.51 + between, width: 0.7),
+            ],
+            closets: [
+                closet("closet-1", x: 6.12...6.9, z: 1.5...3, doors: ["door-6"]),
+                closet("closet-2", x: (6 + secondGap)...6.9, z: 0...(1.5 - between), doors: ["door-7"]),
+            ])
+    }
+
+    /// In the notch of an L-shaped room, one side 0.04 m from the room's other wall, running on past that wall's corner.
+    private func inTheNotch() throws -> Room {
+        try room(
+            [
+                Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 5, z: 4), Vec2(x: 5, z: 2), Vec2(x: 2.5, z: 2),
+                Vec2(x: 2.5, z: 0),
+            ], openings: [closetDoor("door-1", wall: "wall-4", offset: 1, width: 0.8)],
+            closets: [closet("closet-1", x: 2.54...4.5, z: -0.5...1.88, doors: ["door-1"])])
+    }
+
+    /// Between the two arms of a U-shaped room, 0.9 m apart: 0.5 m behind one arm's wall and 0.3 m deep.
+    private func betweenTheArms() throws -> Room {
+        try room(
+            [
+                Vec2(x: 0, z: 0), Vec2(x: 0, z: 5), Vec2(x: 6, z: 5), Vec2(x: 6, z: 2.9), Vec2(x: 1, z: 2.9),
+                Vec2(x: 1, z: 2), Vec2(x: 6, z: 2), Vec2(x: 6, z: 0),
+            ], openings: [closetDoor("door-1", wall: "wall-4", offset: 1.5, width: 1)],
+            closets: [closet("closet-1", x: 3...5, z: 2.1...2.4, doors: ["door-1"])])
+    }
+
+    private func touchingTheWall() throws -> Room {
+        try room(
+            hall, openings: [closetDoor("door-6", wall: "wall-2", offset: 1, width: 0.8)],
+            closets: [closet("closet-1", x: 6...6.8, z: 0.5...2.5, doors: ["door-6"])])
+    }
+
+    /// Where two drawn walls of different prims lie on one plane, overlap and face the same way, where a person could
+    /// see them: the two prims and the plane. Walls of different looks would flicker there. The walls' tops are left out.
+    private func flickers(_ geometry: StageGeometry) -> Set<String> {
+        struct Side {
+            var name: String
+            var a: Vec2
+            var b: Vec2
+            var normal: Vec2
+            var bottom: Double
+            var top: Double
+        }
+        var boxes: [(base: Polygon, top: Double)] = []
+        var sides: [Side] = []
+        for mesh in geometry.meshFaces() {
+            let path = "\(mesh.path)"
+            guard path.contains("/Walls/") else { continue }
+            // A closet's walls all have one look.
+            let name = path.contains("/Closets/") ? "closets" : path
+            for start in stride(from: 0, to: mesh.faces.count, by: 6) {
+                let box = mesh.faces[start..<(start + 6)]
+                let heights = box.flatMap(\.points).map(\.y)
+                boxes.append((Polygon(vertices: box[start].points.map { Vec2(x: $0.x, z: $0.z) }), heights.max() ?? 0))
+                for face in box where abs(face.normal.y) < 0.5 {
+                    let plan = face.points.map { Vec2(x: $0.x, z: $0.z) }
+                    let far = plan.max { $0.distance(to: plan[0]) < $1.distance(to: plan[0]) } ?? plan[0]
+                    let ys = face.points.map(\.y)
+                    sides.append(
+                        Side(
+                            name: name, a: plan[0], b: far, normal: Vec2(x: face.normal.x, z: face.normal.z),
+                            bottom: ys.min() ?? 0, top: ys.max() ?? 0))
+                }
+            }
+        }
+        func isBuried(_ point: Vec2, _ y: Double) -> Bool {
+            boxes.contains { box in
+                y < box.top && box.base.contains(point) && box.base.distanceToBoundary(from: point) > 1e-6
+            }
+        }
+        var found: Set<String> = []
+        for (index, first) in sides.enumerated() {
+            for second in sides[(index + 1)...] where second.name != first.name {
+                guard first.normal.dot(second.normal) > 1 - 1e-9,
+                    abs((second.a - first.a).dot(first.normal)) < 2e-6
+                else { continue }
+                let direction = (first.b - first.a).normalized
+                let firstEnds = [0, (first.b - first.a).dot(direction)]
+                let secondEnds = [second.a, second.b].map { ($0 - first.a).dot(direction) }.sorted()
+                let from = max(firstEnds[0], secondEnds[0])
+                let to = min(firstEnds[1], secondEnds[1])
+                let bottom = max(first.bottom, second.bottom)
+                let top = min(first.top, second.top)
+                guard to - from > 1e-4, top - bottom > 1e-4 else { continue }
+                let isSeen = (0..<20).contains { step in
+                    let along = from + (to - from) * (Double(step) + 0.5) / 20
+                    let point = first.a + direction * along + first.normal * 1e-4
+                    return !isBuried(point, (bottom + top) / 2)
+                }
+                if isSeen {
+                    let plane = String(format: "%.3f", first.a.dot(first.normal) + 0)
+                    let facing = String(format: "(%.2f, %.2f)", first.normal.x + 0, first.normal.z + 0)
+                    found.insert("\([first.name, second.name].sorted()) at \(plane) facing \(facing)")
+                }
+            }
+        }
+        return found
+    }
+
+    /// In every layout these tests build, a closet adds no two walls of different looks on one plane. Two walls of the
+    /// room already share the outside planes of its corners.
+    @Test func noWallsOfDifferentLooksLieOnOnePlane() throws {
+        var low = try bedroom()
+        low.closets?[0].ceilingHeight = 1.93
+        let layouts: [(String, Room)] = [
+            ("the fixture", try bedroom()), ("skewed", try skewedRoom()), ("low", low),
+            ("past the corner", try bedroom(walkInBehind: 0.114, from: -0.8)),
+            ("close and past the corner", try bedroom(walkInBehind: 0.05, from: -0.8)),
+            ("at the wall line and past the corner", try bedroom(walkInBehind: 0.1, from: -0.8)),
+            ("close and ending at the corner", try bedroom(walkInBehind: 0.05, from: 0)),
+            ("far and ending at the corner", try bedroom(walkInBehind: 0.3, from: 0)),
+            ("ending 3 cm before the corner", try bedroom(walkInBehind: 0.114, from: 0.03)),
+            ("around the corner", try aroundTheCorner()),
+            ("side by side, 0.12", try sideBySide(secondGap: 0.12)),
+            ("side by side, 0.15", try sideBySide(secondGap: 0.15)),
+            ("side by side, 0.30", try sideBySide(secondGap: 0.30)),
+            ("side by side, 0.15 m apart", try sideBySide(secondGap: 0.30, between: 0.15)),
+            ("in the notch", try inTheNotch()), ("between the arms", try betweenTheArms()),
+            ("touching the wall", try touchingTheWall()),
+        ]
+        for (name, room) in layouts {
+            var bare = room
+            bare.closets = nil
+            let added = try flickers(stage(room)).subtracting(flickers(stage(bare)))
+            #expect(added == [], "\(name)")
+        }
+    }
+
     // MARK: The fixture's closets
 
     @Test func eachClosetHasAFloorAndWallsButNoneAtItsFace() throws {
@@ -334,11 +505,7 @@ final class USDExporterClosetTests {
     // MARK: Closets of other shapes
 
     @Test func aSkewedFaceIsMetAlongItsWholeLength() throws {
-        // The closet's face runs from 0.38 m behind the wall at z = 3 to 0.12 m at z = 0.
-        var skewed = closet("closet-1", x: 6.12...8.12, z: 0...3, doors: ["door-6"])
-        skewed.outline = [Vec2(x: 6.38, z: 3), Vec2(x: 6.12, z: 0), Vec2(x: 8.12, z: 0), Vec2(x: 8.12, z: 3)]
-        let room = try room(
-            hall, openings: [closetDoor("door-6", wall: "wall-2", offset: 0.2, width: 1.2)], closets: [skewed])
+        let room = try skewedRoom()
         let geometry = try stage(room)
         for z in [0.1, 1.5, 2.95] {
             let face = 6.12 + 0.26 * z / 3
@@ -356,11 +523,7 @@ final class USDExporterClosetTests {
 
     @Test func aClosetPastTheCornerIsClosedThere() throws {
         // 1.0 m to the left of closetDoor-2, which starts at x = 0.2: the closet runs on 0.8 m past the room's corner.
-        var room = try bedroom()
-        room.closets?[1].outline = [
-            Vec2(x: -0.8, z: -0.114), Vec2(x: 1.6, z: -0.114), Vec2(x: 1.6, z: -1.914), Vec2(x: -0.8, z: -1.914),
-        ]
-        room = try room.validated()
+        let room = try bedroom(walkInBehind: 0.114, from: -0.8)
         let geometry = try stage(room)
         for x in [-0.75, -0.4, -0.15, -0.05] {
             #expect(hits(geometry, from: (x, 1, 0.5), to: (x, 1, -1)), "open at x = \(x)")
@@ -371,18 +534,7 @@ final class USDExporterClosetTests {
     }
 
     @Test func anLShapedClosetHasNoBoxAtEitherDoor() throws {
-        // Around the hall's corner at (6, 0), with a door on each of the two walls that meet there.
-        var around = closet("closet-1", x: 4...7.5, z: -1.5...2, doors: ["door-6", "door-7"])
-        around.outline = [
-            Vec2(x: 6.12, z: 2), Vec2(x: 6.12, z: -0.12), Vec2(x: 4, z: -0.12), Vec2(x: 4, z: -1.5),
-            Vec2(x: 7.5, z: -1.5), Vec2(x: 7.5, z: 2),
-        ]
-        let room = try room(
-            hall,
-            openings: [
-                closetDoor("door-6", wall: "wall-2", offset: 1.7, width: 0.8),
-                closetDoor("door-7", wall: "wall-3", offset: 0.8, width: 0.8),
-            ], closets: [around])
+        let room = try aroundTheCorner()
         let geometry = try stage(room)
         #expect(!hits(geometry, from: (5.5, 1, 0.9), to: (7, 1, 0.9)))
         #expect(!hits(geometry, from: (4.8, 1, 0.5), to: (4.8, 1, -1)))
@@ -395,18 +547,11 @@ final class USDExporterClosetTests {
     /// second's face is farther from the wall, and each stretch of wall is drawn to the face it stands before.
     @Test(arguments: [0.15, 0.12, 0.30])
     func closetsCloserThanAWallsThicknessShareTheGap(secondGap: Double) throws {
-        let room = try room(
-            hall,
-            openings: [
-                closetDoor("door-6", wall: "wall-2", offset: 0.4, width: 0.8),
-                closetDoor("door-7", wall: "wall-2", offset: 1.9, width: 0.7),
-            ],
-            closets: [
-                closet("closet-1", x: 6.12...6.9, z: 1.5...3, doors: ["door-6"]),
-                closet("closet-2", x: (6 + secondGap)...6.9, z: 0...1.45, doors: ["door-7"]),
-            ])
+        let room = try sideBySide(secondGap: secondGap)
         let geometry = try stage(room)
         #expect(wallPointsInside(room, geometry) == [])
+        // The second's door, 0.01 m from its side, is open there: the first closet's wall stops short of it.
+        #expect(!hits(geometry, from: (5.5, 1, 1.435), to: (6.5, 1, 1.435)))
         // From one closet into the other, level: a wall between them, near the room's wall and at the back.
         for x in [6 + secondGap + 0.01, 6.5, 6.89] {
             #expect(hits(geometry, from: (x, 1, 1.7), to: (x, 1, 1.3)), "open at x = \(x)")
@@ -414,6 +559,10 @@ final class USDExporterClosetTests {
         // Down through the gap, all the way across.
         for x in [6.05, 6.119, 6.13, 6.5] {
             #expect(isCovered(geometry, x: x, z: 1.475), "daylight at x = \(x)")
+        }
+        // From the first closet toward the second, level, through the strip before the second's face.
+        for x in stride(from: 6.125, to: 6.89, by: 0.02) {
+            #expect(hits(geometry, from: (x, 1, 1.52), to: (x, 1, 1.46)), "open at x = \(x)")
         }
         // Before each closet the wall reaches the closet's own face.
         #expect(isCovered(geometry, x: 6.119, z: 1.52) && !isCovered(geometry, x: 6.121, z: 1.52))
@@ -423,11 +572,7 @@ final class USDExporterClosetTests {
 
     /// The closet runs past the room's corner 0.05 m behind the wall, where the next wall's band would run on into it.
     @Test func aWallsCornerStopsAtAClosetPastIt() throws {
-        var room = try bedroom()
-        room.closets?[1].outline = [
-            Vec2(x: -0.8, z: -0.05), Vec2(x: 1.6, z: -0.05), Vec2(x: 1.6, z: -1.9), Vec2(x: -0.8, z: -1.9),
-        ]
-        room = try room.validated()
+        let room = try bedroom(walkInBehind: 0.05, from: -0.8)
         let geometry = try stage(room)
         #expect(wallPointsInside(room, geometry) == [])
         for x in [-0.4, -0.05, -0.01] {
@@ -438,13 +583,7 @@ final class USDExporterClosetTests {
 
     /// In the notch of an L-shaped room, one side 0.04 m from the room's other wall, running on past that wall's corner.
     @Test func aClosetBesideARoomWallSharesTheGapWithIt() throws {
-        let outline = [
-            Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 5, z: 4), Vec2(x: 5, z: 2), Vec2(x: 2.5, z: 2),
-            Vec2(x: 2.5, z: 0),
-        ]
-        let room = try room(
-            outline, openings: [closetDoor("door-1", wall: "wall-4", offset: 1, width: 0.8)],
-            closets: [closet("closet-1", x: 2.54...4.5, z: -0.5...1.88, doors: ["door-1"])])
+        let room = try inTheNotch()
         let geometry = try stage(room)
         #expect(wallPointsInside(room, geometry) == [])
         for z in [-0.4, 0.5, 1.87] {
@@ -459,11 +598,32 @@ final class USDExporterClosetTests {
         }
     }
 
+    /// Another wall of the room beyond the closet does not thin the wall before its face.
+    @Test func aWallBeyondTheClosetDoesNotThinTheOneBeforeIt() throws {
+        let room = try betweenTheArms()
+        let geometry = try stage(room)
+        #expect(wallPointsInside(room, geometry) == [])
+        // The closet's face is z = 2.4, and spans x = 3 to 5.
+        for x in [2.95, 3.2, 4.8, 5.05] {
+            #expect(isCovered(geometry, x: x, z: 2.404), "a slot before the face at x = \(x)")
+        }
+        #expect(!isCovered(geometry, x: 3.2, z: 2.396))
+    }
+
+    /// A closet that ends at the room's corner is closed there, whatever its distance from the wall.
+    @Test(arguments: [0.05, 0.114, 0.3])
+    func aClosetEndingAtTheCornerIsClosedThere(gap: Double) throws {
+        let room = try bedroom(walkInBehind: gap, from: 0)
+        let geometry = try stage(room)
+        #expect(wallPointsInside(room, geometry) == [])
+        for z in stride(from: -gap - 0.003, to: -1.9, by: -0.02) {
+            #expect(hits(geometry, from: (0.05, 1, z), to: (-0.3, 1, z)), "open at z = \(z)")
+        }
+    }
+
     /// A closet drawn right at the wall line still has a wall in front of it, 1 cm deep.
     @Test func aClosetTouchingTheWallKeepsAThinWall() throws {
-        let room = try room(
-            hall, openings: [closetDoor("door-6", wall: "wall-2", offset: 1, width: 0.8)],
-            closets: [closet("closet-1", x: 6...6.8, z: 0.5...2.5, doors: ["door-6"])])
+        let room = try touchingTheWall()
         let geometry = try stage(room)
         #expect(isCovered(geometry, x: 6.009, z: 1) && !isCovered(geometry, x: 6.011, z: 1))
         #expect(hits(geometry, from: (5.5, 1, 1), to: (6.5, 1, 1)))
@@ -485,14 +645,18 @@ final class USDExporterClosetTests {
         #expect(hits(geometry, from: (3.5, 1.9, 2.9), to: (5, 1.9, 2.9)))
     }
 
-    /// A closet whose doorway cannot be read is drawn closed, and the room's wall as if it were not there.
+    /// A closet whose doorway cannot be read is drawn closed, and the room's wall in front of it as thick as ever.
     @Test func aClosetWhoseDoorwayCannotBeReadIsDrawnClosed() throws {
         var room = try bedroom().validated()
         room.closets?[0].openingIDs = ["door-1"]
         let stage = try USDExporter.makeStage(room: room, layout: nil, options: .standard)
         #expect(stage.prim(at: USDLayer.Path("/Room/Closets/closet_1/Walls")).children.count == 4)
         #expect(!stage.prim(at: USDLayer.Path("/Room/Closets/closet_1/Threshold_1")).isValid)
+        // Every piece of the wall reaches 3.76, those in front of the closet too, and none goes on to its face.
         let mesh = try faces(stage, "/Room/Walls/wall_3")
-        #expect(abs((mesh.points.joined().map(\.x).max() ?? 0) - 3.76) < 1e-6)
+        for box in stride(from: 0, to: mesh.points.count, by: 6) {
+            let depth = mesh.points[box..<(box + 6)].joined().map(\.x).max() ?? 0
+            #expect(abs(depth - 3.76) < 1e-6)
+        }
     }
 }
