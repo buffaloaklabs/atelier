@@ -70,6 +70,73 @@ public enum ColorWords {
         return words.joined(separator: " ")
     }
 
+    /// The bands of `describeWood`, interpretations as `describe`'s are (decision 1443).
+    public enum Wood {
+        /// The hues a wood may have. A color outside them that is not a neutral is a stain's or a paint's.
+        public static let hues = 20.0..<100.0
+        /// Chroma from which a color is too strong for wood.
+        public static let maximumChroma = 55.0
+
+        /// Lightness below which a wood of a chroma below `nearBlackChroma` is "near black": both wider than a
+        /// neutral's, since ebonized wood is not as dark as black paint.
+        public static let nearBlackLightness = 20.0
+        /// Chroma below which a wood darker than `nearBlackLightness` is "near black".
+        public static let nearBlackChroma = 8.0
+        /// Chroma below which a wood from `darkLightness` up is a gray: wider than `neutralChroma`, since a gray wash
+        /// keeps some of the wood's own color. A darker wood is a gray below `neutralChroma`.
+        public static let grayChroma = 10.0
+        /// Lightness from which a gray wood is "near white", as a whitewashed one is.
+        public static let nearWhiteLightness = 85.0
+
+        /// The lightness words, each up to its edge; `lightestWord` from the last edge up.
+        public static let lightnessBands: [(upTo: Double, word: String)] = [
+            (25, "very dark"), (darkLightness, "dark"), (60, "medium"), (80, "light"),
+        ]
+        /// The lightness word above every band's edge.
+        public static let lightestWord = "pale"
+        /// Lightness below which a wood is dark, and so neither "golden" nor "warm".
+        public static let darkLightness = 42.0
+        /// Lightness from which a wood is "blond", and below which it is "brown".
+        public static let blondLightness = 70.0
+
+        /// Hue below which a wood of a chroma from `reddishChroma` up is "reddish".
+        public static let reddishHue = 55.0
+        /// Chroma from which a wood's red is seen.
+        public static let reddishChroma = 18.0
+        /// Chroma from which a wood is "golden".
+        public static let goldenChroma = 32.0
+        /// Chroma from which a brown wood is "warm". Blond is warm already.
+        public static let warmChroma = 24.0
+    }
+
+    /// `color`, known to be a wood's, as people describe wood (decision 1443): "light warm brown", "pale blond", "dark
+    /// reddish brown", "light gray, slightly warm", "near black". A color no wood has is described as `describe` does.
+    public static func describeWood(_ color: LabColor) -> String {
+        let chroma = (color.a * color.a + color.b * color.b).squareRoot()
+        let hue = hueDegrees(of: color)
+        guard chroma < neutralChroma || (Wood.hues.contains(hue) && chroma < Wood.maximumChroma) else {
+            return describe(color)
+        }
+        if color.l < Wood.nearBlackLightness, chroma < Wood.nearBlackChroma { return "near black" }
+        let isDark = color.l < Wood.darkLightness
+        if chroma < (isDark ? neutralChroma : Wood.grayChroma) {
+            let word = color.l >= Wood.nearWhiteLightness ? "near white" : "\(lightnessWord(color.l)) gray"
+            return word + tint(chroma: chroma, hue: hue)
+        }
+
+        let isBlond = color.l >= Wood.blondLightness
+        var words = [Wood.lightnessBands.first { color.l < $0.upTo }?.word ?? Wood.lightestWord]
+        if hue < Wood.reddishHue, chroma >= Wood.reddishChroma {
+            words.append("reddish")
+        } else if !isDark, chroma >= Wood.goldenChroma {
+            words.append("golden")
+        } else if !isDark, !isBlond, chroma >= Wood.warmChroma {
+            words.append("warm")
+        }
+        words.append(isBlond ? "blond" : "brown")
+        return words.joined(separator: " ")
+    }
+
     /// The light reflectance value of `color`, `100 × Y` rounded, as decision 838 computes it.
     public static func lrv(of color: LabColor) -> Int {
         Int((100 * color.relativeLuminance).rounded())
@@ -84,10 +151,15 @@ public enum ColorWords {
         } else {
             word = "\(lightnessWord(lightness)) gray"
         }
-        guard chroma >= tintChroma else { return word }
-        if warmHues.contains(hue) { return "\(word), slightly warm" }
-        if coolHues.contains(hue) { return "\(word), slightly cool" }
-        return word
+        return word + tint(chroma: chroma, hue: hue)
+    }
+
+    /// What a neutral's words end in: ", slightly warm", ", slightly cool" or nothing.
+    private static func tint(chroma: Double, hue: Double) -> String {
+        guard chroma >= tintChroma else { return "" }
+        if warmHues.contains(hue) { return ", slightly warm" }
+        if coolHues.contains(hue) { return ", slightly cool" }
+        return ""
     }
 
     private static func lightnessWord(_ lightness: Double) -> String {

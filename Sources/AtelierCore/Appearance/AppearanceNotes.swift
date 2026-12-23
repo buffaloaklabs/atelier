@@ -176,7 +176,7 @@ public struct AppearanceNotes: Sendable, Equatable {
     private static func words(_ finish: SurfaceFinish, images: [String: LabColor]) -> String {
         var words = kindWords(finish.kind)
         if finish.image == nil {
-            if let color = finish.color { words += ", \(ColorWords.describe(color))" }
+            if let color = finish.color { words += ", \(colorWords(color, of: finish.kind))" }
             if let lrv = finish.lrv.flatMap({ Int(exactly: $0.rounded()) }) ?? finish.color.map(ColorWords.lrv) {
                 words += " (LRV \(lrv))"
             }
@@ -186,12 +186,17 @@ public struct AppearanceNotes: Sendable, Equatable {
             words +=
                 image.tile.map { ", carrying a tiled image, \(tileWords($0, quarterTurns: image.quarterTurns))" }
                 ?? ", carrying an image"
-            if let color = images[image.digest] { words += ", mostly \(ColorWords.describe(color))" }
+            if let color = images[image.digest] { words += ", mostly \(colorWords(color, of: finish.kind))" }
         }
         return words
     }
 
-    /// An applied finish: `upholstery "Oatmeal Boucle", very light gray`.
+    /// A wood's color in the words people use for wood, and any other kind's in every color's (decision 1443).
+    private static func colorWords(_ color: LabColor, of kind: SurfaceKind) -> String {
+        kind == .wood ? ColorWords.describeWood(color) : ColorWords.describe(color)
+    }
+
+    /// An applied finish: `upholstery "Oatmeal Boucle", very light gray`. Legs named as wood take wood's words.
     private static func words(_ finish: AppliedFinish) -> String {
         let part =
             switch finish.part {
@@ -199,7 +204,8 @@ public struct AppearanceNotes: Sendable, Equatable {
             case .legs: "legs"
             }
         let option = CoveringWords.quoted(finish.optionValue).map { " \($0)" } ?? ""
-        return "\(part)\(option), \(ColorWords.describe(finish.color))"
+        let color = WoodNames.isWood(finish) ? ColorWords.describeWood(finish.color) : ColorWords.describe(finish.color)
+        return "\(part)\(option), \(color)"
     }
 
     private static func kindWords(_ kind: SurfaceKind) -> String {

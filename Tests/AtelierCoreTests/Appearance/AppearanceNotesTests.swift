@@ -235,6 +235,74 @@ struct AppearanceNotesTests {
                 """)
     }
 
+    // MARK: Wood (decision 1443)
+
+    private static let oakColor = LabColor(l: 62, a: 8, b: 28)
+
+    @Test func aWoodFinishTakesWoodsWordsAndNoOtherKindDoes() throws {
+        for kind in SurfaceKind.allCases {
+            let finish = SurfaceFinish(kind: kind, color: Self.oakColor, source: .lab)
+            let kindWords = kind == .other ? "other finish" : kind.rawValue
+            let words = "\(kindWords), \(kind == .wood ? "light warm brown" : "medium yellow") (LRV 30)"
+            #expect(Self.floorLine(finish) == "Floor: \(words).")
+            #expect(
+                AppearanceNotes.make(room: Self.room(RoomSurfaces(walls: finish)), layout: nil).text
+                    == "All walls: \(words).")
+            let room = try Self.cabinets {
+                guard $0.kind == .island else { return }
+                $0.bodyFinish = finish
+                $0.counterFinish = finish
+            }
+            #expect(Self.builtIns(room) == ["- island-1: \(words); counter: \(words)."])
+        }
+    }
+
+    @Test func aWoodImagesColorTakesWoodsWords() {
+        for (kind, color) in [(SurfaceKind.wood, "light warm brown"), (.tile, "medium yellow")] {
+            let finish = SurfaceFinish(kind: kind, source: .image, image: Samples.wallImage)
+            #expect(
+                Self.floorLine(finish, images: [Samples.wallImage.digest: Self.oakColor])
+                    == "Floor: \(kind.rawValue), carrying an image, mostly \(color).")
+        }
+    }
+
+    /// Painted blinds are sold as wood ones, and a covering's material is typed text.
+    @Test func aWoodBlindKeepsItsWords() throws {
+        var room = try fixtureCatalog.room("living-rect")
+        let window = try #require(room.openings.first { $0.kind == .window }).id
+        room.coverings = [
+            OpeningCovering(
+                openingID: window,
+                covering: WindowCovering(type: .woodBlind, material: "oak", color: Self.oakColor, source: .lab))
+        ]
+        #expect(
+            AppearanceNotes.make(room: room, layout: nil).text
+                == "Window coverings:\n- \(window): wood blind, \"oak\", medium yellow")
+    }
+
+    @Test(arguments: [
+        // What the page wrote, read by whole words.
+        ("Walnut", "", true), ("Natural white-oak legs", "", true), ("TEAK", "", true), ("Solid wood", "", true),
+        ("Espresso", "", false), ("Tapered", "", false), ("Washed", "", false), ("Oaken", "", false),
+        // The built-in finish it was matched to.
+        ("Dark legs", "walnut", true), ("Dark legs", "black ash", true), ("Ebonized", "ebony", true),
+        ("Warm legs", "brass", false), ("Dark legs", "black metal", false), ("Pale legs", "white", false),
+        // Metal named in either wins.
+        ("Walnut-look steel", "walnut", false), ("Oak", "black metal", false),
+    ])
+    func onlyLegsNamedAsWoodTakeWoodsWords(option: String, builtIn: String, isWood: Bool) {
+        let source =
+            builtIn.isEmpty ? AppliedFinish.Source.swatch(url: "https://example.com/s.png") : .builtIn(name: builtIn)
+        func line(_ part: AppliedFinish.Part) -> String {
+            var piece = Self.sofa
+            piece.finishes = [AppliedFinish(part: part, optionValue: option, color: Self.oakColor, source: source)]
+            return AppearanceNotes.make(room: Self.room(), layout: nil, keptPieces: ["sofa-1": piece]).lines[0].text
+        }
+        let start = "- sofa-1, the person's \"Harbor Sofa\":"
+        #expect(line(.legs) == "\(start) legs \"\(option)\", \(isWood ? "light warm brown" : "medium yellow").")
+        #expect(line(.upholstery) == "\(start) upholstery \"\(option)\", medium yellow.")
+    }
+
     @Test func theGroupsArePrintedInOrder() {
         let notes = AppearanceNotes(lines: [
             .init(group: .keptPieces, text: "- e"), .init(group: .coverings, text: "- d"),
@@ -386,7 +454,7 @@ struct AppearanceNotesTests {
             AppearanceNotes.make(room: room, layout: layout).text == """
                 Built-ins:
                 - Base cabinets along wall-1 (baseCabinet-1 to baseCabinet-4): \(Self.navyWords).
-                - island-1: wood, medium yellow (LRV 33), named "Made-up Oak".
+                - island-1: wood, light warm brown (LRV 33), named "Made-up Oak".
                 """)
         // The same finish on another kind of the run is a line of its own, and one cabinet of a kind goes by its ID.
         let whole = try Self.cabinets { $0.bodyFinish = Self.navy }

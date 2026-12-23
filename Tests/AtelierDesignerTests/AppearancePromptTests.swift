@@ -447,7 +447,7 @@ struct AppearancePromptTests {
             Built-ins:
             - Base cabinets along wall-1 (baseCabinet-1 to baseCabinet-4): paint, very dark blue (LRV 4), \
             named "Made-up Navy".
-            - island-1: wood, medium yellow (LRV 33), named "Made-up Oak".
+            - island-1: wood, light warm brown (LRV 33), named "Made-up Oak".
             The built-ins stay as they are.
 
             """
