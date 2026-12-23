@@ -91,4 +91,84 @@ struct SyntheticMagicPlanUpdateTests {
             #expect(report.isValid, "\(name)")
         }
     }
+
+    // MARK: Closets (decision 1464)
+
+    private func suites() throws -> (before: [MagicPlanImport.Found], after: [MagicPlanImport.Found]) {
+        let pair = SyntheticMagicPlanUpdate.closetPair()
+        return (
+            try importer.importPlan(planXML: Data(pair.before.planXML().utf8)).rooms,
+            try importer.importPlan(planXML: Data(pair.after.planXML().utf8)).rooms
+        )
+    }
+
+    /// The before plan's suite with its three closets, as adding it to a house attaches them.
+    private func suiteWithClosets() throws -> Room {
+        let suite = try suites().before[0]
+        return try suite.adjoining.reduce(suite.extracted.room) { room, proposal in
+            try room.answering(.addCloset(proposal.closet, door: nil))
+        }
+    }
+
+    @Test func theClosetPairImports() throws {
+        let (before, after) = try suites()
+        #expect((before + after).allSatisfy { $0.issues.isEmpty })
+        #expect(before[0].extracted.room.name == "Made-up Suite" && after[0].extracted.room.name == "Made-up Suite")
+        #expect(before[0].extracted.room.sourceUID == SyntheticMagicPlanUpdate.closetSuiteUID)
+        #expect(after[0].extracted.room.sourceUID == SyntheticMagicPlanUpdate.closetSuiteUID)
+        #expect(
+            before[0].adjoining.map(\.closet.name) == [
+                "Made-up Linen Closet", "Made-up Walk-in", "Made-up Coat Closet",
+            ])
+        #expect(
+            after[0].adjoining.map(\.closet.name) == ["Made-up Linen Closet", "Made-up Walk-in", "Made-up Pantry"])
+        let all = before[0].adjoining + after[0].adjoining
+        #expect(all.allSatisfy { $0.recognized && !$0.ceilingUnconfirmed && $0.closet.openingIDs.count == 1 })
+        #expect(all.allSatisfy { abs($0.gap - 0.12) < 1e-6 })
+        func uids(_ rooms: [MagicPlanImport.Found]) -> [String?] { rooms[0].adjoining.map(\.closet.sourceUID) }
+        #expect(uids(before).prefix(2) == uids(after).prefix(2) && Set(uids(before) + uids(after)).count == 4)
+        // The coat closet's door is still there, and the pantry's is new.
+        func doors(_ rooms: [MagicPlanImport.Found]) -> Set<String> {
+            Set(rooms[0].extracted.room.openings.compactMap(\.sourceUID))
+        }
+        #expect(doors(before).count == 4 && doors(after).count == 5 && doors(before).isSubset(of: doors(after)))
+
+        func span(_ closet: Closet) -> (x: [Double], depth: Double) {
+            let (xs, zs) = (closet.outline.map(\.x), closet.outline.map(\.z))
+            return ([xs.min() ?? 0, xs.max() ?? 0], (zs.max() ?? 0) - (zs.min() ?? 0))
+        }
+        func near(_ closet: Closet, _ x: [Double], _ depth: Double) -> Bool {
+            let span = span(closet)
+            return zip(span.x, x).allSatisfy { abs($0 - $1) < 1e-4 } && abs(span.depth - depth) < 1e-4
+        }
+        #expect(near(before[0].adjoining[0].closet, [0.4, 1.6], 0.61))
+        #expect(near(before[0].adjoining[1].closet, [2.0, 4.6], 1.6))
+        #expect(near(before[0].adjoining[2].closet, [4.9, 6.1], 0.61))
+        #expect(near(after[0].adjoining[0].closet, [0.6, 1.8], 0.61))
+        #expect(near(after[0].adjoining[1].closet, [2.0, 4.6], 2.0))
+        #expect(near(after[0].adjoining[2].closet, [6.5, 7.7], 0.61))
+    }
+
+    @Test func theDrawnClosetGoesBehindTheEastWall() throws {
+        let room = try suiteWithClosets().answering(
+            SyntheticMagicPlanUpdate.drawnCloset(in: try suiteWithClosets())
+        ).validated()
+        let drawn = try #require(room.closets?.last)
+        #expect(room.closets?.count == 4 && drawn.sourceUID == nil && drawn.origin == .annotated)
+        #expect(room.closetCeilingIssue(drawn.id) == nil)
+        #expect(room.openings.last?.sourceUID == nil && drawn.openingIDs == [room.openings.last?.id])
+    }
+
+    @Test func theClosetLayoutsStandInTheirClosets() throws {
+        let room = try suiteWithClosets().validated()
+        let layouts = SyntheticMagicPlanUpdate.closetLayouts(for: room)
+        #expect(layouts.map(\.name) == ["good", "coats"])
+        for (layout, closet) in zip(layouts, ["Made-up Walk-in", "Made-up Coat Closet"]) {
+            let valid = try layout.layout.validated(in: room)
+            let report = RuleCatalog.standard.evaluate(room: room, layout: valid)
+            #expect(report.isValid, "\(layout.name): \(report.hardFailureCount)")
+            let holding = ClosetRegions.split(valid, in: room).closets.filter { !$0.items.isEmpty }
+            #expect(holding.map { room.closet($0.closetID)?.name } == [closet])
+        }
+    }
 }

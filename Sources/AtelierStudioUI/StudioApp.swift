@@ -1258,12 +1258,18 @@
         }
 
         /// `--update-from` (decision 1048): the made-up sample layouts saved into the room `--add-found` added, the newer
-        /// plan imported, and the review of the room it updates opened and read; with `--apply-update`, applied.
+        /// plan imported, and the review of the room it updates opened and read; with `--apply-update`, applied. The
+        /// made-up suite takes a closet drawn by hand and its own layouts first (decision 1466).
         @MainActor static func reviewUpdate(from after: URL, _ options: StudioLaunchOptions, model: StudioModel) async {
             guard let slug = model.annotation?.slug, let store = try? model.house.store(forRoom: slug),
                 let room = try? store.room()
             else { return }
-            for (name, layout) in SyntheticMagicPlanUpdate.sampleLayouts(for: room) {
+            let isSuite = room.sourceUID == SyntheticMagicPlanUpdate.closetSuiteUID
+            if isSuite { await model.answer(SyntheticMagicPlanUpdate.drawnCloset(in: room)) }
+            let layouts =
+                isSuite
+                ? SyntheticMagicPlanUpdate.closetLayouts(for: room) : SyntheticMagicPlanUpdate.sampleLayouts(for: room)
+            for (name, layout) in layouts {
                 _ = try? store.addVariant(named: name, layout: layout)
             }
             await model.importFile(at: after)

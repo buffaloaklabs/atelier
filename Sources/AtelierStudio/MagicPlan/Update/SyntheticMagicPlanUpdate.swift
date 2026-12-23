@@ -215,3 +215,148 @@ public enum SyntheticMagicPlanUpdate {
         ]
     }
 }
+
+// MARK: - Closets (decision 1464)
+
+extension SyntheticMagicPlanUpdate {
+    /// The made-up suite's `floorRoom` uid in both plans.
+    public static let closetSuiteUID = "a17e1000.00001000"
+
+    /// A closet behind the suite's north wall: where it is along that wall and how deep, in the suite's frame, with its
+    /// uids. Its door, 0.8 m wide, is at its middle.
+    private struct SuiteCloset {
+        var label: String
+        var x: ClosedRange<Double>
+        var depth: Double
+        var uid: String
+        var doorUID: String
+
+        var middle: Double { (x.lowerBound + x.upperBound) / 2 }
+    }
+
+    private static let suite = (width: 8.0, depth: 4.0, ceiling: 2.5)
+    private static let closetDoorWidth = 0.8
+
+    /// The before and after plans of a made-up suite with closets: a room 8 m by 4 m, its way in on the south wall and
+    /// its closets behind the north one. In the after plan "Made-up Linen Closet" has moved 0.2 m east with its door,
+    /// "Made-up Walk-in" is 0.4 m deeper, "Made-up Coat Closet" is gone though its door is not, and "Made-up Pantry" is
+    /// new. The suite's uid, and those of each closet and door in both, are the same.
+    public static func closetPair() -> (before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport) {
+        let linen = SuiteCloset(
+            label: "Made-up Linen Closet", x: 0.4...1.6, depth: 0.61, uid: "a17e1001.00001001",
+            doorUID: "a17e1011.00001011")
+        let walkIn = SuiteCloset(
+            label: "Made-up Walk-in", x: 2.0...4.6, depth: 1.6, uid: "a17e1002.00001002", doorUID: "a17e1012.00001012")
+        let coats = SuiteCloset(
+            label: "Made-up Coat Closet", x: 4.9...6.1, depth: 0.61, uid: "a17e1003.00001003",
+            doorUID: "a17e1013.00001013")
+        let pantry = SuiteCloset(
+            label: "Made-up Pantry", x: 6.5...7.7, depth: 0.61, uid: "a17e1004.00001004", doorUID: "a17e1014.00001014")
+        var movedLinen = linen
+        movedLinen.x = 0.6...1.8
+        var deeperWalkIn = walkIn
+        deeperWalkIn.depth = 2.0
+        return (
+            suitePlan(doors: [linen, walkIn, coats], closets: [linen, walkIn, coats]),
+            suitePlan(doors: [movedLinen, deeperWalkIn, coats, pantry], closets: [movedLinen, deeperWalkIn, pantry])
+        )
+    }
+
+    /// The suite with a door to each of `doors`, and behind it `closets`, each listing its door as MagicPlan does, as an
+    /// automatic twin.
+    private static func suitePlan(doors: [SuiteCloset], closets: [SuiteCloset]) -> SyntheticMagicPlanExport {
+        func rectangle(_ width: Double, _ depth: Double) -> [Vec2] {
+            [Vec2(x: 0, z: 0), Vec2(x: width, z: 0), Vec2(x: width, z: depth), Vec2(x: 0, z: depth)]
+        }
+        // The first wall is the north one, from its west end; the third is the south one.
+        let wayIn = SyntheticMagicPlanExport.ItemSpec(
+            element: .door, symbolID: "doorhinged", wallIndex: 2, u: 0.5, width: 0.9, uid: "a17e1010.00001010")
+        let room = SyntheticMagicPlanExport.RoomSpec(
+            type: "Bedroom", label: "Made-up Suite", origin: Vec2(x: 0, z: 0),
+            points: rectangle(suite.width, suite.depth),
+            ceilingHeight: suite.ceiling,
+            items: [wayIn]
+                + doors.map {
+                    .init(
+                        element: .door, symbolID: "doorhinged", wallIndex: 0, u: $0.middle / suite.width,
+                        width: closetDoorWidth, uid: $0.doorUID)
+                }, uid: closetSuiteUID)
+        let behind = closets.map { closet in
+            SyntheticMagicPlanExport.RoomSpec(
+                type: "Closet", label: closet.label,
+                origin: Vec2(x: closet.x.lowerBound, z: -SyntheticMagicPlanExport.interiorWallWidth - closet.depth),
+                points: rectangle(closet.x.upperBound - closet.x.lowerBound, closet.depth),
+                ceilingHeight: suite.ceiling,
+                items: [
+                    .init(
+                        element: .door, symbolID: "doorhinged", wallIndex: 2, u: 0.5, width: closetDoorWidth,
+                        autoCreated: true)
+                ], uid: closet.uid)
+        }
+        return SyntheticMagicPlanExport(floors: [
+            .init(floorType: 0, floorName: "Made-up Floor", rooms: [room] + behind)
+        ])
+    }
+
+    /// The answer that adds a closet the owner drew to `room`, the suite imported from a plan of `closetPair()`:
+    /// "Made-up Cedar Closet", 1.4 m by 0.61 m behind the east wall, with a new door. No plan has either.
+    public static func drawnCloset(in room: Room) -> RoomAnswer {
+        let east = room.outline.map(\.x).max() ?? 0
+        let north = room.outline.map(\.z).min() ?? 0
+        let wall = room.walls.first { abs($0.start.x - east) < 1e-6 && abs($0.end.x - east) < 1e-6 }
+        let near = east + SyntheticMagicPlanExport.interiorWallWidth
+        let far = near + 0.61
+        let along = (north + 1.0)...(north + 2.4)
+        let middle = (along.lowerBound + along.upperBound) / 2
+        let closet = Closet(
+            id: "closet", name: "Made-up Cedar Closet",
+            outline: [
+                Vec2(x: near, z: along.lowerBound), Vec2(x: near, z: along.upperBound),
+                Vec2(x: far, z: along.upperBound), Vec2(x: far, z: along.lowerBound),
+            ], ceilingHeight: room.ceilingHeight, openingIDs: [], origin: .annotated)
+        return .addCloset(
+            closet,
+            door: NewClosetDoor(
+                wallID: wall?.id ?? "", offset: abs((wall?.start.z ?? 0) - middle) - closetDoorWidth / 2,
+                width: closetDoorWidth, height: MagicPlanDefaults.doorHeight))
+    }
+
+    /// Two made-up layouts for the suite imported from the before plan with its closets, `room`: `good`, a dresser
+    /// against the walk-in's west wall, which stays inside when the walk-in grows; and `coats`, a shallow
+    /// bookcase against the west wall of the coat closet the after plan no longer has, beside its door's swing. Both pass
+    /// the hard rules.
+    public static func closetLayouts(for room: Room) -> [(name: String, layout: Layout)] {
+        /// The corners of least x and z, and of greatest, of the closet named `name`.
+        func corners(_ name: String) -> (low: Vec2, high: Vec2)? {
+            guard let outline = room.closets?.first(where: { $0.name == name })?.outline, let first = outline.first
+            else { return nil }
+            return outline.reduce((first, first)) { corners, corner in
+                (
+                    Vec2(x: min(corners.0.x, corner.x), z: min(corners.0.z, corner.z)),
+                    Vec2(x: max(corners.1.x, corner.x), z: max(corners.1.z, corner.z))
+                )
+            }
+        }
+        let dresser = corners("Made-up Walk-in").map { walkIn in
+            PlacedItem(
+                id: "dresser-1", kind: .dresser, name: "Dresser", size: ItemSize(width: 1.2, depth: 0.5, height: 0.9),
+                position: Vec2(x: walkIn.low.x + 0.25, z: walkIn.high.z - 0.9), yawDegrees: 90, placedBy: .user)
+        }
+        let bookshelf = corners("Made-up Coat Closet").map { coats in
+            PlacedItem(
+                id: "bookshelf-1", kind: .bookshelf, name: "Bookcase",
+                size: ItemSize(width: 0.55, depth: 0.18, height: 1.8),
+                position: Vec2(x: coats.low.x + 0.09, z: coats.low.z + 0.3), yawDegrees: 90,
+                placedBy: .user)
+        }
+        return [("good", dresser), ("coats", bookshelf)].map { name, item in
+            (
+                name,
+                Layout(
+                    id: "\(room.id)-\(name)", roomID: room.id, name: name, items: item.map { [$0] } ?? [], zones: [],
+                    provenance: LayoutProvenance(
+                        path: .handAuthored, createdAt: Date(timeIntervalSince1970: 1_790_000_000)))
+            )
+        }
+    }
+}

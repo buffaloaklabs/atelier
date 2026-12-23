@@ -179,6 +179,8 @@ mac-app-shots:
     swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
     # A made-up before and after plan of one room, for the room update's review (decision 1048).
     swift run atelier capture synthesize-magicplan --room living-rect --output "$PWD/build/import-shot/update-before" --after "$PWD/build/import-shot/update-after" >&2
+    # A made-up suite before and after its closets change (decision 1466): one moves, one is deeper, one is gone, one new.
+    swift run atelier capture synthesize-magicplan --closets --output "$PWD/build/import-shot/closets-before" --after "$PWD/build/import-shot/closets-after" >&2
     # Made-up plans with cabinets (decision 1378): a dining room with a run, wall cabinets and an island, and a before
     # and after plan of a living room where one cabinet stays, one moves, one is gone and one is new.
     swift run atelier capture synthesize-magicplan --room dining-rect --cabinets --output "$PWD/build/import-shot/cabinets" >&2
@@ -513,6 +515,10 @@ mac-app-shots:
         # A room updated from a newer plan (decision 1048): the review over the made-up after plan, then the checklist after Update Room.
         shot import-update-review --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --now 2026-12-17T18:00:00Z
         shot import-updated --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --apply-update --now 2026-12-17T18:00:00Z
+        # The suite's closets in the review and after Update Room (decision 1466): the launch adds a closet drawn by hand
+        # and puts a bookcase in the closet the after plan no longer has.
+        shot import-update-closets --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closets-before" --add-found 0=Made-up-Suite --update-from "$PWD/build/import-shot/closets-after" --now 2026-12-23T18:00:00Z
+        shot import-updated-closets --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closets-before" --add-found 0=Made-up-Suite --update-from "$PWD/build/import-shot/closets-after" --apply-update --now 2026-12-23T18:00:00Z
         # Closets (decision 1325): the hall's, found and drawn dashed, checked in the Add sheet and attached; the made-up
         # bedroom's two, one with a dresser in it; and the hall and its closet added as two rooms, the closet's attach sheet.
         shot import-closets --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --select-found 2

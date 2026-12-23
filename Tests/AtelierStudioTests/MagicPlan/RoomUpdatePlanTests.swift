@@ -431,7 +431,7 @@ struct RoomUpdatePlanTests {
     }
 
     private func closetPlan(
-        _ old: Room, from new: Room, previous: Room? = nil, items: [String: Int] = [:]
+        _ old: Room, from new: Room, previous: Room? = nil, contents: ClosetContents = [:]
     ) -> RoomUpdatePlan {
         let found = FoundRoom(
             name: new.name, floor: nil, proposals: .none, ceilingSource: nil, unconfirmed: [], issues: [], room: new,
@@ -439,12 +439,7 @@ struct RoomUpdatePlanTests {
         return RoomUpdatePlan.make(
             old: old, oldUnconfirmed: [], previous: previous.map { PreviousImport(room: $0, sharesIDs: true) },
             found: found, reading: .none, match: RoomUpdateMatch(foundIndex: 0, slug: old.id, how: .sourceUID),
-            closetItems: items)
-    }
-
-    /// The closets carried and the closets named as dropped, which together are every closet there was.
-    private func fates(_ plan: RoomUpdatePlan) -> (carried: [String], dropped: [String]) {
-        (plan.closetsCarried, plan.dropped.filter { $0.sentence != nil }.map(\.what))
+            closetContents: contents)
     }
 
     @Test func anUnchangedRoomKeepsItsCloset() throws {
@@ -455,7 +450,36 @@ struct RoomUpdatePlanTests {
         #expect(plan.closetsCarried == ["closet-1"] && plan.dropped.isEmpty)
         #expect(plan.room.opening("door-6")?.kind == .closetDoor && plan.room.opening("door-7")?.kind == .closetDoor)
         #expect(plan.room.schemaVersion == 10)
-        #expect(RoomUpdateText.answers(plan).contains("closets carried: closet-1"))
+        #expect(RoomUpdateText.closets(madeUpReview(of: plan)) == ["unchanged: closet-1"])
+        #expect(!RoomUpdateText.answers(plan).contains { $0.contains("closet") })
+    }
+
+    /// Both the closet's ceiling and its shape, beside one of the room's own values.
+    @Test func aClosetConflictIsNotUnderAnswers() throws {
+        var plan = closetPlan(try houseHall(), from: try foundHall())
+        plan.before.closets?[0].name = "Made-up Walk-in"
+        let old = try #require(plan.before.closets?.first)
+        var new = old
+        new.outline = [Vec2(x: 6.12, z: 0), Vec2(x: 7.5, z: 0), Vec2(x: 7.5, z: 3), Vec2(x: 6.12, z: 3)]
+        plan.closetConflicts = [
+            ClosetShapeConflict(closetID: "closet-1", old: old, new: new, keepsOld: false, keepsOldByDefault: false)
+        ]
+        plan.conflicts = [
+            ValueConflict(value: .ceiling, old: 2.44, new: 2.5, keepsOld: true, keepsOldByDefault: true),
+            ValueConflict(
+                value: .closetCeiling(closetID: "closet-1"), old: 2.44, new: 2.6, keepsOld: true,
+                keepsOldByDefault: true),
+        ]
+        let feet = Length.feetAndInches
+        let answers = RoomUpdateText.answers(plan).filter { $0.contains("yours") }
+        #expect(answers == ["the ceiling: yours \(feet(2.44)), MagicPlan's \(feet(2.5)) (yours kept)"])
+        let closets = RoomUpdateText.closets(madeUpReview(of: plan))
+        let shapes = "yours \(feet(3)) × \(feet(2)), MagicPlan's \(feet(3)) × \(feet(1.38))"
+        #expect(
+            closets == [
+                "unchanged: Made-up Walk-in", "Made-up Walk-in's shape: \(shapes) (MagicPlan's kept)",
+                "Made-up Walk-in's ceiling: yours \(feet(2.44)), MagicPlan's \(feet(2.6)) (yours kept)",
+            ])
     }
 
     /// A closet stored lower than its doors is carried as it is: only adding or changing one asks (decision 1430).
@@ -481,53 +505,79 @@ struct RoomUpdatePlanTests {
         #expect(plan.openings.contains(.kindChanged(openingID: "door-7", from: .passage, to: .closetDoor)))
     }
 
-    @Test func aClosetWhoseDoorIsGoneIsDroppedAndNamed() throws {
-        let plan = closetPlan(try houseHall(), from: try foundHall(without: "door-6"), items: ["closet-1": 2])
-        #expect(plan.issues.isEmpty && plan.room.closets == nil && plan.closetsCarried.isEmpty)
-        let line = "closet-1 was not carried: door-6 is no longer in the room. 2 items stood in it."
-        #expect(plan.dropped.map(\.sentence) == [line])
-        #expect(RoomUpdateText.answers(plan).contains(line))
-        // The door that is left stays a closet door, as the owner has it.
+    @Test func aClosetWhoseDoorIsGoneKeepsItsOtherDoor() throws {
+        let old = try houseHall()
+        let plan = closetPlan(old, from: try foundHall(without: "door-6"))
+        #expect(plan.issues.isEmpty && plan.closetsCarried == ["closet-1"] && plan.dropped.isEmpty)
+        let closet = try #require(old.closets?.first)
+        #expect(plan.closets == [.changed(closetID: "closet-1", from: closet)])
+        #expect(plan.room.closets?[0].openingIDs == ["door-7"] && plan.room.closets?[0].outline == closet.outline)
         #expect(plan.room.opening("door-7")?.kind == .closetDoor)
     }
 
-    @Test func aClosetWhoseDoorIsNowAWindowIsDroppedAndNamed() throws {
+    @Test func aClosetWhoseDoorIsNowAWindowKeepsItsOtherDoor() throws {
         var new = try foundHall()
         let index = try #require(new.openings.firstIndex { $0.id == "door-6" })
         new.openings[index].kind = .window
         let plan = closetPlan(try houseHall(), from: new)
-        #expect(plan.room.closets == nil)
-        #expect(
-            plan.dropped.contains { $0.sentence == "closet-1 was not carried: door-6 is now a window." })
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        #expect(plan.room.closets?.map(\.openingIDs) == [["door-7"]])
     }
 
-    @Test func aClosetThatNoLongerFitsIsDroppedAndNamed() throws {
+    /// Its items are counted once each, whichever layouts they stand in.
+    @Test func aClosetInMagicPlansShapeWithNoDoorLeftIsDroppedAndNamed() throws {
+        var old = try houseHall()
+        old.closets?[0].origin = .detected
+        old.closets?[0].sourceUID = "uid-closet"
+        var new = try foundHall()
+        new.openings.removeAll { $0.id != "door-1" }
+        let plan = closetPlan(
+            old, from: new, contents: ["closet-1": ["good": ["dresser-1", "shoe-rack-1"], "other": ["dresser-1"]]])
+        #expect(plan.issues.isEmpty && plan.room.closets == nil && plan.closetsCarried.isEmpty)
+        #expect(
+            plan.closets == [.dropped(closetID: "closet-1", why: "door-6 and door-7 are no longer in the room")])
+        #expect(plan.dropped.isEmpty)
+        let contents = ["closet-1": ["good": ["dresser-1", "shoe-rack-1"], "other": ["dresser-1"]]]
+        #expect(
+            RoomUpdateText.closets(madeUpReview(of: plan, contents: contents)) == [
+                "closet-1 will be removed: door-6 and door-7 are no longer in the room; 2 items stand in it"
+            ])
+    }
+
+    /// A closet without a uid is the owner's drawing, so it goes with its doors.
+    @Test func aDrawnClosetGoesWithItsWall() throws {
         let plan = closetPlan(try houseHall(), from: try foundHall(east: 6.5))
         #expect(plan.issues.isEmpty, "\(plan.issues)")
-        #expect(plan.room.closets == nil)
-        #expect(
-            plan.dropped.map(\.sentence) == ["closet-1 was not carried: it no longer fits behind its wall."])
+        guard case .movedWithDoor("closet-1", let distance) = plan.closets.first else {
+            Issue.record("not moved: \(plan.closets)")
+            return
+        }
+        #expect(abs(distance - 0.5) < 0.001)
+        #expect(plan.room.closets?[0].outline.map(\.x).min().map { abs($0 - 6.62) < 0.001 } == true)
     }
 
     /// A closet refused for anything but its place says what is wrong with it.
-    @Test func aClosetWhoseIDIsTakenIsDroppedForThat() throws {
+    @Test func aClosetWhoseIDIsTakenIsBlockedForThat() throws {
         var old = try houseHall()
         old.closets?[0].id = "door-1"
         let plan = closetPlan(old, from: try foundHall())
         #expect(plan.room.closets == nil)
+        let why = "its ID is 'door-1', already the ID of an opening, wall or fixed feature of the room"
+        #expect(plan.closets == [.blocked(closetID: "door-1", why: why)] && plan.blockedClosets == ["door-1"])
         #expect(
-            plan.dropped.map(\.sentence) == [
-                "door-1 was not carried: its ID is 'door-1', already the ID of an opening, wall or fixed feature of "
-                    + "the room."
+            RoomUpdateText.closets(madeUpReview(of: plan)) == [
+                "door-1, which is yours, has no place in the updated room: \(why). Remove it to update the room."
             ])
         let overlap = ValidationIssue(
             path: "/closets/1/outline", problem: "reaches into closet 'closet-1' by more than 0.02 m")
         #expect(
             RoomUpdatePlan.closetReason([overlap])
-                == "its outline reaches into closet 'closet-1' by more than 0.02 m")
+                == "its outline reaches into closet 'closet-1' by more than 0′ 1″")
     }
 
-    @Test func updateNeverSilentlyLosesACloset() throws {
+    /// Both drawn by the owner, or the first of the two MagicPlan's.
+    @Test(arguments: [false, true])
+    func updateNeverSilentlyLosesACloset(firstIsMagicPlans: Bool) throws {
         // Two closets, one behind each door.
         var near = ClosetSamples.hallCloset()
         near.openingIDs = ["door-6"]
@@ -535,17 +585,28 @@ struct RoomUpdatePlanTests {
         var far = near
         far.openingIDs = ["door-7"]
         far.outline = [Vec2(x: 6.12, z: 0), Vec2(x: 8.12, z: 0), Vec2(x: 8.12, z: 1.45), Vec2(x: 6.12, z: 1.45)]
-        let old = try foundHall().answering(.addCloset(near, door: nil)).answering(.addCloset(far, door: nil))
+        var old = try foundHall().answering(.addCloset(near, door: nil)).answering(.addCloset(far, door: nil))
         #expect(old.closets?.map(\.id) == ["closet-1", "closet-2"])
+        if firstIsMagicPlans {
+            old.closets?[0].origin = .detected
+            old.closets?[0].sourceUID = "uid-closet"
+        }
         let cases: [(new: Room, carried: [String])] = [
             (try foundHall(), ["closet-1", "closet-2"]), (try foundHall(without: "door-6"), ["closet-2"]),
-            (try foundHall(without: "door-7"), ["closet-1"]), (try foundHall(east: 6.5), []),
+            (try foundHall(without: "door-7"), ["closet-1"]),
+            // MagicPlan's closet does not follow its door, so the wall moved into it.
+            (try foundHall(east: 6.5), firstIsMagicPlans ? ["closet-2"] : ["closet-1", "closet-2"]),
         ]
         for (new, carried) in cases {
             let plan = closetPlan(old, from: new)
-            let fates = fates(plan)
-            #expect(fates.carried == carried && plan.room.closets?.map(\.id) ?? [] == carried)
-            #expect((fates.carried + fates.dropped).sorted() == ["closet-1", "closet-2"])
+            let dropped = plan.closets.compactMap { if case .dropped(let id, _) = $0 { id } else { nil } }
+            #expect(plan.closetsCarried == carried && plan.room.closets?.map(\.id) ?? [] == carried)
+            #expect((carried + plan.blockedClosets + dropped).sorted() == ["closet-1", "closet-2"])
+            #expect(dropped == (firstIsMagicPlans && !carried.contains("closet-1") ? ["closet-1"] : []))
+            let lines = RoomUpdateText.closets(madeUpReview(of: plan))
+            #expect(plan.blockedClosets.allSatisfy { id in lines.contains { $0.hasPrefix("\(id), which is yours, ") } })
+            #expect(dropped.allSatisfy { id in lines.contains { $0.hasPrefix("\(id) will be removed: ") } })
+            #expect(["closet-1", "closet-2"].allSatisfy { id in lines.contains { $0.contains(id) } }, "\(lines)")
             #expect(plan.issues.isEmpty, "\(plan.issues)")
         }
     }

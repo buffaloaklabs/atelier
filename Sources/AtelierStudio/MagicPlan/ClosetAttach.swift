@@ -265,8 +265,7 @@ extension ImportLibrary {
 
     /// Whether any import's record says a found room is the closet `closetID` of the house room `slug`.
     func isRecorded(_ closetID: String, ofRoom slug: String) -> Bool {
-        records().records.flatMap(\.rooms).flatMap { $0.attachments ?? [] }
-            .contains { $0.slug == slug && $0.closetID == closetID }
+        records().records.closetsAttached(toRoom: slug).contains(closetID)
     }
 
     /// The ceilings still to measure of the closets attached to the house room `slug`, in any record.
@@ -288,9 +287,12 @@ extension ImportLibrary {
         }
     }
 
-    /// Marks the ceiling of the closet `closetID` of the house room `slug` measured, in whichever record holds it.
-    func confirmClosetCeiling(_ closetID: String, forRoom slug: String) throws(ImportLibraryError) {
-        for var record in records().records {
+    /// Marks the ceiling of the closet `closetID` of the house room `slug` measured, in whichever records hold it but
+    /// `recordID`, the one that goes on asking for it (decision 1463).
+    func confirmClosetCeiling(
+        _ closetID: String, forRoom slug: String, except recordID: String? = nil
+    ) throws(ImportLibraryError) {
+        for var record in records().records where record.id != recordID {
             var changed = false
             for index in record.rooms.indices {
                 for position in (record.rooms[index].attachments ?? []).indices {
@@ -303,6 +305,13 @@ extension ImportLibrary {
             }
             if changed { try save(record) }
         }
+    }
+}
+
+extension [ImportRecord] {
+    /// The IDs of the closets of the house room `slug` that any of the records attaches to a found room.
+    func closetsAttached(toRoom slug: String) -> Set<String> {
+        Set(flatMap(\.rooms).flatMap { $0.attachments ?? [] }.filter { $0.slug == slug }.map(\.closetID))
     }
 }
 
@@ -539,10 +548,12 @@ public enum HouseClosetAttach {
     /// closets of one room never share one, since they may not overlap.
     static let sameOutlineTolerance = 0.01
 
-    /// Whether the two outlines have the same corners within `sameOutlineTolerance`, wherever each starts.
-    static func sameOutline(_ one: Closet, _ other: Closet) -> Bool {
+    /// Whether the two outlines have the same corners within `tolerance`, in meters, wherever each starts.
+    static func sameOutline(
+        _ one: Closet, _ other: Closet, within tolerance: Double = sameOutlineTolerance
+    ) -> Bool {
         func holds(_ outline: [Vec2], _ corners: [Vec2]) -> Bool {
-            corners.allSatisfy { corner in outline.contains { $0.distance(to: corner) <= sameOutlineTolerance } }
+            corners.allSatisfy { corner in outline.contains { $0.distance(to: corner) <= tolerance } }
         }
         return one.outline.count == other.outline.count && holds(one.outline, other.outline)
             && holds(other.outline, one.outline)

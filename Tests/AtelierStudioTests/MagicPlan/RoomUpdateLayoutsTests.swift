@@ -144,17 +144,16 @@ struct RoomUpdateLayoutsTests {
 
     @Test func aDroppedClosetsItemsFailInTheUpdatedLayout() throws {
         let fixture = try ClosetUpdateHouse.make(
-            after: ClosetSamples.hallPlan(eastDoors: [ClosetSamples.eastDoors[0]]))
+            after: ClosetSamples.hallPlan(eastDoors: [], hasCloset: false))
         defer { fixture.remove() }
         // The same dresser in another layout is one item, not two.
         let store = try fixture.store
         try store.addVariant(named: "dressed-again", layout: try store.layout(variant: "dressed"))
         let review = try fixture.review()
         #expect(review.plan.closetsCarried.isEmpty)
-        let line = try #require(review.plan.dropped.compactMap(\.sentence).first)
-        #expect(line.hasSuffix(" 1 item stood in it."), "\(line)")
-        let answers = try #require(RoomUpdateText.sections(review).first { $0.label == "Answers" })
-        #expect(answers.parts.contains(line))
+        let closets = try #require(RoomUpdateText.sections(review).first { $0.label == "Closets" })
+        #expect(
+            closets.parts.count == 1 && closets.parts[0].hasSuffix("; 1 item stands in it"), "\(closets.parts)")
         for name in ["dressed", "dressed-again"] {
             let outcome = try outcome(review.layouts, name)
             #expect(outcome.failures.contains { $0.contains("dresser-9") }, "\(outcome.failures)")
@@ -168,5 +167,57 @@ struct RoomUpdateLayoutsTests {
         let before = try store.layout(variant: "dressed")
         _ = try RoomUpdater.apply(review, house: fixture.house)
         #expect(store.rawLayouts().contains(before))
+    }
+
+    /// The owner takes out a closet gone from the plan with a dresser in it.
+    @Test func aLayoutWithADresserInARemovedClosetIsRepairedBeside() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(hasCloset: false))
+        defer { fixture.remove() }
+        // Left alone, the closet stays for its dresser.
+        #expect(try fixture.review().plan.closets == [.leftThoughGone(closetID: "closet-1", canRemove: true)])
+        let review = try fixture.review(choices: RoomUpdateChoices(closetRemovals: ["closet-1": true]))
+        #expect(review.plan.closets == [.removed(closetID: "closet-1")])
+        let outcome = try outcome(review.layouts, "dressed")
+        switch outcome.fate {
+        case .saved(let name, _, _): #expect(name == "dressed-updated")
+        case .rejected(let reason): #expect(!reason.isEmpty)
+        case .kept, .alreadyInvalid, .alreadyUnreadable: Issue.record("not a failing layout: \(outcome.fate)")
+        }
+        #expect(outcome.stoodIn == ["closet-1": ["dresser-9"]])
+        let file = try fixture.store.url.appending(path: "designs/dressed.json")
+        let before = try Data(contentsOf: file)
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(try fixture.store.room().closets == nil)
+        #expect(try Data(contentsOf: file) == before)
+    }
+
+    /// Its closet removed, or made too shallow to hold it.
+    @Test(arguments: [ClosetSamples.hallPlan(hasCloset: false), ClosetSamples.hallPlan(depth: 1.5)])
+    func aLayoutsLineNamesTheCloset(after: SyntheticMagicPlanExport) throws {
+        let fixture = try ClosetUpdateHouse.make(after: after, dressed: false)
+        defer { fixture.remove() }
+        let store = try fixture.store
+        var closet = try #require(try store.room().closets?.first)
+        closet.name = "Made-up Walk-in"
+        try fixture.answer(.setCloset(closet))
+        try store.save(layout: ClosetUpdateHouse.dressed(try store.room()), variant: "dressed")
+        let review = try fixture.review(choices: RoomUpdateChoices(closetRemovals: ["closet-1": true]))
+        let layouts = try #require(RoomUpdateText.sections(review).last)
+        #expect(layouts.label == "Layouts")
+        let line = try #require(layouts.parts.first { $0.hasPrefix("dressed: ") })
+        #expect(line.hasSuffix("; dresser-9 stood in Made-up Walk-in"), "\(line)")
+        #expect(layouts.parts.filter { $0.contains("stood in") }.count == 1)
+    }
+
+    /// The closet moved 6 cm off its wall, its dresser still inside.
+    @Test func aLayoutInAMovedClosetKeepsItsPose() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan(gap: 0.18))
+        defer { fixture.remove() }
+        let before = try fixture.store.layout(variant: "dressed")
+        let review = try fixture.review()
+        #expect(review.plan.room.closets?.first?.outline != review.plan.before.closets?.first?.outline)
+        #expect(try outcome(review.layouts, "dressed").fate == .kept)
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(try fixture.store.layout(variant: "dressed") == before)
     }
 }
