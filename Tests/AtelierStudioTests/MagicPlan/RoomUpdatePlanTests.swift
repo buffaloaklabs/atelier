@@ -534,7 +534,7 @@ struct RoomUpdatePlanTests {
         #expect(plan.closets == [.blocked(closetID: "door-1", why: why)] && plan.blockedClosets == ["door-1"])
         #expect(
             RoomUpdateText.answers(plan).contains(
-                "door-1, whose shape is yours, has no place in the updated room: \(why). Remove it to update the room.")
+                "door-1 has no place in the updated room: \(why). Remove it to update the room.")
         )
         let overlap = ValidationIssue(
             path: "/closets/1/outline", problem: "reaches into closet 'closet-1' by more than 0.02 m")
@@ -572,7 +572,7 @@ struct RoomUpdatePlanTests {
             #expect((carried + plan.blockedClosets + dropped).sorted() == ["closet-1", "closet-2"])
             #expect(dropped == (firstIsMagicPlans && !carried.contains("closet-1") ? ["closet-1"] : []))
             let answers = RoomUpdateText.answers(plan)
-            #expect(plan.blockedClosets.allSatisfy { id in answers.contains { $0.hasPrefix("\(id), ") } })
+            #expect(plan.blockedClosets.allSatisfy { id in answers.contains { $0.hasPrefix("\(id) has no place ") } })
             #expect(dropped.allSatisfy { id in answers.contains { $0.hasPrefix("\(id) was not carried: ") } })
             #expect(plan.issues.isEmpty, "\(plan.issues)")
         }

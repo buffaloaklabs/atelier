@@ -251,15 +251,15 @@ struct ClosetUpdate {
         attach(house, from: closet, as: proposal)
     }
 
-    /// Leaves a closet with no place off the room: MagicPlan's own is dropped, and one whose shape is the owner's stops
-    /// the update until its removal is chosen.
+    /// Leaves a closet with no place off the room: MagicPlan's own is dropped, and one whose shape is the owner's, or that
+    /// they chose to keep though it is gone from the plan, stops the update until its removal is chosen.
     private mutating func lose(
         _ closet: Closet, problems: [ValidationIssue], sources: Sources, whyWithoutDoors: String? = nil
     ) {
         let why =
             sources.remainingDoors(of: closet).isEmpty
             ? whyWithoutDoors ?? sources.lostDoors(of: closet) : RoomUpdatePlan.closetReason(problems)
-        if !sources.isOwnersShape(closet) {
+        if !sources.isOwnersShape(closet), !sources.isMadeTheOwners(closet) {
             outcomes.append(.dropped(closetID: closet.id, why: why))
         } else if sources.choices.closetRemovals[closet.id] == true {
             outcomes.append(.removed(closetID: closet.id))

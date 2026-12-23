@@ -6,10 +6,12 @@ import Foundation
 extension ClosetUpdate {
     /// Lists each of `sources.newClosets`, in the plan's order, after the room's own closets are settled: added, offered
     /// when it is not chosen, or refused when `Room.applying(.addCloset)` or a check of it says no. Each takes an ID that
-    /// `usedIDs`, the old room's closets and its fixed features do not have.
+    /// `usedIDs` and the old room's closets, openings and fixed features do not have.
     mutating func addNewClosets(from sources: Sources, usedIDs: Set<String>) {
         let hadWayIn = !room.waysIn().isEmpty
         var reserved = usedIDs.union((sources.old.closets ?? []).map(\.id))
+        // A closet door may be called `closet-1` (decision 1311), and a layout may name one the plan no longer has.
+        reserved.formUnion(sources.old.openings.map(\.id))
         reserved.formUnion(sources.old.fixedFeatures.map(\.id))
         for proposal in sources.newClosets {
             let index = proposal.foundIndex

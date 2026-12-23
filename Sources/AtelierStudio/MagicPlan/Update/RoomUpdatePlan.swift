@@ -168,7 +168,8 @@ public struct RoomUpdatePlan: Sendable {
         case kept(closetID: String, why: String)
         /// Still in MagicPlan's shape and with no place: dropped.
         case dropped(closetID: String, why: String)
-        /// The owner's, with no place: Update is off until its removal is chosen (`RoomUpdateChoices.closetRemovals`).
+        /// The owner's, or gone from the plan and kept by the owner, with no place: Update is off until its removal is
+        /// chosen (`RoomUpdateChoices.closetRemovals`).
         case blocked(closetID: String, why: String)
         /// Taken out: gone from the plan, or by the owner's choice.
         case removed(closetID: String)
@@ -448,6 +449,13 @@ public struct RoomUpdatePlan: Sendable {
                 .added(openingID: id, kind: .closetDoor, needsSwing: needsSwing)
             default: change
             }
+        }
+        // A door of the room that a closet took, new in the plan or larger than it was.
+        for opening in room.openings where opening.kind == .closetDoor && old.opening(opening.id)?.kind == .door {
+            let isSaid = openingChanges.contains {
+                if case .kindChanged(opening.id, _, _) = $0 { true } else { false }
+            }
+            if !isSaid { openingChanges.append(.kindChanged(openingID: opening.id, from: .door, to: .closetDoor)) }
         }
         for case .dropped(let id, let why) in closets.outcomes {
             guard let closet = old.closet(id) else { continue }

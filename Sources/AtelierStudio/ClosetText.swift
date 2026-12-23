@@ -102,10 +102,9 @@ public enum ClosetText {
         }
     }
 
-    /// "closet-1, whose shape is yours, has no place in the updated room: it no longer fits behind its wall. Remove it to
-    /// update the room."
+    /// "closet-1 has no place in the updated room: it no longer fits behind its wall. Remove it to update the room."
     private static func noPlace(_ name: String, reason: String) -> String {
-        "\(name), whose shape is yours, has no place in the updated room: \(reason). Remove it to update the room."
+        "\(name) has no place in the updated room: \(reason). Remove it to update the room."
     }
 
     /// The closets a room update keeps: "closets carried: closet-1 and Linen closet".

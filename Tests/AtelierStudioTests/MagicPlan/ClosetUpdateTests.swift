@@ -726,6 +726,59 @@ struct ClosetUpdateTests {
         #expect(plan.room.fixedFeatures.map(\.id) == ["closet-2", "closet-4"])
     }
 
+    /// The old room's closet door `closet-1` is gone from the plan, and a layout may still name it.
+    @Test func aNewClosetNeverTakesARemovedDoorsID() throws {
+        let old = try found { room in
+            room.openings.append(
+                Opening(
+                    id: "closet-1", kind: .closetDoor, wallID: "wall-1", offset: 1, width: 0.8, sillHeight: 0,
+                    height: 2.03, origin: .detected, sourceUID: "uid-old-door"))
+        }
+        let plan = plan(old, from: try found(), reading: offering())
+        #expect(plan.openings.contains(.removed(openingID: "closet-1", kind: .closetDoor)))
+        #expect(plan.closets == [.added(closetID: "closet-2", foundIndex: 1)])
+    }
+
+    /// The hall with `door-6` 0.1 m farther along its wall.
+    private func withDoorMoved() throws -> Room {
+        try found { room in
+            for index in room.openings.indices where room.openings[index].id == "door-6" {
+                room.openings[index].offset += 0.1
+            }
+        }
+    }
+
+    @Test func aDoorANewClosetTakesIsSaidToBeAClosetDoor() throws {
+        let kinds = ["door-6", "door-7"].map {
+            RoomUpdatePlan.OpeningChange.kindChanged(openingID: $0, from: .door, to: .closetDoor)
+        }
+        let added = plan(try found(), from: try found(), reading: offering())
+        #expect(added.openings == kinds)
+        #expect(RoomUpdateText.openings(added).contains("door-6 is now a closet door, not a door"))
+        // A door that moved as well keeps that line.
+        let moved = plan(try found(), from: try withDoorMoved(), reading: offering())
+        #expect(moved.openings.count == 3 && kinds.allSatisfy(moved.openings.contains))
+        #expect(moved.openings.contains { if case .moved("door-6", _) = $0 { true } else { false } })
+    }
+
+    @Test func aClosetNotAddedChangesNoOpening() throws {
+        let offered = plan(
+            try found(), from: try found(), reading: offering(), choices: RoomUpdateChoices(closets: [1: false]))
+        var low = closet()
+        low.ceilingHeight = 1.93
+        let refused = plan(try found(), from: try found(), reading: offering(low))
+        #expect(why(refused) != nil && offered.openings.isEmpty && refused.openings.isEmpty)
+    }
+
+    /// The plan's closet grew over a second door.
+    @Test func aDoorAClosetGainsIsSaidToBeAClosetDoor() throws {
+        let before = closet(z: 1.5...3, doors: ["door-6"])
+        let plan = plan(
+            try house(shape: before), from: try found(), reading: reading(closet: closet(), previous: before))
+        #expect(plan.room.closets?.first?.openingIDs == ["door-6", "door-7"])
+        #expect(plan.openings == [.kindChanged(openingID: "door-7", from: .door, to: .closetDoor)])
+    }
+
     @Test func aNewClosetLowerThanItsDoorIsRefused() throws {
         var low = closet()
         low.ceilingHeight = 1.93
@@ -807,6 +860,26 @@ struct ClosetUpdateTests {
     @Test func anEmptyClosetGoneWithItsDoorsIsRemoved() throws {
         let plan = plan(try house(), from: try found(without: ["door-6", "door-7"]), reading: goneReading())
         #expect(plan.closets == [.removed(closetID: "closet-1")] && plan.dropped.isEmpty)
+    }
+
+    /// The owner unchecked its removal, so it is theirs, and with no place it stops the update until its removal is
+    /// checked: its doors are gone, or its wall moved into it.
+    @Test(arguments: [false, true])
+    func aGoneClosetTheOwnerKeepsWithNoPlaceBlocks(wallMoved: Bool) throws {
+        let new = try wallMoved ? found(east: 6.5) : found(without: ["door-6", "door-7"])
+        func plan(removing: Bool) throws -> RoomUpdatePlan {
+            self.plan(
+                try house(), from: new, reading: goneReading(),
+                choices: RoomUpdateChoices(closetRemovals: ["closet-1": removing]))
+        }
+        let kept = try plan(removing: false)
+        let why = wallMoved ? "it no longer fits behind its wall" : "door-6 and door-7 are no longer in the room"
+        #expect(kept.closets == [.blocked(closetID: "closet-1", why: why)] && kept.dropped.isEmpty)
+        #expect(!canApply(kept) && kept.room.closets == nil)
+        let line = "closet-1 has no place in the updated room: \(why). Remove it to update the room."
+        #expect(RoomUpdateText.answers(kept).contains(line), "\(RoomUpdateText.answers(kept))")
+        let removed = try plan(removing: true)
+        #expect(removed.closets == [.removed(closetID: "closet-1")] && canApply(removed))
     }
 
     @Test func aClosetWithFurnitureGoneFromThePlanStays() throws {
