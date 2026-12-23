@@ -39,8 +39,10 @@ extension CaptureCommand {
                 (decision 1464); 1 when an update is refused or fails; 2 on a usage error.
 
                 In an update, a closet you never changed follows the plan, with its doors. With --accept-closets, new closets \
-                are added and those gone from the plan are taken out. The flag keeps a closet with \
-                something in it, one that a layout which cannot be read may use, and one whose shape may be yours. \
+                are added and those gone from the plan are taken out. A new closet that an earlier plan had is added too, \
+                even one you removed from the room since, but not one that is a room of its own in the house. The flag \
+                keeps a closet with something in it, one that a layout which cannot be read may use, and one whose shape \
+                may be yours. \
                 Without it the command says which closets it would add and take out. A closet with no place left in the \
                 updated room, because its door is gone for example, is removed and named with or without the flag. If \
                 its shape may be yours, or MagicPlan's ceiling would give it a place where yours does not, the room is \
@@ -288,7 +290,8 @@ extension CaptureCommand {
                     continue
                 }
                 var choices = RoomUpdateChoices(
-                    gone: acceptFeatures ? .remove : .leave, bringsClosets: acceptClosets)
+                    gone: acceptFeatures ? .remove : .leave, bringsClosets: acceptClosets,
+                    bringsClosetsLeftOut: acceptClosets)
                 let review: RoomUpdateReview
                 do {
                     // Fixed objects only with --accept-features, then the recommended ones (decision 1056); every

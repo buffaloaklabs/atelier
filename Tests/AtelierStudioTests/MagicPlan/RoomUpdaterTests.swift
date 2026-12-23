@@ -472,7 +472,7 @@ struct RoomUpdaterTests {
         defer { fixture.remove() }
         try fixture.answer(.removeCloset(closetID: "closet-1"))
         let review = try fixture.review()
-        #expect(review.plan.closets == [.offered(foundIndex: 1, note: "an earlier plan had it and this room does not")])
+        #expect(review.plan.closets == [.offered(foundIndex: 1, reason: .hadEarlier)])
         #expect(review.plan.room.closets == nil)
     }
 
@@ -484,7 +484,7 @@ struct RoomUpdaterTests {
         let review = try fixture.review()
         #expect(
             review.plan.closets == [
-                .offered(foundIndex: 1, note: "it is a room of its own in the house, Made-up Pantry")
+                .offered(foundIndex: 1, reason: .ownRoom(name: "Made-up Pantry"))
             ])
     }
 

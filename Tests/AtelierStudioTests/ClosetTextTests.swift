@@ -216,10 +216,11 @@ struct ClosetTextTests {
         let added = try new(.added(closetID: "closet-4", foundIndex: 4), pantry)
         #expect(RoomUpdateText.closets(added) == ["\(label): will be added as closet-4"])
         #expect(RoomUpdateText.newClosetLabel(4, in: added.plan) == label)
-        #expect(try RoomUpdateText.closets(new(.offered(foundIndex: 4, note: nil), pantry)) == ["\(label): not chosen"])
+        #expect(
+            try RoomUpdateText.closets(new(.offered(foundIndex: 4, reason: nil), pantry)) == ["\(label): not chosen"])
         let note = "an earlier plan had it and this room does not"
         #expect(
-            try RoomUpdateText.closets(new(.offered(foundIndex: 4, note: note), pantry))
+            try RoomUpdateText.closets(new(.offered(foundIndex: 4, reason: .hadEarlier), pantry))
                 == ["\(label): not chosen; \(note)"])
         let refused = RoomUpdatePlan.ClosetOutcome.refused(foundIndex: 4, why: "closet-1, which is yours, is there")
         #expect(
@@ -418,8 +419,9 @@ struct ClosetTextTests {
                 .leftThoughGone(closetID: "closet-3", canRemove: true),
                 .leftThoughGone(closetID: "closet-4", canRemove: false), .kept(closetID: "closet-5", why: why),
                 .dropped(closetID: "closet-6", why: why), .added(closetID: "closet-7", foundIndex: 1),
-                .offered(foundIndex: 2, note: nil), .refused(foundIndex: 3, why: why),
-                .offered(foundIndex: 4, note: note), .leftThoughGone(closetID: "closet-8", canRemove: true),
+                .offered(foundIndex: 2, reason: nil), .refused(foundIndex: 3, why: why),
+                .offered(foundIndex: 4, reason: .ownRoom(name: "made-up-den")),
+                .leftThoughGone(closetID: "closet-8", canRemove: true),
             ], before: closets,
             after: closets.filter { !["closet-2", "closet-6", "closet-8"].contains($0.id) }
                 + [made("closet-8", uid: nil)], unread: ["old"]
@@ -469,7 +471,9 @@ struct ClosetTextTests {
     /// With no name of its own a closet is told by its size and door.
     @Test func anUnnamedClosetsNoteHasItsFullLabel() throws {
         let note = "an earlier plan had it and this room does not"
-        let review = try review([.offered(foundIndex: 4, note: note)]) { $0.closetProposals = [4: made("closet")] }
+        let review = try review([.offered(foundIndex: 4, reason: .hadEarlier)]) {
+            $0.closetProposals = [4: made("closet")]
+        }
         #expect(
             RoomUpdateText.closetsWithoutControls(review) == ["New closet · \(size(2.6, 1.6)) · door-6: \(note)"])
     }
@@ -634,19 +638,20 @@ struct ClosetTextTests {
             [
                 .leftThoughGone(closetID: "closet-1", canRemove: true),
                 .leftThoughGone(closetID: "closet-2", canRemove: true),
-                .leftThoughGone(closetID: "closet-4", canRemove: true), .offered(foundIndex: 1, note: nil),
-                .offered(foundIndex: 2, note: "made-up reason"), .offered(foundIndex: 3, note: nil),
+                .leftThoughGone(closetID: "closet-4", canRemove: true), .offered(foundIndex: 1, reason: nil),
+                .offered(foundIndex: 2, reason: .ownRoom(name: "Made-up Den")), .offered(foundIndex: 3, reason: nil),
+                .offered(foundIndex: 4, reason: .hadEarlier),
             ], before: closets, after: kept
         ) { plan in
             plan.goneClosets = ["closet-1": true, "closet-2": false, "closet-4": true]
             plan.closetProposals = [
                 1: made("closet", name: "Made-up Pantry"), 2: made("closet", name: "Made-up Den"),
-                3: made("closet", doors: ["door-9"]),
+                3: made("closet", doors: ["door-9"]), 4: made("closet", name: "Made-up Nook"),
             ]
         }
         #expect(
             RoomUpdateText.leftClosets(review.plan)
-                == "add Made-up Pantry and a new closet behind door-9 and remove Made-up Coat Closet")
+                == "add Made-up Pantry, a new closet behind door-9 and Made-up Nook and remove Made-up Coat Closet")
         #expect(try RoomUpdateText.leftClosets(self.review([]).plan) == nil)
     }
 

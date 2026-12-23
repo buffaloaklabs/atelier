@@ -361,9 +361,49 @@ struct CaptureMagicPlanUpdateCommandTests {
         #expect(abs(try walkIn(store).depth - 2.0) < 1e-4)
         #expect(lines.last == Self.closetHint, "\(lines)")
         #expect(!lines.contains { $0.contains("Kept ") })
-        // Both can still be taken up by a later run.
-        _ = try printed(directory, ["--accept-closets"])
-        #expect(try names(store).contains("Made-up Coat Closet") == false)
+        #expect(lines.contains { $0.contains("Made-up Pantry") && $0.hasSuffix(": not chosen") }, "\(lines)")
+
+        // A later run without the flag still names both, though the plan before it had the pantry.
+        let again = try printed(directory, [])
+        #expect(try names(store) == Self.three)
+        #expect(again.last == Self.closetHint, "\(again)")
+        #expect(again.contains { $0.hasSuffix(": not chosen; an earlier plan had it and this room does not") })
+
+        // The flag does what the hint said.
+        let taken = try printed(directory, ["--accept-closets"])
+        #expect(try names(store) == ["Made-up Linen Closet", "Made-up Walk-in", "Made-up Pantry"])
+        #expect(taken.contains { $0.contains("Made-up Pantry") && $0.contains("will be added as ") }, "\(taken)")
+        #expect(!taken.contains { $0.contains("not chosen") || $0.contains("Run again") }, "\(taken)")
+
+        // Nothing is left to add.
+        let closets = try store.room().closets
+        let last = try printed(directory, ["--accept-closets"])
+        #expect(try store.room().closets == closets)
+        #expect(
+            last.contains { $0.hasSuffix("unchanged: Made-up Linen Closet, Made-up Walk-in and Made-up Pantry") },
+            "\(last)")
+        #expect(!last.contains { $0.contains("will be added") || $0.contains("Run again") }, "\(last)")
+    }
+
+    /// A closet added to the house as a room of its own stays one, and the hint does not name it.
+    @Test func acceptClosetsLeavesARoomOfItsOwn() throws {
+        let (directory, store) = try setUpSuite()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        _ = try printed(directory, [])
+        let library = ImportLibrary(house: try House.open(at: directory.appending(path: "house")))
+        let record = try #require(
+            library.records().records.first { $0.rooms.contains { $0.name == "Made-up Pantry" } })
+        let index = try #require(record.rooms.firstIndex { $0.name == "Made-up Pantry" })
+        _ = try library.add(index, of: record.id, name: "Made-up Pantry", ceilingHeight: 2.4, roomType: .other)
+        let left = try printed(directory, ["--dry-run"])
+        #expect(
+            left.filter { $0.contains("Run again") }
+                == ["  Run again with --accept-closets to remove Made-up Coat Closet."], "\(left)")
+        let lines = try printed(directory, ["--accept-closets"])
+        #expect(try names(store) == ["Made-up Linen Closet", "Made-up Walk-in"])
+        #expect(
+            lines.contains { $0.hasSuffix("it is a room of its own in the house, Made-up Pantry") }, "\(lines)")
+        #expect(!lines.contains { $0.contains("Run again") }, "\(lines)")
     }
 
     @Test func acceptClosetsAddsAndRemoves() throws {

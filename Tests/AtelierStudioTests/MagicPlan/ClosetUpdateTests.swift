@@ -862,7 +862,7 @@ struct ClosetUpdateTests {
     @Test func anUncheckedNewClosetStaysOut() throws {
         let plan = plan(
             try found(), from: try found(), reading: offering(), choices: RoomUpdateChoices(closets: [1: false]))
-        #expect(plan.closets == [.offered(foundIndex: 1, note: nil)])
+        #expect(plan.closets == [.offered(foundIndex: 1, reason: nil)])
         #expect(plan.room.closets == nil && plan.attachments.isEmpty && plan.closetProposals.keys.elementsEqual([1]))
         #expect(plan.room.opening("door-6")?.kind == .door && plan.room.opening("door-7")?.kind == .door)
     }
@@ -871,7 +871,7 @@ struct ClosetUpdateTests {
         let reading = offering { $0.offered = [Self.uid] }
         let left = plan(try found(), from: try found(), reading: reading)
         let note = "an earlier plan had it and this room does not"
-        #expect(left.closets == [.offered(foundIndex: 1, note: note)])
+        #expect(left.closets == [.offered(foundIndex: 1, reason: .hadEarlier)])
         #expect(lines(left).first?.hasSuffix(" · door-6, door-7: not chosen; \(note)") == true, "\(lines(left))")
         #expect(left.room.closets == nil)
         let chosen = plan(
@@ -879,12 +879,32 @@ struct ClosetUpdateTests {
         #expect(chosen.closets == [.added(closetID: "closet-1", foundIndex: 1)])
     }
 
+    /// The command adds it with its flag, but not one that is a room of its own too, and names it without.
+    @Test func aClosetLeftOutBeforeCanBeBroughtIn() throws {
+        func plan(_ choices: RoomUpdateChoices, ownRooms: [String: String] = [:]) throws -> RoomUpdatePlan {
+            let reading = offering {
+                $0.offered = [Self.uid]
+                $0.ownRooms = ownRooms
+            }
+            return self.plan(try found(), from: try found(), reading: reading, choices: choices)
+        }
+        let bringing = RoomUpdateChoices(bringsClosetsLeftOut: true)
+        #expect(try plan(bringing).closets == [.added(closetID: "closet-1", foundIndex: 1)])
+        #expect(
+            try plan(bringing, ownRooms: [Self.uid: "Made-up Den"]).closets
+                == [.offered(foundIndex: 1, reason: .ownRoom(name: "Made-up Den"))])
+        let leaving = try plan(RoomUpdateChoices(bringsClosets: false, bringsClosetsLeftOut: true))
+        #expect(leaving.closets == [.offered(foundIndex: 1, reason: .hadEarlier)])
+        #expect(RoomUpdateText.leftClosets(leaving) == "add a new closet behind door-6 and door-7")
+    }
+
     @Test func aClosetThatIsARoomOfItsOwnStartsUnchecked() throws {
         let plan = plan(
             try found(), from: try found(), reading: offering { $0.ownRooms = [Self.uid: "Made-up Pantry"] })
         #expect(
-            plan.closets == [.offered(foundIndex: 1, note: "it is a room of its own in the house, Made-up Pantry")])
+            plan.closets == [.offered(foundIndex: 1, reason: .ownRoom(name: "Made-up Pantry"))])
         #expect(plan.room.closets == nil)
+        #expect(lines(plan).first?.hasSuffix("; it is a room of its own in the house, Made-up Pantry") == true)
     }
 
     private func closetFeature(_ id: String, x: Double, uid: String? = nil) -> FixedFeature {
@@ -1247,7 +1267,7 @@ struct ClosetUpdateTests {
         let left = plan(old, from: try found(), reading: reading, choices: RoomUpdateChoices(bringsClosets: false))
         #expect(
             left.closets == [
-                .leftThoughGone(closetID: "closet-1", canRemove: true), .offered(foundIndex: 1, note: nil),
+                .leftThoughGone(closetID: "closet-1", canRemove: true), .offered(foundIndex: 1, reason: nil),
             ])
         #expect(left.room.closets == old.closets && left.attachments.isEmpty)
         #expect(lines(left).first == "closet-1 is gone from the plan: kept")

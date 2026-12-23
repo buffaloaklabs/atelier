@@ -19,11 +19,11 @@ extension ClosetUpdate {
             case .failure(let refusal):
                 outcomes.append(.refused(foundIndex: index, why: refusal.why))
             case .success(let added):
-                let note = sources.whyUnchecked(proposal.closet)
-                guard sources.choices.closets[index] ?? (sources.choices.bringsClosets && note == nil),
+                let reason = sources.whyUnchecked(proposal.closet)
+                guard sources.choices.closets[index] ?? sources.isBroughtIn(reason),
                     let id = added.closets?.last?.id
                 else {
-                    outcomes.append(.offered(foundIndex: index, note: note))
+                    outcomes.append(.offered(foundIndex: index, reason: reason))
                     continue
                 }
                 room = added
@@ -85,12 +85,22 @@ extension ClosetUpdate.Sources {
         closet.sourceUID.map(reading.sharedUIDs.contains) ?? false
     }
 
+    /// Whether the defaults add a new closet that starts unchecked for `reason`, or checked when it is `nil`.
+    func isBroughtIn(_ reason: RoomUpdatePlan.ClosetOutcome.UncheckedReason?) -> Bool {
+        guard choices.bringsClosets else { return false }
+        return switch reason {
+        case nil: true
+        case .hadEarlier: choices.bringsClosetsLeftOut
+        case .ownRoom: false
+        }
+    }
+
     /// Why a new closet starts unchecked: it is a room of its own in the house, or an earlier import offered it and the
     /// room does not have it. `nil` for one that starts checked.
-    func whyUnchecked(_ closet: Closet) -> String? {
+    func whyUnchecked(_ closet: Closet) -> RoomUpdatePlan.ClosetOutcome.UncheckedReason? {
         guard let uid = closet.sourceUID else { return nil }
-        if let name = reading.ownRooms[uid] { return "it is a room of its own in the house, \(name)" }
-        return reading.offered.contains(uid) ? "an earlier plan had it and this room does not" : nil
+        if let name = reading.ownRooms[uid] { return .ownRoom(name: name) }
+        return reading.offered.contains(uid) ? .hadEarlier : nil
     }
 }
 

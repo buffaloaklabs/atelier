@@ -25,6 +25,10 @@ public struct RoomUpdateChoices: Sendable, Equatable {
     /// Whether the defaults add new closets and take out those gone from the plan. When false only `closets` and
     /// `closetRemovals` do.
     public var bringsClosets: Bool
+    /// Whether those defaults also add a new closet whose only reason to stay out is that an earlier import offered it
+    /// (`UncheckedReason.hadEarlier`). The app leaves its box unchecked; the command's `--accept-closets` adds it
+    /// (decision 1464).
+    public var bringsClosetsLeftOut: Bool
 
     /// What becomes of the features gone from the plan. One that stays keeps its uid, so a later update can still take
     /// it out.
@@ -41,13 +45,15 @@ public struct RoomUpdateChoices: Sendable, Equatable {
     public init(
         keepOld: [UnconfirmedValue: Bool] = [:], features: [String: Bool] = [:], removals: [String: Bool] = [:],
         gone: GoneFeatures = .removeUnlessRedrawn, keepOldShape: [String: Bool] = [:],
-        closetRemovals: [String: Bool] = [:], closets: [Int: Bool] = [:], bringsClosets: Bool = true
+        closetRemovals: [String: Bool] = [:], closets: [Int: Bool] = [:], bringsClosets: Bool = true,
+        bringsClosetsLeftOut: Bool = false
     ) {
         self.gone = gone
         self.keepOldShape = keepOldShape
         self.closetRemovals = closetRemovals
         self.closets = closets
         self.bringsClosets = bringsClosets
+        self.bringsClosetsLeftOut = bringsClosetsLeftOut
         self.keepOld = keepOld
         self.features = features
         self.removals = removals
@@ -172,14 +178,22 @@ public struct RoomUpdatePlan: Sendable {
         case removed(closetID: String)
         /// New in the plan and added as `closetID`.
         case added(closetID: String, foundIndex: Int)
-        /// New in the plan and not added: `note` says why it is not checked by default, when there is a reason beyond the
+        /// New in the plan and not added: `reason` says why it is not checked by default, when there is one beyond the
         /// owner's choice.
-        case offered(foundIndex: Int, note: String?)
+        case offered(foundIndex: Int, reason: UncheckedReason?)
         /// New in the plan and cannot be added, and why.
         case refused(foundIndex: Int, why: String)
         /// Gone from the plan and still in the room. `canRemove` is false while a layout that cannot be read may have
         /// furniture in it.
         case leftThoughGone(closetID: String, canRemove: Bool)
+
+        /// Why a new closet starts unchecked (decision 1460).
+        public enum UncheckedReason: Sendable, Equatable {
+            /// It is a room of its own in the house, of this name.
+            case ownRoom(name: String)
+            /// An earlier import offered it and the room does not have it: it was left out then, or removed since.
+            case hadEarlier
+        }
     }
 
     /// The first rule that matched the rooms.

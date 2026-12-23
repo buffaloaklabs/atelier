@@ -32,12 +32,12 @@ extension RoomUpdateText {
         guard !plan.closets.isEmpty else { return closets(review) }
         let lines = plan.closets.flatMap { outcome -> [String] in
             switch outcome {
-            case .added, .offered(_, note: nil), .removed: []
+            case .added, .offered(_, reason: nil), .removed: []
             // Its box says why it stays.
             case .leftThoughGone(let id, canRemove: true) where !isKeptAsTheOwners(id, in: plan):
                 doorLines(id, in: plan)
-            case .offered(let index, let note?):
-                ["\(plan.closetProposals[index]?.name ?? newClosetLabel(index, in: plan)): \(note)"]
+            case .offered(let index, let reason?):
+                ["\(plan.closetProposals[index]?.name ?? newClosetLabel(index, in: plan)): \(whyUnchecked(reason))"]
             case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .blocked, .offered, .refused, .leftThoughGone:
                 closetLines(outcome, in: review)
             }
@@ -114,13 +114,13 @@ extension RoomUpdateText {
     }
 
     /// What `--accept-closets` would do that this update does not: "add Made-up Pantry and remove Made-up Coat Closet".
-    /// `nil` when nothing.
+    /// It adds a closet an earlier plan had too, but none that is a room of its own (decision 1464). `nil` when nothing.
     public static func leftClosets(_ plan: RoomUpdatePlan) -> String? {
         var added: [String] = []
         var removed: [String] = []
         for outcome in plan.closets {
             switch outcome {
-            case .offered(let index, note: nil):
+            case .offered(let index, reason: nil), .offered(let index, reason: .hadEarlier):
                 let closet = plan.closetProposals[index]
                 added.append(closet?.name ?? "a new closet behind \(list(closet?.openingIDs ?? []))")
             case .leftThoughGone(let id, canRemove: true)
@@ -173,6 +173,13 @@ extension RoomUpdateText {
 
     private static func isClosets(_ conflict: ValueConflict) -> Bool {
         if case .closetCeiling = conflict.value { true } else { false }
+    }
+
+    private static func whyUnchecked(_ reason: RoomUpdatePlan.ClosetOutcome.UncheckedReason) -> String {
+        switch reason {
+        case .ownRoom(let name): "it is a room of its own in the house, \(name)"
+        case .hadEarlier: "an earlier plan had it and this room does not"
+        }
     }
 
     /// The name the closet had before the update, else its ID.
@@ -229,8 +236,8 @@ extension RoomUpdateText {
             ].compactMap { $0 }
             return ["\(closetTitle(id, in: plan)) \(parts.joined(separator: "; "))"]
         case .added(let id, let index): return ["\(newClosetLabel(index, in: plan)): will be added as \(id)"]
-        case .offered(let index, let note):
-            return ["\(newClosetLabel(index, in: plan)): not chosen\(note.map { "; \($0)" } ?? "")"]
+        case .offered(let index, let reason):
+            return ["\(newClosetLabel(index, in: plan)): not chosen\(reason.map { "; \(whyUnchecked($0))" } ?? "")"]
         case .refused(let index, let why):
             let name = plan.closetProposals[index]?.name ?? newClosetLabel(index, in: plan)
             return ["\(name): can't be added: \(why)"]
