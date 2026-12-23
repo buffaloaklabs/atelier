@@ -2,6 +2,14 @@
 
 import PackageDescription
 
+/// `AtelierCore` and `AtelierStudio` are optimized in a debug build too: unoptimized, their geometry and image code took
+/// most of the tests' time (decision 1450). Only the optimizer differs from a plain debug build: `DEBUG` stays defined,
+/// and assertions, preconditions and overflow checks stay on. `ATELIER_UNOPTIMIZED=1` leaves them unoptimized, to step
+/// through their code in a debugger.
+let optimizedInDebug: [SwiftSetting] =
+    Context.environment["ATELIER_UNOPTIMIZED"] == "1"
+    ? [] : [.unsafeFlags(["-O", "-assert-config", "Debug"], .when(configuration: .debug))]
+
 let package = Package(
     name: "Atelier",
     platforms: [
@@ -33,7 +41,9 @@ let package = Package(
     ],
     targets: [
         // Yams is imported only in `Playbook/FrontMatter.swift`, to read YAML front matter.
-        .target(name: "AtelierCore", dependencies: [.product(name: "Yams", package: "Yams")]),
+        .target(
+            name: "AtelierCore", dependencies: [.product(name: "Yams", package: "Yams")],
+            swiftSettings: optimizedInDebug),
         .target(name: "AtelierDesigner", dependencies: ["AtelierCore"]),
         .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
         // `MockCatalogPlugin`: a made-up catalog plugin and its stand-in network, shared by the plugin tests of
@@ -102,7 +112,7 @@ let package = Package(
         // (`PluginHostGuardTests`).
         .target(name: "AtelierPluginHost", dependencies: ["AtelierStudio"]),
         // Foundation and AtelierCore only: what the studio does that can be tested without SwiftUI.
-        .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
+        .target(name: "AtelierStudio", dependencies: ["AtelierCore"], swiftSettings: optimizedInDebug),
         // The anchored viewer's link between the Mac and the headset (decision 523): messages, framing, pairing, the
         // model cache and both ends of a session. Foundation, CryptoKit, Synchronization and AtelierCore only, except
         // `Live/`, the one folder that imports Network (and Security, for the Keychain); no test names a live type
