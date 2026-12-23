@@ -85,7 +85,7 @@ public enum FeatureProposalGroups {
     }
 
     /// How many features there are of each kind, in the kinds' order.
-    private static func counts(of features: [FixedFeature]) -> [(kind: FixedFeature.Kind, count: Int)] {
+    static func counts(of features: [FixedFeature]) -> [(kind: FixedFeature.Kind, count: Int)] {
         FixedFeature.Kind.allCases.compactMap { kind in
             let count = features.filter { $0.kind == kind }.count
             return count == 0 ? nil : (kind, count)

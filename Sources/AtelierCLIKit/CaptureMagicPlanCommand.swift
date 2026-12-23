@@ -157,6 +157,7 @@ extension CaptureCommand {
                 for reason in closets?.refusals[index] ?? [] { print("  \(reason)") }
                 let isWritten = found.issues.isEmpty && parents == nil
                 for line in features.lines(for: index, isWritten: isWritten) { print(line) }
+                if parents != nil, let left = features.leftBehind(by: index) { print("  \(left)") }
                 guard isWritten else { continue }
                 written.append(index)
                 try ContractCoding.encoder.encode(found.extracted.room).write(
@@ -403,6 +404,11 @@ extension CaptureCommand {
                 return lines
             }
 
+            /// What the closet at `index` leaves behind when it is written inside another room (decision 1380).
+            func leftBehind(by index: Int) -> String? {
+                ClosetText.builtInsLeft(rooms[index].extracted.room.name, readings[index])
+            }
+
             /// What `--accept-features` would bring into the rooms at `indices`; `nil` when it was given or would bring
             /// in nothing.
             func hint(for indices: [Int]) -> String? {
@@ -497,7 +503,10 @@ extension CaptureCommand {
                 lines.append("  \(warnings.count) warning(s):")
                 lines += warnings.map { "    \($0)" }
             }
-            lines += CaptureCommand.Extract.gapSummary(room).map { "  " + $0 }
+            // Only a room with a file of its own has gaps to fill in it.
+            if found.issues.isEmpty && insideRooms == nil {
+                lines += CaptureCommand.Extract.gapSummary(room).map { "  " + $0 }
+            }
             if !found.unconfirmed.isEmpty {
                 lines.append("  Unconfirmed (MagicPlan never had a value; measure it):")
                 lines += found.unconfirmed.map { "    - " + unconfirmedText($0, in: room) }

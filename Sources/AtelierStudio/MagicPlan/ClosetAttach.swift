@@ -162,6 +162,9 @@ extension ImportLibrary {
             let attachment = ClosetAttachment(
                 slug: slug, closetID: existing.id, ceilingUnconfirmed: target.proposal.ceilingUnconfirmed)
             record.rooms[index].attach(attachment)
+            if let words = builtInsLeft(in: record, at: [index])[index] {
+                record.rooms[index].note(builtInsLeft: words)
+            }
             try save(record)
             return attachment
         }
@@ -170,6 +173,7 @@ extension ImportLibrary {
             slug: slug, closetID: try Self.addCloset(closet, to: room, in: store, at: date),
             ceilingUnconfirmed: target.proposal.ceilingUnconfirmed)
         record.rooms[index].attach(attachment)
+        if let words = builtInsLeft(in: record, at: [index])[index] { record.rooms[index].note(builtInsLeft: words) }
         try save(record)
         return attachment
     }
@@ -335,12 +339,15 @@ public enum HouseClosetAttach {
         public var unreadable: Int
         /// The closets the room has of its own, which go with it: a closet has none.
         public var closets: Int
+        /// The room's fixed features, which a closet cannot hold (decision 1380).
+        public var builtIns: Int
 
-        public init(layouts: Int, items: Int, unreadable: Int = 0, closets: Int = 0) {
+        public init(layouts: Int, items: Int, unreadable: Int = 0, closets: Int = 0, builtIns: Int = 0) {
             self.layouts = layouts
             self.items = items
             self.unreadable = unreadable
             self.closets = closets
+            self.builtIns = builtIns
         }
     }
 
@@ -350,11 +357,14 @@ public enum HouseClosetAttach {
         public var removed: Bool
         /// What followed the attaching and failed, which did not undo it.
         public var warnings: [String]
+        /// What the closet could not take along: the room's built-ins, or those its plan has (decision 1380).
+        public var builtInsLeft: String?
 
-        public init(closetID: String, removed: Bool, warnings: [String]) {
+        public init(closetID: String, removed: Bool, warnings: [String], builtInsLeft: String? = nil) {
             self.closetID = closetID
             self.removed = removed
             self.warnings = warnings
+            self.builtInsLeft = builtInsLeft
         }
     }
 
@@ -397,7 +407,7 @@ public enum HouseClosetAttach {
         return candidates
     }
 
-    /// The room's layouts, the items in them and the room's own closets.
+    /// The room's layouts, the items in them, and the room's own closets and built-ins.
     public static func contents(of slug: String, house: House) -> Contents {
         guard let store = try? house.store(forRoom: slug), let variants = try? store.manifest().variants,
             let room = try? store.room()
@@ -408,13 +418,14 @@ public enum HouseClosetAttach {
         let layouts = store.rawLayouts()
         return Contents(
             layouts: variants.count, items: layouts.map(\.items.count).reduce(0, +),
-            unreadable: variants.count - layouts.count, closets: room.closets?.count ?? 0)
+            unreadable: variants.count - layouts.count, closets: room.closets?.count ?? 0,
+            builtIns: room.fixedFeatures.count)
     }
 
     /// Whether the room is removed unless the owner says otherwise: no layout holds an item, every one was read, and the
-    /// room has no closet of its own.
+    /// room has no closet of its own and no built-in.
     public static func removesByDefault(_ contents: Contents) -> Bool {
-        contents.items == 0 && contents.unreadable == 0 && contents.closets == 0
+        contents.items == 0 && contents.unreadable == 0 && contents.closets == 0 && contents.builtIns == 0
     }
 
     /// Attaches the house room `slug` to `candidate`'s room: (1) one `addCloset` answer on the parent, skipped when it
@@ -431,6 +442,15 @@ public enum HouseClosetAttach {
         guard candidate.slug == slug else { throw .closetOfAnotherRoom(candidate.slug) }
         let (store, parent) = try house.closetParent(candidate.parentSlug)
         let origin = imports.adding(slug)
+        // Read before the room may go.
+        let builtIns = contents(of: slug, house: house).builtIns
+        let name = (try? house.rooms())?.first { $0.slug == slug }?.name ?? candidate.closet.name ?? slug
+        let left = origin.flatMap { imports.builtInsLeft(in: $0.record, at: [$0.index])[$0.index] }
+        func outcome(_ closetID: String, removed: Bool, warnings: [String]) -> Outcome {
+            Outcome(
+                closetID: closetID, removed: removed, warnings: warnings,
+                builtInsLeft: builtIns > 0 ? ClosetText.builtInsStayed(name, builtIns, removed: removed) : left)
+        }
         let recorded = origin.flatMap { origin in
             origin.record.rooms[origin.index].attachments?.first { $0.slug == candidate.parentSlug }
         }
@@ -448,20 +468,21 @@ public enum HouseClosetAttach {
             let unconfirmed = ImportLibrary.pending(of: record.rooms[index]).unconfirmed.contains(.ceiling)
             record.rooms[index].attach(
                 ClosetAttachment(slug: candidate.parentSlug, closetID: closetID, ceilingUnconfirmed: unconfirmed))
+            if let left { record.rooms[index].note(builtInsLeft: left) }
             do throws(ImportLibraryError) {
                 try imports.save(record)
             } catch {
-                return Outcome(
-                    closetID: closetID, removed: false,
+                return outcome(
+                    closetID, removed: false,
                     warnings: ["The import record could not be marked: \(error.description)"])
             }
         }
-        guard removingRoom else { return Outcome(closetID: closetID, removed: false, warnings: []) }
+        guard removingRoom else { return outcome(closetID, removed: false, warnings: []) }
         do throws(HouseError) {
             // Already gone when an earlier attach removed it.
             if try house.manifest().rooms.contains(slug) { try house.removeRoom(slug, trash: trash) }
         } catch {
-            return Outcome(closetID: closetID, removed: false, warnings: [error.description])
+            return outcome(closetID, removed: false, warnings: [error.description])
         }
         var warnings: [String] = []
         do throws(ImportLibraryError) {
@@ -469,7 +490,7 @@ public enum HouseClosetAttach {
         } catch {
             warnings.append("The import record could not be marked: \(error.description)")
         }
-        return Outcome(closetID: closetID, removed: true, warnings: warnings)
+        return outcome(closetID, removed: true, warnings: warnings)
     }
 
     /// The closet of `parent` that `closet` already is: by the source's ID, or for a room without one by its outline

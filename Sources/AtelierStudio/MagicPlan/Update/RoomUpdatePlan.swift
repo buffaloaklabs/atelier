@@ -158,6 +158,9 @@ public struct RoomUpdatePlan: Sendable {
     public var wallMounted: Int
     /// Placed symbols the table does not name, counted and not brought over.
     public var otherObjects: Int
+    /// What is said of each of the room's closets that has fixed objects in the plan: they are neither proposed nor
+    /// brought in (decision 1380).
+    public var closetBuiltIns: [String] = []
     public var conflicts: [ValueConflict]
     /// The owner's answers carried: "door-1's swing", "the room's type".
     public var carried: [String]

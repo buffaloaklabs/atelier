@@ -105,6 +105,36 @@ public enum ClosetText {
         "Already attached to \(roomName) as \(closetID)."
     }
 
+    // MARK: Built-ins (decision 1380)
+
+    /// "Made-up Closet has 3 base cabinets and 1 built-in shelving in its plan. A closet can't hold built-ins, so they are
+    /// not brought in." Counts every fixed object of the plan, placed or not; `nil` for none.
+    public static func builtInsLeft(_ name: String, _ reading: FeatureReading) -> String? {
+        let counts = FeatureProposalGroups.counts(of: reading.proposals.map(\.feature))
+        guard !counts.isEmpty else { return nil }
+        let kinds = counts.map { "\($0.count) \(FeatureProposalGroups.words(for: $0.kind, count: $0.count))" }
+        let are = reading.proposals.count == 1 ? "it is" : "they are"
+        return "\(name) has \(RoomUpdateText.list(kinds)) in its plan. A closet can't hold built-ins, so \(are) not "
+            + "brought in."
+    }
+
+    static func builtInCount(_ count: Int) -> String {
+        "\(count) built-in\(count == 1 ? "" : "s")"
+    }
+
+    /// Before a house room with built-ins is attached: "A closet can't hold built-ins, so its 2 built-ins do not come
+    /// along."
+    public static func builtInsStayBehind(_ count: Int) -> String {
+        "A closet can't hold built-ins, so its \(builtInCount(count)) \(count == 1 ? "does" : "do") not come along."
+    }
+
+    /// After: "Made-up Closet's 2 built-ins were not brought in, since a closet can't hold any. They stay in its package,
+    /// in the Trash."
+    static func builtInsStayed(_ name: String, _ count: Int, removed: Bool) -> String {
+        "\(name)'s \(builtInCount(count)) \(count == 1 ? "was" : "were") not brought in, since a closet can't hold any. "
+            + "\(count == 1 ? "It stays" : "They stay") in \(removed ? "its package, in the Trash" : "that room")."
+    }
+
     // MARK: A room already in the house (decision 1323)
 
     /// "Attach Closet to a room as a closet?"
@@ -117,13 +147,14 @@ public enum ClosetText {
         "Also remove the room \(name)"
     }
 
-    /// What the room holds: "2 layouts, 5 items", then its own closets and how many of its layouts cannot be read,
-    /// when any.
+    /// What the room holds: "2 layouts, 5 items", then its built-ins, its own closets and how many of its layouts cannot
+    /// be read, when any.
     public static func contents(_ contents: HouseClosetAttach.Contents) -> String {
         var parts = [
             "\(contents.layouts) layout\(contents.layouts == 1 ? "" : "s")",
             "\(contents.items) item\(contents.items == 1 ? "" : "s")",
         ]
+        if contents.builtIns > 0 { parts.append(builtInCount(contents.builtIns)) }
         if contents.closets > 0 {
             parts.append("\(contents.closets) closet\(contents.closets == 1 ? "" : "s")")
         }

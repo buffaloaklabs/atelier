@@ -193,11 +193,12 @@ public struct ImportLibrary: Sendable {
         ).room
     }
 
-    /// `add`, with the sentence the log keeps for each closet that could not be attached.
+    /// `add`, with the sentence the log keeps for each closet that could not be attached, and the one for each attached
+    /// whose plan has fixed objects, which its own found room's log keeps (decision 1380).
     public func addReporting(
         _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]?,
         features chosen: Set<String> = []
-    ) throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String]) {
+    ) throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String], builtInsLeft: [String]) {
         var record = try record(id)
         guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
         var found = record.rooms[index]
@@ -244,12 +245,14 @@ public struct ImportLibrary: Sendable {
         }
         found.status = .added(slug: added.slug)
         record.rooms[index] = found
+        let left = builtInsLeft(in: record, at: attaching.attached.map(\.proposal.foundIndex))
         for (proposal, closetID) in attaching.attached where record.rooms.indices.contains(proposal.foundIndex) {
+            if let words = left[proposal.foundIndex] { record.rooms[proposal.foundIndex].note(builtInsLeft: words) }
             record.rooms[proposal.foundIndex].attach(
                 ClosetAttachment(slug: added.slug, closetID: closetID, ceilingUnconfirmed: proposal.ceilingUnconfirmed))
         }
         try write(record)
-        return (added, notAttached)
+        return (added, notAttached, attaching.attached.compactMap { left[$0.proposal.foundIndex] })
     }
 
     /// Why `room` does not validate with the `chosen` objects: the first of them, in the plan's order, that it does not

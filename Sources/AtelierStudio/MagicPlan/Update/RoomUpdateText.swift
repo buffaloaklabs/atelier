@@ -104,11 +104,13 @@ public enum RoomUpdateText {
         FeatureProposalGroups.groups(of: plan.isRereading ? plan.offered : plan.proposals, in: plan.room)
     }
 
-    /// What a rereading says beside its boxes: what the room has already, that there is nothing else, and what was
-    /// lowered.
+    /// What a rereading says beside its boxes: what the room has already, that there is nothing else, what was lowered,
+    /// and what its closets leave behind.
     public static func builtInNotes(_ plan: RoomUpdatePlan) -> [String] {
         let offered = plan.offered
-        guard !plan.proposals.isEmpty else { return ["The plan has no built-ins in this room."] }
+        guard !plan.proposals.isEmpty else {
+            return ["The plan has no built-ins in this room."] + plan.closetBuiltIns
+        }
         let isOffered = Set(offered.map(\.id))
         var known = Set(plan.matchedFeatures.filter { !isOffered.contains($0.key) }.values)
         let uids = Set(plan.proposals.filter { !isOffered.contains($0.id) }.compactMap(\.feature.sourceUID))
@@ -116,7 +118,7 @@ public enum RoomUpdateText {
         let ids = plan.before.fixedFeatures.map(\.id).filter(known.contains)
         var notes = ids.isEmpty ? [] : ["Already in the room: \(list(ids))"]
         if offered.isEmpty { notes.append("The plan has no others.") }
-        return notes + lowered(plan)
+        return notes + lowered(plan) + plan.closetBuiltIns
     }
 
     /// A proposal's box: "Base cabinet, 2′ 0″ × 2′ 0″ · against wall-2, 4′ 2″ along it", then how it was
@@ -184,6 +186,7 @@ public enum RoomUpdateText {
         let parts =
             plan.features.compactMap { feature($0, in: plan) } + slidIn(plan) + lowered(plan)
             + notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
+            + plan.closetBuiltIns
         return parts.isEmpty ? ["none"] : parts
     }
 
@@ -199,6 +202,7 @@ public enum RoomUpdateText {
         }
         return kept.compactMap { feature($0, in: plan) } + slidIn(plan) + lowered(plan)
             + notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
+            + plan.closetBuiltIns
     }
 
     /// The features gone from the plan that the owner may take out or keep, in the room's order, each with whether it is

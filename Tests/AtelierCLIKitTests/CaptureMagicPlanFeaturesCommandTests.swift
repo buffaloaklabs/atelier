@@ -140,6 +140,31 @@ struct CaptureMagicPlanFeaturesCommandTests {
         }
     }
 
+    /// What the closet leaves behind is said under it (decision 1380), and what is still to supply only of a room with a
+    /// file to supply it in.
+    @Test func theCommandNamesTheClosetsCabinets() throws {
+        try withDirectory { directory in
+            var export = SyntheticMagicPlanExport.withClosets([
+                try FixtureCatalog(root: fixtures).room("bedroom-rect").validated()
+            ])
+            // No height, so it is assumed and asked for.
+            export.floors[0].rooms[1].furniture = [
+                .plain("islandkitchen", width: 0.3, depth: 0.3, at: Vec2(x: 0.4, z: 0.3), uid: "mu-inside")
+            ]
+            try export.write(to: directory)
+            let features = try features(directory, accepting: true)
+            #expect(
+                features.leftBehind(by: 1)
+                    == "Made-up Reach-in has 1 island in its plan. A closet can't hold built-ins, so it is not brought in."
+            )
+            #expect(features.leftBehind(by: 0) == nil)
+            let closet = features.rooms[1]
+            #expect(Magicplan.lines(closet, stem: "closet").contains { $0.contains("island-1") })
+            let inside = Magicplan.lines(closet, stem: "closet", insideRooms: ["Bedroom"])
+            #expect(!inside.contains { $0.contains("island-1") })
+        }
+    }
+
     @Test func aRoomThatWouldNotValidateWithThemIsWrittenWithout() throws {
         try withDirectory { directory in
             try writeCabinets(to: directory)

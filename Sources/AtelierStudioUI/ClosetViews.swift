@@ -36,18 +36,27 @@
             let targets = model.attachTargets(forFound: index)
             if !targets.isEmpty {
                 Menu("Attach to…") {
-                    ForEach(targets, id: \.parentIndex) { target in
-                        Button(target.parentName) {
-                            if let slug = target.slug {
-                                Task { await model.attachFoundRoom(index, toRoom: slug) }
-                            } else {
-                                model.checkCloset(of: target)
-                                model.openAddRoomForm(target.parentIndex)
-                            }
-                        }
+                    // What it would leave behind heads the rooms to choose from (decision 1380).
+                    if let left = model.foundClosets.builtInsLeft[index] {
+                        Section(left) { rooms(targets) }
+                    } else {
+                        rooms(targets)
                     }
                 }
                 .disabled(model.isAnswering)
+            }
+        }
+
+        private func rooms(_ targets: [ClosetAttachTarget]) -> some View {
+            ForEach(targets, id: \.parentIndex) { target in
+                Button(target.parentName) {
+                    if let slug = target.slug {
+                        Task { await model.attachFoundRoom(index, toRoom: slug) }
+                    } else {
+                        model.checkCloset(of: target)
+                        model.openAddRoomForm(target.parentIndex)
+                    }
+                }
             }
         }
     }
@@ -73,6 +82,12 @@
                     ) {
                         // Wrapped, or a closet with two doors loses their names and widens the form past the sheet.
                         Text(AddRoomClosets.label(adjoining[position], in: record, parent: found.room))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let left = model.foundClosets.builtInsLeft[adjoining[position].foundIndex] {
+                        Text(left)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -216,6 +231,12 @@
                     VStack(alignment: .leading, spacing: 2) {
                         Toggle(ClosetText.alsoRemove(request.name), isOn: $removesRoom)
                         Text(ClosetText.contents(request.contents)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if request.contents.builtIns > 0 {
+                        Text(ClosetText.builtInsStayBehind(request.contents.builtIns))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if !removesRoom {
                         Text(ClosetText.itemsStay)

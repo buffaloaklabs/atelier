@@ -796,4 +796,139 @@ struct ClosetAttachTests {
             ClosetText.noAdjoiningRoom
                 == "No room in the house adjoins this one through a door, so it stays a room of its own.")
     }
+
+    // MARK: Built-ins (decision 1380)
+
+    private func addMadeUpCloset(_ record: ImportRecord, in setup: Setup, features: Set<String> = []) throws -> String {
+        try setup.library.add(
+            1, of: record.id, name: "Made-up Closet", ceilingHeight: 2.4, roomType: .other, features: features
+        ).slug
+    }
+
+    private func said(_ record: ImportRecord, in setup: Setup) throws -> [String] {
+        try setup.library.record(record.id).rooms[1].log.warnings.map(\.message).filter {
+            $0.contains("built-in")
+        }
+    }
+
+    @Test func addingARoomSaysWhatItsClosetsCabinetsAre() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.cabinetPlan(), in: setup)
+        #expect(setup.library.builtInsLeft(in: record, at: [0, 1, 9]) == [1: ClosetSamples.cabinetsLeft])
+        let added = try setup.library.addReporting(
+            0, of: record.id, name: "Made-up Hall", ceilingHeight: 2.5, roomType: .other, closets: nil)
+        #expect(added.builtInsLeft == [ClosetSamples.cabinetsLeft] && added.notAttached.isEmpty)
+        #expect(try said(record, in: setup) == [ClosetSamples.cabinetsLeft])
+        let room = try setup.house.store(forRoom: added.room.slug).room()
+        #expect(room.closets?.count == 1 && room.fixedFeatures.isEmpty)
+    }
+
+    @Test func theLogSaysItOnce() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.cabinetPlan(), in: setup)
+        let hall = try addHall(record, in: setup, closets: []).slug
+        #expect(try said(record, in: setup).isEmpty)
+        let store = try setup.house.store(forRoom: hall)
+        for _ in 1...2 {
+            try setup.library.attach(1, of: record.id, toRoom: hall, at: date)
+            #expect(try said(record, in: setup) == [ClosetSamples.cabinetsLeft])
+            let room = try store.room()
+            let answer = RoomAnswer.removeCloset(closetID: "closet-1")
+            try store.replaceRoom(
+                with: try room.answering(answer), expecting: room,
+                recording: HistoryEntry(timestamp: date, variant: "layout", roomAnswer: answer, actor: .user))
+            try setup.library.detach(["closet-1"], fromRoom: hall)
+        }
+        // From the house, as a room of its own.
+        let closet = try addMadeUpCloset(record, in: setup)
+        let outcome = try HouseClosetAttach.attach(
+            closet, to: try #require(candidates(closet, in: setup).first), removingRoom: false, house: setup.house,
+            imports: setup.library, trash: trash(in: setup), at: date)
+        #expect(outcome.builtInsLeft == ClosetSamples.cabinetsLeft)
+        #expect(try said(record, in: setup) == [ClosetSamples.cabinetsLeft])
+    }
+
+    @Test func aClosetWithoutCabinetsSaysNothing() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.hallPlan(neighbor: ("Closet", "Made-up Closet")), in: setup)
+        #expect(setup.library.builtInsLeft(in: record, at: [0, 1]).isEmpty)
+        let added = try setup.library.addReporting(
+            0, of: record.id, name: "Made-up Hall", ceilingHeight: 2.5, roomType: .other, closets: nil)
+        #expect(added.builtInsLeft.isEmpty)
+        #expect(try said(record, in: setup).isEmpty)
+        #expect(ClosetText.builtInsLeft("Made-up Closet", .none) == nil)
+    }
+
+    @Test func oneObjectReadsInTheSingular() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        var export = ClosetSamples.cabinetPlan()
+        export.floors[0].rooms[1].furniture.removeAll { $0.uid != "mu-inside-1" }
+        let record = try create(export, in: setup)
+        #expect(
+            setup.library.builtInsLeft(in: record, at: [1])[1]
+                == "Made-up Closet has 1 base cabinet in its plan. A closet can't hold built-ins, so it is not brought "
+                + "in.")
+        #expect(
+            ClosetText.builtInsStayBehind(1) == "A closet can't hold built-ins, so its 1 built-in does not come along.")
+    }
+
+    @Test func aHouseRoomWithBuiltInsIsKeptByDefault() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.cabinetPlan(), in: setup)
+        _ = try addHall(record, in: setup, closets: [])
+        let closet = try addMadeUpCloset(record, in: setup, features: ["mu-inside-1", "mu-inside-2"])
+        let contents = HouseClosetAttach.contents(of: closet, house: setup.house)
+        #expect(contents == .init(layouts: 1, items: 0, builtIns: 2))
+        #expect(!HouseClosetAttach.removesByDefault(contents))
+        #expect(ClosetText.contents(contents) == "1 layout, 0 items, 2 built-ins")
+        #expect(
+            ClosetText.contents(.init(layouts: 1, items: 0, closets: 1, builtIns: 1))
+                == "1 layout, 0 items, 1 built-in, 1 closet")
+        let candidate = try #require(candidates(closet, in: setup).first)
+        let attach = { (removing: Bool) in
+            try HouseClosetAttach.attach(
+                closet, to: candidate, removingRoom: removing, house: setup.house, imports: setup.library,
+                trash: trash(in: setup), at: date
+            ).builtInsLeft
+        }
+        #expect(
+            try attach(false)
+                == "Made-up Closet's 2 built-ins were not brought in, since a closet can't hold any. They stay in that "
+                + "room.")
+        #expect(
+            try attach(true)
+                == "Made-up Closet's 2 built-ins were not brought in, since a closet can't hold any. They stay in its "
+                + "package, in the Trash.")
+        #expect(
+            FileManager.default.fileExists(
+                atPath: setup.directory.appending(path: "Trash/\(closet).atelier/room.json").path))
+    }
+
+    /// An update's review and Find Built-Ins say it of each closet the room holds, and offer and remove nothing.
+    @Test func anUpdateSaysWhatTheClosetHolds() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.cabinetPlan(), in: setup)
+        let hall = try addHall(record, in: setup).slug
+        let finder = try BuiltInsFinder.review(forRoom: hall, house: setup.house)
+        #expect(finder.plan.closetBuiltIns == [ClosetSamples.cabinetsLeft] && finder.plan.proposals.isEmpty)
+        #expect(
+            RoomUpdateText.sections(finder).first?.parts == [
+                "The plan has no built-ins in this room.", ClosetSamples.cabinetsLeft,
+            ])
+        let newer = try create(ClosetSamples.cabinetPlan(), in: setup, at: date.addingTimeInterval(86_400))
+        let review = try RoomUpdater.review(
+            record: newer, match: RoomUpdateMatch(foundIndex: 0, slug: hall, how: .sourceUID), house: setup.house)
+        let lines = try #require(
+            RoomUpdateText.sections(review).first { $0.label == RoomUpdateText.featuresLabel }?.parts)
+        #expect(lines == [ClosetSamples.cabinetsLeft])
+        #expect(RoomUpdateText.featuresWithoutBoxes(review.plan) == [ClosetSamples.cabinetsLeft])
+        #expect(review.plan.proposals.isEmpty && RoomUpdateText.removals(review.plan).isEmpty)
+        #expect(review.plan.room.closets?.count == 1 && review.plan.room.fixedFeatures.isEmpty)
+    }
 }

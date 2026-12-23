@@ -249,6 +249,44 @@
             #expect(try room("upper-hall").closets?.count == 1)
         }
 
+        /// Before the choice and after it (decision 1380).
+        @Test func attachingAClosetWithCabinetsSaysSo() async throws {
+            func said(_ kinds: String) -> String {
+                "Closet has \(kinds) in its plan. A closet can't hold built-ins, so they are not brought in."
+            }
+            var export = SyntheticMagicPlanExport.withTraps([
+                try fixtureCatalog.room("living-rect").validated(), try fixtureCatalog.room("bedroom-rect").validated(),
+            ])
+            for floor in export.floors.indices {
+                for room in export.floors[floor].rooms.indices where export.floors[floor].rooms[room].type == "Closet" {
+                    export.floors[floor].rooms[room].furniture += [0.3, 0.9].enumerated().map { index, x in
+                        .plain(
+                            "basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: Vec2(x: x, z: 0.3),
+                            uid: "mu-inside-\(floor)-\(room)-\(index)")
+                    }
+                }
+            }
+            let folder = try temporaryDirectory().appending(path: "export")
+            let model = try await importing(export, to: folder)
+            let record = try #require(model.importReview?.record.id)
+            let closet = try index(of: "Closet", in: model)
+            #expect(model.foundClosets.builtInsLeft[closet] == said("2 base cabinets"))
+            model.refreshFoundClosets()
+            #expect(model.foundClosets.builtInsLeft[closet] == said("2 base cabinets"))
+            layOut(AddRoomClosets(model: model, index: try index(of: "Made-up Hall", in: model)))
+            layOut(AttachToMenu(model: model, index: closet))
+            try await addHall(model, closets: [])
+            #expect(model.notice == nil)
+            model.openImport(record)
+            await model.attachFoundRoom(closet, toRoom: "upper-hall")
+            #expect(model.notice?.message == said("2 base cabinets"))
+            #expect(try room("upper-hall").closets?.count == 1 && room("upper-hall").fixedFeatures.isEmpty)
+            // Added with its closet, in another import of the plan.
+            await model.importFile(at: folder)
+            try await addHall(model)
+            #expect(model.notice?.message == said("2 base cabinets"))
+        }
+
         // MARK: The checklist
 
         @Test func confirmingAClosetsCeilingSettlesItAsItIs() async throws {

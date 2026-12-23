@@ -130,7 +130,7 @@ public enum RoomUpdater {
                     planXML: $0, floor: found.floor ?? "", room: found.name, found: foundRoom,
                     names: SymbolNames(house: house))
             } ?? .none
-        let plan =
+        var plan =
             rereading
             ? RoomUpdatePlan.rereading(
                 old: old, found: found, reading: reading, match: match, usedIDs: usedIDs(store),
@@ -140,6 +140,11 @@ public enum RoomUpdater {
                 previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,
                 reading: reading, match: match, usedIDs: usedIDs(store),
                 closetItems: closetItems(store, in: old), facing: facing, unread: unread, choices: choices)
+        plan.closetBuiltIns =
+            data.map {
+                ImportLibrary.builtInsLeft(
+                    byClosetsOf: plan.room, in: record, planXML: $0, names: SymbolNames(house: house))
+            } ?? []
         // Nothing chosen yet changes no layout.
         let layouts =
             checkingLayouts && !(rereading && plan.room == old) ? RoomUpdateLayouts.check(store: store, plan: plan) : []

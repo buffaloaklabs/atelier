@@ -23,6 +23,7 @@
             importFurnitureRead = Task { [weak self] in
                 await previous?.value
                 await self?.readImportFurniture(record)
+                await self?.readClosetBuiltIns(record)
             }
         }
 
