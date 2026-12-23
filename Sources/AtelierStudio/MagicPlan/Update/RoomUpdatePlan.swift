@@ -73,10 +73,14 @@ public struct PreviousImport: Sendable, Equatable {
     /// Whether its opening IDs are the house room's: true for a room added from it, false for one updated from it,
     /// whose openings are then found by `sourceUID` alone.
     public var sharesIDs: Bool
+    /// The floor MagicPlan last gave the room: `room`'s, else an earlier import's, since a plan with no floor type says
+    /// nothing of it (decision 1388).
+    public var floor: SurfaceFinish?
 
-    public init(room: Room, sharesIDs: Bool) {
+    public init(room: Room, sharesIDs: Bool, floor: SurfaceFinish? = nil) {
         self.room = room
         self.sharesIDs = sharesIDs
+        self.floor = room.surfaces?.floor ?? floor
     }
 
     /// MagicPlan's earlier opening for the house opening `opening`: by `sourceUID`, else by ID when they are shared.
@@ -567,7 +571,7 @@ public struct RoomUpdatePlan: Sendable {
         var finishesCarried: [String] = []
         var finishesDropped: [DroppedAnswer] = []
         let floor = FloorUpdate.settle(
-            old: old.surfaces?.floor, new: room.surfaces?.floor, was: previousImport?.room.surfaces?.floor,
+            old: old.surfaces?.floor, new: room.surfaces?.floor, was: previousImport?.floor,
             keepOld: choices.keepOldFloor)
         var surfaces = RoomSurfaces(floor: floor.floor, walls: old.surfaces?.walls)
         if surfaces.floor != nil && floor.change == nil { finishesCarried.append("floor") }

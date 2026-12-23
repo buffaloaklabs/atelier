@@ -1004,6 +1004,11 @@ struct ClosetAttachTests {
         let white = SurfaceFinish(kind: .paint, name: "Made-up White", source: .hex)
         let accent = WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .tile, source: .photo))
         let magicPlans = MagicPlanFloorTypes.finish(for: "Hardwood")
+        let color = LabColor(l: 45, a: 9, b: 20)
+        let painted = SurfaceFinish(kind: .wood, color: color, source: .lab)
+        let papered = SurfaceFinish(
+            kind: .paint, color: color, name: "Made-up White", source: .hex,
+            image: SurfaceImage(digest: String(repeating: "a", count: 64), fileExtension: .png))
         let cases: [(RoomSurfaces, RoomSurfaces, String?)] = [
             (RoomSurfaces(floor: magicPlans), RoomSurfaces(), nil),
             (RoomSurfaces(floor: oak), RoomSurfaces(floor: oak), "floor (wood, White oak)"),
@@ -1017,6 +1022,10 @@ struct ClosetAttachTests {
                 "walls (paint, Made-up White) and wall-2 (tile)"
             ),
             (RoomSurfaces(wallFinishes: [accent]), RoomSurfaces(wallFinishes: [accent]), "wall-2 (tile)"),
+            (
+                RoomSurfaces(floor: painted, walls: papered), RoomSurfaces(floor: painted, walls: papered),
+                "floor (wood, with a color) and walls (paint, Made-up White, with a color and an image)"
+            ),
         ]
         for (surfaces, lost, words) in cases {
             let room = try store.room()
@@ -1027,7 +1036,9 @@ struct ClosetAttachTests {
             let contents = HouseClosetAttach.contents(of: closet, house: setup.house)
             #expect(contents == .init(layouts: 1, items: 0, finishes: lost))
             #expect(HouseClosetAttach.removesByDefault(contents) == (words == nil))
-            #expect(ClosetText.finishesNotKept(contents.finishes) == words.map { "Its finishes are not kept: \($0)." })
+            #expect(
+                ClosetText.finishesNotKept(contents.finishes)
+                    == words.map { "The closet does not take its finishes: \($0)." })
             #expect(ClosetText.contents(contents) == "1 layout, 0 items")
         }
     }

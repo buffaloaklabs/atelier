@@ -108,10 +108,31 @@ struct FloorUpdateTests {
         let floors = RoomUpdateText.floors(of: FloorConflict(old: Self.slate, new: Self.hardwood, keepsOld: true))
         #expect(floors.magicPlans == "MagicPlan's wood ('Hardwood')")
         #expect(floors.yours == "Yours: tile, Made-up Slate")
-        // A color is never named, though the finish has one.
-        let unnamed = SurfaceFinish(kind: .wood, color: LabColor(l: 45, a: 9, b: 20), source: .lab)
-        let bare = RoomUpdateText.floors(of: FloorConflict(old: unnamed, new: Self.tile, keepsOld: true))
-        #expect(bare.yours == "Yours: wood")
+    }
+
+    /// The owner reads that their floor has a color or an image before choosing MagicPlan's, which has neither. No color
+    /// is named.
+    @Test func whatTheOwnersFloorHasIsSaid() {
+        let color = LabColor(l: 45, a: 9, b: 20)
+        let image = SurfaceImage(digest: String(repeating: "a", count: 64), fileExtension: .png)
+        let cases: [(SurfaceFinish, String)] = [
+            (SurfaceFinish(kind: .wood, source: .lab), "Yours: wood"),
+            (SurfaceFinish(kind: .wood, color: color, source: .lab), "Yours: wood, with your color"),
+            (SurfaceFinish(kind: .wood, source: .image, image: image), "Yours: wood, with an image"),
+            (
+                SurfaceFinish(kind: .tile, color: color, name: "Made-up Slate", source: .lab),
+                "Yours: tile, Made-up Slate, with your color"
+            ),
+            (
+                SurfaceFinish(kind: .tile, color: color, name: "Made-up Slate", source: .lab, image: image),
+                "Yours: tile, Made-up Slate, with your color and an image"
+            ),
+        ]
+        for (floor, words) in cases {
+            let conflict = FloorConflict(old: floor, new: Self.hardwood, keepsOld: true)
+            #expect(RoomUpdateText.floors(of: conflict).yours == words)
+            #expect(RoomUpdateText.floors(of: conflict).magicPlans == "MagicPlan's wood ('Hardwood')")
+        }
     }
 
     // MARK: The house, from records
@@ -232,6 +253,56 @@ struct FloorUpdateTests {
         #expect(next.plan.floorConflict == nil && next.plan.floorChange == nil)
         #expect(next.plan.room.surfaces == RoomSurfaces(floor: floor, walls: Self.paint))
         #expect(try finishes(next) == ["carried: floor and walls"])
+    }
+
+    /// A plan with no floor type between two that say Hardwood does not make Hardwood new: a floor the owner cleared
+    /// stays unset, and one they kept is not asked about again.
+    @Test(arguments: [true, false]) func aPlanWithoutAFloorTypeIsLookedPast(isCleared: Bool) throws {
+        let fixture = try UpdateTestHouse.make(layouts: false, floorTypes: ("Hardwood", nil))
+        defer { fixture.remove() }
+        let owners = isCleared ? nil : RoomSurfaces(floor: Self.slate)
+        try answer(owners, in: fixture)
+        try RoomUpdater.apply(try review(fixture), house: fixture.house)
+        #expect(try fixture.store.room().surfaces == owners)
+
+        let next = try review(fixture, of: try again(fixture, folder: "before"))
+        #expect(next.plan.room.surfaces == owners)
+        #expect(next.plan.floorChange == nil && next.plan.floorConflict == nil)
+        #expect(try finishes(next) == [isCleared ? "none" : "carried: floor"])
+        // The numbers are still compared with the newest import alone.
+        let previous = RoomUpdater.previousImport(of: fixture.slug, excluding: "none", library: fixture.library)
+        #expect(previous?.room == fixture.afterRecord.rooms[0].room)
+    }
+
+    /// A room with closets and coverings takes a floor and nothing else.
+    @Test func aRoomWithClosetsAndCoveringsTakesOnlyTheFloor() throws {
+        var before = ClosetSamples.hallPlan()
+        before.floors[0].rooms[0].items.append(
+            .init(
+                element: .window, symbolID: "windowfixed", wallIndex: 2, u: 0.5, width: 1, height: 1.2, sill: 0.9,
+                uid: "made-up-window"))
+        var after = before
+        after.floors[0].rooms[0].floorType = "Hardwood"
+        let fixture = try ClosetUpdateHouse.make(before: before, after: after)
+        defer { fixture.remove() }
+        let window = try #require(try fixture.store.room().openings.first { $0.kind == .window })
+        let shade = OpeningCovering(openingID: window.id, covering: WindowCovering(type: .roller, source: .hex))
+        try fixture.answer(.coverings([shade]))
+        let old = try fixture.store.room()
+        #expect(old.closets?.count == 1 && old.surfaces == nil)
+
+        let review = try fixture.review()
+        #expect(review.plan.issues.isEmpty && review.canApply)
+        try RoomUpdater.apply(review, house: fixture.house)
+        let room = try fixture.store.room()
+        #expect(room.surfaces == RoomSurfaces(floor: Self.hardwood))
+        #expect(room.schemaVersion == 10 && room.schemaVersion == room.lowestSchemaVersion)
+        #expect(try room.validated() == room)
+        var expected = old
+        expected.surfaces = room.surfaces
+        // The newer import's date.
+        expected.provenance = room.provenance
+        #expect(room == expected)
     }
 
     /// Find Built-Ins in Its Plan… reads the plan the floor came from, and leaves the floor alone.

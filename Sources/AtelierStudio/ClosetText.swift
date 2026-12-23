@@ -126,8 +126,8 @@ public enum ClosetText {
         "A closet can't hold built-ins, so its \(builtInCount(count)) \(count == 1 ? "does" : "do") not come along."
     }
 
-    /// Before a house room whose finishes a person set is attached: "Its finishes are not kept: floor (wood, White oak)
-    /// and walls (paint, Made-up White)."; `nil` with none.
+    /// Before a house room whose finishes a person set is attached: "The closet does not take its finishes: floor (wood,
+    /// White oak) and walls (paint, Made-up White)."; `nil` with none.
     public static func finishesNotKept(_ finishes: RoomSurfaces) -> String? {
         guard !finishes.isEmpty else { return nil }
         let each =
@@ -135,7 +135,7 @@ public enum ClosetText {
                 finish.map { (name, $0) }
             } + finishes.wallFinishes.map { ($0.wallID, $0.finish) }
         let parts = each.map { "\($0.0) (\(FinishText.inWords($0.1)))" }
-        return "Its finishes are not kept: \(RoomUpdateText.list(parts))."
+        return "The closet does not take its finishes: \(RoomUpdateText.list(parts))."
     }
 
     /// After: "Made-up Closet's 2 built-ins were not brought in, since a closet can't hold any. They stay in its package,

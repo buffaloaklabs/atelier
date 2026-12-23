@@ -65,10 +65,15 @@ public enum FinishText {
     }
 
     /// A finish in a sentence, by its kind and its name or MagicPlan's word: "wood, White oak", "tile, MagicPlan's
-    /// 'Tile'" or "paint".
-    static func inWords(_ finish: SurfaceFinish) -> String {
-        let label = magicPlanWord(finish).map { "MagicPlan's '\($0)'" } ?? finish.name
-        return kind(finish.kind).lowercased() + (label.map { ", \($0)" } ?? "")
+    /// 'Tile'" or "paint". A person's finish also says that it has a color, in the words of `color`, or an image: "wood,
+    /// with your color", "tile, Made-up Slate, with a color and an image". The color is never named.
+    static func inWords(_ finish: SurfaceFinish, color: String = "a color") -> String {
+        let kind = kind(finish.kind).lowercased()
+        if let word = magicPlanWord(finish) { return "\(kind), MagicPlan's '\(word)'" }
+        let has = [finish.color.map { _ in color }, finish.image.map { _ in "an image" }].compactMap { $0 }
+        return
+            ([kind, finish.name].compactMap { $0 } + (has.isEmpty ? [] : ["with \(has.joined(separator: " and "))"]))
+            .joined(separator: ", ")
     }
 
     /// Beside a chip whose finish has no color, so its kind's stands in (decision 1387); `nil` for one that has.

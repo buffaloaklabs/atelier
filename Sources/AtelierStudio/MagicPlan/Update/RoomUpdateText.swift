@@ -454,12 +454,12 @@ public enum RoomUpdateText {
 
     /// The two answers of a floor's choice: "MagicPlan's wood ('Hardwood')" and "Yours: tile, Made-up Slate".
     public static func floors(of conflict: FloorConflict) -> (magicPlans: String, yours: String) {
-        (magicPlansFloor(conflict.new), "Yours: \(FinishText.inWords(conflict.old))")
+        (magicPlansFloor(conflict.new), "Yours: \(FinishText.inWords(conflict.old, color: "your color"))")
     }
 
     /// "floor: yours tile, Made-up Slate; MagicPlan's wood ('Hardwood')".
     private static func floorConflict(_ conflict: FloorConflict) -> String {
-        "floor: yours \(FinishText.inWords(conflict.old)); \(magicPlansFloor(conflict.new))"
+        "floor: yours \(FinishText.inWords(conflict.old, color: "your color")); \(magicPlansFloor(conflict.new))"
     }
 
     private static func magicPlansFloor(_ finish: SurfaceFinish) -> String {
