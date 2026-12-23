@@ -564,10 +564,12 @@ public struct RoomUpdatePlan: Sendable {
 
         var (normalized, issues) = room.normalized()
         if correspondence.alignment == .none && !old.walls.isEmpty { issues.insert(unaligned, at: 0) }
-        // A room left with no door at all is the openings' to say.
+        // A room left with no door at all, or with one that is no way in and leads into no closet, is the openings' to
+        // say.
+        let doors = normalized.openings.filter { $0.kind != .window }
         let leavesNoWayIn =
-            !old.waysIn().isEmpty && normalized.waysIn().isEmpty
-            && normalized.openings.contains { $0.kind != .window }
+            !old.waysIn().isEmpty && normalized.waysIn().isEmpty && !doors.isEmpty
+            && doors.allSatisfy { $0.kind == .closetDoor || normalized.closet(behind: $0.id) != nil }
         var seen = Set<UnconfirmedValue>()
         unconfirmed = unconfirmed.filter { seen.insert($0).inserted }
         return RoomUpdatePlan(

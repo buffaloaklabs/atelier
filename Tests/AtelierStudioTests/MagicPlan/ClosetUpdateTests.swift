@@ -955,6 +955,21 @@ struct ClosetUpdateTests {
         #expect(!plan(try house(), from: try found(), reading: reading(closet: closet())).leavesNoWayIn)
     }
 
+    /// The last way in is raised past what a person steps over and leads into no closet, so not every door leads into one.
+    @Test func aLastDoorTooHighToStepOverIsNotSaidToLeadIntoACloset() throws {
+        let raised = try found { room in
+            guard let index = room.openings.firstIndex(where: { $0.id == "door-1" }) else { return }
+            room.openings[index].sillHeight = 0.4
+            room.openings[index].height = 1.6
+        }
+        let plan = plan(
+            try house(), from: raised, reading: reading(closet: closet(), previous: closet()),
+            choices: RoomUpdateChoices(
+                keepOld: [.sill(openingID: "door-1"): false, .height(openingID: "door-1"): false]))
+        #expect(plan.room.waysIn().isEmpty && plan.room.opening("door-1")?.kind == .door)
+        #expect(!plan.leavesNoWayIn && lines(plan) == ["unchanged: closet-1"], "\(lines(plan))")
+    }
+
     // MARK: Closets gone from the plan
 
     /// A plan that no longer has the closet, whose shape at the previous import was `previous`.
