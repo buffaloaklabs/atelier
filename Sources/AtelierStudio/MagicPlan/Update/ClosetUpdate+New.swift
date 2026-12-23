@@ -52,7 +52,7 @@ extension ClosetUpdate {
         }
         if case .closet(let id) = room.closetConflict(of: closet.outline, replacing: nil), let other = room.closet(id) {
             let isDrawn = sources.old.closet(id).map(sources.isDrawn) ?? false
-            return .failure(Refusal(why: "\(ClosetText.title(other))\(isDrawn ? ", which you drew," : "") is there"))
+            return .failure(Refusal(why: "\(ClosetText.title(other))\(isDrawn ? ", which is yours," : "") is there"))
         }
         let added: Room
         do {

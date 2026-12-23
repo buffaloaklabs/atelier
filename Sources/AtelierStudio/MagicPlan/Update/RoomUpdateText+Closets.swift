@@ -83,7 +83,7 @@ extension RoomUpdateText {
     }
 
     /// Why the update cannot be applied, a line for each closet with no place whose removal is not chosen: "closet-1,
-    /// which you drew, no longer fits behind its wall. Remove it to update the room."
+    /// which is yours, no longer fits behind its wall. Remove it to update the room."
     public static func blockedClosets(_ plan: RoomUpdatePlan) -> [String] {
         plan.closets.compactMap { outcome in
             if case .blocked(let id, let why) = outcome { blocked(id, why: why, in: plan) } else { nil }
@@ -181,7 +181,7 @@ extension RoomUpdateText {
             if plan.goneClosets[closetID] != nil {
                 "\(title) is gone from the plan and"
             } else if plan.before.closet(closetID).map(ClosetUpdate.isDrawn) ?? false {
-                "\(title), which you drew,"
+                "\(title), which is yours,"
             } else {
                 "\(title), whose shape may be yours,"
             }

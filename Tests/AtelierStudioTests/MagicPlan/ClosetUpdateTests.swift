@@ -851,12 +851,12 @@ struct ClosetUpdateTests {
         #expect(
             plan.closets == [
                 .unchanged(closetID: "closet-1"),
-                .refused(foundIndex: 1, why: "closet-1, which you drew, is there"),
+                .refused(foundIndex: 1, why: "closet-1, which is yours, is there"),
             ])
         #expect(plan.room.closets == old.closets)
         let line =
             "New closet · \(ClosetText.size(closet(depth: 2.3), in: plan.room)) · door-6, door-7: can't be added: "
-        #expect(lines(plan) == ["unchanged: closet-1", line + "closet-1, which you drew, is there"])
+        #expect(lines(plan) == ["unchanged: closet-1", line + "closet-1, which is yours, is there"])
     }
 
     /// Its door looks onto nothing, since the closet is on the other side of the room.
@@ -1023,6 +1023,18 @@ struct ClosetUpdateTests {
                     "closet-1: kept as it was: the plan still has it, but not as a closet behind a door of this room"
                 ])
         }
+    }
+
+    /// The door it lost and why it stays are both said.
+    @Test func aClosetNotReachedThatLostADoorSaysBoth() throws {
+        let plan = plan(try house(), from: try found(without: ["door-6"]), reading: reading(previous: closet()))
+        let why = "the plan still has it, but not as a closet behind a door of this room"
+        #expect(plan.closets == [.kept(closetID: "closet-1", why: why)])
+        #expect(plan.room.closets?.first?.openingIDs == ["door-7"] && plan.attachments.isEmpty)
+        #expect(
+            lines(plan) == [
+                "closet-1: door-6 is gone; it keeps door-7", "closet-1: otherwise kept as it was: \(why)",
+            ])
     }
 
     /// The plan has one closet the room does not and lacks the one it has.

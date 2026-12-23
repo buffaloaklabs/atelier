@@ -112,16 +112,15 @@ struct ClosetUpdate {
             house.origin = .annotated
         }
         place(house)
-        let outcome = Self.outcome(of: house, from: closet)
         if let whyUnmoved {
             outcomes.append(.kept(closetID: closet.id, why: whyUnmoved))
         } else if sources.isGone(closet) {
             outcomes.append(.leftThoughGone(closetID: closet.id, canRemove: sources.unread.isEmpty))
-        } else if case .unchanged = outcome, sources.isOutOfReach(closet) {
+        } else if sources.isOutOfReach(closet) {
             let why = "the plan still has it, but not as a closet behind a door of this room"
             outcomes.append(.kept(closetID: closet.id, why: why))
         } else {
-            outcomes.append(outcome)
+            outcomes.append(Self.outcome(of: house, from: closet))
         }
     }
 

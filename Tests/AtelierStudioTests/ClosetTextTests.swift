@@ -203,14 +203,14 @@ struct ClosetTextTests {
         #expect(
             try RoomUpdateText.closets(new(.offered(foundIndex: 4, note: note), pantry))
                 == ["\(label): not chosen; \(note)"])
-        let refused = RoomUpdatePlan.ClosetOutcome.refused(foundIndex: 4, why: "closet-1, which you drew, is there")
+        let refused = RoomUpdatePlan.ClosetOutcome.refused(foundIndex: 4, why: "closet-1, which is yours, is there")
         #expect(
             try RoomUpdateText.closets(new(refused, pantry))
-                == ["Made-up Pantry: can't be added: closet-1, which you drew, is there"])
+                == ["Made-up Pantry: can't be added: closet-1, which is yours, is there"])
         pantry.name = nil
         #expect(
             try RoomUpdateText.closets(new(refused, pantry)) == [
-                "New closet · \(size(1.2, 0.61)) · door-9: can't be added: closet-1, which you drew, is there"
+                "New closet · \(size(1.2, 0.61)) · door-9: can't be added: closet-1, which is yours, is there"
             ])
         #expect(
             ClosetText.noWayInAfterUpdate == "The room would have no way in: every door leads into a closet.")
@@ -334,10 +334,10 @@ struct ClosetTextTests {
         let edited = made("closet-1")
         #expect(
             try line(drawn, why: fits)
-                == "closet-1, which you drew, no longer fits behind its wall. Remove it to update the room.")
+                == "closet-1, which is yours, no longer fits behind its wall. Remove it to update the room.")
         #expect(
             try line(drawn, why: doors)
-                == "closet-1, which you drew, has no place in the updated room: \(doors). Remove it to update the room."
+                == "closet-1, which is yours, has no place in the updated room: \(doors). Remove it to update the room."
         )
         #expect(
             try line(edited, why: fits)
