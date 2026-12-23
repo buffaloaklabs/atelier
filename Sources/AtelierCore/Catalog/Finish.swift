@@ -33,10 +33,12 @@ public struct LabColor: Codable, Sendable, Equatable {
         self.init(l: min(100, max(0, 116 * f(y) - 16)), a: 500 * (f(x) - f(y)), b: 200 * (f(y) - f(z)))
     }
 
-    /// The color of six hexadecimal digits, `RRGGBB`, with or without a leading `#`; `nil` for anything else.
+    /// The color of six hexadecimal digits, `RRGGBB`, with or without a leading `#`; `nil` for anything else, a sign
+    /// included, which `Int(_:radix:)` would read.
     public init?(srgbHex: String) {
         let digits = srgbHex.hasPrefix("#") ? srgbHex.dropFirst() : Substring(srgbHex)
-        guard digits.count == 6, let value = Int(digits, radix: 16) else { return nil }
+        guard digits.count == 6, digits.allSatisfy({ $0.isASCII && $0.isHexDigit }), let value = Int(digits, radix: 16)
+        else { return nil }
         self.init(
             red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255,
             blue: Double(value & 255) / 255)
