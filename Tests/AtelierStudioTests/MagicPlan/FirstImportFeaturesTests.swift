@@ -321,4 +321,31 @@ struct FirstImportFeaturesTests {
             #expect(reading.adding([], to: room) == room)
         }
     }
+
+    /// Shelving is counted in sets, wherever a count of it is said.
+    @Test func shelvingIsCountedInSets() throws {
+        func shelf(_ index: Int, isHung: Bool = false, kind: FixedFeature.Kind = .shelving) -> FeatureProposal {
+            FeatureProposal(
+                id: "mu-\(index)\(isHung ? "-hung" : "")", symbol: "made-up", words: "Built-in shelving",
+                feature: FixedFeature(
+                    id: "", kind: kind,
+                    footprint: OrientedBox(
+                        center: Vec2(x: 1 + 0.6 * Double(index), z: 0.15), width: 0.6, depth: 0.3, yawDegrees: 0),
+                    height: isHung ? 0.7 : 0.9, blocksFloor: !isHung, elevation: isHung ? 1.4 : nil),
+                heightFromFile: true, isExact: true, placement: .placed)
+        }
+        let room = try fixtureCatalog.room("living-rect").validated()
+        func title(_ proposals: [FeatureProposal]) throws -> String {
+            let groups = FeatureProposalGroups.groups(of: proposals, in: room)
+            #expect(groups.count == 1)
+            return try #require(groups.first).title
+        }
+        let standing = try title([shelf(0), shelf(1)])
+        #expect(standing.hasPrefix("Built-in shelving along ") && standing.contains(": 2 sets, "), "\(standing)")
+        let cabinets = [shelf(0, kind: .baseCabinet), shelf(1, kind: .baseCabinet)]
+        #expect(try title(cabinets + [shelf(0, isHung: true)]).hasSuffix(", with 1 set of built-in shelves"))
+        #expect(
+            try title(cabinets + [shelf(0, isHung: true), shelf(1, isHung: true)])
+                .hasSuffix(", with 2 sets of built-in shelves"))
+    }
 }

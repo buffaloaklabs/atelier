@@ -132,7 +132,12 @@ public enum RoomUpdateText {
         if let inRoom = alreadyInRoom(proposal, in: plan) {
             label += " · \(inRoom)"
             if plan.isRereading {
-                label += ", which becomes a \(FeatureProposalGroups.words(for: proposal.feature.kind, count: 1))"
+                let isConfirmed =
+                    plan.matchedFeatures[proposal.id].flatMap { plan.before.fixedFeature($0) }?.origin == .annotated
+                label +=
+                    ", which becomes \(FeatureProposalGroups.aWords(for: proposal.feature.kind)) and "
+                    + (isConfirmed
+                        ? "keeps the place, size and height you confirmed" : "takes the plan's place, size and height")
             }
         }
         for case .added(let id, proposal.id) in plan.features {
@@ -192,7 +197,7 @@ public enum RoomUpdateText {
     public static func featuresWithoutBoxes(_ plan: RoomUpdatePlan) -> [String] {
         let kept = plan.features.filter { outcome in
             switch outcome {
-            case .added, .moved, .notBroughtIn, .removed: false
+            case .added, .moved, .notBroughtIn, .removed, .perhapsRedrawn: false
             case .keptThoughGone(_, let variants): !variants.isEmpty
             case .onlyInDrawingRoom, .keptUnplaced, .keptUnread, .leftThoughGone: true
             }
@@ -209,14 +214,18 @@ public enum RoomUpdateText {
             switch outcome {
             case .removed(let id): (id, true)
             case .keptThoughGone(let id, let variants) where variants.isEmpty: (id, false)
+            case .perhapsRedrawn(let id): (id, false)
             default: nil
             }
         }
     }
 
-    /// "Remove baseCabinet-3, finished in Hale Navy: no longer in the plan", a removal's box.
+    /// "Remove baseCabinet-3, finished in Hale Navy: no longer in the plan", a removal's box, with why it is not checked
+    /// when a new object left out may be it.
     public static func removal(of featureID: String, in plan: RoomUpdatePlan) -> String {
         "Remove \(named(featureID, in: plan)): no longer in the plan"
+            + (plan.features.contains(.perhapsRedrawn(featureID: featureID))
+                ? ". MagicPlan may have redrawn it: see the new ones above" : "")
     }
 
     /// What applying the update would take out of the room, for a dry run: "Would remove baseCabinet-3, finished in Hale
@@ -286,6 +295,8 @@ public enum RoomUpdateText {
             return "\(id): no longer in the plan, kept because \(list(variants)) cannot be read and may face it"
         case .leftThoughGone(let id):
             return "\(named(id, in: plan)): no longer in the plan, left in the room"
+        case .perhapsRedrawn(let id):
+            return "\(named(id, in: plan)): no longer in the plan, left in the room; MagicPlan may have redrawn it"
         case .keptUnplaced(let id, let placement):
             let why =
                 switch placement {

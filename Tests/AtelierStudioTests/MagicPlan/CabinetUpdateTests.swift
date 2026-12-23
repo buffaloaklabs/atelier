@@ -52,14 +52,16 @@ struct CabinetUpdateTests {
     /// The update with every placed proposal brought in, or those `accepting` alone.
     private func plan(
         _ setup: Setup, accepting: Set<String>? = nil, keepOld: [UnconfirmedValue: Bool] = [:],
-        removals: [String: Bool] = [:], facing: [String: [String]] = [:]
+        removals: [String: Bool] = [:], gone: RoomUpdateChoices.GoneFeatures = .removeUnlessRedrawn,
+        facing: [String: [String]] = [:]
     ) -> RoomUpdatePlan {
         let features = setup.reading.proposals.map { ($0.id, accepting?.contains($0.id) ?? true) }
         return RoomUpdatePlan.make(
             old: setup.old, oldUnconfirmed: [], found: setup.found, reading: setup.reading,
             match: RoomUpdateMatch(foundIndex: 0, slug: setup.old.id, how: .sourceUID), facing: facing,
             choices: RoomUpdateChoices(
-                keepOld: keepOld, features: Dictionary(uniqueKeysWithValues: features), removals: removals))
+                keepOld: keepOld, features: Dictionary(uniqueKeysWithValues: features), removals: removals,
+                gone: gone))
     }
 
     private func feature(_ uid: String, in plan: RoomUpdatePlan) throws -> FixedFeature {
@@ -222,7 +224,7 @@ struct CabinetUpdateTests {
     }
 
     @Test func aMatchLeftUncheckedSaysTheRoomHasIt() throws {
-        let plan = plan(try setUp(), accepting: [])
+        let plan = plan(try setUp(), accepting: [], removals: ["baseCabinet-3": true])
         #expect(plan.room.fixedFeatures.map(\.id) == ["baseCabinet-1", "baseCabinet-2"])
         let parts = RoomUpdateText.features(plan)
         #expect(parts.contains("Base cabinet: in the room as baseCabinet-1, left as it is"))
@@ -268,9 +270,9 @@ struct CabinetUpdateTests {
     @Test func aCabinetGoneFromThePlanIsRemoved() throws {
         var setup = try setUp()
         setup.old.fixedFeatures[try setup.index(UID.gone)].bodyFinish = navy
-        // Whether or not the plan's own cabinets are brought in.
-        for accepting in [nil, Set<String>()] {
-            let plan = plan(setup, accepting: accepting)
+        // Whether or not the plan's own cabinets are brought in, once the owner checks its box.
+        for (accepting, removals) in [(nil, [:]), (Set<String>(), ["baseCabinet-3": true])] {
+            let plan = plan(setup, accepting: accepting, removals: removals)
             #expect(plan.features.contains(.removed(featureID: "baseCabinet-3")))
             #expect(plan.room.fixedFeature("baseCabinet-3") == nil)
             #expect(
@@ -281,6 +283,57 @@ struct CabinetUpdateTests {
         }
         // Its ID is not given to the cabinet new in the plan.
         #expect(try feature(UID.added, in: plan(setup)).id == "baseCabinet-4")
+    }
+
+    /// A cabinet drawn again in MagicPlan has a new uid: nothing goes while the new one is not brought in.
+    @Test func aRemovalStartsUncheckedBesideANewCabinetLeftOut() throws {
+        var setup = try setUp()
+        setup.old.fixedFeatures[try setup.index(UID.gone)].bodyFinish = navy
+        let plan = plan(setup, accepting: [])
+        #expect(plan.features.contains(.perhapsRedrawn(featureID: "baseCabinet-3")))
+        // It keeps its uid, so the next update asks again.
+        #expect(plan.room.fixedFeature("baseCabinet-3") == setup.old.fixedFeature("baseCabinet-3"))
+        #expect(RoomUpdateText.removals(plan).map(\.featureID) == ["baseCabinet-3"])
+        #expect(RoomUpdateText.removals(plan).map(\.isRemoved) == [false])
+        #expect(RoomUpdateText.wouldRemove(plan) == nil)
+        #expect(
+            RoomUpdateText.removal(of: "baseCabinet-3", in: plan)
+                == "Remove baseCabinet-3, finished in Hale Navy: no longer in the plan. MagicPlan may have redrawn it: "
+                + "see the new ones above")
+        // Its box says it, so no line beside the boxes does.
+        #expect(!RoomUpdateText.featuresWithoutBoxes(plan).contains { $0.contains("baseCabinet-3") })
+        // The new one brought in, the removal is checked again.
+        let taken = self.plan(setup, accepting: [UID.added])
+        #expect(taken.features.contains(.removed(featureID: "baseCabinet-3")))
+        #expect(
+            RoomUpdateText.removal(of: "baseCabinet-3", in: taken)
+                == "Remove baseCabinet-3, finished in Hale Navy: no longer in the plan")
+        // `--accept-features` takes it out whatever else is offered.
+        let command = self.plan(setup, accepting: [], gone: .remove)
+        #expect(command.features.contains(.removed(featureID: "baseCabinet-3")))
+    }
+
+    /// Only a new object the plan places, of the same family, may be the one that is gone.
+    @Test func anotherKindOrAKnownCabinetLeavesARemovalChecked() throws {
+        // The two cabinets the room has are offered unchecked, and are not new.
+        var setup = try setUp()
+        let new = try setup.proposal(UID.added)
+        let added = setup.reading.proposals.remove(at: new)
+        #expect(plan(setup, accepting: []).features.contains(.removed(featureID: "baseCabinet-3")))
+        for change: (inout FeatureProposal) -> Void in [
+            { $0.feature.kind = .fireplace }, { $0.placement = .outsideRoom },
+        ] {
+            var other = added
+            change(&other)
+            setup.reading.proposals.append(other)
+            #expect(plan(setup, accepting: []).features.contains(.removed(featureID: "baseCabinet-3")))
+            setup.reading.proposals.removeLast()
+        }
+        // A built-in is of the cabinets' family.
+        var builtIn = added
+        builtIn.feature.kind = .builtIn
+        setup.reading.proposals.append(builtIn)
+        #expect(plan(setup, accepting: []).features.contains(.perhapsRedrawn(featureID: "baseCabinet-3")))
     }
 
     @Test func anUncheckedRemovalKeepsIt() throws {
@@ -629,7 +682,7 @@ struct CabinetUpdateTests {
             layout.items[0].position = try #require(store.room().fixedFeature("baseCabinet-1")).footprint.center
         }
         try store.addVariant(named: "good", layout: layout)
-        let review = try fixture.review()
+        let review = try fixture.review(choices: RoomUpdateChoices(removals: ["baseCabinet-3": true]))
         let fate = try #require(review.layouts.first { $0.variant == "good" }).fate
         #expect(fate == (isInvalid ? .alreadyInvalid : .kept))
         layout.zones = [Zone(id: "view", purpose: .reading, focalPoint: .feature(id: "baseCabinet-3"))]
@@ -649,7 +702,7 @@ struct CabinetUpdateTests {
         let store = try fixture.store
         let layout = SyntheticMagicPlanUpdate.sampleLayouts(for: try store.room())[0].layout
         try store.addVariant(named: "good", layout: layout)
-        let review = try fixture.review()
+        let review = try fixture.review(choices: RoomUpdateChoices(removals: ["baseCabinet-3": true]))
         #expect(review.unread.isEmpty && review.plan.room.fixedFeature("baseCabinet-3") == nil)
         let file = store.url.appending(path: "designs/good.json")
         let stored = try Data(contentsOf: file)
@@ -729,7 +782,8 @@ struct CabinetUpdateTests {
             try store.addVariant(named: "good", layout: layout)
             let after = try library.create(from: directory.appending(path: "after"), at: UpdateTestHouse.afterDate)
             let review = try RoomUpdater.review(
-                record: after, match: RoomUpdateMatch(foundIndex: 0, slug: slug, how: .sourceUID), house: house)
+                record: after, match: RoomUpdateMatch(foundIndex: 0, slug: slug, how: .sourceUID), house: house,
+                choices: RoomUpdateChoices(removals: ["baseCabinet-3": true]))
             #expect(
                 review.plan.features.contains(
                     isFaced

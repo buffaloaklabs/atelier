@@ -82,11 +82,13 @@ public enum FeatureProposalGroups {
         let names = RoomUpdateText.list(counts(of: counted).map { words(for: $0.kind, count: $0.count) })
         var title = names.prefix(1).uppercased() + names.dropFirst()
         if !run.wallIDs.isEmpty { title += " along \(RoomUpdateText.list(run.wallIDs))" }
-        title += ": " + (counted.count > 1 ? "\(counted.count), " : "") + Length.feetAndInches(run.length)
+        // Shelving is a mass noun, so its number needs one of its own.
+        let tally = "\(counted.count)" + (counted.allSatisfy { $0.kind == .shelving } ? " sets" : "")
+        title += ": " + (counted.count > 1 ? "\(tally), " : "") + Length.feetAndInches(run.length)
         if !standing.isEmpty && !hung.isEmpty {
             title +=
                 ", with "
-                + RoomUpdateText.list(counts(of: hung).map { "\($0.count) \(words(for: $0.kind, count: $0.count))" })
+                + RoomUpdateText.list(counts(of: hung).map { number($0.count, of: $0.kind) })
         }
         return title
     }
@@ -99,7 +101,24 @@ public enum FeatureProposalGroups {
         }
     }
 
-    /// The kind in lowercase words, for `count` of them: "base cabinets", "built-in shelving".
+    /// So many of a kind: "3 base cabinets", "1 set of built-in shelves".
+    static func number(_ count: Int, of kind: FixedFeature.Kind) -> String {
+        kind == .shelving
+            ? "\(count) set\(count == 1 ? "" : "s") of built-in shelves" : "\(count) \(words(for: kind, count: count))"
+    }
+
+    /// One of a kind with its article: "a base cabinet", "an island", "built-in shelving".
+    static func aWords(for kind: FixedFeature.Kind) -> String {
+        let word = words(for: kind, count: 1)
+        return switch kind {
+        case .shelving: word
+        case .island, .outlet, .other: "an \(word)"
+        default: "a \(word)"
+        }
+    }
+
+    /// The kind in lowercase words, for `count` of them: "base cabinets", "built-in shelving". `number(_:of:)` says a
+    /// number with it.
     static func words(for kind: FixedFeature.Kind, count: Int) -> String {
         let word =
             switch kind {

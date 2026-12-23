@@ -24,13 +24,24 @@ public struct FixedFeatureClearRule: DesignRule {
             }
             let names = hits.map(\.item.name).joined(separator: ", ")
             return finding(
-                .fail, "\(names) stands on \(feature.id) (\(feature.kind.rawValue)).",
+                .fail, "\(names) stands on \(feature.id) (\(words(for: feature.kind))).",
                 itemIDs: hits.map(\.item.id), featureIDs: [feature.id],
                 measurements: [
                     RuleMeasurement(key: "overlap", name: "overlap", value: deepest, unit: .meters, acceptable: 0...0)
                 ],
                 overlays: [Overlay(.shape(shape), kind: .clearance)]
                     + hits.map { Overlay(.shape($0.item.footprint.shape), kind: .violation) })
+        }
+    }
+
+    /// The kind for a person to read; the kinds from before cabinetry keep the name their reports have always had.
+    private func words(for kind: FixedFeature.Kind) -> String {
+        switch kind {
+        case .baseCabinet: "base cabinet"
+        case .wallCabinet: "wall cabinet"
+        case .tallCabinet: "tall cabinet"
+        case .shelving: "built-in shelves"
+        case .island, .fireplace, .radiator, .builtIn, .column, .closet, .vent, .outlet, .other: kind.rawValue
         }
     }
 }

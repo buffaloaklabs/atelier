@@ -87,6 +87,6 @@ enum ClosetSamples {
     }
 
     static let cabinetsLeft =
-        "Made-up Closet has 3 base cabinets and 1 built-in shelving in its plan. A closet can't hold built-ins, so they "
-        + "are not brought in."
+        "Made-up Closet has 3 base cabinets and 1 set of built-in shelves in its plan. A closet can't hold built-ins, so "
+        + "they are not brought in."
 }

@@ -598,5 +598,23 @@
         }
 
         private func start(_ form: AddRoomForm) -> Double { form.room.ceilingHeight }
+
+        /// Another import corrects no cabinet, so its row does not ask for one; any other feature's words stay.
+        @Test func theChecklistSaysWhatConfirmDoesForACabinet() {
+            func note(_ kind: FixedFeature.Kind) -> String {
+                ConfirmEditor.note(
+                    for: FixedFeature(
+                        id: "feature-1", kind: kind,
+                        footprint: OrientedBox(center: .zero, width: 1, depth: 0.6, yawDegrees: 0), height: 0.9,
+                        blocksFloor: true))
+            }
+            for kind in FixedFeature.Kind.allCases {
+                #expect(
+                    note(kind)
+                        == (kind.isCabinetry
+                            ? "Its height and place can't be changed here yet. Confirm keeps them through later updates."
+                            : "To correct it, capture or import the room again."))
+            }
+        }
     }
 #endif

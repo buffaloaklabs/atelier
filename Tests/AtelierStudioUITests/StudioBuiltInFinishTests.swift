@@ -2,6 +2,7 @@
     import AtelierCore
     import Foundation
     import SwiftUI
+    import Synchronization
     import Testing
 
     @testable import AtelierStudio
@@ -287,6 +288,54 @@
             await model.saveBuiltInFinish(nil, scope: scope)
             #expect(model.notice?.message == StudioModel.finishesChangedElsewhere)
             #expect(try house.store(forRoom: "dining-cabinets").room() == before)
+        }
+
+        /// A room changed between a save's reading and its writing: when the change is no finish of the scope, the notice
+        /// does not say one was.
+        @Test func aRoomChangedDuringASaveIsNotBlamedOnFinishes() async throws {
+            let model = try await open()
+            let scope = FeatureFinishScope(reach: .feature, featureIDs: ["island-1"], label: "This island")
+            let file = try house.store(forRoom: "dining-cabinets").url.appending(path: "room.json")
+            let sage = sage
+            let isFirst = Mutex(true)
+            await model.writeRoomFinish { stored in
+                if isFirst.withLock({ first in
+                    defer { first = false }
+                    return first
+                }) {
+                    var theirs = stored
+                    theirs.name = "Made-up Dining Room"
+                    try? ContractCoding.encoder.encode(theirs).write(to: file)
+                }
+                return BuiltInFinishes.answer(sage, for: scope, in: stored).map { .answer($0) } ?? .unchanged
+            }
+            #expect(!isFirst.withLock { $0 })
+            #expect(
+                model.notice?.message
+                    == "The room changed elsewhere and was read again, so your finish was not saved. Look it over and "
+                    + "save again.")
+            let room = try house.store(forRoom: "dining-cabinets").room()
+            #expect(room.name == "Made-up Dining Room" && room.fixedFeature("island-1")?.bodyFinish != sage)
+            #expect(model.session?.room.room == room)
+        }
+
+        /// One that did change a finish of the scope is still said to have.
+        @Test func aFinishChangedDuringASaveIsSaid() async throws {
+            let model = try await open()
+            let file = try house.store(forRoom: "dining-cabinets").url.appending(path: "room.json")
+            let sage = sage
+            let start = try #require(model.session?.room.room.fixedFeature("island-1")).bodyFinish
+            let scope = FeatureFinishScope(reach: .feature, featureIDs: ["island-1"], label: "This island")
+            await model.writeRoomFinish { stored in
+                guard stored.fixedFeature("island-1")?.bodyFinish == start else {
+                    return .overtaken(notice: StudioModel.finishesChangedElsewhere)
+                }
+                var theirs = stored
+                theirs.fixedFeatures[theirs.fixedFeatures.firstIndex { $0.id == "island-1" }!].bodyFinish = nil
+                try? ContractCoding.encoder.encode(theirs).write(to: file)
+                return BuiltInFinishes.answer(sage, for: scope, in: stored).map { .answer($0) } ?? .unchanged
+            }
+            #expect(model.notice?.message == StudioModel.finishesChangedElsewhere)
         }
 
         @Test func aBuiltInFinishIsNotOnUndo() async throws {

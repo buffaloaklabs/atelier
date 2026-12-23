@@ -799,6 +799,7 @@
                         await StudioLaunch.reviewUpdate(from: after, options, model: model)
                     }
                     if let slug = options.findBuiltIns {
+                        await model.waitForBuiltInsProblems()
                         model.findBuiltIns(inRoom: slug)
                         await model.waitForRoomUpdate()
                         await StudioLaunch.checkFeatures(options, model: model)

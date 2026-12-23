@@ -7,10 +7,16 @@
     extension StudioModel {
         /// A room update's review sheet: what was matched, the owner's choices and the review read off the main actor.
         struct RoomUpdateSheetState: Identifiable {
-            var recordID: String
-            var foundIndex: Int
+            /// The plan the room is read from.
+            enum Source: Sendable {
+                /// A found room of an import, and how it matched.
+                case found(recordID: String, index: Int, how: RoomUpdateMatch.How)
+                /// The room's own plan, read again for its built-ins (decision 1376).
+                case ownPlan(roomName: String)
+            }
+
+            var source: Source
             var slug: String
-            var how: RoomUpdateMatch.How
             var choices: RoomUpdateChoices
             /// `nil` until the first review is read.
             var review: RoomUpdateReview?
@@ -18,11 +24,18 @@
             var isChecking: Bool
             /// Why the review could not be made or applied, shown in the sheet.
             var problem: String?
-            /// The room's name when its own plan is read again for its built-ins (decision 1376); `nil` for an update.
-            var builtInsRoom: String?
 
-            var id: String { builtInsRoom == nil ? "\(recordID)/\(foundIndex)" : "built-ins/\(slug)" }
-            var match: RoomUpdateMatch { RoomUpdateMatch(foundIndex: foundIndex, slug: slug, how: how) }
+            /// The room's name when its own plan is read again for its built-ins; `nil` for an update.
+            var builtInsRoom: String? {
+                if case .ownPlan(let name) = source { name } else { nil }
+            }
+
+            var id: String {
+                switch source {
+                case .found(let recordID, let index, _): "\(recordID)/\(index)"
+                case .ownPlan: "built-ins/\(slug)"
+                }
+            }
         }
 
         /// The match of the found room `index` of the import shown, when it updates a house room on its own.
@@ -54,40 +67,63 @@
         func openRoomUpdate(foundRoom index: Int, slug: String, how: RoomUpdateMatch.How) {
             guard let review = importReview, review.record.rooms.indices.contains(index), !isAnswering else { return }
             roomUpdate = RoomUpdateSheetState(
-                recordID: review.record.id, foundIndex: index, slug: slug, how: how, choices: .defaults, review: nil,
-                isChecking: true, problem: nil)
+                source: .found(recordID: review.record.id, index: index, how: how), slug: slug, choices: .defaults,
+                review: nil, isChecking: true, problem: nil)
             readRoomUpdate()
         }
 
-        /// Reads again why each room has no stored plan to find built-ins in, by its slug, for its menu item.
+        /// Reads again, off the main actor, why each room has no stored plan to find built-ins in, for its menu item. The
+        /// last answers stand meanwhile, and a later call replaces this one. The reading stops when the model is gone.
         func refreshBuiltInsProblems() {
-            builtInsProblems = Dictionary(
-                rooms.compactMap { room in
-                    let problem =
+            builtInsTask?.cancel()
+            builtInsReading += 1
+            let reading = builtInsReading
+            let rooms = rooms
+            let records = imports
+            let house = house
+            builtInsTask = Task.detached(priority: .userInitiated) { [weak self] in
+                var problems: [String: String] = [:]
+                for room in rooms {
+                    guard !Task.isCancelled, self != nil else { return }
+                    problems[room.id] =
                         room.problem
                         ?? BuiltInsFinder.problem(
-                            forRoom: room.id, isMagicPlan: room.isMagicPlan, records: imports, house: house)?
+                            forRoom: room.id, isMagicPlan: room.isMagicPlan, records: records, house: house)?
                         .description
-                    return problem.map { (room.id, $0) }
-                }, uniquingKeysWith: { first, _ in first })
+                }
+                await self?.receiveBuiltInsProblems(problems, ofRooms: Set(rooms.map(\.id)), reading: reading)
+            }
+        }
+
+        /// Takes what `refreshBuiltInsProblems` read for the rooms `slugs`, dropped unless it is the latest reading.
+        func receiveBuiltInsProblems(_ problems: [String: String], ofRooms slugs: Set<String>, reading: Int) {
+            guard reading == builtInsReading else { return }
+            builtInsProblems = problems
+            builtInsAnswered = slugs
+        }
+
+        /// Returns once the latest reading is in; for tests and the screenshots.
+        func waitForBuiltInsProblems() async {
+            while let task = builtInsTask {
+                await task.value
+                if builtInsTask == task { break }
+            }
+        }
+
+        /// Whether the room `slug` has a stored plan to find built-ins in: false until that has been read.
+        func canFindBuiltIns(inRoom slug: String) -> Bool {
+            builtInsAnswered.contains(slug) && builtInsProblems[slug] == nil
         }
 
         /// Find Built-Ins in Its Plan…: opens the review of the house room `slug` over the plan it came from (decision
-        /// 1376).
+        /// 1376). Which plan that is, or why there is none, is settled as the review is read, off the main actor.
         func findBuiltIns(inRoom slug: String) {
-            guard let room = rooms.first(where: { $0.id == slug }), builtInsProblems[slug] == nil, !isAnswering,
+            guard let room = rooms.first(where: { $0.id == slug }), canFindBuiltIns(inRoom: slug), !isAnswering,
                 !isPresentingSheet
             else { return }
-            let source: (record: ImportRecord, foundIndex: Int)
-            do throws(BuiltInsFinderError) {
-                source = try BuiltInsFinder.source(of: slug, house: house)
-            } catch {
-                notice = Notice(message: error.description)
-                return
-            }
             roomUpdate = RoomUpdateSheetState(
-                recordID: source.record.id, foundIndex: source.foundIndex, slug: slug, how: .importRecord,
-                choices: .defaults, review: nil, isChecking: true, problem: nil, builtInsRoom: room.name)
+                source: .ownPlan(roomName: room.name), slug: slug, choices: .defaults, review: nil, isChecking: true,
+                problem: nil)
             readRoomUpdate()
         }
 
@@ -131,7 +167,7 @@
             roomUpdateTask = Task { [weak self] in
                 let result = await Task.detached(priority: .userInitiated) {
                     () -> Result<RoomUpdateReview, BuiltInsFinderError> in
-                    if state.builtInsRoom != nil {
+                    guard case .found(let recordID, let index, let how) = state.source else {
                         do throws(BuiltInsFinderError) {
                             return .success(
                                 try BuiltInsFinder.review(forRoom: state.slug, house: house, choices: state.choices))
@@ -142,13 +178,14 @@
                     do throws(RoomUpdateError) {
                         let record: ImportRecord
                         do throws(ImportLibraryError) {
-                            record = try library.record(state.recordID)
+                            record = try library.record(recordID)
                         } catch {
                             throw .library(error)
                         }
                         return .success(
                             try RoomUpdater.review(
-                                record: record, match: state.match, house: house, choices: state.choices))
+                                record: record, match: RoomUpdateMatch(foundIndex: index, slug: state.slug, how: how),
+                                house: house, choices: state.choices))
                     } catch {
                         return .failure(.update(error))
                     }

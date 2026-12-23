@@ -63,7 +63,7 @@
                     await save(.confirmWall(wallID: id))
                 }
             case .confirmFixedFeature(let id):
-                ConfirmEditor(note: "To correct it, capture or import the room again.") {
+                ConfirmEditor(note: ConfirmEditor.note(for: room.fixedFeature(id))) {
                     await save(.confirmFixedFeature(featureID: id))
                 }
             case .confirmOpening(let id):
@@ -454,6 +454,14 @@
     struct ConfirmEditor: View {
         let note: String
         let confirm: @MainActor () async -> Void
+
+        /// What to do about a fixed feature that is not right. Importing the room again corrects no cabinet: an update
+        /// offers it, and leaves it once it is confirmed (decision 1375).
+        static func note(for feature: FixedFeature?) -> String {
+            feature?.kind.isCabinetry == true
+                ? "Its height and place can't be changed here yet. Confirm keeps them through later updates."
+                : "To correct it, capture or import the room again."
+        }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {

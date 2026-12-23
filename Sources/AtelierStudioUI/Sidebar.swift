@@ -86,7 +86,7 @@
                     .disabled(room.problem != nil)
                 // Shown for every room, off with why for one with no stored plan (decision 1376).
                 Button("Find Built-Ins in Its Plan…") { model.findBuiltIns(inRoom: room.id) }
-                    .disabled(model.builtInsProblems[room.id] != nil)
+                    .disabled(!model.canFindBuiltIns(inRoom: room.id))
                     .help(
                         model.builtInsProblems[room.id] ?? "Look for cabinets and other built-ins in the room's plan.")
                 Divider()

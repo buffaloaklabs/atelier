@@ -266,7 +266,7 @@ extension CaptureCommand {
                             + "--room \(match.slug), or pass --accept-name-matches.")
                     continue
                 }
-                var choices = RoomUpdateChoices(removesGone: acceptFeatures)
+                var choices = RoomUpdateChoices(gone: acceptFeatures ? .remove : .leave)
                 let review: RoomUpdateReview
                 do {
                     // Fixed objects only with --accept-features, then the recommended ones (decision 1056); every

@@ -107,12 +107,12 @@ public enum ClosetText {
 
     // MARK: Built-ins (decision 1380)
 
-    /// "Made-up Closet has 3 base cabinets and 1 built-in shelving in its plan. A closet can't hold built-ins, so they are
-    /// not brought in." Counts every fixed object of the plan, placed or not; `nil` for none.
+    /// "Made-up Closet has 3 base cabinets and 1 set of built-in shelves in its plan. A closet can't hold built-ins, so
+    /// they are not brought in." Counts every fixed object of the plan, placed or not; `nil` for none.
     public static func builtInsLeft(_ name: String, _ reading: FeatureReading) -> String? {
         let counts = FeatureProposalGroups.counts(of: reading.proposals.map(\.feature))
         guard !counts.isEmpty else { return nil }
-        let kinds = counts.map { "\($0.count) \(FeatureProposalGroups.words(for: $0.kind, count: $0.count))" }
+        let kinds = counts.map { FeatureProposalGroups.number($0.count, of: $0.kind) }
         let are = reading.proposals.count == 1 ? "it is" : "they are"
         return "\(name) has \(RoomUpdateText.list(kinds)) in its plan. A closet can't hold built-ins, so \(are) not "
             + "brought in."

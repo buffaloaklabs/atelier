@@ -30,7 +30,8 @@ struct FeatureUpdate {
     /// feature, and `unread` the variants whose layout cannot be read.
     ///
     /// When `rereading` the room's own plan (decision 1376) a proposal comes in only when `choices` names it, a feature
-    /// already matched changes only to become the cabinet it is, and nothing is taken out.
+    /// already matched changes only when it is a `builtIn` that becomes the cabinet it is, which then takes the plan's
+    /// place, size and height too, and nothing is taken out.
     static func make(
         old: Room, room: Room, reading: FeatureReading, shift: Vec2, usedIDs: Set<String>,
         facing: [String: [String]], unread: [String], rereading: Bool = false, choices: RoomUpdateChoices
@@ -140,13 +141,15 @@ struct FeatureUpdate {
         }
     }
 
-    /// Whether `old`, a built-in from before cabinets had kinds, becomes the cabinet `proposal` is.
+    /// Whether `old`, a built-in from before cabinets had kinds, becomes the cabinet `proposal` is. `updated` then gives
+    /// it the proposal's kind and, unless the owner confirmed it, its place, size and height as well.
     static func becomes(_ proposal: FixedFeature, _ old: FixedFeature) -> Bool {
         old.kind == .builtIn && proposal.kind.isCabinetry && (old.counterFinish == nil || proposal.kind.takesCounter)
     }
 
-    /// `old` as `proposal` gives it, with its ID and finishes. One the owner confirmed keeps its place, size, level and
-    /// origin (decision 1055).
+    /// `old` as `proposal` gives it, in an update and a rereading alike: the plan's footprint, height, level and origin,
+    /// with the old ID and finishes. One the owner confirmed keeps all of those and takes only a kind and a uid (decision
+    /// 1055).
     private static func updated(
         _ old: FixedFeature, from proposal: FixedFeature, inPlan uids: Set<String>
     ) -> FixedFeature {
@@ -166,9 +169,9 @@ struct FeatureUpdate {
     }
 
     /// Takes out each old feature no proposal is and whose uid no furniture of the found room has, unless the owner
-    /// keeps it, a layout faces it or a layout that cannot be read may; the others stay, each with why. One the owner
-    /// keeps is theirs from then on: it loses its uid, so the next update does not ask again. A reading with no proposal
-    /// takes out nothing.
+    /// keeps it, a layout faces it, a layout that cannot be read may, or `choices.gone` leaves it; the others stay, each
+    /// with why. One the owner keeps is theirs from then on: it loses its uid, so the next update does not ask again. A
+    /// reading with no proposal takes out nothing.
     private mutating func settleUnmatched(
         of old: Room, claimed: Set<Int>, reading: FeatureReading, facing: [String: [String]], unread: [String],
         choices: RoomUpdateChoices
@@ -186,17 +189,33 @@ struct FeatureUpdate {
                 outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: variants))
             } else if !unread.isEmpty {
                 outcomes.append(.keptUnread(featureID: feature.id, unread: unread))
-            } else if choices.removals[feature.id] ?? choices.removesGone {
+            } else if let isRemoved = choices.removals[feature.id] {
+                if isRemoved {
+                    outcomes.append(.removed(featureID: feature.id))
+                    removed.insert(feature.id)
+                } else {
+                    outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: []))
+                    features[index].sourceUID = nil
+                }
+            } else if choices.gone == .leave {
+                outcomes.append(.leftThoughGone(featureID: feature.id))
+            } else if choices.gone == .removeUnlessRedrawn, mayBeRedrawn(feature) {
+                outcomes.append(.perhapsRedrawn(featureID: feature.id))
+            } else {
                 outcomes.append(.removed(featureID: feature.id))
                 removed.insert(feature.id)
-            } else if choices.removals[feature.id] == nil {
-                outcomes.append(.leftThoughGone(featureID: feature.id))
-            } else {
-                outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: []))
-                features[index].sourceUID = nil
             }
         }
         features.removeAll { removed.contains($0.id) }
+    }
+
+    /// Whether a proposal left out may be `feature`, gone from the plan, drawn again: one the plan places, new to the
+    /// room, whose `updateFamily` has its kind.
+    private func mayBeRedrawn(_ feature: FixedFeature) -> Bool {
+        proposals.contains {
+            $0.placement == .placed && matches[$0.id] == nil && !accepted.contains($0.id)
+                && $0.feature.kind.updateFamily.contains(feature.kind)
+        }
     }
 
     /// Brings each feature the new outline no longer holds back inside: one the plan places takes the plan's footprint,

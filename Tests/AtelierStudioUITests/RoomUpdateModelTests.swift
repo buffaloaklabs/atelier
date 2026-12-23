@@ -99,6 +99,10 @@
             await model.importFile(at: folder.appending(path: "after"))
             model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
             await model.waitForRoomUpdate()
+            // The plan has new cabinets, none of them checked, so the box starts unchecked.
+            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.map(\.sourceUID) == [gone])
+            model.setRoomUpdateRemoval("baseCabinet-1", removed: true)
+            await model.waitForRoomUpdate()
             #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.isEmpty == true)
             model.setRoomUpdateRemoval("baseCabinet-1", removed: false)
             await model.waitForRoomUpdate()
@@ -133,9 +137,19 @@
             return model
         }
 
+        /// Beside new cabinets left out a removal starts unchecked and says why; with none left out it is checked.
         @Test func theReviewListsARemovalChecked() async throws {
             let model = try await cabinetReview([SyntheticMagicPlanUpdate.CabinetUID.gone])
-            let plan = try #require(model.roomUpdate?.review?.plan)
+            var plan = try #require(model.roomUpdate?.review?.plan)
+            #expect(RoomUpdateText.removals(plan).map(\.isRemoved) == [false])
+            #expect(
+                RoomUpdateText.removal(of: "baseCabinet-1", in: plan)
+                    == "Remove baseCabinet-1, finished in Hale Navy: no longer in the plan. MagicPlan may have redrawn "
+                    + "it: see the new ones above")
+            model.setRoomUpdateFeatures(
+                plan.proposals.filter { $0.feature.kind == .baseCabinet }.map(\.id), included: true)
+            await model.waitForRoomUpdate()
+            plan = try #require(model.roomUpdate?.review?.plan)
             #expect(RoomUpdateText.removals(plan).map(\.featureID) == ["baseCabinet-1"])
             #expect(RoomUpdateText.removals(plan).allSatisfy { $0.isRemoved })
             #expect(
@@ -157,6 +171,7 @@
         /// A group's box writes each member, and each write sets the group: the review is read again once.
         @Test func aGroupsBoxReadsTheReviewOnce() async throws {
             let (model, slug, _) = try addedWithoutCabinets()
+            await model.waitForBuiltInsProblems()
             model.findBuiltIns(inRoom: slug)
             await model.waitForRoomUpdate()
             let plan = try #require(model.roomUpdate?.review?.plan)
@@ -175,6 +190,7 @@
         /// A reading that fails leaves the review as it was, so its box asks for the same again, once for a group.
         @Test func aBoxAnswersAfterAReadingFailed() async throws {
             let (model, slug, recordID) = try addedWithoutCabinets()
+            await model.waitForBuiltInsProblems()
             model.findBuiltIns(inRoom: slug)
             await model.waitForRoomUpdate()
             let plan = try #require(model.roomUpdate?.review?.plan)
@@ -239,8 +255,9 @@
             return (StudioModel(house: house, playbook: nil), slug, record.id)
         }
 
-        @Test func theSidebarItemIsOffForACaptureRoom() throws {
+        @Test func theSidebarItemIsOffForACaptureRoom() async throws {
             let (model, slug, recordID) = try addedWithoutCabinets()
+            await model.waitForBuiltInsProblems()
             #expect(model.builtInsProblems[slug] == nil)
             #expect(model.builtInsProblems["living-rect"] == "This room did not come from a MagicPlan plan.")
             model.findBuiltIns(inRoom: "living-rect")
@@ -249,12 +266,55 @@
             try FileManager.default.removeItem(
                 at: ImportLibrary(house: house).url.appending(path: recordID).appending(path: "plan.xml"))
             model.reloadImports()
+            await model.waitForBuiltInsProblems()
             #expect(
                 model.builtInsProblems[slug] == "The plan this room came from is not in the house's imports folder.")
         }
 
+        /// The rooms' plans are looked for off the main actor: until they are, the item is off and gives no reason.
+        @Test func theSidebarItemIsOffUntilTheFirstAnswer() async throws {
+            let (model, slug, _) = try addedWithoutCabinets()
+            #expect(!model.canFindBuiltIns(inRoom: slug) && !model.canFindBuiltIns(inRoom: "living-rect"))
+            #expect(model.builtInsProblems.isEmpty)
+            model.findBuiltIns(inRoom: slug)
+            #expect(model.roomUpdate == nil)
+            await model.waitForBuiltInsProblems()
+            #expect(model.canFindBuiltIns(inRoom: slug) && !model.canFindBuiltIns(inRoom: "living-rect"))
+        }
+
+        /// What an earlier reading found is dropped once a later one was asked for.
+        @Test func aLaterReloadsAnswerWins() async throws {
+            let (model, slug, recordID) = try addedWithoutCabinets()
+            await model.waitForBuiltInsProblems()
+            let earlier = model.builtInsReading
+            try FileManager.default.removeItem(
+                at: ImportLibrary(house: house).url.appending(path: recordID).appending(path: "plan.xml"))
+            model.reloadImports()
+            // The answers of before stand until the new ones are in.
+            #expect(model.canFindBuiltIns(inRoom: slug))
+            await model.waitForBuiltInsProblems()
+            #expect(!model.canFindBuiltIns(inRoom: slug))
+            let problems = model.builtInsProblems
+            model.receiveBuiltInsProblems([:], ofRooms: [slug], reading: earlier)
+            #expect(model.builtInsProblems == problems && !model.canFindBuiltIns(inRoom: slug))
+        }
+
+        /// Which import a room came from is settled with the review, so a plan gone by then is said in the sheet.
+        @Test func aPlanGoneByTheTimeItIsChosenIsSaidInTheSheet() async throws {
+            let (model, slug, recordID) = try addedWithoutCabinets()
+            await model.waitForBuiltInsProblems()
+            try FileManager.default.removeItem(at: ImportLibrary(house: house).url.appending(path: recordID))
+            model.findBuiltIns(inRoom: slug)
+            #expect(model.roomUpdate?.isChecking == true && model.notice == nil)
+            await model.waitForRoomUpdate()
+            #expect(
+                model.roomUpdate?.problem == "None of the house's imports says which plan this room came from.")
+            #expect(model.roomUpdate?.review == nil && model.roomUpdate?.isChecking == false)
+        }
+
         @Test func findBuiltInsOpensTheReviewOverTheStoredPlan() async throws {
             let (model, slug, _) = try addedWithoutCabinets()
+            await model.waitForBuiltInsProblems()
             model.findBuiltIns(inRoom: slug)
             #expect(model.roomUpdate?.builtInsRoom == "Made-up Living" && model.isPresentingSheet)
             await model.waitForRoomUpdate()

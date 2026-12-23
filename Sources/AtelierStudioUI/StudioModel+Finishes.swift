@@ -180,8 +180,8 @@
         }
 
         /// Writes the answer `step` gives for the room on disk, as `setRoomSurfaces` says. A room read again after another
-        /// Mac's change is given to `step` once more, for its words.
-        private func writeRoomFinish(_ step: @escaping @Sendable (Room) -> FinishStep) async {
+        /// Mac's change is given to `step` once more, for its words; `roomChangedElsewhere` when it has none.
+        func writeRoomFinish(_ step: @escaping @Sendable (Room) -> FinishStep) async {
             guard canChangeRoomType, !isWritingHouse, let slug = selectedRoom, let store = openRoom?.store else {
                 return
             }
@@ -223,9 +223,14 @@
             case .unchanged:
                 break
             case .changedElsewhere(let prepared):
-                if let prepared { await roomChanged(to: prepared, slug: slug) }
-                var words = StudioModel.finishesChangedElsewhere
-                if let prepared, case .overtaken(let said) = step(prepared.room) { words = said }
+                guard let prepared else {
+                    notice = Notice(message: StudioModel.roomUnreadableAfterChange)
+                    break
+                }
+                await roomChanged(to: prepared, slug: slug)
+                // The room can have changed in something else than what is being finished.
+                var words = StudioModel.roomChangedElsewhere
+                if case .overtaken(let said) = step(prepared.room) { words = said }
                 notice = Notice(message: words)
             case .refused(let message):
                 notice = Notice(message: message)
@@ -235,6 +240,15 @@
         /// The words shown when finishes changed on another Mac while the sheet was up, so the change was not saved.
         nonisolated static let finishesChangedElsewhere =
             "\(updatedFromAnotherMac) The finishes changed there while you were choosing, so yours were not saved."
+
+        /// The words shown when the room changed between a save's reading and its writing, in none of its finishes that
+        /// were being saved.
+        nonisolated static let roomChangedElsewhere =
+            "The room changed elsewhere and was read again, so your finish was not saved. Look it over and save again."
+
+        /// The same when the changed room cannot be read.
+        nonisolated static let roomUnreadableAfterChange =
+            "The room changed elsewhere and cannot be read now, so your finish was not saved."
 
         /// What a room finish's write came to.
         enum FinishWrite: Sendable {

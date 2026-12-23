@@ -227,7 +227,20 @@ struct BuiltInsFinderTests {
         let proposal = try #require(review.plan.offered.first { $0.id == UID.kept })
         #expect(
             RoomUpdateText.label(proposal, in: review.plan).contains(
-                " · in the room as builtIn-1, which becomes a base cabinet"))
+                " · in the room as builtIn-1, which becomes a base cabinet and takes the plan's place, size and height")
+        )
+        #expect(feature.footprint == proposal.feature.footprint && feature.height == proposal.feature.height)
+        // One the owner confirmed changes its kind alone, and the line says so.
+        var confirmed = review.plan
+        confirmed.before.fixedFeatures[0].origin = .annotated
+        #expect(
+            RoomUpdateText.label(proposal, in: confirmed).contains(
+                ", which becomes a base cabinet and keeps the place, size and height you confirmed"))
+        for (kind, words) in [(FixedFeature.Kind.island, "an island"), (.shelving, "built-in shelving")] {
+            var other = proposal
+            other.feature.kind = kind
+            #expect(RoomUpdateText.label(other, in: review.plan).contains(", which becomes \(words) and takes"))
+        }
         _ = try RoomUpdater.apply(review, house: fixture.house)
         let again = try BuiltInsFinder.review(forRoom: fixture.slug, house: fixture.house)
         #expect(!again.plan.offered.map(\.id).contains(UID.kept))

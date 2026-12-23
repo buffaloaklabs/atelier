@@ -9,18 +9,29 @@ public struct RoomUpdateChoices: Sendable, Equatable {
     public var keepOld: [UnconfirmedValue: Bool]
     /// A feature proposal's ID to whether it is brought in, where the owner changed its box.
     public var features: [String: Bool]
-    /// The ID of a feature gone from the plan to whether it is taken out, where the owner changed its box; true by
-    /// default.
+    /// The ID of a feature gone from the plan to whether it is taken out, where the owner changed its box; `gone` says
+    /// the default.
     public var removals: [String: Bool]
-    /// Whether a feature gone from the plan that `removals` does not name is taken out. When false it stays undecided,
-    /// its uid with it, so a later update can still take it out.
-    public var removesGone: Bool
+    /// What becomes of a feature gone from the plan that `removals` does not name.
+    public var gone: GoneFeatures
+
+    /// What becomes of the features gone from the plan. One that stays keeps its uid, so a later update can still take
+    /// it out.
+    public enum GoneFeatures: Sendable, Equatable {
+        /// Each is taken out.
+        case remove
+        /// Each is taken out, but not while the review offers a new object of its `updateFamily` that is not brought in:
+        /// MagicPlan may have redrawn it under another uid.
+        case removeUnlessRedrawn
+        /// Each stays.
+        case leave
+    }
 
     public init(
         keepOld: [UnconfirmedValue: Bool] = [:], features: [String: Bool] = [:], removals: [String: Bool] = [:],
-        removesGone: Bool = true
+        gone: GoneFeatures = .removeUnlessRedrawn
     ) {
-        self.removesGone = removesGone
+        self.gone = gone
         self.keepOld = keepOld
         self.features = features
         self.removals = removals
@@ -108,8 +119,11 @@ public struct RoomUpdatePlan: Sendable {
         case keptThoughGone(featureID: String, namedBy: [String])
         /// It is gone from the plan and kept, because the layouts of the variants `unread` cannot be read and may face it.
         case keptUnread(featureID: String, unread: [String])
-        /// It is gone from the plan and nobody decided to take it out (`RoomUpdateChoices.removesGone`).
+        /// It is gone from the plan and nobody decided to take it out (`RoomUpdateChoices.gone`).
         case leftThoughGone(featureID: String)
+        /// It is gone from the plan and stays until the owner decides: a new object of its family is not brought in, and
+        /// may be it, redrawn.
+        case perhapsRedrawn(featureID: String)
         /// The plan still has it but cannot place it, so it is kept: `placement` is its proposal's, `nil` when it is no
         /// longer read as a fixed object.
         case keptUnplaced(featureID: String, placement: FeatureProposal.Placement?)
@@ -118,7 +132,8 @@ public struct RoomUpdatePlan: Sendable {
         public var featureID: String? {
             switch self {
             case .added(let id, _), .moved(let id, _, _), .onlyInDrawingRoom(let id), .removed(let id),
-                .keptThoughGone(let id, _), .keptUnread(let id, _), .leftThoughGone(let id), .keptUnplaced(let id, _):
+                .keptThoughGone(let id, _), .keptUnread(let id, _), .leftThoughGone(let id),
+                .perhapsRedrawn(let id), .keptUnplaced(let id, _):
                 id
             case .notBroughtIn: nil
             }
