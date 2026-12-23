@@ -136,6 +136,7 @@
         @Test func aRoomFinishWaitsForQueuedCommits() async throws {
             let model = try await openGood()
             // Each runs at once to where it waits for its commit.
+            // Four edits: with one, the room's write could land after it without having waited.
             let move = Task.immediate {
                 await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
             }
