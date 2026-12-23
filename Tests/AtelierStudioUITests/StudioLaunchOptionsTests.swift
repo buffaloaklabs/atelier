@@ -140,7 +140,8 @@
         /// `--finishes` and `--finish-sheet` (decision 768).
         @Test func finishFlagsParse() throws {
             let options = try StudioLaunchOptions.parse([
-                "app", "--room", "living-rect", "--finishes", "/tmp/finishes.json", "--finish-sheet", "walls@wall-2",
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--finishes", "/tmp/finishes.json",
+                "--finish-sheet", "walls@wall-2",
             ])
             #expect(options.finishes == URL(fileURLWithPath: "/tmp/finishes.json"))
             #expect(options.finishSheet == FinishSheetLaunch(target: .room, surface: .walls, wallID: "wall-2"))
@@ -154,7 +155,7 @@
                         == sheet)
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finishes", "without --room")) {
-                try StudioLaunchOptions.parse(["app", "--finishes", "/tmp/finishes.json"])
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--finishes", "/tmp/finishes.json"])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finish-sheet", "without --room")) {
                 try StudioLaunchOptions.parse(["app", "--finish-sheet", "floor"])
@@ -169,6 +170,18 @@
                     "app", "--fixture-house", "/tmp/h", "--import", "/tmp/plan.xml", "--room", "living-rect",
                     "--finishes", "/tmp/finishes.json",
                 ])
+            }
+        }
+
+        /// `--finishes` saves made-up finishes in the room and the layout, so it runs only over the fixture house, as
+        /// `--tiled-finish` does (decision 1274).
+        @Test func finishesNeedsTheFixtureHouse() {
+            let finishes = ["--room", "living-rect", "--finishes", "/tmp/finishes.json"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finishes", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app"] + finishes)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finishes", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/tmp/h"] + finishes)
             }
         }
 

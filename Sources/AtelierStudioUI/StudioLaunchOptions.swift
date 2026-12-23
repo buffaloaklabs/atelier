@@ -27,7 +27,8 @@
         /// screenshot shows the sidebar and the inspector after the change (`livingRoom`, …, `unspecified`).
         var roomType: RoomType?
         /// `--finishes <file.json>`: give the room and the layout the finishes in the file at launch, the room's as an
-        /// answer and the layout's as an edit, so a screenshot shows them (decision 768). Needs `--room`.
+        /// answer and the layout's as an edit, so a screenshot shows them (decision 768). Needs `--room` and
+        /// `--fixture-house` (decision 1274).
         var finishes: URL?
         /// `--finish-sheet <floor|walls|proposed-floor|proposed-walls>[@<wall-id>]`: open the finish sheet at launch,
         /// the wall's row selected and highlighted (decision 768). Needs `--room`.
@@ -1172,11 +1173,13 @@
         /// `--use-sent-page` opens the sheet itself, from the made-up inbox. `--tiled-finish` and `--surface-page`
         /// store made-up tiles in the house and save its finishes, so each needs `--fixture-house`, never `--house`, as
         /// `--piece-styles` does (decision 1192); so do `--wall-image`, `--rug-image`, `--art-photo` and `--art-image`,
-        /// which store made-up images or pieces (decision 1200). `--art-photo` and `--art-image` each make the piece
-        /// `made-up-art`, so not both.
+        /// which store made-up images or pieces (decision 1200), and `--finishes`, which saves made-up finishes in the
+        /// room and the layout (decision 1274). `--art-photo` and `--art-image` each make the piece `made-up-art`, so not
+        /// both.
         func checkFinishOptions() throws(ParseError) {
             let stored = [
-                (!tiledFinishes.isEmpty, "--tiled-finish"), (surfacePage != nil, "--surface-page"),
+                (finishes != nil, "--finishes"), (!tiledFinishes.isEmpty, "--tiled-finish"),
+                (surfacePage != nil, "--surface-page"),
                 (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
                 (artPhoto != nil, "--art-photo"), (artImage != nil, "--art-image"),
             ]
