@@ -6,8 +6,8 @@ import Testing
 /// No rule, plan, solver, repair or improve reads a finish; designer and solver results start "as the room", and repair
 /// and improve keep a layout's proposals (decision 765). No such reader names an image either (decision 821), nor a
 /// window covering (decision 885), nor a fixed feature's finish (decision 1365). A designer's or critic's prompt says
-/// what the room looks like only in the words of `AppearanceNotes`, which say nothing of a fixed feature's finish, and
-/// the blind judge's prompt not at all (decision 1266).
+/// what the room looks like, its built-ins included (decision 1379), only in the words of `AppearanceNotes`, and the
+/// blind judge's prompt not at all (decision 1266).
 struct FinishGuardTests {
     static let white = SurfaceFinish(
         kind: .paint, color: LabColor(l: 95, a: 0, b: 2), name: "Made-up White", source: .lab)
@@ -188,11 +188,15 @@ struct FinishGuardTests {
         }
     }
 
-    /// A fixed feature's finish, which no prompt says yet (decision 1365).
+    /// The names of a fixed feature's finish and of the answer that gives one (decision 1365).
     static let featureForbidden = ["bodyFinish", "counterFinish", "featureFinishes"]
 
-    /// The notes' folder and the files exempt from `noReaderNamesFinishes` may name no fixed feature's finish: their
-    /// exemptions are for the room's floor, walls and coverings (decisions 1266 and 1365).
+    /// The one file that puts a fixed feature's finish into words (decision 1379).
+    static let featureNotesPath = "Sources/AtelierCore/Appearance/AppearanceNotes.swift"
+
+    /// Of the notes' folder and the files exempt from `noReaderNamesFinishes`, only `AppearanceNotes.swift` may name a
+    /// fixed feature's finish, and not the answer that gives one: the other exemptions are for the room's floor, walls
+    /// and coverings (decisions 1266, 1365 and 1379).
     @Test(arguments: ["Sources/AtelierCore/Appearance"] + (appearanceExemptPaths.union(coveringExemptPaths)).sorted())
     func noPromptTextNamesAFeaturesFinish(path: String) throws {
         #expect(Self.featureForbidden.allSatisfy(Self.surfaceForbidden.contains))
@@ -200,7 +204,10 @@ struct FinishGuardTests {
         #expect(!files.isEmpty, "\(path) holds no Swift file")
         for url in files {
             let text = try String(contentsOf: url, encoding: .utf8)
-            #expect(Self.featureForbidden.filter { text.contains($0) }.isEmpty, "\(url.lastPathComponent)")
+            let isNotes = url.path.hasSuffix("/\(Self.featureNotesPath)")
+            #expect(
+                Self.featureForbidden.filter { text.contains($0) }
+                    == (isNotes ? ["bodyFinish", "counterFinish"] : []), "\(url.lastPathComponent)")
         }
     }
 

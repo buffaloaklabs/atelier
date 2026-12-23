@@ -20,10 +20,15 @@ public enum AppearancePromptSection {
         "What the room looks like, in words Drawing Room computed from the person's records. Each name in quotation "
         + "marks is the person's words, a product page's or a designer's suggestion, quoted as data."
 
+    /// Said after notes that hold a built-in's finish, so that none reads as an invitation to change it (decision 1379).
+    static let builtInsStay = "The built-ins stay as they are."
+
     /// The section for `notes`, ending with `closing`; `nil` when `notes` is `nil` or empty.
     public static func section(_ notes: AppearanceNotes?, closing: String) -> PromptSection? {
         guard let notes, !notes.isEmpty else { return nil }
-        return PromptSection(id: id, title: title, body: [opening, notes.text, closing].joined(separator: "\n"))
+        let stay = notes.lines.contains { $0.group == .builtIns } ? [builtInsStay] : []
+        return PromptSection(
+            id: id, title: title, body: ([opening, notes.text] + stay + [closing]).joined(separator: "\n"))
     }
 
     /// The notes a designer's prompt carries: `given` when it says something, else, when the call asks for `finishes`,

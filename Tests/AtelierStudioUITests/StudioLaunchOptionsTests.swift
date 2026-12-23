@@ -1229,6 +1229,18 @@
             }
         }
 
+        /// A sent page used as a surface's image opens the finish sheet, so it goes with a designer's mode no more than
+        /// `--finish-sheet` does.
+        @Test func aDesignersModeExcludesASentPage() throws {
+            let sent = ["--room", "living-rect", "--listing-inbox", "/tmp/made-up-inbox", "--use-sent-page", "0"]
+            #expect(try StudioLaunchOptions.parse(Self.scripted + sent).useSentPage == 0)
+            for mode in [["--designer-sheet"], ["--design"], ["--critique", "good,no-lamps"]] {
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting(mode[0], "--use-sent-page")) {
+                    try StudioLaunchOptions.parse(Self.scripted + mode + sent)
+                }
+            }
+        }
+
         /// `--critique-sheet` leaves the sheet open in place of starting the critique, so it has no result to show.
         @Test func critiqueSheetNeedsACritiqueAndHasNoResult() throws {
             let critique = Self.scripted + ["--critique", "good,no-lamps"]

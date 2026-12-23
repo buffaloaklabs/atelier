@@ -162,7 +162,7 @@ public enum RoomDescriber {
     private static func stretchLine(_ stretch: CabinetStretch, in room: Room) -> String {
         let like = stretch.members[0]
         let walls = stretch.wallIDs(in: room)
-        return "- \(stretch.names), \(stretch.members.count) \(plural(like.kind)) in a run"
+        return "- \(stretch.names), \(stretch.members.count) \(like.kind.pluralWords) in a run"
             + (walls.isEmpty ? "" : " along \(PromptFormat.list(walls))")
             + standing(like, blocks: like.blocksFloor ? "block the floor" : "do not block the floor")
             + ": \(corners(stretch.box)); their \(front(stretch.box))."
@@ -212,28 +212,12 @@ public enum RoomDescriber {
         }
     }
 
-    private static func words(_ kind: FixedFeature.Kind) -> String {
-        switch kind {
-        case .builtIn: "built-in"
-        case .baseCabinet: "base cabinet"
-        case .wallCabinet: "wall cabinet"
-        case .tallCabinet: "tall cabinet"
-        case .shelving: "built-in shelving"
-        case .other: "fixed feature"
-        default: kind.rawValue
-        }
-    }
-
     /// The feature's kind with its article: "a base cabinet", "an island", "built-in shelving".
     private static func aWords(_ kind: FixedFeature.Kind) -> String {
         switch kind {
-        case .island: "an \(words(kind))"
-        case .shelving: words(kind)
-        default: "a \(words(kind))"
+        case .island: "an \(kind.words)"
+        case .shelving: kind.words
+        default: "a \(kind.words)"
         }
-    }
-
-    private static func plural(_ kind: FixedFeature.Kind) -> String {
-        kind == .shelving ? "units of \(words(kind))" : words(kind) + "s"
     }
 }

@@ -222,6 +222,18 @@
             #expect(model.activeVariant == saved)
         }
 
+        /// The box's label is as it was; what it covers beyond the label's words is in its help (decision 1379).
+        @Test func theBoxesHelpSaysItIncludesBuiltIns() {
+            #expect(DesignerText.considerAppearance == "Consider the room's finishes and coverings")
+            #expect(
+                DesignerText.considerHelp(suggesting: false)
+                    == "Includes the finishes of cabinets and other built-ins.")
+            #expect(
+                DesignerText.considerHelp(suggesting: true)
+                    == "Suggesting colors always considers what the room has. Includes the finishes of cabinets and "
+                    + "other built-ins.")
+        }
+
         @Test func bothSheetsLayOutWithTheirBoxes() async throws {
             let model = try await open()
             func layOut<V: View>(_ view: V) {
@@ -306,6 +318,20 @@
             let room = try #require(model.session?.room.room)
             let notes = await model.appearanceNotes(room: room, layout: nil, keptItems: [])
             #expect(notes.text.contains("mostly "))
+            #expect(coder.decodes == [false])
+        }
+
+        /// A built-in's image, which the finish sheet cannot make yet, is read from the house as a wall's is (decision
+        /// 1379).
+        @Test func aBuiltInsImageIsSampledFromTheHouse() async throws {
+            let model = try await open()
+            var room = try fixtureCatalog.room("dining-cabinets")
+            let index = try #require(room.fixedFeatures.firstIndex { $0.id == "island-1" })
+            room.fixedFeatures[index].counterFinish = SurfaceFinish(
+                kind: .tile, source: .image, image: try storedImage())
+            let notes = await model.appearanceNotes(room: room, layout: nil, keptItems: [])
+            #expect(notes.lines.map(\.group) == [.builtIns, .builtIns])
+            #expect(notes.text.contains("; counter: tile, carrying an image, mostly "))
             #expect(coder.decodes == [false])
         }
 

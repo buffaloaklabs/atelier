@@ -398,10 +398,31 @@ struct AppearancePromptTests {
         #expect(intentModel.requests.first?.prompt.contains(expected) == true)
     }
 
-    /// The cabinets' lines and the appearance stand in one prompt, and the cabinets' finishes in neither (decisions 1265,
-    /// 1365 and 1368).
-    @Test(arguments: Asked.allCases)
-    func aRoomWithCabinetsSaysThemAndItsAppearance(_ asked: Asked) throws {
+    // MARK: Built-ins (decision 1379)
+
+    /// The prompt `asked` names for the movie nights brief over `room`, a made-up `dining-cabinets`, with `notes`.
+    private func cabinetPrompt(_ asked: Asked, room: Room, notes: AppearanceNotes?) throws -> String {
+        let (_, brief) = try movieNights()
+        let layout = try catalog.layout(room: "dining-cabinets", variant: "good")
+        let candidate = CritiquePrompt.Candidate(
+            id: "A", layout: layout, report: RuleCatalog.standard.evaluate(room: room, layout: layout))
+        switch asked {
+        case .direct: return Self.text(DirectLayoutPrompt.build(room: room, brief: brief, appearance: notes))
+        case .intent: return Self.text(IntentPrompt.build(room: room, brief: brief, appearance: notes))
+        case .review:
+            return Self.text(
+                CritiquePrompt.review(
+                    room: room, brief: brief, candidate: candidate, comparison: "", selection: nil, appearance: notes))
+        case .choice:
+            return Self.text(
+                CritiquePrompt.choice(
+                    room: room, brief: brief, comparison: "", rationales: [("A", "Calm.")], selection: nil,
+                    appearance: notes))
+        }
+    }
+
+    /// `dining-cabinets` with a made-up floor, and the same with no built-in finished.
+    private func cabinetRooms() throws -> (finished: Room, bare: Room) {
         var room = try catalog.room("dining-cabinets")
         room.surfaces = RoomSurfaces(
             floor: SurfaceFinish(
@@ -410,31 +431,58 @@ struct AppearancePromptTests {
         var bare = room
         for index in bare.fixedFeatures.indices { bare.fixedFeatures[index].bodyFinish = nil }
         #expect(bare != room)
+        return (room, bare)
+    }
+
+    /// The cabinets' lines and the appearance stand in one prompt, which names the cabinets alike in both and says what
+    /// they are finished in only in the appearance (decisions 1265, 1368 and 1379).
+    @Test(arguments: Asked.allCases)
+    func aRoomWithCabinetsSaysThemAndItsAppearance(_ asked: Asked) throws {
+        let (room, bare) = try cabinetRooms()
+        let closing =
+            asked == .direct || asked == .intent
+            ? AppearancePromptSection.designerClosing : AppearancePromptSection.criticClosing
+        let prompt = try cabinetPrompt(asked, room: room, notes: .make(room: room, layout: nil))
+        let lines = """
+            Built-ins:
+            - Base cabinets along wall-1 (baseCabinet-1 to baseCabinet-4): paint, very dark blue (LRV 4), \
+            named "Made-up Navy".
+            - island-1: wood, light warm brown (LRV 33), named "Made-up Oak".
+            The built-ins stay as they are.
+
+            """
+        #expect(prompt.contains("\nFloor: wood, dark brown (LRV 6), named \"Made-up Walnut\".\n\(lines)\(closing)\n"))
+        #expect(prompt.contains("- baseCabinet-1 to baseCabinet-4, 4 base cabinets in a run along wall-1"))
+        #expect(prompt.components(separatedBy: "Made-up Navy").count == 2)
+        // Without those lines, and the sentence that goes with them, it is the prompt of the room with none finished.
+        #expect(
+            try prompt.replacingOccurrences(of: lines, with: "")
+                == cabinetPrompt(asked, room: bare, notes: .make(room: bare, layout: nil)))
+    }
+
+    /// With no notes, the finished built-ins change no byte of any prompt.
+    @Test(arguments: Asked.allCases)
+    func finishedCabinetsAreNotDescribedUnasked(_ asked: Asked) throws {
+        let (room, bare) = try cabinetRooms()
+        let prompt = try cabinetPrompt(asked, room: room, notes: nil)
+        #expect(try prompt == cabinetPrompt(asked, room: bare, notes: nil))
+        #expect(!prompt.contains("Made-up Navy") && !prompt.contains("The built-ins stay as they are."))
+    }
+
+    /// A call that asks for wall and floor finishes and gives no notes makes them from the room, its built-ins included,
+    /// while what it may propose stays the walls and the floor.
+    @Test func askingForFinishesSaysTheBuiltInsAndOffersNone() throws {
+        let (room, bare) = try cabinetRooms()
         let (_, brief) = try movieNights()
-        let layout = try catalog.layout(room: "dining-cabinets", variant: "good")
-        func text(_ room: Room) -> String {
-            let notes = AppearanceNotes.make(room: room, layout: nil)
-            let candidate = CritiquePrompt.Candidate(
-                id: "A", layout: layout, report: RuleCatalog.standard.evaluate(room: room, layout: layout))
-            let built =
-                switch asked {
-                case .direct: DirectLayoutPrompt.build(room: room, brief: brief, appearance: notes)
-                case .intent: IntentPrompt.build(room: room, brief: brief, appearance: notes)
-                case .review:
-                    CritiquePrompt.review(
-                        room: room, brief: brief, candidate: candidate, comparison: "", selection: nil,
-                        appearance: notes)
-                case .choice:
-                    CritiquePrompt.choice(
-                        room: room, brief: brief, comparison: "", rationales: [("A", "Calm.")], selection: nil,
-                        appearance: notes)
-                }
-            return Self.text(built)
+        for (path, sections) in designerSections(
+            room: room, brief: brief, coverings: false, finishes: true, appearance: nil)
+        {
+            let looks = try #require(sections.first { $0.id == "appearance" }, "\(path)").body
+            #expect(looks.contains("\nThe built-ins stay as they are.\n"), "\(path)")
+            let asks = try #require(sections.first { $0.id == AppearancePromptSection.proposalID }, "\(path)")
+            #expect(
+                asks.body == AppearancePromptSection.proposalSection(room: bare, selection: nil).body, "\(path)")
+            #expect(!asks.body.contains("Cabinet") && !asks.body.contains("island"), "\(path)")
         }
-        let prompt = text(room)
-        #expect(prompt == text(bare))
-        #expect(prompt.contains("Floor: wood, dark brown"))
-        #expect(!prompt.contains("Made-up Navy"))
-        #expect(prompt.contains("4 base cabinets in a run along wall-1"))
     }
 }

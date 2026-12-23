@@ -62,8 +62,8 @@ public struct FixedFeature: Codable, Sendable, Equatable {
     public var origin: ElementOrigin?
     /// The height of its bottom above the floor (decision 1360); `nil` means 0, on the floor.
     public var elevation: Double?
-    /// What its doors, sides and frame are finished in; `nil` when nobody has said. No rule, solver, plan or prompt
-    /// reads a feature's finishes.
+    /// What its doors, sides and frame are finished in; `nil` when nobody has said. No rule, solver or plan reads
+    /// a feature's finishes, and a prompt only as `AppearanceNotes`, when asked (decision 1379).
     public var bodyFinish: SurfaceFinish?
     /// What its top is finished in, only on a kind that `takesCounter`; `nil` when nobody has said.
     public var counterFinish: SurfaceFinish?
