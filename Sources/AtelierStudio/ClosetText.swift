@@ -85,14 +85,20 @@ public enum ClosetText {
             + (items > 0 ? " \(items) item\(items == 1 ? "" : "s") stood in it." : "")
     }
 
-    /// What a room update says of a closet it keeps as it was, cannot place or takes out; `nil` for any other.
-    static func heldInUpdate(_ outcome: RoomUpdatePlan.ClosetOutcome, in room: Room) -> String? {
-        let name = { (id: String) in room.closet(id).map(title) ?? id }
+    /// What a room update says of a closet it keeps as it was or though the plan lacks it, cannot place, takes out, adds
+    /// or cannot add; `nil` for any other.
+    static func heldInUpdate(_ outcome: RoomUpdatePlan.ClosetOutcome, of plan: RoomUpdatePlan) -> String? {
+        let name = { (id: String) in plan.before.closet(id).map(title) ?? id }
+        let newName = { (index: Int) in plan.closetProposals[index]?.name ?? "A new closet of the plan" }
         return switch outcome {
         case .kept(let id, let why): "\(name(id)) was kept as it was: \(why)."
         case .blocked(let id, let why): noPlace(name(id), reason: why)
         case .removed(let id): "\(name(id)) will be removed."
-        case .unchanged, .changed, .movedWithDoor, .dropped: nil
+        case .added(let id, let index): "\(newName(index)) will be added as \(id)."
+        case .refused(let index, let why): "\(newName(index)) can't be added: \(why)."
+        case .leftThoughGone(let id, let canRemove):
+            "\(name(id)) is gone from the plan and will be kept\(canRemove ? "" : ", since a layout cannot be read")."
+        case .unchanged, .changed, .movedWithDoor, .dropped, .offered: nil
         }
     }
 
