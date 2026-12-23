@@ -364,13 +364,20 @@ public enum HouseClosetAttach {
         public var closets: Int
         /// The room's fixed features, which a closet cannot hold (decision 1380).
         public var builtIns: Int
+        /// The finishes a person set, which a closet does not keep (decision 1389): the room's without a floor that is
+        /// MagicPlan's.
+        public var finishes: RoomSurfaces
 
-        public init(layouts: Int, items: Int, unreadable: Int = 0, closets: Int = 0, builtIns: Int = 0) {
+        public init(
+            layouts: Int, items: Int, unreadable: Int = 0, closets: Int = 0, builtIns: Int = 0,
+            finishes: RoomSurfaces = RoomSurfaces()
+        ) {
             self.layouts = layouts
             self.items = items
             self.unreadable = unreadable
             self.closets = closets
             self.builtIns = builtIns
+            self.finishes = finishes
         }
     }
 
@@ -434,7 +441,7 @@ public enum HouseClosetAttach {
         return candidates
     }
 
-    /// The room's layouts, the items in them, and the room's own closets and built-ins.
+    /// The room's layouts, the items in them, and the room's own closets, built-ins and finishes a person set.
     public static func contents(of slug: String, house: House) -> Contents {
         guard let store = try? house.store(forRoom: slug), let variants = try? store.manifest().variants,
             let room = try? store.room()
@@ -443,10 +450,12 @@ public enum HouseClosetAttach {
         }
         // Read without validation: a layout that no longer validates still holds its items.
         let layouts = store.rawLayouts()
+        var finishes = room.surfaces ?? RoomSurfaces()
+        if finishes.floor.flatMap(FinishText.magicPlanWord) != nil { finishes.floor = nil }
         return Contents(
             layouts: variants.count, items: layouts.map(\.items.count).reduce(0, +),
             unreadable: variants.count - layouts.count, closets: room.closets?.count ?? 0,
-            builtIns: room.fixedFeatures.count)
+            builtIns: room.fixedFeatures.count, finishes: finishes)
     }
 
     /// What is said of the plan the room `slug` was added from when it has more built-ins than the `builtIns` the room
@@ -463,9 +472,10 @@ public enum HouseClosetAttach {
     }
 
     /// Whether the room is removed unless the owner says otherwise: no layout holds an item, every one was read, and the
-    /// room has no closet of its own and no built-in.
+    /// room has no closet of its own, no built-in and no finish a person set.
     public static func removesByDefault(_ contents: Contents) -> Bool {
         contents.items == 0 && contents.unreadable == 0 && contents.closets == 0 && contents.builtIns == 0
+            && contents.finishes.isEmpty
     }
 
     /// Attaches the house room `slug` to `candidate`'s room: (1) one `addCloset` answer on the parent, skipped when it

@@ -147,6 +147,8 @@ struct RoomUpdatePlanTests {
     @Test func aWallFinishOnAMergedWallIsDropped() throws {
         var setup = try setUp(reversed: true)
         let piece = try wall(setup.old, z: 4.88)
+        // The walls alone: the floor is settled apart (`FloorUpdateTests`).
+        setup.found.room.surfaces = nil
         setup.old.surfaces = RoomSurfaces(wallFinishes: [
             WallFinish(wallID: piece.id, finish: .init(kind: .paint, source: .lab))
         ])

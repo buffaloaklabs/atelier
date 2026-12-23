@@ -4,9 +4,9 @@
     import SwiftUI
 
     /// A room update's review (decision 1048): the match and its check, then each section in `RoomUpdateText`'s words,
-    /// a box per new closet and per closet that may go (decision 1465), a box per fixed object MagicPlan places, in their
-    /// groups, a choice per value or closet's shape that changed, and what happens to each layout, read only until Update
-    /// Room. Also Find Built-Ins in Its Plan…'s, over the room's own plan (decision 1376).
+    /// a box per new closet and per closet that may go (decision 1465), a box per fixed object MagicPlan places, in
+    /// their groups, a choice per value, floor or closet's shape that changed, and what happens to each layout, read
+    /// only until Update Room. Also Find Built-Ins in Its Plan…'s, over the room's own plan (decision 1376).
     struct RoomUpdateSheet: View {
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
@@ -81,6 +81,9 @@
                     case "Answers" where !RoomUpdateText.answerConflicts(review.plan).isEmpty:
                         lines(section.parts.filter { !$0.contains(": yours ") })
                         conflicts(review)
+                    case "Finishes" where review.plan.floorConflict != nil:
+                        floor(review.plan)
+                        lines(RoomUpdateText.finishesWithoutChoice(review.plan))
                     case "Layouts" where state.isChecking:
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
@@ -149,15 +152,17 @@
             }
             ForEach(RoomUpdateText.closetShapeConflicts(plan)) { conflict in
                 let shapes = RoomUpdateText.shapes(of: conflict, in: plan)
-                closetChoice(
-                    RoomUpdateText.shapeTitle(conflict.closetID, in: plan), magicPlans: shapes.magicPlans,
-                    yours: shapes.yours, keepsOld: conflict.keepsOld,
+                choice(
+                    RoomUpdateText.shapeTitle(conflict.closetID, in: plan),
+                    magicPlans: "MagicPlan's \(shapes.magicPlans)", yours: "Yours \(shapes.yours)",
+                    keepsOld: conflict.keepsOld,
                     set: { model.setRoomUpdateKeepsShape(conflict.closetID, $0) })
             }
             ForEach(RoomUpdateText.closetCeilingConflicts(plan)) { conflict in
-                closetChoice(
-                    RoomUpdateText.value(conflict.value, in: plan), magicPlans: Length.feetAndInches(conflict.new),
-                    yours: Length.feetAndInches(conflict.old), keepsOld: conflict.keepsOld,
+                choice(
+                    RoomUpdateText.value(conflict.value, in: plan),
+                    magicPlans: "MagicPlan's \(Length.feetAndInches(conflict.new))",
+                    yours: "Yours \(Length.feetAndInches(conflict.old))", keepsOld: conflict.keepsOld,
                     set: { model.setRoomUpdateKeepsOld(conflict.value, $0) })
             }
             lines(RoomUpdateText.closetsWithoutControls(review), problems: RoomUpdateText.whyUpdateIsOff(plan))
@@ -175,8 +180,19 @@
             .disabled(state.isChecking || model.isAnswering)
         }
 
+        /// The choice between the owner's floor and MagicPlan's (decision 1388).
+        @ViewBuilder
+        private func floor(_ plan: RoomUpdatePlan) -> some View {
+            if let conflict = plan.floorConflict {
+                let floors = RoomUpdateText.floors(of: conflict)
+                choice(
+                    "the floor", magicPlans: floors.magicPlans, yours: floors.yours, keepsOld: conflict.keepsOld,
+                    set: { model.setRoomUpdateKeepsFloor($0) })
+            }
+        }
+
         /// `title` over MagicPlan's and the owner's, one under the other, since two shapes do not fit side by side.
-        private func closetChoice(
+        private func choice(
             _ title: String, magicPlans: String, yours: String, keepsOld: Bool, set: @escaping (Bool) -> Void
         ) -> some View {
             VStack(alignment: .leading, spacing: 2) {
@@ -185,8 +201,8 @@
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
                 Picker(title, selection: Binding(get: { keepsOld }, set: set)) {
-                    Text(FeatureChoiceRows.keepingLengths("MagicPlan's \(magicPlans)")).tag(false)
-                    Text(FeatureChoiceRows.keepingLengths("Yours \(yours)")).tag(true)
+                    Text(FeatureChoiceRows.keepingLengths(magicPlans)).tag(false)
+                    Text(FeatureChoiceRows.keepingLengths(yours)).tag(true)
                 }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()

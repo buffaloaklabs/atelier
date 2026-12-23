@@ -992,6 +992,57 @@ struct ClosetAttachTests {
             ClosetText.builtInsStayBehind(1) == "A closet can't hold built-ins, so its 1 built-in does not come along.")
     }
 
+    // MARK: Finishes (decision 1389)
+
+    /// A finish a person set keeps the room unless the owner says otherwise, and is named; MagicPlan's floor is neither.
+    @Test func aRoomWithFinishesAPersonSetIsKeptByDefault() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let (_, _, closet) = try closetAsARoom(in: setup)
+        let store = try setup.house.store(forRoom: closet)
+        let oak = SurfaceFinish(kind: .wood, name: "White oak", source: .lab)
+        let white = SurfaceFinish(kind: .paint, name: "Made-up White", source: .hex)
+        let accent = WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .tile, source: .photo))
+        let magicPlans = MagicPlanFloorTypes.finish(for: "Hardwood")
+        let color = LabColor(l: 45, a: 9, b: 20)
+        let painted = SurfaceFinish(kind: .wood, color: color, source: .lab)
+        let papered = SurfaceFinish(
+            kind: .paint, color: color, name: "Made-up White", source: .hex,
+            image: SurfaceImage(digest: String(repeating: "a", count: 64), fileExtension: .png))
+        let cases: [(RoomSurfaces, RoomSurfaces, String?)] = [
+            (RoomSurfaces(floor: magicPlans), RoomSurfaces(), nil),
+            (RoomSurfaces(floor: oak), RoomSurfaces(floor: oak), "floor (wood, White oak)"),
+            (
+                RoomSurfaces(floor: oak, walls: white), RoomSurfaces(floor: oak, walls: white),
+                "floor (wood, White oak) and walls (paint, Made-up White)"
+            ),
+            (
+                RoomSurfaces(floor: magicPlans, walls: white, wallFinishes: [accent]),
+                RoomSurfaces(walls: white, wallFinishes: [accent]),
+                "walls (paint, Made-up White) and wall-2 (tile)"
+            ),
+            (RoomSurfaces(wallFinishes: [accent]), RoomSurfaces(wallFinishes: [accent]), "wall-2 (tile)"),
+            (
+                RoomSurfaces(floor: painted, walls: papered), RoomSurfaces(floor: painted, walls: papered),
+                "floor (wood, with a color) and walls (paint, Made-up White, with a color and an image)"
+            ),
+        ]
+        for (surfaces, lost, words) in cases {
+            let room = try store.room()
+            try store.replaceRoom(
+                with: try room.answering(.surfaces(surfaces)), expecting: room,
+                recording: HistoryEntry(timestamp: date, variant: "main", roomAnswer: .surfaces(surfaces), actor: .user)
+            )
+            let contents = HouseClosetAttach.contents(of: closet, house: setup.house)
+            #expect(contents == .init(layouts: 1, items: 0, finishes: lost))
+            #expect(HouseClosetAttach.removesByDefault(contents) == (words == nil))
+            #expect(
+                ClosetText.finishesNotKept(contents.finishes)
+                    == words.map { "The closet does not take its finishes: \($0)." })
+            #expect(ClosetText.contents(contents) == "1 layout, 0 items")
+        }
+    }
+
     @Test func aHouseRoomWithBuiltInsIsKeptByDefault() throws {
         let setup = try setUp()
         defer { setup.remove() }

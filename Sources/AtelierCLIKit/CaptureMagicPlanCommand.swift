@@ -14,8 +14,8 @@ extension CaptureCommand {
             discussion: """
                 Reads MagicPlan's plan.xml, or the folder holding it, and writes <room-id>.room.json for each room \
                 found that validates (with --log, <room-id>.log.json beside it; with --floor, that floor's rooms only). \
-                Prints each room's walls, openings, warnings, what is still to supply by hand, the values MagicPlan \
-                never had (its defaults, to measure) and, for a room that does not validate, its problems; then \
+                Prints each room's walls, openings, floor type, warnings, what is still to supply by hand, the \
+                values MagicPlan never had (its defaults, to measure) and, for a room that does not validate, its problems; then \
                 MagicPlan's proposals for each door and the room's type, which a person confirms in the studio, and the \
                 plan-wide log. Under a room it lists the closets its doors open into, each also written as a room of its \
                 own; with --attach-closets each is written inside its room's file instead (decision 1325). It lists the \
@@ -31,10 +31,10 @@ extension CaptureCommand {
                 variant beside the old, the room's furniture added to the catalog. Fixed objects are brought in only \
                 with --accept-features, and so are those that came from MagicPlan and are gone from the plan taken out \
                 of the room, unless a layout faces one or cannot be read; without it the command says which it would \
-                take out, and leaves them. Where a value or a closet's shape you set and MagicPlan's conflict, the command \
-                keeps yours unless --take-magicplan is given, and prints each; the app's review instead selects \
-                MagicPlan's when MagicPlan changed its own, so a --dry-run may differ from what the review proposes. \
-                A room matched only by name is updated only with --room naming it or --accept-name-matches. \
+                take out, and leaves them. Where a value, a floor or a closet's shape you set and MagicPlan's conflict, the \
+                command keeps yours unless --take-magicplan is given, and prints each; the app's review instead selects \
+                MagicPlan's when MagicPlan changed its own, a floor aside, so a --dry-run may differ from what the review \
+                proposes. A room matched only by name is updated only with --room naming it or --accept-name-matches. \
                 Exit 0 when updated or nothing to update, and for a --dry-run that says an update would be refused \
                 (decision 1464); 1 when an update is refused or fails; 2 on a usage error.
 
@@ -97,8 +97,8 @@ extension CaptureCommand {
 
         @Flag(
             help: """
-                With --update, take MagicPlan's number or closet shape where it conflicts with yours; without it, yours \
-                are kept.
+                With --update, take MagicPlan's number, floor or closet shape where it conflicts with yours; without \
+                it, yours are kept.
                 """)
         var takeMagicplan = false
 
@@ -306,6 +306,8 @@ extension CaptureCommand {
                     choices.keepOld = Dictionary(
                         first.plan.conflicts.map { ($0.value, !takeMagicplan) }, uniquingKeysWith: { first, _ in first }
                     )
+                    // The owner's floor stays by default (decision 1388).
+                    choices.keepOldFloor = takeMagicplan ? false : nil
                     // Every closet, since keeping one's shape may bring up a conflict the first review did not have.
                     for closet in first.plan.before.closets ?? [] {
                         choices.keepOldShape[closet.id] = !takeMagicplan
@@ -537,6 +539,10 @@ extension CaptureCommand {
                     + (found.issues.isEmpty && insideRooms == nil ? " -> \(stem).room.json" : ""),
             ]
             lines += (insideRooms ?? []).map { "  " + ClosetText.closetOf($0) }
+            // A closet written inside another room's file has no finish there.
+            if insideRooms == nil, let floor = FinishText.importedFloor(room.surfaces?.floor) {
+                lines.append("  \(floor)")
+            }
             for opening in room.openings {
                 lines.append(
                     "  \(opening.id): \(opening.kind.rawValue) on \(opening.wallID), "

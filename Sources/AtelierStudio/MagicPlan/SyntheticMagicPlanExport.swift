@@ -13,6 +13,11 @@ import Foundation
 /// every attribute a real one has, its furniture, and an `aggregationLastValidRoom` repeating it with its points moved
 /// 0.3 m, another label, another ceiling, one extra door and one extra piece of furniture. Coordinates have four decimals; `u` has six, as the real file's precision
 /// needs for a position to 0.1 mm.
+///
+/// A plan with a `RoomSpec.floorType` also has the forms such a choice comes from (decision 1386): one MagicPlan shows
+/// for a room and another symbol, with a heading, the "Floor Type" list, whose options are `floorTypes`, and a second
+/// list whose values differ from its names, and one for a category. Its rooms with a floor type choose from the second
+/// list too, and every repeated room names another floor type. A plan with none has neither.
 public struct SyntheticMagicPlanExport: Sendable {
     public struct RoomSpec: Sendable {
         /// MagicPlan's room type, such as "Living Room".
@@ -31,10 +36,13 @@ public struct SyntheticMagicPlanExport: Sendable {
         /// The `floorRoom`'s `uid`; `nil` takes the next made-up one. Set to keep a room's uid between two plans
         /// (decision 1048).
         public var uid: String?
+        /// The value the room holds for the "Floor Type" list, as written; `nil` writes none (decision 1386).
+        public var floorType: String?
 
         public init(
             type: String, label: String? = nil, origin: Vec2, rotation: Double = 0, points: [Vec2],
-            ceilingHeight: Double? = nil, items: [ItemSpec] = [], furniture: [FurnitureSpec] = [], uid: String? = nil
+            ceilingHeight: Double? = nil, items: [ItemSpec] = [], furniture: [FurnitureSpec] = [], uid: String? = nil,
+            floorType: String? = nil
         ) {
             self.type = type
             self.label = label
@@ -45,6 +53,7 @@ public struct SyntheticMagicPlanExport: Sendable {
             self.items = items
             self.furniture = furniture
             self.uid = uid
+            self.floorType = floorType
         }
     }
 
@@ -189,6 +198,12 @@ public struct SyntheticMagicPlanExport: Sendable {
 
     /// The plan's interior wall width, as every made-up plan writes it, in meters.
     static let interiorWallWidth = 0.12
+
+    /// The "Floor Type" list's options, each value with its name: five the table names, then one a made-up owner added.
+    public static let floorTypes: [(value: String, name: String)] = [
+        ("Hardwood", "Hardwood"), ("Tile", "Tile"), ("Concrete", "Concrete"), ("Carpet", "Carpet"),
+        ("Decking", "Decking"), ("made-up-option-6", "Made-up Cork"),
+    ]
 
     public var floors: [FloorSpec]
 
@@ -368,8 +383,15 @@ public struct SyntheticMagicPlanExport: Sendable {
     /// depth is 0, one with no type anywhere and one with no ID anywhere; a bench on the first floor outside any room,
     /// whose ID is its own `uid`; a desk on the second floor whose instance has no `uid`, so its ID is the floor's and
     /// the instance's; and in the upstairs bedroom a double bed and two nightstands.
+    ///
+    /// Floor types (decision 1386): Hardwood in the row's first room and Carpet in its others, Tile in the hall, Concrete
+    /// in the closet, the made-up owner's own Made-up Cork in the laundry, none in the second floor's room and Decking
+    /// upstairs.
     public static func withTraps(_ rooms: [AtelierCore.Room]) -> SyntheticMagicPlanExport {
         var export = row(of: rooms)
+        for index in export.floors[0].rooms.indices {
+            export.floors[0].rooms[index].floorType = index == 0 ? "Hardwood" : "Carpet"
+        }
         let rectangle = { (width: Double, depth: Double) -> [Vec2] in
             [Vec2(x: 0, z: 0), Vec2(x: width, z: 0), Vec2(x: width, z: depth), Vec2(x: 0, z: depth)]
         }
@@ -409,21 +431,21 @@ public struct SyntheticMagicPlanExport: Sendable {
                 FurnitureSpec(
                     symbol: "sidetable", symbolOnElement: true, symbolOnInstance: false, hasInstance: false,
                     width: "0.5000", depth: "0.5000"),
-            ])
+            ], floorType: "Tile")
         let closet = RoomSpec(
             type: "Closet", origin: Vec2(x: 6.12, z: 10), points: rectangle(2, 3), ceilingHeight: 2.4,
             items: [
                 ItemSpec(
                     element: .door, symbolID: "doorhinged", wallIndex: 3, u: 0.8 / 3, width: 0.8, orientation: 3,
                     autoCreated: true)
-            ])
+            ], floorType: "Concrete")
         let laundry = RoomSpec(
             type: "Laundry Room", label: "Made-up Laundry", origin: Vec2(x: 10, z: 10), points: rectangle(3, 2.5),
             ceilingHeight: 2.0,
             items: [
                 ItemSpec(element: .door, symbolID: "doorhinged", wallIndex: 0, u: 0.3, width: 0.8, height: 1.95),
                 ItemSpec(element: .window, symbolID: "windowhung", wallIndex: 2, u: 0.5, width: 1.0, height: 1.4),
-            ])
+            ], floorType: "made-up-option-6")
         export.floors[0].floorName = "Made-up Floor"
         export.floors[0].ceilingHeight = 2.5
         export.floors[0].rooms += [hall, closet, laundry]
@@ -448,7 +470,7 @@ public struct SyntheticMagicPlanExport: Sendable {
                 .plain("doublebed", width: 1.4, depth: 2.0, height: 0.55),
                 .plain("nightstand", width: 0.5, depth: 0.4, height: 0.6),
                 .plain("nightstand", width: 0.5, depth: 0.4, height: 0.6),
-            ])
+            ], floorType: "Decking")
         export.floors.append(
             FloorSpec(
                 floorType: -52, rooms: [studio],
@@ -512,8 +534,12 @@ public struct SyntheticMagicPlanExport: Sendable {
 
 /// Writes the XML text, numbering uids and timestamps from counters so the output never changes.
 private struct Writer {
+    private static let floorTypeKey = "qcustomfield.aaaa1111q1"
+    private static let conditionKey = "qcustomfield.aaaa1111q2"
+
     private var counter = 0
     private var text = ""
+    private var hasFloorTypes = false
 
     private mutating func next() -> Int {
         counter += 1
@@ -543,6 +569,7 @@ private struct Writer {
     }
 
     mutating func plan(_ floors: [SyntheticMagicPlanExport.FloorSpec]) -> String {
+        hasFloorTypes = floors.contains { $0.rooms.contains { $0.floorType != nil } }
         text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         line(
             0,
@@ -557,12 +584,36 @@ private struct Writer {
             2,
             "<form><symbol id=\"made-up-form\">\(values([("ceilingHeight", "9.9000")]))</symbol>"
                 + "<field name=\"made-up-field\"/><name>Made-up form</name></form>")
+        if hasFloorTypes { floorTypeForms() }
         line(1, "</EmbeddedSymbols>")
         for (index, floor) in floors.enumerated() {
             self.floor(floor, position: index + 1)
         }
         line(0, "</plan>")
         return text
+    }
+
+    /// The forms of a plan with floor types: a room's, which another symbol shares, and a category's.
+    private mutating func floorTypeForms() {
+        func list(_ id: String, _ name: String, _ options: [(value: String, name: String)]) -> String {
+            "<field id=\"\(id)\" type=\"list\"><name language=\"en\">\(name)</name>"
+                + options.map {
+                    "<option value=\"\(escaped($0.value))\"><name language=\"en\">\(escaped($0.name))</name></option>"
+                }.joined() + "</field>"
+        }
+        line(
+            2,
+            "<form id=\"aaaa1111-2222-4333-8444-555566667777\" sortKey=\"1\"><symbol id=\"room\"/>"
+                + "<symbol id=\"made-up-other\"/>"
+                + "<field id=\"qfield_title.aaaa1111222243338444555566667777\" type=\"titleLabel\">"
+                + "<name language=\"en\">Example Section</name></field>"
+                + list(Self.floorTypeKey, "Floor Type", SyntheticMagicPlanExport.floorTypes)
+                + list(Self.conditionKey, "Made-up Condition", [("1", "Made-up Good"), ("2", "Made-up Worn")])
+                + "</form>")
+        line(
+            2,
+            "<form id=\"bbbb1111-2222-4333-8444-555566667777\" sortKey=\"2\"><category id=\"made-up-category\"/>"
+                + list("qcustomfield.bbbb1111q1", "Floor Type", [("Tile", "Tile")]) + "</form>")
     }
 
     private mutating func floor(_ floor: SyntheticMagicPlanExport.FloorSpec, position: Int) {
@@ -654,7 +705,12 @@ private struct Writer {
                     + "time=\"\(1_790_000_000 + counter)\">"
                     + "\(values([("length", number(point.distance(to: next)))]))</point>")
         }
-        if let ceiling = room.ceilingHeight { line(3, values([("ceilingHeight", number(ceiling))])) }
+        var own: [(String, String)] = []
+        if let ceiling = room.ceilingHeight { own.append(("ceilingHeight", number(ceiling))) }
+        if let floorType = room.floorType {
+            own += [(Self.floorTypeKey, floorType), (Self.conditionKey, "2")]
+        }
+        if !own.isEmpty { line(3, values(own)) }
         for (index, item) in room.items.enumerated() {
             line(3, self.item(item, instanceID: instanceIDs[index]))
         }
@@ -667,7 +723,9 @@ private struct Writer {
         for point in room.points {
             line(4, "<point interior_x=\"\(number(point.x + 0.3))\" interior_y=\"\(number(point.z + 0.3))\"/>")
         }
-        line(4, values([("ceilingHeight", "3.3000")]))
+        var earlier = [("ceilingHeight", "3.3000")]
+        if hasFloorTypes { earlier.append((Self.floorTypeKey, room.floorType == "Tile" ? "Concrete" : "Tile")) }
+        line(4, values(earlier))
         for (index, item) in room.items.enumerated() {
             line(4, self.item(item, instanceID: instanceIDs[index]))
         }

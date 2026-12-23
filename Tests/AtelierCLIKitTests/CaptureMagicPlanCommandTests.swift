@@ -370,6 +370,27 @@ struct CaptureMagicPlanCommandTests {
         }
     }
 
+    /// Each found room's floor type is printed; a closet written inside another room's file has none there.
+    @Test func theFloorTypesArePrinted() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try synthesize(into: directory, traps: true)
+        let rooms = try MagicPlanImporter(capturedAt: Date()).importPlan(
+            planXML: MagicPlanImporter.planData(at: directory)
+        ).rooms
+        let floors = rooms.map { found in
+            CaptureCommand.Magicplan.lines(found, stem: "made-up").filter { $0.hasPrefix("  Floor: ") }
+        }
+        #expect(
+            floors == [
+                ["  Floor: wood, from MagicPlan's 'Hardwood'"], ["  Floor: carpet, from MagicPlan's 'Carpet'"],
+                ["  Floor: tile, from MagicPlan's 'Tile'"], ["  Floor: concrete, from MagicPlan's 'Concrete'"],
+                ["  Floor: other, from MagicPlan's 'Made-up Cork'"], [], ["  Floor: wood, from MagicPlan's 'Decking'"],
+            ])
+        let inside = CaptureCommand.Magicplan.lines(rooms[3], stem: "made-up", insideRooms: ["Made-up Hall"])
+        #expect(!inside.contains { $0.hasPrefix("  Floor: ") })
+    }
+
     /// The pair with closets is a made-up suite of its own, so it takes no fixture room, no traps and no cabinets.
     @Test(arguments: [["--room", "bedroom-rect"], ["--traps"], ["--cabinets"]])
     func closetsWithAfterTakesNothingElse(other: [String]) throws {

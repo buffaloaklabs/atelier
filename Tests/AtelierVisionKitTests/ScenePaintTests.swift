@@ -49,6 +49,8 @@ struct ScenePaintTests {
         #expect(paint.walls == [])
         #expect(!paint.hasProposals)
         #expect(paint == .none)
+        let floor = SurfaceFinish(kind: .wood, source: .imported(from: .magicPlan, value: "Hardwood"))
+        #expect(ScenePaint.make(scene: try Self.scene(room: RoomSurfaces(floor: floor)), imageFiles: [:]) == .none)
     }
 
     @Test func aProposalsWallsPaintEveryWall() throws {

@@ -218,4 +218,24 @@ struct FinishFormTests {
         let imageOnly = SurfaceFinish(kind: .paint, source: .image, image: Self.image)
         #expect(try FinishForm(imageOnly).finish().get() == imageOnly)
     }
+
+    /// MagicPlan gives a floor's kind and no color: saved unchanged it is still MagicPlan's, and a color is only ever the
+    /// one a person gives (decision 1387).
+    @Test func anImportedFloorTypeGainsNoColor() throws {
+        for word in ["Hardwood", "Made-up Cork"] {
+            let imported = MagicPlanFloorTypes.finish(for: word)
+            #expect(imported.color == nil)
+            #expect(try FinishForm(imported).finish().get() == imported)
+            var form = FinishForm(imported)
+            form.l = "45"
+            form.a = "9"
+            form.b = "20"
+            let made = try form.finish().get()
+            #expect(made.source == .lab && made.color == LabColor(l: 45, a: 9, b: 20))
+            #expect(made.kind == imported.kind && made.name == imported.name)
+            form = FinishForm(imported)
+            form.lrv = "30"
+            #expect(try form.finish().get().color == nil)
+        }
+    }
 }

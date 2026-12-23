@@ -399,9 +399,10 @@ public enum RoomUpdateText {
             + Length.feetAndInches(conflict.new)
     }
 
-    /// Whose value stands of each that both sides changed, the closets' shapes after the numbers: "Kept yours for the
-    /// ceiling: yours 8′ 0″, MagicPlan's 8′ 2″ (<hint>)", `hint` saying how to choose MagicPlan's instead. Nothing is said
-    /// of a closet that is taken out, and "Kept neither for …" of one that stops the update, which the other answer may give a place.
+    /// Whose value stands of each that both sides changed, the floor and the closets' shapes after the numbers: "Kept
+    /// yours for the ceiling: yours 8′ 0″, MagicPlan's 8′ 2″ (<hint>)", `hint` saying how to choose MagicPlan's
+    /// instead. Nothing is said of a closet that is taken out, and "Kept neither for …" of one that stops the update,
+    /// which the other answer may give a place.
     public static func whoseStands(_ plan: RoomUpdatePlan, otherwise hint: String) -> [String] {
         func line(_ what: String, keepsOld: Bool, closetID: String?) -> String? {
             if let closetID, !plan.hasLiveConflicts(closetID) { return nil }
@@ -413,7 +414,10 @@ public enum RoomUpdateText {
             let closetID: String? = if case .closetCeiling(let id) = conflict.value { id } else { nil }
             return line(numbers(of: conflict, in: plan), keepsOld: conflict.keepsOld, closetID: closetID)
         }
-        return values
+        let floor = plan.floorConflict.flatMap {
+            line("the \(floorConflict($0))", keepsOld: $0.keepsOld, closetID: nil)
+        }
+        return values + (floor.map { [$0] } ?? [])
             + plan.closetConflicts.compactMap {
                 line(shape(of: $0, in: plan), keepsOld: $0.keepsOld, closetID: $0.closetID)
             }
@@ -422,12 +426,45 @@ public enum RoomUpdateText {
     static func kept(owners isOwners: Bool) -> String { " (\(isOwners ? "yours" : "MagicPlan's") kept)" }
 
     static func finishes(_ plan: RoomUpdatePlan) -> [String] {
+        let floor = plan.floorConflict.map { floorConflict($0) + kept(owners: $0.keepsOld) }
+        let parts = (floor.map { [$0] } ?? []) + finishesWithoutChoice(plan)
+        return parts.isEmpty ? ["none"] : parts
+    }
+
+    /// The lines of `finishes(_:)` the sheet shows beside its choice of a floor: MagicPlan's floor taken without a
+    /// question, then the finishes carried and dropped.
+    public static func finishesWithoutChoice(_ plan: RoomUpdatePlan) -> [String] {
         var parts: [String] = []
+        if let change = plan.floorChange, plan.floorConflict == nil { parts.append(floorChange(change)) }
         if !plan.finishesCarried.isEmpty { parts.append("carried: \(list(plan.finishesCarried))") }
         if !plan.finishesDropped.isEmpty {
             parts.append("dropped: " + plan.finishesDropped.map { "\($0.what) (\($0.why))" }.joined(separator: ", "))
         }
-        return parts.isEmpty ? ["none"] : parts
+        return parts
+    }
+
+    /// "floor: wood, from MagicPlan's 'Hardwood' (it was not set)", or "floor: from tile, MagicPlan's 'Tile', to wood,
+    /// MagicPlan's 'Hardwood'".
+    static func floorChange(_ change: FloorChange) -> String {
+        guard let old = change.old else {
+            return "floor: \(FinishText.fromMagicPlan(change.new) ?? FinishText.inWords(change.new)) (it was not set)"
+        }
+        return "floor: from \(FinishText.inWords(old)), to \(FinishText.inWords(change.new))"
+    }
+
+    /// The two answers of a floor's choice: "MagicPlan's wood ('Hardwood')" and "Yours: tile, Made-up Slate".
+    public static func floors(of conflict: FloorConflict) -> (magicPlans: String, yours: String) {
+        (magicPlansFloor(conflict.new), "Yours: \(FinishText.inWords(conflict.old, color: "your color"))")
+    }
+
+    /// "floor: yours tile, Made-up Slate; MagicPlan's wood ('Hardwood')".
+    private static func floorConflict(_ conflict: FloorConflict) -> String {
+        "floor: yours \(FinishText.inWords(conflict.old, color: "your color")); \(magicPlansFloor(conflict.new))"
+    }
+
+    private static func magicPlansFloor(_ finish: SurfaceFinish) -> String {
+        "MagicPlan's \(FinishText.kind(finish.kind).lowercased())"
+            + (FinishText.magicPlanWord(finish).map { " ('\($0)')" } ?? "")
     }
 
     /// Where a proposed feature lands (decision 1056): "near wall-4, 0′ 2″ from it, 4′ 2″ along it", or

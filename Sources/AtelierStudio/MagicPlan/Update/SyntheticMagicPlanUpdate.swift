@@ -18,7 +18,8 @@ import Foundation
 /// - the east window removed, and a door added in the east wall 3.0 m to 3.8 m down the page;
 /// - a fireplace on the north wall and a radiator under the west window, both named exactly by the table, and an
 ///   outlet among the wall items;
-/// - a sofa and an armchair, for the catalog.
+/// - a sofa and an armchair, for the catalog;
+/// - the floor type Hardwood in place of Tile, except with `cabinets` (decision 1390).
 ///
 /// With `cabinets`, the before plan also has three base cabinets along the south wall, and in the after plan one is where
 /// it was, one moved 1 m to stand beside it, one is gone, and a new one ends the run (decision 1375).
@@ -153,7 +154,10 @@ public enum SyntheticMagicPlanUpdate {
                 "armchair", width: 0.85, depth: 0.8, height: 0.95, at: local(minX + 1, minZ + 2),
                 uid: "a17e0104.00000104"),
         ]
-        if cabinets {
+        if !cabinets {
+            before.floorType = "Tile"
+            after.floorType = "Hardwood"
+        } else {
             // Along the south wall west of the jog, each 0.5 m wide with its center `x` along it.
             func cabinet(_ uid: String, x: Double, from corner: Vec2) -> SyntheticMagicPlanExport.FurnitureSpec {
                 .plain(

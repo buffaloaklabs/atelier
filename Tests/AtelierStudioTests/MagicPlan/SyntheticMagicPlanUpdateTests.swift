@@ -47,6 +47,19 @@ struct SyntheticMagicPlanUpdateTests {
         #expect(FurnitureImportPlan(furniture: furniture, catalog: []).additions.map(\.kind) == [.sofa, .armchair])
     }
 
+    /// The floor type changes in the plain pair; the pair with cabinets has none, as before (decision 1390).
+    @Test func thePlainPairChangesItsFloorType() throws {
+        let (before, after, _) = try rooms()
+        #expect(before.surfaces == RoomSurfaces(floor: MagicPlanFloorTypes.finish(for: "Tile")))
+        #expect(after.surfaces == RoomSurfaces(floor: MagicPlanFloorTypes.finish(for: "Hardwood")))
+        let pair = try SyntheticMagicPlanUpdate.pair(
+            of: try fixtureCatalog.room("living-rect").validated(), cabinets: true)
+        let suite = SyntheticMagicPlanUpdate.closetPair()
+        for export in [pair.before, pair.after, suite.before, suite.after] {
+            #expect(!export.planXML().contains("Floor Type"))
+        }
+    }
+
     @Test func theOutputIsTheSameEachTime() throws {
         let room = try fixtureCatalog.room("living-rect").validated()
         let first = try SyntheticMagicPlanUpdate.pair(of: room)

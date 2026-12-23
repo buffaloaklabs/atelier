@@ -43,13 +43,49 @@ public enum FinishText {
     }
 
     /// A finish beside its chip: "Wood · White oak", "Paint", "Paint · Chantilly Lace · image" when it shows an image
-    /// (decision 826), "Wood · White oak · tiled" when the image is tiled (decision 1190), or "Not set". The floor and
-    /// the walls read alike.
+    /// (decision 826), "Wood · White oak · tiled" when the image is tiled (decision 1190), "Wood · MagicPlan's 'Hardwood'"
+    /// for an imported floor type without a name (decision 1387), or "Not set". The floor and the walls read alike.
     public static func chip(_ finish: SurfaceFinish?) -> String {
         guard let finish else { return "Not set" }
-        let named = finish.name.map { "\(kind(finish.kind)) · \($0)" } ?? kind(finish.kind)
+        let label = finish.name ?? magicPlanWord(finish).map { "MagicPlan's '\($0)'" }
+        let named = label.map { "\(kind(finish.kind)) · \($0)" } ?? kind(finish.kind)
         guard let image = finish.image else { return named }
         return image.tile == nil ? "\(named) · image" : "\(named) · tiled"
+    }
+
+    /// A room's floor as MagicPlan gave it: "Floor: wood, from MagicPlan's 'Hardwood'" (decision 1387); `nil` for a floor
+    /// a person chose, or none.
+    public static func importedFloor(_ finish: SurfaceFinish?) -> String? {
+        finish.flatMap(fromMagicPlan).map { "Floor: \($0)" }
+    }
+
+    /// "wood, from MagicPlan's 'Hardwood'"; `nil` for a finish that is not MagicPlan's.
+    static func fromMagicPlan(_ finish: SurfaceFinish) -> String? {
+        magicPlanWord(finish).map { "\(kind(finish.kind).lowercased()), from MagicPlan's '\($0)'" }
+    }
+
+    /// A finish in a sentence, by its kind and its name or MagicPlan's word: "wood, White oak", "tile, MagicPlan's
+    /// 'Tile'" or "paint". A person's finish also says that it has a color, in the words of `color`, or an image: "wood,
+    /// with your color", "tile, Made-up Slate, with a color and an image". The color is never named.
+    static func inWords(_ finish: SurfaceFinish, color: String = "a color") -> String {
+        let kind = kind(finish.kind).lowercased()
+        if let word = magicPlanWord(finish) { return "\(kind), MagicPlan's '\(word)'" }
+        let has = [finish.color.map { _ in color }, finish.image.map { _ in "an image" }].compactMap { $0 }
+        return
+            ([kind, finish.name].compactMap { $0 } + (has.isEmpty ? [] : ["with \(has.joined(separator: " and "))"]))
+            .joined(separator: ", ")
+    }
+
+    /// Beside a chip whose finish has no color, so its kind's stands in (decision 1387); `nil` for one that has.
+    public static func usualColorNote(_ finish: SurfaceFinish?) -> String? {
+        guard let finish, finish.color == nil else { return nil }
+        return "Drawn in the kind's usual color, not a color anyone gave."
+    }
+
+    /// MagicPlan's word for a floor type still as it gave it; `nil` for any other finish.
+    static func magicPlanWord(_ finish: SurfaceFinish) -> String? {
+        guard case .imported(.magicPlan, let word) = finish.source else { return nil }
+        return word
     }
 
     /// What several features are finished in together: "Paint · Hale Navy", "Mixed" or "Not set" (decision 1377).

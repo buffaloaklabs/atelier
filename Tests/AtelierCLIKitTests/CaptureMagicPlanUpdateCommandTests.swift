@@ -277,6 +277,55 @@ struct CaptureMagicPlanUpdateCommandTests {
         #expect(abs(try otherHouse.store(forRoom: otherSlug).room().ceilingHeight - earlier - 0.05) < 1e-9)
     }
 
+    // MARK: The floor (decision 1388)
+
+    private func setFloor(_ floor: SurfaceFinish?, _ store: ProjectStore) throws {
+        let room = try store.room()
+        let answer = RoomAnswer.surfaces(floor.map { RoomSurfaces(floor: $0) })
+        try store.replaceRoom(
+            with: try room.answering(answer), expecting: room,
+            recording: HistoryEntry(timestamp: Date(), variant: "main", roomAnswer: answer, actor: .user))
+    }
+
+    private let slate = SurfaceFinish(kind: .tile, name: "Made-up Slate", source: .lab)
+
+    /// MagicPlan's own floor follows the plan, and a dry run says so and writes nothing.
+    @Test func magicPlansFloorFollowsThePlan() throws {
+        let (directory, house, slug) = try setUp()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try house.store(forRoom: slug)
+        let change = "  Finishes  floor: from tile, MagicPlan's 'Tile', to wood, MagicPlan's 'Hardwood'"
+        let earlier = try snapshot(house.url)
+        #expect(try printed(directory, ["--dry-run"]).contains(change))
+        #expect(try snapshot(house.url) == earlier)
+        #expect(try printed(directory, []).contains(change))
+        #expect(try store.room().surfaces?.floor == MagicPlanFloorTypes.finish(for: "Hardwood"))
+    }
+
+    @Test(arguments: [false, true]) func yourFloorStaysUnlessTakeMagicplan(takes: Bool) throws {
+        let (directory, house, slug) = try setUp()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try house.store(forRoom: slug)
+        try setFloor(slate, store)
+        let flags = takes ? ["--take-magicplan"] : []
+        let floors = "floor: yours tile, Made-up Slate; MagicPlan's wood ('Hardwood')"
+        let expected = [
+            "  Finishes  \(floors) (\(takes ? "MagicPlan's" : "yours") kept)",
+            takes
+                ? "  Kept MagicPlan's for the \(floors)"
+                : "  Kept yours for the \(floors) (--take-magicplan takes MagicPlan's)",
+        ]
+        let earlier = try snapshot(house.url)
+        let dry = try printed(directory, ["--dry-run"] + flags)
+        #expect(expected.allSatisfy(dry.contains), "\(dry)")
+        #expect(try snapshot(house.url) == earlier)
+        let lines = try printed(directory, flags)
+        #expect(expected.allSatisfy(lines.contains), "\(lines)")
+        #expect(try store.room().surfaces?.floor == (takes ? MagicPlanFloorTypes.finish(for: "Hardwood") : slate))
+        // The same plan again says nothing of it.
+        #expect(!(try printed(directory, flags)).contains { $0.contains("Made-up Slate; ") })
+    }
+
     // MARK: Closets (decision 1464)
 
     /// A made-up suite's before and after plans, the after one changed by `change`, and a house holding the suite with

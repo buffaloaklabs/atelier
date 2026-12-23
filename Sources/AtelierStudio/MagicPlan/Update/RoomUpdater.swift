@@ -174,15 +174,18 @@ public enum RoomUpdater {
     }
 
     /// What MagicPlan said at the newest import that added or updated the room `slug`, other than `recordID`: its found
-    /// room as imported, which an update leaves as it is (decision 1052).
+    /// room as imported, which an update leaves as it is (decision 1052), and the floor of the newest that has one
+    /// (decision 1388).
     static func previousImport(of slug: String, excluding recordID: String, library: ImportLibrary) -> PreviousImport? {
         // Only a MagicPlan import says what MagicPlan said (decision 1080).
-        for record in library.records().records where record.id != recordID && record.kind == .magicPlan {
-            guard let found = record.rooms.first(where: { $0.status.slug == slug }) else { continue }
-            let added = if case .added = found.status { true } else { false }
-            return PreviousImport(room: found.magicPlanRoom, sharesIDs: added)
-        }
-        return nil
+        let imported = library.records().records
+            .filter { $0.id != recordID && $0.kind == .magicPlan }
+            .compactMap { record in record.rooms.first { $0.status.slug == slug } }
+        guard let newest = imported.first else { return nil }
+        let added = if case .added = newest.status { true } else { false }
+        return PreviousImport(
+            room: newest.magicPlanRoom, sharesIDs: added,
+            floor: imported.lazy.compactMap { $0.magicPlanRoom.surfaces?.floor }.first)
     }
 
     /// Every ID of a wall, opening or feature that the room's variants name, valid or not, and that the room's earlier

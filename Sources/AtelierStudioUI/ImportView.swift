@@ -524,6 +524,11 @@
                 Text(FoundRoomRow.summary(found, closetSize: closetSize))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let floor = FinishText.importedFloor(found.room.surfaces?.floor) {
+                    Text(floor)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if let closetOf {
                     Text(closetOf)
                         .font(.caption)
@@ -676,6 +681,13 @@
                         + "the bottom of the opening, and a height from there to its top.")
             }
             section("ANSWERED", rows: state.checklist.answered, numbered: false, note: nil)
+            if let floor = ChecklistView.floorLine(state.room) {
+                Text(floor)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+            }
             if !state.checklist.atCeiling.isEmpty {
                 section(
                     "AT THE CEILING", rows: state.checklist.atCeiling, numbered: false,
@@ -683,6 +695,11 @@
                         + "or set the room's highest point.")
             }
             HouseCoveringsCard(model: model, state: state)
+        }
+
+        /// The room's floor while it is still MagicPlan's, which asks nothing (decision 1387).
+        static func floorLine(_ room: Room) -> String? {
+            FinishText.importedFloor(room.surfaces?.floor)
         }
 
         /// Writes an answer; a closet's go by their own paths, which refuse to remove one that holds items and take a

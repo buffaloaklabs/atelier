@@ -19,10 +19,17 @@ struct UpdateTestHouse {
     var store: ProjectStore { get throws { try house.store(forRoom: slug) } }
 
     /// The house, with the sample layouts when `layouts`, and the after plan imported when `importAfter`.
-    static func make(layouts: Bool = true, importAfter: Bool = true) throws -> UpdateTestHouse {
+    /// `floorTypes` replaces the two plans' floor types.
+    static func make(
+        layouts: Bool = true, importAfter: Bool = true, floorTypes: (before: String?, after: String?)? = nil
+    ) throws -> UpdateTestHouse {
         let directory = FileManager.default.temporaryDirectory.appending(path: "update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let pair = try SyntheticMagicPlanUpdate.pair(of: try fixtureCatalog.room("living-rect").validated())
+        var pair = try SyntheticMagicPlanUpdate.pair(of: try fixtureCatalog.room("living-rect").validated())
+        if let floorTypes {
+            pair.before.floors[0].rooms[0].floorType = floorTypes.before
+            pair.after.floors[0].rooms[0].floorType = floorTypes.after
+        }
         try pair.before.write(to: directory.appending(path: "before"))
         try pair.after.write(to: directory.appending(path: "after"))
         let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "Made-up House")

@@ -8,6 +8,8 @@ import Foundation
 /// Only a `floorRoom`'s direct children are read: the file repeats each room inside its `aggregationLastValidRoom`. A
 /// `<values>` belongs to the element it sits directly in, so the values of a point, a wire's symbol instance, the plan's
 /// root or `EmbeddedSymbols` are never taken for a floor's or a room's. Unknown elements and attributes are ignored.
+/// Of `EmbeddedSymbols`, only the list fields of the forms MagicPlan shows for a room are read, to find the floor type
+/// (decision 1385), and of a room's values only its ceiling height and that field's are kept.
 /// `<furniture>` is read only as a direct child of a `<floor>` or a `<floorRoom>`, for the furniture import (decision 571).
 struct MagicPlanPlanFile: Sendable {
     struct Floor: Sendable, Equatable {
@@ -88,6 +90,9 @@ struct MagicPlanPlanFile: Sendable {
         var ceilingProblem: String?
         /// The `<furniture>` direct children, in file order (decision 571).
         var furniture: [Furniture] = []
+        /// The room's choice in MagicPlan's floor type list, in the list's words (decision 1385); `nil` when it has
+        /// none. Not the floor's `floorType`, which is the building level.
+        var floorTypeWord: String?
     }
 
     struct WallItem: Sendable, Equatable {
@@ -116,6 +121,8 @@ struct MagicPlanPlanFile: Sendable {
     var floors: [Floor]
     /// Plan-wide values that could not be read.
     var problems: [String]
+    /// The list the rooms' floor types are chosen from (decision 1385); `nil` when the plan has none.
+    var floorTypeField: MagicPlanFloorTypes.Field?
 
     init(data: Data) throws(MagicPlanPlanFileError) {
         let reader = Reader()
@@ -135,6 +142,14 @@ struct MagicPlanPlanFile: Sendable {
         exteriorWallWidth = reader.exteriorWallWidth
         floors = reader.floors
         problems = reader.problems
+        // The forms may stand before the floors or after them.
+        floorTypeField = MagicPlanFloorTypes.field(among: reader.roomFields)
+        if let field = floorTypeField {
+            let words = field.words
+            for (floor, room, values) in reader.roomValues {
+                floors[floor].rooms[room].floorTypeWord = MagicPlanFloorTypes.word(for: values[field.id], among: words)
+            }
+        }
     }
 }
 
@@ -184,6 +199,10 @@ private final class Reader: NSObject, XMLParserDelegate {
     var floors: [MagicPlanPlanFile.Floor] = []
     var problems: [String] = []
     var error: MagicPlanPlanFileError?
+    /// The list fields of the forms with a `<symbol id="room"/>`, in file order.
+    var roomFields: [MagicPlanFloorTypes.Field] = []
+    /// The values of each room that has any, by the room's place in `floors`.
+    var roomValues: [(floor: Int, room: Int, values: [String: String])] = []
 
     private var path: [String] = []
     private var instanceID: String?
@@ -191,6 +210,12 @@ private final class Reader: NSObject, XMLParserDelegate {
     private var text = ""
     private var room: MagicPlanPlanFile.Room?
     private var collectingLabel = false
+    private var collectingName = false
+    private var nameIsEnglish = false
+    private var values: [String: String] = [:]
+    private var formFields: [MagicPlanFloorTypes.Field] = []
+    private var formIsForRooms = false
+    private var field: MagicPlanFloorTypes.Field?
 
     func parser(
         _ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
@@ -237,7 +262,22 @@ private final class Reader: NSObject, XMLParserDelegate {
             ["plan", "floor", "floorRoom", "values", "value"]:
             valueKey = attributes["key"]
             text = ""
+        case ["plan", "EmbeddedSymbols", "form"]:
+            formFields = []
+            formIsForRooms = false
+        case ["plan", "EmbeddedSymbols", "form", "symbol"]:
+            if attributes["id"] == "room" { formIsForRooms = true }
+        case ["plan", "EmbeddedSymbols", "form", "field"]:
+            if attributes["type"] == "list", let id = attributes["id"] { field = MagicPlanFloorTypes.Field(id: id) }
+        case ["plan", "EmbeddedSymbols", "form", "field", "option"]:
+            field?.options.append(MagicPlanFloorTypes.Field.Option(value: attributes["value"] ?? ""))
+        case ["plan", "EmbeddedSymbols", "form", "field", "name"],
+            ["plan", "EmbeddedSymbols", "form", "field", "option", "name"]:
+            collectingName = field != nil
+            nameIsEnglish = attributes["language"] == "en"
+            text = ""
         case ["plan", "floor", "floorRoom"]:
+            values = [:]
             var problems: [String] = []
             let x = number(attributes, "x", in: "floorRoom", problems: &problems) ?? 0
             let y = number(attributes, "y", in: "floorRoom", problems: &problems) ?? 0
@@ -284,8 +324,15 @@ private final class Reader: NSObject, XMLParserDelegate {
         }
     }
 
+    /// The `<name>` just read or `current`: of a name in several languages the English one counts, as the floor type
+    /// table's words are English, else the first; a blank one never does.
+    private func betterName(than current: String?) -> String? {
+        guard MagicPlanFloorTypes.oneLine(text) != nil else { return current }
+        return nameIsEnglish ? text : current ?? text
+    }
+
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if valueKey != nil || collectingLabel { text += string }
+        if valueKey != nil || collectingLabel || collectingName { text += string }
     }
 
     func parser(
@@ -314,6 +361,7 @@ private final class Reader: NSObject, XMLParserDelegate {
             }
             valueKey = nil
         case ["plan", "floor", "floorRoom", "values", "value"]:
+            if let valueKey { values[valueKey] = text }
             if valueKey == "ceilingHeight" {
                 let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 room?.ceilingHeight = Double(value).flatMap(positive)
@@ -329,8 +377,28 @@ private final class Reader: NSObject, XMLParserDelegate {
             room?.label = label.isEmpty ? nil : label
             collectingLabel = false
         case ["plan", "floor", "floorRoom"]:
-            if let room, !floors.isEmpty { floors[floors.count - 1].rooms.append(room) }
+            if let room, !floors.isEmpty {
+                floors[floors.count - 1].rooms.append(room)
+                if !values.isEmpty {
+                    roomValues.append((floors.count - 1, floors[floors.count - 1].rooms.count - 1, values))
+                }
+            }
             room = nil
+        case ["plan", "EmbeddedSymbols", "form", "field", "name"]:
+            let name = betterName(than: field?.name)
+            field?.name = name
+            collectingName = false
+        case ["plan", "EmbeddedSymbols", "form", "field", "option", "name"]:
+            if let last = field?.options.indices.last {
+                let name = betterName(than: field?.options[last].name)
+                field?.options[last].name = name
+            }
+            collectingName = false
+        case ["plan", "EmbeddedSymbols", "form", "field"]:
+            if let field { formFields.append(field) }
+            field = nil
+        case ["plan", "EmbeddedSymbols", "form"]:
+            if formIsForRooms { roomFields += formFields }
         case ["plan", "floor"]:
             // Once every instance of the floor is read, wherever it stands.
             guard let floor = floors.indices.last else { break }

@@ -76,9 +76,10 @@ final class USDExporterFinishTests {
         #expect(binding(stage, "/Room/Floor") == "/Room/Looks/Floor")
     }
 
-    @Test func aFinishWithoutColorUsesItsKindsDefault() throws {
+    @Test(arguments: [FinishSource.lab, .imported(from: .magicPlan, value: "Hardwood")])
+    func aFinishWithoutColorUsesItsKindsDefault(source: FinishSource) throws {
         var (room, layout) = try livingRect()
-        room.surfaces = RoomSurfaces(floor: SurfaceFinish(kind: .wood, source: .lab))
+        room.surfaces = RoomSurfaces(floor: SurfaceFinish(kind: .wood, source: source))
         let (_, stage) = try export(room, layout)
         let color: USDValue.Vec3f = try #require(input(stage, "Floor", "diffuseColor"))
         let linear = SurfaceKind.wood.defaultColor.linearSRGB
