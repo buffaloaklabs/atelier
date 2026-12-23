@@ -329,7 +329,7 @@ struct PlaybookPromptTests {
 
     /// `room` with a made-up finish of its own on every wall, a tiled image on the floor and one wall, and a shade under
     /// a drapery on every opening that takes one, each typed text as long as validation lets it be; and its notes, with
-    /// a color sampled for each image: the longest appearance a prompt of the room may carry.
+    /// a color sampled for each image: the longest finishes and coverings a room can have, with no kept pieces.
     private func dressed(_ room: Room) throws -> (room: Room, notes: AppearanceNotes) {
         func text(_ words: String, _ length: Int) -> String {
             String(String(repeating: "\(words) ", count: length).prefix(length - 1)) + "x"
