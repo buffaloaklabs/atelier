@@ -312,6 +312,39 @@
             #expect(model.roomUpdate?.review == nil && model.roomUpdate?.isChecking == false)
         }
 
+        /// Find Built-Ins, the closet sheet and the Add sheet are never up together, whichever opened first.
+        @Test func findBuiltInsHoldsTheClosetAndAddSheetsOffAndIsHeldByThem() async throws {
+            let (model, slug, recordID) = try addedWithoutCabinets()
+            await model.waitForBuiltInsProblems()
+            model.selectRoom(slug)
+            await model.waitForVariants()
+            model.openClosetSheet()
+            #expect(model.closetSheet != nil)
+            model.findBuiltIns(inRoom: slug)
+            #expect(model.roomUpdate == nil)
+            model.closeClosetSheet()
+            model.findBuiltIns(inRoom: slug)
+            #expect(model.roomUpdate != nil)
+            model.openClosetSheet()
+            #expect(model.closetSheet == nil)
+            await model.waitForRoomUpdate()
+            model.cancelRoomUpdate()
+
+            model.openImport(recordID)
+            model.openAddRoomForm(0)
+            #expect(model.addRoomForm != nil && model.isPresentingSheet && !model.editMenuReachesLayout)
+            model.findBuiltIns(inRoom: slug)
+            #expect(model.roomUpdate == nil)
+            model.addRoomForm = nil
+            await model.waitForBuiltInsProblems()
+            model.findBuiltIns(inRoom: slug)
+            #expect(model.roomUpdate != nil)
+            model.openAddRoomForm(0)
+            #expect(model.addRoomForm == nil)
+            await model.waitForRoomUpdate()
+            model.cancelRoomUpdate()
+        }
+
         @Test func findBuiltInsOpensTheReviewOverTheStoredPlan() async throws {
             let (model, slug, _) = try addedWithoutCabinets()
             await model.waitForBuiltInsProblems()

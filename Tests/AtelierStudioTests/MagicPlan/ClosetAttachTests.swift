@@ -122,6 +122,80 @@ struct ClosetAttachTests {
             stored.rooms[0].log.entries.last?.message == "Closet was not attached: The room has no 'door-9'.")
     }
 
+    // MARK: A closet lower than its door (decision 1430)
+
+    /// An import from before the check may still propose a low closet: adding its room leaves it out in words, and
+    /// attaching it refuses.
+    @Test func aProposalLowerThanItsDoorIsRefusedInWords() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        var record = try create(ClosetSamples.hallPlan(), in: setup)
+        record.rooms[0].adjoining?[0].closet.ceilingHeight = 1.9
+        try setup.library.save(record)
+        let (added, notAttached, _) = try setup.library.addReporting(
+            0, of: record.id, name: "Upper Hall", ceilingHeight: 2.5, roomType: .other, closets: nil)
+        let store = try setup.house.store(forRoom: added.slug)
+        #expect(try store.room().closets == nil)
+        // The log keeps meters; what a person reads has none.
+        let said = try #require(notAttached.first)
+        #expect(said.hasPrefix("Closet was not attached: The ceiling has to be at least as high as the top of "))
+        #expect(said.hasSuffix("(6′ 8½″). If the door's height is wrong, correct that instead."))
+        let note = try setup.library.record(record.id).rooms[0].log.entries.last?.message
+        #expect(note?.hasPrefix("Closet was not attached: ") == true)
+        let words = "is 1.90 m, below the top of opening"
+        #expect(note?.contains(words) == true)
+        #expect {
+            try setup.library.attach(1, of: record.id, toRoom: added.slug, at: date)
+        } throws: { error in
+            (error as? ImportLibraryError)?.description.hasSuffix(
+                "(6′ 8½″). If the door's height is wrong, correct that instead.") == true
+        }
+        #expect(try store.room().closets == nil && store.history().isEmpty)
+    }
+
+    /// A house room too low for its neighbor's door is still listed, so attaching it says why it cannot be a closet
+    /// there; one stored so already can still have its attachment recorded.
+    @Test func aHouseRoomLowerThanTheDoorIsListedAndRefusedInWords() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try create(ClosetSamples.hallPlan(), in: setup)
+        let hall = try addHall(record, in: setup, closets: [])
+        let closet = try addCloset(record, in: setup)
+        // The owner measured the hall's side of the door taller than the closet, 2.4 m.
+        let store = try setup.house.store(forRoom: hall.slug)
+        let doorID = try #require(record.rooms[0].adjoining?.first?.closet.openingIDs.first)
+        let measured = RoomAnswer.measurement(openingID: doorID, sillHeight: nil, height: 2.45)
+        let before = try store.room()
+        try store.replaceRoom(
+            with: try before.answering(measured), expecting: before,
+            recording: HistoryEntry(timestamp: date, variant: "main", roomAnswer: measured, actor: .user))
+        let candidate = try #require(candidates(closet, in: setup).first)
+        #expect(candidate.parentSlug == hall.slug && candidate.closet.ceilingHeight == 2.4)
+        func attach() throws(ImportLibraryError) -> HouseClosetAttach.Outcome {
+            try HouseClosetAttach.attach(
+                closet, to: candidate, removingRoom: false, house: setup.house, imports: setup.library,
+                trash: trash(in: setup), at: date)
+        }
+        #expect {
+            try attach()
+        } throws: { error in
+            (error as? ImportLibraryError)?.description
+                == "The closet was not attached: The ceiling has to be at least as high as the top of \(doorID) "
+                + "(8′ ½″). If the door's height is wrong, correct that instead."
+        }
+        let bare = try store.room()
+        #expect(bare.closets == nil)
+
+        // As a build from before the check attached it, its record never saved.
+        let answer = RoomAnswer.addCloset(candidate.closet, door: nil)
+        try store.replaceRoom(
+            with: try bare.applying(answer).validated(), expecting: bare,
+            recording: HistoryEntry(timestamp: date, variant: "main", roomAnswer: answer, actor: .user))
+        #expect(candidates(closet, in: setup).map(\.parentSlug) == [hall.slug])
+        #expect(try attach() == .init(closetID: "closet-1", removed: false, warnings: []))
+        #expect(try setup.library.record(record.id).rooms[1].attachments?.map(\.closetID) == ["closet-1"])
+    }
+
     @Test func aRecordWithoutAttachmentsKeepsItsVersion() throws {
         let setup = try setUp()
         defer { setup.remove() }
@@ -248,6 +322,31 @@ struct ClosetAttachTests {
         let stored = try setup.library.record(record.id)
         #expect(stored.rooms[closetIndex].attachments == [attachment])
         #expect(stored.rooms[closetIndex].status == .pending)
+    }
+
+    /// A layout of the house room still ignores a finding of a closet since removed, whose ID the new one must not take
+    /// (decision 1432).
+    @Test func attachingAfterARemovalSkipsTheIgnoredClosetsID() throws {
+        let setup = try setUp()
+        defer { setup.remove() }
+        let record = try traps(in: setup)
+        let closetIndex = try index("Closet", in: record)
+        let hall = try addHall(record, in: setup, closets: [])
+        let store = try setup.house.store(forRoom: hall.slug)
+        let variant = try store.manifest().activeVariant
+        var layout = try store.layout(variant: variant)
+        let ignore = IgnoredFinding(
+            identity: FindingIdentity(
+                ruleID: "doorApproachClear", key: "", itemIDs: [], openingIDs: ["door-6"], featureIDs: [],
+                closetID: "closet-1"),
+            ignoredAt: date)
+        layout.ignoredFindings = [ignore]
+        try store.save(layout: layout, variant: variant)
+        let attachment = try setup.library.attach(closetIndex, of: record.id, toRoom: hall.slug, at: date)
+        #expect(attachment.closetID == "closet-2")
+        #expect(try store.room().closets?.map(\.id) == ["closet-2"])
+        #expect(try setup.library.record(record.id).rooms[closetIndex].attachments == [attachment])
+        #expect(try store.layout(variant: variant).ignoredFindings == [ignore])
     }
 
     /// The hall was added from an earlier plan. The newer one makes it 0.5 m longer to the west, which moves its origin,

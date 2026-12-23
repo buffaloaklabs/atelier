@@ -463,7 +463,25 @@ struct ClosetIgnoreTests {
         #expect(refused.first?.message.contains("the closet 'closet-9', which is not in the room") == true)
     }
 
-    /// Removing the closet leaves its ignore dormant, and the layout still validates; attaching it again brings it back.
+    // MARK: - A new closet's ID (decision 1432)
+
+    @Test func aNewClosetSkipsAnIDAnIgnoreStillNames() throws {
+        let hall = ClosetSamples.hall()
+        let added = try hall.answering(
+            .addCloset(ClosetSamples.hallCloset(), door: nil), reservingClosetIDs: ["closet-1"])
+        #expect(added.closets?.map(\.id) == ["closet-2"])
+        // A reserved ID and one in use are both skipped.
+        #expect(added.nextClosetID(reserving: ["closet-1", "closet-3"]) == "closet-4")
+        #expect(added.nextClosetID == "closet-1")
+    }
+
+    @Test func withNothingReservedANewClosetTakesTheLowestFreeID() throws {
+        let added = try ClosetSamples.hall().answering(.addCloset(ClosetSamples.hallCloset(), door: nil))
+        #expect(added.closets?.map(\.id) == ["closet-1"])
+    }
+
+    /// Removing the closet leaves its ignore dormant, and the layout still validates. The closet added again under its
+    /// old ID has the ignore back; under a new one, with the old reserved, the ignore stays dormant.
     @Test func anIgnoreOnARemovedClosetStaysDormant() throws {
         let room = try Self.hall()
         let layout = try Self.ignoring(Self.layout([Self.inFirst]), in: room) { $0.ruleID == "doorApproachClear" }
@@ -476,6 +494,10 @@ struct ClosetIgnoreTests {
         wider.ceilingHeight = 2.3
         let again = try PreparedRoom(without.room.answering(.addCloset(wider, door: nil)))
         #expect(Self.report(again, kept).ignores?.map(\.outcome) == [.ignored])
+        let renamed = try PreparedRoom(
+            without.room.answering(.addCloset(wider, door: nil), reservingClosetIDs: ["closet-1"]))
+        #expect(renamed.room.closets?.map(\.id) == ["closet-2", "closet-3"])
+        #expect(Self.report(renamed, kept).ignores == [])
         let changed = try PreparedRoom(room.room.answering(.setCloset(wider)))
         #expect(Self.report(changed, kept).ignores?.map(\.outcome) == [.ignored])
     }

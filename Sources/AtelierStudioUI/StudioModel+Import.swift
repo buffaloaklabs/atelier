@@ -43,7 +43,7 @@
             !isDragging && repairProposal == nil && improvementProposal == nil && mode != .compareAll
                 && !isReadingImport && piecePicker == nil && pieceSheet == nil && !showsStyleGallery
                 && sendState == nil && finishSheet == nil && coveringSheet == nil
-                && closetAttachRequest == nil
+                && closetAttachRequest == nil && closetSheet == nil
         }
 
         var importLibrary: ImportLibrary { ImportLibrary(house: house) }
@@ -108,9 +108,11 @@
             importFurniture?.isShown = false
         }
 
-        /// Opens Add to House… for the found room `index`.
+        /// Opens Add to House… for the found room `index`; nothing while another sheet is up.
         func openAddRoomForm(_ index: Int) {
-            guard let rooms = importReview?.record.rooms, rooms.indices.contains(index) else { return }
+            guard let rooms = importReview?.record.rooms, rooms.indices.contains(index), !isPresentingSheet else {
+                return
+            }
             addRoomForm = AddRoomForm(index: index, found: rooms[index])
         }
 
@@ -263,7 +265,12 @@
             do {
                 answered = try state.room.answering(answer)
             } catch {
-                notice = Notice(message: error.description)
+                // A closet's ceiling, from its To Measure row, in words with no path and no meters (decision 1430).
+                let words =
+                    if case .setCloset(let closet) = answer {
+                        ClosetText.refusal(error, of: closet, in: state.room)
+                    } else { error.description }
+                notice = Notice(message: words)
                 return
             }
             await waitForQueuedCommits()
@@ -394,6 +401,7 @@
             importReview = nil
             annotation = nil
             addRoomForm = nil
+            closeClosetSheet()
             importEntryRoom = nil
             if let slug, slug != selectedRoom, rooms.contains(where: { $0.id == slug }) {
                 selectRoom(slug)
@@ -427,7 +435,7 @@
         }
 
         /// The variant an answer's history line names: the one edited when the room is open, else the manifest's.
-        private func activeVariant(ofRoom slug: String, store: ProjectStore) -> String {
+        func activeVariant(ofRoom slug: String, store: ProjectStore) -> String {
             if selectedRoom == slug, let activeVariant { return activeVariant }
             return (try? store.manifest().activeVariant) ?? "main"
         }

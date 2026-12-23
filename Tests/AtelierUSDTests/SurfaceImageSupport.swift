@@ -37,8 +37,10 @@ func madeUpTile(width: Double, height: Double, directionDegrees: Double? = nil) 
 
 /// The material a prim is bound to, as a path.
 func binding(_ stage: USDStage, _ path: String) -> String? {
-    stage.prim(at: USDLayer.Path(path)).relationship(named: USDToken("material:binding")).targets.first
-        .map { "\($0)" }
+    let prim = stage.prim(at: USDLayer.Path(path))
+    // USDKit traps when a prim that is not there is read, which would end every other test's run.
+    guard prim.isValid else { return nil }
+    return prim.relationship(named: USDToken("material:binding")).targets.first.map { "\($0)" }
 }
 
 /// A mesh's faces in its own frame: corners, their texture coordinates and the first corner's normal, by face.
@@ -50,6 +52,7 @@ struct MeshFaces {
 
 func faces(_ stage: USDStage, _ path: String) throws -> MeshFaces {
     let prim = stage.prim(at: USDLayer.Path(path))
+    try #require(prim.isValid, "there is no prim at \(path)")
     let points: USDArray<USDValue.Vec3f> = try #require(prim.attribute(named: USDToken("points")).value())
     let normals: USDArray<USDValue.Vec3f> = try #require(prim.attribute(named: USDToken("normals")).value())
     let counts: USDArray<Int32> = try #require(prim.attribute(named: USDToken("faceVertexCounts")).value())

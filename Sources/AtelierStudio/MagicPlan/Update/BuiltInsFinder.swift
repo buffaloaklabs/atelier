@@ -98,17 +98,59 @@ public enum BuiltInsFinder {
                 || earlier.contains(where: { $0.roomUpdate?.importID == line.importID }),
             line.beforeFile.hasPrefix("room-before-"), !line.beforeFile.contains("/"),
             let data = try? SourceFile.read(store.url.appending(path: line.beforeFile)).data,
-            var replayed = try? ContractCoding.decoder.decode(Room.self, from: data).validated()
+            let kept = try? ContractCoding.decoder.decode(Room.self, from: data).validated()
         else { return false }
-        for entry in later {
-            if let answer = entry.roomAnswer {
-                guard let answered = try? replayed.answering(answer) else { return false }
-                replayed = answered
-            } else if let change = entry.roomTypeChange {
-                replayed.roomType = change.to
+        return replays(later, on: kept, giving: room)
+    }
+
+    /// Whether the answers and type changes of `lines`, given to `kept` in order, make `room`. An `addCloset` line does
+    /// not hold the ID the room gave the closet, which skips those the layouts' ignored findings named that day (decision
+    /// 1432), so each ID the closet may have is tried: the lowest free one, and those `room` or a later line names. An
+    /// answer is not asked again what was not asked when it was given, as a closet's ceiling was not before decision 1430.
+    private static func replays(_ lines: ArraySlice<HistoryEntry>, on kept: Room, giving room: Room) -> Bool {
+        var named = Set((room.closets ?? []).map(\.id))
+        for line in lines {
+            switch line.roomAnswer {
+            case .setCloset(let closet): named.insert(closet.id)
+            case .removeCloset(let closetID): named.insert(closetID)
+            default: break
             }
         }
-        return replayed == room
+        // Too many closets to try every order of leave the line undecided.
+        let most = 100
+        var possible = [kept]
+        for line in lines {
+            if let answer = line.roomAnswer {
+                var answered: [Room] = []
+                for before in possible {
+                    for reserved in reservations(for: answer, in: before, named: named) {
+                        guard let after = try? before.applying(answer, reservingClosetIDs: reserved).validated(),
+                            !answered.contains(after)
+                        else { continue }
+                        answered.append(after)
+                    }
+                    guard answered.count <= most else { return false }
+                }
+                possible = answered
+            } else if let change = line.roomTypeChange {
+                for index in possible.indices { possible[index].roomType = change.to }
+            }
+        }
+        return possible.contains(room)
+    }
+
+    /// The IDs to reserve so that a closet `answer` adds takes, in turn, the lowest free ID and each one of `named` that
+    /// is free; none to reserve for any other answer.
+    private static func reservations(for answer: RoomAnswer, in room: Room, named: Set<String>) -> [Set<String>] {
+        guard case .addCloset = answer else { return [[]] }
+        let lowest = room.nextClosetID
+        var reservations: [Set<String>] = [[]]
+        for id in named.subtracting([lowest]).sorted() {
+            guard let number = Int(id.dropFirst("closet-".count)), (2...999).contains(number) else { continue }
+            let below = Set((1..<number).map { "closet-\($0)" })
+            if room.nextClosetID(reserving: below) == id { reservations.append(below) }
+        }
+        return reservations
     }
 
     /// The record `id`, or why it cannot be read.

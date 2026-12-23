@@ -276,6 +276,44 @@
             #expect(model.finishSheet == opened)
         }
 
+        /// The finish sheet and the closet sheet are never up together, whichever opened first (decision 1440).
+        @Test func theFinishSheetAndTheClosetSheetHoldEachOtherOff() async throws {
+            let model = try await open()
+            let cabinets = try row("baseCabinet", in: model)
+            model.openClosetSheet()
+            #expect(model.closetSheet != nil && !model.canChangeFinishes && !model.editMenuReachesLayout)
+            model.openBuiltInFinishSheet(row: cabinets)
+            model.openFinishSheet(.room, .walls)
+            #expect(model.finishSheet == nil)
+            model.closeClosetSheet()
+            #expect(model.canChangeFinishes && model.editMenuReachesLayout)
+            model.openBuiltInFinishSheet(row: cabinets)
+            #expect(model.finishSheet != nil && !model.editMenuReachesLayout)
+            model.openClosetSheet()
+            #expect(model.closetSheet == nil)
+            model.closeFinishSheet()
+        }
+
+        /// A finish saved, then a closet: two answers, two lines, and the room holds both.
+        @Test func aFinishThenAClosetAreBothSaved() async throws {
+            let model = try await open()
+            let store = try house.store(forRoom: "dining-cabinets")
+            let lines = try store.history().count
+            model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
+            let scope = try openScope(model)
+            await model.saveBuiltInFinish(sage, scope: scope)
+            model.openClosetSheet()
+            let form = ClosetSheet.form(for: try #require(model.closetSheet))
+            let room = try #require(model.closetSheet?.room)
+            #expect(form.blockedDoorNote(in: room) == nil)
+            #expect(await model.saveCloset(try #require(form.answer(in: room))))
+            let stored = try store.room()
+            #expect(stored.closets?.map(\.id) == ["closet-1"])
+            #expect(scope.featureIDs.allSatisfy { stored.fixedFeature($0)?.bodyFinish == sage })
+            #expect(stored.fixedFeatures == room.fixedFeatures && stored == model.session?.room.room)
+            #expect(try store.history().count == lines + 2)
+        }
+
         /// Save compares the room on disk with the features the sheet opened over, not with the room the window holds by
         /// then.
         @Test func aSaveIsHeldAgainstTheFinishesTheSheetOpenedOver() async throws {

@@ -227,12 +227,15 @@ public struct ImportLibrary: Sendable {
         }
         let attaching = Self.attaching(proposals, to: room)
         room = attaching.room
-        let notAttached = attaching.refused.map { refusal in
-            ClosetText.notAttached(
-                refusal.proposal.closet.name ?? record.name(ofRoom: refusal.proposal.foundIndex),
-                reason: refusal.reason)
+        func notAttached(_ reason: KeyPath<RefusedCloset, String>) -> [String] {
+            attaching.refused.map { refusal in
+                ClosetText.notAttached(
+                    refusal.proposal.closet.name ?? record.name(ofRoom: refusal.proposal.foundIndex),
+                    reason: refusal[keyPath: reason])
+            }
         }
-        found.log.entries.append(contentsOf: notAttached.map { .warning("closet", $0) })
+        // The log keeps the answer's own words, with meters; a person reads the others.
+        found.log.entries.append(contentsOf: notAttached(\.reason).map { .warning("closet", $0) })
         if abs(ceilingHeight - found.room.ceilingHeight) > 1e-9 { found.unconfirmed.removeAll { $0 == .ceiling } }
         let slug: String
         do throws(HouseError) {
@@ -258,7 +261,7 @@ public struct ImportLibrary: Sendable {
                 ClosetAttachment(slug: added.slug, closetID: closetID, ceilingUnconfirmed: proposal.ceilingUnconfirmed))
         }
         try write(record)
-        return (added, notAttached, attaching.attached.compactMap { left[$0.proposal.foundIndex] })
+        return (added, notAttached(\.words), attaching.attached.compactMap { left[$0.proposal.foundIndex] })
     }
 
     /// Why `room` does not validate with the `chosen` objects: the first of them, in the plan's order, that it does not
@@ -469,6 +472,8 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
     /// The room does not validate with a fixed object chosen for it, named by its line (decision 1374).
     case objectDoesNotValidate(String, ValidationIssue)
     case answer(RoomAnswerError)
+    /// The room refuses the closet to attach, in words for a person (decision 1430).
+    case closetRefused(String)
     case house(HouseError)
     /// The plan does not place a fixed object of this ID in the room (decision 1374).
     case unknownFeature(String)
@@ -491,6 +496,7 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
         case .objectDoesNotValidate(let object, let issue):
             "This object keeps the room from being added: \(object). It \(issue.problem)."
         case .answer(let error): error.description
+        case .closetRefused(let words): words
         case .house(let error): error.description
         case .unknownFeature: "A fixed object chosen for that room is not placed in it in the import's stored plan."
         case .notAdjoining: "That room does not adjoin a room through a door."

@@ -743,7 +743,8 @@
         /// listing row's sheet, the address sheet, the capture and piece sheets and a retexture), the style gallery, the piece picker, the repair and improve sheets, the designer's, critique's and
         /// Model Calls sheets, Send, Rename House, Settings' panes as sheets, a layout's or a room's deletion question,
         /// Quick Look, Import All's question (decision 1233), the finish sheet (decision 767), the covering sheet
-        /// (decision 888), a room update's review (decision 1048) and Attach to a Room as a Closet… (decision 1325).
+        /// (decision 888), a room update's review (decision 1048), Attach to a Room as a Closet… (decision 1325), the
+        /// closet sheet (decision 1440) and Add to House… over a found room.
         /// Nothing the Edit menu does then reaches the layout behind it (decision 670).
         var isPresentingSheet: Bool {
             isAnySheetOpen || showsStyleGallery || piecePicker != nil
@@ -753,7 +754,7 @@
                 || pendingVariantDeletion != nil || pendingRoomDeletion != nil
                 || products?.importAllAsked != nil
                 || quickLookURL != nil || finishSheet != nil || coveringSheet != nil || roomUpdate != nil
-                || closetAttachRequest != nil
+                || closetAttachRequest != nil || closetSheet != nil || addRoomForm != nil
         }
 
         /// Whether the Edit menu's Undo, Redo and Delete act on the layout: the studio's window is key (no sheet, not

@@ -73,11 +73,12 @@ public enum ConversationText {
     }
 
     /// "The room is 14′ 0″ × 16′ 0″; a dresser 400′ 0″ wide does not fit.", with a `closet`'s name in place of "The room"
-    /// for an item standing in one.
+    /// for an item standing in one. `size` is the room's, or the closet's `ClosetText.size(_:in:)`, along its door's wall by
+    /// across it (decision 1434).
     public static func tooLongForRoom(
-        _ kind: FurnitureKind, _ length: Double, _ dimension: String, room: BoundingBox, closet: String? = nil
+        _ kind: FurnitureKind, _ length: Double, _ dimension: String, size: String, closet: String? = nil
     ) -> String {
-        "\(closet ?? "The room") is \(Length.feetAndInches(room.width)) × \(Length.feetAndInches(room.depth)); "
+        "\(closet ?? "The room") is \(size); "
             + "\(withArticle(kind)) \(Length.feetAndInches(length)) \(dimension) does not fit."
     }
 

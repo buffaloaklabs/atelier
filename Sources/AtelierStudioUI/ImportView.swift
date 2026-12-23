@@ -145,7 +145,7 @@
                 ForEach(floor.indices, id: \.self) { index in
                     FoundRoomRow(
                         found: review.record.rooms[index], isSelected: index == review.selectedRoom && !showsFurniture,
-                        closetOf: model.foundClosets.marks[index]
+                        closetOf: model.foundClosets.marks[index], closetSize: model.foundClosets.sizes[index]
                     )
                     .contentShape(Rectangle())
                     .onTapGesture { model.selectFoundRoom(index) }
@@ -506,6 +506,8 @@
         let isSelected: Bool
         /// "Closet of Made-up Hall", for a room that is a closet or would be one (decision 1325).
         var closetOf: String?
+        /// Such a room's size along its door's wall by across it (decision 1434).
+        var closetSize: String?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
@@ -516,7 +518,7 @@
                         .font(.caption)
                         .foregroundStyle(found.issues.isEmpty ? Color.secondary : colors.problem)
                 }
-                Text(FoundRoomRow.summary(found))
+                Text(FoundRoomRow.summary(found, closetSize: closetSize))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let closetOf {
@@ -544,14 +546,14 @@
             }
         }
 
-        /// "14′ 0″ × 16′ 0″ · 4 walls · 3 openings · 1 warning".
-        static func summary(_ found: FoundRoom) -> String {
+        /// "14′ 0″ × 16′ 0″ · 4 walls · 3 openings · 1 warning", starting with `closetSize` when given.
+        static func summary(_ found: FoundRoom, closetSize: String? = nil) -> String {
             let xs = found.room.outline.map(\.x)
             let zs = found.room.outline.map(\.z)
             let width = (xs.max() ?? 0) - (xs.min() ?? 0)
             let depth = (zs.max() ?? 0) - (zs.min() ?? 0)
             var parts = [
-                "\(Length.feetAndInches(width)) × \(Length.feetAndInches(depth))",
+                closetSize ?? "\(Length.feetAndInches(width)) × \(Length.feetAndInches(depth))",
                 "\(found.room.walls.count) walls",
                 "\(found.room.openings.count) opening\(found.room.openings.count == 1 ? "" : "s")",
             ]
@@ -720,7 +722,9 @@
                         room: state.room, row: row, proposals: state.proposals, isFixing: false,
                         save: { answer in await save(answer) },
                         saveType: { roomType in await model.setRoomType(roomType, ofRoom: state.slug) },
-                        preview: { answer in model.previewAnswer(answer) }, closetItems: state.closetItems
+                        preview: { answer in model.previewAnswer(answer) }, closetItems: state.closetItems,
+                        addCloset: { model.openClosetSheet(adding: $0) },
+                        changeCloset: { model.openClosetSheet(changing: $0) }
                     )
                     .id(AnswerEditor.identity(scope: state.slug, row: row, room: state.room))
                     .disabled(model.isAnswering)

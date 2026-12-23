@@ -340,7 +340,7 @@
                             .disabled(!model.canChangeRoomType)
                     }
                 }
-                if let layout = model.session?.layout { ClosetsRow(room: room, layout: layout) }
+                if let layout = model.session?.layout { ClosetsRow(model: model, room: room, layout: layout) }
                 // What the floor and walls are finished in (decision 768).
                 FinishRow(
                     title: "Floor", color: room.surfaces?.floor?.shownColor,

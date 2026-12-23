@@ -167,6 +167,28 @@ struct FirstImportFeaturesTests {
         }
     }
 
+    /// A closet lower than its door is left out with its own words (decision 1430), and the objects chosen with it come in.
+    @Test func aLowClosetIsLeftOutAndTheChosenObjectsAreNot() throws {
+        var export = Export.withClosets([try fixtureCatalog.room("bedroom-rect").validated()])
+        export.floors[0].rooms[0].furniture.append(
+            .plain("islandkitchen", width: 1, depth: 0.6, height: 0.9, at: Vec2(x: 2, z: 2), uid: "mu-island"))
+        try withLibrary { library, directory in
+            var record = try create(export, in: library, directory)
+            let closet = try #require(record.rooms[0].adjoining?.firstIndex { $0.recognized })
+            record.rooms[0].adjoining?[closet].closet.ceilingHeight = 1.9
+            try library.save(record)
+            let added = try library.addReporting(
+                0, of: record.id, name: "Made-up Bedroom", ceilingHeight: record.rooms[0].room.ceilingHeight,
+                roomType: .bedroom, closets: nil, features: ["mu-island"])
+            let words = try #require(added.notAttached.first)
+            #expect(added.notAttached.count == 1 && words.hasPrefix("Made-up Reach-in was not attached: "))
+            #expect(!words.contains("object"))
+            let room = try library.house.store(forRoom: added.room.slug).room()
+            #expect(room.closets == nil && room.fixedFeatures.map(\.id) == ["island-1"])
+            #expect(added.builtInsLeft.isEmpty)
+        }
+    }
+
     @Test func aWallCabinetFitsTheCeilingTheOwnerTyped() throws {
         let export = Export(floors: [
             kitchen([

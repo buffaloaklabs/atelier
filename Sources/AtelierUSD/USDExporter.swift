@@ -12,6 +12,7 @@ import USDKit
 ///   facing down.
 /// - `Walls/<wall>`: one mesh per wall, boxes `wallThickness` deep on the outside of the wall line and as high as the
 ///   wall, with a gap for each opening (`ShellGeometry.wallPieces`). So the room's inside measures what the room does.
+///   In front of a closet a wall is as deep as the gap between the two (`ClosetGeometry.thickenings`, decision 1437).
 /// - `Features/<feature>`: each fixed feature as a box from its elevation, else the floor, to its top, in its
 ///   `bodyFinish`'s color (`FeatureFinish`, `FeatureFinish_2`, …, one per look), else the neutral `Feature`. A
 ///   finish's image and a `counterFinish` are not drawn (decision 1369).
@@ -24,6 +25,12 @@ import USDKit
 ///   that cannot be measured is drawn as the box, with a note (decision 312). Wall art whose piece has an image in
 ///   `USDExportOptions.pieceImages`, its file given, is a `Body` panel at its size with the image over its front face
 ///   and no `Front` strip, its model not drawn (decision 1194).
+/// - `Closets/<closet>`, only in a room with closets (decision 1437): `Floor`, the closet's outline at y = 0, carrying
+///   the room's floor image when it is tiled; `Threshold_<n>`, the same floor through its `n`th doorway, from the room's
+///   wall line to the closet, when the doorway has no sill; `Walls/Wall_<n>`, boxes up to `wallThickness` deep outside each edge of
+///   its outline that no wall of the room stands in front of, as high as its own ceiling
+///   (`ClosetGeometry.wallPieces`), in the look of the room's walls as a whole and never with an image; `Ceiling`,
+///   with `includeCeiling`, at its own height.
 /// - `Coverings/<opening>`: each window's or glazed door's effective covering (`OpeningCovering.effective`) as thin
 ///   panels in its color (`CoveringGeometry`, decision 884), bound to `Covering`, `Covering_2`, …, one per look.
 /// - `Looks/<material>`: matte `UsdPreviewSurface` materials, neutral for the shell and one color per group of kinds
@@ -31,7 +38,7 @@ import USDKit
 ///   repeated, `TiledImage`, `TiledImage_2`, …, the floor's first, then the walls', the rugs' and wall art's
 ///   (decisions 824, 1185 and 1194).
 ///
-/// A wall, feature or item prim is named by its ID made a valid USD name (`USDNames`: `sofa-1` becomes `sofa_1`), and
+/// A wall, feature, closet or item prim is named by its ID made a valid USD name (`USDNames`: `sofa-1` becomes `sofa_1`), and
 /// carries the ID itself as its `displayName`. The same input always gives the same stage.
 public enum USDExporter {
     /// How thick every wall is drawn, outside the wall line.
@@ -114,6 +121,10 @@ public enum USDExporter {
         let wallMaterials = room.walls.map { wall in
             wallLooks.name(of: Palette.Look(surfaces.finish(ofWall: wall.id), fallback: Palette.wall))
         }
+        // A closet's walls take the look of the walls as a whole, counted after the room's own (decision 1437).
+        let closets = room.closets ?? []
+        let closetMaterial =
+            closets.isEmpty ? "Wall" : wallLooks.name(of: Palette.Look(surfaces.walls, fallback: Palette.wall))
         if wallLooks.looks.isEmpty { _ = wallLooks.name(of: Palette.Look(nil, fallback: Palette.wall)) }
         writer.define("/Room/Looks", type: "Scope")
         writer.material("Floor", color: floorLook.color, roughness: floorLook.roughness)
@@ -267,6 +278,39 @@ public enum USDExporter {
                 mesh.addPrism(Prism(feature.footprint, bottom: feature.bottom, top: feature.top))
                 try writer.mesh(
                     "/Room/Features/\(name)", mesh, material: featureMaterials[index], displayName: feature.id)
+            }
+        }
+
+        if !closets.isEmpty {
+            // A tiled floor runs on into a closet; a stretched image covers the room's floor alone.
+            let closetFloorImage = surfaces.floor?.image?.tile == nil ? nil : floorImage
+            writer.define("/Room/Closets", type: "Xform")
+            for (closet, name) in zip(closets, USDNames.primNames(for: closets.map(\.id))) {
+                let path = "/Room/Closets/\(name)"
+                writer.define(path, type: "Xform", displayName: closet.id)
+                var floor = MeshData()
+                floor.addPolygon(
+                    closet.outline, y: 0, facingUp: true, textureCoordinates: closetFloorImage?.coordinates)
+                try writer.mesh("\(path)/Floor", floor, material: "Floor", imageMaterial: closetFloorImage?.material)
+                for threshold in ClosetGeometry.thresholds(of: closet, in: room) {
+                    var floor = MeshData()
+                    floor.addPolygon(
+                        threshold.outline, y: 0, facingUp: true, textureCoordinates: closetFloorImage?.coordinates)
+                    try writer.mesh(
+                        "\(path)/Threshold_\(threshold.doorway)", floor, material: "Floor",
+                        imageMaterial: closetFloorImage?.material)
+                }
+                if options.includeCeiling {
+                    var ceiling = MeshData()
+                    ceiling.addPolygon(closet.outline, y: closet.ceilingHeight, facingUp: false)
+                    try writer.mesh("\(path)/Ceiling", ceiling, material: "Ceiling")
+                }
+                writer.define("\(path)/Walls", type: "Xform")
+                for wall in ClosetGeometry.wallPieces(of: closet, in: room, thickness: wallThickness) {
+                    var mesh = MeshData()
+                    for piece in wall.pieces { mesh.addPrism(piece) }
+                    try writer.mesh("\(path)/Walls/Wall_\(wall.edge)", mesh, material: closetMaterial)
+                }
             }
         }
 

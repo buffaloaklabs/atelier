@@ -99,6 +99,32 @@ struct ProjectStoreReplaceRoomTests {
         }
     }
 
+    /// Every variant that can be read is, not only the active one, and one that cannot is passed over (decision 1432).
+    @Test func theStoreListsTheClosetIDsItsLayoutsIgnoresName() throws {
+        let (directory, store, _) = try project()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        #expect(try store.closetIDsNamedByIgnores() == [])
+        func ignore(_ closetID: String?) -> IgnoredFinding {
+            IgnoredFinding(
+                identity: FindingIdentity(
+                    ruleID: "doorApproachClear", key: "", itemIDs: [], openingIDs: ["door-1"], featureIDs: [],
+                    closetID: closetID),
+                ignoredAt: date)
+        }
+        var layout = try store.layout(variant: "main")
+        layout.ignoredFindings = [ignore(nil)]
+        try store.save(layout: layout, variant: "main")
+        layout.ignoredFindings = [ignore(nil), ignore("closet-1")]
+        try store.save(layout: layout, variant: "other")
+        layout.ignoredFindings = [ignore("closet-2")]
+        try store.save(layout: layout, variant: "broken")
+        let broken = try #require(try store.manifest().variants.first { $0.name == "broken" })
+        try Data("not a layout".utf8).write(to: store.url.appendingPathComponent(broken.file))
+        #expect(try store.closetIDsNamedByIgnores() == ["closet-1"])
+        try FileManager.default.removeItem(at: store.url.appendingPathComponent("project.json"))
+        #expect(throws: ProjectStoreError.self) { try store.closetIDsNamedByIgnores() }
+    }
+
     @Test func anAnswerLineRoundTrips() throws {
         let (directory, store, room) = try project()
         defer { try? FileManager.default.removeItem(at: directory) }

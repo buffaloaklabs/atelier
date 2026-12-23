@@ -19,6 +19,10 @@
         let preview: (@MainActor (RoomAnswer?) -> Void)?
         /// How many items stand in each closet, over the room's layouts.
         var closetItems: [String: Int] = [:]
+        /// Opens the closet sheet to add a closet behind an opening, or to change a closet; `nil` while fixing a found
+        /// room, which has no sheet to open.
+        var addCloset: (@MainActor (String) -> Void)?
+        var changeCloset: (@MainActor (String) -> Void)?
 
         /// The editor's identity: the scope (an import record and its room, or a house room), the row, and the values
         /// it starts from, so a row that now names another element, or whose values changed, gets a fresh editor
@@ -54,7 +58,10 @@
                 }
             case .door(let openingID):
                 if let opening = room.opening(openingID) {
-                    DoorEditor(opening: opening, proposal: row.proposal, save: save, preview: preview)
+                    let isFree = ClosetForm.freeDoors(in: room).contains { $0.id == openingID }
+                    DoorEditor(
+                        opening: opening, proposal: row.proposal, save: save, preview: preview,
+                        addCloset: isFree ? addCloset.map { add in { add(openingID) } } : nil)
                 }
             case .addWayIn:
                 WayInEditor(room: room, save: save)
@@ -79,7 +86,10 @@
                 PeakEditor(room: room, action: isFixing ? "Apply" : "Save", save: save)
             case .closet(let id):
                 if let closet = room.closet(id) {
-                    ClosetEditor(closet: closet, itemCount: closetItems[id] ?? 0) {
+                    ClosetEditor(
+                        closet: closet, itemCount: closetItems[id] ?? 0,
+                        change: changeCloset.map { change in { change(id) } }
+                    ) {
                         await save(.removeCloset(closetID: id))
                     }
                 }
@@ -266,6 +276,8 @@
         let proposal: AnnotationChecklist.Proposal?
         let save: @MainActor (RoomAnswer) async -> Void
         let preview: (@MainActor (RoomAnswer?) -> Void)?
+        /// Opens the closet sheet behind this door: for a closet door or passage no closet names, else `nil`.
+        var addCloset: (@MainActor () -> Void)?
 
         @State private var kind: Opening.Kind = .door
         @State private var style: DoorSwing.Style?
@@ -294,6 +306,7 @@
                     Toggle("Has glass", isOn: $glazed)
                 }
                 HStack {
+                    if let addCloset { Button("Add a Closet Behind It…", action: addCloset) }
                     Spacer()
                     let isProposed = answer != nil && answer == proposedAnswer && glazed == (opening.glazed ?? false)
                     Button(isProposed ? "Confirm" : "Save") {

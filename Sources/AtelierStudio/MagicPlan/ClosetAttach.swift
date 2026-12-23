@@ -58,6 +58,13 @@ extension FoundRoom {
     }
 }
 
+/// A proposed closet its room refused: why, in the answer's own words for the log, and in words for a person.
+struct RefusedCloset {
+    var proposal: ClosetProposal
+    var reason: String
+    var words: String
+}
+
 extension ImportRecord {
     /// The found room's name, for words about it.
     func name(ofRoom index: Int) -> String {
@@ -206,34 +213,44 @@ extension ImportLibrary {
     /// `room` with each proposal attached in turn, the closets' IDs in it, and why any was left out.
     static func attaching(_ proposals: [ClosetProposal], to room: Room) -> (
         room: Room, attached: [(proposal: ClosetProposal, closetID: String)],
-        refused: [(proposal: ClosetProposal, reason: String)]
+        refused: [RefusedCloset]
     ) {
         var room = room
         var attached: [(proposal: ClosetProposal, closetID: String)] = []
-        var refused: [(proposal: ClosetProposal, reason: String)] = []
+        var refused: [RefusedCloset] = []
         for proposal in proposals {
             let closetID = room.nextClosetID
             do throws(RoomAnswerError) {
                 room = try room.answering(.addCloset(proposal.closet, door: nil))
                 attached.append((proposal, closetID))
             } catch {
-                refused.append((proposal, error.description))
+                refused.append(
+                    RefusedCloset(
+                        proposal: proposal, reason: error.description,
+                        words: ClosetText.refusal(
+                            error, of: proposal.closet, in: room, otherwise: ClosetText.cannotBeAttached)))
             }
         }
         return (room, attached, refused)
     }
 
     /// Adds `closet` to `room`, as `store` holds it, and returns the ID it was given: one `addCloset` line on the
-    /// active variant.
+    /// active variant. The ID is none that an ignored finding of the room's layouts names (decision 1432).
     static func addCloset(
         _ closet: Closet, to room: Room, in store: ProjectStore, at date: Date
     ) throws(ImportLibraryError) -> String {
         let answer = RoomAnswer.addCloset(closet, door: nil)
+        // A store that cannot be read reserves nothing, and refuses the write below.
+        let reserved = (try? store.closetIDsNamedByIgnores()) ?? []
         let answered: Room
         do throws(RoomAnswerError) {
-            answered = try room.answering(answer)
+            answered = try room.answering(answer, reservingClosetIDs: reserved)
         } catch {
-            throw .answer(error)
+            guard case .invalid = error else { throw .answer(error) }
+            throw .closetRefused(
+                ClosetText.notAttached(
+                    closet.name ?? "The closet",
+                    reason: ClosetText.refusal(error, of: closet, in: room, otherwise: ClosetText.cannotBeAttached)))
         }
         do throws(ProjectStoreError) {
             let variant = try store.manifest().activeVariant
@@ -243,7 +260,7 @@ extension ImportLibrary {
         } catch {
             throw .house(.store(error))
         }
-        return room.nextClosetID
+        return room.nextClosetID(reserving: reserved)
     }
 
     /// Whether any import's record says a found room is the closet `closetID` of the house room `slug`.
@@ -369,7 +386,8 @@ public enum HouseClosetAttach {
     /// The house rooms `slug` could be a closet of: MagicPlan rooms that one import record placed on the same floor,
     /// found by `ClosetAdjacency` with the reach from that import's stored `plan.xml`, else
     /// `ClosetAdjacency.fallbackReach`. A room that already holds it is still listed, so an attach that stopped part
-    /// way can be finished. Newest import first, then in the plan's order.
+    /// way can be finished, and so is one lower than its door, so attaching it says why it is refused (decision 1430).
+    /// Newest import first, then in the plan's order.
     public static func candidates(for slug: String, house: House, imports: ImportLibrary) -> [Candidate] {
         guard let room = magicPlanRoom(slug, in: house), let listed = try? house.rooms() else { return [] }
         var candidates: [Candidate] = []
@@ -390,11 +408,13 @@ public enum HouseClosetAttach {
                 } else if parent.closets?.isEmpty == false {
                     var bare = parent
                     bare.closets = nil
-                    if let closet = ClosetAdjacency.closet(of: room, behind: bare, reach: reach).closet {
+                    if let closet = ClosetAdjacency.closet(
+                        of: room, behind: bare, reach: reach, checksCeiling: false
+                    ).closet {
                         parent.closets?.removeAll { sameOutline($0, closet) }
                     }
                 }
-                let found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach)
+                let found = ClosetAdjacency.closet(of: room, behind: parent, reach: reach, checksCeiling: false)
                 guard var closet = found.closet else { continue }
                 if isTypeAlone(room.name, type: sourceType(ofRoom: index, planXML: plan)) { closet.name = nil }
                 candidates.append(

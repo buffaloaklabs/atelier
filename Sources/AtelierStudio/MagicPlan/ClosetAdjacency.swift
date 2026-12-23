@@ -45,14 +45,22 @@ public enum ClosetAdjacency {
     /// outline moved into the parent's frame, tied to every door, closet door or floor-level passage of the parent
     /// whose center, moved straight out through its wall, reaches an edge of `other` parallel within
     /// `MagicPlanImporter.parallelTolerance` and within `reach`. `nil` with a reason when no opening connects them,
-    /// either lacks a translation, or the parent with the closet added would not validate.
+    /// either lacks a translation, the parent with the closet added would not validate, or the closet is lower than a
+    /// door into it (`Room.closetCeilingIssue(_:)`, decision 1430).
     ///
     /// The closet's ID is "closet" until it is attached, its name `other`'s and its origin `.detected`. `gap` is the
     /// widest distance from a tied opening's wall to the closet, 0 without a closet.
     public static func closet(of other: Room, behind parent: Room, reach: Double)
         -> (closet: Closet?, gap: Double, reason: String?)
     {
-        switch find(other, behind: parent, reach: reach) {
+        closet(of: other, behind: parent, reach: reach, checksCeiling: true)
+    }
+
+    /// The same, asking whether the closet is lower than its doors only when `checksCeiling`.
+    static func closet(of other: Room, behind parent: Room, reach: Double, checksCeiling: Bool)
+        -> (closet: Closet?, gap: Double, reason: String?)
+    {
+        switch find(other, behind: parent, reach: reach, checksCeiling: checksCeiling) {
         case .closet(let closet, let gap): (closet, gap, nil)
         case .noOpening: (nil, 0, "No door or passage of \(parent.name) opens into \(other.name).")
         case .refused(let reason, _): (nil, 0, reason)
@@ -66,7 +74,7 @@ public enum ClosetAdjacency {
         case refused(String, foundNoDoor: Bool)
     }
 
-    static func find(_ other: Room, behind parent: Room, reach: Double) -> Finding {
+    static func find(_ other: Room, behind parent: Room, reach: Double, checksCeiling: Bool = true) -> Finding {
         guard let otherOrigin = translation(of: other), let parentOrigin = translation(of: parent) else {
             return .refused(
                 "\(other.name) and \(parent.name) do not both record where they stand on their floor, so their "
@@ -87,10 +95,12 @@ public enum ClosetAdjacency {
         let closet = Closet(
             id: "closet", name: other.name, outline: outline, ceilingHeight: other.ceilingHeight,
             openingIDs: openingIDs, origin: .detected, sourceUID: other.sourceUID)
-        let issues: [ValidationIssue]
+        var issues: [ValidationIssue]
         do {
-            issues = try parent.applying(.addCloset(closet, door: nil)).normalized().issues.filter {
-                $0.path.hasPrefix("/closets")
+            let added = try parent.applying(.addCloset(closet, door: nil)).normalized()
+            issues = added.issues.filter { $0.path.hasPrefix("/closets") }
+            if checksCeiling, let id = added.room.closets?.last?.id, let issue = added.room.closetCeilingIssue(id) {
+                issues.append(issue)
             }
         } catch {
             return .refused(

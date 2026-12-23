@@ -23,6 +23,16 @@
             trashFolder = house.url.deletingLastPathComponent().appending(path: "Trash")
         }
 
+        /// A changed closet changes the 3D view's shell, so the next export opens with a new camera (decision 1438).
+        @Test func aChangedClosetIsAnotherRoomToThe3DCamera() throws {
+            let room = try fixtureCatalog.room("bedroom-closets").validated()
+            let key = StudioModel.Room3DRoomKey(slug: "bedroom", room: room)
+            #expect(key == StudioModel.Room3DRoomKey(slug: "bedroom", room: room))
+            var changed = room
+            changed.closets?[0].ceilingHeight = 2.2
+            #expect(key != StudioModel.Room3DRoomKey(slug: "bedroom", room: changed))
+        }
+
         // MARK: Setup
 
         private func model(room: String = "living-rect", variant: String? = nil) async -> StudioModel {
@@ -138,6 +148,48 @@
             #expect(model.foundClosets.marks[closet] == "Closet of Upper Hall")
             #expect(model.foundClosets.attached == [closet])
             #expect(model.attachTargets(forFound: closet).isEmpty)
+        }
+
+        /// The closet lies beyond the hall's east wall, so its own x by z would read the other way round (decision 1434).
+        @Test func aFoundClosetsOwnRowReadsItsSizeAsItsParentsLineDoes() async throws {
+            let model = try await importing()
+            let hall = try index(of: "Made-up Hall", in: model)
+            let closet = try index(of: "Closet", in: model)
+            func check(_ mark: String) throws {
+                let rooms = try #require(model.importReview?.record.rooms)
+                #expect(model.foundClosets.marks[closet] == mark)
+                let proposal = try #require(rooms[hall].proposedClosets.first)
+                #expect(ClosetText.foundRow(proposal, in: rooms[hall].room).hasPrefix("Closet · 9′ 10″ × 6′ 6½″ · "))
+                let row = FoundRoomRow.summary(rooms[closet], closetSize: model.foundClosets.sizes[closet])
+                #expect(row.hasPrefix("9′ 10″ × 6′ 6½″ · 4 walls"), "\(row)")
+                // A room that is no closet reads as before.
+                #expect(model.foundClosets.sizes[hall] == nil)
+            }
+            try check("Closet of Made-up Hall")
+            #expect(
+                FoundRoomRow.summary(try #require(model.importReview?.record.rooms[closet]))
+                    .hasPrefix("6′ 6½″ × 9′ 10″ · 4 walls"))
+            // Attached, and the import opened again.
+            try await addHall(model)
+            model.openImport(try #require(model.imports.first?.id))
+            try check("Closet of Upper Hall")
+        }
+
+        /// A closet of a room this import does not name still reads along its door's wall, by the found room whose door
+        /// opens into it (decision 1434).
+        @Test func aClosetMarkedForAnotherRoomReadsItsSizeByTheDoorIntoIt() async throws {
+            let model = try await importing()
+            var record = try #require(model.importReview?.record)
+            let hall = try index(of: "Made-up Hall", in: model)
+            let closet = try index(of: "Closet", in: model)
+            record.rooms[hall].adjoining?[0].recognized = false
+            record.rooms[closet].attachments = [
+                ClosetAttachment(slug: "living-rect", closetID: "closet-1", ceilingUnconfirmed: false)
+            ]
+            try model.importLibrary.save(record)
+            model.openImport(record.id)
+            #expect(model.foundClosets.marks[closet]?.hasPrefix("Closet of ") == true)
+            #expect(model.foundClosets.sizes[closet] == "9′ 10″ × 6′ 6½″")
         }
 
         /// What the import shows of closets comes from what the model holds: nothing is read from disk for a room.
@@ -715,7 +767,7 @@
             model.selectedItemID = "dresser-2"
             layOut(StudioWindow(model: model))
             let session = try #require(model.session)
-            layOut(ClosetsList(room: session.room.room, layout: session.layout))
+            layOut(ClosetsList(room: session.room.room, layout: session.layout) { _ in })
             let contents = HouseClosetAttach.Contents(layouts: 2, items: 5)
             layOut(
                 ClosetAttachSheet(

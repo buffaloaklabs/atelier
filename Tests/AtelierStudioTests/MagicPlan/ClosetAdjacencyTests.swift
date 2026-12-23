@@ -194,6 +194,26 @@ struct ClosetAdjacencyTests {
             ])
     }
 
+    /// A closet's ceiling is at least as high as its doors (decision 1430): MagicPlan's door is 2.04 m tall.
+    @Test func aFoundClosetLowerThanItsDoorIsRefusedForItsCeiling() throws {
+        func bedroomAndCloset(ceiling: Double) throws -> MagicPlanImport {
+            try run(
+                plan([
+                    room("Bedroom", x: 0, items: [door(wall: 1)]), room("Closet", x: 3.12, width: 1, ceiling: ceiling),
+                ]))
+        }
+        let result = try bedroomAndCloset(ceiling: 1.93)
+        #expect(result.rooms[0].adjoining.isEmpty)
+        let reason =
+            "Closet cannot be a closet of Bedroom: its ceiling height is 1.93 m, below the top of opening 'door-1' "
+            + "(2.04 m); a closet's ceiling is at least as high as its doors."
+        #expect(closetNotes(result.rooms[1]).map(\.message) == [reason, "Add it as a room."])
+        let (bedroom, closet) = (result.rooms[0].extracted.room, result.rooms[1].extracted.room)
+        let answer = ClosetAdjacency.closet(of: closet, behind: bedroom, reach: 0.30)
+        #expect(answer.closet == nil && answer.reason == reason)
+        #expect(try bedroomAndCloset(ceiling: 2.04).rooms[0].adjoining.count == 1)
+    }
+
     /// A reach-in whose doors span its full width, drawn exactly as wide as its door and 0.1 mm narrower, as rounding may
     /// leave it (decision 1311).
     @Test(arguments: [0.0, 0.0001])

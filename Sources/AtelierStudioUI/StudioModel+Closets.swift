@@ -36,6 +36,9 @@
             var targets: [Int: [ClosetAttachTarget]] = [:]
             /// "Closet of …" for each found room that is one already, or that adding its parent makes one.
             var marks: [Int: String] = [:]
+            /// The size of each found room marked a closet, along its door's wall by across it, as its parent's line says
+            /// it (decision 1434).
+            var sizes: [Int: String] = [:]
             /// The found rooms that are a closet of a house room already, which are not offered as rooms to add.
             var attached: Set<Int> = []
             /// The adjoining rooms checked for a found room, as indices into its `adjoining`; the recognized closets
@@ -81,22 +84,34 @@
                 }
                 let targets = ImportLibrary.attachTargets(
                     for: index, in: record, roomNames: roomNames, matches: updateMatches)
+                func heldCloset(_ target: ClosetAttachTarget) -> Closet? {
+                    updatableRooms.first { $0.slug == target.slug }?.room.closets?.first {
+                        $0.sourceUID != nil && $0.sourceUID == target.proposal.closet.sourceUID
+                    }
+                }
+                func isRecorded(_ target: ClosetAttachTarget) -> Bool {
+                    (found.attachments ?? []).contains { $0.slug == target.slug }
+                }
                 read.targets[index] = targets.filter { target in
                     // A room is no closet of its own closet, whose door opens into it too.
                     if record.rooms[target.parentIndex].isCloset == true, found.isCloset != true { return false }
                     // A closet in its room but in no record stays offered: attaching again records it.
                     guard let slug = target.slug else { return record.rooms[target.parentIndex].canAdd }
-                    let held = updatableRooms.first { $0.slug == slug }?.room.closets?.first {
-                        $0.sourceUID != nil && $0.sourceUID == target.proposal.closet.sourceUID
-                    }
-                    guard let held else {
-                        return !(found.attachments ?? []).contains { $0.slug == slug }
-                    }
+                    guard let held = heldCloset(target) else { return !isRecorded(target) }
                     return !recorded.contains { $0.slug == slug && $0.closetID == held.id }
                 }
                 let recognizing = targets.filter(\.proposal.recognized).map(\.parentName)
                 if read.marks[index] == nil, !found.isAdded, !recognizing.isEmpty {
                     read.marks[index] = ClosetText.closetOf(recognizing)
+                }
+                // The first parent, in the import's order, that has it already; else that would be added with it; else
+                // whose door opens into it.
+                if read.marks[index] != nil,
+                    let parent = targets.first(where: { heldCloset($0) != nil || isRecorded($0) })
+                        ?? targets.first(where: \.proposal.recognized) ?? targets.first
+                {
+                    read.sizes[index] = ClosetText.size(
+                        parent.proposal.closet, in: record.rooms[parent.parentIndex].room)
                 }
             }
             foundClosets = read

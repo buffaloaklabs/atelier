@@ -142,6 +142,12 @@
                         FeatureHighlight(
                             features: model.highlightedFeatures, scene: scene,
                             mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
+                        // What the closet sheet's fields describe, over the plan too (decision 1440).
+                        if let sheet = model.closetSheet, sheet.slug == model.selectedRoom {
+                            ClosetPreview(
+                                closet: sheet.preview, door: sheet.previewDoor, room: sheet.room,
+                                mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
+                        }
                         IgnoredTags(
                             itemIDs: model.ignoredTagItemIDs, layout: model.session?.layout,
                             mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))

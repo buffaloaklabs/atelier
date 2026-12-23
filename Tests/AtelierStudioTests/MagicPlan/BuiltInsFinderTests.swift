@@ -455,6 +455,74 @@ struct BuiltInsFinderTests {
         #expect(try sourceID(fixture) == fixture.beforeID)
     }
 
+    /// An update of the made-up living room undone, its line left behind, and `answers` given since, each written as the
+    /// app writes it. The IDs `reserved` are kept from a new closet.
+    private func undone(
+        then answers: [RoomAnswer], reserving reserved: Set<String> = [], in fixture: CabinetUpdateHouse
+    ) throws -> Room {
+        let store = try fixture.store
+        let roomFile = store.url.appending(path: "room.json")
+        let (earlier, unmarked) = try (bytes(roomFile), bytes(recordFile(fixture.afterRecord.id, in: fixture)))
+        _ = try RoomUpdater.apply(try fixture.review(), house: fixture.house)
+        try earlier.write(to: roomFile)
+        try unmarked.write(to: recordFile(fixture.afterRecord.id, in: fixture))
+        for answer in answers {
+            let room = try store.room()
+            try store.replaceRoom(
+                with: try room.answering(answer, reservingClosetIDs: reserved), expecting: room,
+                recording: HistoryEntry(timestamp: Date(), variant: "main", roomAnswer: answer, actor: .user))
+        }
+        return try store.room()
+    }
+
+    /// A closet behind a new door in the first wall that takes one.
+    private func newCloset(in room: Room) throws -> RoomAnswer {
+        try #require(ClosetForm.adding(to: room, behind: nil, onWall: nil).answer(in: room))
+    }
+
+    /// A closet's line does not hold the ID the room gave it (decision 1432), which skips one an ignored finding named,
+    /// also when that finding is ignored no more.
+    @Test func anUndoneUpdateNamesNoPlanOnceAClosetSkippedAnID() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        let first = try newCloset(in: try fixture.store.room())
+        let room = try undone(then: [first], reserving: ["closet-1", "closet-2"], in: fixture)
+        #expect(room.closets?.map(\.id) == ["closet-3"])
+        #expect(try sourceID(fixture) == fixture.beforeID)
+    }
+
+    /// The same when the closet that skipped an ID is gone again, and another took the next one.
+    @Test func anUndoneUpdateNamesNoPlanOnceASkippingClosetIsRemoved() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        let first = try newCloset(in: try fixture.store.room())
+        let room = try undone(
+            then: [first, .removeCloset(closetID: "closet-2"), .ceilingHeight(2.6)], reserving: ["closet-1"],
+            in: fixture)
+        #expect(room.closets == nil && room.openings.last?.kind == .closetDoor)
+        #expect(try sourceID(fixture) == fixture.beforeID)
+    }
+
+    /// A line may hold a closet lower than its door, written before that was asked (decision 1430).
+    @Test func anUndoneUpdateNamesNoPlanOverAStoredLowCloset() throws {
+        let fixture = try CabinetUpdateHouse.make(features: [])
+        defer { fixture.remove() }
+        _ = try undone(then: [], in: fixture)
+        let store = try fixture.store
+        let room = try store.room()
+        guard case .addCloset(var closet, let door) = try newCloset(in: room) else {
+            Issue.record("not a new closet")
+            return
+        }
+        closet.ceilingHeight = 1.9
+        let low = RoomAnswer.addCloset(closet, door: door)
+        #expect(throws: RoomAnswerError.self) { try room.answering(low) }
+        try store.replaceRoom(
+            with: try room.applying(low).validated(), expecting: room,
+            recording: HistoryEntry(timestamp: Date(), variant: "main", roomAnswer: low, actor: .user))
+        #expect(try sourceID(fixture) == fixture.beforeID)
+    }
+
     /// With no line in the history, only the import that added the room says it is its own, not one that updated it.
     @Test func anImportThatOnlyUpdatedTheRoomDidNotAddIt() throws {
         let fixture = try CabinetUpdateHouse.make(features: [])
