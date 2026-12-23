@@ -6,13 +6,30 @@ import Testing
 /// The floor types of the owner's own MagicPlan plan, counted (decision 1386). Runs only when the owner names a plan in
 /// `ATELIER_MAGICPLAN_ORACLE_PLAN`, as `OwnersPlanTests` does, and writes nothing. It prints how many rooms have each of
 /// MagicPlan's five words, how many another option and how many none: never an option's own words, a room's name, an ID
-/// or a path.
+/// or a path, and so nothing of the error when the plan cannot be read.
 struct OwnersPlanFloorTypeTests {
     @Test(.enabled(if: OwnersPlanTests.isAvailable)) func theOwnersFloorTypesAreCounted() throws {
-        let url = try #require(OwnersPlanTests.plan)
-        let counts = try FloorTypePlanCounts(planXML: MagicPlanImporter.planData(at: url))
+        guard let counts = Self.counts(planAt: try #require(OwnersPlanTests.plan)) else { return }
         for line in counts.lines { print(line) }
         #expect(counts.none + counts.byOption.values.reduce(0, +) == counts.rooms)
+    }
+
+    @Test func anUnreadablePlanIsNotNamed() {
+        let missing = FileManager.default.temporaryDirectory.appending(path: "made-up-private-\(UUID().uuidString)")
+        withKnownIssue {
+            #expect(Self.counts(planAt: missing) == nil)
+        } matching: { issue in
+            issue.error == nil && issue.comments.map(\.rawValue) == ["the plan could not be read"]
+        }
+    }
+
+    /// The plan's counts, or `nil` with a fixed message recorded: the error itself could name a folder or a file.
+    private static func counts(planAt url: URL) -> FloorTypePlanCounts? {
+        guard let counts = try? FloorTypePlanCounts(planXML: MagicPlanImporter.planData(at: url)) else {
+            Issue.record("the plan could not be read")
+            return nil
+        }
+        return counts
     }
 
     @Test func theMadeUpPlansFloorTypesAreCounted() throws {

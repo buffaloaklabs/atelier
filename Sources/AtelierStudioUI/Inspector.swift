@@ -423,7 +423,8 @@
         let title: String
         let chip: FinishChip
         let text: String
-        /// Said of the chip on hover and by VoiceOver: that its color is only its kind's (decision 1387).
+        /// Said of the chip on hover, and by VoiceOver after the words: that its color is only its kind's (decision
+        /// 1387).
         let note: String?
         let enabled: Bool
         let change: () -> Void
@@ -483,6 +484,8 @@
                         chip
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                             .help(note ?? "")
+                            // After `help`, which gives VoiceOver a hint too: the words' label says the note once.
+                            .accessibilityHidden(true)
                         Text(text)
                             .accessibilityLabel(note.map { "\(text). \($0)" } ?? text)
                             .font(.callout)

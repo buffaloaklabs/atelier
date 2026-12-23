@@ -5,7 +5,7 @@ import Foundation
 
 /// How many rooms of a plan have each of MagicPlan's floor types (decision 1386). An option outside MagicPlan's five
 /// words is the owner's own, so it is counted as "another option" and its words are kept nowhere.
-struct FloorTypePlanCounts {
+struct FloorTypePlanCounts: Equatable {
     static let anotherOption = "another option"
 
     var rooms = 0

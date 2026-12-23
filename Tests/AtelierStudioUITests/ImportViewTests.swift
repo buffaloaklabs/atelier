@@ -233,6 +233,23 @@
             #expect(own.note == nil)
         }
 
+        /// Built-ins drawn in one color say when it is only their kind's; dots and an empty chip draw none. The walls' chip
+        /// is their own finish's, else the first differing wall's.
+        @Test func aFinishRowsNoteIsItsChips() {
+            let oak = SurfaceFinish(kind: .wood, name: "White oak", source: .lab)
+            let painted = SurfaceFinish(kind: .paint, color: LabColor(l: 90, a: 0, b: 5), source: .lab)
+            #expect(FinishRow.note(.one(oak)) == FinishText.usualColorNote(oak) && FinishRow.note(.one(oak)) != nil)
+            #expect(FinishRow.note(.one(painted)) == nil)
+            #expect(FinishRow.note(.mixed) == nil && FinishRow.note(.notSet) == nil)
+
+            let differing = [
+                WallFinish(wallID: "wall-2", finish: oak), WallFinish(wallID: "wall-3", finish: painted),
+            ]
+            #expect(FinishRow.wallsFinish(RoomSurfaces(walls: painted, wallFinishes: differing)) == painted)
+            #expect(FinishRow.wallsFinish(RoomSurfaces(wallFinishes: differing)) == oak)
+            #expect(FinishRow.wallsFinish(RoomSurfaces(floor: oak)) == nil && FinishRow.wallsFinish(nil) == nil)
+        }
+
         /// The finish sheet opened over MagicPlan's floor and saved as it is gives it back.
         @Test func theFinishSheetKeepsAnImportedFloor() throws {
             let floor = MagicPlanFloorTypes.finish(for: "Hardwood")

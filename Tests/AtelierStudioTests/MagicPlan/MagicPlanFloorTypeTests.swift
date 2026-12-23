@@ -94,6 +94,35 @@ struct MagicPlanFloorTypeTests {
         #expect(found.issues.isEmpty)
     }
 
+    /// One letter can carry any number of combining marks and still be one character, so the word's scalars are cut too,
+    /// whether it is the room's own text or an option's name.
+    @Test func aWordOfCombiningMarksIsCut() throws {
+        let marked = "e" + String(repeating: "\u{301}", count: 20_000)
+        let option = "<option value=\"1\"><name language=\"en\">\(marked)</name></option>"
+        for xml in [
+            Self.plan(inRoom: Self.values(marked)),
+            Self.plan(forms: Self.form(Self.field(options: option)), inRoom: Self.values("1")),
+        ] {
+            let found = try Self.found(xml)
+            let name = try #require(found.extracted.room.surfaces?.floor?.name)
+            #expect(name.unicodeScalars.count == 4 * SurfaceFinish.maximumTextLength)
+            #expect(name.unicodeScalars.first == "e")
+            #expect(found.issues.isEmpty)
+        }
+        // A word of ordinary accents and emoji keeps its 100 characters.
+        let family = String(repeating: "e\u{301}", count: 98) + "\u{1F44D}\u{1F3FD}x"
+        #expect(try Self.floor(Self.plan(inRoom: Self.values(family)))?.name == family)
+    }
+
+    /// Of two options with one value, the first in the file names it.
+    @Test func theFirstOfTwoOptionsWithOneValueCounts() throws {
+        let options =
+            "<option value=\"1\"><name language=\"en\">Tile</name></option>"
+            + "<option value=\" 1 \"><name language=\"en\">Carpet</name></option>"
+        let xml = Self.plan(forms: Self.form(Self.field(options: options)), inRoom: Self.values("1"))
+        #expect(try Self.floor(xml) == Self.finish(.tile, "Tile"))
+    }
+
     @Test func markupAndLineBreaksGoOntoOneLine() throws {
         let value = "  Made-up\n   <b>Cork</b> &amp;&#x2028;Felt &lt;i&gt; "
         let word = "Made-up Cork & Felt <i>"
@@ -122,6 +151,24 @@ struct MagicPlanFloorTypeTests {
         for field in [first, last] {
             let xml = Self.plan(forms: Self.form(another + field), inRoom: Self.values("1"))
             #expect(try Self.floor(xml) == Self.finish(.tile, "Tile"))
+        }
+    }
+
+    /// A blank name, English or not and wherever it stands, never takes the place of one with words.
+    @Test(arguments: ["", " \n "])
+    func aBlankNameIsNoName(blank: String) throws {
+        let name = { (language: String, text: String) in "<name language=\"\(language)\">\(text)</name>" }
+        let another = Self.field("Made-up Condition", id: "qcustomfield.aaaa1111q2")
+        for (first, second) in [("de", "en"), ("en", "de"), ("fr", "de")] {
+            for blankFirst in [true, false] where blankFirst || second == "en" {
+                let names = { (text: String) in
+                    name(first, blankFirst ? blank : text) + name(second, blankFirst ? text : blank)
+                }
+                let options = "<option value=\"1\">\(names("Tile"))</option>"
+                let field = Self.field(nil, options: names("Floor Type") + options)
+                let xml = Self.plan(forms: Self.form(another + field), inRoom: Self.values("1"))
+                #expect(try Self.floor(xml) == Self.finish(.tile, "Tile"), "\(first) \(second) \(blankFirst)")
+            }
         }
     }
 

@@ -145,8 +145,9 @@ struct MagicPlanPlanFile: Sendable {
         // The forms may stand before the floors or after them.
         floorTypeField = MagicPlanFloorTypes.field(among: reader.roomFields)
         if let field = floorTypeField {
+            let words = field.words
             for (floor, room, values) in reader.roomValues {
-                floors[floor].rooms[room].floorTypeWord = field.word(for: values[field.id])
+                floors[floor].rooms[room].floorTypeWord = MagicPlanFloorTypes.word(for: values[field.id], among: words)
             }
         }
     }
@@ -323,6 +324,13 @@ private final class Reader: NSObject, XMLParserDelegate {
         }
     }
 
+    /// The `<name>` just read or `current`: of a name in several languages the English one counts, as the floor type
+    /// table's words are English, else the first; a blank one never does.
+    private func betterName(than current: String?) -> String? {
+        guard MagicPlanFloorTypes.oneLine(text) != nil else { return current }
+        return nameIsEnglish ? text : current ?? text
+    }
+
     func parser(_ parser: XMLParser, foundCharacters string: String) {
         if valueKey != nil || collectingLabel || collectingName { text += string }
     }
@@ -377,12 +385,13 @@ private final class Reader: NSObject, XMLParserDelegate {
             }
             room = nil
         case ["plan", "EmbeddedSymbols", "form", "field", "name"]:
-            // Of a name in several languages the English one counts, as the table's words are English, else the first.
-            if nameIsEnglish || field?.name == nil { field?.name = text }
+            let name = betterName(than: field?.name)
+            field?.name = name
             collectingName = false
         case ["plan", "EmbeddedSymbols", "form", "field", "option", "name"]:
-            if let last = field?.options.indices.last, nameIsEnglish || field?.options[last].name == nil {
-                field?.options[last].name = text
+            if let last = field?.options.indices.last {
+                let name = betterName(than: field?.options[last].name)
+                field?.options[last].name = name
             }
             collectingName = false
         case ["plan", "EmbeddedSymbols", "form", "field"]:
