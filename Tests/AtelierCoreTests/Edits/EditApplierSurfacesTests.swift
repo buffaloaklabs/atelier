@@ -65,7 +65,7 @@ struct EditApplierSurfacesTests {
 
     @Test func historyLinesForSurfacesAreVersionFive() throws {
         let date = Date(timeIntervalSince1970: 1_790_000_000)
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.featureFinishesSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.designerFinishSchemaVersion)
         #expect(HistoryEntry.roomSurfacesSchemaVersion <= HistoryEntry.currentSchemaVersion)
         let answer = HistoryEntry(
             timestamp: date, variant: "main", roomAnswer: .surfaces(RoomSurfaces(floor: Self.oak)), actor: .user)

@@ -139,6 +139,76 @@ struct HeadsetSurfacesTests {
         #expect(!text.contains("Made-up note."))
     }
 
+    // MARK: A designer's finish (decision 1264)
+
+    static let sage = LabColor(l: 60, a: -8, b: 10)
+
+    /// `living-rect/good` proposing the designer's paint on every wall and `wall-3`, and nothing with an image.
+    static func designedLayout() throws -> (Room, Layout) {
+        let room = try linkFixtures.room("living-rect")
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good")
+        layout.proposedSurfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, color: oak, source: .designer),
+            walls: SurfaceFinish(kind: .paint, color: sage, lrv: 28, name: "Made-up Sage", source: .designer),
+            wallFinishes: [
+                WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .paint, color: beige, source: .designer))
+            ])
+        return (room, try layout.validated(in: room))
+    }
+
+    @Test func theHeadsetCopyCarriesADesignerFinishAsHex() throws {
+        let (room, layout) = try Self.designedLayout()
+        #expect(layout.schemaVersion == Layout.designerFinishSchemaVersion)
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.changed)
+        #expect(stripped.layout.schemaVersion <= 7)
+        #expect(stripped.room == room)
+        // Everything but the source is as it was.
+        var expected = try #require(layout.proposedSurfaces)
+        expected.floor?.source = .hex
+        expected.walls?.source = .hex
+        expected.wallFinishes[0].finish.source = .hex
+        #expect(stripped.layout.proposedSurfaces == expected)
+    }
+
+    @Test func aDesignerFinishAloneAddsNoTiledNote() async throws {
+        let (room, layout) = try Self.designedLayout()
+        let made = try await SceneMessage.make(
+            room: room, layout: layout, layoutName: "living-rect – good", invalidSummary: nil, pieceModels: [:],
+            digests: ModelDigests())
+        #expect(made.notes.isEmpty)
+        let data = try ContractCoding.encoder.encode(made.scene)
+        // The source, not an item's `placedBy`.
+        #expect(!String(decoding: data, as: UTF8.self).contains("\"type\" : \"designer\""))
+        let checked = try ContractCoding.decoder.decode(SceneMessage.self, from: data).checked()
+        #expect(checked.layout.proposedSurfaces?.finish(ofWall: "wall-1")?.color == Self.sage)
+    }
+
+    @Test func aDesignerFinishBesideATiledImageAndAnIgnoreKeepsTheNote() async throws {
+        let (room, designed) = try Self.designedLayout()
+        var layout = designed
+        layout.proposedSurfaces?.walls?.image = Self.image("c", tiled: true)
+        layout.ignoredFindings = try Self.ignoringLayout().1.ignoredFindings
+        layout = try layout.validated(in: room)
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.layout.schemaVersion == 2)
+        #expect(stripped.layout.proposedSurfaces?.walls?.source == .hex)
+        #expect(stripped.layout.proposedSurfaces?.walls?.image == nil)
+        #expect(stripped.layout.proposedSurfaces?.walls?.color == Self.sage)
+        let made = try await SceneMessage.make(
+            room: room, layout: layout, layoutName: "living-rect – good", invalidSummary: nil, pieceModels: [:],
+            digests: ModelDigests())
+        #expect(made.notes == [SceneMessage.tiledFinishesNote])
+    }
+
+    /// The copy never makes a room's refused source look typed.
+    @Test func aRoomsDesignerFinishIsNotTurnedIntoHex() throws {
+        var (room, layout) = try Self.designedLayout()
+        room.surfaces = RoomSurfaces(walls: SurfaceFinish(kind: .paint, color: Self.sage, source: .designer))
+        layout.proposedSurfaces?.walls = nil
+        #expect(throws: ValidationError.self) { try HeadsetSurfaces.stripped(room: room, layout: layout) }
+    }
+
     @Test func aStrippedSceneDecodesAndValidatesAtTheOlderVersions() async throws {
         let (room, layout) = try Self.tiledRoomAndLayout()
         let made = try await SceneMessage.make(
@@ -159,6 +229,38 @@ struct HeadsetSurfacesTests {
         #expect(!text.contains("repeatWidth"))
         #expect(!text.contains(madeUpDigest("a")))
         #expect(!text.contains(madeUpDigest("b")))
+    }
+
+    /// Closets, cabinetry, tiles, a floor image, the designer's mark and an ignore at once: each is left out, and what is
+    /// left is at the lowest version that holds it (decisions 1186, 1264, 1320, 1370 and 1403).
+    @Test func everythingAnOlderHeadsetRefusesIsLeftOutTogether() throws {
+        var room = try linkFixtures.room("bedroom-closets").validated()
+        let plainVersion = HeadsetClosets.stripped(room).schemaVersion
+        room.fixedFeatures += try linkFixtures.room("dining-cabinets").fixedFeatures.filter {
+            ["baseCabinet-1", "wallCabinet-1"].contains($0.id)
+        }
+        room.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, color: Self.oak, source: .photo, image: Self.image("a")))
+        room = try room.validated()
+        var layout = try linkFixtures.layout(room: "bedroom-closets", variant: "good")
+        layout.proposedSurfaces = RoomSurfaces(
+            walls: SurfaceFinish(kind: .paint, color: Self.sage, source: .designer, image: Self.image("c", tiled: true))
+        )
+        layout.ignoredFindings = try Self.ignoringLayout().1.ignoredFindings
+        layout = try layout.validated(in: room)
+        #expect(room.schemaVersion == Room.cabinetrySchemaVersion)
+        #expect(layout.schemaVersion == Layout.designerFinishSchemaVersion)
+
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.changed)
+        #expect(stripped.room.closets == nil && !stripped.room.fixedFeatures.contains(where: \.needsCabinetryVersion))
+        #expect(stripped.room.surfaces?.hasFloorImageOrTile == false)
+        #expect(stripped.layout.ignoredFindings == nil)
+        #expect(
+            stripped.layout.proposedSurfaces
+                == RoomSurfaces(walls: SurfaceFinish(kind: .paint, color: Self.sage, source: .hex)))
+        #expect(stripped.room.schemaVersion == stripped.room.lowestSchemaVersion)
+        #expect(stripped.room.schemaVersion == max(plainVersion, 3) && stripped.layout.schemaVersion == 2)
     }
 
     // MARK: Cabinetry (decision 1370)

@@ -86,6 +86,66 @@ struct FinishFormTests {
         #expect(made.source == .lab && made.name == "White oak" && made.color == imported.color)
     }
 
+    /// A designer's finish stays its suggestion while its color and image are the ones it suggested, since they were
+    /// never measured, and another color or image makes it the person's (decision 1271).
+    @Test func aDesignerFinishIsThePersonsOnceItsColorOrImageChanges() throws {
+        let suggested = SurfaceFinish(
+            kind: .paint, color: LabColor(srgbHex: "#2F4A3C"), name: "Deep sage", source: .designer)
+        #expect(try FinishForm(suggested).finish().get() == suggested)
+        let plain = SurfaceFinish(kind: .wood, source: .designer)
+        #expect(try FinishForm(plain).finish().get() == plain)
+        // Its other words are the person's to change, and the change is kept.
+        var renamed = FinishForm(suggested)
+        renamed.name = "Our sage"
+        renamed.kind = .other
+        renamed.lrv = "6"
+        #expect(
+            try renamed.finish().get()
+                == SurfaceFinish(
+                    kind: .other, color: suggested.color, lrv: 6, name: "Our sage", source: .designer))
+        #expect(renamed.isDesigners)
+        // An LRV not finished being typed does not make the color a reading.
+        renamed.lrv = "6."
+        renamed.lrv += "x"
+        #expect(renamed.finish() == .failure(.notANumber(field: "LRV")) && renamed.isDesigners)
+
+        func source(_ change: (inout FinishForm) -> Void) throws -> FinishSource {
+            var form = FinishForm(suggested)
+            change(&form)
+            return try form.finish().get().source
+        }
+        #expect(try source { $0.name = "Our sage" } == .designer)
+        #expect(try source { $0.name = "" } == .designer)
+        #expect(try source { $0.kind = .other } == .designer)
+        #expect(try source { $0.lrv = "6" } == .designer)
+        #expect(try source { $0.l = "30" } == .lab)
+        #expect(
+            try source {
+                $0.l = ""
+                $0.a = ""
+                $0.b = ""
+            } == .lab)
+        #expect(try source { $0.image = Self.image } == .lab)
+        // The same color typed as hex is the person's entry.
+        let retyped: (inout FinishForm) -> Void = {
+            $0.entry = .hex
+            $0.hex = "#2F4A3C"
+        }
+        #expect(try source(retyped) == .hex)
+        #expect(
+            try source {
+                $0.entry = .photo
+                $0.sampled = suggested.color
+            } == .photo)
+        // Changed and changed back is unchanged.
+        #expect(
+            try source {
+                let l = $0.l
+                $0.l = "30"
+                $0.l = l
+            } == .designer)
+    }
+
     @Test func aFormOpenedOverAFinishGivesItBack() throws {
         let finishes = [
             SurfaceFinish(kind: .tile, color: LabColor(l: 82.5, a: -0.5, b: 2), lrv: 61.5, name: "Gray", source: .lab),

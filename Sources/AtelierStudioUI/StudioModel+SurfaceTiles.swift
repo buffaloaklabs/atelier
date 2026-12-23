@@ -165,7 +165,7 @@
                 () -> Result<(TileForm, SwatchImage), SurfaceImageError> in
                 do throws(SurfaceImageError) {
                     let stored = try library.store(try preparer.prepare(source))
-                    guard case .success(let pixels) = Self.decodedImage(stored, in: library, coder: coder) else {
+                    guard case .success(let pixels) = library.pixels(of: stored, coder: coder) else {
                         throw .notAnImage(name: source.displayName)
                     }
                     let original = SurfaceTile.Original(
@@ -216,28 +216,8 @@
             let coder = swatchCoder
             let image = SurfaceImage(digest: tile.original.digest, fileExtension: tile.original.fileExtension)
             return await Task.detached(priority: .userInitiated) {
-                Self.decodedImage(image, in: library, coder: coder)
+                library.pixels(of: image, coder: coder)
             }.value
-        }
-
-        /// A stored image's pixels: its file checked by the library, read up to the largest an image may be, decoded.
-        nonisolated private static func decodedImage(
-            _ image: SurfaceImage, in library: SurfaceImageLibrary, coder: any SwatchImageCoding
-        ) -> Result<SwatchImage, SurfaceImageProblem> {
-            let file: URL
-            switch library.fileURL(for: image) {
-            case .success(let found): file = found
-            case .failure(let problem): return .failure(problem)
-            }
-            let maximum = SurfaceImageLibrary.maximumSourceBytes
-            guard let handle = try? FileHandle(forReadingFrom: file) else {
-                return .failure(.missing(fileName: image.fileName))
-            }
-            defer { try? handle.close() }
-            guard let data = try? handle.read(upToCount: maximum + 1), data.count <= maximum,
-                let pixels = coder.decode(data)
-            else { return .failure(.notAnImage(fileName: image.fileName)) }
-            return .success(pixels)
         }
     }
     /// The tiled-surface launches (decision 1192): `--tiled-finish`'s made-up tiles, and the wait for the tile area's

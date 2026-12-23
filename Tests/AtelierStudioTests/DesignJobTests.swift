@@ -31,14 +31,15 @@ final class DesignJobTests: @unchecked Sendable {
 
     private func run(
         _ profileIDs: [String?], designer: StandInDesigner, keptItems: [PlacedItem] = [],
-        includeCoverings: Bool = false, profiles: [String: DesignProfile] = [:], hooks: DesignJob.Hooks = .init(),
-        events: Events = Events()
+        includeCoverings: Bool = false, appearance: AppearanceNotes? = nil, suggestFinishes: Bool = false,
+        profiles: [String: DesignProfile] = [:], hooks: DesignJob.Hooks = .init(), events: Events = Events()
     ) async -> DesignRunRecord {
         let date = date
         return await DesignJob.run(
             DesignRequest(
                 roomSlug: "living-rect", briefText: "A reading corner, and movies at night.", profileIDs: profileIDs,
-                modelName: "made-up:model", keptItems: keptItems, includeCoverings: includeCoverings),
+                modelName: "made-up:model", keptItems: keptItems, includeCoverings: includeCoverings,
+                appearance: appearance, suggestFinishes: suggestFinishes),
             room: room, store: store, library: library, designer: designer, playbook: nil, profiles: profiles,
             now: { date }, timeZone: pacific, hooks: hooks, progress: events.append)
     }
@@ -305,6 +306,44 @@ final class DesignJobTests: @unchecked Sendable {
         let repaired = try store.layout(variant: "japandi-20261205-1432")
         #expect(repaired.proposedCoverings == coverings)
         #expect(repaired.schemaVersion == 5)
+    }
+
+    @Test func aRequestsNotesReachTheCall() async throws {
+        let notes = AppearanceNotes(lines: [.init(group: .floor, text: "Floor: wood, made up.")])
+        let designer = StandInDesigner(["japandi": .layout("style-japandi"), "none": .layout("good")])
+        _ = await run(["japandi", nil], designer: designer, appearance: notes, suggestFinishes: true)
+        #expect(designer.receivedCalls.map(\.appearance) == [notes, notes])
+        #expect(designer.receivedCalls.map(\.suggestFinishes) == [true, true])
+
+        _ = await run([nil], designer: designer)
+        let plain = try #require(designer.receivedCalls.last)
+        #expect(plain.appearance == nil && !plain.suggestFinishes)
+    }
+
+    /// Rescoring and repair keep what the designer suggested, still its suggestion (decision 1271).
+    @Test func suggestedFinishesAreSavedOnTheLayout() async throws {
+        let surfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, color: LabColor(l: 45, a: 9, b: 20), source: .designer),
+            wallFinishes: [
+                WallFinish(
+                    wallID: "wall-3",
+                    finish: SurfaceFinish(
+                        kind: .paint, color: LabColor(l: 60, a: -9, b: 12), name: "Soft sage", source: .designer))
+            ])
+        var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        layout.proposedSurfaces = surfaces
+        var broken = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
+        broken.proposedSurfaces = surfaces
+
+        let designer = StandInDesigner(["none": .made(layout), "japandi": .made(broken)])
+        let record = await run([nil, "japandi"], designer: designer, suggestFinishes: true)
+        #expect(record.attempts.map(\.ending) == [.saved, .saved])
+        #expect((record.attempts[1].repair?.itemsMoved ?? 0) >= 1)
+        for variant in ["none-20261205-1432", "japandi-20261205-1432"] {
+            let saved = try store.layout(variant: variant)
+            #expect(saved.proposedSurfaces == surfaces)
+            #expect(saved.schemaVersion == Layout.designerFinishSchemaVersion)
+        }
     }
 }
 

@@ -64,12 +64,12 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// (decision 1047), a finishes line holding a floor image or a tiled image version 13 (decision 1184), a
 /// `setZonePurpose` line or a line carrying the owner's `request` version 14 (decisions 1201 and 1202), a closet's
 /// answer (`addCloset`, `setCloset` or `removeCloset`) version 16 (decision 1312; 15 is held by another branch), an
-/// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404) and a `featureFinishes` answer version 18
-/// (decision 1364), so an older build refuses any of them as written by a newer version rather than as malformed. A
-/// line that is two of these takes the higher version.
+/// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), a `featureFinishes` answer version 18 (decision
+/// 1364) and a `setSurfaces` line holding a designer's finish version 19 (decision 1263), so an older build refuses any
+/// of them as written by a newer version rather than as malformed. A line that is two of these takes the higher version.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = featureFinishesSchemaVersion
+    public static let currentSchemaVersion = designerFinishSchemaVersion
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -106,6 +106,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let ignoredFindingsSchemaVersion = 17
     /// The version a `featureFinishes` answer is written at (decision 1364).
     public static let featureFinishesSchemaVersion = 18
+    /// The version a `setSurfaces` line holding a designer's finish is written at (decision 1263).
+    public static let designerFinishSchemaVersion = 19
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -243,18 +245,20 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         }
     }
 
-    /// The lowest version that holds `operation`: `tiledSurfacesSchemaVersion` for a `setSurfaces` holding a floor
-    /// image or a tiled image, `surfaceImageSchemaVersion` for another `setSurfaces` holding an image,
-    /// `roomSurfacesSchemaVersion` for another `setSurfaces`, `pieceSchemaVersion` for a `setPiece` and for a `place`
-    /// whose item names a piece (decision 316), `ignoredFindingsSchemaVersion` for an `ignoreFinding` or
-    /// `restoreFinding`, else `editSchemaVersion`; `laterKindSchemaVersion` before all of these for a `place`, `add` or
-    /// `setPiece` of a later kind; `conversationSchemaVersion` for a `setZonePurpose` (decision 1201).
+    /// The lowest version that holds `operation`: `designerFinishSchemaVersion` for a `setSurfaces` holding a
+    /// designer's finish, `tiledSurfacesSchemaVersion` for another holding a floor image or a tiled image,
+    /// `surfaceImageSchemaVersion` for another holding an image, `roomSurfacesSchemaVersion` for any other
+    /// `setSurfaces`, `pieceSchemaVersion` for a `setPiece` and for a `place` whose item names a piece (decision 316),
+    /// `ignoredFindingsSchemaVersion` for an `ignoreFinding` or `restoreFinding`, else `editSchemaVersion`;
+    /// `laterKindSchemaVersion` before all of these for a `place`, `add` or `setPiece` of a later kind;
+    /// `conversationSchemaVersion` for a `setZonePurpose` (decision 1201).
     public static func schemaVersion(for operation: EditOperation) -> Int {
         switch operation {
         case .setZonePurpose: conversationSchemaVersion
         case .place(let item) where item.kind.isLaterKind: laterKindSchemaVersion
         case .add(let item) where item.kind.isLaterKind: laterKindSchemaVersion
         case .setPiece(_, let piece?) where piece.kind.isLaterKind: laterKindSchemaVersion
+        case .setSurfaces(let surfaces) where surfaces?.hasDesignerFinish == true: designerFinishSchemaVersion
         case .setSurfaces(let surfaces) where surfaces?.hasFloorImageOrTile == true: tiledSurfacesSchemaVersion
         case .setSurfaces(let surfaces) where surfaces?.hasImage == true: surfaceImageSchemaVersion
         case .setSurfaces: roomSurfacesSchemaVersion

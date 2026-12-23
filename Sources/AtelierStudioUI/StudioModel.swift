@@ -910,6 +910,9 @@
         @ObservationIgnored var cardProductsBuilding: Int?
         /// The layout and the room that card's products are being built from, once read.
         @ObservationIgnored var cardProductsSource: ProductsSource?
+        /// Where the sheets' Consider box is remembered: the app's defaults, but `nil` in a test and under
+        /// `--screenshot`, and then the box opens on and nothing is written (decision 1272).
+        @ObservationIgnored var appearanceDefaults: UserDefaults?
         var designerSheet: DesignerSheetState?
         var critiqueSheet: CritiqueSheetState?
         var showsCritiqueResult = false

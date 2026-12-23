@@ -12,8 +12,9 @@ public struct BuiltInFinishDraft: Sendable, Equatable {
     public let featureID: String
     /// The scope chosen; `nil` until one is.
     public private(set) var reach: FeatureFinishScope.Reach?
-    /// The finish being entered; `nil` when the scope has none or several, and after Clear.
-    public var form: FinishForm?
+    /// The finish being entered; `nil` when the scope has none or several, and after Clear. Never the designer's,
+    /// whatever fills it, since a room records what is there.
+    public var form: FinishForm? { didSet { form?.dropDesignersMark() } }
     /// Whether the form was brought from another scope: it is the owner's for this one, whatever it holds by now.
     private var isCarried = false
     /// Whether Clear was chosen for the scope, so Save writes no finish. Without it an empty form is nothing to save.

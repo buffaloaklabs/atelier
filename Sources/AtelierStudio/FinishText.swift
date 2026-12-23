@@ -13,10 +13,22 @@ public enum FinishText {
     public static let labNote =
         "CIELAB under illuminant D65 with the 2° observer. A Nix reading taken in that setting is entered as it reads."
 
+    /// Under `form`'s L*a*b* entry: `designerNote` while the color is still the designer's (decision 1272), else
+    /// `labNote`.
+    public static func labNote(for form: FinishForm) -> String {
+        form.isDesigners ? designerNote : labNote
+    }
+
     /// Under the photo entry.
     public static let photoNote =
         "A photo carries the room's light and the camera's white balance, so a white wall under warm bulbs "
         + "photographs cream."
+
+    /// After a proposed finish the designer suggested (decision 1271).
+    public static let designerMark = "suggested by the designer"
+
+    /// Over a designer's finish in the sheet.
+    public static let designerNote = "The designer suggested this color. It was not measured."
 
     /// A kind in words: "Paint", "Wood".
     public static func kind(_ kind: SurfaceKind) -> String {
@@ -78,18 +90,26 @@ public enum FinishText {
     }
 
     /// A proposed finish: "As the room" when the layout proposes none, the chip's words with "same as the room" when
-    /// it proposes what the room has.
+    /// it proposes what the room has, and with `designerMark` when the designer suggested it (decision 1271).
     public static func proposed(_ finish: SurfaceFinish?, room: SurfaceFinish?) -> String {
         guard let finish else { return "As the room" }
-        return finish == room ? "\(chip(finish)) · same as the room" : chip(finish)
+        let text = finish == room ? "\(chip(finish)) · same as the room" : chip(finish)
+        return marked(text, byDesigner: finish.source == .designer)
     }
 
     /// The proposed walls: "As the room" when the layout proposes nothing for them, else `walls(_:wallCount:)` of
-    /// the proposal, with "same as the room" when it matches the room's walls.
+    /// the proposal, with "same as the room" when it matches the room's walls, and with `designerMark` when the
+    /// designer suggested any of the walls' finishes (decision 1271).
     public static func proposedWalls(_ proposal: RoomSurfaces?, room: RoomSurfaces?, wallCount: Int) -> String {
         guard let proposal, proposal.walls != nil || !proposal.wallFinishes.isEmpty else { return "As the room" }
         let text = walls(proposal, wallCount: wallCount)
         let same = proposal.walls == room?.walls && proposal.wallFinishes == (room?.wallFinishes ?? [])
-        return same ? "\(text) · same as the room" : text
+        return marked(
+            same ? "\(text) · same as the room" : text,
+            byDesigner: RoomSurfaces(walls: proposal.walls, wallFinishes: proposal.wallFinishes).hasDesignerFinish)
+    }
+
+    private static func marked(_ text: String, byDesigner: Bool) -> String {
+        byDesigner ? "\(text) · \(designerMark)" : text
     }
 }

@@ -27,7 +27,8 @@
         /// screenshot shows the sidebar and the inspector after the change (`livingRoom`, …, `unspecified`).
         var roomType: RoomType?
         /// `--finishes <file.json>`: give the room and the layout the finishes in the file at launch, the room's as an
-        /// answer and the layout's as an edit, so a screenshot shows them (decision 768). Needs `--room`.
+        /// answer and the layout's as an edit, so a screenshot shows them (decision 768). Needs `--room` and
+        /// `--fixture-house` (decision 1274).
         var finishes: URL?
         /// `--finish-sheet <floor|walls|proposed-floor|proposed-walls>[@<wall-id>]`: open the finish sheet at launch,
         /// the wall's row selected and highlighted (decision 768). Needs `--room`.
@@ -71,7 +72,7 @@
         /// transport as `--surface-page`'s (decision 1192). Needs `--listing-inbox` and `--room`.
         var useSentPage: Int?
         /// `--coverings <file.json>`: give the room and the layout the coverings in the file at launch, the room's as
-        /// an answer and the layout's as an edit (decision 888). Needs `--room`.
+        /// an answer and the layout's as an edit (decision 888). Needs `--room` and `--fixture-house` (decision 1274).
         var coverings: URL?
         /// `--covering-sheet <opening-id>` or `proposed@<opening-id>`: open the covering sheet at launch (decision
         /// 888). Needs `--room`.
@@ -214,10 +215,21 @@
         var designStyles: [String?]?
         /// `--design-method <intent|direct>`
         var designMethod: DesignPath?
+        /// `--consider-appearance <on|off>`: the Designer or Critique sheet's "Consider the room's finishes and coverings"
+        /// box, as the sheet opens it when absent (decision 1273).
+        var considerAppearance: Bool?
+        /// `--suggest-finishes`: check the Designer sheet's "Suggest wall and floor colors" (decision 1273).
+        var suggestFinishes = false
+        /// `--show-designed`: with `--design`, select the first layout the run saved, as a click on its card would, so a
+        /// screenshot shows what it proposes (decision 1273).
+        var showDesigned = false
         /// `--now <ISO 8601>`: the clock a run names its layouts by, and the date of `--ignore-finding`'s ignores.
         var now: Date?
         /// `--critique <variant,variant,…>`: start a critique of these layouts at launch.
         var critique: [String]?
+        /// `--critique-sheet`: with `--critique`, leave the Critique sheet open with those layouts checked in place of
+        /// starting the critique (decision 1273).
+        var critiqueSheet = false
         /// `--critique-result`: open the critique's result sheet when it ends.
         var critiqueResult = false
         /// `--send-to-vision-pro`: open the Send sheet over the layout at launch (decision 393).
@@ -595,7 +607,10 @@
         /// The designer's options (decision 376): `--design`, `--designer-sheet` and `--critique` need
         /// `--design-script`, so a screenshot never calls a model, exclude each other and every other mode or sheet,
         /// and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
-        /// `--designer-sheet`; `--critique` takes two or more layouts; `--critique-result` needs `--critique`; `--now`
+        /// `--designer-sheet`, as does `--suggest-finishes`, since the Critique sheet has no such box, while
+        /// `--consider-appearance` takes `--critique` too, and its `off` refuses `--suggest-finishes`, which sends the
+        /// room's appearance anyway; `--show-designed` needs `--design`; `--critique` takes two or
+        /// more layouts; `--critique-result` and `--critique-sheet` need `--critique` and exclude each other; `--now`
         /// needs `--design-script`; and `--design-script` needs `--fixture-house`, never `--house`, so its made-up layouts
         /// and records never reach a real house (decision 385).
         func checkDesignerOptions() throws(ParseError) {
@@ -612,7 +627,7 @@
                     (attachRoom != nil, "--attach-room"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (importPath != nil, "--import"),
-                    (annotate != nil, "--annotate"),
+                    (annotate != nil, "--annotate"), (finishSheet != nil, "--finish-sheet"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
                 if house == nil && fixtureHouse == nil { throw .missingHouse(mode) }
@@ -621,9 +636,19 @@
                 if designBrief != nil { throw .conflicting("--design-brief", "without --design or --designer-sheet") }
                 if designStyles != nil { throw .conflicting("--design-styles", "without --design or --designer-sheet") }
                 if designMethod != nil { throw .conflicting("--design-method", "without --design or --designer-sheet") }
+                if suggestFinishes { throw .conflicting("--suggest-finishes", "without --design or --designer-sheet") }
             }
+            if considerAppearance != nil && modes.isEmpty {
+                throw .conflicting("--consider-appearance", "without --design, --designer-sheet or --critique")
+            }
+            if considerAppearance == false && suggestFinishes {
+                throw .conflicting("--consider-appearance off", "--suggest-finishes")
+            }
+            if showDesigned && !design { throw .conflicting("--show-designed", "without --design") }
             if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
             if critiqueResult && critique == nil { throw .conflicting("--critique-result", "without --critique") }
+            if critiqueSheet && critique == nil { throw .conflicting("--critique-sheet", "without --critique") }
+            if critiqueSheet && critiqueResult { throw .conflicting("--critique-sheet", "--critique-result") }
             if now != nil && designScript == nil && listingInbox == nil && importPath == nil && ignoreFindings.isEmpty {
                 throw .conflicting("--now", "without --design-script, --listing-inbox, --import or --ignore-finding")
             }
@@ -1021,6 +1046,12 @@
                     let text = try value(for: argument)
                     guard let method = DesignPath(rawValue: text) else { throw .invalidValue(argument, text) }
                     options.designMethod = method
+                case "--consider-appearance":
+                    let text = try value(for: argument)
+                    guard ["on", "off"].contains(text) else { throw .invalidValue(argument, text) }
+                    options.considerAppearance = text == "on"
+                case "--suggest-finishes": options.suggestFinishes = true
+                case "--show-designed": options.showDesigned = true
                 case "--now":
                     let text = try value(for: argument)
                     guard let date = ISO8601DateFormatter().date(from: text) else {
@@ -1030,6 +1061,7 @@
                 case "--critique":
                     let text = try value(for: argument)
                     options.critique = text.split(separator: ",").map(String.init)
+                case "--critique-sheet": options.critiqueSheet = true
                 case "--critique-result": options.critiqueResult = true
                 case "--send-to-vision-pro": options.sendToVisionPro = true
                 case "--spatial-preview":
@@ -1243,12 +1275,13 @@
         /// `--use-sent-page` opens the sheet itself, from the made-up inbox. `--tiled-finish` and `--surface-page`
         /// store made-up tiles in the house and save its finishes, so each needs `--fixture-house`, never `--house`, as
         /// `--piece-styles` does (decision 1192); so does `--built-in-finish` (decision 1378), and so do `--wall-image`,
-        /// `--rug-image`, `--art-photo` and `--art-image`, which store made-up images or pieces (decision 1200). `--art-photo` and `--art-image` each make the piece
-        /// `made-up-art`, so not both.
+        /// `--rug-image`, `--art-photo` and `--art-image`, which store made-up images or pieces (decision 1200), and
+        /// `--finishes`, which saves made-up finishes in the room and the layout (decision 1274). `--art-photo` and
+        /// `--art-image` each make the piece `made-up-art`, so not both.
         func checkFinishOptions() throws(ParseError) {
             let stored = [
-                (!tiledFinishes.isEmpty, "--tiled-finish"), (surfacePage != nil, "--surface-page"),
-                (!builtInFinishes.isEmpty, "--built-in-finish"),
+                (finishes != nil, "--finishes"), (!tiledFinishes.isEmpty, "--tiled-finish"),
+                (surfacePage != nil, "--surface-page"), (!builtInFinishes.isEmpty, "--built-in-finish"),
                 (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
                 (artPhoto != nil, "--art-photo"), (artImage != nil, "--art-image"),
             ]
@@ -1325,8 +1358,12 @@
         }
 
         /// The covering options (decision 888): `--coverings` and `--covering-sheet` each need `--room` and exclude
-        /// Compare All, whose inspector has no Room section.
+        /// Compare All, whose inspector has no Room section. `--coverings` saves made-up coverings in the room and the
+        /// layout, so it needs `--fixture-house`, never `--house`, as `--finishes` does (decision 1274).
         func checkCoveringOptions() throws(ParseError) {
+            if coverings != nil && (house != nil || fixtureHouse == nil) {
+                throw .conflicting("--coverings", house != nil ? "--house" : "without --fixture-house")
+            }
             for (isSet, name) in [(coverings != nil, "--coverings"), (coveringSheet != nil, "--covering-sheet")]
             where isSet {
                 if room == nil { throw .conflicting(name, "without --room") }

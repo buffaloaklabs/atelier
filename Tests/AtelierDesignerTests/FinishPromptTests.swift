@@ -4,7 +4,8 @@ import Testing
 
 @testable import AtelierDesigner
 
-/// The critique and judge prompts show no finish or covering a layout proposes (decisions 765 and 885).
+/// The placements the critique and judge prompts show hold no finish or covering a layout proposes (decisions 765 and
+/// 885), and the judge's prompt says nothing of the room's appearance (decision 1266).
 struct FinishPromptTests {
     private let fixtures = FixtureCatalog(root: fixturesRoot)
 
@@ -55,5 +56,36 @@ struct FinishPromptTests {
         #expect(canonical.proposedCoverings == nil)
         #expect(canonical.schemaVersion == 1)
         #expect(canonical == JudgePrompt.canonical(layout, letter: "A"))
+    }
+
+    /// The room's own finishes and coverings, and a layout's proposals, change no byte the blind judge sees: a palette
+    /// would give a profile away (decision 1266).
+    @Test func judgePromptIgnoresAppearance() throws {
+        let room = try fixtures.room("living-rect")
+        let layout = try fixtures.layout(room: "living-rect", variant: "good")
+        var finished = room
+        finished.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, color: LabColor(l: 30, a: 10, b: 25), name: "Made-up Oak", source: .lab),
+            walls: SurfaceFinish(kind: .paint, color: LabColor(l: 55, a: -20, b: 15), source: .hex))
+        finished.coverings = [
+            OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .honeycomb, source: .lab))
+        ]
+        finished = try finished.validated()
+        let proposed = try proposing(layout).validated(in: finished)
+        #expect(JudgePrompt.canonical(proposed, letter: "A") == JudgePrompt.canonical(layout, letter: "A"))
+
+        let brief = DesignBrief(
+            text: "A living room for movie nights.", roomType: .livingRoom, requiredZones: [], requiredKinds: [],
+            keptItems: [])
+        func judged(_ room: Room, _ layout: Layout) -> (instructions: String, prompt: String) {
+            JudgePrompt.prompt(
+                room: room, brief: brief, layouts: [("A", JudgePrompt.canonical(layout, letter: "A"))],
+                labels: [JudgePrompt.Label(profile: nil, noneID: "none")])
+        }
+        let plain = judged(room, layout)
+        for other in [judged(finished, layout), judged(room, proposed), judged(finished, proposed)] {
+            #expect(other.instructions == plain.instructions)
+            #expect(other.prompt == plain.prompt)
+        }
     }
 }

@@ -78,15 +78,19 @@
                 case .direct:
                     var generator = try DirectLayoutGenerator(
                         descriptor: descriptor, attachPlanImage: call.attachPlanImage, planImages: planImages,
-                        playbook: call.playbook, coverings: call.includeCoverings)
+                        playbook: call.playbook, coverings: call.includeCoverings,
+                        finishes: call.suggestFinishes)
                     generator.keptPieces = call.keptPieces
+                    generator.appearance = call.appearance
                     let direct = generator
                     generate = { .direct(await direct.generate(room: call.room, brief: call.brief)) }
                 case .intent:
                     var generator = try IntentGenerator(
                         descriptor: descriptor, attachPlanImage: call.attachPlanImage, planImages: planImages,
-                        playbook: call.playbook, coverings: call.includeCoverings)
+                        playbook: call.playbook, coverings: call.includeCoverings,
+                        finishes: call.suggestFinishes)
                     generator.keptPieces = call.keptPieces
+                    generator.appearance = call.appearance
                     let intent = generator
                     generate = { .intent(await intent.generate(room: call.room, brief: call.brief)) }
                 }

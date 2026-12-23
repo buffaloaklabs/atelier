@@ -16,6 +16,15 @@ struct LengthTests {
         #expect(Length.feetAndInches(meters) == text)
     }
 
+    @Test(arguments: [
+        (0.0127, "½″"), (0.1397, "5½″"), (0.127, "5″"), (0.762, "30″"), (0, "0″"),
+        (-0.127, "−5″"), (-0.0127, "−½″"), (-0.001, "0″"),
+        (1500, "1500 m"), (-1500, "-1500 m"), (.infinity, "—"), (.nan, "—"),
+    ])
+    func inchesRoundsToTheNearestHalfInch(meters: Double, text: String) {
+        #expect(Length.inches(meters) == text)
+    }
+
     @Test func roundingCarriesIntoTheNextFoot() {
         #expect(Length.feetAndInches(0.3047) == "1′ 0″")
     }

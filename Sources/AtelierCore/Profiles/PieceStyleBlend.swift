@@ -118,8 +118,9 @@ public struct PieceStyleBlend: Sendable, Equatable {
 
 /// A name from a product page, made safe to quote in a prompt as data (decision 1071): every run of whitespace and
 /// newlines one space, control characters and Markdown's `#`, backticks, `*`, `_`, `[`, `]`, `<`, `>`, `|` and `~`
-/// dropped, double quotes made single, at most `maximumLength` characters. A caller may give another cap and another set
-/// of dropped characters, as the edit parser's request line does (decision 1204).
+/// dropped, double quotes made single, at most `maximumLength` characters. A character is dropped or made single by any
+/// scalar in it, since a combining mark joins the quote before it into one character that no longer equals `"`. A caller
+/// may give another cap and another set of dropped characters, as the edit parser's request line does (decision 1204).
 public enum QuotedName {
     public static let maximumLength = 80
     static let dropped: Set<Character> = ["#", "`", "*", "_", "[", "]", "<", ">", "|", "~", "\\"]
@@ -128,7 +129,7 @@ public enum QuotedName {
     public static func clean(
         _ text: String, maximumLength: Int = QuotedName.maximumLength, dropping: Set<Character>? = nil
     ) -> String {
-        let dropped = dropping ?? Self.dropped
+        let dropped = Set((dropping ?? Self.dropped).flatMap(\.unicodeScalars))
         var words = ""
         var pendingSpace = false
         for character in text {
@@ -136,7 +137,7 @@ public enum QuotedName {
                 pendingSpace = !words.isEmpty
                 continue
             }
-            if dropped.contains(character)
+            if character.unicodeScalars.contains(where: dropped.contains)
                 || character.unicodeScalars.allSatisfy({
                     $0.properties.generalCategory == .control || $0.properties.generalCategory == .format
                 })
@@ -147,7 +148,9 @@ public enum QuotedName {
                 words.append(" ")
                 pendingSpace = false
             }
-            words.append(character == "\"" ? "'" : character)
+            for scalar in character.unicodeScalars {
+                words.unicodeScalars.append(scalar == "\"" ? "'" : scalar)
+            }
         }
         if words.count > maximumLength {
             words = String(words.prefix(maximumLength)).trimmingCharacters(in: .whitespaces)

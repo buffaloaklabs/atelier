@@ -142,4 +142,21 @@ struct CabinetryValidationTests {
         let data = try Data(contentsOf: fixtureCatalog.roomURL(name))
         #expect(try ContractCoding.decoder.decode(Room.self, from: data).normalized().issues.isEmpty)
     }
+
+    /// Only a layout's proposal may hold a finish the designer suggested (decision 1263).
+    @Test func aDesignersFinishIsReported() {
+        let suggested = SurfaceFinish(kind: .paint, color: LabColor(l: 55, a: -20, b: 15), source: .designer)
+        let found = issues([
+            feature(.baseCabinet) {
+                $0.bodyFinish = suggested
+                $0.counterFinish = suggested
+            }
+        ])
+        #expect(
+            found
+                == ["bodyFinish", "counterFinish"].map {
+                    ValidationIssue(
+                        path: "/fixedFeatures/0/\($0)/source", problem: "is designer; the room records what is there")
+                })
+    }
 }

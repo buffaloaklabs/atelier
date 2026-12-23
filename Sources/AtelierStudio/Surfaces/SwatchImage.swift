@@ -102,6 +102,25 @@ public struct SwatchImage: Sendable, Equatable {
         return SwatchImage(width: newWidth, height: newHeight, rgba: bytes)
     }
 
+    /// The mean of its opaque pixels (alpha ≥ 128) in L*a*b*, after `scaled(toFit: 64)`; `nil` with none (decision
+    /// 1270). The coders give premultiplied pixels, so each is divided by its alpha first and a see-through edge does
+    /// not darken the mean.
+    public func meanColor() -> LabColor? {
+        let small = scaled(toFit: 64)
+        var sum = (l: 0.0, a: 0.0, b: 0.0)
+        var count = 0.0
+        for offset in stride(from: 0, to: small.rgba.count, by: 4) where small.rgba[offset + 3] >= 128 {
+            let alpha = Double(small.rgba[offset + 3])
+            let color = LabColor(
+                red: Double(small.rgba[offset]) / alpha, green: Double(small.rgba[offset + 1]) / alpha,
+                blue: Double(small.rgba[offset + 2]) / alpha)
+            sum = (sum.l + color.l, sum.a + color.a, sum.b + color.b)
+            count += 1
+        }
+        guard count > 0 else { return nil }
+        return LabColor(l: sum.l / count, a: sum.a / count, b: sum.b / count)
+    }
+
     /// The image turned a quarter clockwise: its top row becomes its right column.
     public func turnedQuarter() -> SwatchImage {
         let newWidth = height

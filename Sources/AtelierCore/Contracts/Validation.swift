@@ -95,7 +95,7 @@ extension Room {
                 "/mainEntryID", "names passage '\(mainEntryID)', which leads only into closet '\(closet.id)'")
         }
 
-        surfaces?.check(at: "/surfaces", walls: walls, into: &issues)
+        surfaces?.check(at: "/surfaces", walls: walls, proposal: false, into: &issues)
         if let surfaces, polygon != nil {
             let rebuiltIDs = Set(rebuiltWalls.map(\.id))
             let writtenIDs = Set(walls.map(\.id))
@@ -495,7 +495,7 @@ extension Layout {
             }
         }
 
-        proposedSurfaces?.check(at: "/proposedSurfaces", walls: room.walls, into: &issues)
+        proposedSurfaces?.check(at: "/proposedSurfaces", walls: room.walls, proposal: true, into: &issues)
         proposedCoverings?.check(at: "/proposedCoverings", openings: room.openings, into: &issues)
 
         // An ignore naming an item, opening or feature the layout lacks is inert, not an error (decision 1403).

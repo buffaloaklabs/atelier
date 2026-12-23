@@ -1588,6 +1588,7 @@ extension SurfaceFinish: SchemaDescribed {
                     .tagged(FinishSource.Tag.hex.rawValue),
                     .tagged(FinishSource.Tag.photo.rawValue),
                     .tagged(FinishSource.Tag.image.rawValue),
+                    .tagged(FinishSource.Tag.designer.rawValue),
                     .tagged(
                         FinishSource.Tag.imported.rawValue,
                         [
@@ -1601,7 +1602,8 @@ extension SurfaceFinish: SchemaDescribed {
             description:
                 "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means "
                 + "the kind's default), a light reflectance value, a label, where the color came from, and on a wall an "
-                + "image stretched over it.")
+                + "image stretched over it. The source `designer` is only for a finish a layout proposes, never a "
+                + "room's.")
     }
 }
 

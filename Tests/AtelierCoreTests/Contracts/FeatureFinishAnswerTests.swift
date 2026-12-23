@@ -126,6 +126,21 @@ struct FeatureFinishAnswerTests {
         }
     }
 
+    /// A room records what is there, so no built-in takes a designer's suggestion (decisions 1263 and 1364).
+    @Test func aDesignersFinishIsRefused() throws {
+        let room = try Self.kitchen()
+        let suggested = SurfaceFinish(kind: .paint, color: LabColor(l: 55, a: -20, b: 15), source: .designer)
+        let problem = "is designer; the room records what is there"
+        for (answer, path) in [
+            (Self.finish(["baseCabinet-1"], body: .set(suggested)), "/fixedFeatures/0/bodyFinish/source"),
+            (Self.finish(["tallCabinet-1"], counter: .set(suggested)), "/fixedFeatures/1/counterFinish/source"),
+        ] {
+            #expect(throws: RoomAnswerError.invalid([ValidationIssue(path: path, problem: problem)])) {
+                try room.answering(answer)
+            }
+        }
+    }
+
     @Test func theAnswerRoundTrips() throws {
         let changes: [FinishChange] = [.keep, .set(Self.white), .clear]
         for body in changes {
@@ -155,7 +170,8 @@ struct FeatureFinishAnswerTests {
 
     @Test func itsHistoryLineIsWrittenAtTheFeatureFinishesVersion() throws {
         #expect(HistoryEntry.featureFinishesSchemaVersion == 18)
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.featureFinishesSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.designerFinishSchemaVersion)
+        #expect(HistoryEntry.featureFinishesSchemaVersion < HistoryEntry.currentSchemaVersion)
         for answer in [
             Self.finish(["island-1"], body: .clear), Self.finish(["island-1"], counter: .set(Self.stone)),
         ] {

@@ -50,8 +50,10 @@ public enum CoveringsPromptSection {
             currentLines.append("- none")
         } else {
             currentLines += current.map { entry in
-                var words = coveringWords(entry.covering)
-                if let over = entry.over { words += "; with a drapery over it: \(coveringWords(over))" }
+                var words = CoveringWords.words(entry.covering, color: .hex)
+                if let over = entry.over {
+                    words += "; with a drapery over it: \(CoveringWords.words(over, color: .hex))"
+                }
                 return "- \(entry.openingID): \(words)"
             }
         }
@@ -90,19 +92,26 @@ public enum CoveringsPromptSection {
         var lines: [String] = []
         if let profile = selection.profile {
             lines.append("Style direction for coverings (\(profile.title)):")
-            if !profile.palette.isEmpty {
-                let colors = profile.palette.map { "\($0.name) (\($0.hex))" }.joined(separator: ", ")
-                lines.append("- Palette: \(colors)")
-            }
-            if !profile.materials.isEmpty {
-                lines.append("- Materials: \(profile.materials.joined(separator: ", "))")
-            }
+            lines += paletteAndMaterials(of: profile)
         }
         let guidance = guidanceText(selection: selection, constants: constants, catalog: catalog)
         if !guidance.isEmpty {
             lines.append(guidance)
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    /// The profile's palette and materials, a line for each that it names.
+    static func paletteAndMaterials(of profile: DesignProfile) -> [String] {
+        var lines: [String] = []
+        if !profile.palette.isEmpty {
+            let colors = profile.palette.map { "\($0.name) (\($0.hex))" }.joined(separator: ", ")
+            lines.append("- Palette: \(colors)")
+        }
+        if !profile.materials.isEmpty {
+            lines.append("- Materials: \(profile.materials.joined(separator: ", "))")
+        }
+        return lines
     }
 
     private static func openingLine(_ opening: Opening) -> String {
@@ -117,87 +126,5 @@ public enum CoveringsPromptSection {
             + "width \(Length.feetAndInches(opening.width)), "
             + "height \(Length.feetAndInches(opening.height)), "
             + "sill \(Length.feetAndInches(opening.sillHeight))"
-    }
-
-    /// Plain-words summary of `covering`, never naming a catalog product.
-    static func coveringWords(_ covering: WindowCovering) -> String {
-        if covering.type == .none {
-            if let description = trimmedNonEmpty(covering.description) {
-                return "none (\(description))"
-            }
-            return "none"
-        }
-        var parts = [typeWords(covering.type)]
-        if let opacity = covering.opacity {
-            parts.append(opacityWords(opacity))
-        }
-        if let mount = covering.mount {
-            parts.append(mountWords(mount))
-        }
-        if covering.type == .drapery, let length = covering.length {
-            parts.append(lengthWords(length))
-        }
-        if let material = trimmedNonEmpty(covering.material) {
-            parts.append(material)
-        }
-        if let color = covering.color {
-            parts.append(hexString(color))
-        }
-        if let description = trimmedNonEmpty(covering.description) {
-            parts.append("\"\(description)\"")
-        }
-        return parts.joined(separator: ", ")
-    }
-
-    private static func typeWords(_ type: CoveringType) -> String {
-        switch type {
-        case .honeycomb: "honeycomb"
-        case .roller: "roller"
-        case .woodBlind: "wood blind"
-        case .sheerBlind: "sheer blind"
-        case .roman: "Roman"
-        case .drapery: "drapery"
-        case .none: "none"
-        }
-    }
-
-    private static func mountWords(_ mount: CoveringMount) -> String {
-        switch mount {
-        case .inside: "inside mount"
-        case .outside: "outside mount"
-        case .onDoor: "on door"
-        }
-    }
-
-    private static func opacityWords(_ opacity: CoveringOpacity) -> String {
-        switch opacity {
-        case .sheer: "sheer"
-        case .lightFiltering: "light filtering"
-        case .roomDarkening: "room darkening"
-        case .blackout: "blackout"
-        }
-    }
-
-    private static func lengthWords(_ length: DraperyLength) -> String {
-        switch length {
-        case .sill: "sill length"
-        case .apron: "apron length"
-        case .floor: "floor length"
-        }
-    }
-
-    private static func hexString(_ color: LabColor) -> String {
-        let srgb = color.srgb
-        let red = Int((min(1, max(0, srgb.red)) * 255).rounded())
-        let green = Int((min(1, max(0, srgb.green)) * 255).rounded())
-        let blue = Int((min(1, max(0, srgb.blue)) * 255).rounded())
-        return String(format: "#%02X%02X%02X", red, green, blue)
-    }
-
-    private static func trimmedNonEmpty(_ text: String?) -> String? {
-        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
-            return nil
-        }
-        return trimmed
     }
 }

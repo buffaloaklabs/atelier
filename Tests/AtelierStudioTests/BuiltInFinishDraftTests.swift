@@ -180,4 +180,65 @@ struct BuiltInFinishDraftTests {
         #expect(draft.ticket != third)
         #expect(self.draft().ticket != self.draft().ticket)
     }
+
+    // MARK: A designer's mark (decision 1271)
+
+    private let suggested = SurfaceFinish(
+        kind: .paint, color: LabColor(l: 55, a: -20, b: 15), name: "Made-up Moss", source: .designer)
+
+    /// A room records what is there, so a built-in's finish is never the designer's: not as loaded, given, edited or
+    /// carried to another scope.
+    @Test func aBuiltInsFinishIsNeverTheDesigners() throws {
+        // No valid room holds one; a draft over a room that does still claims nothing.
+        var marked = room
+        for index in marked.fixedFeatures.indices where marked.fixedFeatures[index].kind == .baseCabinet {
+            marked.fixedFeatures[index].bodyFinish = suggested
+        }
+        var draft = draft(in: marked)
+        func check(_ step: String) throws {
+            #expect(draft.form?.isDesigners == false, "\(step)")
+            #expect(try draft.finish().get()?.source == .lab, "\(step)")
+            #expect(try draft.finish().get()?.color == suggested.color, "\(step)")
+        }
+        try check("loaded")
+        #expect(!draft.isEdited)
+        draft.form?.name = "Made-up Dusk"
+        try check("edited")
+        draft.select(.run, in: marked)
+        try check("carried")
+        draft.form = FinishForm(suggested)
+        try check("given")
+        draft.select(.feature, in: marked)
+        try check("carried again")
+        draft.clear()
+        draft.setFinish()
+        #expect(draft.form?.isDesigners == false)
+        // The walls' and the floor's forms keep the mark.
+        #expect(FinishForm(suggested).isDesigners)
+    }
+
+    /// Nor when a page, a Nix reading, a photo's sample or an image fills the form with the very color suggested.
+    @Test func whatFillsABuiltInsFormIsNotTheDesigners() throws {
+        let color = try #require(suggested.color)
+        var draft = draft()
+        draft.form = FinishForm(suggested)
+        let start = try #require(draft.form)
+        var sampled = start
+        sampled.entry = .photo
+        sampled.sampled = color
+        var pictured = start
+        pictured.image = tiledRoom().1.image
+        let fills = [
+            ("page", start.importing(PaintColor(name: "Made-up Moss", lab: color)).form),
+            ("page's hex", start.importing(PaintColor(name: "Made-up Moss", hex: "#6F8A6A")).form),
+            ("Nix", start.importing(NixReading(lab: color, illuminant: .d65)).form),
+            ("sample", sampled), ("image", pictured),
+        ]
+        for (name, form) in fills {
+            draft.form = form
+            #expect(draft.form?.isDesigners == false, "\(name)")
+            let finish = try #require(try draft.finish().get())
+            #expect(finish.source != .designer && finish.image == nil, "\(name)")
+        }
+    }
 }

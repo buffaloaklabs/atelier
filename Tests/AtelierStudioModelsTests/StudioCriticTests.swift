@@ -90,6 +90,41 @@
                 })
         }
 
+        /// Each candidate's reviews carry its own notes, and the choice the room's (decision 1271).
+        @Test func theNotesReachTheirPrompts() async throws {
+            let model = ScriptedLanguageModel { _ in .text(ScriptedCritiqueAnswers.keep) }
+            func notes(_ words: String) -> AppearanceNotes {
+                AppearanceNotes(lines: [.init(group: .walls, text: words)])
+            }
+            var critiqueCall = try call(["good", "no-lamps"])
+            critiqueCall.appearance = notes("Walls: the room's own.")
+            critiqueCall.candidates[0].appearance = notes("Walls: the first layout's.")
+            critiqueCall.candidates[1].appearance = notes("Walls: the second layout's.")
+            _ = await critic(model).critique(critiqueCall) { _ in }
+            let prompts = model.requests.map(\.prompt)
+            #expect(prompts.count == 3)
+            #expect(prompts.filter { $0.contains("Walls: the first layout's.") }.count == 1)
+            #expect(prompts.filter { $0.contains("Walls: the second layout's.") }.count == 1)
+            #expect(prompts.map { $0.contains("Walls: the room's own.") } == [false, false, true])
+        }
+
+        /// A layout the critic revised keeps the finishes its candidate proposed.
+        @Test func aRevisedLayoutKeepsItsSuggestedFinishes() async throws {
+            let model = ScriptedLanguageModel(responses: [
+                ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.add("floorLamp", zone: "reading")),
+                ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("no-lamps"),
+            ])
+            let surfaces = RoomSurfaces(
+                walls: SurfaceFinish(kind: .paint, color: LabColor(l: 60, a: -9, b: 12), source: .designer))
+            var critiqueCall = try call(["no-lamps"])
+            critiqueCall.candidates[0].layout.proposedSurfaces = surfaces
+            let summary = await critic(model).critique(critiqueCall) { _ in }
+            #expect(summary.rounds.first?.reviews.first?.revisionKept == true)
+            let chosen = try #require(summary.chosenLayout)
+            #expect(chosen.items.contains { $0.kind == .floorLamp })
+            #expect(chosen.proposedSurfaces == surfaces)
+        }
+
         @Test func aRevisionTheValidatorRefusesIsReported() async throws {
             let model = ScriptedLanguageModel(responses: [
                 ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move("no-such-item", 1, 1)),
