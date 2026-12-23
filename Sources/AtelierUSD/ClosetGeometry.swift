@@ -142,8 +142,15 @@ enum ClosetGeometry {
                 guard left < thickness - 1e-9 else { return min(0, gap - minimumDepth) }
                 let past = ShellGeometry.cornerExtensions(ofWall: face.wall, in: room, thickness: thickness)
                 // At the room's own corner the wall's band runs on, `thickness` deep, and the box meets its outer face:
-                // overlapping it would put the outer faces of both on one plane.
-                if left <= 1e-6, (isAtEnd ? past.end : past.start) > 0 { return gap - thickness }
+                // overlapping it would put the outer faces of both on one plane. With a closet's face reaching the
+                // corner on the next wall too, no band is drawn there, and the box closes the corner itself.
+                if left <= 1e-6, (isAtEnd ? past.end : past.start) > 0 {
+                    let justPast = isAtEnd ? wall.length + 1e-4 : -1e-4
+                    let isBandDrawn = !thickenings(ofWall: face.wall, in: room, thickness: thickness).contains {
+                        $0.start < justPast && justPast < $0.end && $0.depth(at: justPast) <= 0
+                    }
+                    if isBandDrawn { return gap - thickness }
+                }
                 return gap - max(minimumDepth, min(gap, thickness / 2))
             }
             return 0
@@ -206,10 +213,10 @@ enum ClosetGeometry {
             else { return nil }
             let edge = edges[doorway.edge]
             let onFace = [doorway.end, doorway.start].map { edge.a + edge.direction * $0 }
-            // A face touching the wall line, or before it by the tolerance validation allows, leaves no floor to draw.
-            let gaps = onFace.map { ($0 - wall.start).dot(-wall.inwardNormal) }
-            guard gaps.allSatisfy({ $0 > 1e-6 }) else { return nil }
-            return (index + 1, [doorway.wallStart, doorway.wallEnd] + onFace)
+            // An end of the face on the wall line, or before it by the tolerance validation allows, is the wall's own point.
+            let behindWall = onFace.filter { ($0 - wall.start).dot(-wall.inwardNormal) > 1e-6 }
+            guard !behindWall.isEmpty else { return nil }
+            return (index + 1, [doorway.wallStart, doorway.wallEnd] + behindWall)
         }
     }
 
