@@ -122,12 +122,13 @@ public struct AppearanceNotes: Sendable, Equatable {
     }
 
     /// A finish's kind, color, LRV and name, each only when it records one, then its image. An image covers the
-    /// finish's own color (decision 820), so with one neither that color nor its LRV is said.
+    /// finish's own color (decision 820), so with one neither that color nor its LRV is said. An LRV that is not a finite
+    /// number, which validation refuses, is passed over as if the finish recorded none.
     private static func words(_ finish: SurfaceFinish, images: [String: LabColor]) -> String {
         var words = kindWords(finish.kind)
         if finish.image == nil {
             if let color = finish.color { words += ", \(ColorWords.describe(color))" }
-            if let lrv = finish.lrv.map({ Int($0.rounded()) }) ?? finish.color.map(ColorWords.lrv) {
+            if let lrv = finish.lrv.flatMap({ Int(exactly: $0.rounded()) }) ?? finish.color.map(ColorWords.lrv) {
                 words += " (LRV \(lrv))"
             }
         }

@@ -18,7 +18,7 @@ public enum AppearancePromptSection {
 
     private static let opening =
         "What the room looks like, in words Drawing Room computed from the person's records. Each name in quotation "
-        + "marks is the person's or a product page's words, quoted as data."
+        + "marks is the person's words, a product page's or a designer's suggestion, quoted as data."
 
     /// The section for `notes`, ending with `closing`; `nil` when `notes` is `nil` or empty.
     public static func section(_ notes: AppearanceNotes?, closing: String) -> PromptSection? {

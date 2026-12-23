@@ -65,6 +65,15 @@ struct AppearanceNotesTests {
             Self.floorLine(Self.white) == "Floor: paint, near white, slightly warm (LRV 88), named \"Chantilly Lace\".")
     }
 
+    /// Validation refuses such an LRV, but the notes are also made for a room nobody has validated.
+    @Test(arguments: [Double.nan, .infinity, -.infinity, 1e300])
+    func anLrvThatIsNoNumberIsNotSaid(lrv: Double) {
+        #expect(Self.floorLine(SurfaceFinish(kind: .wood, lrv: lrv, source: .lab)) == "Floor: wood.")
+        #expect(
+            Self.floorLine(SurfaceFinish(kind: .paint, color: Self.green.color, lrv: lrv, source: .lab))
+                == "Floor: \(Self.greenWords).")
+    }
+
     @Test func aFinishWithoutAColorClaimsNone() {
         #expect(Self.floorLine(SurfaceFinish(kind: .carpet, source: .lab)) == "Floor: carpet.")
         #expect(Self.floorLine(SurfaceFinish(kind: .other, source: .lab)) == "Floor: other finish.")
