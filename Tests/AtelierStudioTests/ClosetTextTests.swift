@@ -94,7 +94,8 @@ struct ClosetTextTests {
 
     // MARK: A room update's Closets section (decisions 1457 to 1461)
 
-    /// A closet behind the hall's east wall, `width` along it from its north end and `depth` across it, through `doors`.
+    /// A closet behind the hall's east wall, `width` along it from its north end and `depth` across it, through
+    /// `doors`.
     private func made(
         _ id: String, name: String? = nil, width: Double = 2.6, depth: Double = 1.6, at z: Double = 0,
         ceiling: Double = 2.44, doors: [String] = ["door-6"], uid: String? = "uid"
@@ -175,6 +176,21 @@ struct ClosetTextTests {
                     "\(name): \(size(2.6, 1.6)) → \(size(2.6, 2))", "\(name): now named Made-up Den",
                     "\(name): its ceiling \(feet(2.44)) → \(feet(2.5))",
                 ])
+        // What the resize does not explain is a move.
+        let from = size(2.6, 1.6)
+        #expect(
+            try changed(to: made("closet-1", name: name, width: 2.8, at: 0.6))
+                == ["\(name): \(from) → \(size(2.8, 1.6)) and moved \(feet(0.6))"])
+        #expect(
+            try changed(to: made("closet-1", name: name, width: 2.8, depth: 1.8, at: -0.5))
+                == ["\(name): \(from) → \(size(2.8, 1.8)) and moved \(feet(0.3))"])
+        for start in [0, -0.4, -0.2] {
+            #expect(
+                try changed(to: made("closet-1", name: name, width: 3, at: start))
+                    == ["\(name): \(from) → \(size(3, 1.6))"], "from \(start)")
+        }
+        #expect(
+            try changed(to: made("closet-1", name: name, width: 2, at: 0.6)) == ["\(name): \(from) → \(size(2, 1.6))"])
         // Changes that read the same in half inches.
         #expect(try changed(to: made("closet-1", name: name, at: 0.0055)) == ["\(name): moved less than half an inch"])
         #expect(
@@ -187,6 +203,8 @@ struct ClosetTextTests {
             Vec2(x: 6.12, z: 2.6),
         ]
         #expect(try changed(to: notched) == ["\(name): its outline changed"])
+        notched.outline = notched.outline.map { $0 + Vec2(x: 0, z: 0.6) }
+        #expect(try changed(to: notched) == ["\(name): its outline changed and it moved \(feet(0.6))"])
 
         // New closets.
         var pantry = made("closet", name: "Made-up Pantry", doors: ["door-9"])
@@ -324,7 +342,7 @@ struct ClosetTextTests {
                 }
             }
             let line = try #require(RoomUpdateText.closets(review).first)
-            #expect(RoomUpdateText.blockedClosets(review.plan) == [line])
+            #expect(RoomUpdateText.whyUpdateIsOff(review.plan) == [line])
             #expect(
                 RoomUpdateText.closetsWithoutControls(review) == [line]
                     && RoomUpdateText.closetRemovalLabel(closet.id, in: review).hasPrefix("Remove closet-1: "))
@@ -353,7 +371,7 @@ struct ClosetTextTests {
         let removed = try review([.removed(closetID: "closet-1")], before: [drawn])
         #expect(
             RoomUpdateText.closets(removed)
-                == ["closet-1 has no place in the updated room: will be removed; its door stays"])
+                == ["closet-1 has no place in the updated room and will be removed; its door stays"])
         #expect(
             RoomUpdateText.closetRemovalLabel("closet-1", in: removed)
                 == "Remove closet-1: it has no place in the updated room; its door stays")
@@ -375,6 +393,12 @@ struct ClosetTextTests {
             try shapes(made("closet-1", at: 0.2))
                 == "closet-1's shape: yours \(size(2.6, 1.6)), MagicPlan's the same size, \(feet(0.2)) away (yours kept)"
         )
+        #expect(
+            try shapes(made("closet-1", depth: 2)).hasSuffix(", MagicPlan's \(size(2.6, 2)) (yours kept)"))
+        #expect(
+            try shapes(made("closet-1", depth: 2, at: 0.6))
+                == "closet-1's shape: yours \(size(2.6, 1.6)), MagicPlan's \(size(2.6, 2)), \(feet(0.6)) away "
+                + "(yours kept)")
         var notched = old
         notched.outline[1...1] = [Vec2(x: 7.2, z: 0), Vec2(x: 7.2, z: 0.5), Vec2(x: 7.72, z: 0.5)]
         #expect(
@@ -385,8 +409,9 @@ struct ClosetTextTests {
 
     /// The sheet's boxes and pickers say the rest.
     @Test func theLinesBesideTheControlsLeaveOutWhatTheySay() throws {
-        let closets = (1...6).map { made("closet-\($0)") }
+        let closets = [1, 2, 3, 4, 5, 6, 8].map { made("closet-\($0)") }
         let why = "made-up reason"
+        let note = "it is a room of its own in the house, made-up-den"
         let review = try review(
             [
                 .unchanged(closetID: "closet-1"), .removed(closetID: "closet-2"),
@@ -394,11 +419,14 @@ struct ClosetTextTests {
                 .leftThoughGone(closetID: "closet-4", canRemove: false), .kept(closetID: "closet-5", why: why),
                 .dropped(closetID: "closet-6", why: why), .added(closetID: "closet-7", foundIndex: 1),
                 .offered(foundIndex: 2, note: nil), .refused(foundIndex: 3, why: why),
-            ], before: closets, after: closets.filter { !["closet-2", "closet-6"].contains($0.id) }, unread: ["old"]
+                .offered(foundIndex: 4, note: note), .leftThoughGone(closetID: "closet-8", canRemove: true),
+            ], before: closets,
+            after: closets.filter { !["closet-2", "closet-6", "closet-8"].contains($0.id) }
+                + [made("closet-8", uid: nil)], unread: ["old"]
         ) { plan in
-            plan.goneClosets = ["closet-2": true, "closet-3": false, "closet-4": false]
+            plan.goneClosets = ["closet-2": true, "closet-3": false, "closet-4": false, "closet-8": true]
             plan.closetProposals = Dictionary(
-                uniqueKeysWithValues: (1...3).map { ($0, made("closet", name: "Made-up \($0)")) })
+                uniqueKeysWithValues: (1...4).map { ($0, made("closet", name: "Made-up \($0)")) })
             plan.closetConflicts = [
                 ClosetShapeConflict(
                     closetID: "closet-1", old: closets[0], new: made("closet-1", depth: 2), keepsOld: true,
@@ -415,12 +443,73 @@ struct ClosetTextTests {
         #expect(
             beside == [
                 "unchanged: closet-1", "closet-4 is gone from the plan: kept; the layout old cannot be read",
-                "closet-5: kept as it was: \(why)", "closet-6 will be removed: \(why)",
-                "Made-up 3: can't be added: \(why)", ClosetText.noWayInAfterUpdate,
+                "closet-5: kept as it was: \(why)",
+                "closet-6 will be removed: \(why); the layout old cannot be read",
+                "Made-up 3: can't be added: \(why)", "Made-up 4 · \(size(2.6, 1.6)) · door-6: not chosen; \(note)",
+                "closet-8 is gone from the plan: kept, and yours from now on", ClosetText.noWayInAfterUpdate,
             ])
         let all = RoomUpdateText.closets(review)
         #expect(all.count == beside.count + 6 && beside.allSatisfy(all.contains), "\(all)")
         #expect(try RoomUpdateText.closetsWithoutControls(self.review([])) == ["none"])
+    }
+
+    /// A layout that cannot be read may have furniture in a closet that goes.
+    @Test func aClosetThatGoesSaysWhatCouldNotBeRead() throws {
+        let closet = made("closet-1")
+        let contents = ["closet-1": ["good": ["bookcase-1"]]]
+        let dropped = RoomUpdatePlan.ClosetOutcome.dropped(closetID: "closet-1", why: "made-up reason")
+        #expect(
+            try RoomUpdateText.closets(
+                review([dropped], before: [closet], contents: contents, unread: ["old", "older"]))
+                == [
+                    "closet-1 will be removed: made-up reason; 1 item stands in it; the layouts old and older cannot be "
+                        + "read"
+                ])
+        let removed = try review([.removed(closetID: "closet-1")], before: [closet], unread: ["old"])
+        #expect(
+            RoomUpdateText.closets(removed) == [
+                "closet-1 has no place in the updated room and will be removed; the layout old cannot be read; its door "
+                    + "stays"
+            ])
+        #expect(
+            RoomUpdateText.closetRemovalLabel("closet-1", in: removed)
+                == "Remove closet-1: it has no place in the updated room; the layout old cannot be read; its door stays"
+        )
+    }
+
+    /// Nothing is chosen for a closet that goes, and nothing is kept of one that has no place yet.
+    @Test func aConflictOfAClosetNotInTheRoomIsNotSaidToBeKept() throws {
+        let closet = made("closet-1", uid: nil)
+        func said(_ outcome: RoomUpdatePlan.ClosetOutcome) throws -> (conflicts: [String], isLive: Bool) {
+            let review = try review([outcome], before: [closet]) { plan in
+                plan.closetConflicts = [
+                    ClosetShapeConflict(
+                        closetID: "closet-1", old: closet, new: made("closet-1", depth: 2), keepsOld: true,
+                        keepsOldByDefault: true)
+                ]
+                plan.conflicts = [
+                    ValueConflict(
+                        value: .closetCeiling(closetID: "closet-1"), old: 2.44, new: 2.6, keepsOld: true,
+                        keepsOldByDefault: true)
+                ]
+            }
+            return (Array(RoomUpdateText.closets(review).dropFirst()), review.plan.hasLiveConflicts("closet-1"))
+        }
+        for outcome in [
+            RoomUpdatePlan.ClosetOutcome.removed(closetID: "closet-1"), .dropped(closetID: "closet-1", why: "made up"),
+        ] {
+            let said = try said(outcome)
+            #expect(said.conflicts.isEmpty && !said.isLive, "\(said)")
+        }
+        // Taking MagicPlan's may give it a place, so the choice stays.
+        let blocked = try said(.blocked(closetID: "closet-1", why: "it no longer fits behind its wall"))
+        #expect(blocked.isLive)
+        #expect(
+            blocked.conflicts == [
+                "closet-1's shape: yours \(size(2.6, 1.6)), MagicPlan's \(size(2.6, 2))",
+                "closet-1's ceiling: yours \(feet(2.44)), MagicPlan's \(feet(2.6))",
+            ])
+        #expect(try said(.unchanged(closetID: "closet-1")).conflicts.allSatisfy { $0.hasSuffix(" (yours kept)") })
     }
 
     /// Those the defaults would add and take out, and no other.

@@ -226,11 +226,12 @@ public struct RoomUpdatePlan: Sendable {
     public var closets: [ClosetOutcome] = []
     /// Each new closet `closets` lists, added or not, by its `foundIndex`: in the frame and by the opening IDs of `room`.
     public var closetProposals: [Int: Closet] = [:]
-    /// Whether the new closets take the last door or passage that leads out of the room.
+    /// Whether the room had a door or passage that leads out of it and now every door it has leads into a closet, one
+    /// it had or a new one. A warning: the update is still allowed (decision 1460).
     public var leavesNoWayIn = false
     public var closetConflicts: [ClosetShapeConflict] = []
-    /// Each closet of `before` gone from the plan, to whether the defaults take it out: nothing stands in it, its shape is
-    /// MagicPlan's and every layout was read. The owner's choices do not change it.
+    /// Each closet of `before` gone from the plan, to whether the defaults take it out: nothing stands in it, its shape
+    /// is MagicPlan's and every layout was read. The owner's choices do not change it.
     public var goneClosets: [String: Bool] = [:]
     /// The found rooms to record as closets of the updated room.
     var attachments: [PlannedAttachment] = []
@@ -254,6 +255,18 @@ public struct RoomUpdatePlan: Sendable {
     /// (decision 1459), or gone from the plan and kept by the owner (decision 1461).
     public var blockedClosets: [String] {
         closets.compactMap { if case .blocked(let id, _) = $0 { id } else { nil } }
+    }
+
+    /// Whether the owner still has a choice to make between their value or shape of a closet and MagicPlan's: not for a
+    /// closet that is taken out. One that stops the update has it, since MagicPlan's may have the place the owner's
+    /// lacks.
+    public func hasLiveConflicts(_ closetID: String) -> Bool {
+        !closets.contains { outcome in
+            switch outcome {
+            case .removed(closetID), .dropped(closetID, _): true
+            default: false
+            }
+        }
     }
 
     /// The proposals a rereading offers: those that are not in the room yet, one the plan cannot place included, and
@@ -547,6 +560,10 @@ public struct RoomUpdatePlan: Sendable {
 
         var (normalized, issues) = room.normalized()
         if correspondence.alignment == .none && !old.walls.isEmpty { issues.insert(unaligned, at: 0) }
+        // A room left with no door at all is the openings' to say.
+        let leavesNoWayIn =
+            !old.waysIn().isEmpty && normalized.waysIn().isEmpty
+            && normalized.openings.contains { $0.kind != .window }
         var seen = Set<UnconfirmedValue>()
         unconfirmed = unconfirmed.filter { seen.insert($0).inserted }
         return RoomUpdatePlan(
@@ -557,7 +574,7 @@ public struct RoomUpdatePlan: Sendable {
             movedWithWall: features.movedWithWall, slidIn: features.slidIn, lowered: features.lowered,
             wallMounted: reading.wallMounted, otherObjects: reading.others,
             conflicts: conflicts, carried: carried, dropped: dropped, closets: closets.outcomes,
-            closetProposals: closets.proposals, leavesNoWayIn: closets.leavesNoWayIn,
+            closetProposals: closets.proposals, leavesNoWayIn: leavesNoWayIn,
             closetConflicts: closets.shapeConflicts, goneClosets: closets.gone, attachments: closets.attachments,
             finishesCarried: finishesCarried, finishesDropped: finishesDropped, unconfirmed: unconfirmed,
             magicPlanProposals: magicPlanProposals,

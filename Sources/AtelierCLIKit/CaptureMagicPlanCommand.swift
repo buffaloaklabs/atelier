@@ -299,7 +299,7 @@ extension CaptureCommand {
                 guard !dryRun else { continue }
                 guard review.canApply else {
                     let why =
-                        RoomUpdateText.blockedClosets(review.plan).first
+                        RoomUpdateText.whyUpdateIsOff(review.plan).first
                         ?? "the updated room would not validate."
                     print("  Not updated: \(why)", to: &standardError)
                     failed = true

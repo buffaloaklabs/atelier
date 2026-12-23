@@ -36,8 +36,6 @@ struct ClosetUpdate {
     var attachments: [PlannedAttachment]
     /// Each new closet, added or not, by its `foundIndex`.
     var proposals: [Int: Closet] = [:]
-    /// Whether the new closets take the room's last way in.
-    var leavesNoWayIn = false
     /// Each closet gone from the plan, to whether the defaults take it out.
     var gone: [String: Bool] = [:]
 
@@ -100,7 +98,7 @@ struct ClosetUpdate {
                 outcomes.append(.movedWithDoor(closetID: closet.id, by: move.distance))
                 return
             }
-            whyUnmoved = "moved with \(move.doorID), \(RoomUpdatePlan.closetReason(problems))"
+            whyUnmoved = "it would not fit behind its wall if it moved with \(move.doorID)"
         }
         let problems = problems(with: house, asksCeiling: false)
         guard problems.isEmpty else {

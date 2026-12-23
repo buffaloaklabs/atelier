@@ -356,6 +356,9 @@ struct ClosetUpdateTests {
             "closet-1, whose shape may be yours, no longer fits behind its wall. Remove it or take MagicPlan's shape to "
             + "update the room."
         #expect(lines(blocked).first == line, "\(lines(blocked))")
+        #expect(blocked.hasLiveConflicts("closet-1"))
+        let away = ", \(Length.feetAndInches(0.5)) away"
+        #expect(lines(blocked).count == 2 && lines(blocked).last?.hasSuffix(away) == true, "\(lines(blocked))")
         let taken = plan(
             old, from: new, reading: reading, choices: RoomUpdateChoices(keepOldShape: ["closet-1": false]))
         #expect(taken.blockedClosets.isEmpty && same(taken.room.closets?.first?.outline, moved.outline))
@@ -491,7 +494,7 @@ struct ClosetUpdateTests {
             plan.closets == [
                 .kept(
                     closetID: "closet-1",
-                    why: "moved with door-6, its outline reaches into closet 'closet-2'"),
+                    why: "it would not fit behind its wall if it moved with door-6"),
                 .unchanged(closetID: "closet-2"),
             ])
     }
@@ -524,7 +527,7 @@ struct ClosetUpdateTests {
                     closetID: "closet-1",
                     why: "MagicPlan's outline reaches into closet 'closet-2'"),
                 .kept(
-                    closetID: "closet-2", why: "moved with door-7, its outline reaches into closet 'closet-3'"),
+                    closetID: "closet-2", why: "it would not fit behind its wall if it moved with door-7"),
                 .unchanged(closetID: "closet-3"),
             ])
     }
@@ -598,7 +601,7 @@ struct ClosetUpdateTests {
             old, from: new, previous: previous, choices: RoomUpdateChoices(closetRemovals: ["closet-1": true]))
         #expect(removed.closets == [.removed(closetID: "closet-1")])
         #expect(canApply(removed) && removed.room.closets == nil)
-        #expect(lines(removed) == ["closet-1 has no place in the updated room: will be removed"])
+        #expect(lines(removed) == ["closet-1 has no place in the updated room and will be removed"])
     }
 
     /// The hall with a passage the owner added on the south wall, its main entry.
@@ -887,6 +890,26 @@ struct ClosetUpdateTests {
         #expect(
             !plan(hall, from: hall, reading: offering(), choices: RoomUpdateChoices(bringsClosets: false)).leavesNoWayIn
         )
+    }
+
+    /// The closet the room had grows over the only other door, or the way in is gone and its doors are all that is
+    /// left.
+    @Test func aClosetTheRoomHadMayTakeTheLastWayIn() throws {
+        let small = closet(z: 1.5...3, doors: ["door-6"])
+        let hall = try found(without: ["door-1"])
+        let grown = plan(
+            try house(shape: small, in: hall), from: hall, reading: reading(closet: closet(), previous: small))
+        #expect(grown.room.closets?.first?.openingIDs == ["door-6", "door-7"])
+        #expect(grown.leavesNoWayIn && lines(grown).last == ClosetText.noWayInAfterUpdate)
+        #expect(canApply(grown))
+        let shut = plan(try house(), from: hall, reading: reading(closet: closet(), previous: closet()))
+        #expect(shut.leavesNoWayIn)
+        // It had none before, or has no door at all left, which the openings say.
+        let none = try house(in: hall)
+        #expect(!plan(none, from: hall, reading: reading(closet: closet(), previous: closet())).leavesNoWayIn)
+        let doorless = try found(without: ["door-1", "door-6", "door-7"])
+        #expect(!plan(try found(), from: doorless).leavesNoWayIn)
+        #expect(!plan(try house(), from: try found(), reading: reading(closet: closet())).leavesNoWayIn)
     }
 
     // MARK: Closets gone from the plan

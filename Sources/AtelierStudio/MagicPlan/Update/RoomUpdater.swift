@@ -74,7 +74,7 @@ public enum RoomUpdateError: Error, Sendable, Equatable, CustomStringConvertible
     /// The updated room would not validate; the first of its problems.
     case roomDoesNotValidate(ValidationIssue)
     /// A closet has no place in the updated room and its removal was not chosen (decisions 1459 and 1461): what the
-    /// review says of it (`RoomUpdateText.blockedClosets`).
+    /// review says of it (`RoomUpdateText.whyUpdateIsOff`).
     case closetHasNoPlace(String)
     case house(HouseError)
     case store(ProjectStoreError)
@@ -269,7 +269,7 @@ public enum RoomUpdater {
         _ review: RoomUpdateReview, house: House, at date: Date = Date()
     ) throws(RoomUpdateError) -> RoomUpdateOutcome {
         if let first = review.plan.issues.first { throw .roomDoesNotValidate(first) }
-        if let first = RoomUpdateText.blockedClosets(review.plan).first { throw .closetHasNoPlace(first) }
+        if let first = RoomUpdateText.whyUpdateIsOff(review.plan).first { throw .closetHasNoPlace(first) }
         let store: ProjectStore
         do throws(HouseError) {
             store = try house.store(forRoom: review.slug)

@@ -8,7 +8,6 @@ extension ClosetUpdate {
     /// when it is not chosen, or refused when `Room.applying(.addCloset)` or a check of it says no. Each takes an ID that
     /// `usedIDs` and the old room's closets, openings and fixed features do not have.
     mutating func addNewClosets(from sources: Sources, usedIDs: Set<String>) {
-        let hadWayIn = !room.waysIn().isEmpty
         var reserved = usedIDs.union((sources.old.closets ?? []).map(\.id))
         // A closet door may be called `closet-1` (decision 1311), and a layout may name one the plan no longer has.
         reserved.formUnion(sources.old.openings.map(\.id))
@@ -34,7 +33,6 @@ extension ClosetUpdate {
                         foundIndex: index, closetID: id, ceilingUnconfirmed: proposal.ceilingUnconfirmed))
             }
         }
-        leavesNoWayIn = hadWayIn && room.waysIn().isEmpty
     }
 
     private struct Refusal: Error { var why: String }
@@ -112,8 +110,8 @@ extension ClosetUpdate.Sources {
         return choices.closetRemovals[closet.id] ?? (choices.bringsClosets && isTakenOutByDefault(closet))
     }
 
-    /// Whether the defaults take out a closet gone from the plan, when they take out any: every layout was read, nothing
-    /// stands in it and its shape is MagicPlan's.
+    /// Whether the defaults take out a closet gone from the plan, when they take out any: every layout was read,
+    /// nothing stands in it and its shape is MagicPlan's.
     func isTakenOutByDefault(_ closet: Closet) -> Bool {
         unread.isEmpty && (contents[closet.id] ?? [:]).values.allSatisfy(\.isEmpty) && !isOwnersShape(closet)
     }

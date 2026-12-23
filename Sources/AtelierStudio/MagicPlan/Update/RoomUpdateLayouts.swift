@@ -222,8 +222,8 @@ public enum RoomUpdateLayouts {
         Slug.unique(base: "\(name)-updated", maximumLength: 80) { taken.contains($0) }
     }
 
-    /// The items of `layout` a hard finding of `report` names that stood in a closet of the room before the update and no
-    /// longer stand in it, by the closet's ID.
+    /// The items of `layout` a hard finding of `report` names that stood in a closet of the room before the update and
+    /// no longer stand in it, by the closet's ID.
     static func stoodIn(_ layout: Layout, failing report: RuleReport, plan: RoomUpdatePlan) -> [String: [String]] {
         let failing = Set(report.findings.filter { $0.status == .fail && $0.severity == .hard }.flatMap(\.itemIDs))
         var stood: [String: [String]] = [:]

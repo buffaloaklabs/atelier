@@ -389,11 +389,14 @@ public enum RoomUpdateText {
 
     /// "window-1's sill: yours 2′ 11½″, MagicPlan's 3′ 3½″ (MagicPlan's kept)".
     static func conflict(_ conflict: ValueConflict, in plan: RoomUpdatePlan) -> String {
-        "\(value(conflict.value, in: plan)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "
-            + "\(Length.feetAndInches(conflict.new)) \(kept(owners: conflict.keepsOld))"
+        let line =
+            "\(value(conflict.value, in: plan)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "
+            + Length.feetAndInches(conflict.new)
+        if case .closetCeiling(let id) = conflict.value, plan.blockedClosets.contains(id) { return line }
+        return line + kept(owners: conflict.keepsOld)
     }
 
-    static func kept(owners isOwners: Bool) -> String { "(\(isOwners ? "yours" : "MagicPlan's") kept)" }
+    static func kept(owners isOwners: Bool) -> String { " (\(isOwners ? "yours" : "MagicPlan's") kept)" }
 
     static func finishes(_ plan: RoomUpdatePlan) -> [String] {
         var parts: [String] = []
@@ -419,8 +422,8 @@ public enum RoomUpdateText {
         return "\(to), \(Length.feetAndInches(along)) along it"
     }
 
-    /// "good: still valid (0.91 → 0.89)", and for a layout that fails with an item left outside its closet, "…; dresser-1
-    /// stood in Made-up Walk-in".
+    /// "good: still valid (0.91 → 0.89)", and for a layout that fails with an item left outside its closet, "…;
+    /// dresser-1 stood in Made-up Walk-in".
     public static func layout(_ outcome: LayoutOutcome, in plan: RoomUpdatePlan) -> String {
         let stood = (plan.before.closets ?? []).compactMap { closet in
             outcome.stoodIn[closet.id].map { "; \(list($0)) stood in \(ClosetText.title(closet))" }
