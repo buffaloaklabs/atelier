@@ -21,6 +21,11 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             none.json (.svg for a plan). The report of a layout made under a profile carries its deferrals and its \
             fit to the profile.
 
+            --appearance adds the room's recorded finishes and window coverings to the prompt, in words. --finishes \
+            asks for wall and floor finishes too, stored as the layout's proposal, and turns --appearance on. With \
+            --images, a house's images folder, an image on the floor or a wall is described with its main color; \
+            a note is printed for each image that cannot be read.
+
             Exits 0 when every layout is valid, 1 when a hard rule fails or the model gave no usable layout, 2 on a \
             usage or load error, and 3 when the budget is spent.
             """
@@ -69,6 +74,22 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
     @Flag(help: "Ask the model to propose window coverings for the room's windows and glazed doors.")
     var coverings = false
 
+    @Flag(
+        help: """
+            Tell the model what the room looks like, in words: its floor's, walls' and window coverings' recorded \
+            finishes.
+            """)
+    var appearance = false
+
+    @Flag(help: "Ask the model to propose wall and floor finishes; turns --appearance on.")
+    var finishes = false
+
+    @Option(
+        help: ArgumentHelp(
+            "A house's images folder, for --appearance to say the main color of an image on the floor or a wall.",
+            valueName: "dir"))
+    var images: String?
+
     @Option(help: "The subscription call cap; defaults to ATELIER_EVAL_CALL_CAP, else 100.")
     var cap: Int?
 
@@ -102,6 +123,9 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
         if Set(profileIDs).count != profileIDs.count {
             throw ArgumentParser.ValidationError("--profile names a profile more than once.")
         }
+        if images != nil && !describesAppearance {
+            throw ArgumentParser.ValidationError("--images needs --appearance or --finishes.")
+        }
         if playbook == .off && (allProfiles != nil || !profileIDs.isEmpty) {
             throw ArgumentParser.ValidationError("A profile is read from the playbook, so it needs --playbook on.")
         }
@@ -109,6 +133,10 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
 
     /// Whether the command makes one layout per profile, writing `--output` and `--plan` as directories.
     private var perProfile: Bool { allProfiles != nil || !profileIDs.isEmpty }
+
+    /// Whether the prompt describes the room: `--finishes` asks for it too, since a designer should see what it would
+    /// change (decision 1268).
+    private var describesAppearance: Bool { appearance || finishes }
 
     public func run() async throws {
         try await Interrupt.cancelingOnSignal { try await run(console: .standard) }
@@ -128,6 +156,12 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
         let runs = try profileRuns(brief: designBrief, playbook: loadedPlaybook, environment, console: console)
         let descriptor = try environment.descriptor(model)
         let ledger = try environment.ledger(cap: cap)
+        var notes: AppearanceNotes?
+        if describesAppearance {
+            let colors = AppearanceImages.colors(
+                of: AppearanceNotes.images(room: loadedRoom, layout: nil), in: images, console: console)
+            notes = AppearanceNotes.make(room: loadedRoom, layout: nil, images: colors)
+        }
         if path == .intent,
             let warning = EvalRunner.debugSolverWarning(
                 instead: "`swift run --configuration release atelier design …`")
@@ -170,11 +204,11 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             if path == .intent {
                 valid = try await runIntent(
                     console: console, room: loadedRoom, brief: brief, playbook: loadedPlaybook,
-                    descriptor: descriptor, ledger: ledger, destination: destination)
+                    notes: notes, descriptor: descriptor, ledger: ledger, destination: destination)
             } else {
                 valid = try await runDirect(
                     console: console, room: loadedRoom, brief: brief, playbook: loadedPlaybook,
-                    descriptor: descriptor, ledger: ledger, destination: destination)
+                    notes: notes, descriptor: descriptor, ledger: ledger, destination: destination)
             }
             allValid = allValid && valid
         }
@@ -248,12 +282,13 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
     /// The direct path: one counted call for a layout, the conversion's issues, and the layout's report. Returns
     /// whether a valid layout came back; throws only when the budget is spent or a file cannot be written.
     private func runDirect(
-        console: Console, room: Room, brief: DesignBrief, playbook: Playbook?, descriptor: ModelDescriptor,
-        ledger: BudgetLedger, destination: Destination
+        console: Console, room: Room, brief: DesignBrief, playbook: Playbook?, notes: AppearanceNotes?,
+        descriptor: ModelDescriptor, ledger: BudgetLedger, destination: Destination
     ) async throws -> Bool {
-        let generator = try DirectLayoutGenerator(
+        var generator = try DirectLayoutGenerator(
             descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages(), playbook: playbook,
-            coverings: coverings)
+            coverings: coverings, finishes: finishes)
+        generator.appearance = notes
         let reservation: BudgetLedger.Reservation
         do {
             reservation = try await ledger.reserve(model: model, billing: descriptor.billing)
@@ -301,6 +336,9 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             try write(Data(RenderedPlanSVG().svg(room: room, layout: layout, report: report).utf8), to: plan)
             console.output("Wrote \(plan)")
         }
+        if finishes {
+            for line in Self.proposedFinishLines(layout, room: room) { console.output(line) }
+        }
         console.output(ReportFormatter.text(report, room: room, layout: layout, verbose: false))
         if profileID != nil || perProfile, let prepared = try? PreparedRoom(room) {
             let profile = profileID.flatMap { playbook?.profile(id: $0) }
@@ -310,16 +348,27 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
         return report.isValid
     }
 
+    /// The wall and floor finishes `layout` proposes, in the words a prompt would give them, or that it proposes none.
+    static func proposedFinishLines(_ layout: Layout, room: Room) -> [String] {
+        // Without the room's own finishes, only the layout's are left to describe.
+        var bare = room
+        bare.surfaces = nil
+        let lines = AppearanceNotes.make(room: bare, layout: layout).lines
+            .filter { $0.group == .floor || $0.group == .walls }.map(\.text)
+        return lines.isEmpty ? ["No wall or floor finishes proposed."] : lines
+    }
+
     /// The intent path: one counted call for an intent, the conversion's issues and drops, the intent's relations,
     /// the solver's result (under the brief's profile), and the best layout's report. Returns whether a valid layout
     /// came back; throws only when the budget is spent or a file cannot be written.
     private func runIntent(
-        console: Console, room: Room, brief: DesignBrief, playbook: Playbook?, descriptor: ModelDescriptor,
-        ledger: BudgetLedger, destination: Destination
+        console: Console, room: Room, brief: DesignBrief, playbook: Playbook?, notes: AppearanceNotes?,
+        descriptor: ModelDescriptor, ledger: BudgetLedger, destination: Destination
     ) async throws -> Bool {
-        let generator = try IntentGenerator(
+        var generator = try IntentGenerator(
             descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages(), playbook: playbook,
-            coverings: coverings)
+            coverings: coverings, finishes: finishes)
+        generator.appearance = notes
         let reservation: BudgetLedger.Reservation
         do {
             reservation = try await ledger.reserve(model: model, billing: descriptor.billing)
