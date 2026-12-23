@@ -114,7 +114,7 @@ public struct EvalCommand: AsyncParsableCommand {
 
         @Flag(
             help: ArgumentHelp(
-                "Ask the model to propose wall and floor finishes, which also says what each room looks like; "
+                "Ask the model to propose wall and floor finishes, which turns on --appearance too; "
                     + "a resume keeps the run's setting."))
         var finishes = false
 
@@ -150,6 +150,7 @@ public struct EvalCommand: AsyncParsableCommand {
         }
 
         /// The appearance setting a run uses: `--appearance` when given, else the resumed run's own setting, else false.
+        /// `EvalRunner` turns it on for a run asked for finishes.
         func appearanceSetting(resuming previous: RunInfo?) -> Bool {
             appearance || previous?.usesAppearance == true
         }
@@ -278,19 +279,21 @@ public struct EvalCommand: AsyncParsableCommand {
             }
             let profileNote =
                 runProfiles == [nil] ? "" : " × \(runProfiles.count) profiles"
-            let askedNote = [("coverings", useCoverings), ("appearance", useAppearance), ("finishes", useFinishes)]
-                .filter(\.1).map { ", \($0.0) on" }.joined()
-            console.output(
-                "Running \(selected.count) cases × \(descriptors.count) models\(profileNote) on the \(path.rawValue) "
-                    + "path, playbook \(setting.rawValue)\(askedNote), in \(store.root.path); ledger "
-                    + "\(try await ledger.subscriptionCallsUsed) of \(ledger.cap.map(String.init) ?? "no cap") "
-                    + "subscription calls used.")
             let runner = EvalRunner(
                 cases: selected, models: descriptors, fixtures: fixtures, store: store, ledger: ledger,
                 attachPlanImage: !noImage, planImages: RenderedPlanImages(), planSVG: RenderedPlanSVG(),
                 commit: SourceCommit.current(), allowPromptChange: allowPromptChange, path: path,
                 playbook: loadedPlaybook, profileIDs: runProfiles, coverings: useCoverings,
                 appearance: useAppearance, finishes: useFinishes)
+            let askedNote = [
+                ("coverings", runner.coverings), ("appearance", runner.appearance), ("finishes", runner.finishes),
+            ]
+            .filter(\.1).map { ", \($0.0) on" }.joined()
+            console.output(
+                "Running \(selected.count) cases × \(descriptors.count) models\(profileNote) on the \(path.rawValue) "
+                    + "path, playbook \(setting.rawValue)\(askedNote), in \(store.root.path); ledger "
+                    + "\(try await ledger.subscriptionCallsUsed) of \(ledger.cap.map(String.init) ?? "no cap") "
+                    + "subscription calls used.")
             let status: RunStatus
             let limitsReported = Mutex(Set<String>())
             do {

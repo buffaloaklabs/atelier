@@ -78,6 +78,18 @@ struct EvalCommandTests {
         #expect(try asked.runInfo().includeAppearance == true && asked.runInfo().includeFinishes == true)
     }
 
+    @Test func finishesAloneSaysAndRecordsBoth() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let console = CapturedConsole()
+        _ = try await run(
+            ["--name", "finishes", "--finishes"], data: data,
+            model: ScriptedLanguageModel { _ in .failure(CocoaError(.fileReadUnknown)) }, console: console.console)
+        #expect(console.outputText.contains(", appearance on, finishes on, in "), "\(console.outputText)")
+        let info = try store(named: "finishes", in: data).runInfo()
+        #expect(info.includeAppearance == true && info.includeFinishes == true)
+    }
+
     @Test(arguments: ["appearance", "finishes"])
     func aFlagTheRunWasNotStartedWithIsRefused(flag: String) async throws {
         let data = try temporaryDirectory()

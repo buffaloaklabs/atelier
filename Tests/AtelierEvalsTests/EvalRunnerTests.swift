@@ -764,9 +764,10 @@ extension EvalRunnerTests {
             #expect(status == .completed)
 
             let info = try store.runInfo()
-            #expect(info.includeAppearance == (appearance ? true : nil))
+            // Asking for finishes asks for the appearance too, whatever `appearance` says.
+            #expect(info.includeAppearance == true)
             #expect(info.includeFinishes == (finishes ? true : nil))
-            #expect(info.usesAppearance == appearance && info.usesFinishes == finishes)
+            #expect(info.usesAppearance && info.usesFinishes == finishes)
 
             // The model was sent the room's appearance, and the run stored the text it was sent.
             let sent = try #require(model.requests.first?.prompt)
@@ -850,6 +851,61 @@ extension EvalRunnerTests {
 
         _ = try await pass(on: startedOn, model: model).run { _ in }
         #expect(model.requests.count == 1)
+    }
+
+    /// `--finishes` alone and `--appearance --finishes` are one setting: each resumes a run of the other, and they pool.
+    @Test(arguments: [true, false])
+    func finishesAloneAndWithTheAppearanceAreOneSetting(startedWithAppearance: Bool) async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        func run(_ store: EvalRunStore, appearance: Bool, model: ScriptedLanguageModel) async throws {
+            _ = try await EvalRunner(
+                cases: [livingRectCase("living-rect--a", marker: "FAIL")], models: [descriptor("m", model: model)],
+                fixtures: fixtures, store: store, ledger: ledger, attachPlanImage: false, appearance: appearance,
+                finishes: true
+            ).run { _ in }
+        }
+        let first = try EvalRunStore.newRun(in: directory, name: "first")
+        try await run(first, appearance: startedWithAppearance, model: scriptedModel())
+        let other = try EvalRunStore.newRun(in: directory, name: "other")
+        try await run(other, appearance: !startedWithAppearance, model: scriptedModel())
+        #expect(try RunPooling.pool([first, other]).runs.count == 2)
+
+        // The first call failed, so the resume calls the model again.
+        let model = scriptedModel()
+        try await run(first, appearance: !startedWithAppearance, model: model)
+        #expect(model.requests.count == 1)
+        let info = try first.runInfo()
+        #expect(info.includeAppearance == true && info.includeFinishes == true)
+        #expect(info.prompts.count == 1)
+    }
+
+    /// A run that carried the appearance alone did not ask for finishes, so the two still differ.
+    @Test func anAppearanceRunIsNotAFinishesRun() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        func runner(_ store: EvalRunStore, finishes: Bool, model: ScriptedLanguageModel) throws -> EvalRunner {
+            EvalRunner(
+                cases: [livingRectCase("living-rect--a")], models: [descriptor("m", model: model)], fixtures: fixtures,
+                store: store, ledger: ledger, attachPlanImage: false, appearance: true, finishes: finishes)
+        }
+        let appearance = try EvalRunStore.newRun(in: directory, name: "appearance")
+        _ = try await runner(appearance, finishes: false, model: scriptedModel()).run { _ in }
+        let finishes = try EvalRunStore.newRun(in: directory, name: "finishes")
+        _ = try await runner(finishes, finishes: true, model: scriptedModel()).run { _ in }
+
+        let model = scriptedModel()
+        await #expect(throws: EvalRunError.settingDiffers(setting: "finishes", recorded: "off", requested: "on")) {
+            _ = try await runner(appearance, finishes: true, model: model).run { _ in }
+        }
+        #expect(model.requests.isEmpty)
+        #expect(
+            throws: RunPoolingError.settingsDiffer(
+                first: appearance.root.lastPathComponent, second: finishes.root.lastPathComponent,
+                detail: "finishes off and on")
+        ) { try RunPooling.pool([appearance, finishes]) }
     }
 
     @Test func repairedAndResolvedRunsCarryBoth() async throws {

@@ -69,8 +69,9 @@ public enum RunPooling {
                 for (setting, one, other) in [
                     ("playbook", first.usesPlaybook, run.usesPlaybook),
                     ("coverings", first.usesCoverings, run.usesCoverings),
-                    ("appearance", first.usesAppearance, run.usesAppearance),
+                    // Finishes bring the appearance, so runs that differ in both are refused for the finishes.
                     ("finishes", first.usesFinishes, run.usesFinishes),
+                    ("appearance", first.usesAppearance, run.usesAppearance),
                 ] where one != other {
                     throw .settingsDiffer(
                         first: names[i], second: names[j],

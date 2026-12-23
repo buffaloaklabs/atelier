@@ -35,12 +35,11 @@ public struct RunInfo: Codable, Sendable, Equatable {
     /// `nil`, and absent from the file, when it could not.
     public var criticAdds: Bool?
     /// Whether the run's prompts were asked to say what each room looks like (`atelier eval run --appearance`; decision
-    /// 1269); `nil`, and absent from the file, when they were not. A room with nothing recorded has the same prompt
-    /// either way.
+    /// 1269), which `--finishes` asks for too; `nil`, and absent from the file, when they were not. A room with nothing
+    /// recorded has the same prompt either way.
     public var includeAppearance: Bool?
-    /// Whether the run's prompts ask for wall and floor finishes (`atelier eval run --finishes`; decision 1269), which
-    /// brings the room's appearance whatever `includeAppearance` says; `nil`, and absent from the file, when they do
-    /// not.
+    /// Whether the run's prompts ask for wall and floor finishes (`atelier eval run --finishes`; decision 1269); a
+    /// run that does records `includeAppearance` too. `nil`, and absent from the file, when they do not.
     public var includeFinishes: Bool?
 
     public init(
@@ -85,7 +84,7 @@ public struct RunInfo: Codable, Sendable, Equatable {
     /// Whether the run's prompts ask for window coverings: `includeCoverings`, read as `false` when absent.
     public var usesCoverings: Bool { includeCoverings ?? false }
 
-    /// Whether the run was made with `--appearance`: `includeAppearance`, read as `false` when absent.
+    /// Whether the run was made with `--appearance` or `--finishes`: `includeAppearance`, read as `false` when absent.
     public var usesAppearance: Bool { includeAppearance ?? false }
 
     /// Whether the run's prompts ask for wall and floor finishes: `includeFinishes`, read as `false` when absent.

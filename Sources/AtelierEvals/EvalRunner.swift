@@ -133,11 +133,11 @@ public struct EvalRunner: Sendable {
     /// Whether prompts ask the model to propose window coverings (`--coverings`).
     public var coverings: Bool
     /// Whether prompts say what each case's room looks like, from what the room records (`--appearance`; decision
-    /// 1269). A room with nothing recorded, as every fixture room is, has the same prompt either way.
-    public var appearance: Bool
-    /// Whether prompts ask the model to propose wall and floor finishes (`--finishes`; decision 1269). The prompt then
-    /// says what the room looks like even without `appearance` (decision 1268).
-    public var finishes: Bool
+    /// 1269). Always `true` with `finishes`, which brings it (decision 1268). A room with nothing recorded, as every
+    /// fixture room is, has the same prompt either way.
+    public let appearance: Bool
+    /// Whether prompts ask the model to propose wall and floor finishes (`--finishes`; decision 1269).
+    public let finishes: Bool
     /// Called with `true` as a solve starts and `false` as it ends, for tests that check solves never overlap.
     var onSolve: (@Sendable (Bool) -> Void)?
 
@@ -191,7 +191,8 @@ public struct EvalRunner: Sendable {
         self.playbook = playbook
         self.profileIDs = profileIDs.isEmpty ? [nil] : profileIDs
         coverings = askForCoverings
-        appearance = askForAppearance
+        // Settled here alone, so a run asked for finishes is one setting however `appearance` was given.
+        appearance = askForAppearance || askForFinishes
         finishes = askForFinishes
     }
 
@@ -273,7 +274,8 @@ public struct EvalRunner: Sendable {
         if let previous {
             for (setting, recorded, requested) in [
                 ("playbook", previous.usesPlaybook, playbook != nil), ("coverings", previous.usesCoverings, coverings),
-                ("appearance", previous.usesAppearance, appearance), ("finishes", previous.usesFinishes, finishes),
+                // Finishes bring the appearance, so a run that differs in both is refused for the finishes.
+                ("finishes", previous.usesFinishes, finishes), ("appearance", previous.usesAppearance, appearance),
             ] where recorded != requested {
                 throw .settingDiffers(
                     setting: setting, recorded: recorded ? "on" : "off", requested: requested ? "on" : "off")
