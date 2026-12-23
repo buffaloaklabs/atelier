@@ -151,6 +151,24 @@ enum ClosetGeometry {
         return result
     }
 
+    /// The floor through each of the closet's doorways, from the room's wall line to the closet's face, by the doorway's
+    /// number (1-based, the closet's `openingIDs` order). None for a doorway with no gap or with a sill above the floor,
+    /// and none when the doorways cannot be read.
+    static func thresholds(of closet: Closet, in room: Room) -> [(doorway: Int, outline: [Vec2])] {
+        let edges = closet.polygon.normalized().edges
+        return (closet.doorways(in: room) ?? []).enumerated().compactMap { index, doorway in
+            guard let opening = room.opening(doorway.openingID), opening.sillHeight <= 1e-6,
+                let wall = room.wall(opening.wallID)
+            else { return nil }
+            let edge = edges[doorway.edge]
+            let onFace = [doorway.end, doorway.start].map { edge.a + edge.direction * $0 }
+            // A face touching the wall line, or before it by the tolerance validation allows, leaves no floor to draw.
+            let gaps = onFace.map { ($0 - wall.start).dot(-wall.inwardNormal) }
+            guard gaps.allSatisfy({ $0 > 1e-6 }) else { return nil }
+            return (index + 1, [doorway.wallStart, doorway.wallEnd] + onFace)
+        }
+    }
+
     // MARK: Faces
 
     /// One face of a closet as its door's wall sees it: the closet's edge, the wall's index, and the face's span along

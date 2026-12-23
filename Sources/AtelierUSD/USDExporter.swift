@@ -24,7 +24,8 @@ import USDKit
 ///   `USDExportOptions.pieceImages`, its file given, is a `Body` panel at its size with the image over its front face
 ///   and no `Front` strip, its model not drawn (decision 1194).
 /// - `Closets/<closet>`, only in a room with closets (decision 1437): `Floor`, the closet's outline at y = 0, carrying
-///   the room's floor image when it is tiled; `Walls/Wall_<n>`, boxes up to `wallThickness` deep outside each edge of
+///   the room's floor image when it is tiled; `Threshold_<n>`, the same floor through its `n`th doorway, from the room's
+///   wall line to the closet, when the doorway has no sill; `Walls/Wall_<n>`, boxes up to `wallThickness` deep outside each edge of
 ///   its outline that no wall of the room stands in front of, as high as its own ceiling
 ///   (`ClosetGeometry.wallPieces`), in the look of the room's walls as a whole and never with an image; `Ceiling`,
 ///   with `includeCeiling`, at its own height.
@@ -297,6 +298,14 @@ public enum USDExporter {
                 floor.addPolygon(
                     closet.outline, y: 0, facingUp: true, textureCoordinates: closetFloorImage?.coordinates)
                 try writer.mesh("\(path)/Floor", floor, material: "Floor", imageMaterial: closetFloorImage?.material)
+                for threshold in ClosetGeometry.thresholds(of: closet, in: room) {
+                    var floor = MeshData()
+                    floor.addPolygon(
+                        threshold.outline, y: 0, facingUp: true, textureCoordinates: closetFloorImage?.coordinates)
+                    try writer.mesh(
+                        "\(path)/Threshold_\(threshold.doorway)", floor, material: "Floor",
+                        imageMaterial: closetFloorImage?.material)
+                }
                 if options.includeCeiling {
                     var ceiling = MeshData()
                     ceiling.addPolygon(closet.outline, y: closet.ceilingHeight, facingUp: false)

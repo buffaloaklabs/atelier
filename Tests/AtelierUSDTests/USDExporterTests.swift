@@ -292,8 +292,8 @@ final class USDExporterTests {
         let (_, geometry) = try exported(room, layout, options: USDExportOptions(includeCeiling: true))
         var checked = 0
         for mesh in geometry.meshFaces() {
-            // The room's floor and ceiling, and each closet's.
-            let up = "\(mesh.path)".hasSuffix("/Floor")
+            // The room's floor and ceiling, each closet's, and the floor through each closet's doorway.
+            let up = "\(mesh.path)".hasSuffix("/Floor") || "\(mesh.path)".contains("/Threshold_")
             if up || "\(mesh.path)".hasSuffix("/Ceiling") {
                 for face in mesh.faces {
                     let normal = (face.points[1] - face.points[0]).cross(face.points[2] - face.points[0])

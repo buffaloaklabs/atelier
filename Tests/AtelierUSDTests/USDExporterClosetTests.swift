@@ -205,6 +205,39 @@ final class USDExporterClosetTests {
         #expect(!geometry.stage.prim(at: USDLayer.Path("/Room/Closets")).isValid)
     }
 
+    // MARK: The floor through a doorway
+
+    /// Whether a ray straight down from 1 m, under every door's head, meets a floor or wall.
+    private func hasFloor(_ geometry: StageGeometry, x: Double, z: Double) -> Bool {
+        hits(geometry, from: (x, 1, z), to: (x, -1, z))
+    }
+
+    @Test func theFloorRunsThroughEachDoorway() throws {
+        let geometry = try bedroomStage()
+        expectBounds(
+            bounds(geometry, "/Room/Closets/closet_1/Threshold_1"), x: 3.66...3.774, y: 0...0, z: 2.14...3.66)
+        expectBounds(
+            bounds(geometry, "/Room/Closets/closet_2/Threshold_1"), x: 0.2...0.96, y: 0...0, z: -0.114...0)
+        #expect(hasFloor(geometry, x: 3.717, z: 2.9))
+        #expect(hasFloor(geometry, x: 0.58, z: -0.057))
+        #expect(binding(geometry.stage, "/Room/Closets/closet_1/Threshold_1") == "/Room/Looks/Floor")
+        #expect(!childNames(geometry, "/Room/Closets/closet_1").contains("Threshold_2"))
+    }
+
+    @Test func aPassageWithASillHasNoFloorThroughIt() throws {
+        // The first door has a sill, so the second's floor is the only one, and keeps its number.
+        var raised = closetDoor("door-6", wall: "wall-2", offset: 0.4, width: 0.8)
+        raised.kind = .passage
+        raised.swing = nil
+        raised.sillHeight = 0.9
+        raised.height = 1.1
+        let room = try room(
+            hall, openings: [raised, closetDoor("door-7", wall: "wall-2", offset: 1.9, width: 0.7)],
+            closets: [closet("closet-1", x: 6.12...6.9, z: 0...3, doors: ["door-6", "door-7"])])
+        let names = childNames(try stage(room), "/Room/Closets/closet_1")
+        #expect(names.filter { $0.hasPrefix("Threshold") } == ["Threshold_2"])
+    }
+
     // MARK: Looks and images
 
     @Test func closetWallsTakeTheRoomsDefaultWallLook() throws {
@@ -246,14 +279,24 @@ final class USDExporterClosetTests {
         let mesh = try faces(geometry.stage, path)
         #expect(subsetIndices(geometry.stage, "\(path)/ImageFaces") == Array(mesh.points.indices))
         #expect(binding(geometry.stage, "\(path)/ImageFaces") == "/Room/Looks/TiledImage")
-        // The room's own coordinates, carried on.
+        let threshold = try faces(geometry.stage, "/Room/Closets/closet_1/Threshold_1")
+        #expect(
+            subsetIndices(geometry.stage, "/Room/Closets/closet_1/Threshold_1/ImageFaces")
+                == Array(threshold.points.indices))
+        // The room's own coordinates, carried on through the doorway, so the wall line and the closet's face, which the
+        // doorway's floor shares with the room's and the closet's, are no seam.
         let tile = try #require(image.tile)
         let degrees = SurfaceTile.floorDirection(of: try room.validated())
-        for (point, st) in zip(mesh.points.joined(), mesh.coordinates.joined()) {
-            let expected = SurfaceTexture.tiledFloor(
-                Vec2(x: point.x, z: point.z), tile: tile, directionDegrees: degrees)
-            #expect(abs(st.x - expected.s) < 1e-5 && abs(st.y - expected.t) < 1e-5)
+        let roomFloor = try faces(geometry.stage, "/Room/Floor")
+        for mesh in [roomFloor, threshold, mesh] {
+            for (point, st) in zip(mesh.points.joined(), mesh.coordinates.joined()) {
+                let expected = SurfaceTexture.tiledFloor(
+                    Vec2(x: point.x, z: point.z), tile: tile, directionDegrees: degrees)
+                #expect(abs(st.x - expected.s) < 1e-5 && abs(st.y - expected.t) < 1e-5)
+            }
         }
+        let xs = threshold.points.joined().map(\.x)
+        #expect(xs.contains { abs($0 - 3.66) < 1e-6 } && xs.contains { abs($0 - 3.774) < 1e-6 })
     }
 
     @Test func aStretchedFloorImageStopsAtTheDoor() throws {
@@ -267,6 +310,7 @@ final class USDExporterClosetTests {
         #expect(result.notes == [])
         #expect(subsetIndices(stage, "/Room/Floor/ImageFaces") != nil)
         #expect(subsetIndices(stage, "/Room/Closets/closet_1/Floor/ImageFaces") == nil)
+        #expect(subsetIndices(stage, "/Room/Closets/closet_1/Threshold_1/ImageFaces") == nil)
         #expect(binding(stage, "/Room/Closets/closet_1/Floor") == "/Room/Looks/Floor")
     }
 
@@ -300,6 +344,12 @@ final class USDExporterClosetTests {
             let face = 6.12 + 0.26 * z / 3
             #expect(isCovered(geometry, x: face - 0.004, z: z), "open at z = \(z)")
             #expect(!isCovered(geometry, x: face + 0.004, z: z), "the wall enters the closet at z = \(z)")
+        }
+        // The doorway runs from z = 1.6 to 2.8: its floor reaches the wall line and the face at both ends.
+        for z in [1.62, 2.2, 2.78] {
+            for x in [6.002, 6.06 + 0.13 * z / 3, 6.12 + 0.26 * z / 3 - 0.002] {
+                #expect(hasFloor(geometry, x: x, z: z), "no floor at (\(x), \(z))")
+            }
         }
         #expect(wallPointsInside(room, geometry) == [])
     }
@@ -418,6 +468,7 @@ final class USDExporterClosetTests {
         #expect(isCovered(geometry, x: 6.009, z: 1) && !isCovered(geometry, x: 6.011, z: 1))
         #expect(hits(geometry, from: (5.5, 1, 1), to: (6.5, 1, 1)))
         #expect(!hits(geometry, from: (5.5, 1, 1.6), to: (6.5, 1, 1.6)))
+        #expect(!childNames(geometry, "/Room/Closets/closet_1").contains("Threshold_1"))
     }
 
     // MARK: Closets validation lets through
@@ -440,6 +491,7 @@ final class USDExporterClosetTests {
         room.closets?[0].openingIDs = ["door-1"]
         let stage = try USDExporter.makeStage(room: room, layout: nil, options: .standard)
         #expect(stage.prim(at: USDLayer.Path("/Room/Closets/closet_1/Walls")).children.count == 4)
+        #expect(!stage.prim(at: USDLayer.Path("/Room/Closets/closet_1/Threshold_1")).isValid)
         let mesh = try faces(stage, "/Room/Walls/wall_3")
         #expect(abs((mesh.points.joined().map(\.x).max() ?? 0) - 3.76) < 1e-6)
     }
