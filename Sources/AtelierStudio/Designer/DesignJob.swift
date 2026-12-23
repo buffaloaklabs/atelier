@@ -22,12 +22,19 @@ public struct DesignRequest: Sendable, Equatable {
     public var includeCoverings: Bool
     /// By kept item ID, its piece's style in words, which every call's prompt lists (decision 1065).
     public var keptPieces: [String: KeptPieceStyle]
+    /// The room's appearance in words, which every call's prompt carries; `nil` leaves it out (decision 1271).
+    public var appearance: AppearanceNotes?
+    /// Whether to ask the model to propose wall and floor finishes.
+    public var suggestFinishes: Bool
 
     public init(
         roomSlug: String, briefText: String, profileIDs: [String?], modelName: String, path: DesignPath = .intent,
         keptItems: [PlacedItem] = [], closetItems: [PlacedItem] = [], attachPlanImage: Bool = true,
-        includeCoverings: Bool = false, keptPieces: [String: KeptPieceStyle] = [:]
+        includeCoverings: Bool = false, keptPieces: [String: KeptPieceStyle] = [:],
+        appearance: AppearanceNotes? = nil, suggestFinishes: Bool = false
     ) {
+        self.appearance = appearance
+        self.suggestFinishes = suggestFinishes
         self.closetItems = closetItems
         self.keptPieces = keptPieces
         self.roomSlug = roomSlug
@@ -143,7 +150,8 @@ public enum DesignJob {
                         let call = DesignCall(
                             room: room.room, brief: styled, modelName: request.modelName, path: request.path,
                             attachPlanImage: request.attachPlanImage, playbook: playbook,
-                            includeCoverings: request.includeCoverings, keptPieces: request.keptPieces)
+                            includeCoverings: request.includeCoverings, keptPieces: request.keptPieces,
+                            appearance: request.appearance, suggestFinishes: request.suggestFinishes)
                         group.addTask {
                             // The card's elapsed time is the wall clock's; `now` names the layouts, and `--now`
                             // fixes it for screenshots.

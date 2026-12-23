@@ -7,8 +7,12 @@ public struct CritiqueCandidateInput: Sendable {
     public var variant: String
     public var layout: Layout
     public var profile: DesignProfile?
+    /// The room's appearance as this layout would have it, which each review of it carries; `nil` leaves it out
+    /// (decision 1271).
+    public var appearance: AppearanceNotes?
 
-    public init(variant: String, layout: Layout, profile: DesignProfile?) {
+    public init(variant: String, layout: Layout, profile: DesignProfile?, appearance: AppearanceNotes? = nil) {
+        self.appearance = appearance
         self.variant = variant
         self.layout = layout
         self.profile = profile
@@ -27,11 +31,15 @@ public struct CritiqueCall: Sendable {
     public var playbook: Playbook?
     /// By locked item ID, its piece's style in words, which every review and the choice list (decision 1065).
     public var keptPieces: [String: KeptPieceStyle]
+    /// The room's own appearance, which the choice's prompt carries; `nil` leaves it out (decision 1271).
+    public var appearance: AppearanceNotes?
 
     public init(
         room: PreparedRoom, brief: DesignBrief, candidates: [CritiqueCandidateInput], modelName: String, rounds: Int,
-        attachPlanImages: Bool, playbook: Playbook?, keptPieces: [String: KeptPieceStyle] = [:]
+        attachPlanImages: Bool, playbook: Playbook?, keptPieces: [String: KeptPieceStyle] = [:],
+        appearance: AppearanceNotes? = nil
     ) {
+        self.appearance = appearance
         self.keptPieces = keptPieces
         self.room = room
         self.brief = brief

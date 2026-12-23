@@ -23,7 +23,8 @@ public struct FinishForm: Sendable, Equatable {
     public var sampled: LabColor?
     /// The image the finish shows, stored in the house's `images/` when it was entered (decision 826).
     public var image: SurfaceImage?
-    /// The finish the form was opened over, given back when an imported finish is saved unchanged.
+    /// The finish the form was opened over, given back when an imported or a designer's finish is saved
+    /// unchanged (decision 1271).
     public let original: SurfaceFinish?
 
     /// A form over `finish`, or an empty one of paint.
@@ -99,12 +100,23 @@ public struct FinishForm: Sendable, Equatable {
         let made = SurfaceFinish(
             kind: kind, color: color, lrv: reflectance, name: trimmedName.isEmpty ? nil : trimmedName, source: source,
             image: image)
-        if let original, case .imported = original.source, original.kind == made.kind, original.color == made.color,
+        if let original, keepsSource(of: original), original.kind == made.kind, original.color == made.color,
             original.lrv == made.lrv, original.name == made.name, original.image == made.image
         {
             return .success(original)
         }
         return .success(made)
+    }
+
+    /// Whether `original`, saved unchanged, keeps where it came from instead of becoming the person's entry: an imported
+    /// finish does, and a designer's while its color is still in the L*a*b* fields it opened in, since a color typed as
+    /// hex or sampled from a photo is the person's even when it comes out the same (decision 1271).
+    private func keepsSource(of original: SurfaceFinish) -> Bool {
+        switch original.source {
+        case .imported: true
+        case .designer: entry == .lab
+        case .lab, .hex, .photo, .image: false
+        }
     }
 
     /// `#RRGGBB` in capitals: the color's sRGB value, rounded to the nearest of 256 steps.

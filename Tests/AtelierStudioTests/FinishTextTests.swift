@@ -41,6 +41,30 @@ struct FinishTextTests {
                 == "1 wall differs")
     }
 
+    /// A color a model suggested is never shown as if it were read from the wall (decision 1271).
+    @Test func designerFinishesAreMarkedAsSuggestions() {
+        let sage = SurfaceFinish(
+            kind: .paint, color: LabColor(l: 68, a: -9, b: 12), name: "Soft sage", source: .designer)
+        #expect(FinishText.designerMark == "suggested by the designer")
+        #expect(FinishText.designerNote == "The designer suggested this color. It was not measured.")
+        #expect(FinishText.proposed(sage, room: oak) == "Paint · Soft sage · suggested by the designer")
+        #expect(FinishText.proposed(oak, room: nil) == "Wood · White oak")
+        let room = RoomSurfaces(walls: paint)
+        func words(_ proposal: RoomSurfaces) -> String {
+            FinishText.proposedWalls(proposal, room: room, wallCount: 4)
+        }
+        let accent = WallFinish(wallID: "wall-3", finish: sage)
+        #expect(words(RoomSurfaces(walls: sage)) == "Paint · Soft sage · suggested by the designer")
+        #expect(words(RoomSurfaces(wallFinishes: [accent])) == "1 wall differs · suggested by the designer")
+        #expect(
+            words(RoomSurfaces(walls: paint, wallFinishes: [accent]))
+                == "Paint · Chantilly Lace · 1 wall differs · suggested by the designer")
+        // The floor's suggestion does not mark walls a person proposed, nor walls left as the room's.
+        #expect(
+            words(RoomSurfaces(floor: sage, walls: oak)) == "Wood · White oak")
+        #expect(words(RoomSurfaces(floor: sage)) == "As the room")
+    }
+
     @Test func chipNamesTheImage() {
         let image = SurfaceImage(digest: String(repeating: "c4", count: 32), fileExtension: .png)
         #expect(

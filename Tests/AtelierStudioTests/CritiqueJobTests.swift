@@ -84,6 +84,38 @@ final class CritiqueJobTests: @unchecked Sendable {
             })
     }
 
+    /// The critic is handed each candidate's notes and the room's (decision 1271).
+    @Test func critiqueCandidatesCarryTheirNotes() async throws {
+        func notes(_ words: String) -> AppearanceNotes {
+            AppearanceNotes(lines: [.init(group: .walls, text: words)])
+        }
+        var call = try call(["good", "no-lamps"])
+        #expect(call.appearance == nil && call.candidates.allSatisfy { $0.appearance == nil })
+        call.appearance = notes("The room's walls.")
+        call.candidates[0].appearance = notes("The first layout's walls.")
+        let critic = StandInCritic(Self.summary(choosing: nil, layout: nil))
+        _ = await CritiqueJob.run(
+            call, roomSlug: "living-rect", store: store, library: library, critic: critic, progress: { _ in })
+        let received = try #require(critic.receivedCalls.first)
+        #expect(received.appearance == notes("The room's walls."))
+        #expect(received.candidates.map(\.appearance) == [notes("The first layout's walls."), nil])
+    }
+
+    /// A revised choice is saved with what its candidate proposed, still the designer's (decision 1271).
+    @Test func aRevisedChoiceKeepsItsSuggestedFinishes() async throws {
+        let surfaces = RoomSurfaces(
+            walls: SurfaceFinish(kind: .paint, color: LabColor(l: 60, a: -9, b: 12), source: .designer))
+        var chosen = try store.layout(variant: "no-lamps")
+        chosen.proposedSurfaces = surfaces
+        chosen.provenance.critique = CritiqueNote(
+            model: "made-up:critic", rounds: 1, rationale: "Made up.", revised: true)
+        _ = try await run(
+            ["good", "no-lamps"], critic: StandInCritic(Self.summary(choosing: "no-lamps", layout: chosen)))
+        let saved = try store.layout(variant: "no-lamps-critic-20261205-1432")
+        #expect(saved.proposedSurfaces == surfaces)
+        #expect(saved.schemaVersion == Layout.designerFinishSchemaVersion)
+    }
+
     @Test func noChoiceSavesNothing() async throws {
         let names = try store.manifest().variants.map(\.name)
         let events = CritiqueEvents()
@@ -147,19 +179,20 @@ final class CritiqueJobTests: @unchecked Sendable {
 final class StandInCritic: CritiqueCalling {
     private let summary: CritiqueSummary
     private let holds: Bool
-    private let count = Mutex(0)
+    private let received = Mutex<[CritiqueCall]>([])
 
     init(_ summary: CritiqueSummary, holds: Bool = false) {
         self.summary = summary
         self.holds = holds
     }
 
-    var calls: Int { count.withLock { $0 } }
+    var calls: Int { receivedCalls.count }
+    var receivedCalls: [CritiqueCall] { received.withLock { $0 } }
 
     func critique(_ call: CritiqueCall, progress: @escaping @Sendable (CritiqueProgress) -> Void) async
         -> CritiqueSummary
     {
-        count.withLock { $0 += 1 }
+        received.withLock { $0.append(call) }
         progress(
             .call(number: 1, ofAtMost: CritiqueCall.mostCalls(candidates: call.candidates.count, rounds: call.rounds)))
         if holds {

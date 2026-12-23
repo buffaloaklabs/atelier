@@ -69,6 +69,7 @@
                 return CritiqueSummary(stopped: "The model \(call.modelName) cannot be made: \(error)")
             }
             loop.keptPieces = call.keptPieces
+            loop.appearance = call.appearance
             // The studio's critic may add an item (decision 1217).
             loop.addPlacer = ClosureCriticAddPlacer {
                 CriticAddPlacer().place(kind: $0, zoneID: $1, in: $2, room: $3, profile: $4)
@@ -76,7 +77,8 @@
             let outcome = await loop.run(
                 room: call.room, brief: call.brief,
                 candidates: call.candidates.map {
-                    CritiqueCandidate(id: $0.variant, layout: $0.layout, profile: $0.profile)
+                    CritiqueCandidate(
+                        id: $0.variant, layout: $0.layout, profile: $0.profile, appearance: $0.appearance)
                 },
                 playbook: call.playbook)
             return Self.summary(

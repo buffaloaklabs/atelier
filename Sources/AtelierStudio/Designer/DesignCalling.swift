@@ -24,12 +24,19 @@ public struct DesignCall: Sendable {
     public var playbook: Playbook?
     /// By kept item ID, its piece's style in words, which the prompt lists (decision 1065).
     public var keptPieces: [String: KeptPieceStyle]
+    /// The room's appearance in words, which the call's prompt carries; `nil` leaves it out (decision 1271).
+    public var appearance: AppearanceNotes?
+    /// Whether to ask the model to propose wall and floor finishes.
+    public var suggestFinishes: Bool
 
     public init(
         room: Room, brief: DesignBrief, modelName: String, path: DesignPath, attachPlanImage: Bool,
-        playbook: Playbook?, includeCoverings: Bool = false, keptPieces: [String: KeptPieceStyle] = [:]
+        playbook: Playbook?, includeCoverings: Bool = false, keptPieces: [String: KeptPieceStyle] = [:],
+        appearance: AppearanceNotes? = nil, suggestFinishes: Bool = false
     ) {
         self.keptPieces = keptPieces
+        self.appearance = appearance
+        self.suggestFinishes = suggestFinishes
         self.room = room
         self.brief = brief
         self.modelName = modelName
