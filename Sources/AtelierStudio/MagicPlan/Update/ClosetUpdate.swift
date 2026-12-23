@@ -56,7 +56,7 @@ struct ClosetUpdate {
         let closets = old.closets ?? []
         let sources = Sources(old: old, room: room, correspondence: correspondence, reading: reading, choices: choices)
         for (index, closet) in closets.enumerated() {
-            let owners = closets[(index + 1)...].compactMap(sources.ownersPlace)
+            let owners = update.ownersPlaces(among: closets[(index + 1)...], sources: sources)
             if let proposal = sources.matches[closet.id] {
                 update.settle(
                     closet, as: proposal, sources: sources, clearOf: owners, settleCeiling: settleCeiling)
@@ -172,6 +172,8 @@ struct ClosetUpdate {
             let isUnchangedInPlan = earlier.map { abs($0 - plan.ceilingHeight) <= RoomUpdatePlan.sameValue } ?? false
             let isTaken = shaped.ceilingHeight != closet.ceilingHeight
             if !ceilingProblems.isEmpty, isTaken || !isUnchangedInPlan {
+                // Neither of MagicPlan's is used, so the shapes are no choice, whichever was chosen.
+                shapeConflicts.removeAll { $0.closetID == closet.id }
                 keep(
                     house, of: closet, as: proposal, sources: sources,
                     why: RoomUpdatePlan.closetReason(ceilingProblems, ofPlan: true))
@@ -190,11 +192,15 @@ struct ClosetUpdate {
             var raised = house
             raised.ceilingHeight = shaped.ceilingHeight
             if isOwners, problems(with: raised, asksCeiling: true).isEmpty { house = raised }
+            // The ceiling a door rises above may be the owner's, not MagicPlan's.
+            let isOwnersCeiling =
+                shaped.ceilingHeight == closet.ceilingHeight
+                && result.problems.first?.path.hasSuffix("/ceilingHeight") == true
             keep(
                 house, of: closet, as: proposal, sources: sources,
                 why: isOwners
                     ? "MagicPlan's doors into it do not fit your version of it"
-                    : RoomUpdatePlan.closetReason(result.problems, ofPlan: true))
+                    : RoomUpdatePlan.closetReason(result.problems, ofPlan: !isOwnersCeiling))
             return
         }
         place(fitting)
@@ -269,6 +275,31 @@ struct ClosetUpdate {
     }
 
     // MARK: Checks
+
+    /// Where the owner's closets among `closets`, those still to come, are to stand: a drawn one where its door takes it
+    /// when it fits there clear of the others, else where it was, since `carry` leaves it there.
+    private func ownersPlaces(among closets: ArraySlice<Closet>, sources: Sources) -> [Closet] {
+        let standing = closets.compactMap(sources.ownersPlace)
+        var places = standing.map { closet in
+            guard sources.isDrawn(closet), let move = sources.followed(closet) else { return closet }
+            var moved = closet
+            moved.outline = move.outline
+            return moved
+        }
+        // One that stays may be in the way of another that moves, so the rest are looked at again.
+        var isSettled = false
+        while !isSettled {
+            isSettled = true
+            for index in places.indices where places[index].outline != standing[index].outline {
+                var others = places
+                others.remove(at: index)
+                if problems(with: places[index], asksCeiling: false, clearOf: others).isEmpty { continue }
+                places[index] = standing[index]
+                isSettled = false
+            }
+        }
+        return places
+    }
 
     /// What validation finds wrong with the closets of the room with `closet` added, and with its ceiling under its doors
     /// when `asksCeiling`. `owners` are the owner's closets still to come, which nothing may
@@ -441,14 +472,13 @@ extension ClosetUpdate {
             return planned == all || planned.isEmpty ? [all] : [all, planned]
         }
 
-        /// Where the owner's version of `closet` is to stand, when the update keeps it: nothing else may be put there.
-        /// `nil` for one that takes MagicPlan's shape or has no door left.
+        /// The owner's version of `closet` where it stands, with the doors it still has, when the update keeps it: nothing
+        /// else may be put there. `nil` for one that takes MagicPlan's shape or has no door left.
         func ownersPlace(_ closet: Closet) -> Closet? {
-            guard isOwnersShape(closet), !remainingDoors(of: closet).isEmpty else { return nil }
             var placed = closet
-            if isDrawn(closet) {
-                placed.outline = followed(closet)?.outline ?? closet.outline
-            } else if let proposal = matches[closet.id] {
+            placed.openingIDs = remainingDoors(of: closet)
+            guard isOwnersShape(closet), !placed.openingIDs.isEmpty else { return nil }
+            if let proposal = matches[closet.id] {
                 let comparison = ClosetUpdate.comparison(
                     house: closet, plan: proposal.closet, was: previous(of: closet, as: proposal))
                 switch comparison {

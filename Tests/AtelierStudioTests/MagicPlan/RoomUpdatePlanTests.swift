@@ -543,7 +543,9 @@ struct RoomUpdatePlanTests {
                 == "its outline reaches into closet 'closet-1' by more than 0′ 1″")
     }
 
-    @Test func updateNeverSilentlyLosesACloset() throws {
+    /// Both drawn by the owner, or the first of the two MagicPlan's.
+    @Test(arguments: [false, true])
+    func updateNeverSilentlyLosesACloset(firstIsMagicPlans: Bool) throws {
         // Two closets, one behind each door.
         var near = ClosetSamples.hallCloset()
         near.openingIDs = ["door-6"]
@@ -551,19 +553,27 @@ struct RoomUpdatePlanTests {
         var far = near
         far.openingIDs = ["door-7"]
         far.outline = [Vec2(x: 6.12, z: 0), Vec2(x: 8.12, z: 0), Vec2(x: 8.12, z: 1.45), Vec2(x: 6.12, z: 1.45)]
-        let old = try foundHall().answering(.addCloset(near, door: nil)).answering(.addCloset(far, door: nil))
+        var old = try foundHall().answering(.addCloset(near, door: nil)).answering(.addCloset(far, door: nil))
         #expect(old.closets?.map(\.id) == ["closet-1", "closet-2"])
+        if firstIsMagicPlans {
+            old.closets?[0].origin = .detected
+            old.closets?[0].sourceUID = "uid-closet"
+        }
         let cases: [(new: Room, carried: [String])] = [
             (try foundHall(), ["closet-1", "closet-2"]), (try foundHall(without: "door-6"), ["closet-2"]),
             (try foundHall(without: "door-7"), ["closet-1"]),
-            (try foundHall(east: 6.5), ["closet-1", "closet-2"]),
+            // MagicPlan's closet does not follow its door, so the wall moved into it.
+            (try foundHall(east: 6.5), firstIsMagicPlans ? ["closet-2"] : ["closet-1", "closet-2"]),
         ]
         for (new, carried) in cases {
             let plan = closetPlan(old, from: new)
+            let dropped = plan.closets.compactMap { if case .dropped(let id, _) = $0 { id } else { nil } }
             #expect(plan.closetsCarried == carried && plan.room.closets?.map(\.id) ?? [] == carried)
-            #expect((carried + plan.blockedClosets).sorted() == ["closet-1", "closet-2"])
+            #expect((carried + plan.blockedClosets + dropped).sorted() == ["closet-1", "closet-2"])
+            #expect(dropped == (firstIsMagicPlans && !carried.contains("closet-1") ? ["closet-1"] : []))
             let answers = RoomUpdateText.answers(plan)
             #expect(plan.blockedClosets.allSatisfy { id in answers.contains { $0.hasPrefix("\(id), ") } })
+            #expect(dropped.allSatisfy { id in answers.contains { $0.hasPrefix("\(id) was not carried: ") } })
             #expect(plan.issues.isEmpty, "\(plan.issues)")
         }
     }

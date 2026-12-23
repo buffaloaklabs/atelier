@@ -139,7 +139,7 @@ struct ClosetUpdateTests {
         var shifted = closet()
         shifted.outline = shifted.outline.map { $0 + Vec2(x: 0.1, z: 0) }
         let plan = plan(old, from: new, reading: reading(closet: shifted, previous: closet()))
-        #expect(plan.closets == [.unchanged(closetID: "closet-1")])
+        #expect(plan.closets == [.unchanged(closetID: "closet-1")] && plan.attachments.count == 1)
         #expect(plan.room.closets?.first?.outline == old.closets?.first?.outline)
     }
 
@@ -147,7 +147,7 @@ struct ClosetUpdateTests {
         let old = try house(origin: .annotated, shape: closet(depth: 1.5))
         let plan = plan(old, from: try found(), reading: reading(closet: closet(), previous: closet()))
         #expect(plan.closets == [.unchanged(closetID: "closet-1")] && plan.closetConflicts.isEmpty)
-        #expect(plan.room.closets == old.closets)
+        #expect(plan.room.closets == old.closets && plan.attachments.count == 1)
     }
 
     @Test func twoChangedShapesAreAConflict() throws {
@@ -243,6 +243,43 @@ struct ClosetUpdateTests {
             return
         }
         #expect(why.hasPrefix("MagicPlan's ceiling is 6′ 4″, below the top of opening 'door-6'"), "\(why)")
+        #expect(plan.room.closets == old.closets && plan.conflicts.isEmpty)
+    }
+
+    /// With its ceiling unusable the whole of the house's version stays, so the shapes are no choice either way.
+    @Test(arguments: [nil, false, true])
+    func aPlanCeilingThatCannotBeUsedLeavesNoShapeToChoose(keepsOld: Bool?) throws {
+        var low = closet(depth: 2.3)
+        low.ceilingHeight = 1.93
+        let old = try house(origin: .annotated, shape: closet(depth: 1.5))
+        let plan = plan(
+            old, from: try found(), reading: reading(closet: low, previous: closet()),
+            choices: RoomUpdateChoices(keepOldShape: keepsOld.map { ["closet-1": $0] } ?? [:]))
+        guard case .kept("closet-1", _) = plan.closets.first else {
+            Issue.record("not kept: \(plan.closets)")
+            return
+        }
+        #expect(plan.closetConflicts.isEmpty && plan.room.closets == old.closets)
+    }
+
+    /// The ceiling that a door of MagicPlan's rises above is the owner's, and is not called MagicPlan's.
+    @Test func aPlanDoorAboveTheOwnersCeilingBlamesThatCeiling() throws {
+        func tall(_ room: inout Room) {
+            for index in room.openings.indices where room.openings[index].id == "door-7" {
+                room.openings[index].height = 2.3
+            }
+        }
+        var low = closet(z: 1.5...3, doors: ["door-6"])
+        low.ceilingHeight = 2.1
+        let old = try house(shape: low, in: try found(tall))
+        let plan = plan(
+            old, from: try found(tall),
+            reading: reading(closet: closet(), previous: closet(z: 1.5...3, doors: ["door-6"])))
+        guard case .kept("closet-1", let why) = plan.closets.first else {
+            Issue.record("not kept: \(plan.closets)")
+            return
+        }
+        #expect(why.hasPrefix("its ceiling is 6′ 10½″, below the top of opening 'door-7'"), "\(why)")
         #expect(plan.room.closets == old.closets && plan.conflicts.isEmpty)
     }
 
@@ -344,6 +381,22 @@ struct ClosetUpdateTests {
         #expect(plan.attachments.isEmpty)
     }
 
+    @Test func twoClosetsWithOneUIDMatchNothing() throws {
+        var old = try found().answering(.addCloset(closet(z: 1.5...3, doors: ["door-6"]), door: nil))
+            .answering(.addCloset(closet(z: 0...1.45, doors: ["door-7"]), door: nil))
+        for index in 0..<2 {
+            old.closets?[index].origin = .detected
+            old.closets?[index].sourceUID = Self.uid
+        }
+        let plan = plan(
+            old, from: try found(),
+            reading: reading(
+                closet: closet(depth: 2.3, z: 1.5...3, doors: ["door-6"]),
+                previous: closet(z: 1.5...3, doors: ["door-6"])))
+        #expect(plan.closets == [.unchanged(closetID: "closet-1"), .unchanged(closetID: "closet-2")])
+        #expect(plan.room.closets == old.closets && plan.attachments.isEmpty)
+    }
+
     @Test func aDetectedClosetWithoutAUIDIsMatchedByItsOutline() throws {
         let plan = plan(try house(uid: nil), from: try found(), reading: reading(closet: closet()))
         #expect(plan.closets == [.unchanged(closetID: "closet-1")])
@@ -425,6 +478,39 @@ struct ClosetUpdateTests {
             ])
     }
 
+    /// The drawing would follow its door onto the owner's other closet, so it stays, and no closet of the plan that comes
+    /// before it takes the place it stays in.
+    @Test func thePlaceADrawnClosetStaysInIsKeptForIt() throws {
+        // Three doors 0.7 m wide in the east wall, `moved` meters nearer its start for the middle one.
+        func threeDoors(moved: Double = 0) throws -> Room {
+            try found(without: ["door-6", "door-7"]) { room in
+                room.openings += [("door-6", 0.2), ("door-7", 1.1 - moved), ("door-8", 2.0)].map { id, offset in
+                    Opening(
+                        id: id, kind: .door, wallID: "wall-2", offset: offset, width: 0.7, sillHeight: 0, height: 2.03,
+                        origin: .detected, sourceUID: "uid-\(id)")
+                }
+            }
+        }
+        let planned = closet(z: 0.2...1.05, doors: ["door-8"])
+        var old = try house(shape: planned, in: try threeDoors())
+        for drawing in [closet(z: 1.1...2, doors: ["door-7"]), closet(z: 2.05...2.9, doors: ["door-6"])] {
+            old = try house(origin: .annotated, uid: nil, shape: drawing, in: old)
+        }
+        let plan = plan(
+            old, from: try threeDoors(moved: 0.1),
+            reading: reading(closet: closet(z: 0.2...1.15, doors: ["door-8"]), previous: planned))
+        #expect(plan.room.closets == old.closets)
+        #expect(
+            plan.closets == [
+                .kept(
+                    closetID: "closet-1",
+                    why: "MagicPlan's outline reaches into closet 'closet-2'"),
+                .kept(
+                    closetID: "closet-2", why: "moved with door-7, its outline reaches into closet 'closet-3'"),
+                .unchanged(closetID: "closet-3"),
+            ])
+    }
+
     // MARK: What the owner added by hand
 
     /// The hall without its east doors and with a closet and its door added on `wallID`, 1 m along it.
@@ -449,6 +535,32 @@ struct ClosetUpdateTests {
         #expect(plan.room.opening(door.id) == door && plan.openings.isEmpty)
         #expect(plan.closets == [.unchanged(closetID: "closet-1")] && plan.room.closets == old.closets)
         #expect(plan.openingAgreement == OpeningAgreement(agree: 1, removed: 0, disagree: 0))
+    }
+
+    /// The east wall 0.1 m out and starting 0.1 m earlier: the door stays where it was along it, at a new offset.
+    @Test func aHandAddedDoorGoesWithItsWall() throws {
+        let old = try handAdded(
+            on: "wall-2", [Vec2(x: 6.12, z: 1), Vec2(x: 6.73, z: 1), Vec2(x: 6.73, z: 2.2), Vec2(x: 6.12, z: 2.2)])
+        let door = try #require(old.openings.last)
+        let new = try found(without: ["door-6", "door-7"]) { room in
+            outline(&room, [Vec2(x: 0, z: 3.1), Vec2(x: 6.1, z: 3.1), Vec2(x: 6.1, z: 0), Vec2(x: 0, z: 0)])
+        }
+        let plan = plan(old, from: new, previous: imported(try found(without: ["door-6", "door-7"])))
+        let kept = try #require(plan.room.opening(door.id))
+        #expect(kept.wallID == "wall-2" && abs(kept.offset - 1.1) < 1e-6)
+        #expect(plan.openings.count == 1)
+        guard case .moved(door.id, let by) = plan.openings.first else {
+            Issue.record("not moved: \(plan.openings)")
+            return
+        }
+        #expect(abs(by - 0.1) < 1e-6)
+        guard case .movedWithDoor("closet-1", let distance) = plan.closets.first else {
+            Issue.record("not moved: \(plan.closets)")
+            return
+        }
+        let outline = try #require(old.closets?.first?.outline)
+        #expect(abs(distance - 0.1) < 1e-4)
+        #expect(same(plan.room.closets?.first?.outline, outline.map { $0 + Vec2(x: 0.1, z: 0) }))
     }
 
     @Test func aHandAddedDoorWhoseWallIsGoneBlocks() throws {
