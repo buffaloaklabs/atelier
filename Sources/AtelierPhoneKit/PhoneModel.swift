@@ -101,13 +101,14 @@ public final class PhoneModel {
         while let task = reloading ?? opening ?? exporting?.task { await task.value }
     }
 
-    /// Reads the house again; a change that lands meanwhile reads it once more. The reading under way goes on, so that
-    /// steady changes never keep a fetch from giving up, and nothing from showing.
+    /// Reads the house again. With the house shown, a change starts over at once, so an edit never waits for a slow file.
+    /// Before that the reading under way goes on and one more follows, so that steady changes cannot keep it from ending.
     private func reload() {
-        guard reloading == nil else {
+        if reloading != nil, house == nil || house?.url != chosenHouse {
             reloadAgain = true
             return
         }
+        reloading?.cancel()
         reloading = Task {
             repeat {
                 reloadAgain = false
@@ -134,11 +135,12 @@ public final class PhoneModel {
             return
         }
         chosenHouse = url
-        // The JSON every plan needs is small, so all of it comes: each plan then opens offline. With some version of
-        // all of it here, the house shows at once and again when newer files have come.
+        // The JSON every plan needs is small, so all of it comes: each plan then opens offline. The house shows at once
+        // with what is here, and again when more has come.
         let files = HouseIndex.needed(among: source.files(in: url), of: url)
         absent = Set(files.filter { !source.isHere($0) }.map(PathKey.of))
-        let showsNow = absent.isEmpty
+        let list = PathKey.of(url.appending(path: "house.json"))
+        let showsNow = !absent.contains(list)
         // A newer file can land while the older one is read, before the fetch that would have counted it.
         let isSettled = files.allSatisfy(source.isCurrent)
         if showsNow {
@@ -150,7 +152,7 @@ public final class PhoneModel {
         // A file deleted meanwhile is gone rather than absent.
         let listed = Set(source.files(in: url).map(PathKey.of))
         absent = Set(fetched.absent.map(PathKey.of)).intersection(listed)
-        if absent.contains(PathKey.of(url.appending(path: "house.json"))) {
+        if absent.contains(list) {
             if house?.url != url { fail(NotArrived(what: "Your house")) }
             return
         }
