@@ -555,9 +555,43 @@
             await model.waitForRoomUpdate()
             #expect(try plan(model).blockedClosets == [id])
             #expect(try boxes() == ["\(id) false"] && model.roomUpdate?.review?.canApply == false)
+            // The box was checked with no choice made, so unchecking it is one.
+            #expect(model.roomUpdate?.choices.closetRemovals == [id: false])
             model.setRoomUpdateClosetRemoval(id, removed: true)
             await model.waitForRoomUpdate()
             #expect(try boxes() == ["\(id) true"] && model.roomUpdate?.review?.canApply == true)
+            #expect(model.roomUpdate?.choices == .defaults)
+        }
+
+        /// Checking a box and unchecking it again is no choice: a closet kept for its furniture stays MagicPlan's, and
+        /// a later update asks again.
+        @Test func aRemovalCheckedAndUncheckedIsNoChoice() async throws {
+            let (model, _) = try await suiteReview(layouts: ["coats"])
+            let id = try closetID("Made-up Coat Closet", in: model)
+            func isRemoved() throws -> [Bool] { RoomUpdateText.closetRemovals(try plan(model)).map(\.isRemoved) }
+            let before = RoomUpdateText.closets(try #require(model.roomUpdate?.review))
+            #expect(try isRemoved() == [false])
+            model.setRoomUpdateClosetRemoval(id, removed: true)
+            await model.waitForRoomUpdate()
+            #expect(try isRemoved() == [true] && model.roomUpdate?.choices.closetRemovals == [id: true])
+            model.setRoomUpdateClosetRemoval(id, removed: false)
+            await model.waitForRoomUpdate()
+            #expect(try isRemoved() == [false] && model.roomUpdate?.choices == .defaults)
+            #expect(try plan(model).room.closet(id)?.sourceUID != nil)
+            let after = RoomUpdateText.closets(try #require(model.roomUpdate?.review))
+            #expect(after == before && !after.contains { $0.contains("yours from now on") }, "\(after)")
+        }
+
+        /// The same of one that stops the update: its box stays, and Update Room stays off.
+        @Test func aBlockedClosetsRemovalUncheckedIsNoChoice() async throws {
+            let (model, _) = try await suiteReview(edit: Self.drawnCoats, change: Self.withoutCoatsDoor)
+            let id = try closetID("Made-up Coat Closet", in: model)
+            for removed in [true, false] {
+                model.setRoomUpdateClosetRemoval(id, removed: removed)
+                await model.waitForRoomUpdate()
+                #expect(RoomUpdateText.closetRemovals(try plan(model)).map(\.isRemoved) == [removed])
+            }
+            #expect(model.roomUpdate?.choices == .defaults && model.roomUpdate?.review?.canApply == false)
         }
 
         /// A choice made on a review that is being read again, or is gone, changes nothing.

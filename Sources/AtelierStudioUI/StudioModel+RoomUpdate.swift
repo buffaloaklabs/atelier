@@ -163,9 +163,11 @@
         }
 
         /// Takes a closet gone from the plan, or with no place in the updated room, out or keeps it, and reads the review
-        /// again.
+        /// again. What the box shows with no choice made is no choice, so a box checked and unchecked again leaves the
+        /// closet as it was (decision 1465).
         func setRoomUpdateClosetRemoval(_ closetID: String, removed: Bool) {
-            chooseForClosets { $0.closetRemovals[closetID] = removed }
+            let shown = roomUpdate?.review?.plan.closetRemovalDefaults[closetID]
+            chooseForClosets { $0.closetRemovals[closetID] = removed == shown ? nil : removed }
         }
 
         /// Keeps the owner's shape of a closet over MagicPlan's, or not, and reads the review again.

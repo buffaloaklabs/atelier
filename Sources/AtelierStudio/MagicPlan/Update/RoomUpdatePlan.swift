@@ -194,6 +194,18 @@ public struct RoomUpdatePlan: Sendable {
             /// An earlier import offered it and the room does not have it: it was left out then, or removed since.
             case hadEarlier
         }
+
+        /// The box that takes the closet out, and whether it is checked; `nil` for a closet with none. One gone from the
+        /// plan has none while a layout that cannot be read may have furniture in it, nor has one that is dropped, since
+        /// neither choice would change anything.
+        var removalBox: (closetID: String, isRemoved: Bool)? {
+            switch self {
+            case .removed(let id): (id, true)
+            case .blocked(let id, _), .leftThoughGone(let id, canRemove: true): (id, false)
+            case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .added, .offered, .refused, .leftThoughGone:
+                nil
+            }
+        }
     }
 
     /// The first rule that matched the rooms.
@@ -247,6 +259,9 @@ public struct RoomUpdatePlan: Sendable {
     /// Each closet of `before` gone from the plan, to whether the defaults take it out: nothing stands in it, its shape
     /// is MagicPlan's and every layout was read. The owner's choices do not change it.
     public var goneClosets: [String: Bool] = [:]
+    /// What the box that takes a closet out shows with no choice made of that closet's removal and every other choice as
+    /// it is, by the closet's ID. One that would then have no box is not here.
+    public var closetRemovalDefaults: [String: Bool] = [:]
     /// The found rooms to record as closets of the updated room.
     var attachments: [PlannedAttachment] = []
     public var finishesCarried: [String]
@@ -594,7 +609,8 @@ public struct RoomUpdatePlan: Sendable {
             wallMounted: reading.wallMounted, otherObjects: reading.others,
             conflicts: conflicts, carried: carried, dropped: dropped, closets: closets.outcomes,
             closetProposals: closets.proposals, leavesNoWayIn: leavesNoWayIn,
-            closetConflicts: closets.shapeConflicts, goneClosets: closets.gone, attachments: closets.attachments,
+            closetConflicts: closets.shapeConflicts, goneClosets: closets.gone,
+            closetRemovalDefaults: closets.removalDefaults, attachments: closets.attachments,
             finishesCarried: finishesCarried, finishesDropped: finishesDropped, unconfirmed: unconfirmed,
             magicPlanProposals: magicPlanProposals,
             openingAgreement: OpeningAgreement.of(

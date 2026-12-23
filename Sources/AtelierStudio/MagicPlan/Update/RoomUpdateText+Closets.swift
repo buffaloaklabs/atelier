@@ -26,7 +26,8 @@ extension RoomUpdateText {
     /// The lines of `closets(_:)` the sheet prints beside its boxes and pickers: what `newClosetLabel`,
     /// `closetRemovalLabel` and the conflicts do not say. Why a closet stops the update is here (`whyUpdateIsOff`),
     /// since its box only offers to remove it, and so are why a new closet starts unchecked, without the size its box
-    /// has, and what becomes of one gone from the plan that the owner keeps.
+    /// has, and what becomes of one gone from the plan that the owner keeps. A size or ceiling a picker shows is not
+    /// repeated, and a move is said only when the picker does not state it.
     public static func closetsWithoutControls(_ review: RoomUpdateReview) -> [String] {
         let plan = review.plan
         guard !plan.closets.isEmpty else { return closets(review) }
@@ -39,7 +40,7 @@ extension RoomUpdateText {
             case .offered(let index, let reason?):
                 ["\(plan.closetProposals[index]?.name ?? newClosetLabel(index, in: plan)): \(whyUnchecked(reason))"]
             case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .blocked, .offered, .refused, .leftThoughGone:
-                closetLines(outcome, in: review)
+                closetLines(outcome, in: review, besidePickers: true)
             }
         }
         return unchangedClosets(plan) + lines + noWayIn(plan)
@@ -58,17 +59,8 @@ extension RoomUpdateText {
     }
 
     /// The closets the owner may take out or keep, in the room's order, each with whether it is taken out: a box each.
-    /// One gone from the plan is not among them while a layout that cannot be read may have furniture in it, nor is one
-    /// that is dropped, since neither choice would change anything.
     public static func closetRemovals(_ plan: RoomUpdatePlan) -> [(closetID: String, isRemoved: Bool)] {
-        plan.closets.compactMap { outcome in
-            switch outcome {
-            case .removed(let id): (id, true)
-            case .blocked(let id, _), .leftThoughGone(let id, canRemove: true): (id, false)
-            case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .added, .offered, .refused, .leftThoughGone:
-                nil
-            }
-        }
+        plan.closets.compactMap(\.removalBox)
     }
 
     /// The closets' shapes the owner has to choose between, theirs and MagicPlan's.
@@ -202,8 +194,9 @@ extension RoomUpdateText {
         plan.leavesNoWayIn ? [ClosetText.noWayInAfterUpdate] : []
     }
 
+    /// `besidePickers` leaves out what the closet's pickers show.
     private static func closetLines(
-        _ outcome: RoomUpdatePlan.ClosetOutcome, in review: RoomUpdateReview
+        _ outcome: RoomUpdatePlan.ClosetOutcome, in review: RoomUpdateReview, besidePickers: Bool = false
     ) -> [String] {
         let plan = review.plan
         switch outcome {
@@ -211,7 +204,8 @@ extension RoomUpdateText {
         case .changed(let id, _):
             let changes = changeLines(id, in: plan)
             // Nothing else is left to differ.
-            return changes.isEmpty ? ["\(closetTitle(id, in: plan)): its doors are in another order"] : changes
+            guard !changes.isEmpty else { return ["\(closetTitle(id, in: plan)): its doors are in another order"] }
+            return besidePickers ? changeLines(id, in: plan, besidePickers: true) : changes
         case .movedWithDoor(let id, let by):
             // It follows the first door it still has.
             let door = plan.room.closet(id)?.openingIDs.first
@@ -220,7 +214,8 @@ extension RoomUpdateText {
         case .kept(let id, let why):
             let changes = changeLines(id, in: plan)
             let asItWas = changes.isEmpty ? "kept as it was" : "otherwise kept as it was"
-            return changes + ["\(closetTitle(id, in: plan)): \(asItWas): \(why)"]
+            return (besidePickers ? changeLines(id, in: plan, besidePickers: true) : changes)
+                + ["\(closetTitle(id, in: plan)): \(asItWas): \(why)"]
         case .dropped(let id, let why):
             let count = Set((review.closetContents[id] ?? [:]).values.joined()).count
             let items = count == 0 ? nil : "\(count) item\(count == 1 ? " stands" : "s stand") in it"
@@ -314,11 +309,22 @@ extension RoomUpdateText {
 
     // MARK: What changed
 
-    /// A line for each of the closet's size or place, name, ceiling and doors that the update changes.
-    private static func changeLines(_ closetID: String, in plan: RoomUpdatePlan) -> [String] {
+    /// A line for each of the closet's size or place, name, ceiling and doors that the update changes; with
+    /// `besidePickers`, without the size, the ceiling and the move its pickers show.
+    private static func changeLines(
+        _ closetID: String, in plan: RoomUpdatePlan, besidePickers: Bool = false
+    ) -> [String] {
         guard let old = plan.before.closet(closetID), let new = plan.room.closet(closetID) else { return [] }
+        let shape = besidePickers ? closetShapeConflicts(plan).first { $0.closetID == closetID } : nil
+        let showsCeiling =
+            besidePickers && closetCeilingConflicts(plan).contains { $0.value == .closetCeiling(closetID: closetID) }
         var changes: [String] = []
-        if old.outline != new.outline {
+        if let shape {
+            // `shapes(of:in:)` says how far MagicPlan's is from the owner's.
+            let shown = difference(from: shape.old, to: shape.new, in: plan).moved.map(length)
+            let moved = old.outline == new.outline ? nil : difference(from: old, to: new, in: plan).moved.map(length)
+            if let moved, moved != shown { changes.append("moved \(moved)") }
+        } else if old.outline != new.outline {
             let difference = difference(from: old, to: new, in: plan)
             let moved = difference.moved.map { "moved \(length($0))" }
             if difference.isMovedAlone, let moved {
@@ -330,7 +336,7 @@ extension RoomUpdateText {
             }
         }
         if let name = new.name, name != old.name { changes.append("now named \(name)") }
-        if old.ceilingHeight != new.ceilingHeight {
+        if old.ceilingHeight != new.ceilingHeight, !showsCeiling {
             let (from, to) = (Length.feetAndInches(old.ceilingHeight), Length.feetAndInches(new.ceilingHeight))
             changes.append(from == to ? "its ceiling changed by \(underHalfAnInch)" : "its ceiling \(from) → \(to)")
         }

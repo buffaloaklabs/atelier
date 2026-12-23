@@ -38,6 +38,8 @@ struct ClosetUpdate {
     var proposals: [Int: Closet] = [:]
     /// Each closet gone from the plan, to whether the defaults take it out.
     var gone: [String: Bool] = [:]
+    /// `RoomUpdatePlan.closetRemovalDefaults`, which `make(choices:_:)` fills.
+    var removalDefaults: [String: Bool] = [:]
 
     /// The closets whose ceiling is the owner's to choose, or MagicPlan's, which may cost one its place.
     private var ceilingConflicts: Set<String> = []
@@ -53,11 +55,11 @@ struct ClosetUpdate {
     /// A drawn closet's door turned less than this, in degrees, has not turned.
     static let unturned = 0.1
 
-    /// `run`'s update by `choices`, with a conflict too for each shape the owner kept that only keeping it leaves no room
-    /// for MagicPlan's: two neighbors' new shapes may fit together and neither beside the other's old one. Taking
-    /// MagicPlan's back would undo it, so the choice stays on the review. One that neither answer changes is no
-    /// conflict. `run` makes the update by the choices and the closets to ask about that it is given; its last call is
-    /// the one returned.
+    /// `run`'s update by `choices`, with what each removal box shows with no choice made of it, and with a conflict too for
+    /// each shape the owner kept that only keeping it leaves no room for MagicPlan's: two neighbors' new shapes may fit
+    /// together and neither beside the other's old one. Taking MagicPlan's back would undo it, so the choice stays on the
+    /// review. One that neither answer changes is no conflict. `run` makes the update by the choices and the closets to
+    /// ask about that it is given; its last call is the one returned.
     static func make(
         choices: RoomUpdateChoices, _ run: (_ choices: RoomUpdateChoices, _ asking: Set<String>) -> ClosetUpdate
     ) -> ClosetUpdate {
@@ -65,7 +67,6 @@ struct ClosetUpdate {
         let unasked = choices.keepOldShape.filter(\.value).keys.filter { id in
             !first.shapeConflicts.contains { $0.closetID == id }
         }
-        guard !unasked.isEmpty else { return first }
         let asked = unasked.filter { id in
             var other = choices
             other.keepOldShape[id] = false
@@ -73,7 +74,19 @@ struct ClosetUpdate {
             return taken.shapeConflicts.contains { $0.closetID == id }
                 && (taken.outcomes != first.outcomes || taken.room.closets != first.room.closets)
         }
-        return run(choices, Set(asked))
+        var chosen: [String: Bool] = [:]
+        for id in choices.closetRemovals.keys {
+            var other = choices
+            other.closetRemovals[id] = nil
+            chosen[id] = run(other, Set(asked)).outcomes.compactMap(\.removalBox).first { $0.closetID == id }?.isRemoved
+        }
+        var update = unasked.isEmpty && choices.closetRemovals.isEmpty ? first : run(choices, Set(asked))
+        // A box nobody chose shows its default already.
+        for box in update.outcomes.compactMap(\.removalBox) where choices.closetRemovals[box.closetID] == nil {
+            update.removalDefaults[box.closetID] = box.isRemoved
+        }
+        update.removalDefaults.merge(chosen) { _, new in new }
+        return update
     }
 
     /// The closets of `old` on `room`, the updated room with its ceiling and openings settled and those the owner added

@@ -468,6 +468,51 @@ struct ClosetTextTests {
         #expect(RoomUpdateText.answerConflicts(plan).isEmpty)
     }
 
+    /// A size or ceiling a picker shows has no "→" line beside it; a name has one, and so has a move the picker does not
+    /// state.
+    @Test func theLinesBesideAPickerLeaveOutWhatItShows() throws {
+        let name = "Made-up Walk-in"
+        let old = made("closet-1", name: name)
+        func beside(
+            _ after: Closet, magicPlans: Closet? = nil, asksCeiling: Bool = true,
+            _ outcome: RoomUpdatePlan.ClosetOutcome? = nil
+        ) throws -> [String] {
+            let review = try review(
+                [outcome ?? .changed(closetID: "closet-1", from: old)], before: [old], after: [after]
+            ) { plan in
+                plan.closetConflicts = [
+                    ClosetShapeConflict(
+                        closetID: "closet-1", old: old, new: magicPlans ?? after, keepsOld: false,
+                        keepsOldByDefault: false)
+                ]
+                guard asksCeiling else { return }
+                plan.conflicts = [
+                    ValueConflict(
+                        value: .closetCeiling(closetID: "closet-1"), old: 2.44, new: 2.5, keepsOld: false,
+                        keepsOldByDefault: false)
+                ]
+            }
+            // The command has no picker, so its text says them.
+            #expect(RoomUpdateText.closets(review).contains { $0.contains("→") || $0.contains(": moved ") })
+            return RoomUpdateText.closetsWithoutControls(review)
+        }
+        let after = made("closet-1", name: "Made-up Den", depth: 2, ceiling: 2.5)
+        #expect(try beside(after) == ["\(name): now named Made-up Den"])
+        #expect(
+            try beside(after, asksCeiling: false)
+                == ["\(name): now named Made-up Den", "\(name): its ceiling \(feet(2.44)) → \(feet(2.5))"])
+        #expect(try beside(made("closet-1", name: name, depth: 2)).isEmpty)
+        // The picker says "the same size, 0′ 8″ away".
+        #expect(try beside(made("closet-1", name: name, at: 0.2)).isEmpty)
+        #expect(
+            try beside(made("closet-1", name: name, at: 0.6), magicPlans: made("closet-1", name: name, depth: 2))
+                == ["\(name): moved \(feet(0.6))"])
+        #expect(
+            try beside(
+                made("closet-1", name: name, ceiling: 2.5), .kept(closetID: "closet-1", why: "made-up reason"))
+                == ["\(name): otherwise kept as it was: made-up reason"])
+    }
+
     /// With no name of its own a closet is told by its size and door.
     @Test func anUnnamedClosetsNoteHasItsFullLabel() throws {
         let note = "an earlier plan had it and this room does not"

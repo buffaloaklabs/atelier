@@ -1205,6 +1205,28 @@ struct ClosetUpdateTests {
         #expect(lines(later) == ["unchanged: closet-1"] && later.goneClosets.isEmpty)
     }
 
+    /// What a removal box shows with no choice made, which a choice that says the same is dropped for. A closet with
+    /// furniture in it and no place is dropped then, and so has no box: either choice made earlier stays one.
+    @Test func aRemovalBoxKnowsWhatItShowsWithNoChoice() throws {
+        func shown(
+            _ choice: Bool?, without gone: Set<String> = [], contents: ClosetContents = [:], isDrawn: Bool = false
+        ) throws -> [String: Bool] {
+            plan(
+                try isDrawn ? house(origin: .annotated, uid: nil) : house(), from: try found(without: gone),
+                reading: goneReading(), contents: contents,
+                choices: RoomUpdateChoices(closetRemovals: choice.map { ["closet-1": $0] } ?? [:])
+            ).closetRemovalDefaults
+        }
+        let doors: Set<String> = ["door-6", "door-7"]
+        for choice in [nil, true, false] {
+            #expect(try shown(choice) == ["closet-1": true])
+            #expect(try shown(choice, without: doors) == ["closet-1": true])
+            #expect(try shown(choice, contents: Self.dressed) == ["closet-1": false])
+            #expect(try shown(choice, without: doors, isDrawn: true) == ["closet-1": false])
+            #expect(try shown(choice, without: doors, contents: Self.dressed).isEmpty)
+        }
+    }
+
     @Test func anUnreadLayoutKeepsAGoneCloset() throws {
         let old = try house()
         for choice in [nil, true, false] {
