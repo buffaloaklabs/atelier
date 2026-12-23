@@ -212,8 +212,8 @@ Four things to know before you start:
 - A pinch while measuring counts wherever it lands. If one registers by mistake, choose Cancel, then Measure (or Check
   Again) to start over.
 - Choose a piece in the panel's list, or look at its ghost and pinch. Neither works while a piece is being measured.
-- The headset shows a closet's items but not the closet, and until closets are drawn (slice 2) the guide may match a
-  wall piece hung in a closet to the room's own wall.
+- The headset shows a closet's items but not the closet, and the guide may match a wall piece hung in a closet to the
+  room's own wall, because the headset is sent no closets (decision 1320).
 
 23. **A room worth placing.** Send a room whose layout has a rug, a sofa against a wall, a coffee table, two matching
     chairs, a table lamp on a table, a framed piece on a wall and a ceiling light. Align it with Use Two Corners and
