@@ -24,7 +24,8 @@ public struct DesignCall: Sendable {
     public var playbook: Playbook?
     /// By kept item ID, its piece's style in words, which the prompt lists (decision 1065).
     public var keptPieces: [String: KeptPieceStyle]
-    /// The room's appearance in words, which the call's prompt carries; `nil` leaves it out (decision 1271).
+    /// The room's appearance in words, which the call's prompt carries; `nil` leaves it out (decision 1271) unless
+    /// `suggestFinishes` is on (decision 1268).
     public var appearance: AppearanceNotes?
     /// Whether to ask the model to propose wall and floor finishes.
     public var suggestFinishes: Bool
