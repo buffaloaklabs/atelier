@@ -34,15 +34,17 @@ extension CaptureCommand {
                 take out, and leaves them. Where a value or a closet's shape you set and MagicPlan's conflict, the command \
                 keeps yours unless --take-magicplan is given, and prints each; the app's review instead selects \
                 MagicPlan's when MagicPlan changed its own, so a --dry-run may differ from what the review proposes. \
-                A room matched only by name is updated only with --room naming it or --accept-name-matches. Exit 0 when updated or nothing to update; 1 when an update is refused or fails; \
-                2 on a usage error.
+                A room matched only by name is updated only with --room naming it or --accept-name-matches. \
+                Exit 0 when updated or nothing to update, and for a --dry-run that says an update would be refused \
+                (decision 1464); 1 when an update is refused or fails; 2 on a usage error.
 
                 In an update, a closet you never changed follows the plan, with its doors. With --accept-closets, new closets \
                 are added and those gone from the plan are taken out. The flag keeps a closet with \
                 something in it, one that a layout which cannot be read may use, and one whose shape may be yours. \
                 Without it the command says which closets it would add and take out. A closet with no place left in the \
                 updated room, because its door is gone for example, is removed and named with or without the flag. If \
-                its shape or ceiling may be yours, the room is not updated instead. Then --take-magicplan may give the \
+                its shape may be yours, or MagicPlan's ceiling would give it a place where yours does not, the room is \
+                not updated instead. Then --take-magicplan may give the \
                 closet a place, or review the update in Drawing Room, where removing it is a choice (decision 1464).
                 """
         )
