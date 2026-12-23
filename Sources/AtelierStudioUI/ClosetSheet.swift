@@ -105,14 +105,14 @@
 
         /// The door a new closet stands behind, and where a new one goes.
         @ViewBuilder private var doorFields: some View {
-            Picker("Door", selection: door) {
+            choice("Door", selection: door) {
                 ForEach(ClosetForm.freeDoors(in: room), id: \.id) { opening in
                     Text(ClosetText.doorChoice(opening)).tag(Optional(opening.id))
                 }
                 Text("New closet door…").tag(String?.none)
             }
             if case .new(let wallID, _, _) = form.door {
-                Picker(
+                choice(
                     "Wall",
                     selection: Binding(
                         get: { wallID }, set: { form = ClosetSheet.form(form, onWall: $0, in: room) })
@@ -160,6 +160,17 @@
                 Text(title).font(.callout)
                 Spacer()
                 TextField(title, text: entry.text).labelsHidden().frame(width: 100)
+            }
+        }
+
+        /// A menu whose title and control stand where a length's do.
+        private func choice<Value: Hashable, Choices: View>(
+            _ title: String, selection: Binding<Value>, @ViewBuilder choices: () -> Choices
+        ) -> some View {
+            HStack {
+                Text(title).font(.callout)
+                Spacer()
+                Picker(title, selection: selection, content: choices).labelsHidden().fixedSize()
             }
         }
 
