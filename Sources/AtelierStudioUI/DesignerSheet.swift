@@ -89,7 +89,7 @@
                 Toggle("Suggest window coverings", isOn: binding(\.suggestCoverings, in: sheet))
                 Toggle(DesignerText.considerAppearance, isOn: binding(\.sendsAppearance, in: sheet))
                     .disabled(sheet.suggestFinishes)
-                    .help(sheet.suggestFinishes ? DesignerText.suggestNeedsAppearance : "")
+                    .help(DesignerText.considerHelp(suggesting: sheet.suggestFinishes))
                 Toggle(DesignerText.suggestFinishes, isOn: binding(\.suggestFinishes, in: sheet))
                 Text(sheet.callCountLine).font(.callout)
                 Divider()
@@ -157,6 +157,12 @@
         static let suggestFinishes = "Suggest wall and floor colors"
         /// Why the first is checked and cannot be changed while the second is on.
         static let suggestNeedsAppearance = "Suggesting colors always considers what the room has."
+
+        /// The first's help: what it covers that its label does not name (decision 1379), after why it cannot be changed
+        /// while the second is on.
+        static func considerHelp(suggesting: Bool) -> String {
+            (suggesting ? "\(suggestNeedsAppearance) " : "") + "Includes the finishes of cabinets and other built-ins."
+        }
 
         /// "Keep the 1 locked piece of good".
         static func keepLine(count: Int, layout: String) -> String {

@@ -21,10 +21,11 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             none.json (.svg for a plan). The report of a layout made under a profile carries its deferrals and its \
             fit to the profile.
 
-            --appearance adds the room's recorded finishes and window coverings to the prompt, in words. --finishes \
-            asks for wall and floor finishes too, stored as the layout's proposal, and turns --appearance on. With \
-            --images, a house's images folder, an image on the floor or a wall is described with its main color; \
-            a note is printed for each image that cannot be read.
+            --appearance adds the room's recorded finishes, those of cabinets and other built-ins included, and its \
+            window coverings to the prompt, in words. --finishes asks for wall and floor finishes too, stored as the \
+            layout's proposal, and turns --appearance on. With --images, a house's images folder, an image on the \
+            floor, a wall or a built-in is described with its main color; a note is printed for each image that \
+            cannot be read.
 
             Exits 0 when every layout is valid, 1 when a hard rule fails or the model gave no usable layout, 2 on a \
             usage or load error, and 3 when the budget is spent.
@@ -76,8 +77,8 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
 
     @Flag(
         help: """
-            Tell the model what the room looks like, in words: its floor's, walls' and window coverings' recorded \
-            finishes.
+            Tell the model what the room looks like, in words: the recorded finishes of its floor, walls, built-ins \
+            and window coverings.
             """)
     var appearance = false
 
@@ -86,7 +87,8 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
 
     @Option(
         help: ArgumentHelp(
-            "A house's images folder, for --appearance to say the main color of an image on the floor or a wall.",
+            "A house's images folder, for --appearance to say the main color of an image on the floor, a wall or a "
+                + "built-in.",
             valueName: "dir"))
     var images: String?
 

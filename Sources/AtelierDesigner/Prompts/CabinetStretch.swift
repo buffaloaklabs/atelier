@@ -35,26 +35,11 @@ struct CabinetStretch {
 
     /// The walls the members' backs lie on, in room order.
     func wallIDs(in room: Room) -> [String] {
-        let runs = CabinetRuns.find(among: members, walls: room.walls)
-        let found = Set(runs.flatMap(\.wallIDs))
-        return room.walls.map(\.id).filter(found.contains)
+        CabinetRuns.wallIDs(of: members, in: room)
     }
 
-    /// The members' IDs in words, in number order when they differ only in number: "a-1 to a-4" for three or more
-    /// numbered one after another, else each one.
-    var names: String {
-        let ids = members.map(\.id)
-        let numbered = ids.compactMap { id -> (id: String, prefix: Substring, number: Int)? in
-            guard let dash = id.lastIndex(of: "-"), let number = Int(id[id.index(after: dash)...]) else { return nil }
-            return (id, id[..<dash], number)
-        }
-        .sorted { $0.number < $1.number }
-        guard numbered.count == ids.count, let first = numbered.first, let last = numbered.last,
-            numbered.allSatisfy({ $0.prefix == first.prefix })
-        else { return PromptFormat.list(ids) }
-        let consecutive = zip(numbered, numbered.dropFirst()).allSatisfy { $1.number == $0.number + 1 }
-        return ids.count > 2 && consecutive ? "\(first.id) to \(last.id)" : PromptFormat.list(numbered.map(\.id))
-    }
+    /// The members' IDs in words, as `FixedFeature.names(of:)` gives them.
+    var names: String { FixedFeature.names(of: members.map(\.id)) }
 
     /// This stretch with `feature` at one of its ends, or `nil` when it is unlike the members, apart from them, or not
     /// in line with the first at the front and the back: measured against the box, small differences would add up.

@@ -229,6 +229,32 @@ extension StandInCLISuites {
                 "\(captured.outputText)")
         }
 
+        /// A built-in's image is found in the same folder as a wall's (decision 1379).
+        @Test func aBuiltInsImageIsReadFromTheImagesFolder() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let finished = try FinishedRoom("dining-cabinets", in: data)
+            var room = finished.room
+            room.surfaces = nil
+            var image = finished.wallImage
+            image.tile = SurfaceTile(
+                width: 0.3, height: 0.3, match: .straight, repeatWidth: 0.3, repeatHeight: 0.3, widthSource: .owner,
+                heightSource: .owner,
+                original: SurfaceTile.Original(
+                    digest: image.digest, fileExtension: .png, pixelWidth: 8, pixelHeight: 8),
+                crop: SurfaceTile.PixelRect(x: 0, y: 0, width: 8, height: 8))
+            let index = try #require(room.fixedFeatures.firstIndex { $0.id == "island-1" })
+            room.fixedFeatures[index].bodyFinish = SurfaceFinish(kind: .tile, source: .image, image: image)
+            try ContractCoding.encoder.encode(try room.validated()).write(to: finished.url)
+            let model = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
+            // The answer is another room's, so whether its layout passes does not matter here.
+            _ = try? await design(
+                finished.url.path, ["--appearance", "--images", finished.images.path], data: data, model: model)
+            let prompt = try #require(model.requests.first?.prompt)
+            #expect(prompt.contains("- island-1: tile, carrying a tiled image, "))
+            #expect(prompt.contains(try finished.wallColorWords))
+        }
+
         @Test func imagesWithoutAppearanceIsAUsageError() throws {
             let design = ["design", "living-rect", "--brief", "x", "--model", "m", "--images", "path/to/images"]
             let critique = [

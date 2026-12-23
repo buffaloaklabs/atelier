@@ -88,4 +88,22 @@ struct FinishPromptTests {
             #expect(other.prompt == plain.prompt)
         }
     }
+
+    /// Nor do a room's finished built-ins (decision 1379).
+    @Test func judgePromptIgnoresBuiltInFinishes() throws {
+        let room = try fixtures.room("dining-cabinets").validated()
+        var bare = room
+        for index in bare.fixedFeatures.indices { bare.fixedFeatures[index].bodyFinish = nil }
+        #expect(bare != room)
+        let layout = try fixtures.layout(room: "dining-cabinets", variant: "good")
+        let brief = DesignBrief(
+            text: "Dinner for four.", roomType: .diningRoom, requiredZones: [], requiredKinds: [], keptItems: [])
+        let prompts = [room, bare].map {
+            JudgePrompt.prompt(
+                room: $0, brief: brief, layouts: [("A", JudgePrompt.canonical(layout, letter: "A"))],
+                labels: [JudgePrompt.Label(profile: nil, noneID: "none")])
+        }
+        #expect(prompts[0].instructions == prompts[1].instructions)
+        #expect(prompts[0].prompt == prompts[1].prompt)
+    }
 }

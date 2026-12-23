@@ -29,9 +29,9 @@
             await appearanceNotes(room: room, layouts: [layout], keptItems: keptItems)[0]
         }
 
-        /// The notes for `room` as each of `layouts` would have it, in their order. The images on the floor and walls
-        /// are read from the house's folder and decoded off the main actor, one in several layouts once; an image that
-        /// cannot be read is described without a color.
+        /// The notes for `room` as each of `layouts` would have it, in their order. The images on the floor, the
+        /// walls and the built-ins are read from the house's folder and decoded off the main actor, one in several
+        /// layouts once; an image that cannot be read is described without a color.
         func appearanceNotes(room: Room, layouts: [Layout?], keptItems: [PlacedItem]) async -> [AppearanceNotes] {
             let pieces = AppearanceNotes.keptPieces(for: keptItems, in: room, pieces: pieces)
             let folder = surfaceImageLibrary.url
