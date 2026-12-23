@@ -195,5 +195,50 @@
             // The same row of the same room keeps its identity.
             #expect(AnswerEditor.identity(scope: "r/4", row: first, room: normalized) == before)
         }
+
+        // MARK: The floor type MagicPlan gives (decision 1387)
+
+        /// A found room says its floor, the added room's page says it with nothing to answer, and the inspector's row
+        /// draws the kind's usual color and says so. Once the owner changes the floor, the page's line goes.
+        @Test func theFloorTypeIsShownAndAsksNothing() async throws {
+            let model = try await importing()
+            let rooms = try #require(model.importReview).record.rooms
+            #expect(
+                rooms.map { FinishText.importedFloor($0.room.surfaces?.floor) } == [
+                    "Floor: wood, from MagicPlan's 'Hardwood'", "Floor: carpet, from MagicPlan's 'Carpet'",
+                    "Floor: tile, from MagicPlan's 'Tile'", "Floor: concrete, from MagicPlan's 'Concrete'",
+                    "Floor: other, from MagicPlan's 'Made-up Cork'", nil, "Floor: wood, from MagicPlan's 'Decking'",
+                ])
+            for found in rooms { layOut(FoundRoomRow(found: found, isSelected: false)) }
+
+            await model.addFoundRoom(0, name: "Made-up Living", ceilingHeight: 2.44, roomType: .livingRoom)
+            let state = try #require(model.annotation)
+            let floor = try #require(state.room.surfaces?.floor)
+            #expect(ChecklistView.floorLine(state.room) == "Floor: wood, from MagicPlan's 'Hardwood'")
+            var bare = state.room
+            bare.surfaces = nil
+            #expect(AnnotationChecklist(room: bare).rows == AnnotationChecklist(room: state.room).rows)
+            layOut(ChecklistView(model: model, state: state))
+
+            let row = FinishRow(title: "Floor", finish: floor, text: FinishText.chip(floor), enabled: true) {}
+            #expect(row.note == FinishText.usualColorNote(floor) && row.note != nil)
+            #expect(row.chip.color == SurfaceKind.wood.defaultColor)
+            layOut(row)
+
+            var painted = state.room
+            painted.surfaces = RoomSurfaces(
+                floor: SurfaceFinish(kind: .wood, color: LabColor(l: 45, a: 9, b: 20), source: .lab))
+            #expect(ChecklistView.floorLine(painted) == nil)
+            let own = FinishRow(title: "Floor", finish: painted.surfaces?.floor, text: "", enabled: true) {}
+            #expect(own.note == nil)
+        }
+
+        /// The finish sheet opened over MagicPlan's floor and saved as it is gives it back.
+        @Test func theFinishSheetKeepsAnImportedFloor() throws {
+            let floor = MagicPlanFloorTypes.finish(for: "Hardwood")
+            let room = try fixtureCatalog.room("living-rect").validated()
+            let made = try FinishSheet.surfaces(floor: FinishForm(floor), walls: nil, own: [:], room: room).get()
+            #expect(made == RoomSurfaces(floor: floor))
+        }
     }
 #endif

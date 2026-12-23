@@ -112,4 +112,25 @@ struct FinishTextTests {
         #expect(FinishText.chip(floor) == "Tile · Slate · image")
         #expect(FinishText.chip(floor) == FinishText.walls(RoomSurfaces(walls: floor), wallCount: 4))
     }
+
+    /// An imported floor names its kind and MagicPlan's word, and no color (decision 1387).
+    @Test func anImportedFloorIsSaidInMagicPlansWord() {
+        let hardwood = MagicPlanFloorTypes.finish(for: "Hardwood")
+        let cork = MagicPlanFloorTypes.finish(for: "Made-up Cork")
+        #expect(FinishText.importedFloor(hardwood) == "Floor: wood, from MagicPlan's 'Hardwood'")
+        #expect(FinishText.importedFloor(cork) == "Floor: other, from MagicPlan's 'Made-up Cork'")
+        #expect(FinishText.importedFloor(nil) == nil && FinishText.importedFloor(oak) == nil)
+        #expect(FinishText.chip(hardwood) == "Wood · MagicPlan's 'Hardwood'")
+        #expect(FinishText.chip(cork) == "Other · Made-up Cork")
+        #expect(FinishText.proposed(hardwood, room: hardwood) == "Wood · MagicPlan's 'Hardwood' · same as the room")
+    }
+
+    /// A chip drawn in a color nobody gave says so (decision 1387).
+    @Test func theKindsUsualColorIsSaid() {
+        #expect(FinishText.usualColorNote(oak) == "Drawn in the kind's usual color, not a color anyone gave.")
+        #expect(FinishText.usualColorNote(MagicPlanFloorTypes.finish(for: "Tile")) != nil)
+        #expect(FinishText.usualColorNote(nil) == nil)
+        let colored = SurfaceFinish(kind: .wood, color: LabColor(l: 45, a: 9, b: 20), source: .lab)
+        #expect(FinishText.usualColorNote(colored) == nil)
+    }
 }

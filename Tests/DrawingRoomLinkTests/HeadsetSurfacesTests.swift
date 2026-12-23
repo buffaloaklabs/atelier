@@ -431,4 +431,15 @@ struct HeadsetSurfacesTests {
         }
         #expect(try !linkFixtures.room("living-dining-open").fixedFeatures.isEmpty)
     }
+
+    /// A floor type MagicPlan gave has no image to remove, so the room's surfaces are sent as they are.
+    @Test func anImportedFloorIsSentAsItIs() throws {
+        var room = try linkFixtures.room("living-rect")
+        room.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, source: .imported(from: .magicPlan, value: "Hardwood")))
+        room = try room.validated()
+        let layout = try linkFixtures.layout(room: "living-rect", variant: "good")
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(!stripped.changed && stripped.room == room && stripped.room.schemaVersion == 3)
+    }
 }

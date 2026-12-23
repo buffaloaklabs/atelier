@@ -343,12 +343,12 @@
                 if let layout = model.session?.layout { ClosetsRow(model: model, room: room, layout: layout) }
                 // What the floor and walls are finished in (decision 768).
                 FinishRow(
-                    title: "Floor", color: room.surfaces?.floor?.shownColor,
+                    title: "Floor", finish: room.surfaces?.floor,
                     text: FinishText.chip(room.surfaces?.floor),
                     enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.room, .floor) }
                 FinishRow(
-                    title: "Walls", color: FinishRow.wallsColor(room.surfaces),
+                    title: "Walls", finish: FinishRow.wallsFinish(room.surfaces),
                     text: FinishText.walls(room.surfaces, wallCount: room.walls.count), enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.room, .walls) }
                 BuiltInRows(model: model, room: room)
@@ -387,7 +387,7 @@
                 ForEach(rows) { row in
                     FinishRow(
                         title: row.title, chip: FinishRow.chip(row.body, size: 12), text: FinishText.builtIns(row.body),
-                        enabled: model.canChangeFinishes
+                        note: FinishRow.note(row.body), enabled: model.canChangeFinishes
                     ) { model.openBuiltInFinishSheet(row: row) }
                 }
             }
@@ -404,12 +404,12 @@
                 let room = session.room.room
                 let proposal = session.layout.proposedSurfaces
                 FinishRow(
-                    title: "Proposed floor", color: proposal?.floor?.shownColor,
+                    title: "Proposed floor", finish: proposal?.floor,
                     text: FinishText.proposed(proposal?.floor, room: room.surfaces?.floor),
                     enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.layout, .floor) }
                 FinishRow(
-                    title: "Proposed walls", color: FinishRow.wallsColor(proposal),
+                    title: "Proposed walls", finish: FinishRow.wallsFinish(proposal),
                     text: FinishText.proposedWalls(proposal, room: room.surfaces, wallCount: room.walls.count),
                     enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.layout, .walls) }
@@ -423,21 +423,27 @@
         let title: String
         let chip: FinishChip
         let text: String
+        /// Said of the chip on hover and by VoiceOver: that its color is only its kind's (decision 1387).
+        let note: String?
         let enabled: Bool
         let change: () -> Void
         @Environment(\.studioColors) private var colors
 
-        init(title: String, chip: FinishChip, text: String, enabled: Bool, change: @escaping () -> Void) {
+        init(
+            title: String, chip: FinishChip, text: String, note: String?, enabled: Bool, change: @escaping () -> Void
+        ) {
             self.title = title
             self.chip = chip
             self.text = text
+            self.note = note
             self.enabled = enabled
             self.change = change
         }
 
-        init(title: String, color: LabColor?, text: String, enabled: Bool, change: @escaping () -> Void) {
+        init(title: String, finish: SurfaceFinish?, text: String, enabled: Bool, change: @escaping () -> Void) {
             self.init(
-                title: title, chip: FinishChip(color: color, size: 12), text: text, enabled: enabled, change: change)
+                title: title, chip: FinishChip(color: finish?.shownColor, size: 12), text: text,
+                note: FinishText.usualColorNote(finish), enabled: enabled, change: change)
         }
 
         /// The chip of several features' finish: its color, dots when they are not alike, or none.
@@ -449,9 +455,15 @@
             }
         }
 
-        /// The walls' chip: their own finish, else the first wall's that differs.
-        static func wallsColor(_ surfaces: RoomSurfaces?) -> LabColor? {
-            surfaces?.walls?.shownColor ?? surfaces?.wallFinishes.first?.finish.shownColor
+        /// The note for that chip.
+        static func note(_ finish: BuiltInRow.Finish) -> String? {
+            guard case .one(let finish) = finish else { return nil }
+            return FinishText.usualColorNote(finish)
+        }
+
+        /// The finish the walls' chip shows: their own, else the first wall's that differs.
+        static func wallsFinish(_ surfaces: RoomSurfaces?) -> SurfaceFinish? {
+            surfaces?.walls ?? surfaces?.wallFinishes.first?.finish
         }
 
         var body: some View {
@@ -470,7 +482,9 @@
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         chip
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                            .help(note ?? "")
                         Text(text)
+                            .accessibilityLabel(note.map { "\(text). \($0)" } ?? text)
                             .font(.callout)
                             .foregroundStyle(colors.text)
                             .fixedSize(horizontal: false, vertical: true)

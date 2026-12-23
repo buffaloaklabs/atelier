@@ -603,4 +603,14 @@ struct AppearanceNotesTests {
                 All walls: paint, near white, slightly warm (LRV 88), named "Chantilly Lace".
                 """)
     }
+
+    /// A floor type MagicPlan gave is its kind in a prompt, with no color, since nobody gave one (decision 1387).
+    @Test func anImportedFloorClaimsNoColor() {
+        func imported(_ kind: SurfaceKind, name: String? = nil) -> SurfaceFinish {
+            SurfaceFinish(kind: kind, name: name, source: .imported(from: .magicPlan, value: name ?? "Hardwood"))
+        }
+        #expect(Self.floorLine(imported(.wood)) == "Floor: wood.")
+        #expect(
+            Self.floorLine(imported(.other, name: "Made-up Cork")) == "Floor: other finish, named \"Made-up Cork\".")
+    }
 }

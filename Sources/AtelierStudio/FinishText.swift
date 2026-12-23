@@ -43,13 +43,32 @@ public enum FinishText {
     }
 
     /// A finish beside its chip: "Wood · White oak", "Paint", "Paint · Chantilly Lace · image" when it shows an image
-    /// (decision 826), "Wood · White oak · tiled" when the image is tiled (decision 1190), or "Not set". The floor and
-    /// the walls read alike.
+    /// (decision 826), "Wood · White oak · tiled" when the image is tiled (decision 1190), "Wood · MagicPlan's 'Hardwood'"
+    /// for an imported floor type without a name (decision 1387), or "Not set". The floor and the walls read alike.
     public static func chip(_ finish: SurfaceFinish?) -> String {
         guard let finish else { return "Not set" }
-        let named = finish.name.map { "\(kind(finish.kind)) · \($0)" } ?? kind(finish.kind)
+        let label = finish.name ?? magicPlanWord(finish).map { "MagicPlan's '\($0)'" }
+        let named = label.map { "\(kind(finish.kind)) · \($0)" } ?? kind(finish.kind)
         guard let image = finish.image else { return named }
         return image.tile == nil ? "\(named) · image" : "\(named) · tiled"
+    }
+
+    /// A room's floor as MagicPlan gave it: "Floor: wood, from MagicPlan's 'Hardwood'" (decision 1387); `nil` for a floor
+    /// a person chose, or none.
+    public static func importedFloor(_ finish: SurfaceFinish?) -> String? {
+        guard let finish, let word = magicPlanWord(finish) else { return nil }
+        return "Floor: \(kind(finish.kind).lowercased()), from MagicPlan's '\(word)'"
+    }
+
+    /// Beside a chip whose finish has no color, so its kind's stands in (decision 1387); `nil` for one that has.
+    public static func usualColorNote(_ finish: SurfaceFinish?) -> String? {
+        guard let finish, finish.color == nil else { return nil }
+        return "Drawn in the kind's usual color, not a color anyone gave."
+    }
+
+    private static func magicPlanWord(_ finish: SurfaceFinish) -> String? {
+        guard case .imported(.magicPlan, let word) = finish.source else { return nil }
+        return word
     }
 
     /// What several features are finished in together: "Paint · Hale Navy", "Mixed" or "Not set" (decision 1377).
