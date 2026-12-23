@@ -269,6 +269,9 @@ public enum FrontMatter {
             case "false", "False", "FALSE": return false
             default: break
             }
+            // Every number below starts with one of these. Most scalars are words, and building the expressions for
+            // each took most of the time a playbook takes to load.
+            guard let first = text.utf8.first, "+-.0123456789".utf8.contains(first) else { return text }
             if text.wholeMatch(of: /[-+]?[0-9]+/) != nil {
                 guard let integer = Int(text) else { throw outOfRange(text, line: line) }
                 return integer

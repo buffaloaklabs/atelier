@@ -409,13 +409,16 @@ public enum ListingParser {
     static func ownText(_ text: String) -> String {
         var kept: [Substring] = []
         var skipping = 0
+        // Built once, not for every line of the page.
+        let otherProducts = otherProductsHeading
+        let ownSection = ownSectionHeading
         for line in text.split(whereSeparator: \.isNewline) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.firstMatch(of: otherProductsHeading) != nil {
+            if trimmed.firstMatch(of: otherProducts) != nil {
                 skipping = 40
                 continue
             }
-            if skipping > 0, trimmed.firstMatch(of: ownSectionHeading) == nil {
+            if skipping > 0, trimmed.firstMatch(of: ownSection) == nil {
                 skipping -= 1
                 continue
             }
