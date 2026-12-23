@@ -86,6 +86,18 @@
         var attachPlanImage = true
         /// Whether the designer asks the model to propose window coverings (decision 894).
         var suggestCoverings = true
+        /// The owner's choice of "Consider the room's finishes and coverings", which the next sheet opens with.
+        var considerAppearance = true
+        /// Whether the designer asks the model to propose wall and floor finishes: off each time the sheet opens, since
+        /// what a layout proposes is painted on the real walls in the headset (decision 1272).
+        var suggestFinishes = false
+
+        /// Whether the run's prompts carry the room's appearance, as the Consider box shows it: always when finishes are
+        /// suggested, which leaves the owner's own choice as it was; setting it sets that choice.
+        var sendsAppearance: Bool {
+            get { considerAppearance || suggestFinishes }
+            set { considerAppearance = newValue }
+        }
 
         /// The checked styles, in the sheet's order; `nil` is no style.
         var checkedProfileIDs: [String?] {
@@ -134,6 +146,9 @@
         var modelName: String
         var rounds = 3
         var attachPlanImages = true
+        /// Whether the reviews and the choice are told the room's finishes and coverings, the Designer sheet's own
+        /// remembered choice (decision 1272).
+        var considerAppearance = true
 
         var checked: [String] {
             candidates.filter(\.isChecked).map(\.variant)
@@ -263,7 +278,8 @@
 
         /// Opens the Designer sheet with its defaults: the active layout's style checked, else No style; the first
         /// model; the intent path; the active layout's locked pieces kept when it has any; the plan shown to the model;
-        /// window coverings suggested. Reads the tally again.
+        /// window coverings suggested; the room's appearance considered as the last run was, and no finishes suggested
+        /// (decision 1272). Reads the tally again.
         func openDesigner() {
             guard canDesign, let session, let activeVariant else { return }
             let active = session.layout.provenance.profileID
@@ -282,7 +298,8 @@
             designerSheet = DesignerSheetState(
                 brief: "", styles: styles, modelName: modelChoices.first?.name ?? "",
                 keepsLockedPieces: !locked.isEmpty,
-                lockedItems: locked, closetItems: split.closets.flatMap(\.items), layoutName: activeVariant)
+                lockedItems: locked, closetItems: split.closets.flatMap(\.items), layoutName: activeVariant,
+                considerAppearance: considersAppearance)
             Task { await refreshTally() }
         }
 
@@ -316,13 +333,15 @@
                 let designer, let openRoom
             else { return }
             designerSheet = nil
+            rememberConsidersAppearance(sheet.considerAppearance)
             let kept = sheet.keepsLockedPieces ? sheet.lockedItems : []
             // The kept pieces' styles go into every call's prompt (decision 1065).
             let request = DesignRequest(
                 roomSlug: openRoom.slug, briefText: sheet.brief, profileIDs: sheet.checkedProfileIDs,
                 modelName: sheet.modelName, path: sheet.path, keptItems: kept, closetItems: sheet.closetItems,
                 attachPlanImage: sheet.attachPlanImage,
-                includeCoverings: sheet.suggestCoverings, keptPieces: keptPieceNotes(for: kept))
+                includeCoverings: sheet.suggestCoverings, keptPieces: keptPieceNotes(for: kept),
+                suggestFinishes: sheet.suggestFinishes)
             designRun = DesignRunState(
                 kind: .design, roomSlug: openRoom.slug, modelName: sheet.modelName,
                 cards: request.profileIDs.enumerated().map { index, profileID in
@@ -336,8 +355,15 @@
             let playbook = playbook
             let now = designClock
             let timeZone = designTimeZone
+            // Read while the cards wait. A design starts as the room, whatever the active layout proposes, so the notes
+            // are the room's (decision 1272).
+            let notes =
+                sheet.sendsAppearance
+                ? Task { await appearanceNotes(room: room.room, layout: nil, keptItems: kept) } : nil
             let (events, sink) = AsyncStream.makeStream(of: DesignJobEvent.self)
             let job = Task.detached(priority: .userInitiated) {
+                var request = request
+                request.appearance = await notes?.value
                 let record = await DesignJob.run(
                     request, room: room, store: store, library: library, designer: designer, playbook: playbook,
                     profiles: profiles, now: now, timeZone: timeZone, progress: { sink.yield($0) })
@@ -716,7 +742,7 @@
             var sheet = CritiqueSheetState(
                 candidates: candidates,
                 brief: DesignRunLibrary(house: house).latestBrief(forRoom: openRoom.slug)?.text ?? "",
-                modelName: modelChoices.first?.name ?? "")
+                modelName: modelChoices.first?.name ?? "", considerAppearance: considersAppearance)
             if mode == .edit, sheet.checked.count < 2 {
                 // Both must be valid; otherwise the owner checks them.
                 for index in sheet.candidates.indices { sheet.candidates[index].isChecked = false }
@@ -748,6 +774,7 @@
                 critiqueBlock(besides: .critique) == nil, let critic, let openRoom
             else { return }
             critiqueSheet = nil
+            rememberConsidersAppearance(sheet.considerAppearance)
             let store = openRoom.store
             let room = openRoom.room
             let playbook = playbook
@@ -762,6 +789,7 @@
                 notice = Notice(message: "A layout could not be read: \(String(describing: error))")
                 return
             }
+            let kept = StudioModel.lockedItems(of: candidates.map(\.layout))
             let call = CritiqueCall(
                 room: room,
                 brief: DesignBrief(
@@ -769,7 +797,7 @@
                     keptItems: []),
                 candidates: candidates, modelName: sheet.modelName, rounds: sheet.rounds,
                 attachPlanImages: sheet.attachPlanImages, playbook: playbook,
-                keptPieces: keptPieceNotes(for: StudioModel.lockedItems(of: candidates.map(\.layout))))
+                keptPieces: keptPieceNotes(for: kept))
             designRun = DesignRunState(
                 kind: .critique, roomSlug: openRoom.slug, modelName: sheet.modelName,
                 cards: [.init(id: 0, title: "Critic", stage: .critic(call: 0, ofAtMost: sheet.mostCalls))])
@@ -777,8 +805,18 @@
             let now = designClock
             let timeZone = designTimeZone
             let slug = openRoom.slug
+            // The room's own notes for the choice, then each candidate's for its reviews (decision 1265).
+            let layouts: [Layout?] = [nil] + candidates.map(\.layout)
+            let notes =
+                sheet.considerAppearance
+                ? Task { await appearanceNotes(room: room.room, layouts: layouts, keptItems: kept) } : nil
             let (events, sink) = AsyncStream.makeStream(of: CritiqueJobEvent.self)
             let job = Task.detached(priority: .userInitiated) {
+                var call = call
+                if let notes = await notes?.value {
+                    call.appearance = notes[0]
+                    for index in call.candidates.indices { call.candidates[index].appearance = notes[index + 1] }
+                }
                 let record = await CritiqueJob.run(
                     call, roomSlug: slug, store: store, library: library, critic: critic, now: now,
                     timeZone: timeZone, progress: { sink.yield($0) })

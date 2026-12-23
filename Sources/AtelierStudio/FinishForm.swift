@@ -108,6 +108,12 @@ public struct FinishForm: Sendable, Equatable {
         return .success(made)
     }
 
+    /// Whether the fields still make the designer's finish the form was opened over, which a person has not changed
+    /// (decision 1272).
+    public var isDesigners: Bool {
+        (try? finish().get())?.source == .designer
+    }
+
     /// Whether `original`, saved unchanged, keeps where it came from instead of becoming the person's entry: an imported
     /// finish does, and a designer's while its color is still in the L*a*b* fields it opened in, since a color typed as
     /// hex or sampled from a photo is the person's even when it comes out the same (decision 1271).

@@ -41,6 +41,19 @@ struct FinishTextTests {
                 == "1 wall differs")
     }
 
+    /// The sheet's words under a designer's color are not a Nix reading's, until a person changes it (decision 1272).
+    @Test func aDesignersColorIsNotCalledAReading() {
+        let sage = SurfaceFinish(kind: .paint, color: LabColor(l: 68, a: -9, b: 12), source: .designer)
+        var form = FinishForm(sage)
+        #expect(form.isDesigners)
+        #expect(FinishText.labNote(for: form) == FinishText.designerNote)
+        form.l = "60"
+        #expect(!form.isDesigners)
+        #expect(FinishText.labNote(for: form) == FinishText.labNote)
+        #expect(!FinishForm(oak).isDesigners && !FinishForm(nil).isDesigners)
+        #expect(FinishText.labNote(for: FinishForm(oak)) == FinishText.labNote)
+    }
+
     /// A color a model suggested is never shown as if it were read from the wall (decision 1271).
     @Test func designerFinishesAreMarkedAsSuggestions() {
         let sage = SurfaceFinish(

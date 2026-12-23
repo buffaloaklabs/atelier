@@ -13,6 +13,12 @@ public enum FinishText {
     public static let labNote =
         "CIELAB under illuminant D65 with the 2° observer. A Nix reading taken in that setting is entered as it reads."
 
+    /// Under `form`'s L*a*b* entry: `designerNote` while the color is still the designer's (decision 1272), else
+    /// `labNote`.
+    public static func labNote(for form: FinishForm) -> String {
+        form.isDesigners ? designerNote : labNote
+    }
+
     /// Under the photo entry.
     public static let photoNote =
         "A photo carries the room's light and the camera's white balance, so a white wall under warm bulbs "

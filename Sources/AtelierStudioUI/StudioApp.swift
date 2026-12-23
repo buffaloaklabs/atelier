@@ -1235,6 +1235,14 @@
             options.screenshot == nil ? SendOptionMemory(defaults: defaults) : SendOptionMemory()
         }
 
+        /// Where a launch keeps the Designer and Critique sheets' Consider box: the app's defaults, but nowhere under
+        /// `--screenshot`, so a shot shows it on whatever the owner chose, and never writes it (decision 1272).
+        static func appearanceDefaults(for options: StudioLaunchOptions, defaults: UserDefaults = .standard)
+            -> UserDefaults?
+        {
+            options.screenshot == nil ? defaults : nil
+        }
+
         /// What reads a launch's requests to the designer: `--conversation-script`'s made-up parser, which makes no model
         /// call and no ledger entry (decision 1218); the app's own on a plain launch; none on any other launch from the
         /// command line, whose window has no pane (decision 1214).
@@ -1320,6 +1328,7 @@
                 model.rememberedVisionPro = remembered
             }
             model.sendOptions = StudioLaunch.sendOptionMemory(for: options)
+            model.appearanceDefaults = StudioLaunch.appearanceDefaults(for: options)
             if let mode = options.anchoredViewer {
                 // The anchored destination over a made-up headset, remembered in memory alone (decision 527).
                 let viewer = StandInAnchoredViewer(mode)
