@@ -11,6 +11,7 @@
 
     /// The Designer and Critique sheets' appearance boxes, and the notes a run started from them carries (decision
     /// 1272). No model is called, every image is made up, and the preference lives in a throwaway defaults suite.
+    @Suite(.timeLimit(.minutes(1)))
     @MainActor
     final class StudioAppearanceTests {
         private let house: House
@@ -351,6 +352,71 @@
             #expect(critic.calls.count == 2)
             #expect(critic.calls.last?.appearance == nil)
             #expect(critic.calls.last?.candidates.allSatisfy { $0.appearance == nil } == true)
+        }
+
+        // MARK: Stopping while the images are read
+
+        /// Calls its made-up model, here only counted, unless its task is already canceled, as the live critic does.
+        private final class HonoringCritic: CritiqueCalling {
+            private let counted = Mutex((entered: 0, called: 0))
+            var entered: Int { counted.withLock { $0.entered } }
+            var called: Int { counted.withLock { $0.called } }
+
+            func critique(_ call: CritiqueCall, progress: @escaping @Sendable (CritiqueProgress) -> Void) async
+                -> CritiqueSummary
+            {
+                counted.withLock { $0.entered += 1 }
+                if Task.isCancelled { return CritiqueSummary(stopped: "Stopped.") }
+                counted.withLock { $0.called += 1 }
+                return await StandInCriticUI().critique(call, progress: progress)
+            }
+        }
+
+        /// The stop comes before the test first gives up the main actor, on which the notes are begun, so no image has
+        /// been read yet and the run's job is waiting for them.
+        @Test func stoppingADesignWhileImagesAreReadCallsNothing() async throws {
+            let designer = StandIn([:])
+            let model = try await open(designer: designer)
+            try await finishRoom(model)
+            let before = model.variants.map(\.id)
+            model.openDesigner()
+            await model.refreshTally()
+            var sheet = try #require(model.designerSheet)
+            sheet.brief = "Movies at night."
+            model.designerSheet = sheet
+            await model.startDesign()
+            #expect(coder.decodes.isEmpty)
+            model.stopRun()
+            await model.waitForRun()
+            let run = try #require(model.designRun)
+            #expect(!run.cards.isEmpty && run.cards.allSatisfy { $0.stage == .canceled })
+            #expect(run.isFinished)
+            #expect(designer.calls == 0)
+            #expect(coder.decodes == [false])
+            #expect(model.variants.map(\.id) == before)
+            #expect(try house.store(forRoom: "living-rect").manifest().variants.map(\.name).sorted() == before.sorted())
+        }
+
+        @Test func stoppingACritiqueWhileImagesAreReadCallsNothing() async throws {
+            let critic = HonoringCritic()
+            let model = try await open(critic: critic)
+            try await finishRoom(model)
+            let before = model.variants.map(\.id)
+            model.referenceVariant = "no-lamps"
+            model.openCritique()
+            await model.refreshTally()
+            model.critiqueSheet?.brief = "Movies."
+            await model.startCritique()
+            #expect(coder.decodes.isEmpty)
+            model.stopRun()
+            await model.waitForRun()
+            let run = try #require(model.designRun)
+            #expect(run.cards.map(\.stage) == [.canceled])
+            #expect(run.isFinished)
+            #expect(critic.entered == 1 && critic.called == 0)
+            #expect(coder.decodes == [false])
+            #expect(model.variants.map(\.id) == before)
+            #expect(try house.store(forRoom: "living-rect").manifest().variants.map(\.name).sorted() == before.sorted())
         }
 
         // MARK: A screenshot's launch
