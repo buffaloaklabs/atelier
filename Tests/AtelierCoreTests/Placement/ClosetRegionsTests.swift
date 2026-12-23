@@ -244,6 +244,127 @@ struct ClosetRegionsTests {
         #expect(Closet.walkInDepth == 1.20)
     }
 
+    // MARK: - Doorways (decision 1431)
+
+    /// The hall whose closet's face is skewed 4.95° from the wall, through door-6 alone.
+    private func hallWithSkewedCloset() throws -> Room {
+        var hall = ClosetSamples.hallWithCloset()
+        hall.closets?[0].outline = [
+            Vec2(x: 6.38, z: 3), Vec2(x: 6.12, z: 0), Vec2(x: 8.12, z: 0), Vec2(x: 8.12, z: 3),
+        ]
+        hall.closets?[0].openingIDs = ["door-6"]
+        return try hall.validated()
+    }
+
+    @Test func aSkewedClosetsDoorIsPlacedStraightOutFromItsOpening() throws {
+        let hall = try hallWithSkewedCloset()
+        let closet = try #require(hall.closet("closet-1"))
+        let door = try #require(hall.opening("door-6"))
+        let outward = -(try #require(hall.wall("wall-2")).inwardNormal)
+        let roomMid = try #require(door.segment(in: hall)).midpoint
+        let derived = try #require(closet.asRoom(in: hall))
+        let placedMid = try #require(derived.opening(door.id)?.segment(in: derived)).midpoint
+        #expect(abs((placedMid - roomMid).cross(outward)) < 1e-6)
+
+        // The wall's two points are straight in from the edge's.
+        let doorway = try #require(closet.doorways(in: hall)?.first)
+        let edge = closet.polygon.edges[doorway.edge]
+        for (along, wallPoint) in [(doorway.start, doorway.wallStart), (doorway.end, doorway.wallEnd)] {
+            #expect(abs(wallPoint.x - 6) < 1e-9)
+            #expect(abs((edge.a + edge.direction * along - wallPoint).cross(outward)) < 1e-9)
+        }
+    }
+
+    @Test func doorwaysNameEachOpeningsEdgeAndSpan() throws {
+        let hall = ClosetSamples.hallWithCloset()
+        let closet = try #require(hall.closet("closet-1"))
+        let doorways = try #require(closet.doorways(in: hall))
+        #expect(doorways.map(\.openingID) == ["door-6", "door-7"])
+        for doorway in doorways {
+            let edge = closet.polygon.edges[doorway.edge]
+            #expect(edge.a.x == 6.12 && edge.b.x == 6.12)
+            let opening = try #require(hall.opening(doorway.openingID))
+            #expect(abs(doorway.end - doorway.start - opening.width) < 1e-9)
+            let start = edge.a + edge.direction * doorway.start
+            let end = edge.a + edge.direction * doorway.end
+            #expect(abs(doorway.wallStart.x - 6) < 1e-9 && abs(doorway.wallEnd.x - 6) < 1e-9)
+            #expect(abs(doorway.wallStart.z - start.z) < 1e-9 && abs(doorway.wallEnd.z - end.z) < 1e-9)
+            let span = try #require(opening.segment(in: hall))
+            #expect(abs(min(start.z, end.z) - min(span.a.z, span.b.z)) < 1e-9)
+        }
+        #expect(ClosetSamples.hallCloset(openingIDs: ["door-6", "door-1"]).doorways(in: hall) == nil)
+    }
+
+    @Test func aDoorPastTheCornerIsCutToTheEdge() throws {
+        // door-6 runs from z = 1.6 to 2.8.
+        for (top, bottom) in [(1.605, 3.0), (1.5, 2.795)] {
+            var hall = ClosetSamples.hallWithCloset()
+            hall.closets?[0].outline = [
+                Vec2(x: 6.12, z: top), Vec2(x: 8.12, z: top), Vec2(x: 8.12, z: bottom), Vec2(x: 6.12, z: bottom),
+            ]
+            hall.closets?[0].openingIDs = ["door-6"]
+            hall = try hall.validated()
+            let closet = try #require(hall.closet("closet-1"))
+            let doorway = try #require(closet.doorways(in: hall)?.first)
+            let length = closet.polygon.edges[doorway.edge].length
+            #expect(doorway.start >= 0 && doorway.end <= length)
+            #expect((doorway.start == 0) != (doorway.end == length))
+            #expect(abs(doorway.end - doorway.start - 1.195) < 1e-9)
+        }
+    }
+
+    // MARK: - A closet lower than its door (decision 1430)
+
+    /// The hall with its closet's ceiling 0.10 m below its doors' tops, as stored before that was refused.
+    private func hallWithLowCloset() throws -> Room {
+        var hall = ClosetSamples.hallWithCloset()
+        hall.closets?[0].ceilingHeight = 1.93
+        return try hall.validated()
+    }
+
+    @Test func aDoorTallerThanItsClosetIsCutToTheCeiling() throws {
+        let room = try closetRoom(of: hallWithLowCloset())
+        #expect(room.ceilingHeight == 1.93)
+        #expect(room.openings.map(\.height) == [1.93, 1.93])
+        // From a sill, what is left under the ceiling; from a sill at the ceiling, nothing, so there is no room.
+        var hall = try hallWithLowCloset()
+        let index = try #require(hall.openings.firstIndex { $0.id == "door-6" })
+        hall.openings[index].sillHeight = 0.1
+        hall.openings[index].height = 2.0
+        let raised = try closetRoom(of: hall.validated())
+        #expect(abs((raised.opening("door-6")?.height ?? 0) - 1.83) < 1e-9)
+        hall.openings[index].sillHeight = 1.93
+        hall.openings[index].height = 0.3
+        hall = try hall.validated()
+        #expect(hall.closet("closet-1")?.asRoom(in: hall) == nil)
+    }
+
+    @Test func aLowClosetsItemsAreStillChecked() throws {
+        let hall = try hallWithLowCloset()
+        // Through the closet's far wall: a hard failure found only by checking it in the closet.
+        let layout = try hallLayout([ClosetSamples.dresser(at: Vec2(x: 8.0, z: 1.5))]).validated(in: hall)
+        let report = RuleCatalog.standard.evaluate(room: hall, layout: layout)
+        #expect(!report.isValid)
+        #expect(
+            report.findings.contains {
+                $0.ruleID == "containment" && $0.status == .fail && $0.closetID == "closet-1"
+                    && $0.itemIDs == ["dresser-9"]
+            })
+        let inside = try hallLayout([ClosetSamples.dresser(at: Vec2(x: 7.895, z: 1.5))]).validated(in: hall)
+        #expect(RuleCatalog.standard.evaluate(room: hall, layout: inside).isValid)
+    }
+
+    @Test func aLowClosetIsDrawnInTheBlueprintLook() throws {
+        let hall = try hallWithLowCloset()
+        let layout = try hallLayout([ClosetSamples.dresser(at: Vec2(x: 7.895, z: 1.5))]).validated(in: hall)
+        let scene = PlanSceneBuilder.build(
+            room: hall, layout: layout, report: RuleCatalog.standard.evaluate(room: hall, layout: layout),
+            options: PlanOptions(look: .blueprint))
+        #expect(scene.elements.filter { $0.style == .closetFloor }.count == 1)
+        // The outline is open at both doorways, which a low ceiling leaves where they are (decision 1435).
+        #expect(scene.elements.filter { $0.style == .closetWall }.count == 2)
+    }
+
     // MARK: - A closet with an item in it
 
     /// A store of the closet hall whose `main` variant holds a dresser in `closet-1`.

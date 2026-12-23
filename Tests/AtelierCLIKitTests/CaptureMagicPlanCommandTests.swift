@@ -257,6 +257,44 @@ struct CaptureMagicPlanCommandTests {
         #expect(inside.refusals == [hall: ["Closet was not attached: The room has no 'door-99'."]])
     }
 
+    /// A closet lower than its door goes into no room, and the command says why (decision 1430).
+    @Test func aClosetLowerThanItsDoorIsNotWrittenInsideItsRoom() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let points = [Vec2(x: 0, z: 0), Vec2(x: 3, z: 0), Vec2(x: 3, z: 3), Vec2(x: 0, z: 3)]
+        try SyntheticMagicPlanExport(floors: [
+            .init(
+                floorType: 0,
+                rooms: [
+                    .init(
+                        type: "Bedroom", label: "Made-up Bedroom", origin: Vec2(x: 0, z: 0), points: points,
+                        ceilingHeight: 2.4,
+                        items: [.init(element: .door, symbolID: "doorhinged", wallIndex: 1, u: 0.5, width: 0.8)]),
+                    .init(
+                        type: "Closet", label: "Made-up Closet", origin: Vec2(x: 3.12, z: 0), points: points,
+                        ceilingHeight: 1.9, items: []),
+                ])
+        ]).write(to: directory)
+        let files = try roomFiles(directory, into: directory.appending(path: "rooms"), ["--attach-closets"])
+        // The closet, lower than its own side of the door, does not validate as a room either, so it has no file.
+        #expect(Array(files.keys) == ["made-up-bedroom.room.json"] && files.values.allSatisfy { $0.closets == nil })
+        #expect(
+            try printed(directory).contains {
+                $0.contains("its ceiling height is 1.90 m, below the top of opening 'door-1' (2.04 m)")
+            })
+
+        // A proposal that is low all the same is refused by the answer, in words.
+        var rooms = try MagicPlanImporterForTests.run(directory)
+        let closet = Closet(
+            id: "closet", outline: points.map { $0 + Vec2(x: 3.12, z: 0) }, ceilingHeight: 1.9, openingIDs: ["door-1"])
+        rooms[0].adjoining = [
+            ClosetProposal(foundIndex: 1, closet: closet, recognized: true, ceilingUnconfirmed: false, gap: 0.12)
+        ]
+        let inside = CaptureCommand.Magicplan.ClosetsInRooms(rooms)
+        #expect(inside.rooms.isEmpty)
+        #expect(inside.refusals[0]?.first?.contains("is 1.90 m, below the top of opening 'door-1'") == true)
+    }
+
     @Test func twoClosetsThatOpenIntoEachOtherDoNotBothVanish() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

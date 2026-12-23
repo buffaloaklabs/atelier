@@ -113,8 +113,8 @@ enum ClosetEvaluation {
 /// own region here.
 struct ClosetParts: Sendable {
     let prepared: PreparedRoom
-    /// The room's items, and those of any closet that could not be built as a room (validation keeps one from reaching
-    /// here), which the room checks as it always did. With no closet item, the layout itself.
+    /// The room's items, and those of any closet that could not be built as a room (one no higher than its opening's
+    /// sill; decision 1430), which the room checks as it always did. With no closet item, the layout itself.
     let room: Layout
     /// Each prepared closet holding items, in the room's closet order, with the layout of its items: the closet's ID as
     /// its `roomID`, no zones.

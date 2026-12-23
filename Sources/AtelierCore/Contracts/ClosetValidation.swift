@@ -158,6 +158,25 @@ extension Room {
             && min(first.area, second.area) > 0
     }
 
+    /// What a closet's outline reaches into, as validation judges it (decision 1311).
+    public enum ClosetConflict: Sendable, Equatable {
+        case room
+        case closet(id: String)
+    }
+
+    /// What `outline` would reach into as a closet of this room, the closet `replacing` left out: the room first, then
+    /// each closet in the room's order; `nil` for nothing, or for an outline with no area (decision 1436).
+    /// An outline that crosses itself is not reported as such; `validated()` refuses it.
+    public func closetConflict(of outline: [Vec2], replacing closetID: String?) -> ClosetConflict? {
+        let polygon = Polygon(vertices: outline).normalized()
+        guard polygon.vertices.count >= 3 else { return nil }
+        let tolerance = RuleConstants.standard.containmentTolerance
+        if Self.reachesInto(polygon, outlinePolygon.normalized(), tolerance: tolerance) { return .room }
+        return (closets ?? [])
+            .first { $0.id != closetID && Self.reachesInto(polygon, $0.polygon.normalized(), tolerance: tolerance) }
+            .map { .closet(id: $0.id) }
+    }
+
     /// The fraction along `edge` at which it meets `other`, when the two lines are not parallel.
     private static func crossing(_ edge: Segment, _ other: Segment) -> Double? {
         let d = edge.b - edge.a
@@ -198,6 +217,42 @@ extension Room {
             if meets { return index }
         }
         return nil
+    }
+}
+
+// MARK: - A closet's ceiling and its doors (decision 1430)
+
+extension Closet {
+    /// 1e-6 m: how far an opening's top may rise above the closet's ceiling and still count as under it.
+    static let ceilingSlack = 1e-6
+
+    /// The first opening this closet names whose top is above its ceiling, or `nil` when it holds them all. An opening
+    /// `room` does not have is passed over.
+    ///
+    /// `Room.validated()` does not ask this: a room stored with such a closet keeps opening, and `asRoom(in:)` cuts the
+    /// door to the ceiling. Only what adds or changes a closet refuses it.
+    public func openingAboveCeiling(in room: Room) -> Opening? {
+        openingIDs.lazy.compactMap { room.opening($0) }.first(where: reachesAboveCeiling)
+    }
+
+    /// Whether `opening`'s top is above the closet's ceiling by more than `ceilingSlack`.
+    func reachesAboveCeiling(_ opening: Opening) -> Bool {
+        opening.sillHeight + opening.height > ceilingHeight + Closet.ceilingSlack
+    }
+}
+
+extension Room {
+    /// What is wrong with the ceiling of the closet `closetID` when an opening it names rises above it, at
+    /// `/closets/<index>/ceilingHeight`; `nil` when nothing is.
+    public func closetCeilingIssue(_ closetID: String) -> ValidationIssue? {
+        guard let index = closets?.firstIndex(where: { $0.id == closetID }), let closet = closets?[index],
+            let opening = closet.openingAboveCeiling(in: self)
+        else { return nil }
+        return ValidationIssue(
+            path: "/closets/\(index)/ceilingHeight",
+            problem: "is \(closetMeters(closet.ceilingHeight)), below the top of opening '\(opening.id)' "
+                + "(\(closetMeters(opening.sillHeight + opening.height))); a closet's ceiling is at least as high as its "
+                + "doors")
     }
 }
 

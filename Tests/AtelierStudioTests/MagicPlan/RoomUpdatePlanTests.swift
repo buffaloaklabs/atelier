@@ -456,6 +456,17 @@ struct RoomUpdatePlanTests {
         #expect(RoomUpdateText.answers(plan).contains("closets carried: closet-1"))
     }
 
+    /// A closet stored lower than its doors is carried as it is: only adding or changing one asks (decision 1430).
+    @Test func aStoredClosetLowerThanItsDoorIsCarried() throws {
+        var old = try houseHall()
+        old.closets?[0].ceilingHeight = 1.93
+        old = try old.validated()
+        let plan = closetPlan(old, from: try foundHall())
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        #expect(plan.closetsCarried == ["closet-1"] && plan.dropped.isEmpty)
+        #expect(plan.room.closets == old.closets)
+    }
+
     @Test func aPassageMagicPlanMadeADoorIsAClosetDoorAgain() throws {
         var previous = try foundHall()
         let index = try #require(previous.openings.firstIndex { $0.id == "door-7" })

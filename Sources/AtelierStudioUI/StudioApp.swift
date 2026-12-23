@@ -758,6 +758,14 @@
                     }
                 }
             }
+            if let sheet = options.closetSheet {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    model.openClosetSheet(for: sheet)
+                }
+            }
             if options.styleGallery {
                 let previous = pendingEdit
                 pendingEdit = Task {

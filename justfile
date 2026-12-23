@@ -517,6 +517,12 @@ mac-app-shots:
         shot bedroom-closets --fixture-house "$house" --room bedroom-closets --layout good
         shot bedroom-closets-dresser --fixture-house "$house" --room bedroom-closets --layout dresser-in-walk-in --select-item dresser-2 --show-selected
         shot bedroom-closets-attach-room --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 2=Made-up-Hall --add-found 3=Made-up-Closet --no-closets --attach-room made-up-closet
+        # The closets in 3D, and the closet sheet (decisions 1438 and 1442): a reach-in and a walk-in changed, and one added
+        # behind a new door on a wall with no window, each drawn dashed over the plan.
+        shot bedroom-closets-3d --fixture-house "$house" --room bedroom-closets --layout dresser-in-walk-in --show-3d
+        shot bedroom-closets-change --fixture-house "$house" --room bedroom-closets --layout good --closet-sheet closet-1
+        shot bedroom-closets-change-walk-in --fixture-house "$house" --room bedroom-closets --layout dresser-in-walk-in --closet-sheet closet-2
+        shot living-rect-add-closet --fixture-house "$house" --room living-rect --layout good --closet-sheet add@wall-4
     done
     # The board view under the accessibility settings, forced by the studio's own flags (decision 404).
     mkdir -p "$shots/accessibility"

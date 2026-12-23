@@ -50,7 +50,8 @@ final class USDExporterTests {
     @Test(arguments: catalog.rooms())
     func boundsMatchTheRoom(roomName: String) throws {
         let room = try catalog.room(roomName)
-        let box = room.outlinePolygon.boundingBox
+        // The outline and every closet together, grown by the walls' thickness (decision 1437).
+        let box = BoundingBox(enclosing: room.outline + (room.closets ?? []).flatMap(\.outline))
         let thickness = USDExporter.wallThickness
         var expected = Bounds3()
         expected.add(Point3(x: box.min.x - thickness, y: 0, z: box.min.z - thickness))
@@ -291,9 +292,9 @@ final class USDExporterTests {
         let (_, geometry) = try exported(room, layout, options: USDExportOptions(includeCeiling: true))
         var checked = 0
         for mesh in geometry.meshFaces() {
-            let isFlat = mesh.path == USDLayer.Path("/Room/Floor") || mesh.path == USDLayer.Path("/Room/Ceiling")
-            if isFlat {
-                let up = mesh.path == USDLayer.Path("/Room/Floor")
+            // The room's floor and ceiling, each closet's, and the floor through each closet's doorway.
+            let up = "\(mesh.path)".hasSuffix("/Floor") || "\(mesh.path)".contains("/Threshold_")
+            if up || "\(mesh.path)".hasSuffix("/Ceiling") {
                 for face in mesh.faces {
                     let normal = (face.points[1] - face.points[0]).cross(face.points[2] - face.points[0])
                     #expect(up ? normal.y > 0 : normal.y < 0, "\(mesh.path): a face points the wrong way")

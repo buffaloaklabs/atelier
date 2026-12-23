@@ -244,7 +244,7 @@
                 return "Close the Repair or Improve sheet first."
             }
             if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil
-                || coveringSheet != nil || closetAttachRequest != nil
+                || coveringSheet != nil || closetAttachRequest != nil || closetSheet != nil
             {
                 return "Close the open sheet first."
             }

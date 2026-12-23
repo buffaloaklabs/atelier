@@ -184,12 +184,15 @@ public struct ImportLibrary: Sendable {
         }
         let attaching = Self.attaching(proposals, to: room)
         room = attaching.room
-        let notAttached = attaching.refused.map { refusal in
-            ClosetText.notAttached(
-                refusal.proposal.closet.name ?? record.name(ofRoom: refusal.proposal.foundIndex),
-                reason: refusal.reason)
+        func notAttached(_ reason: KeyPath<RefusedCloset, String>) -> [String] {
+            attaching.refused.map { refusal in
+                ClosetText.notAttached(
+                    refusal.proposal.closet.name ?? record.name(ofRoom: refusal.proposal.foundIndex),
+                    reason: refusal[keyPath: reason])
+            }
         }
-        found.log.entries.append(contentsOf: notAttached.map { .warning("closet", $0) })
+        // The log keeps the answer's own words, with meters; a person reads the others.
+        found.log.entries.append(contentsOf: notAttached(\.reason).map { .warning("closet", $0) })
         if abs(ceilingHeight - found.room.ceilingHeight) > 1e-9 { found.unconfirmed.removeAll { $0 == .ceiling } }
         let slug: String
         do throws(HouseError) {
@@ -213,7 +216,7 @@ public struct ImportLibrary: Sendable {
                 ClosetAttachment(slug: added.slug, closetID: closetID, ceilingUnconfirmed: proposal.ceilingUnconfirmed))
         }
         try write(record)
-        return (added, notAttached)
+        return (added, notAttached(\.words))
     }
 
     /// Marks the found room `index` skipped; refused for a room already added.
@@ -406,6 +409,8 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
     /// The found room does not validate yet; the first of its problems.
     case roomDoesNotValidate(ValidationIssue)
     case answer(RoomAnswerError)
+    /// The room refuses the closet to attach, in words for a person (decision 1430).
+    case closetRefused(String)
     case house(HouseError)
     /// The found room does not adjoin the room it was to be attached to, or any (decision 1322).
     case notAdjoining(Int)
@@ -424,6 +429,7 @@ public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConverti
         case .alreadyAdded: "That room is already in the house."
         case .roomDoesNotValidate(let issue): "Fix the room's problems first: \(issue.problem)"
         case .answer(let error): error.description
+        case .closetRefused(let words): words
         case .house(let error): error.description
         case .notAdjoining: "That room does not adjoin a room through a door."
         case .closetDoorNotInHouseRoom(let door, let room):

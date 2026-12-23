@@ -32,16 +32,19 @@ extension SceneBuilder {
 
     // MARK: The space
 
-    /// Draws each closet's floor just over the room's and its outline under the walls. The strip between the room's
-    /// wall and the closet stays page. No label may cross the outline, as none may cross a wall.
+    /// Draws each closet's floor just over the room's and its outline under the walls, open at each doorway. The strip
+    /// between the room's wall and the closet stays page. No label may cross the outline, as none may cross a wall, nor
+    /// go through a doorway: the barriers are the whole closed outline (decision 1435).
     mutating func addClosets() {
         for closet in closets {
             let outline = closet.outline.map(px)
             closetShapes.append(ClosetShape(id: closet.id, polygon: Polygon(vertices: outline)))
             layers.floor.append(
                 PlanScene.Element(.polygon(outline.map(point)), style: .closetFloor, subject: closet.id))
-            layers.closetWalls.append(
-                PlanScene.Element(.polygon(outline.map(point)), style: .closetWall, subject: closet.id))
+            let shapes: [PlanScene.Shape] =
+                closet.outlineBetweenDoorways(in: room)?.map { .polyline($0.map(px).map(point)) }
+                ?? [.polygon(outline.map(point))]
+            layers.closetWalls += shapes.map { PlanScene.Element($0, style: .closetWall, subject: closet.id) }
             placer.barriers += polygonEdges(outline)
         }
     }
@@ -241,6 +244,30 @@ extension SceneBuilder {
 }
 
 extension Closet {
+    /// The outline without its doorways, in room meters (decision 1435): one line from the end of each doorway around
+    /// to the start of the next, each of its ends carried in to the room's wall line as the doorway's jamb. `nil` when
+    /// the doorways cannot be read (`doorways(in:)`).
+    func outlineBetweenDoorways(in room: Room) -> [[Vec2]]? {
+        guard let doorways = doorways(in: room)?.sorted(by: { ($0.edge, $0.start) < ($1.edge, $1.start) }),
+            !doorways.isEmpty
+        else { return nil }
+        let edges = polygon.normalized().edges
+        return doorways.indices.map { index in
+            let from = doorways[index]
+            let isLast = index == doorways.count - 1
+            let to = doorways[isLast ? 0 : index + 1]
+            // The corners passed on the way, the whole way around when one doorway is both ends.
+            let corners = to.edge - from.edge + (isLast ? edges.count : 0)
+            var line = [from.wallEnd, edges[from.edge].point(at: from.end)]
+            line += (0..<corners).map { edges[(from.edge + $0) % edges.count].b }
+            line += [edges[to.edge].point(at: to.start), to.wallStart]
+            // A doorway that ends at a corner, or a closet right on the wall line, repeats a point.
+            return line.reduce(into: [Vec2]()) { kept, point in
+                if kept.last.map({ $0.distance(to: point) > 1e-9 }) ?? true { kept.append(point) }
+            }
+        }
+    }
+
     /// "9′ 10″ × 6′ 6½″": its inside size along by across its door's wall, as its label on the plan says it; `nil` when
     /// its first opening is unknown. The studio's words read it too, so the two never differ (decision 1322).
     public func sizeText(in room: Room) -> String? {

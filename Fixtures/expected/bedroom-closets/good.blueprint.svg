@@ -93,8 +93,8 @@
 <polygon class="item" data-id="nightstand-1" points="190,476.4 190,426.4 150,426.4 150,476.4"/>
 <polygon class="item" data-id="nightstand-2" points="190,682.4 190,632.4 150,632.4 150,682.4"/>
 <polygon class="item" data-id="dresser-1" points="275,386.4 365,386.4 365,341.4 275,341.4"/>
-<polygon class="closetWall" data-id="closet-1" points="527.4,722.4 588.4,722.4 588.4,540.4 527.4,540.4"/>
-<polygon class="closetWall" data-id="closet-2" points="150,330 310,330 310,150 150,150"/>
+<polyline class="closetWall" data-id="closet-1" points="516,707.4 527.4,707.4 527.4,722.4 588.4,722.4 588.4,540.4 527.4,540.4 527.4,555.4 516,555.4"/>
+<polyline class="closetWall" data-id="closet-2" points="246,341.4 246,330 310,330 310,150 150,150 150,330 170,330 170,341.4"/>
 <polygon class="raisedItem" data-id="table-lamp-1" points="185,466.4 185,436.4 155,436.4 155,466.4"/>
 <polygon class="raisedItem" data-id="table-lamp-2" points="185,672.4 185,642.4 155,642.4 155,672.4"/>
 <circle class="ceilingFixture" data-id="ceiling-light-1" cx="333" cy="539.4" r="25"/>

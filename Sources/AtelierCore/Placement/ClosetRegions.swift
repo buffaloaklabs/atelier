@@ -131,42 +131,93 @@ extension Closet {
         return size.across >= Closet.walkInDepth - 1e-9
     }
 
+    /// Where one of the closet's openings meets its outline (decision 1431).
+    public struct Doorway: Sendable, Equatable {
+        public var openingID: String
+        /// Index into the normalized outline's edges.
+        public var edge: Int
+        /// Meters along that edge from its first vertex, cut to the edge: 0 ≤ start < end ≤ its length.
+        public var start: Double
+        public var end: Double
+        /// The points of the room's wall line straight in from `start` and `end`.
+        public var wallStart: Vec2
+        public var wallEnd: Vec2
+    }
+
+    /// Where each opening meets the closet, one per opening in `openingIDs` order; `nil` when any cannot be placed (an
+    /// invalid closet).
+    ///
+    /// A doorway is centered where the opening's center, moved straight out through the room's wall, meets the edge it
+    /// faces, and is as wide as the opening, cut to the edge.
+    public func doorways(in room: Room) -> [Doorway]? {
+        let polygon = self.polygon.normalized()
+        guard polygon.vertices.count >= 3 else { return nil }
+        let edges = polygon.edges
+        let tolerance = RuleConstants.standard.containmentTolerance
+        var doorways: [Doorway] = []
+        for openingID in openingIDs {
+            guard let opening = room.opening(openingID), let wall = room.wall(opening.wallID),
+                let index = Room.facingEdge(of: opening, on: wall, in: polygon, tolerance: tolerance),
+                let middle = opening.segment(in: room)?.midpoint
+            else { return nil }
+            let edge = edges[index]
+            let direction = edge.direction
+            let outward = -wall.inwardNormal
+            // How far out the edge is; the edge is within 5° of the wall, so the two never run parallel.
+            let distance = (edge.a - middle).cross(direction) / outward.cross(direction)
+            let center = (middle + outward * distance - edge.a).dot(direction)
+            let start = max(center - opening.width / 2, 0)
+            let end = min(center + opening.width / 2, edge.length)
+            guard end > start else { return nil }
+            let onWall = { (along: Double) in
+                let point = edge.a + direction * along
+                return point - outward * (point - wall.start).dot(outward)
+            }
+            doorways.append(
+                Doorway(
+                    openingID: openingID, edge: index, start: start, end: end, wallStart: onWall(start),
+                    wallEnd: onWall(end)))
+        }
+        return doorways
+    }
+
     /// This closet as a room in the same frame, validated: its polygon as the outline, `ceilingHeight`, walls
     /// "<closet-id>-wall-<n>" around it, no features, type `.other`, and each of its openings placed on the facing
     /// edge under its own ID as a `door` (a passage stays a passage), same width, sill and height, the swing seen from
     /// inside: `inward` and `outward` exchanged, `nearStart` and `nearEnd` exchanged, style and leaves kept, nil kept.
-    /// nil when the closet's openings cannot be placed (an invalid closet).
+    /// An opening taller than the closet is cut to its ceiling, so the items of a closet stored lower than its door are
+    /// still checked (decision 1430). nil when the closet's openings cannot be placed (an invalid closet), or one's sill
+    /// is at or above the ceiling.
     ///
     /// The facing edge runs against the room's wall, as two neighboring counterclockwise outlines do, so the hinge's
     /// end is read from where it physically is: the same end of the doorway, named from the closet's side. The
-    /// opening is centered where its center meets the edge, straight out through the wall (decision 1314). One that
-    /// reaches past a corner of the closet, by the tolerance validation allows, is cut to the edge (decision 1311).
+    /// opening lies where `doorways(in:)` says (decision 1431): one that reaches past a corner of the closet, by the
+    /// tolerance validation allows, is cut to the edge (decision 1311).
     public func asRoom(in room: Room) -> Room? {
         let polygon = self.polygon.normalized()
-        guard polygon.vertices.count >= 3, !openingIDs.isEmpty else { return nil }
+        guard polygon.vertices.count >= 3, !openingIDs.isEmpty, let doorways = doorways(in: room) else {
+            return nil
+        }
         let outline = polygon.vertices
         let edges = polygon.edges
         let walls = edges.indices.map { index in
             Wall(id: "\(id)-wall-\(index + 1)", start: edges[index].a, end: edges[index].b, height: ceilingHeight)
         }
-        let tolerance = RuleConstants.standard.containmentTolerance
         var openings: [Opening] = []
-        for openingID in openingIDs {
-            guard let opening = room.opening(openingID), let wall = room.wall(opening.wallID),
-                let edgeIndex = Room.facingEdge(of: opening, on: wall, in: polygon, tolerance: tolerance),
-                let span = opening.segment(in: room)
-            else { return nil }
-            let edge = edges[edgeIndex]
-            let direction = edge.direction
-            let along = { (point: Vec2) in (point - edge.a).dot(direction) }
-            let center = along(span.midpoint)
-            let near = max(center - opening.width / 2, 0)
-            let width = min(center + opening.width / 2, edge.length) - near
+        for doorway in doorways {
+            guard let opening = room.opening(doorway.openingID), let span = opening.segment(in: room) else {
+                return nil
+            }
+            let edge = edges[doorway.edge]
+            let along = { (point: Vec2) in (point - edge.a).dot(edge.direction) }
+            let width = doorway.end - doorway.start
             let isWhole = abs(width - opening.width) <= 1e-9
+            let height = reachesAboveCeiling(opening) ? ceilingHeight - opening.sillHeight : opening.height
+            guard height > 0 else { return nil }
             var placed = Opening(
-                id: opening.id, kind: opening.kind == .passage ? .passage : .door, wallID: walls[edgeIndex].id,
-                offset: near, width: isWhole ? opening.width : width,
-                sillHeight: opening.sillHeight, height: opening.height)
+                id: opening.id, kind: opening.kind == .passage ? .passage : .door, wallID: walls[doorway.edge].id,
+                offset: doorway.start, width: isWhole ? opening.width : width,
+                sillHeight: opening.sillHeight, height: height)
             if var swing = opening.swing {
                 swing.direction = swing.direction.map { $0 == .inward ? .outward : .inward }
                 if let hinge = swing.hinge {
