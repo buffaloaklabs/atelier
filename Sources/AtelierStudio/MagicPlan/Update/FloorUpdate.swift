@@ -31,10 +31,10 @@ enum FloorUpdate {
     }
 
     /// The updated room's floor from `old`, the house room's, `new`, the newer plan's, and `was`, MagicPlan's at the
-    /// newest earlier import that gave one, `nil` when none did. A plan with no floor type says nothing of the floor. MagicPlan's floor
-    /// goes where the room's is still MagicPlan's, and where the room has none unless the owner cleared the same one. A
-    /// person's floor stays without a question when it is of the same kind or MagicPlan did not change its own; any other
-    /// is a conflict, settled by `keepOld`, else the owner's.
+    /// newest earlier import that gave one, `nil` when none did. A plan with no floor type says nothing of the floor.
+    /// MagicPlan's floor goes where the room's is still MagicPlan's, and where the room has none unless the owner
+    /// cleared the same one. A person's floor stays without a question when it is of the same kind or MagicPlan did not
+    /// change its own; any other is a conflict, settled by `keepOld`, else the owner's.
     static func settle(
         old: SurfaceFinish?, new: SurfaceFinish?, was: SurfaceFinish?, keepOld: Bool?
     ) -> Settled {
