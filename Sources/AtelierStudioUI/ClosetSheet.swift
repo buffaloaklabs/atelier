@@ -10,8 +10,6 @@
         let model: StudioModel
         let state: StudioModel.ClosetSheetState
         @State private var form: ClosetForm
-        /// Why the last Save was refused, until a field changes: the window's notice is behind the sheet.
-        @State private var refusal: String?
         @Environment(\.studioColors) private var colors
 
         init(model: StudioModel, state: StudioModel.ClosetSheetState) {
@@ -73,7 +71,7 @@
                     note(ClosetText.notARectangle)
                 }
                 length("Ceiling", $form.ceiling)
-                if let reason = problem ?? refusal {
+                if let reason = problem ?? state.refusal {
                     Text(reason)
                         .font(.callout)
                         .foregroundStyle(colors.secondaryText)
@@ -85,14 +83,14 @@
                         .keyboardShortcut(.cancelAction)
                     Button(state.closetID == nil ? "Add" : "Save", action: save)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(problem != nil)
+                        .disabled(problem != nil || !model.canEditClosets)
                 }
                 .disabled(model.isAnswering)
             }
             .padding(20)
             .frame(width: 400)
             .onChange(of: form, initial: true) {
-                refusal = nil
+                model.closetSheet?.refusal = nil
                 model.previewCloset(form)
             }
             .onChange(of: state.room) { model.previewCloset(form) }
@@ -100,9 +98,7 @@
 
         private func save() {
             guard let answer = form.answer(in: room) else { return }
-            Task {
-                if await !model.saveCloset(answer) { refusal = model.notice?.message }
-            }
+            Task { await model.saveCloset(answer) }
         }
 
         // MARK: The door

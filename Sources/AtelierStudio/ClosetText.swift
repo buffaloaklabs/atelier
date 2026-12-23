@@ -265,4 +265,11 @@ public enum ClosetText {
 
     public static let changedElsewhere =
         "The room changed while you were editing, so the closet was not saved."
+
+    /// The room's files could not be read or written, with no path.
+    public static let cannotReachRoom =
+        "The room couldn't be saved. Check that the house's folder is there and can be written to, then try again."
+
+    /// Why the sheet does not open now.
+    public static let editBeingSaved = "An edit is still being saved. Open the closet again in a moment."
 }

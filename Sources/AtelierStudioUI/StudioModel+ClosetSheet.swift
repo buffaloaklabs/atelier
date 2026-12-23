@@ -21,6 +21,8 @@
             /// What the fields describe now, drawn dashed over the plan; the sheet sets both as they change.
             var preview: Closet?
             var previewDoor: NewClosetDoor?
+            /// Why the last save was refused, until a field changes: the window's notice is behind the sheet.
+            var refusal: String?
         }
 
         /// Whether a closet may be added or changed: on the terms of the room's other answers, or in the import mode
@@ -32,7 +34,7 @@
         /// Opens the sheet to add a closet: behind `openingID`, or behind a new door on `wallID`. With neither, behind
         /// the room's first closet door that leads nowhere yet, else behind a new door on a wall with room for it.
         func openClosetSheet(adding openingID: String? = nil, onWall wallID: String? = nil) {
-            guard let (slug, room) = closetSheetRoom else { return }
+            guard let (slug, room) = roomForClosetSheet() else { return }
             var openingID = openingID
             if openingID == nil && wallID == nil {
                 openingID = ClosetForm.freeDoors(in: room).first { $0.kind == .closetDoor }?.id
@@ -42,14 +44,19 @@
 
         /// Opens the sheet to change the closet `closetID`; nothing when the room has no such closet.
         func openClosetSheet(changing closetID: String) {
-            guard let (slug, room) = closetSheetRoom, room.closet(closetID) != nil else { return }
+            guard let (slug, room) = roomForClosetSheet(), room.closet(closetID) != nil else { return }
             closetSheet = ClosetSheetState(id: UUID(), slug: slug, room: room, closetID: closetID)
         }
 
-        /// The room a closet sheet would open over: the checklist's in the import mode, else the open one; `nil` while no
-        /// sheet may open.
-        private var closetSheetRoom: (slug: String, room: Room)? {
+        /// The room a closet sheet opens over: the checklist's in the import mode, else the open one; `nil` while no
+        /// sheet may open. While an edit is still being saved the notice says so, since a queued change of the room's
+        /// type would make the sheet's room an old one.
+        private func roomForClosetSheet() -> (slug: String, room: Room)? {
             guard canEditClosets, !isPresentingSheet else { return nil }
+            guard queuedCommitCount == 0, pendingReleases.isEmpty else {
+                notice = Notice(message: ClosetText.editBeingSaved)
+                return nil
+            }
             if mode == .importing { return annotation.map { ($0.slug, $0.room) } }
             guard let slug = selectedRoom, let room = session?.room.room else { return nil }
             return (slug, room)
@@ -66,14 +73,23 @@
             closetSheet?.previewDoor = form.newDoor(in: room)
         }
 
-        /// Writes a closet answer to the sheet's room. True when written; false with `notice` saying why.
+        /// Says why the sheet `id`'s save was refused, in the window's notice and in the sheet while it is still up.
+        private func refuseCloset(_ message: String, sheet id: UUID) {
+            notice = Notice(message: message)
+            if closetSheet?.id == id { closetSheet?.refusal = message }
+        }
+
+        /// Writes a closet answer to the sheet's room. True when written, or when there was nothing to write; false with
+        /// `notice` and the sheet's `refusal` saying why, or with neither when the sheet may not save now or is gone.
         ///
         /// After every commit queued before it, the room is read from disk off the main actor. When it is no longer the
         /// room the sheet opened over, nothing is written and the room read is taken; the sheet then goes on over it,
         /// unless the closet it changes is itself another. A change that would leave an item in no closet is refused
         /// before the store is asked, in words (decision 1314). A refusal leaves the sheet open.
+        @discardableResult
         func saveCloset(_ answer: RoomAnswer) async -> Bool {
             guard canEditClosets, !isAnswering, let state = closetSheet else { return false }
+            closetSheet?.refusal = nil
             isAnswering = true
             defer { isAnswering = false }
             await waitForQueuedCommits()
@@ -84,7 +100,7 @@
             do {
                 store = try house.store(forRoom: slug)
             } catch {
-                notice = Notice(message: error.description)
+                refuseCloset(ClosetText.cannotReachRoom, sheet: state.id)
                 return false
             }
             let entry = HistoryEntry(
@@ -110,6 +126,10 @@
                 await takeClosetRoom(prepared, slug: slug)
                 if closetSheet?.id == state.id { closeClosetSheet() }
                 return true
+            case .unchanged:
+                notice = nil
+                if closetSheet?.id == state.id { closeClosetSheet() }
+                return true
             case .changedElsewhere(let prepared):
                 if let prepared {
                     await takeClosetRoom(prepared, slug: slug)
@@ -122,10 +142,10 @@
                         }
                     }
                 }
-                notice = Notice(message: ClosetText.changedElsewhere)
+                refuseCloset(ClosetText.changedElsewhere, sheet: state.id)
                 return false
             case .refused(let message):
-                notice = Notice(message: message)
+                refuseCloset(message, sheet: state.id)
                 return false
             }
         }
@@ -141,6 +161,7 @@
         /// What a closet answer's write came to.
         private enum ClosetWrite: Sendable {
             case written(PreparedRoom)
+            case unchanged
             case changedElsewhere(PreparedRoom?)
             case refused(String)
         }
@@ -158,6 +179,7 @@
                 } catch {
                     return .refused(ClosetText.refusal(error))
                 }
+                if changesNothing(answer, from: stored, to: answered) { return .unchanged }
                 let layouts = try store.manifest().variants.compactMap { info in
                     (try? store.layout(variant: info.name)).map { (name: info.name, layout: $0) }
                 }
@@ -171,8 +193,22 @@
             } catch .layoutInvalidated(let variant, _) {
                 return .refused(ClosetText.layoutNoLongerFits(variant))
             } catch {
-                return .refused(error.description)
+                // The store's words name a file, or a path in it with meters.
+                return .refused(ClosetText.cannotReachRoom)
             }
+        }
+
+        /// Whether `answer` sets a closet as `stored` holds it already: a `setCloset` marks its closet `annotated`, which
+        /// alone is no change to save.
+        nonisolated private static func changesNothing(
+            _ answer: RoomAnswer, from stored: Room, to answered: Room
+        ) -> Bool {
+            guard case .setCloset(let closet) = answer,
+                let index = answered.closets?.firstIndex(where: { $0.id == closet.id })
+            else { return false }
+            var unmarked = answered
+            unmarked.closets?[index].origin = stored.closet(closet.id)?.origin
+            return unmarked == stored
         }
     }
 #endif

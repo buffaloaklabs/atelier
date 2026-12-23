@@ -199,6 +199,85 @@
             #expect(raised.outline == low.closets?[0].outline)
         }
 
+        /// The store's own words name the file it cannot read.
+        @Test func aRoomThatCannotBeReadIsSaidWithNoPath() async throws {
+            let model = await model(room: "bedroom-closets")
+            model.openClosetSheet(changing: "closet-1")
+            let answer = try answer(model) { $0.name = "Linen closet" }
+            let file = try house.store(forRoom: "bedroom-closets").url.appending(path: "room.json")
+            try Data("not a room".utf8).write(to: file)
+            #expect(await model.saveCloset(answer) == false)
+            #expect(model.notice?.message == ClosetText.cannotReachRoom)
+            #expect(model.closetSheet?.refusal == ClosetText.cannotReachRoom)
+        }
+
+        /// The sheet shows what its own save was refused for, never an older notice.
+        @Test func theSheetShowsOnlyAReasonItsSaveGave() async throws {
+            let model = await model(room: "bedroom-closets")
+            model.openClosetSheet(changing: "closet-2")
+            let stranding = try answer(model) { $0.depth.text = "0.61 m" }
+            model.notice = .init(message: "Something else.")
+            model.isRenamingHouse = true
+            #expect(!model.canEditClosets)
+            #expect(await model.saveCloset(stranding) == false)
+            #expect(model.closetSheet?.refusal == nil && model.notice?.message == "Something else.")
+            model.isRenamingHouse = false
+            #expect(await model.saveCloset(stranding) == false)
+            #expect(model.closetSheet?.refusal == ClosetText.strands(variant: "dresser-in-walk-in", count: 1))
+            // The next save starts with no reason.
+            #expect(await model.saveCloset(try answer(model) { $0.name = "Wardrobe" }))
+            #expect(model.closetSheet == nil && model.notice == nil)
+        }
+
+        @Test func anUneditedSaveWritesNothing() async throws {
+            let model = await model(room: "bedroom-closets")
+            let store = try house.store(forRoom: "bedroom-closets")
+            let before = try store.room()
+            let lines = try store.history().count
+            #expect(before.closet("closet-1")?.origin != .annotated)
+            model.openClosetSheet(changing: "closet-1")
+            #expect(await model.saveCloset(try answer(model)))
+            #expect(model.closetSheet == nil && model.notice == nil)
+            #expect(try store.room() == before)
+            #expect(try store.history().count == lines)
+        }
+
+        /// The sheet closed, or another in its place, while the save waits for an edit queued before it.
+        @Test(arguments: [false, true])
+        func aSheetGoneWhileItsSaveWaitsWritesNothing(isReplaced: Bool) async throws {
+            let model = await model(room: "bedroom-closets")
+            let before = try room("bedroom-closets")
+            model.openClosetSheet(changing: "closet-1")
+            let answer = try answer(model) { $0.name = "Linen closet" }
+            // The main actor runs these three in order, each to where it waits, before the edit's commit starts.
+            let edit = Task { await model.apply(.lock(itemID: "bed-1")) }
+            let save = Task { await model.saveCloset(answer) }
+            let leave = Task {
+                #expect(model.isAnswering && model.queuedCommitCount == 1)
+                model.closeClosetSheet()
+                if isReplaced {
+                    model.closetSheet = .init(id: UUID(), slug: "bedroom-closets", room: before, closetID: "closet-2")
+                }
+            }
+            await leave.value
+            #expect(await save.value == false)
+            _ = await edit.value
+            #expect(try room("bedroom-closets") == before)
+            #expect(model.closetSheet?.closetID == (isReplaced ? "closet-2" : nil))
+            #expect(model.closetSheet?.refusal == nil)
+        }
+
+        @Test func everyOpenLayoutTakesTheSavedRoom() async throws {
+            let model = await model(room: "bedroom-closets", variant: "dresser-in-walk-in")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            #expect(model.sessions.count == 2)
+            model.openClosetSheet(changing: "closet-1")
+            #expect(await model.saveCloset(try answer(model) { $0.name = "Linen closet" }))
+            let stored = try room("bedroom-closets")
+            #expect(model.sessions.values.map(\.room.room) == [stored, stored])
+        }
+
         @Test func noClosetAnswerEntersTheUndoStack() async throws {
             let model = await model(room: "bedroom-closets")
             model.openClosetSheet(changing: "closet-1")
@@ -335,6 +414,22 @@
             model.closeClosetSheet()
             model.openClosetSheet(changing: "closet-9")
             #expect(model.closetSheet == nil)
+        }
+
+        /// A queued change of the room's type would leave the sheet over a room that is no longer the stored one.
+        @Test func noSheetOpensWhileAnEditIsQueued() async throws {
+            let model = await model(room: "bedroom-closets")
+            let edit = Task { await model.apply(.lock(itemID: "bed-1")) }
+            // The edit runs first, to where it waits for its commit.
+            await Task.yield()
+            #expect(model.queuedCommitCount == 1)
+            model.openClosetSheet(changing: "closet-1")
+            #expect(model.closetSheet == nil)
+            #expect(model.notice?.message == ClosetText.editBeingSaved)
+            _ = await edit.value
+            await model.waitForQueuedCommits()
+            model.openClosetSheet(changing: "closet-1")
+            #expect(model.closetSheet?.closetID == "closet-1")
         }
 
         /// `--closet-sheet` (decision 1441).
