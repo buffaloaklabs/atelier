@@ -499,8 +499,7 @@ struct ClosetTextTests {
         #expect(removed.conflicts.isEmpty && !removed.isLive, "\(removed)")
         // The other answer may give it a place, so the choice stays.
         for outcome in [
-            RoomUpdatePlan.ClosetOutcome.blocked(closetID: "closet-1", why: "it no longer fits behind its wall"),
-            .dropped(closetID: "closet-1", why: "made-up reason"),
+            RoomUpdatePlan.ClosetOutcome.blocked(closetID: "closet-1", why: "it no longer fits behind its wall")
         ] {
             let said = try said(outcome)
             #expect(said.isLive)
@@ -544,8 +543,7 @@ struct ClosetTextTests {
         #expect(
             try said(.removed(closetID: "closet-1"), keepsOld: true) == ["Kept yours for \(room) (made-up hint)"])
         for outcome in [
-            RoomUpdatePlan.ClosetOutcome.blocked(closetID: "closet-1", why: "it no longer fits behind its wall"),
-            .dropped(closetID: "closet-1", why: "made-up reason"),
+            RoomUpdatePlan.ClosetOutcome.blocked(closetID: "closet-1", why: "it no longer fits behind its wall")
         ] {
             #expect(
                 try said(outcome, keepsOld: true) == [

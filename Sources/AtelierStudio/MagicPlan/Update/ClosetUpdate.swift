@@ -39,6 +39,15 @@ struct ClosetUpdate {
     /// Each closet gone from the plan, to whether the defaults take it out.
     var gone: [String: Bool] = [:]
 
+    /// The closets whose ceiling is the owner's to choose, or MagicPlan's, which may cost one its place.
+    private var ceilingConflicts: Set<String> = []
+
+    /// Chooses between a closet's `old` ceiling and MagicPlan's `new`, given MagicPlan's at the previous import, `was`, and
+    /// says whether that is a conflict the owner is shown.
+    typealias SettleCeiling = (
+        _ closetID: String, _ old: Double, _ new: Double, _ was: Double?
+    ) -> (height: Double, isConflict: Bool)
+
     /// A drawn closet's door turned less than this, in degrees, has not turned.
     static let unturned = 0.1
 
@@ -53,7 +62,7 @@ struct ClosetUpdate {
     static func make(
         old: Room, room: Room, correspondence: RoomCorrespondence, reading: ClosetReading, contents: ClosetContents,
         unread: [String], usedIDs: Set<String>, choices: RoomUpdateChoices,
-        settleCeiling: (_ closetID: String, _ old: Double, _ new: Double, _ was: Double?) -> Double
+        settleCeiling: SettleCeiling
     ) -> ClosetUpdate {
         var update = ClosetUpdate(room: room, outcomes: [], shapeConflicts: [], attachments: [])
         update.room.closets = nil
@@ -126,7 +135,7 @@ struct ClosetUpdate {
     /// `settleCeiling`, its name and its doors. MagicPlan's version is left alone when it cannot be used.
     private mutating func settle(
         _ closet: Closet, as proposal: ClosetProposal, sources: Sources, clearOf owners: [Closet],
-        settleCeiling: (_ closetID: String, _ old: Double, _ new: Double, _ was: Double?) -> Double
+        settleCeiling: SettleCeiling
     ) {
         let plan = proposal.closet
         let was = sources.previous(of: closet, as: proposal)
@@ -183,22 +192,37 @@ struct ClosetUpdate {
         }
         if isOwners { shaped.outline = closet.outline }
 
+        // A ceiling is held against the doors only when the update changes it or adds one.
+        let asksCeiling = { (version: Closet) in
+            version.ceilingHeight != closet.ceilingHeight || !Set(version.openingIDs).isSubset(of: closet.openingIDs)
+        }
+
         // The ceiling. One MagicPlan took from the floor or a default says nothing new, so it is settled as unchanged.
         let isCeilingChanged = abs(plan.ceilingHeight - closet.ceilingHeight) > RoomUpdatePlan.sameValue
         if isCeilingChanged {
             var raised = shaped
             raised.ceilingHeight = plan.ceilingHeight
             let earlier = proposal.ceilingUnconfirmed ? plan.ceilingHeight : was?.ceilingHeight
-            let ceilingProblems = fitted(raised, asksCeiling: { _ in true }).problems.filter {
-                $0.path.hasSuffix("/ceilingHeight")
-            }
+            let withPlans = fitted(raised, asksCeiling: { _ in true })
+            let ceilingProblems = withPlans.problems.filter { $0.path.hasSuffix("/ceilingHeight") }
+            var raisedHouse = house
+            raisedHouse.ceilingHeight = plan.ceilingHeight
+            let isUsable =
+                withPlans.closet != nil || isOwners && problems(with: raisedHouse, asksCeiling: true).isEmpty
+            // The owner's ceiling, though MagicPlan's did not change, is asked about when only MagicPlan's gives the
+            // closet a place.
+            let asks =
+                isUsable && !proposal.ceilingUnconfirmed && fitted(shaped, asksCeiling: asksCeiling).closet == nil
+                && !problems(with: house, asksCeiling: false).isEmpty
+            let isUnchanged = earlier.map { abs($0 - plan.ceilingHeight) <= RoomUpdatePlan.sameValue } ?? false
             // One that cannot be used is no choice, so it is settled as unchanged too, which asks nothing.
-            shaped.ceilingHeight = settleCeiling(
+            let settled = settleCeiling(
                 closet.id, closet.ceilingHeight, plan.ceilingHeight,
-                ceilingProblems.isEmpty ? earlier : plan.ceilingHeight)
-            let isUnchangedInPlan = earlier.map { abs($0 - plan.ceilingHeight) <= RoomUpdatePlan.sameValue } ?? false
+                !isUsable ? plan.ceilingHeight : asks && isUnchanged ? nil : earlier)
+            shaped.ceilingHeight = settled.height
+            if settled.isConflict { ceilingConflicts.insert(closet.id) }
             let isTaken = shaped.ceilingHeight != closet.ceilingHeight
-            if !ceilingProblems.isEmpty, isTaken || !isUnchangedInPlan {
+            if !ceilingProblems.isEmpty, isTaken || !isUnchanged {
                 // Neither of MagicPlan's is used, so the shapes are no choice, whichever was chosen.
                 shapeConflicts.removeAll { $0.closetID == closet.id }
                 keep(
@@ -211,9 +235,7 @@ struct ClosetUpdate {
         // The name: the owner's, unless there is none or it is still MagicPlan's earlier label.
         if closet.name == nil || closet.name == was?.name { shaped.name = plan.name ?? closet.name }
 
-        let result = fitted(shaped) {
-            $0.ceilingHeight != closet.ceilingHeight || !Set($0.openingIDs).isSubset(of: closet.openingIDs)
-        }
+        let result = fitted(shaped, asksCeiling: asksCeiling)
         guard let fitting = result.closet else {
             // The owner's shape has no room for a door the plan adds: it keeps its own, and the ceiling settled above.
             var raised = house
@@ -253,15 +275,16 @@ struct ClosetUpdate {
         attach(house, from: closet, as: proposal)
     }
 
-    /// Leaves a closet with no place off the room: MagicPlan's own is dropped, and one whose shape is the owner's, or that
-    /// they chose to keep though it is gone from the plan, stops the update until its removal is chosen.
+    /// Leaves a closet with no place off the room: MagicPlan's own is dropped, and one whose shape is the owner's, whose
+    /// ceiling is theirs to choose, or that they chose to keep though it is gone from the plan, stops the update until its
+    /// removal is chosen.
     private mutating func lose(
         _ closet: Closet, problems: [ValidationIssue], sources: Sources, whyWithoutDoors: String? = nil
     ) {
         let why =
             sources.remainingDoors(of: closet).isEmpty
             ? whyWithoutDoors ?? sources.lostDoors(of: closet) : RoomUpdatePlan.closetReason(problems)
-        if !sources.isOwnersShape(closet), !sources.isMadeTheOwners(closet) {
+        if !sources.isOwnersShape(closet), !ceilingConflicts.contains(closet.id), !sources.isMadeTheOwners(closet) {
             outcomes.append(.dropped(closetID: closet.id, why: why))
         } else if sources.choices.closetRemovals[closet.id] == true {
             outcomes.append(.removed(closetID: closet.id))

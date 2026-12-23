@@ -34,8 +34,9 @@ extension CaptureCommand {
                 take out, and leaves them. A closet you never changed follows the plan, with its doors. New closets are \
                 added, and those gone from the plan taken out, only with --accept-closets, which keeps a closet with \
                 something in it, one a layout that cannot be read may use, and one whose shape may be yours; without \
-                it the command says which it would add and take out, and does neither. A closet with no door or place \
-                left in the updated room is removed and named, but when it may be yours the room is not updated: \
+                it the command says which it would add and take out, and does neither. A closet with no place left \
+                in the updated room, its door gone for one, is removed and named with or without the flag. When its \
+                shape or ceiling may be yours the room is not updated instead: --take-magicplan may give it a place, or \
                 review that update in Drawing Room, where its removal is a choice (decision 1464). Where a value or a \
                 closet's shape you set and MagicPlan's conflict, the command keeps \
                 yours unless --take-magicplan is given, and prints each; the app's review instead selects \

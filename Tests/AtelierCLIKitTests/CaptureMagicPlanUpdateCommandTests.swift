@@ -478,4 +478,58 @@ struct CaptureMagicPlanUpdateCommandTests {
             "\(lines.all)")
         #expect(try house.store(forRoom: other).room().walls.count == 6)
     }
+
+    /// The walk-in's door was low and so is the ceiling the owner measured; the plan has a taller door elsewhere on its
+    /// wall. The owner's ceiling leaves the closet no place, so the room is refused, and MagicPlan's gives it one.
+    @Test func aCeilingThatCostsAClosetItsPlaceRefusesTheRoom() throws {
+        let (directory, store) = try setUpSuite(
+            edit: { room in
+                let door = try #require(room.closets?[1].openingIDs.first)
+                let index = try #require(room.openings.firstIndex { $0.id == door })
+                room.openings[index].height = 1.9
+                room.closets?[1].ceilingHeight = 1.95
+            },
+            change: { plan in
+                plan.floors[0].rooms[0].items[2].uid = "a17e1022.00001022"
+                plan.floors[0].rooms[0].items[2].u = 2.6 / 8
+                plan.floors[0].rooms[2].items[0].u = 2.0 / 2.6
+            })
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let earlier = try snapshot(store.url)
+        let lines = Lines()
+        var run = try command(directory, ["--accept-closets"])
+        #expect(throws: ExitCode.failure) {
+            try CaptureCommand.Magicplan.$output.withValue(lines.add) { try run.run() }
+        }
+        #expect(try snapshot(store.url) == earlier)
+        #expect(
+            lines.all.contains {
+                $0.contains("Made-up Walk-in, whose ceiling may be yours, has no place in the updated room")
+                    && $0.hasSuffix("Remove it or take MagicPlan's ceiling to update the room.")
+            }, "\(lines.all)")
+        #expect(
+            lines.all.contains(
+                "  Kept neither for Made-up Walk-in's ceiling: yours 6′ 5″, MagicPlan's 8′ 2½″ "
+                    + "(--take-magicplan takes MagicPlan's)"), "\(lines.all)")
+
+        _ = try printed(directory, ["--take-magicplan"])
+        #expect(try names(store) == Self.three)
+        let taken = try walkIn(store)
+        #expect(abs(taken.ceiling - 2.5) < 1e-9 && abs(taken.depth - 2.0) < 1e-4)
+    }
+
+    /// The linen closet is as MagicPlan had it and the plan has neither it nor its door: it goes, and is named, with no
+    /// flag.
+    @Test func aClosetWithNoPlaceAndNothingOfYoursIsRemovedAndNamed() throws {
+        let (directory, store) = try setUpSuite(change: { plan in
+            plan.floors[0].rooms[0].items.remove(at: 1)
+            plan.floors[0].rooms.remove(at: 1)
+        })
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lines = try printed(directory, [])
+        #expect(try names(store) == Array(Self.three.dropFirst()))
+        #expect(
+            lines.contains { $0.contains("Made-up Linen Closet is gone from the plan and will be removed: ") },
+            "\(lines)")
+    }
 }

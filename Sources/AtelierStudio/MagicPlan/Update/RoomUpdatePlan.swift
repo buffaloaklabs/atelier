@@ -163,10 +163,10 @@ public struct RoomUpdatePlan: Sendable {
         case movedWithDoor(closetID: String, by: Double)
         /// Kept as it was although the plan says otherwise, and why.
         case kept(closetID: String, why: String)
-        /// Still in MagicPlan's shape and with no place: dropped.
+        /// Still MagicPlan's, with no place and nothing to choose that would give it one: dropped.
         case dropped(closetID: String, why: String)
-        /// The owner's, or gone from the plan and kept by the owner, with no place: Update is off until its removal is
-        /// chosen (`RoomUpdateChoices.closetRemovals`).
+        /// The owner's in shape or ceiling, or gone from the plan and kept by the owner, with no place: Update is off
+        /// until its removal is chosen (`RoomUpdateChoices.closetRemovals`).
         case blocked(closetID: String, why: String)
         /// Taken out: gone from the plan, or by the owner's choice.
         case removed(closetID: String)
@@ -258,19 +258,9 @@ public struct RoomUpdatePlan: Sendable {
     }
 
     /// Whether the owner still has a choice to make between their value or shape of a closet and MagicPlan's: not for a
-    /// closet that is taken out. One with no place has it, since the other answer may give it one.
+    /// closet that is taken out. One that stops the update has it, since the other answer may give it a place.
     public func hasLiveConflicts(_ closetID: String) -> Bool {
         !closets.contains(.removed(closetID: closetID))
-    }
-
-    /// Whether the closet has no place in the updated room as things are chosen, so nothing of it is kept.
-    func hasNoPlace(_ closetID: String) -> Bool {
-        closets.contains { outcome in
-            switch outcome {
-            case .blocked(closetID, _), .dropped(closetID, _): true
-            default: false
-            }
-        }
     }
 
     /// The proposals a rereading offers: those that are not in the room yet, one the plan cannot place included, and
@@ -448,7 +438,11 @@ public struct RoomUpdatePlan: Sendable {
         var closets = ClosetUpdate.make(
             old: old, room: room, correspondence: correspondence, reading: closetReading, contents: closetContents,
             unread: unread, usedIDs: usedIDs, choices: choices,
-            settleCeiling: { id, old, new, was in settle(.closetCeiling(closetID: id), old: old, new: new, was: was) })
+            settleCeiling: { id, old, new, was in
+                let value = UnconfirmedValue.closetCeiling(closetID: id)
+                let height = settle(value, old: old, new: new, was: was)
+                return (height, conflicts.contains { $0.value == value })
+            })
         room = closets.room
         for index in closets.attachments.indices {
             let id = closets.attachments[index].closetID

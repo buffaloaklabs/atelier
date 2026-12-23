@@ -390,7 +390,7 @@ public enum RoomUpdateText {
     /// "window-1's sill: yours 2′ 11½″, MagicPlan's 3′ 3½″ (MagicPlan's kept)".
     static func conflict(_ conflict: ValueConflict, in plan: RoomUpdatePlan) -> String {
         let line = numbers(of: conflict, in: plan)
-        if case .closetCeiling(let id) = conflict.value, plan.hasNoPlace(id) { return line }
+        if case .closetCeiling(let id) = conflict.value, plan.blockedClosets.contains(id) { return line }
         return line + kept(owners: conflict.keepsOld)
     }
 
@@ -401,12 +401,12 @@ public enum RoomUpdateText {
 
     /// Whose value stands of each that both sides changed, the closets' shapes after the numbers: "Kept yours for the
     /// ceiling: yours 8′ 0″, MagicPlan's 8′ 2″ (<hint>)", `hint` saying how to choose MagicPlan's instead. Nothing is said
-    /// of a closet that is taken out, and "Kept neither for …" of one with no place, which the other answer may give one.
+    /// of a closet that is taken out, and "Kept neither for …" of one that stops the update, which the other answer may give a place.
     public static func whoseStands(_ plan: RoomUpdatePlan, otherwise hint: String) -> [String] {
         func line(_ what: String, keepsOld: Bool, closetID: String?) -> String? {
             if let closetID, !plan.hasLiveConflicts(closetID) { return nil }
             let whose =
-                closetID.map(plan.hasNoPlace) == true ? "neither" : keepsOld ? "yours" : "MagicPlan's"
+                closetID.map(plan.blockedClosets.contains) == true ? "neither" : keepsOld ? "yours" : "MagicPlan's"
             return "Kept \(whose) for \(what)" + (keepsOld ? " (\(hint))" : "")
         }
         let values = plan.conflicts.compactMap { conflict in

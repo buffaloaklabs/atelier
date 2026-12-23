@@ -15,7 +15,7 @@ extension RoomUpdateText {
         let shapeConflicts = plan.closetConflicts.filter { plan.hasLiveConflicts($0.closetID) }.map { conflict in
             // Nothing is kept of a closet with no place.
             shape(of: conflict, in: plan)
-                + (plan.hasNoPlace(conflict.closetID) ? "" : kept(owners: conflict.keepsOld))
+                + (plan.blockedClosets.contains(conflict.closetID) ? "" : kept(owners: conflict.keepsOld))
         }
         let ceilingConflicts = plan.conflicts.filter { conflict in
             if case .closetCeiling(let id) = conflict.value { plan.hasLiveConflicts(id) } else { false }
@@ -198,19 +198,24 @@ extension RoomUpdateText {
 
     private static func blocked(_ closetID: String, why: String, in plan: RoomUpdatePlan) -> String {
         let title = closetTitle(closetID, in: plan)
+        // Asked about only when MagicPlan's ceiling gives the closet a place.
+        let mayTakeCeiling = plan.conflicts.contains { $0.value == .closetCeiling(closetID: closetID) && $0.keepsOld }
         let subject =
             if plan.goneClosets[closetID] != nil {
                 "\(title) is gone from the plan and"
             } else if plan.before.closet(closetID).map(ClosetUpdate.isDrawn) ?? false {
                 "\(title), which is yours,"
+            } else if mayTakeCeiling {
+                "\(title), whose ceiling may be yours,"
             } else {
                 "\(title), whose shape may be yours,"
             }
         // "it no longer fits behind its wall" says it all.
         let fault =
             why.hasPrefix("it no longer fits") ? String(why.dropFirst(3)) : "has no place in the updated room: \(why)"
-        let mayTakePlans = plan.closetConflicts.contains { $0.closetID == closetID && $0.keepsOld }
-        return "\(subject) \(fault). Remove it\(mayTakePlans ? " or take MagicPlan's shape" : "") to update the room."
+        let mayTakeShape = plan.closetConflicts.contains { $0.closetID == closetID && $0.keepsOld }
+        let way = mayTakeCeiling ? " or take MagicPlan's ceiling" : mayTakeShape ? " or take MagicPlan's shape" : ""
+        return "\(subject) \(fault). Remove it\(way) to update the room."
     }
 
     /// Whether the owner chose to keep a closet gone from the plan, which made it theirs (decision 1461).
