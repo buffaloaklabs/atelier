@@ -6,11 +6,11 @@ help:
 
 # Lint Swift sources without changing them.
 lint:
-    xcrun swift format lint --strict --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources Apps/AtelierVision/Sources
+    xcrun swift format lint --strict --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources Apps/AtelierVision/Sources Apps/AtelierPhone/Sources
 
 # Format Swift sources in place.
 format:
-    xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources Apps/AtelierVision/Sources
+    xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources Apps/AtelierVision/Sources Apps/AtelierPhone/Sources
 
 # Run the unit tests, at most two thirds of the cores' worth at once (`ATELIER_TEST_WIDTH` sets another number), so
 # the rest of the machine keeps some cores. With every core busy, the load average climbs far past the core count.
@@ -661,6 +661,27 @@ install-vision-app:
     xcodebuild -project Apps/AtelierVision/AtelierVision.xcodeproj -scheme AtelierVision -configuration Release -destination 'generic/platform=visionOS' -derivedDataPath Apps/AtelierVision/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION="$build_number" build
     app="Apps/AtelierVision/build/Build/Products/Release-xros/DrawingRoomVision.app"
     just --quiet --justfile "{{ justfile() }}" _install-built-app "$device" ATELIER_VISION_DEVICE "$app" "$build_number" "Uninstall Drawing Room from the Vision Pro by hand and run this recipe again; uninstalling deletes its saved room and anchor."
+
+# Generate Drawing Room for iPhone and iPad's Xcode project, build it for a generic device and print the app's path
+# (decision 1467). Not part of `just check`.
+phone-app:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    xcodegen generate --spec Apps/AtelierPhone/project.yml >&2
+    xcodebuild -project Apps/AtelierPhone/AtelierPhone.xcodeproj -scheme AtelierPhone -configuration Release -destination 'generic/platform=iOS' -derivedDataPath Apps/AtelierPhone/build -allowProvisioningUpdates -quiet CURRENT_PROJECT_VERSION="$(date +%s)" build >&2
+    echo "$PWD/Apps/AtelierPhone/build/Build/Products/Release-iphoneos/DrawingRoomPhone.app"
+
+# Build Drawing Room for iPhone and iPad with the current time as its build number and install (not launch) it on the
+# device whose UDID is in ATELIER_PHONE_DEVICE or `.atelier-devices`. Only the owner runs it, or asks for it.
+install-phone-app:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    device=$(just --quiet --justfile "{{ justfile() }}" _device ATELIER_PHONE_DEVICE phone)
+    build_number=$(date +%s)
+    xcodegen generate --spec Apps/AtelierPhone/project.yml
+    xcodebuild -project Apps/AtelierPhone/AtelierPhone.xcodeproj -scheme AtelierPhone -configuration Release -destination 'generic/platform=iOS' -derivedDataPath Apps/AtelierPhone/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet CURRENT_PROJECT_VERSION="$build_number" build
+    app="Apps/AtelierPhone/build/Build/Products/Release-iphoneos/DrawingRoomPhone.app"
+    just --quiet --justfile "{{ justfile() }}" _install-built-app "$device" ATELIER_PHONE_DEVICE "$app" "$build_number" "Uninstall Drawing Room from the device by hand and run this recipe again; the house stays in iCloud."
 
 # The device identifier in `variable`: the environment variable, or else its line in the gitignored
 # `.atelier-devices`. Prints it, or says how to set it and exits 2.

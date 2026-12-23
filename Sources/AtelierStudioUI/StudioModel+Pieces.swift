@@ -312,11 +312,7 @@
 
         /// Each piece's outline with the size it is fitted to, by ID.
         nonisolated static func outlines(of pieces: [Piece]) -> [String: PieceOutline] {
-            var outlines: [String: PieceOutline] = [:]
-            for piece in pieces {
-                if let outline = PieceOutline(piece: piece) { outlines[piece.id] = outline }
-            }
-            return outlines
+            PlanPieces.outlines(of: pieces)
         }
 
         /// The unit the form opens in: the last one the owner chose.

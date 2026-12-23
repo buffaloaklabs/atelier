@@ -168,15 +168,20 @@ public struct VisionExport: Sendable, Equatable {
     public static func pieceModels(for layout: Layout, in catalog: PieceCatalog) -> (
         models: [String: URL], notes: [String]
     ) {
-        let named = layout.items.filter { $0.pieceID != nil }
-        guard !named.isEmpty else { return ([:], []) }
-        let pieces: [Piece]
+        guard layout.items.contains(where: { $0.pieceID != nil }) else { return ([:], []) }
         do {
-            pieces = try catalog.pieces()
+            return pieceModels(for: layout, pieces: try catalog.pieces(), in: catalog)
         } catch {
             let note = "The piece catalog could not be read (\(error.description)), so every piece is drawn as a box."
             return ([:], [note])
         }
+    }
+
+    /// The same over `pieces`, already read from `catalog`: only whether each model's file is there is looked up.
+    public static func pieceModels(for layout: Layout, pieces: [Piece], in catalog: PieceCatalog) -> (
+        models: [String: URL], notes: [String]
+    ) {
+        let named = layout.items.filter { $0.pieceID != nil }
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var models: [String: URL] = [:]
         var notes: [String] = []

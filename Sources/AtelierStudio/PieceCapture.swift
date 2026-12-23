@@ -18,11 +18,13 @@ public enum PieceCapture: Sendable, Equatable {
     /// The extensions read as photos, in any case.
     public static let photoExtensions: Set<String> = ["heic", "heif", "jpg", "jpeg", "png", "tif", "tiff"]
 
-    /// Where Reality Composer saves object captures on this Mac: its folder in iCloud Drive.
-    public static func realityComposerFolder(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appending(
-            path: "Library/Mobile Documents/com~apple~CloudDocs/Reality Composer", directoryHint: .isDirectory)
-    }
+    #if os(macOS)
+        /// Where Reality Composer saves object captures on this Mac: its folder in iCloud Drive.
+        public static func realityComposerFolder(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+            home.appending(
+                path: "Library/Mobile Documents/com~apple~CloudDocs/Reality Composer", directoryHint: .isDirectory)
+        }
+    #endif
 
     /// The file or folder at `url`, links resolved, read as one of the three; refuses anything else with a sentence.
     public static func read(_ url: URL) throws(PieceCaptureError) -> PieceCapture {

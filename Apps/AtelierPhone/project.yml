@@ -1,0 +1,69 @@
+# Drawing Room for iPhone and iPad (decision 1467): finds the house in Drawing Room's iCloud Drive folder and shows its
+# rooms as plans and in 3D, read-only. Its logic lives in `AtelierPhoneKit`; these sources hold only the views, RealityKit
+# and touches. Generate and build with `just phone-app`; `just install-phone-app` is the owner's.
+# Info.plist keys and entitlements live only here: XcodeGen writes both files on generate, and git ignores the plist.
+# The icon is the Mac app's own Icon Composer document, referenced in place.
+name: AtelierPhone
+options:
+  bundleIdPrefix: com.buffaloak.Atelier
+  deploymentTarget:
+    iOS: "27.0"
+packages:
+  Atelier:
+    path: ../..
+settings:
+  base:
+    DEVELOPMENT_TEAM: 2T9N6267MP
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  AtelierPhone:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - ../AtelierMac/Sources/DrawingRoom.icon
+    dependencies:
+      - package: Atelier
+        product: AtelierPhoneKit
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Drawing Room
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSHumanReadableCopyright: "Copyright © 2026 Buffaloak LLC. Licensed under the GNU AGPL v3."
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortraitUpsideDown
+        # As the Mac app declares it, so the two never disagree about how iCloud Drive shows the folder (decision 810).
+        NSUbiquitousContainers:
+          iCloud.com.buffaloak.Atelier.Studio:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: Drawing Room
+            NSUbiquitousContainerSupportedFolderLevels: Any
+    entitlements:
+      path: Sources/AtelierPhone.entitlements
+      properties:
+        com.apple.developer.icloud-services:
+          - CloudDocuments
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.buffaloak.Atelier.Studio
+        com.apple.developer.ubiquity-container-identifiers:
+          - iCloud.com.buffaloak.Atelier.Studio
+        com.apple.developer.icloud-container-environment: Production
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.Phone
+        PRODUCT_NAME: DrawingRoomPhone
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: DrawingRoom

@@ -1,0 +1,72 @@
+import AtelierPhoneKit
+import SwiftUI
+
+/// The open room: its plan or its 3D view, and which of its layouts is shown.
+struct RoomView: View {
+    let model: PhoneModel
+
+    var body: some View {
+        Group {
+            if let open = model.open {
+                switch model.look {
+                case .plan: PlanPane(open: open, pictures: model.pictures)
+                case .room3D: Room3DPane(model: model)
+                }
+            } else if let problem = model.roomProblem {
+                ContentUnavailableView(
+                    "This Room Can’t Be Shown", systemImage: "exclamationmark.triangle", description: Text(problem))
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle(model.open?.name ?? "")
+        .navigationSubtitle(model.open?.variant ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let open = model.open, open.variants.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Layout", systemImage: "square.on.square") {
+                        Picker(
+                            "Layout", selection: Binding(get: { open.variant }, set: { model.select(variant: $0) })
+                        ) {
+                            ForEach(open.variants, id: \.self) { name in
+                                Text(name == open.activeVariant ? "\(name) (open on the Mac)" : name).tag(name)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            Picker("View", selection: Binding(get: { model.look }, set: { model.show($0) })) {
+                ForEach(PhoneModel.Look.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 260)
+            .padding(.vertical, 8)
+        }
+    }
+}
+
+private struct PlanPane: View {
+    let open: OpenRoom
+    let pictures: Set<URL>
+    @State private var zoom = PlanZoom()
+
+    var body: some View {
+        GeometryReader { geometry in
+            PlanView(open, zoom: zoom, pictures: pictures)
+                .overlay {
+                    TouchSurface { touch in
+                        switch touch {
+                        case .drag(let by), .twoFingerDrag(let by): zoom.move(x: by.x, y: by.y, in: geometry.size)
+                        case .pinch(let scale, let center): zoom.zoom(by: scale, about: center, in: geometry.size)
+                        case .doubleTap: zoom = PlanZoom()
+                        }
+                    }
+                }
+                .onChange(of: geometry.size) { zoom.fit(in: geometry.size) }
+        }
+    }
+}

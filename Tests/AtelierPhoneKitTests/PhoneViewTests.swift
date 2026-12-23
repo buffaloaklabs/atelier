@@ -1,0 +1,155 @@
+import AtelierCore
+import AtelierStudio
+import Foundation
+import Testing
+import simd
+
+@testable import AtelierPhoneKit
+
+struct PhoneViewTests {
+    @Test func aPinchKeepsWhatIsUnderIt() {
+        var zoom = PlanZoom()
+        let size = CGSize(width: 400, height: 600)
+        let focus = CGPoint(x: 300, y: 200)
+        // The point of the unzoomed plan under the fingers.
+        func under(_ zoom: PlanZoom) -> CGPoint {
+            CGPoint(
+                x: (focus.x - size.width / 2 - zoom.pan.width) / zoom.zoom,
+                y: (focus.y - size.height / 2 - zoom.pan.height) / zoom.zoom)
+        }
+        let before = under(zoom)
+        zoom.zoom(by: 2, about: focus, in: size)
+        #expect(zoom.zoom == 2)
+        #expect(abs(under(zoom).x - before.x) < 1e-9 && abs(under(zoom).y - before.y) < 1e-9)
+    }
+
+    @Test func thePlanStaysInReach() {
+        var zoom = PlanZoom()
+        let size = CGSize(width: 400, height: 600)
+        zoom.move(x: 500, y: 500, in: size)
+        #expect(zoom == PlanZoom())
+        zoom.zoom(by: 100, about: .zero, in: size)
+        #expect(zoom.zoom == 10)
+        zoom.zoom(by: 0.0001, about: CGPoint(x: 10, y: 10), in: size)
+        #expect(zoom == PlanZoom())
+    }
+
+    /// Every corner of the room, floor and ceiling, lies inside the camera's view, tall or wide.
+    @Test(arguments: [0.46, 1.0, 2.1]) func theCameraFramesTheRoom(aspect: Double) throws {
+        let room = try FixtureCatalog().room("living-rect")
+        let camera = OrbitCamera(framing: room, aspect: aspect)
+        let forward = simd_normalize(camera.target - camera.position)
+        let right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
+        let up = simd_cross(right, forward)
+        let vertical = tan(Float(OrbitCamera.fieldOfView) * .pi / 360)
+        for corner in room.outline {
+            for height in [0, room.ceilingHeight] {
+                let toward = SIMD3(Float(corner.x), Float(height), Float(corner.z)) - camera.position
+                let depth = simd_dot(toward, forward)
+                #expect(depth > 0)
+                #expect(abs(simd_dot(toward, up)) / depth <= vertical)
+                #expect(abs(simd_dot(toward, right)) / depth <= vertical * Float(aspect))
+            }
+        }
+    }
+
+    @Test func fingersMoveTheCamera() throws {
+        let start = OrbitCamera(framing: try FixtureCatalog().room("living-rect"), aspect: 1)
+        var camera = start
+        camera.orbit(x: 0, y: 10_000)
+        #expect(camera.pitch == 89)
+        camera.orbit(x: 0, y: -10_000)
+        #expect(camera.pitch == 5)
+        camera = start
+        camera.zoom(by: 2)
+        #expect(abs(camera.distance - start.distance / 2) < 1e-9)
+        camera.zoom(by: 1e9)
+        #expect(camera.distance == 0.5)
+        // Two fingers to the right bring what is at the left into the middle: the target moves to the camera's left.
+        camera = start
+        camera.yaw = 0
+        camera.pan(x: 50, y: 0, viewHeight: 500)
+        #expect(camera.target.x < start.target.x)
+        #expect(camera.target.y == start.target.y && camera.target.z == start.target.z)
+    }
+
+    /// The walls on the camera's side are left out, all four from the middle of the room stay, and so do all from above.
+    @Test func onlyTheWallsInTheWayAreLeftOut() throws {
+        let room = try FixtureCatalog().room("living-rect")
+        var camera = OrbitCamera(framing: room, aspect: 1)
+        camera.yaw = 0
+        let center = camera.target
+        let south = room.walls.map { Float(($0.start.z + $0.end.z) / 2) > center.z && $0.start.z == $0.end.z }
+        #expect(south.filter { $0 }.count == 1)
+        #expect(camera.isOutside(wallsOf: room) == south)
+        camera.yaw = 45
+        #expect(camera.isOutside(wallsOf: room).filter { $0 }.count == 2)
+        camera.zoom(by: 1e9)
+        #expect(!camera.isOutside(wallsOf: room).contains(true))
+    }
+
+    /// A file still in iCloud and the folder it is in are spelled two ways, and are the same.
+    @Test func aPathIsComparedWithoutPrivate() {
+        let long = URL(filePath: "/private/var/mobile/Made-up/house.json")
+        #expect(PathKey.of(long) == "/var/mobile/Made-up/house.json")
+        #expect(PathKey.of(URL(filePath: "/var/mobile/Made-up/", directoryHint: .isDirectory)) == "/var/mobile/Made-up")
+        #expect(HouseIndex.needed(among: [long], of: URL(filePath: "/var/mobile/Made-up")) == [long])
+    }
+
+    @Test func onlyWhatThePhoneReadsIsFetched() {
+        let house = URL(filePath: "/made-up")
+        let read = [
+            "house.json", "den.atelier/project.json", "den.atelier/room.json", "den.atelier/designs/good.json",
+            "pieces/catalog.json", "imports/a/import.json",
+        ]
+        let left = [
+            "house 2.json", "den.atelier/room-before-a.json", "designer/run.json", "imports/a/capture.json",
+            "den.atelier/captures/scan.json", "pieces/models/chair.usdz",
+        ]
+        let files = (read + left).map { house.appending(path: $0) }
+        #expect(HouseIndex.needed(among: files, of: house) == Array(files.prefix(read.count)))
+        #expect(HouseIndex.houses(among: [house.appending(path: ".Trash/Old/house.json")]).isEmpty)
+    }
+
+    @Test func aPlanFillsAPhonesView() throws {
+        let catalog = try FixtureCatalog()
+        let open = OpenRoom(
+            house: URL(filePath: "/made-up"), slug: "living-rect", name: "Living", variant: "good", variants: ["good"],
+            activeVariant: "good", room: try catalog.room("living-rect"),
+            layout: try catalog.layout(room: "living-rect", variant: "good"), pieces: [])
+        let plan = DrawnPlan(open, in: CGSize(width: 390, height: 640))
+        let region = try #require(plan.region)
+        #expect(plan.scene.textScale > 1)
+        #expect(region.maxX - region.minX > 100)
+        // A view not laid out yet builds a plan at the plain size rather than failing.
+        #expect(DrawnPlan(open, in: .zero).scene.textScale == 1)
+    }
+}
+
+/// The phone only looks: nothing in its sources names a call that writes to the house (decision 1467).
+struct PhoneGuardTests {
+    @Test func nothingWritesToTheHouse() throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let writers = [
+            "openOrCreate(", "addRoom(", ".rename(", "moveRoom(", "removeRoom(", ".save(", "addVariant(",
+            "setActiveVariant(", "removeVariant(", "replaceRoom(", "updateRoom(", "setRoomType(", "HistoryEntry",
+            "attachModel(", "setSurfaceImage(", "setStyleChoice(", "setJudgedStyle(", "ProjectStore.create(",
+            "coordinateWriting(", "FixtureHouse", "evictUbiquitousItem", "setUbiquitous(",
+        ]
+        var found: [String] = []
+        var read = 0
+        for folder in ["Sources/AtelierPhoneKit", "Apps/AtelierPhone/Sources"] {
+            let files = FileManager.default.enumerator(
+                at: root.appending(path: folder), includingPropertiesForKeys: nil)
+            while let url = files?.nextObject() as? URL {
+                guard url.pathExtension == "swift" else { continue }
+                read += 1
+                let text = try String(contentsOf: url, encoding: .utf8)
+                found += writers.filter(text.contains).map { "\(url.lastPathComponent): \($0)" }
+            }
+        }
+        #expect(read > 8)
+        #expect(found.isEmpty, "\(found)")
+    }
+}
