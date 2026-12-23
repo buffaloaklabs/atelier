@@ -159,7 +159,7 @@
 
         /// Adds the closet that is the plan's found room `foundIndex` or leaves it out, and reads the review again.
         func setRoomUpdateCloset(_ foundIndex: Int, included: Bool) {
-            chooseForClosets { $0.closets[foundIndex] = included }
+            choose { $0.closets[foundIndex] = included }
         }
 
         /// Takes a closet gone from the plan, or with no place in the updated room, out or keeps it, and reads the review
@@ -167,19 +167,24 @@
         /// closet as it was (decision 1465).
         func setRoomUpdateClosetRemoval(_ closetID: String, removed: Bool) {
             let shown = roomUpdate?.review?.plan.closetRemovalDefaults[closetID]
-            chooseForClosets { $0.closetRemovals[closetID] = removed == shown ? nil : removed }
+            choose { $0.closetRemovals[closetID] = removed == shown ? nil : removed }
         }
 
         /// Keeps the owner's shape of a closet over MagicPlan's, or not, and reads the review again.
         func setRoomUpdateKeepsShape(_ closetID: String, _ keepsOld: Bool) {
-            chooseForClosets { $0.keepOldShape[closetID] = keepsOld }
+            choose { $0.keepOldShape[closetID] = keepsOld }
         }
 
-        /// Makes a choice about the closets of the review shown. Nothing while it is being read again or the update is
-        /// being written, when its controls are off.
-        private func chooseForClosets(_ choose: (inout RoomUpdateChoices) -> Void) {
+        /// Keeps the owner's floor over MagicPlan's, or not, and reads the review again. The default is no choice.
+        func setRoomUpdateKeepsFloor(_ keepsOld: Bool) {
+            choose { $0.keepOldFloor = keepsOld == FloorConflict.keepsOldByDefault ? nil : keepsOld }
+        }
+
+        /// Makes a choice about the floor or the closets of the review shown. Nothing while it is being read again or
+        /// the update is being written, when its controls are off.
+        private func choose(_ change: (inout RoomUpdateChoices) -> Void) {
             guard let state = roomUpdate, state.review != nil, !state.isChecking, !isAnswering else { return }
-            choose(&roomUpdate!.choices)
+            change(&roomUpdate!.choices)
             readRoomUpdate()
         }
 

@@ -1,10 +1,10 @@
 import AtelierCore
 import Foundation
 
-/// What the owner decides on a room update's review (decisions 1043, 1052, 1375, 1458, 1460 and 1461): for each
-/// conflicting value and closet shape, whether to keep theirs, where they changed the default; which proposed features and
-/// new closets to bring in; and which features gone from the plan and which closets to take out. Empty means every
-/// default.
+/// What the owner decides on a room update's review (decisions 1043, 1052, 1375, 1388, 1458, 1460 and 1461): for each
+/// conflicting value, floor and closet shape, whether to keep theirs, where they changed the default; which proposed
+/// features and new closets to bring in; and which features gone from the plan and which closets to take out. Empty
+/// means every default.
 public struct RoomUpdateChoices: Sendable, Equatable {
     /// A value, by the updated room's IDs, to whether the owner's old value is kept over MagicPlan's new one.
     public var keepOld: [UnconfirmedValue: Bool]
@@ -17,6 +17,8 @@ public struct RoomUpdateChoices: Sendable, Equatable {
     public var gone: GoneFeatures
     /// A closet's ID to whether the owner's shape is kept over MagicPlan's, where the owner changed the default.
     public var keepOldShape: [String: Bool]
+    /// Whether the owner's floor is kept over MagicPlan's, where the owner changed the default (decision 1388).
+    public var keepOldFloor: Bool?
     /// The ID of a closet gone from the plan, or of one with no place in the updated room, to whether it is taken out
     /// (decisions 1459 and 1461). It does nothing to any other closet.
     public var closetRemovals: [String: Bool]
@@ -46,10 +48,11 @@ public struct RoomUpdateChoices: Sendable, Equatable {
         keepOld: [UnconfirmedValue: Bool] = [:], features: [String: Bool] = [:], removals: [String: Bool] = [:],
         gone: GoneFeatures = .removeUnlessRedrawn, keepOldShape: [String: Bool] = [:],
         closetRemovals: [String: Bool] = [:], closets: [Int: Bool] = [:], bringsClosets: Bool = true,
-        bringsClosetsLeftOut: Bool = false
+        bringsClosetsLeftOut: Bool = false, keepOldFloor: Bool? = nil
     ) {
         self.gone = gone
         self.keepOldShape = keepOldShape
+        self.keepOldFloor = keepOldFloor
         self.closetRemovals = closetRemovals
         self.closets = closets
         self.bringsClosets = bringsClosets
@@ -264,6 +267,10 @@ public struct RoomUpdatePlan: Sendable {
     public var closetRemovalDefaults: [String: Bool] = [:]
     /// The found rooms to record as closets of the updated room.
     var attachments: [PlannedAttachment] = []
+    /// MagicPlan's floor taken, and what it replaces (decision 1388); `nil` when the floor stays as it was.
+    public var floorChange: FloorChange?
+    public var floorConflict: FloorConflict?
+    /// "floor", when the room's own is kept, "walls", then each wall whose finish is.
     public var finishesCarried: [String]
     public var finishesDropped: [DroppedAnswer]
     /// The values still to measure on the updated room, by its IDs.
@@ -555,24 +562,26 @@ public struct RoomUpdatePlan: Sendable {
             }
         }
 
-        // Finishes (decision 1044, amending 769).
+        // Finishes (decision 1044, amending 769): the floor by its own rules (decision 1388), then the walls', which
+        // MagicPlan never gives.
         var finishesCarried: [String] = []
         var finishesDropped: [DroppedAnswer] = []
-        if let surfaces = old.surfaces {
-            var kept = RoomSurfaces(floor: surfaces.floor, walls: surfaces.walls)
-            if surfaces.floor != nil { finishesCarried.append("floor") }
-            if surfaces.walls != nil { finishesCarried.append("walls") }
-            for entry in surfaces.wallFinishes {
-                if correspondence.isOneToOne(entry.wallID) {
-                    kept.wallFinishes.append(entry)
-                    finishesCarried.append(entry.wallID)
-                } else {
-                    finishesDropped.append(
-                        DroppedAnswer(what: "\(entry.wallID)'s finish", why: wallFate(entry.wallID, correspondence)))
-                }
+        let floor = FloorUpdate.settle(
+            old: old.surfaces?.floor, new: room.surfaces?.floor, was: previousImport?.room.surfaces?.floor,
+            keepOld: choices.keepOldFloor)
+        var surfaces = RoomSurfaces(floor: floor.floor, walls: old.surfaces?.walls)
+        if surfaces.floor != nil && floor.change == nil { finishesCarried.append("floor") }
+        if surfaces.walls != nil { finishesCarried.append("walls") }
+        for entry in old.surfaces?.wallFinishes ?? [] {
+            if correspondence.isOneToOne(entry.wallID) {
+                surfaces.wallFinishes.append(entry)
+                finishesCarried.append(entry.wallID)
+            } else {
+                finishesDropped.append(
+                    DroppedAnswer(what: "\(entry.wallID)'s finish", why: wallFate(entry.wallID, correspondence)))
             }
-            room.surfaces = kept.isEmpty ? nil : kept.sorted(by: room.walls)
         }
+        room.surfaces = surfaces.isEmpty ? nil : surfaces.sorted(by: room.walls)
 
         // Fixed features (decisions 1045 and 1375), under the ceiling settled above. One may be called `closet-<n>` too.
         let features = FeatureUpdate.make(
@@ -611,7 +620,8 @@ public struct RoomUpdatePlan: Sendable {
             closetProposals: closets.proposals, leavesNoWayIn: leavesNoWayIn,
             closetConflicts: closets.shapeConflicts, goneClosets: closets.gone,
             closetRemovalDefaults: closets.removalDefaults, attachments: closets.attachments,
-            finishesCarried: finishesCarried, finishesDropped: finishesDropped, unconfirmed: unconfirmed,
+            floorChange: floor.change, floorConflict: floor.conflict, finishesCarried: finishesCarried,
+            finishesDropped: finishesDropped, unconfirmed: unconfirmed,
             magicPlanProposals: magicPlanProposals,
             openingAgreement: OpeningAgreement.of(
                 old: old, correspondence: correspondence, keeping: Set(handAdded.kept)))

@@ -85,6 +85,42 @@
             #expect(model.roomUpdate?.review?.plan.room.ceilingHeight == ceiling.old)
         }
 
+        /// The owner's floor stands until they choose MagicPlan's; choosing theirs again leaves no choice (decision
+        /// 1388).
+        @Test func theFloorsChoiceReachesTheReview() async throws {
+            let (model, slug) = try await importing()
+            let slate = SurfaceFinish(kind: .tile, name: "Made-up Slate", source: .lab)
+            let store = try house.store(forRoom: slug)
+            let room = try store.room()
+            let answer = RoomAnswer.surfaces(RoomSurfaces(floor: slate))
+            try store.replaceRoom(
+                with: try room.answering(answer), expecting: room,
+                recording: HistoryEntry(timestamp: Date(), variant: "main", roomAnswer: answer, actor: .user))
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            // Nothing to choose until the review is read.
+            model.setRoomUpdateKeepsFloor(false)
+            #expect(model.roomUpdate?.choices == .defaults)
+            await model.waitForRoomUpdate()
+            var plan = try plan(model)
+            #expect(plan.floorConflict?.keepsOld == true && plan.room.surfaces?.floor == slate)
+            let host = NSHostingView(rootView: RoomUpdateSheet(model: model, state: try #require(model.roomUpdate)))
+            host.frame = CGRect(x: 0, y: 0, width: 560, height: 700)
+            host.layoutSubtreeIfNeeded()
+            #expect(RoomUpdateText.finishesWithoutChoice(plan) == ["carried: floor"])
+
+            model.setRoomUpdateKeepsFloor(false)
+            await model.waitForRoomUpdate()
+            plan = try self.plan(model)
+            #expect(plan.floorConflict?.keepsOld == false)
+            #expect(plan.room.surfaces?.floor == MagicPlanFloorTypes.finish(for: "Hardwood"))
+            #expect(RoomUpdateText.finishesWithoutChoice(plan).isEmpty)
+
+            model.setRoomUpdateKeepsFloor(true)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.choices == .defaults)
+            #expect(try self.plan(model).room.surfaces?.floor == slate)
+        }
+
         @Test func anUncheckedRemovalReachesTheReview() async throws {
             let folder = try temporaryDirectory()
             let pair = try SyntheticMagicPlanUpdate.pair(

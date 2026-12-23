@@ -56,8 +56,19 @@ public enum FinishText {
     /// A room's floor as MagicPlan gave it: "Floor: wood, from MagicPlan's 'Hardwood'" (decision 1387); `nil` for a floor
     /// a person chose, or none.
     public static func importedFloor(_ finish: SurfaceFinish?) -> String? {
-        guard let finish, let word = magicPlanWord(finish) else { return nil }
-        return "Floor: \(kind(finish.kind).lowercased()), from MagicPlan's '\(word)'"
+        finish.flatMap(fromMagicPlan).map { "Floor: \($0)" }
+    }
+
+    /// "wood, from MagicPlan's 'Hardwood'"; `nil` for a finish that is not MagicPlan's.
+    static func fromMagicPlan(_ finish: SurfaceFinish) -> String? {
+        magicPlanWord(finish).map { "\(kind(finish.kind).lowercased()), from MagicPlan's '\($0)'" }
+    }
+
+    /// A finish in a sentence, by its kind and its name or MagicPlan's word: "wood, White oak", "tile, MagicPlan's
+    /// 'Tile'" or "paint".
+    static func inWords(_ finish: SurfaceFinish) -> String {
+        let label = magicPlanWord(finish).map { "MagicPlan's '\($0)'" } ?? finish.name
+        return kind(finish.kind).lowercased() + (label.map { ", \($0)" } ?? "")
     }
 
     /// Beside a chip whose finish has no color, so its kind's stands in (decision 1387); `nil` for one that has.
@@ -66,7 +77,8 @@ public enum FinishText {
         return "Drawn in the kind's usual color, not a color anyone gave."
     }
 
-    private static func magicPlanWord(_ finish: SurfaceFinish) -> String? {
+    /// MagicPlan's word for a floor type still as it gave it; `nil` for any other finish.
+    static func magicPlanWord(_ finish: SurfaceFinish) -> String? {
         guard case .imported(.magicPlan, let word) = finish.source else { return nil }
         return word
     }
