@@ -606,6 +606,35 @@
             #expect(rows.filter { $0.title.contains("Made-up Pantry") }.count == 1, "\(rows)")
         }
 
+        /// `--update-from` over the made-up suite: a closet drawn at launch and the suite's own layouts, in place of the
+        /// living room's (decision 1466).
+        @Test func aLaunchReviewsTheSuitesClosets() async throws {
+            let folder = try temporaryDirectory()
+            let pair = SyntheticMagicPlanUpdate.closetPair()
+            let before = folder.appending(path: "before")
+            let after = folder.appending(path: "after")
+            try pair.before.write(to: before)
+            try pair.after.write(to: after)
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", house.url.path, "--import", before.path, "--add-found", "0=Made-up-Suite",
+                "--update-from", after.path,
+            ])
+            let model = StudioModel(house: house, playbook: nil)
+            await model.importFile(at: before)
+            await StudioLaunch.addFound(options, model: model)
+            let slug = try #require(model.annotation?.slug)
+            await StudioLaunch.reviewUpdate(from: after, options, model: model)
+            #expect(try house.store(forRoom: slug).manifest().variants.map(\.name).suffix(2) == ["good", "coats"])
+            let review = try #require(model.roomUpdate?.review)
+            #expect(review.canApply && model.notice == nil)
+            #expect(RoomUpdateText.newClosets(review.plan).map(\.isAdded) == [true])
+            #expect(
+                RoomUpdateText.closetRemovals(review.plan).map(\.closetID)
+                    == [try closetID("Made-up Coat Closet", in: model)])
+            #expect(RoomUpdateText.closetRemovals(review.plan).map(\.isRemoved) == [false])
+            #expect(review.plan.closets.contains(.unchanged(closetID: try closetID("Made-up Cedar Closet", in: model))))
+        }
+
         /// The sheet over the suite's review, with each control, and with a closet that stops the update.
         @Test func theClosetsSectionCompiles() async throws {
             func layOut(_ model: StudioModel) throws {
