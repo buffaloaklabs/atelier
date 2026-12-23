@@ -31,6 +31,8 @@ struct StudioImportTests {
 
     /// The module a line imports, whatever its attributes, access level, kind or indentation; `nil` for any other line.
     private func importedModule(_ line: String) -> String? {
+        // Matching every line of the target's sources took most of this suite's time; few lines hold the word.
+        guard line.contains("import") else { return nil }
         let pattern =
             /^(@\w+(\([^)]*\))?\s+)*((public|package|internal|fileprivate|private)\s+)?import\s+((struct|class|enum|protocol|func|var|let|typealias)\s+)?([A-Za-z_]\w*)/
         let trimmed = line.drop { $0.isWhitespace }
