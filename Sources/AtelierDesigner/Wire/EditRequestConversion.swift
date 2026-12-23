@@ -170,8 +170,8 @@ public enum EditRequestConversion {
         }
 
         /// `edit` when what it changes is no item of the layout but built into the room, under the name the model gave,
-        /// for the resolver to refuse in words or to ask about (decision 1368); `nil` for any other. Its lengths and other words are not
-        /// read and what is missing takes a default, since none of it is used.
+        /// for the resolver to refuse in words or to ask about (decision 1368); `nil` for any other. Its lengths and other
+        /// words are not read and what is missing takes a default, since none of it is used.
         private func builtInEdit(_ edit: EditWire) -> RequestedEdit? {
             let named = edit.type == "tryAlternative" && edit.scope == "item" ? edit.scopeID : edit.itemID
             guard let named, !layout.items.contains(where: { $0.id == named || $0.id == Self.normalized(named) }),

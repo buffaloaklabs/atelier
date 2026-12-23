@@ -69,11 +69,19 @@ struct BuiltInNamesTests {
         ("Kitchen island", FurnitureKind.sideboard, "the island", true),
         ("Kitchen island", .sideboard, "island-1", false),
         ("Kitchen island", .sideboard, "the built-in island", false),
-        ("Kitchen island cart", .other, "the island", false),
+        ("Kitchen island cart", .other, "the island", true),
+        ("Kitchen island cart", .other, "the kitchen island", true), ("Islander chair", .armchair, "the island", false),
         ("China cabinet", .sideboard, "the cabinet", true), ("China cabinet", .sideboard, "base cabinets", false),
         ("TV stand", .tvStand, "cabinets", false), ("Billy", .bookshelf, "the shelves", true),
         ("Metal rack", .shelvingUnit, "shelving", true), ("Metal rack", .shelvingUnit, "built-in shelves", false),
-        ("Billy", .bookshelf, "cabinets", false), ("Counter stool", .diningChair, "the counter", false),
+        ("Billy", .bookshelf, "cabinets", false), ("Counter stool", .diningChair, "the counter", true),
+        ("China cabinet", .sideboard, "the pantry and the cabinet", true),
+        ("China cabinet", .sideboard, "tallCabinet-1, the island and the cabinet", true),
+        ("China cabinet", .sideboard, "the pantry and the island", false),
+        ("China cabinet", .sideboard, "baseCabinet-1 and tallCabinet-1", false),
+        ("China cabinet", .sideboard, "baseCabinet-1 to baseCabinet-4", false),
+        ("Billy", .bookshelf, "the island and the built-in shelves", false),
+        ("China cabinet", .sideboard, "the cabinet and the fireplace", false),
     ]
 
     @Test(arguments: lookAlikes)

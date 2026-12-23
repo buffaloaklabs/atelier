@@ -102,11 +102,15 @@ struct ConversationCabinetryTests {
     /// either by its ID is read.
     private static let lookAlikes: [(String, FurnitureKind, String, String?)] = [
         ("Kitchen island", FurnitureKind.sideboard, "the island", "island-1"),
-        ("China cabinet", .sideboard, "the pantry and the cabinet", nil),
+        (
+            "China cabinet", .sideboard, "the pantry and the cabinet",
+            "baseCabinet-1, baseCabinet-2, baseCabinet-3 and 5 more cabinets"
+        ),
         ("China cabinet", .sideboard, "cabinet", "baseCabinet-1, baseCabinet-2, baseCabinet-3 and 5 more cabinets"),
-        ("TV stand", .tvStand, "the island", nil), ("Kitchen island cart", .other, "the island", nil),
+        ("TV stand", .tvStand, "the island", nil), ("Kitchen island cart", .other, "the island", "island-1"),
         ("Made-up bookshelf", .bookshelf, "the shelves", "shelving-1"),
         ("Made-up shelving unit", .shelvingUnit, "shelf", "shelving-1"),
+        ("Made-up bookshelf", .bookshelf, "the built-in shelves", nil),
     ]
 
     @Test(arguments: lookAlikes)
@@ -251,6 +255,9 @@ struct ConversationCabinetryTests {
             #expect(on.notes.isEmpty && !on.report.isValid)
             #expect(try stoodOn(by: "plant-1", in: on.layout, context) == ["island-1"])
         }
+        // Its back edge crosses the island's side on the way, which does not stop it either.
+        let across = try await onlyProposal([.move(itemID: "plant-1", direction: .right, distance: 0.3)], in: context)
+        #expect(abs(try #require(across.layout.item("plant-1")).position.x - 2.1) < 1e-9 && across.notes.isEmpty)
     }
 
     /// An overlap the owner ignored stays ignored after a small move that makes it no worse, and another cabinet still

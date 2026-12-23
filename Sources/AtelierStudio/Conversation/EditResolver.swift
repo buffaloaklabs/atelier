@@ -7,8 +7,8 @@ import Foundation
 ///
 /// An item standing in one of the room's closets takes the direct edits where it stands, held to the closet's own walls
 /// and size, and a swap in place, whose repair may move what stands in the same closet. No search takes an item into a
-/// closet or out of one, and no move crosses a closet's wall (`crossesAClosetsWall`). So `EditApplier` is always given `placesInClosets`, as `EditSession` gives it for a step with a
-/// request (decision 1219).
+/// closet or out of one, and no move crosses a closet's wall (`crossesAClosetsWall`). So `EditApplier` is always given
+/// `placesInClosets`, as `EditSession` gives it for a step with a request (decision 1219).
 ///
 /// A cabinet, a fireplace and any other built-in is a fixed feature of the room, not an item: an edit of one is refused
 /// in words that name it, or asked about when an item may be meant, and a move stops at a cabinet standing on the floor

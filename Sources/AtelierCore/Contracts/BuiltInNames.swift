@@ -16,20 +16,16 @@ extension Room {
 
 extension Layout {
     /// The items `text` may mean as well as the built-ins of `room` it names (decision 1368): those whose own name or ID
-    /// reads the same ("Kitchen island" for "the island") or ends in the same words ("China cabinet" for "the
-    /// cabinet"), and for a name of shelves every bookshelf and shelving unit. None when `text` names no built-in, gives
-    /// their IDs or says "built-in".
+    /// holds the built-in's words as whole words ("Kitchen island" and "Kitchen island cart" for "the island", "China
+    /// cabinet" for "the cabinet") or stands for the same kinds, and for a name of shelves every bookshelf and shelving
+    /// unit. A list ("the pantry and the cabinet") may mean what any of its names may. None for a name that is no
+    /// built-in's, is one's ID or says "built-in".
     public func items(alsoNamed text: String, in room: Room) -> [PlacedItem] {
-        let name = BuiltInName(text)
-        guard !name.saysBuiltIn, let kinds = name.kinds, !room.builtIns(named: text).isEmpty,
-            !room.fixedFeatures.contains(where: { BuiltInName($0.id) == name })
-        else { return [] }
-        return items.filter { item in
-            if kinds == [.shelving], item.kind == .bookshelf || item.kind == .shelvingUnit { return true }
-            return [item.name, item.id].map { BuiltInName($0).withoutNumber }.contains { own in
-                own.kinds == kinds || own.words.suffix(name.words.count) == name.words[...]
-            }
+        guard !room.builtIns(named: text).isEmpty else { return [] }
+        let names = BuiltInName.names(in: text).filter { name in
+            !name.saysBuiltIn && name.kinds != nil && !room.fixedFeatures.contains { BuiltInName($0.id) == name }
         }
+        return items.filter { item in names.contains { $0.mayMean(item) } }
     }
 }
 
@@ -74,14 +70,35 @@ private struct BuiltInName: Equatable {
         let name = BuiltInName(text)
         if let one = features.first(where: { BuiltInName($0.id) == name }) { return [one] }
         if let kinds = name.kinds { return features.filter { kinds.contains($0.kind) } }
-        let parts = text.replacingOccurrences(of: " and ", with: ",", options: .caseInsensitive)
-            .split(separator: ",").map(String.init)
-            .filter { !$0.allSatisfy(\.isWhitespace) }
+        let parts = parts(of: text)
         if parts.count > 1 {
             let each = parts.map { Self.features(named: $0, among: features) }
             return each.contains(where: \.isEmpty) ? [] : each.flatMap { $0 }
         }
         return range(text, among: features)
+    }
+
+    /// The names `text` holds: itself when it is one, else each of its list.
+    static func names(in text: String) -> [BuiltInName] {
+        let name = BuiltInName(text)
+        return name.kinds == nil ? parts(of: text).map { BuiltInName($0) } : [name]
+    }
+
+    /// "a, b and c" → "a", "b", "c".
+    private static func parts(of text: String) -> [String] {
+        text.replacingOccurrences(of: " and ", with: ",", options: .caseInsensitive)
+            .split(separator: ",").map(String.init)
+            .filter { !$0.allSatisfy(\.isWhitespace) }
+    }
+
+    /// Whether this name may mean `item`, as `Layout.items(alsoNamed:in:)` says.
+    func mayMean(_ item: PlacedItem) -> Bool {
+        guard let kinds else { return false }
+        if kinds == [.shelving], item.kind == .bookshelf || item.kind == .shelvingUnit { return true }
+        return [item.name, item.id].map { BuiltInName($0).withoutNumber }.contains { own in
+            own.kinds == kinds
+                || own.words.indices.contains { own.words[$0...].starts(with: words) }
+        }
     }
 
     /// The features numbered from the first ID to the last in "a-1 to a-4".
