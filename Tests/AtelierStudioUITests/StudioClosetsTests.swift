@@ -768,7 +768,9 @@
             layOut(StudioWindow(model: model))
             let session = try #require(model.session)
             layOut(ClosetsList(room: session.room.room, layout: session.layout) { _ in })
-            let contents = HouseClosetAttach.Contents(layouts: 2, items: 5)
+            let contents = HouseClosetAttach.Contents(
+                layouts: 2, items: 5,
+                finishes: RoomSurfaces(floor: SurfaceFinish(kind: .wood, name: "White oak", source: .lab)))
             layOut(
                 ClosetAttachSheet(
                     model: model,

@@ -277,6 +277,12 @@
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if let finishes = ClosetText.finishesNotKept(request.contents.finishes) {
+                        Text(finishes)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let inPlan = request.planBuiltIns {
                         Text(inPlan)
                             .font(.caption)
