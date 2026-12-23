@@ -32,6 +32,7 @@ let package = Package(
         .library(name: "AtelierPluginHost", targets: ["AtelierPluginHost"]),
         .library(name: "DrawingRoomLink", targets: ["DrawingRoomLink"]),
         .library(name: "AtelierVisionKit", targets: ["AtelierVisionKit"]),
+        .library(name: "AtelierPhoneKit", targets: ["AtelierPhoneKit"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
@@ -125,6 +126,11 @@ let package = Package(
         // macOS only: the studio's SwiftUI views and model, over AtelierStudio; its sources sit inside `#if os(macOS)`.
         // `AtelierUSD` for `PieceModelCheck`, a piece's model measured against its size.
         .target(name: "AtelierStudioUI", dependencies: ["AtelierStudio", "AtelierUSD"]),
+        // The iPhone and iPad app's logic and its plan view (decision 1467): the house found in iCloud and read, never
+        // written. `AtelierStudioUI` for the plan's painter and colors, the only files of it not macOS only; RealityKit
+        // and touches stay in `Apps/AtelierPhone`.
+        .target(
+            name: "AtelierPhoneKit", dependencies: ["AtelierCore", "AtelierStudio", "AtelierUSD", "AtelierStudioUI"]),
         // macOS only, its sources inside `#if os(macOS)`: what connects the studio to the models and the ledger. The
         // views see only `AtelierStudio`'s protocols, so `AtelierStudioUI` links no model (decision 310).
         .target(
@@ -151,6 +157,8 @@ let package = Package(
         .testTarget(name: "DrawingRoomLinkTests", dependencies: ["DrawingRoomLink", "AtelierCore"]),
         .testTarget(
             name: "AtelierVisionKitTests", dependencies: ["AtelierVisionKit", "DrawingRoomLink", "AtelierCore"]),
+        .testTarget(
+            name: "AtelierPhoneKitTests", dependencies: ["AtelierPhoneKit", "AtelierStudio", "AtelierUSD", "AtelierCore"]),
         .testTarget(
             name: "AtelierListingTests",
             dependencies: ["AtelierListing", "AtelierStudio", "AtelierUSD", "AtelierEvals"],

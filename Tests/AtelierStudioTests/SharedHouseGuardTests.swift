@@ -7,7 +7,7 @@ import Testing
 struct SharedHouseGuardTests {
     static let forbidden = [
         "SystemCloudFiles" + "(", "SystemFileCoordinator" + "(", "SystemHouseWatcher" + "(",
-        "SystemAppCloudContainer" + "(", "forUbiquityContainerIdentifier" + ":",
+        "SystemAppCloudContainer" + "(", "CloudHouseSource" + "(", "forUbiquityContainerIdentifier" + ":",
     ]
 
     @Test func noTestNamesALiveCloudOrCoordinator() throws {

@@ -3,7 +3,7 @@ import Testing
 
 /// The anchored viewer's guards (decision 523): no test reaches the network, ARKit or a headset; Network is imported
 /// only in `DrawingRoomLink/Live/`, Security in the link only by its Keychain store, ARKit only by the visionOS app,
-/// RealityKit only by Object Capture and the visionOS app; and the link and the vision kit import only their modules.
+/// RealityKit only by Object Capture, the visionOS app and the iPhone app; and the link and the vision kit import only their modules.
 /// Every forbidden string is built from pieces, so the guards do not catch themselves, and this file is left out of
 /// the scans. The rules for folders that do not exist yet pass until they do.
 struct AnchoredViewerGuardTests {
@@ -116,6 +116,7 @@ struct AnchoredViewerGuardTests {
             Self.imports(of: $0.text).contains("RealityKit")
                 && !$0.path.hasPrefix("Sources/AtelierObject" + "Capture/")
                 && !$0.path.hasPrefix("Apps/AtelierVision/Sources/")
+                && !$0.path.hasPrefix("Apps/AtelierPhone/Sources/")
         }
         #expect(outside.isEmpty, "\(outside.map(\.path))")
     }

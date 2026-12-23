@@ -1269,6 +1269,16 @@ headset measures never changes the design. The owner's check is steps 23 to 37 o
   active ghost adds its numbered marks, its card and its model while far. The viewer's own pieces are hidden, not taken
   down, until Done.
 
+## The iPhone and iPad app
+
+`Apps/AtelierPhone` is Drawing Room for iPhone and iPad: it finds the house in Drawing Room's iCloud Drive folder and shows its rooms as plans and in 3D, read-only (decisions 1467 to 1469). `AtelierPhoneKit` holds everything but the views:
+
+- **`HouseSource`** is where houses and files come from. `CloudHouseSource` lists the iCloud folder with an `NSMetadataQuery` and downloads each file asked for whose copy is not current; `FolderHouseSource` is a plain folder, for tests and the simulator.
+- **`HouseIndex`** is the house's name and its rooms by floor, as `SidebarGroups` groups them, and **`OpenRoom`** one layout of one room with the pieces it names. Both are read through `House`, `ProjectStore` and `PieceCatalog`.
+- **`PhoneModel`** is the app's state: it fetches the house's JSON, opens the room's active layout or the one picked, reads again when a file changes, and exports the 3D scene while 3D shows.
+- **`PlanView`** draws the plan with the studio's `PlanCanvas`, at a text scale chosen for the view (`PlanTextScale`), and `PlanZoom` is its zoom and pan.
+- **`RoomScene`** is the room exported with `USDExporter`, without a ceiling, to a temporary folder; `OrbitCamera` is the camera the fingers move. The app draws the scene with RealityKit, without the walls between the camera and the room (decision 1470).
+
 ## Key design decisions
 
 - **One coordinate frame.** Core, the model-facing types and RealityKit share one frame, so there is no conversion layer to get wrong.

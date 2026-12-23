@@ -1,0 +1,41 @@
+import AtelierCore
+import AtelierStudio
+import AtelierUSD
+import Foundation
+
+/// A room exported for the 3D view: the Mac's own USDZ export (decision 1469), without a ceiling, in a temporary file.
+public struct RoomScene: Sendable, Equatable {
+    public var file: URL
+    /// What is drawn plainly, and why: a line each.
+    public var notes: [String]
+    /// The room as exported, which frames the camera.
+    public var room: Room
+    /// The house, room and layout shown, so a change to a layout keeps the camera and another room does not.
+    public var key: String
+
+    /// The scene's name for each wall, in the room's order.
+    public var wallNames: [String] { USDExporter.wallNames(of: room) }
+
+    /// Writes `open` to a new file in `folder`, its models and images those that are on this device; `missing` holds
+    /// the files that could not be fetched, whose surfaces and pieces are drawn plainly.
+    static func write(_ open: OpenRoom, missing: [URL], in folder: URL) throws -> RoomScene {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let house = try House.open(at: open.house)
+        let absent = Set(missing.map(\.lastPathComponent))
+        let (models, modelNotes) = VisionExport.pieceModels(for: open.layout, in: PieceCatalog(house: house))
+        let images = VisionExport.surfaceImages(
+            room: open.room, layout: open.layout, pieces: open.pieces, library: SurfaceImageLibrary(house: house))
+        // A file iCloud has not delivered may still be listed, and reading it would block until it arrives.
+        let here = models.filter { !absent.contains($0.value.lastPathComponent) }
+        let options = USDExportOptions(
+            includeCeiling: false, wallOpacity: 1, pieceModels: here,
+            imageFiles: images.files.filter { !absent.contains($0.key) }, pieceImages: images.pieceImages)
+        let file = folder.appending(path: "room-\(UUID().uuidString).usdz")
+        let result = try USDExporter.export(room: open.room, layout: open.layout, to: file, options: options)
+        let boxes = open.pieces.filter { models[$0.id] != nil && here[$0.id] == nil }
+            .map { "\($0.name) is drawn as a box: its model has not arrived from iCloud." }
+        return RoomScene(
+            file: file, notes: boxes + modelNotes + result.notes, room: open.room,
+            key: "\(open.house.path)|\(open.slug)|\(open.variant)")
+    }
+}
