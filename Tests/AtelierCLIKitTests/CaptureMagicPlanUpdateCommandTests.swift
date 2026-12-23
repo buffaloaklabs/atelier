@@ -276,4 +276,206 @@ struct CaptureMagicPlanUpdateCommandTests {
         try taken.run()
         #expect(abs(try otherHouse.store(forRoom: otherSlug).room().ceilingHeight - earlier - 0.05) < 1e-9)
     }
+
+    // MARK: Closets (decision 1464)
+
+    /// A made-up suite's before and after plans, the after one changed by `change`, and a house holding the suite with
+    /// its three closets, changed by `edit`, with the layouts named.
+    private func setUpSuite(
+        layouts: [String] = ["good"], edit: (inout Room) throws -> Void = { _ in },
+        change: (inout SyntheticMagicPlanExport) -> Void = { _ in }
+    ) throws -> (directory: URL, store: ProjectStore) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        var pair = SyntheticMagicPlanUpdate.closetPair()
+        change(&pair.after)
+        try pair.before.write(to: directory.appending(path: "before"))
+        try pair.after.write(to: directory.appending(path: "after"))
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "Made-up House")
+        let library = ImportLibrary(house: house)
+        let record = try library.create(
+            from: directory.appending(path: "before"), at: Date(timeIntervalSince1970: 1_790_000_000))
+        let slug = try library.add(0, of: record.id, name: "Made-up Suite", ceilingHeight: 2.5, roomType: .bedroom).slug
+        let store = try house.store(forRoom: slug)
+        for (name, layout) in SyntheticMagicPlanUpdate.closetLayouts(for: try store.room())
+        where layouts.contains(name) {
+            try store.addVariant(named: name, layout: layout)
+        }
+        var room = try store.room()
+        try edit(&room)
+        room.schemaVersion = room.lowestSchemaVersion
+        try ContractCoding.encoder.encode(try room.validated()).write(to: store.url.appending(path: "room.json"))
+        return (directory, store)
+    }
+
+    private func names(_ store: ProjectStore) throws -> [String?] { (try store.room().closets ?? []).map(\.name) }
+
+    /// How deep the walk-in of the suite is, and its ceiling.
+    private func walkIn(_ store: ProjectStore) throws -> (depth: Double, ceiling: Double) {
+        let closet = try #require(try store.room().closets?.first { $0.name == "Made-up Walk-in" })
+        let zs = closet.outline.map(\.z)
+        return ((zs.max() ?? 0) - (zs.min() ?? 0), closet.ceilingHeight)
+    }
+
+    /// Makes the walk-in `depth` meters deep, as the owner would.
+    private func reshapeWalkIn(_ room: inout Room, depth: Double) throws {
+        var closet = try #require(room.closets?.first { $0.name == "Made-up Walk-in" })
+        let near = closet.outline.map(\.z).max() ?? 0
+        closet.outline = closet.outline.map { $0.z < near - 0.01 ? Vec2(x: $0.x, z: near - depth) : $0 }
+        room = try room.answering(.setCloset(closet))
+    }
+
+    private static let three = ["Made-up Linen Closet", "Made-up Walk-in", "Made-up Coat Closet"]
+    private static let closetHint =
+        "  Run again with --accept-closets to add Made-up Pantry and remove Made-up Coat Closet."
+
+    /// MagicPlan's change to a shape the owner never touched is taken all the same.
+    @Test func anUpdateLeavesNewAndGoneClosetsWithoutTheFlag() throws {
+        let (directory, store) = try setUpSuite()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lines = try printed(directory, [])
+        #expect(try names(store) == Self.three)
+        #expect(abs(try walkIn(store).depth - 2.0) < 1e-4)
+        #expect(lines.last == Self.closetHint, "\(lines)")
+        #expect(!lines.contains { $0.contains("Kept ") })
+        // Both can still be taken up by a later run.
+        _ = try printed(directory, ["--accept-closets"])
+        #expect(try names(store).contains("Made-up Coat Closet") == false)
+    }
+
+    @Test func acceptClosetsAddsAndRemoves() throws {
+        let (directory, store) = try setUpSuite()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lines = try printed(directory, ["--accept-closets"])
+        #expect(try names(store) == ["Made-up Linen Closet", "Made-up Walk-in", "Made-up Pantry"])
+        #expect(try store.room().closets?.last?.id == "closet-4")
+        #expect(lines.contains { $0.contains("Made-up Pantry") && $0.hasSuffix("will be added as closet-4") })
+        #expect(
+            lines.contains {
+                $0.hasSuffix("Made-up Coat Closet is gone from the plan: will be removed; its door stays")
+            }
+        )
+        #expect(!lines.contains { $0.contains("Run again") }, "\(lines)")
+    }
+
+    @Test func acceptClosetsKeepsAClosetWithFurniture() throws {
+        let (directory, store) = try setUpSuite(layouts: ["good", "coats"])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lines = try printed(directory, ["--accept-closets"])
+        #expect(try names(store) == Self.three + ["Made-up Pantry"])
+        #expect(
+            lines.contains {
+                $0.hasSuffix("Made-up Coat Closet is gone from the plan: kept; bookshelf-1 stands in it in coats")
+            }, "\(lines)")
+    }
+
+    @Test func acceptClosetsKeepsAClosetALayoutMayUse() throws {
+        let (directory, store) = try setUpSuite(layouts: ["good", "coats"])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data("made-up damage".utf8).write(to: store.url.appending(path: "designs/coats.json"))
+        let lines = try printed(directory, ["--accept-closets"])
+        #expect(try names(store) == Self.three + ["Made-up Pantry"])
+        #expect(
+            lines.contains {
+                $0.hasSuffix("Made-up Coat Closet is gone from the plan: kept; the layout coats cannot be read")
+            }, "\(lines)")
+    }
+
+    @Test func acceptClosetsKeepsAClosetTheOwnerReshaped() throws {
+        let (directory, store) = try setUpSuite(edit: { room in
+            var closet = try #require(room.closets?.last)
+            let near = closet.outline.map(\.z).max() ?? 0
+            closet.outline = closet.outline.map { $0.z < near - 0.01 ? Vec2(x: $0.x, z: near - 0.75) : $0 }
+            room = try room.answering(.setCloset(closet))
+        })
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lines = try printed(directory, ["--accept-closets"])
+        #expect(try names(store) == Self.three + ["Made-up Pantry"])
+        #expect(
+            lines.contains {
+                $0.hasSuffix("Made-up Coat Closet is gone from the plan: kept; its shape may be yours")
+            }, "\(lines)")
+    }
+
+    @Test func aConflictingClosetStaysYoursUnlessTakeMagicplan() throws {
+        for takes in [false, true] {
+            let (directory, store) = try setUpSuite(
+                edit: { room in
+                    try self.reshapeWalkIn(&room, depth: 1.8)
+                    room.closets?[1].ceilingHeight = 2.3
+                }, change: { $0.floors[0].rooms[2].ceilingHeight = 2.4 })
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let lines = try printed(directory, takes ? ["--take-magicplan"] : [])
+            let walkIn = try walkIn(store)
+            #expect(abs(walkIn.depth - (takes ? 2.0 : 1.8)) < 1e-4)
+            #expect(abs(walkIn.ceiling - (takes ? 2.4 : 2.3)) < 1e-9)
+            #expect(try names(store) == Self.three)
+            let kept = lines.filter { $0.hasPrefix("  Kept ") }
+            let hint = takes ? "" : " (--take-magicplan takes MagicPlan's)"
+            let whose = takes ? "MagicPlan's" : "yours"
+            #expect(
+                kept == [
+                    "  Kept \(whose) for Made-up Walk-in's ceiling: yours 7′ 6½″, MagicPlan's 7′ 10½″\(hint)",
+                    "  Kept \(whose) for Made-up Walk-in's shape: yours 8′ 6½″ × 5′ 11″, MagicPlan's 8′ 6½″ × 6′ 6½″"
+                        + hint,
+                ], "\(kept)")
+        }
+    }
+
+    /// The real run applies what the dry run says, whatever is accepted, and the dry run writes nothing.
+    @Test(arguments: [[], ["--accept-closets"], ["--take-magicplan"], ["--accept-closets", "--take-magicplan"]])
+    func aDryRunSaysWhatClosetsItWouldChange(flags: [String]) throws {
+        let (directory, store) = try setUpSuite(edit: { try self.reshapeWalkIn(&$0, depth: 1.8) })
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = directory.appending(path: "house")
+        let earlier = try snapshot(house)
+        let dry = try printed(directory, flags + ["--dry-run"])
+        #expect(try snapshot(house) == earlier)
+        #expect(dry.contains(Self.closetHint) == !flags.contains("--accept-closets"), "\(dry)")
+
+        let real = try printed(directory, flags)
+        #expect(dry == real)
+        #expect(
+            try names(store)
+                == (flags.contains("--accept-closets") ? Self.three.dropLast() + ["Made-up Pantry"] : Self.three))
+        #expect(abs(try walkIn(store).depth - (flags.contains("--take-magicplan") ? 2.0 : 1.8)) < 1e-4)
+    }
+
+    /// The owner drew the coat closet and its door is gone: its removal is a choice the command does not make. The other
+    /// room of the plan is updated.
+    @Test(arguments: [["--accept-closets"], ["--accept-closets", "--take-magicplan"]])
+    func aBlockedClosetRefusesTheRoom(flags: [String]) throws {
+        let living = try SyntheticMagicPlanUpdate.pair(
+            of: try FixtureCatalog(root: fixtures).room("living-rect").validated())
+        let (directory, store) = try setUpSuite(
+            edit: { room in
+                room.closets?[2].sourceUID = nil
+                room.closets?[2].origin = .annotated
+            },
+            change: { plan in
+                plan.floors[0].rooms[0].items.remove(at: 3)
+                plan.floors += living.after.floors
+            })
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = try House.open(at: directory.appending(path: "house"))
+        let library = ImportLibrary(house: house)
+        try living.before.write(to: directory.appending(path: "living"))
+        let record = try library.create(
+            from: directory.appending(path: "living"), at: Date(timeIntervalSince1970: 1_790_000_100))
+        let other = try library.add(
+            0, of: record.id, name: "Made-up Living", ceilingHeight: record.rooms[0].room.ceilingHeight,
+            roomType: .livingRoom
+        ).slug
+
+        let earlier = try snapshot(store.url)
+        let lines = Lines()
+        var run = try command(directory, flags)
+        #expect(throws: ExitCode.failure) {
+            try CaptureCommand.Magicplan.$output.withValue(lines.add) { try run.run() }
+        }
+        #expect(try snapshot(store.url) == earlier)
+        #expect(
+            lines.all.contains { $0.contains("Made-up Coat Closet, which is yours, has no place in the updated room") },
+            "\(lines.all)")
+        #expect(try house.store(forRoom: other).room().walls.count == 6)
+    }
 }

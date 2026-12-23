@@ -13,11 +13,9 @@ extension RoomUpdateText {
     public static func closets(_ review: RoomUpdateReview) -> [String] {
         let plan = review.plan
         let shapeConflicts = plan.closetConflicts.filter { plan.hasLiveConflicts($0.closetID) }.map { conflict in
-            let shapes = shapes(of: conflict, in: plan)
             // Nothing is kept of a closet with no place.
-            let kept = plan.hasNoPlace(conflict.closetID) ? "" : kept(owners: conflict.keepsOld)
-            return "\(closetTitle(conflict.closetID, in: plan))'s shape: yours \(shapes.yours), MagicPlan's "
-                + shapes.magicPlans + kept
+            shape(of: conflict, in: plan)
+                + (plan.hasNoPlace(conflict.closetID) ? "" : kept(owners: conflict.keepsOld))
         }
         let ceilingConflicts = plan.conflicts.filter { conflict in
             if case .closetCeiling(let id) = conflict.value { plan.hasLiveConflicts(id) } else { false }
@@ -113,6 +111,13 @@ extension RoomUpdateText {
                 difference.isMovedAlone ? "the same size" : "the same size with another outline"
             }
         return (difference.sizes.old, new + away)
+    }
+
+    /// "Made-up Walk-in's shape: yours 8′ 6½″ × 5′ 3″, MagicPlan's 8′ 6½″ × 6′ 7″".
+    static func shape(of conflict: ClosetShapeConflict, in plan: RoomUpdatePlan) -> String {
+        let shapes = shapes(of: conflict, in: plan)
+        return "\(closetTitle(conflict.closetID, in: plan))'s shape: yours \(shapes.yours), MagicPlan's "
+            + shapes.magicPlans
     }
 
     static func isClosets(_ conflict: ValueConflict) -> Bool {

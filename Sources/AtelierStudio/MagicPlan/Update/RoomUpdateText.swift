@@ -389,11 +389,34 @@ public enum RoomUpdateText {
 
     /// "window-1's sill: yours 2′ 11½″, MagicPlan's 3′ 3½″ (MagicPlan's kept)".
     static func conflict(_ conflict: ValueConflict, in plan: RoomUpdatePlan) -> String {
-        let line =
-            "\(value(conflict.value, in: plan)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "
-            + Length.feetAndInches(conflict.new)
+        let line = numbers(of: conflict, in: plan)
         if case .closetCeiling(let id) = conflict.value, plan.hasNoPlace(id) { return line }
         return line + kept(owners: conflict.keepsOld)
+    }
+
+    private static func numbers(of conflict: ValueConflict, in plan: RoomUpdatePlan) -> String {
+        "\(value(conflict.value, in: plan)): yours \(Length.feetAndInches(conflict.old)), MagicPlan's "
+            + Length.feetAndInches(conflict.new)
+    }
+
+    /// Whose value stands of each that both sides changed, the closets' shapes after the numbers: "Kept yours for the
+    /// ceiling: yours 8′ 0″, MagicPlan's 8′ 2″ (<hint>)", `hint` saying how to choose MagicPlan's instead. Nothing is said
+    /// of a closet that is taken out, and "Kept neither for …" of one with no place, which the other answer may give one.
+    public static func whoseStands(_ plan: RoomUpdatePlan, otherwise hint: String) -> [String] {
+        func line(_ what: String, keepsOld: Bool, closetID: String?) -> String? {
+            if let closetID, !plan.hasLiveConflicts(closetID) { return nil }
+            let whose =
+                closetID.map(plan.hasNoPlace) == true ? "neither" : keepsOld ? "yours" : "MagicPlan's"
+            return "Kept \(whose) for \(what)" + (keepsOld ? " (\(hint))" : "")
+        }
+        let values = plan.conflicts.compactMap { conflict in
+            let closetID: String? = if case .closetCeiling(let id) = conflict.value { id } else { nil }
+            return line(numbers(of: conflict, in: plan), keepsOld: conflict.keepsOld, closetID: closetID)
+        }
+        return values
+            + plan.closetConflicts.compactMap {
+                line(shape(of: $0, in: plan), keepsOld: $0.keepsOld, closetID: $0.closetID)
+            }
     }
 
     static func kept(owners isOwners: Bool) -> String { " (\(isOwners ? "yours" : "MagicPlan's") kept)" }

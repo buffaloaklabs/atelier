@@ -25,15 +25,21 @@ extension CaptureCommand {
 
                 With --update and --house, updates instead the rooms the house already holds from an earlier MagicPlan \
                 import (decisions 1041 to 1050): each found room matched by its MagicPlan room ID, else by the import \
-                that added it, else named with --room and --found, prints the review (walls, ceiling, openings, fixed \
+                that added it, else named with --room and --found, prints the review (walls, ceiling, openings, closets, fixed \
                 objects, pieces, answers carried and dropped, finishes and what happens to each layout) and, without \
                 --dry-run, applies it: the room replaced in place, a layout that no longer passes repaired into a new \
                 variant beside the old, the room's furniture added to the catalog. Fixed objects are brought in only \
                 with --accept-features, and so are those that came from MagicPlan and are gone from the plan taken out \
                 of the room, unless a layout faces one or cannot be read; without it the command says which it would \
-                take out, and leaves them. Where a value you set and MagicPlan's number conflict, the command keeps \
+                take out, and leaves them. A closet you never changed follows the plan, with its doors. New closets are \
+                added, and those gone from the plan taken out, only with --accept-closets, which keeps a closet with \
+                something in it, one a layout that cannot be read may use, and one whose shape may be yours; without \
+                it the command says which it would add and take out, and does neither. A closet with no door or place \
+                left in the updated room is removed and named, but when it may be yours the room is not updated: \
+                review that update in Drawing Room, where its removal is a choice (decision 1464). Where a value or a \
+                closet's shape you set and MagicPlan's conflict, the command keeps \
                 yours unless --take-magicplan is given, and prints each; the app's review instead selects \
-                MagicPlan's when MagicPlan changed its number, so a --dry-run may differ from what the review proposes. \
+                MagicPlan's when MagicPlan changed its own, so a --dry-run may differ from what the review proposes. \
                 A room matched only by name is updated only with --room naming it or --accept-name-matches. Exit 0 when updated or nothing to update; 1 when an update is refused or fails; \
                 2 on a usage error.
                 """
@@ -76,7 +82,18 @@ extension CaptureCommand {
                 """)
         var acceptFeatures = false
 
-        @Flag(help: "With --update, take MagicPlan's number where it conflicts with yours; without it, yours are kept.")
+        @Flag(
+            help: """
+                With --update, add the closets that are new in the plan, and take out the empty ones gone from it whose \
+                shape is MagicPlan's.
+                """)
+        var acceptClosets = false
+
+        @Flag(
+            help: """
+                With --update, take MagicPlan's number or closet shape where it conflicts with yours; without it, yours \
+                are kept.
+                """)
         var takeMagicplan = false
 
         @Flag(help: "With --update, apply rooms matched only by name, as well as those matched by MagicPlan's room ID.")
@@ -91,13 +108,13 @@ extension CaptureCommand {
                 guard !log else { throw ValidationError("--log writes beside --output, which --update does not use.") }
                 guard !attachClosets else {
                     throw ValidationError(
-                        "--attach-closets cannot be used with --update, which keeps a room's closets.")
+                        "--attach-closets cannot be used with --update; --accept-closets adds the plan's new closets.")
                 }
             } else {
                 for (isSet, name) in [
                     (house != nil, "--house"), (room != nil, "--room"), (found != nil, "--found"),
                     (dryRun, "--dry-run"), (takeMagicplan, "--take-magicplan"),
-                    (acceptNameMatches, "--accept-name-matches"),
+                    (acceptNameMatches, "--accept-name-matches"), (acceptClosets, "--accept-closets"),
                 ] where isSet {
                     throw ValidationError("\(name) needs --update.")
                 }
@@ -266,11 +283,13 @@ extension CaptureCommand {
                             + "--room \(match.slug), or pass --accept-name-matches.")
                     continue
                 }
-                var choices = RoomUpdateChoices(gone: acceptFeatures ? .remove : .leave)
+                var choices = RoomUpdateChoices(
+                    gone: acceptFeatures ? .remove : .leave, bringsClosets: acceptClosets)
                 let review: RoomUpdateReview
                 do {
                     // Fixed objects only with --accept-features, then the recommended ones (decision 1056); every
-                    // conflicting value is the owner's unless --take-magicplan (decision 1052).
+                    // conflicting value and closet shape is the owner's unless --take-magicplan (decisions 1052 and
+                    // 1464).
                     let first = try RoomUpdater.review(
                         record: record, match: match, house: target, choices: choices, checkingLayouts: false,
                         planXML: planXML)
@@ -280,6 +299,11 @@ extension CaptureCommand {
                     choices.keepOld = Dictionary(
                         first.plan.conflicts.map { ($0.value, !takeMagicplan) }, uniquingKeysWith: { first, _ in first }
                     )
+                    // Every closet, since keeping one's shape may bring up a conflict the first review did not have.
+                    for closet in first.plan.before.closets ?? [] {
+                        choices.keepOldShape[closet.id] = !takeMagicplan
+                        choices.keepOld[.closetCeiling(closetID: closet.id)] = !takeMagicplan
+                    }
                     review = try RoomUpdater.review(
                         record: record, match: match, house: target, choices: choices, planXML: planXML)
                 } catch let error as RoomUpdateError {
@@ -289,11 +313,10 @@ extension CaptureCommand {
                     continue
                 }
                 for line in Self.reviewLines(review) { Self.output(line) }
-                for conflict in review.plan.conflicts {
-                    print(
-                        "  Kept \(conflict.keepsOld ? "yours" : "MagicPlan's") for \(RoomUpdateText.value(conflict.value)): "
-                            + "yours \(Length.feetAndInches(conflict.old)), MagicPlan's \(Length.feetAndInches(conflict.new))"
-                            + (conflict.keepsOld ? " (--take-magicplan takes MagicPlan's)" : ""))
+                for line in RoomUpdateText.whoseStands(
+                    review.plan, otherwise: "--take-magicplan takes MagicPlan's")
+                {
+                    Self.output("  \(line)")
                 }
                 for line in Self.removalLines(review.plan, dryRun: dryRun) { Self.output(line) }
                 guard !dryRun else { continue }
@@ -302,6 +325,11 @@ extension CaptureCommand {
                         RoomUpdateText.whyUpdateIsOff(review.plan).first
                         ?? "the updated room would not validate."
                     print("  Not updated: \(why)", to: &standardError)
+                    if !review.plan.blockedClosets.isEmpty {
+                        print(
+                            "  This command does not remove such a closet; review the update in Drawing Room.",
+                            to: &standardError)
+                    }
                     failed = true
                     continue
                 }
@@ -325,12 +353,16 @@ extension CaptureCommand {
         /// Prints a line of a plan's rooms or of an update's review; a test binds its own.
         @TaskLocal static var output: @Sendable (String) -> Void = { print($0) }
 
-        /// What an update takes out, for a dry run, and what it leaves that --accept-features would take out.
+        /// What an update takes out, for a dry run, and what it leaves that --accept-features and --accept-closets
+        /// would do.
         static func removalLines(_ plan: RoomUpdatePlan, dryRun: Bool) -> [String] {
             var lines: [String] = []
             if dryRun, let removals = RoomUpdateText.wouldRemove(plan) { lines.append("  \(removals).") }
             if let left = RoomUpdateText.leftThoughGone(plan) {
                 lines.append("  Run again with --accept-features to remove \(left).")
+            }
+            if let left = RoomUpdateText.leftClosets(plan) {
+                lines.append("  Run again with --accept-closets to \(left).")
             }
             return lines
         }
@@ -550,7 +582,9 @@ extension CaptureCommand {
                 wall moved, a wall split, the ceiling raised, a window moved, a window removed, a door added, a \
                 fireplace and a radiator placed and two pieces of furniture, the uids kept, for trying an update \
                 (capture magicplan --update). With --cabinets too, the pair has a cabinet that stays, one moved, \
-                one gone and one new, in place of the cabinets --cabinets adds to one plan.
+                one gone and one new, in place of the cabinets --cabinets adds to one plan. With --closets and no \
+                --room, the pair is of a made-up suite instead: one closet moved, one made deeper, one gone and one \
+                new.
                 """
         )
 
@@ -563,7 +597,11 @@ extension CaptureCommand {
         @Flag(help: "Add the real file's traps: repeated rooms, wall items among the doors, shared doors and more.")
         var traps = false
 
-        @Flag(help: "Add a reach-in closet behind the first bedroom's first closet door, as MagicPlan draws one.")
+        @Flag(
+            help: """
+                Add a reach-in closet behind the first bedroom's first closet door, as MagicPlan draws one. With --after, \
+                write a made-up suite with closets instead.
+                """)
         var closets = false
 
         @Flag(
@@ -573,7 +611,10 @@ extension CaptureCommand {
                 """)
         var cabinets = false
 
-        @Option(help: "Also write the room's made-up after plan into this folder; needs exactly one --room.")
+        @Option(
+            help:
+                "Also write the room's made-up after plan into this folder; needs exactly one --room, or --closets and none."
+        )
         var after: String?
 
         @Option(help: "The fixtures directory; found from ATELIER_FIXTURES_DIR or the current directory when omitted.")
@@ -582,10 +623,14 @@ extension CaptureCommand {
         public init() {}
 
         public func validate() throws {
-            guard !rooms.isEmpty else { throw ValidationError("Pass at least one --room.") }
-            guard !closets || !traps && after == nil else {
-                throw ValidationError("--closets cannot be used with --traps or --after.")
+            guard !closets || !traps else { throw ValidationError("--closets cannot be used with --traps.") }
+            if closets, after != nil {
+                guard rooms.isEmpty, !cabinets else {
+                    throw ValidationError("--closets with --after writes a made-up suite: no --room and no --cabinets.")
+                }
+                return
             }
+            guard !rooms.isEmpty else { throw ValidationError("Pass at least one --room.") }
             if after != nil {
                 guard rooms.count == 1 else { throw ValidationError("--after takes exactly one --room.") }
                 guard !traps else { throw ValidationError("--after cannot be used with --traps.") }
@@ -593,6 +638,13 @@ extension CaptureCommand {
         }
 
         public func run() throws {
+            if closets, let after {
+                let pair = SyntheticMagicPlanUpdate.closetPair()
+                try pair.before.write(to: URL(fileURLWithPath: output))
+                try pair.after.write(to: URL(fileURLWithPath: after))
+                print("Wrote a made-up MagicPlan plan.xml of a suite to \(output) and its after plan to \(after)")
+                return
+            }
             let catalog = try fixtures.map { FixtureCatalog(root: URL(fileURLWithPath: $0)) } ?? FixtureCatalog()
             let fixtureRooms = try rooms.map { try catalog.room($0).validated() }
             if let after {

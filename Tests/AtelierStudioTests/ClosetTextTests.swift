@@ -513,6 +513,48 @@ struct ClosetTextTests {
         #expect(try said(.unchanged(closetID: "closet-1")).conflicts.allSatisfy { $0.hasSuffix(" (yours kept)") })
     }
 
+    /// What the command prints of each conflict: whose stands, nothing of a closet that is taken out, and that neither is
+    /// kept of one with no place (decision 1464).
+    @Test func theCommandSaysWhoseValueStands() throws {
+        let closet = made("closet-1", name: "Made-up Walk-in", uid: nil)
+        func said(_ outcome: RoomUpdatePlan.ClosetOutcome, keepsOld: Bool) throws -> [String] {
+            let review = try review([outcome], before: [closet]) { plan in
+                plan.closetConflicts = [
+                    ClosetShapeConflict(
+                        closetID: "closet-1", old: closet, new: made("closet-1", depth: 2), keepsOld: keepsOld,
+                        keepsOldByDefault: true)
+                ]
+                plan.conflicts = [
+                    ValueConflict(
+                        value: .closetCeiling(closetID: "closet-1"), old: 2.44, new: 2.6, keepsOld: keepsOld,
+                        keepsOldByDefault: true),
+                    ValueConflict(value: .ceiling, old: 2.5, new: 2.6, keepsOld: keepsOld, keepsOldByDefault: true),
+                ]
+            }
+            return RoomUpdateText.whoseStands(review.plan, otherwise: "made-up hint")
+        }
+        let shapes = "Made-up Walk-in's shape: yours \(size(2.6, 1.6)), MagicPlan's \(size(2.6, 2))"
+        let ceilings = "Made-up Walk-in's ceiling: yours \(feet(2.44)), MagicPlan's \(feet(2.6))"
+        let room = "the ceiling: yours \(feet(2.5)), MagicPlan's \(feet(2.6))"
+        let kept = RoomUpdatePlan.ClosetOutcome.unchanged(closetID: "closet-1")
+        #expect(
+            try said(kept, keepsOld: true)
+                == [ceilings, room, shapes].map { "Kept yours for \($0) (made-up hint)" })
+        #expect(try said(kept, keepsOld: false) == [ceilings, room, shapes].map { "Kept MagicPlan's for \($0)" })
+        #expect(
+            try said(.removed(closetID: "closet-1"), keepsOld: true) == ["Kept yours for \(room) (made-up hint)"])
+        for outcome in [
+            RoomUpdatePlan.ClosetOutcome.blocked(closetID: "closet-1", why: "it no longer fits behind its wall"),
+            .dropped(closetID: "closet-1", why: "made-up reason"),
+        ] {
+            #expect(
+                try said(outcome, keepsOld: true) == [
+                    "Kept neither for \(ceilings) (made-up hint)", "Kept yours for \(room) (made-up hint)",
+                    "Kept neither for \(shapes) (made-up hint)",
+                ])
+        }
+    }
+
     /// Those the defaults would add and take out, and no other.
     @Test func whatAcceptingClosetsWouldDoIsNamed() throws {
         let closets = (1...4).map { made("closet-\($0)", name: $0 == 1 ? "Made-up Coat Closet" : nil) }
