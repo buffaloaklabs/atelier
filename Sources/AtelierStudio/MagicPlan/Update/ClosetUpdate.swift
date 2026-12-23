@@ -41,6 +41,8 @@ struct ClosetUpdate {
     /// `RoomUpdatePlan.closetRemovalDefaults`, which `make(choices:_:)` fills.
     var removalDefaults: [String: Bool] = [:]
 
+    /// The closets of the room that are one of the plan's.
+    private var matched: Set<String> = []
     /// The closets whose ceiling is the owner's to choose, or MagicPlan's, which may cost one its place.
     private var ceilingConflicts: Set<String> = []
     /// The closets whose shape is asked about although MagicPlan's does not fit now: those `make(choices:_:)` found.
@@ -65,7 +67,8 @@ struct ClosetUpdate {
     ) -> ClosetUpdate {
         let first = run(choices, [])
         let unasked = choices.keepOldShape.filter(\.value).keys.filter { id in
-            !first.shapeConflicts.contains { $0.closetID == id }
+            // Only a closet the plan has can take MagicPlan's shape.
+            first.matched.contains(id) && !first.shapeConflicts.contains { $0.closetID == id }
         }
         let asked = unasked.filter { id in
             var other = choices
@@ -110,6 +113,7 @@ struct ClosetUpdate {
         let sources = Sources(
             old: old, room: room, correspondence: correspondence, reading: reading, contents: contents, unread: unread,
             choices: choices)
+        update.matched = Set(sources.matches.keys)
         for closet in closets where sources.isGone(closet) {
             update.gone[closet.id] = sources.isTakenOutByDefault(closet)
         }

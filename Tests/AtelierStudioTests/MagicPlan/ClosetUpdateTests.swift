@@ -1227,6 +1227,25 @@ struct ClosetUpdateTests {
         }
     }
 
+    /// Keeping its shape asks nothing of a closet the plan does not have, so the update is made once.
+    @Test func onlyClosetsThePlanHasAreTriedInItsShape() throws {
+        func runs(_ old: Room, _ reading: ClosetReading) throws -> Int {
+            let correspondence = RoomCorrespondence.make(old: old, new: try found())
+            var count = 0
+            _ = ClosetUpdate.make(choices: RoomUpdateChoices(keepOldShape: ["closet-1": true])) { choices, asking in
+                count += 1
+                return ClosetUpdate.make(
+                    old: old, room: correspondence.aligned, correspondence: correspondence, reading: reading,
+                    contents: [:], unread: [], usedIDs: [], choices: choices, asking: asking,
+                    settleCeiling: { _, old, _, _ in (old, false) })
+            }
+            return count
+        }
+        #expect(try runs(house(origin: .annotated, uid: nil), goneReading()) == 1)
+        #expect(try runs(house(), goneReading()) == 1)
+        #expect(try runs(house(), reading(closet: closet(), previous: closet())) > 1)
+    }
+
     @Test func anUnreadLayoutKeepsAGoneCloset() throws {
         let old = try house()
         for choice in [nil, true, false] {
