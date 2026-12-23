@@ -337,6 +337,24 @@
             #expect(model.closetSheet == nil)
         }
 
+        /// `--closet-sheet` (decision 1441).
+        @Test func aLaunchOpensTheSheetOrSaysItCannot() async throws {
+            let model = await model(room: "bedroom-closets")
+            func open(_ launch: ClosetSheetLaunch) -> StudioModel.ClosetSheetState? {
+                model.notice = nil
+                model.closeClosetSheet()
+                model.openClosetSheet(for: launch)
+                return model.closetSheet
+            }
+            #expect(open(ClosetSheetLaunch(.change("closet-2")))?.closetID == "closet-2")
+            #expect(open(ClosetSheetLaunch(.add, target: "wall-1"))?.wallID == "wall-1")
+            #expect(open(ClosetSheetLaunch(.add, target: "closetDoor-1"))?.openingID == "closetDoor-1")
+            #expect(open(ClosetSheetLaunch(.add)) != nil && model.notice == nil)
+            for missing in [ClosetSheetLaunch(.change("closet-9")), ClosetSheetLaunch(.add, target: "wall-9")] {
+                #expect(open(missing) == nil && model.notice != nil)
+            }
+        }
+
         @Test func anOpenSheetHoldsTheOtherSheetsOff() async throws {
             let model = await model(room: "bedroom-closets")
             #expect(model.canRenameHouse && model.canRepair && model.canChooseLayout && model.canImport)

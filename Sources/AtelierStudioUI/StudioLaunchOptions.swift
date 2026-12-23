@@ -73,6 +73,9 @@
         /// `--covering-sheet <opening-id>` or `proposed@<opening-id>`: open the covering sheet at launch (decision
         /// 888). Needs `--room`.
         var coveringSheet: CoveringSheetLaunch?
+        /// `--closet-sheet <closet-id>` or `add[@<opening-id|wall-id>]`: open the closet sheet at launch, to change that
+        /// closet or to add one there (decision 1441). Needs `--fixture-house` and `--room`.
+        var closetSheet: ClosetSheetLaunch?
         /// `--covering-catalog <folder>`: read covering catalogs from this folder in place of the standard one.
         var coveringCatalog: URL?
         /// `--house-board <folder>`: read the house project's window board (`windows.json`, `choices.json`) from this
@@ -871,6 +874,10 @@
                     let text = try value(for: argument)
                     guard let sheet = CoveringSheetLaunch(text) else { throw .invalidValue(argument, text) }
                     options.coveringSheet = sheet
+                case "--closet-sheet":
+                    let text = try value(for: argument)
+                    guard let sheet = ClosetSheetLaunch(text) else { throw .invalidValue(argument, text) }
+                    options.closetSheet = sheet
                 case "--covering-catalog": options.coveringCatalog = try fileURL(for: argument)
                 case "--house-board": options.houseBoard = try fileURL(for: argument)
                 case "--rule": options.rule = try value(for: argument)
@@ -1133,6 +1140,7 @@
             try options.checkProductsOptions()
             try options.checkSuggestionOptions()
             try options.checkConversationOptions()
+            try options.checkClosetSheetOption()
             return options
         }
     }
