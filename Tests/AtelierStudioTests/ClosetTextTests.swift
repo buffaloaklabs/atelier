@@ -345,7 +345,7 @@ struct ClosetTextTests {
             #expect(RoomUpdateText.whyUpdateIsOff(review.plan) == [line])
             #expect(
                 RoomUpdateText.closetsWithoutControls(review) == [line]
-                    && RoomUpdateText.closetRemovalLabel(closet.id, in: review).hasPrefix("Remove closet-1: "))
+                    && RoomUpdateText.closetRemovalLabel(closet.id, in: review) == "Remove closet-1: its door stays")
             return line
         }
         let drawn = made("closet-1", uid: nil)
@@ -445,11 +445,14 @@ struct ClosetTextTests {
                 "unchanged: closet-1", "closet-4 is gone from the plan: kept; the layout old cannot be read",
                 "closet-5: kept as it was: \(why)",
                 "closet-6 will be removed: \(why); the layout old cannot be read",
-                "Made-up 3: can't be added: \(why)", "Made-up 4 · \(size(2.6, 1.6)) · door-6: not chosen; \(note)",
+                "Made-up 3: can't be added: \(why)", "Made-up 4: \(note)",
                 "closet-8 is gone from the plan: kept, and yours from now on", ClosetText.noWayInAfterUpdate,
             ])
         let all = RoomUpdateText.closets(review)
-        #expect(all.count == beside.count + 6 && beside.allSatisfy(all.contains), "\(all)")
+        // The note's line says less beside its box, which has the closet's size and door.
+        #expect(all.contains("Made-up 4 · \(size(2.6, 1.6)) · door-6: not chosen; \(note)"))
+        #expect(all.count == beside.count + 6, "\(all)")
+        #expect(beside.filter { $0 != "Made-up 4: \(note)" }.allSatisfy(all.contains), "\(all)")
         #expect(try RoomUpdateText.closetsWithoutControls(self.review([])) == ["none"])
 
         // The six are what these boxes and pickers say. Two more boxes have a line beside them, with what they leave out.
@@ -461,6 +464,36 @@ struct ClosetTextTests {
         #expect(RoomUpdateText.closetShapeConflicts(plan).map(\.closetID) == ["closet-1"])
         #expect(RoomUpdateText.closetCeilingConflicts(plan).map(\.value) == [.closetCeiling(closetID: "closet-1")])
         #expect(RoomUpdateText.answerConflicts(plan).isEmpty)
+    }
+
+    /// With no name of its own a closet is told by its size and door.
+    @Test func anUnnamedClosetsNoteHasItsFullLabel() throws {
+        let note = "an earlier plan had it and this room does not"
+        let review = try review([.offered(foundIndex: 4, note: note)]) { $0.closetProposals = [4: made("closet")] }
+        #expect(
+            RoomUpdateText.closetsWithoutControls(review) == ["New closet · \(size(2.6, 1.6)) · door-6: \(note)"])
+    }
+
+    /// The red line gives the reason while a closet stops the update; its box gives it once it is checked.
+    @Test func aBlockedClosetsBoxLeavesTheReasonToItsLine() throws {
+        let closet = made("closet-1", uid: nil)
+        let blocked = RoomUpdatePlan.ClosetOutcome.blocked(closetID: "closet-1", why: "door-6 is no longer in the room")
+        func label(
+            _ outcome: RoomUpdatePlan.ClosetOutcome, contents: ClosetContents = [:], isGone: Bool = false
+        ) throws -> String {
+            RoomUpdateText.closetRemovalLabel(
+                "closet-1",
+                in: try review([outcome], before: [closet], without: ["door-6"], contents: contents) {
+                    if isGone { $0.goneClosets = ["closet-1": false] }
+                })
+        }
+        #expect(try label(blocked) == "Remove closet-1")
+        #expect(try label(blocked, isGone: true) == "Remove closet-1")
+        #expect(
+            try label(blocked, contents: ["closet-1": ["good": ["bookcase-1"]]])
+                == "Remove closet-1: bookcase-1 stands in it in good")
+        #expect(
+            try label(.removed(closetID: "closet-1")) == "Remove closet-1: it has no place in the updated room")
     }
 
     /// A closet that stops the update has its box and its choices, and one taken out only its box.

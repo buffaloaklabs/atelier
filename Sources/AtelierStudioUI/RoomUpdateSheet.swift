@@ -172,7 +172,7 @@
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityLabel(accessibilityLabel)
-            .disabled(state.isChecking)
+            .disabled(state.isChecking || model.isAnswering)
         }
 
         /// `title` over MagicPlan's and the owner's, one under the other, since two shapes do not fit side by side.
@@ -191,7 +191,7 @@
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
                 .accessibilityLabel(title)
-                .disabled(state.isChecking)
+                .disabled(state.isChecking || model.isAnswering)
             }
         }
 

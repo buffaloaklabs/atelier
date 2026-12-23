@@ -164,6 +164,69 @@ struct ClosetUpdateTests {
         #expect(kept.closets == [.unchanged(closetID: "closet-1")])
     }
 
+    /// Two neighbors, "closet-1" behind door-6 and "closet-2" behind door-7, whose shapes the owner and MagicPlan both
+    /// changed. MagicPlan's new shape of each reaches into the house's shape of the other, and the two new ones fit.
+    private func neighbors() throws -> (old: Room, reading: ClosetReading) {
+        let (first, second) = (closet(z: 1.5...3, doors: ["door-6"]), closet(z: 0...1.5, doors: ["door-7"]))
+        var old = try house(origin: .annotated, uid: "uid-1", shape: first)
+        old = try house(origin: .annotated, uid: "uid-2", shape: second, in: old)
+        // The line between them, nearer the second by the wall and nearer the first at the back.
+        let between = [Vec2(x: 6.12, z: 1.42), Vec2(x: 7.12, z: 1.42), Vec2(x: 7.12, z: 1.7), Vec2(x: 8.12, z: 1.7)]
+        var (newFirst, newSecond) = (first, second)
+        newFirst.outline = between + [Vec2(x: 8.12, z: 3), Vec2(x: 6.12, z: 3)]
+        newSecond.outline = [Vec2(x: 6.12, z: 0), Vec2(x: 8.12, z: 0)] + between.reversed()
+        var reading = reading(closet: newFirst, uid: "uid-1", uids: ["uid-1", "uid-2"])
+        reading.proposals += self.reading(closet: newSecond, uid: "uid-2").proposals
+        reading.proposals[1].foundIndex = 2
+        reading.previous = [
+            "uid-1": closet(depth: 1.8, z: 1.5...3, doors: ["door-6"]),
+            "uid-2": closet(depth: 1.8, z: 0...1.5, doors: ["door-7"]),
+        ]
+        return (old, reading)
+    }
+
+    /// Keeping one of the neighbors' shapes keeps the other's too, and taking MagicPlan's again frees both.
+    @Test(arguments: ["closet-1", "closet-2"])
+    func aShapeKeptOverItsNeighborCanBeGivenBack(id: String) throws {
+        let (old, reading) = try neighbors()
+        func answered(_ keepsOld: Bool?) throws -> RoomUpdatePlan {
+            plan(
+                old, from: try found(), reading: reading,
+                choices: RoomUpdateChoices(keepOldShape: keepsOld.map { [id: $0] } ?? [:]))
+        }
+        let taken = try answered(nil)
+        #expect(taken.closetConflicts.map(\.closetID) == ["closet-1", "closet-2"])
+        #expect(taken.closetConflicts.allSatisfy { !$0.keepsOld })
+        for (closet, proposal) in zip(taken.room.closets ?? [], reading.proposals) {
+            #expect(same(closet.outline, proposal.closet.outline))
+        }
+        let kept = try answered(true)
+        #expect(kept.closetConflicts.map(\.closetID) == [id] && kept.closetConflicts.map(\.keepsOld) == [true])
+        #expect(kept.closetConflicts.first?.keepsOldByDefault == false)
+        #expect(kept.room.closets?.map(\.outline) == old.closets?.map(\.outline))
+        #expect(kept.closets.contains(.unchanged(closetID: id)), "\(kept.closets)")
+        let back = try answered(false)
+        #expect(back.closetConflicts == taken.closetConflicts && back.closets == taken.closets)
+        #expect(back.room.closets == taken.room.closets)
+    }
+
+    /// The command keeps every shape at once (decision 1464). It says nothing of one that MagicPlan's could not replace.
+    @Test func aShapeNeitherAnswerChangesIsNoConflict() throws {
+        let (old, reading) = try neighbors()
+        let all = RoomUpdateChoices(keepOldShape: ["closet-1": true, "closet-2": true])
+        let both = plan(old, from: try found(), reading: reading, choices: all)
+        #expect(both.closetConflicts.isEmpty && both.room.closets?.map(\.outline) == old.closets?.map(\.outline))
+        #expect(RoomUpdateText.whoseStands(both, otherwise: "made-up hint").isEmpty)
+
+        var drawn = try house(origin: .annotated, shape: closet(depth: 1.5, z: 1.5...3, doors: ["door-6"]))
+        drawn = try house(origin: .annotated, uid: nil, shape: closet(z: 0...1.45, doors: ["door-7"]), in: drawn)
+        let wider = self.reading(
+            closet: closet(z: 1...3, doors: ["door-6"]), previous: closet(z: 1.5...3, doors: ["door-6"]))
+        let alone = plan(drawn, from: try found(), reading: wider, choices: all)
+        #expect(alone.closetConflicts.isEmpty && alone.room.closets == drawn.closets)
+        #expect(RoomUpdateText.whoseStands(alone, otherwise: "made-up hint").isEmpty)
+    }
+
     @Test func withNoPreviousPlanTheOwnersShapeIsChecked() throws {
         let edited = try house(origin: .annotated)
         let kept = plan(edited, from: try found(), reading: reading(closet: closet(depth: 2.3)))

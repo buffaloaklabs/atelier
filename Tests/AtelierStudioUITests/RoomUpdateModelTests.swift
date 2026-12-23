@@ -576,6 +576,12 @@
             #expect(model.roomUpdateTask == reading && model.roomUpdate?.choices == .defaults)
             await model.waitForRoomUpdate()
             #expect(RoomUpdateText.newClosets(try plan(model)).map(\.isAdded) == [true])
+            // Nor while the update is being written.
+            let read = model.roomUpdateTask
+            model.isAnswering = true
+            chooseAll()
+            model.isAnswering = false
+            #expect(model.roomUpdateTask == read && model.roomUpdate?.choices == .defaults)
             model.cancelRoomUpdate()
             chooseAll()
             #expect(model.roomUpdate == nil && model.roomUpdateTask == nil)

@@ -435,14 +435,19 @@ public struct RoomUpdatePlan: Sendable {
         }
 
         // Closets, before the main entry, which cannot be a passage into one (decision 1324).
-        var closets = ClosetUpdate.make(
-            old: old, room: room, correspondence: correspondence, reading: closetReading, contents: closetContents,
-            unread: unread, usedIDs: usedIDs, choices: choices,
-            settleCeiling: { id, old, new, was in
-                let value = UnconfirmedValue.closetCeiling(closetID: id)
-                let height = settle(value, old: old, new: new, was: was)
-                return (height, conflicts.contains { $0.value == value })
-            })
+        let roomConflicts = conflicts
+        var closets = ClosetUpdate.make(choices: choices) { choices, asking in
+            // The conflicts of an earlier run are not this one's.
+            conflicts = roomConflicts
+            return ClosetUpdate.make(
+                old: old, room: room, correspondence: correspondence, reading: closetReading, contents: closetContents,
+                unread: unread, usedIDs: usedIDs, choices: choices, asking: asking,
+                settleCeiling: { id, old, new, was in
+                    let value = UnconfirmedValue.closetCeiling(closetID: id)
+                    let height = settle(value, old: old, new: new, was: was)
+                    return (height, conflicts.contains { $0.value == value })
+                })
+        }
         room = closets.room
         for index in closets.attachments.indices {
             let id = closets.attachments[index].closetID

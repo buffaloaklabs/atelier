@@ -41,6 +41,8 @@ struct ClosetUpdate {
 
     /// The closets whose ceiling is the owner's to choose, or MagicPlan's, which may cost one its place.
     private var ceilingConflicts: Set<String> = []
+    /// The closets whose shape is asked about although MagicPlan's does not fit now: those `make(choices:_:)` found.
+    private var asksShape: Set<String> = []
 
     /// Chooses between a closet's `old` ceiling and MagicPlan's `new`, given MagicPlan's at the previous import, `was`, and
     /// says whether that is a conflict the owner is shown.
@@ -51,21 +53,46 @@ struct ClosetUpdate {
     /// A drawn closet's door turned less than this, in degrees, has not turned.
     static let unturned = 0.1
 
+    /// `run`'s update by `choices`, with a conflict too for each shape the owner kept that only keeping it leaves no room
+    /// for MagicPlan's: two neighbors' new shapes may fit together and neither beside the other's old one. Taking
+    /// MagicPlan's back would undo it, so the choice stays on the review. One that neither answer changes is no
+    /// conflict. `run` makes the update by the choices and the closets to ask about that it is given; its last call is
+    /// the one returned.
+    static func make(
+        choices: RoomUpdateChoices, _ run: (_ choices: RoomUpdateChoices, _ asking: Set<String>) -> ClosetUpdate
+    ) -> ClosetUpdate {
+        let first = run(choices, [])
+        let unasked = choices.keepOldShape.filter(\.value).keys.filter { id in
+            !first.shapeConflicts.contains { $0.closetID == id }
+        }
+        guard !unasked.isEmpty else { return first }
+        let asked = unasked.filter { id in
+            var other = choices
+            other.keepOldShape[id] = false
+            let taken = run(other, [])
+            return taken.shapeConflicts.contains { $0.closetID == id }
+                && (taken.outcomes != first.outcomes || taken.room.closets != first.room.closets)
+        }
+        return run(choices, Set(asked))
+    }
+
     /// The closets of `old` on `room`, the updated room with its ceiling and openings settled and those the owner added
     /// by hand kept. `reading` is what the plan and the records say of them, `contents` the items in each, `unread` the
     /// variants whose layout cannot be read and `usedIDs` the IDs no new closet takes. `settleCeiling` chooses between the
     /// owner's ceiling and MagicPlan's as for any other value (decision 1052), given MagicPlan's at the previous import.
+    /// The shapes of `asking` are the owner's to choose though MagicPlan's do not fit.
     ///
     /// A closet is on the room only when the room with it reports nothing under `/closets`. Its ceiling is held against
     /// its doors only when the update changes it or adds one, so a closet stored too low is still carried (decision
     /// 1430).
     static func make(
         old: Room, room: Room, correspondence: RoomCorrespondence, reading: ClosetReading, contents: ClosetContents,
-        unread: [String], usedIDs: Set<String>, choices: RoomUpdateChoices,
+        unread: [String], usedIDs: Set<String>, choices: RoomUpdateChoices, asking: Set<String> = [],
         settleCeiling: SettleCeiling
     ) -> ClosetUpdate {
         var update = ClosetUpdate(room: room, outcomes: [], shapeConflicts: [], attachments: [])
         update.room.closets = nil
+        update.asksShape = asking
         let closets = old.closets ?? []
         let sources = Sources(
             old: old, room: room, correspondence: correspondence, reading: reading, contents: contents, unread: unread,
@@ -181,7 +208,7 @@ struct ClosetUpdate {
             isOwners = asks ? conflict(closet, plan: plan, keepsOldByDefault: true, sources: sources) : true
         case .both(let keepsOldByDefault):
             isOwners =
-                planProblems.isEmpty
+                planProblems.isEmpty || asksShape.contains(closet.id)
                 ? conflict(closet, plan: plan, keepsOldByDefault: keepsOldByDefault, sources: sources) : false
         }
         if !isOwners, !planProblems.isEmpty {

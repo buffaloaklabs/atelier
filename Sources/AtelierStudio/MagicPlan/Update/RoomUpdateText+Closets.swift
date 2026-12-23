@@ -25,8 +25,8 @@ extension RoomUpdateText {
 
     /// The lines of `closets(_:)` the sheet prints beside its boxes and pickers: what `newClosetLabel`,
     /// `closetRemovalLabel` and the conflicts do not say. Why a closet stops the update is here (`whyUpdateIsOff`),
-    /// since its box only offers to remove it, and so are why a new closet starts unchecked and what becomes of one
-    /// gone from the plan that the owner keeps.
+    /// since its box only offers to remove it, and so are why a new closet starts unchecked, without the size its box
+    /// has, and what becomes of one gone from the plan that the owner keeps.
     public static func closetsWithoutControls(_ review: RoomUpdateReview) -> [String] {
         let plan = review.plan
         guard !plan.closets.isEmpty else { return closets(review) }
@@ -36,6 +36,8 @@ extension RoomUpdateText {
             // Its box says why it stays.
             case .leftThoughGone(let id, canRemove: true) where !isKeptAsTheOwners(id, in: plan):
                 doorLines(id, in: plan)
+            case .offered(let index, let note?):
+                ["\(plan.closetProposals[index]?.name ?? newClosetLabel(index, in: plan)): \(note)"]
             case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .blocked, .offered, .refused, .leftThoughGone:
                 closetLines(outcome, in: review)
             }
@@ -97,14 +99,18 @@ extension RoomUpdateText {
     }
 
     /// The box that takes a closet out: "Remove Made-up Coat Closet: no longer in the plan; bookcase-1 stands in it in
-    /// good and dressed; its door stays".
+    /// good and dressed; its door stays". While the closet stops the update, its line beside the box says why
+    /// (`whyUpdateIsOff`), and the box only what stands in it and which doors stay: "Remove closet-1".
     public static func closetRemovalLabel(_ closetID: String, in review: RoomUpdateReview) -> String {
         let plan = review.plan
+        let isBlocked = plan.blockedClosets.contains(closetID)
         let why = plan.goneClosets[closetID] == nil ? "it has no place in the updated room" : "no longer in the plan"
         let parts = [
-            why, reasonToKeep(closetID, in: review), unreadLayouts(review), doorsThatStay(closetID, in: plan),
+            isBlocked ? nil : why,
+            isBlocked ? itemsInside(closetID, in: review) : reasonToKeep(closetID, in: review), unreadLayouts(review),
+            doorsThatStay(closetID, in: plan),
         ].compactMap { $0 }
-        return "Remove \(closetTitle(closetID, in: plan)): \(parts.joined(separator: "; "))"
+        return "Remove \(closetTitle(closetID, in: plan))" + (parts.isEmpty ? "" : ": \(parts.joined(separator: "; "))")
     }
 
     /// What `--accept-closets` would do that this update does not: "add Made-up Pantry and remove Made-up Coat Closet".

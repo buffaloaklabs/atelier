@@ -173,10 +173,10 @@
             chooseForClosets { $0.keepOldShape[closetID] = keepsOld }
         }
 
-        /// Makes a choice about the closets of the review shown. Nothing while it is being read again, when its controls
-        /// are off.
+        /// Makes a choice about the closets of the review shown. Nothing while it is being read again or the update is
+        /// being written, when its controls are off.
         private func chooseForClosets(_ choose: (inout RoomUpdateChoices) -> Void) {
-            guard let state = roomUpdate, state.review != nil, !state.isChecking else { return }
+            guard let state = roomUpdate, state.review != nil, !state.isChecking, !isAnswering else { return }
             choose(&roomUpdate!.choices)
             readRoomUpdate()
         }
