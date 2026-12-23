@@ -57,7 +57,7 @@ struct CabinetStretch {
     }
 
     /// This stretch with `feature` at one of its ends, or `nil` when it is unlike the members, apart from them, or not
-    /// in line with them at the front and the back.
+    /// in line with the first at the front and the back: measured against the box, small differences would add up.
     private func adding(_ feature: FixedFeature) -> CabinetStretch? {
         let like = members[0]
         guard feature.kind == like.kind, feature.blocksFloor == like.blocksFloor,
@@ -67,11 +67,12 @@ struct CabinetStretch {
         else { return nil }
         let tolerance = CabinetRuns.joinTolerance + 1e-9
         let across = (extent(of: box, along: box.right), extent(of: feature.footprint, along: box.right))
+        let line = extent(of: like.footprint, along: box.forward)
         let deep = (extent(of: box, along: box.forward), extent(of: feature.footprint, along: box.forward))
         guard across.1.lowerBound - across.0.upperBound <= tolerance,
             across.0.lowerBound - across.1.upperBound <= tolerance,
-            abs(deep.0.lowerBound - deep.1.lowerBound) <= tolerance,
-            abs(deep.0.upperBound - deep.1.upperBound) <= tolerance
+            abs(line.lowerBound - deep.1.lowerBound) <= tolerance,
+            abs(line.upperBound - deep.1.upperBound) <= tolerance
         else { return nil }
         let left = min(across.0.lowerBound, across.1.lowerBound)
         let right = max(across.0.upperBound, across.1.upperBound)

@@ -477,8 +477,8 @@ private struct ImageMaterialKey: Equatable {
     }
 }
 
-/// What an export noted: a model drawn as a box and why, a feature's image not drawn, a model referenced through its first root prim with a mesh for want of a
-/// `defaultPrim`.
+/// What an export noted: a model drawn as a box and why, a feature's image not drawn, a model referenced through its
+/// first root prim with a mesh for want of a `defaultPrim`.
 public struct USDExportResult: Sendable, Equatable {
     public var notes: [String]
 

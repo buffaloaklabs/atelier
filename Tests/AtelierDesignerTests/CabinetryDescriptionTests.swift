@@ -127,6 +127,19 @@ struct CabinetryDescriptionTests {
         #expect(lines[1].hasPrefix("- baseCabinet-3 and baseCabinet-4, 2 base cabinets in a run along wall-4 "))
     }
 
+    /// Each is within the tolerance of the one beside it, but not of the first: what a stretch's box takes in beyond its
+    /// first cabinet does not add up.
+    @Test func depthsThatCreepPartTheLine() throws {
+        let cabinets = [0.60, 0.615, 0.63, 0.645].enumerated().map { index, depth in
+            Self.cabinet("baseCabinet-\(index + 1)", z: 0.3 + 0.6 * Double(index), depth: depth)
+        }
+        #expect(CabinetRuns.find(in: try Self.room(cabinets).validated()).count == 1)
+        let lines = try Self.featureLines(Self.room(cabinets))
+        try #require(lines.count == 2)
+        #expect(lines[0].hasPrefix("- baseCabinet-1 and baseCabinet-2, 2 base cabinets in a run along wall-1 "))
+        #expect(lines[1].hasPrefix("- baseCabinet-3 and baseCabinet-4, 2 base cabinets in a run along wall-1 "))
+    }
+
     /// Cabinets on no wall name none.
     @Test func aFreeStandingRunNamesNoWall() throws {
         let free = [2.0, 2.6].enumerated().map { index, x in

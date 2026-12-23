@@ -17,7 +17,7 @@ public enum HeadsetCabinetry {
             })
         var copy = room
         copy.fixedFeatures = room.fixedFeatures.compactMap { feature in
-            guard !hangs(feature) || faced.contains(feature.id) else { return nil }
+            guard !feature.hangs || faced.contains(feature.id) else { return nil }
             var plain = feature
             if feature.kind.isLaterKind { plain.kind = .builtIn }
             plain.elevation = nil
@@ -28,11 +28,5 @@ public enum HeadsetCabinetry {
         }
         copy.schemaVersion = copy.lowestSchemaVersion
         return copy
-    }
-
-    /// Whether a feature hangs clear of the floor; a wall cabinet does even while its elevation is not known (decision
-    /// 1363).
-    private static func hangs(_ feature: FixedFeature) -> Bool {
-        feature.isOverhead || (feature.kind == .wallCabinet && !feature.blocksFloor)
     }
 }

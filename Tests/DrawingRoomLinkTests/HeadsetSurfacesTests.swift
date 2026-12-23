@@ -245,14 +245,23 @@ struct HeadsetSurfacesTests {
             Zone(id: "zone-b", purpose: .storage),
             Zone(id: "zone-c", purpose: .storage, focalPoint: .feature(id: "wallCabinet-3")),
         ]
+        for id in ["wallCabinet-1", "wallCabinet-3"] {
+            let index = try #require(room.fixedFeatures.firstIndex { $0.id == id })
+            room.fixedFeatures[index].bodyFinish = SurfaceFinish(kind: .paint, name: "Made-up Navy", source: .lab)
+            room.fixedFeatures[index].sourceUID = "made-up-\(id)"
+        }
+        room = try room.validated()
         layout = try layout.validated(in: room)
         let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
         #expect(stripped.layout == layout)
         #expect(stripped.room.fixedFeature("wallCabinet-2") == nil)
+        #expect(stripped.room.schemaVersion < Room.cabinetrySchemaVersion)
+        #expect(try Self.laterNames(in: stripped.room).isEmpty)
         for id in ["wallCabinet-1", "wallCabinet-3"] {
             let kept = try #require(stripped.room.fixedFeature(id))
             #expect(kept.kind == .builtIn)
             #expect(kept.elevation == nil)
+            #expect(kept.bodyFinish == nil && kept.sourceUID == nil)
             #expect(!kept.blocksFloor)
         }
         #expect(throws: Never.self) { try stripped.layout.validated(in: stripped.room.validated()) }

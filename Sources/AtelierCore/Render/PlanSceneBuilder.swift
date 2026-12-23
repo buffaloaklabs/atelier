@@ -786,7 +786,7 @@ struct SceneBuilder {
             (style: .softViolation, name: "soft failure", drawn: !layers.softViolations.isEmpty),
             (
                 style: .featureOverhead, name: "overhead",
-                drawn: room.fixedFeatures.contains(where: SceneBuilder.isDrawnOverhead)
+                drawn: room.fixedFeatures.contains(where: \.hangs)
             ),
         ].filter(\.drawn)
         guard !entries.isEmpty else { return }
@@ -825,7 +825,7 @@ struct SceneBuilder {
         cabinetRunLabels = SceneBuilder.cabinetRunLabels(in: room)
         for feature in room.fixedFeatures {
             let corners = feature.footprint.corners.map(px)
-            let isOverhead = SceneBuilder.isDrawnOverhead(feature)
+            let isOverhead = feature.hangs
             var elements = [
                 PlanScene.Element(
                     .polygon(corners.map(point)), style: isOverhead ? .featureOverhead : .feature, subject: feature.id)
@@ -1424,7 +1424,7 @@ struct SceneBuilder {
             ConvexShape(vertices: drawnBox(of: $0).corners.map(px))
         }
         // An overhead feature has no fill, so the surface is what is under it.
-        let features = room.fixedFeatures.filter { !SceneBuilder.isDrawnOverhead($0) }.map {
+        let features = room.fixedFeatures.filter { !$0.hangs }.map {
             ConvexShape(vertices: $0.footprint.corners.map(px))
         }
         let rugs = (layout?.items ?? []).filter { $0.kind == .rug }.map {

@@ -641,6 +641,70 @@ struct CabinetUpdateTests {
             try fixture.review().plan.features.contains(.keptThoughGone(featureID: "baseCabinet-3", namedBy: ["good"])))
     }
 
+    /// A layout the review read and the update leaves alone, unreadable by the time it is applied: what it may face
+    /// cannot be known.
+    @Test func aLayoutNoLongerReadableRefusesTheUpdate() throws {
+        let fixture = try CabinetUpdateHouse.make()
+        defer { fixture.remove() }
+        let store = try fixture.store
+        let layout = SyntheticMagicPlanUpdate.sampleLayouts(for: try store.room())[0].layout
+        try store.addVariant(named: "good", layout: layout)
+        let review = try fixture.review()
+        #expect(review.unread.isEmpty && review.plan.room.fixedFeature("baseCabinet-3") == nil)
+        let file = store.url.appending(path: "designs/good.json")
+        let stored = try Data(contentsOf: file)
+        try Data("not a layout".utf8).write(to: file)
+        #expect(throws: RoomUpdateError.store(.variantsChanged)) { try RoomUpdater.apply(review, house: fixture.house) }
+        #expect(try store.room().fixedFeature("baseCabinet-3") != nil)
+        try stored.write(to: file)
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(try store.room().fixedFeature("baseCabinet-3") == nil)
+    }
+
+    /// The same for a feature the plan never had, which the new outline drops: a layout that faces it only now.
+    @Test func aLayoutThatNowFacesWhatTheOutlineDropsRefusesTheUpdate() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for (name, depth) in [("before", 4.0), ("after", 3.0)] {
+            let export = SyntheticMagicPlanExport(floors: [
+                .init(
+                    floorType: 0, floorName: "Made-up Floor",
+                    rooms: [
+                        .init(
+                            type: "Kitchen", label: "Made-up Kitchen", origin: .zero,
+                            points: [.zero, Vec2(x: 5, z: 0), Vec2(x: 5, z: depth), Vec2(x: 0, z: depth)],
+                            ceilingHeight: 2.5, uid: "made-up-kitchen")
+                    ])
+            ])
+            try export.write(to: directory.appending(path: name))
+        }
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "Made-up House")
+        let library = ImportLibrary(house: house)
+        let before = try library.create(from: directory.appending(path: "before"), at: UpdateTestHouse.beforeDate)
+        let slug = try library.add(
+            0, of: before.id, name: "Made-up Kitchen", ceilingHeight: 2.5, roomType: .other
+        ).slug
+        let store = try house.store(forRoom: slug)
+        var room = try store.room()
+        room.fixedFeatures = [
+            FixedFeature(
+                id: "fireplace-1", kind: .fireplace,
+                footprint: OrientedBox(center: Vec2(x: 2, z: 3.7), width: 1, depth: 0.6, yawDegrees: 180),
+                height: 1.2, blocksFloor: true)
+        ]
+        try ContractCoding.encoder.encode(try room.validated()).write(to: store.url.appending(path: "room.json"))
+        try store.addVariant(named: "good", copying: nil)
+        let after = try library.create(from: directory.appending(path: "after"), at: UpdateTestHouse.afterDate)
+        let review = try RoomUpdater.review(
+            record: after, match: RoomUpdateMatch(foundIndex: 0, slug: slug, how: .sourceUID), house: house)
+        #expect(review.plan.dropped.map(\.what) == ["fireplace-1"] && review.plan.room.fixedFeatures.isEmpty)
+        var layout = try store.layout(variant: "good")
+        layout.zones = [Zone(id: "view", purpose: .reading, focalPoint: .feature(id: "fireplace-1"))]
+        try store.save(layout: layout, variant: "good")
+        #expect(throws: RoomUpdateError.store(.variantsChanged)) { try RoomUpdater.apply(review, house: house) }
+        #expect(try store.room().fixedFeature("fireplace-1") != nil)
+    }
+
     @Test func anUpdateOfAHouseRoomRemovesAndKeepsWhatALayoutFaces() throws {
         for isFaced in [false, true] {
             let directory = try temporaryDirectory()

@@ -9,12 +9,6 @@ extension SceneBuilder {
         var counted: [FixedFeature]
     }
 
-    /// Whether the feature is drawn dashed, as something above the plan's cut. A wall cabinet hangs even while its
-    /// elevation is not known, as in `CabinetRuns`.
-    static func isDrawnOverhead(_ feature: FixedFeature) -> Bool {
-        feature.isOverhead || (feature.kind == .wallCabinet && !feature.blocksFloor)
-    }
-
     /// The runs of two or more cabinets. One with a single member on the floor is here too, so the wall cabinets over
     /// it get no label.
     static func cabinetRunLabels(in room: Room) -> [CabinetRunLabel] {
@@ -22,7 +16,7 @@ extension SceneBuilder {
         let features = Dictionary(room.fixedFeatures.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return CabinetRuns.find(in: room).filter { $0.memberIDs.count > 1 }.map { run in
             let members = run.memberIDs.compactMap { features[$0] }
-            let standing = members.filter { !isDrawnOverhead($0) }
+            let standing = members.filter { !$0.hangs }
             return CabinetRunLabel(run: run, counted: standing.isEmpty ? members : standing)
         }
     }
@@ -30,7 +24,7 @@ extension SceneBuilder {
     /// The front edges of the features drawn overhead, in scene units. Over a base cabinet one runs along the middle
     /// of the cabinet, where a line of its label would sit on it and read as struck through.
     var overheadFronts: [Segment] {
-        room.fixedFeatures.filter(SceneBuilder.isDrawnOverhead).map {
+        room.fixedFeatures.filter(\.hangs).map {
             let front = $0.footprint.frontEdge
             return Segment(a: px(front.a), b: px(front.b))
         }
@@ -88,8 +82,8 @@ extension SceneBuilder {
         kind == .shelving ? words(for: kind) : words(for: kind) + "S"
     }
 
-    /// The widest straight stretch of a run, the first of two as wide: cabinets that follow one another
-    /// in run order facing the same way, touching, with their backs in line. A box around a run that turns a corner would hold the
+    /// The widest straight stretch of a run, the first of two as wide: cabinets that follow one another in run order
+    /// facing the same way, touching, with their backs in line. A box around a run that turns a corner would hold the
     /// floor inside the corner, and its center could lie there.
     static func longestStretch(of features: [FixedFeature]) -> [OrientedBox] {
         var stretches: [[OrientedBox]] = []

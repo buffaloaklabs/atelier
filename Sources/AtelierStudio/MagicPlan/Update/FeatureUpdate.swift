@@ -103,7 +103,8 @@ struct FeatureUpdate {
     /// for every other kind.
     private static func sharesLevel(_ proposal: FixedFeature, _ old: FixedFeature) -> Bool {
         guard proposal.kind.updateFamily.count > 1 else { return true }
-        func hangs(_ feature: FixedFeature) -> Bool { feature.kind == .wallCabinet || feature.isOverhead }
+        // A wall cabinet by kind too: one the owner said blocks the floor is still the one the plan hangs.
+        func hangs(_ feature: FixedFeature) -> Bool { feature.kind == .wallCabinet || feature.hangs }
         if old.kind == .builtIn, !old.blocksFloor, old.elevation == nil { return true }
         return hangs(proposal) == hangs(old)
     }

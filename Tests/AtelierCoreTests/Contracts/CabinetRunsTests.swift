@@ -68,6 +68,52 @@ struct CabinetRunsTests {
         #expect(close(run.length, 2.4))
     }
 
+    /// Every reader of "hangs" asks the feature (decision 1363); a wall cabinet that blocks the floor stands.
+    @Test func aFeatureSaysWhetherItHangs() {
+        func hangs(_ kind: FixedFeature.Kind, blocksFloor: Bool, elevation: Double?) -> Bool {
+            var feature = Self.feature("a", kind, x: 1, z: 1)
+            feature.blocksFloor = blocksFloor
+            feature.elevation = elevation
+            return feature.hangs
+        }
+        #expect(hangs(.wallCabinet, blocksFloor: false, elevation: 1.37))
+        #expect(hangs(.wallCabinet, blocksFloor: false, elevation: nil))
+        #expect(!hangs(.wallCabinet, blocksFloor: true, elevation: 1.37))
+        #expect(hangs(.shelving, blocksFloor: false, elevation: 1.5))
+        #expect(!hangs(.shelving, blocksFloor: false, elevation: nil))
+        #expect(!hangs(.baseCabinet, blocksFloor: true, elevation: nil))
+    }
+
+    /// An L-shaped outline 5 m by 4 m whose corner at (2, 2) points into the room. Its two short walls are "ledge", z = 2
+    /// from there to the right, and "drop", x = 2 from there down the page; a cabinet each side of the corner touches
+    /// the other only there, and each measures along its own wall.
+    @Test func aRunGoesAroundACornerThatPointsIntoTheRoom() throws {
+        let corners = [(0.0, 0.0), (0, 4), (2, 4), (2, 2), (5, 2), (5, 0)].map { Vec2(x: $0.0, z: $0.1) }
+        let names = ["left", "bottom", "drop", "ledge", "right", "top"]
+        let walls = names.indices.map { index in
+            Wall(id: names[index], start: corners[index], end: corners[(index + 1) % corners.count], height: 2.5)
+        }
+        let onDrop = Self.feature("drop-1", x: 1.7, z: 2.3, yaw: 270)
+        let onLedge = [
+            Self.feature("ledge-1", x: 2.3, z: 1.7, yaw: 180), Self.feature("ledge-2", x: 2.9, z: 1.7, yaw: 180),
+        ]
+        let around = CabinetRuns.find(among: onLedge + [onDrop], walls: walls)
+        #expect(around.map(\.memberIDs) == [["drop-1", "ledge-1", "ledge-2"]])
+        #expect(around.first?.wallIDs == ["drop", "ledge"])
+        #expect(try close(#require(around.first).length, 1.8))
+        // Along the bottom wall and up the drop: the corner cabinet backs on one of them alone.
+        let inside = [
+            Self.feature("bottom-1", x: 0.9, z: 3.7, yaw: 180), Self.feature("bottom-2", x: 1.7, z: 3.7, yaw: 180),
+        ].map { feature in
+            var feature = feature
+            feature.footprint.width = feature.id == "bottom-1" ? 1 : 0.6
+            return feature
+        }
+        let both = CabinetRuns.find(among: [onDrop] + inside, walls: walls)
+        #expect(both.map(\.memberIDs) == [["bottom-1", "bottom-2"], ["drop-1"]])
+        #expect(both.map(\.wallIDs) == [["bottom"], ["drop"]])
+    }
+
     @Test func wallCabinetsOverPartOfARunJoinIt() throws {
         let features = Self.bases(["base-1", "base-2", "base-3"], from: 1) + [Self.hung("hung-1", x: 1.6)]
         let runs = find(features)

@@ -96,6 +96,9 @@ public struct FixedFeature: Codable, Sendable, Equatable {
     /// Whether it hangs clear of the floor, so floor space under it is free.
     public var isOverhead: Bool { !blocksFloor && bottom > 0 }
 
+    /// Whether it hangs on its wall: overhead, or a wall cabinet off the floor whose elevation nobody has said yet.
+    public var hangs: Bool { isOverhead || (kind == .wallCabinet && !blocksFloor) }
+
     /// Whether only `Room.cabinetrySchemaVersion` holds it: a later kind, or any of the fields added with them
     /// (decision 1361).
     public var needsCabinetryVersion: Bool {

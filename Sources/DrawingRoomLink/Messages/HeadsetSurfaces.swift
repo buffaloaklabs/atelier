@@ -10,8 +10,8 @@ public enum HeadsetSurfaces {
     /// `room` and `layout` with every floor image removed and every tiled image removed from its finish, its color kept;
     /// a finish whose source was `.image` becomes `.lab` with no color (its kind's default, which the headset does not
     /// paint, `isPainted` false); and the layout's ignored findings removed. Both validated again, so their versions
-    /// fall to the lowest that holds them. When nothing is removed, `room` and `layout` are returned as given and
-    /// `changed` is false.
+    /// fall to the lowest that holds them. When none of these is there, `changed` is false, and `layout` and the room's
+    /// surfaces are returned as given.
     ///
     /// The room never has closets (`HeadsetClosets.stripped`, decision 1320) or cabinetry (`HeadsetCabinetry.stripped`,
     /// decision 1370), neither of which `changed` counts, since the headset shows the same without them; the layout

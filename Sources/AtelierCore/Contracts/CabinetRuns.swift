@@ -80,12 +80,13 @@ public enum CabinetRuns {
         case hung
         case island
 
-        /// A wall cabinet hangs even while its elevation is not known.
+        /// By kind, not by `FixedFeature.hangs` alone: a wall cabinet is never part of the row on the floor, even one
+        /// said to block it, and a cabinet of another kind always is, even one raised off it.
         init(_ feature: FixedFeature) {
             switch feature.kind {
             case .island: self = .island
             case .wallCabinet: self = .hung
-            case .shelving where feature.isOverhead: self = .hung
+            case .shelving where feature.hangs: self = .hung
             default: self = .floor
             }
         }

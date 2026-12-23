@@ -108,6 +108,45 @@ struct CabinetReadingTests {
         #expect(isClose(island.right, Vec2(x: cos(0.3 + rotation), z: sin(0.3 + rotation)), 1e-3))
     }
 
+    /// Two rooms of one floor turned differently: each one's furniture is read under its own `rotation` and origin.
+    @Test func twoTurnedRoomsOfOneFloorAreEachReadUnderTheirOwn() throws {
+        let rotations = [0.5, -1.2]
+        let rooms = rotations.enumerated().map { index, rotation in
+            let (c, s) = (cos(rotation), sin(rotation))
+            func written(_ point: Vec2) -> Vec2 {
+                Vec2(x: point.x * c + point.z * s, z: -point.x * s + point.z * c)
+            }
+            return SyntheticMagicPlanExport.RoomSpec(
+                type: "Kitchen", label: "Made-up Kitchen \(index + 1)", origin: Vec2(x: 2 + 8 * Double(index), z: 3),
+                rotation: rotation,
+                points: [Vec2(x: 0, z: 0), Vec2(x: 5, z: 0), Vec2(x: 5, z: 4), Vec2(x: 0, z: 4)], ceilingHeight: 2.5,
+                furniture: [
+                    .plain(
+                        "basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: written(Vec2(x: 1.5, z: 0.3)),
+                        angle: -rotation, uid: "mu-base-\(index)"),
+                    .plain(
+                        "islandkitchen", width: 1.2, depth: 0.6, height: 0.9, at: written(Vec2(x: 2.5, z: 2)),
+                        angle: 0.3 - rotation, uid: "mu-island-\(index)"),
+                ])
+        }
+        let export = SyntheticMagicPlanExport(floors: [.init(floorType: 0, floorName: "Made-up Floor", rooms: rooms)])
+        let data = Data(export.planXML().utf8)
+        let found = try MagicPlanImporter(capturedAt: Date()).importPlan(planXML: data).rooms
+        #expect(found.count == 2)
+        for (index, reading) in FeatureReading.read(planXML: data, rooms: found).enumerated() {
+            let room = found[index].extracted.room
+            #expect(reading.proposals.map(\.id) == ["mu-base-\(index)", "mu-island-\(index)"])
+            #expect(reading.proposals.map(\.placement) == [.placed, .placed])
+            let cabinet = reading.proposals[0].feature.footprint
+            #expect(isClose(cabinet.center, Vec2(x: 1.5, z: 0.3), 1e-3))
+            let near = try wall(facing: Vec2(x: 0, z: 1), in: room)
+            #expect(near.segment.distance(to: cabinet.backEdge.midpoint) < 1e-6)
+            let island = reading.proposals[1].feature.footprint
+            #expect(isClose(island.center, Vec2(x: 2.5, z: 2), 1e-3))
+            #expect(isClose(island.right, Vec2(x: cos(0.3), z: sin(0.3)), 1e-3))
+        }
+    }
+
     @Test func aCabinetIsTurnedToBackOntoItsWall() throws {
         let (reading, room) = try reading([
             base(at: Vec2(x: 2, z: 0.35), angle: 3.1), base(at: Vec2(x: 4.66, z: 2), angle: 0.05),

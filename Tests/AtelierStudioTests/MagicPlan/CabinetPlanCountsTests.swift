@@ -363,6 +363,28 @@ struct CabinetPlanCountsTests {
         }
     }
 
+    /// The owner's names of attributes are a count, and a symbol left empty is one too, never a blank line.
+    @Test func unknownAttributesAndEmptySymbolsAreCounted() throws {
+        let export = SyntheticMagicPlanExport(floors: [
+            .init(floorType: 0, floorName: "Made-up Floor", rooms: [kitchen(rotation: 0.5, .plus)])
+        ])
+        let plain = try CabinetPlanCounts(planXML: Data(export.planXML().utf8))
+        #expect(plain.emptySymbols == 0 && plain.lines.contains("furniture with an empty symbolId: 0"))
+        var left = 2
+        let text = export.planXML().replacing("<furniture ", with: "<furniture mariesNote=\"1\" ")
+        let pieces = text.components(separatedBy: "<furniture ")
+        let odd = pieces.dropFirst().reduce(pieces[0]) { text, piece in
+            left -= 1
+            return text + (left >= 0 ? "<furniture symbolId=\"\" " : "<furniture ") + piece
+        }
+        let counts = try CabinetPlanCounts(planXML: Data(odd.utf8))
+        #expect(counts.emptySymbols == 2)
+        #expect(counts.attributeNames["custom attribute"] == 5 && counts.attributeNames["angle"] == 5)
+        #expect(counts.attributeNames["symbolId"] == 2)
+        #expect(counts.lines.contains("furniture with an empty symbolId: 2"))
+        #expect(!counts.lines.contains { $0.contains("maries") || $0.hasPrefix("   ×") })
+    }
+
     @Test(arguments: [
         ("counterkitchen2", "counterkitchen2"), ("BaseCabinet15.us", "basecabinet15.us"),
         ("basecabinet15.us@edit:1", "basecabinet15.us"), ("wallcabinet.marie", "wallcabinet"),
@@ -375,10 +397,11 @@ struct CabinetPlanCountsTests {
     }
 
     @Test(arguments: [
-        ("wallItemHeight", "wallItemHeight"), ("height", "height"), ("Marie's cabinet", "custom key"),
+        ("wallItemHeight", "wallItemHeight"), ("height", "height"), ("mariesNote", "custom key"),
+        ("Marie's cabinet", "custom key"),
         ("marie_note", "custom key"), ("Marie", "custom key"), ("marie.note", "custom key"), ("", "custom key"),
     ])
-    func aKeyIsPrintedOnlyAsOneCamelCaseWord(key: String, printed: String) {
+    func aKeyIsPrintedOnlyWhenItIsMagicPlans(key: String, printed: String) {
         #expect(CabinetPlanCounts.printable(key: key) == printed)
     }
 }

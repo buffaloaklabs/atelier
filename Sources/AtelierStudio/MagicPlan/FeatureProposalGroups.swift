@@ -76,8 +76,8 @@ public enum FeatureProposalGroups {
     private static func title(of run: CabinetRun, members: [FeatureProposal]) -> String {
         guard members.count > 1 else { return members.first?.words ?? run.id }
         let features = members.map(\.feature)
-        let hung = features.filter { $0.isOverhead || $0.kind == .wallCabinet }
-        let standing = features.filter { !($0.isOverhead || $0.kind == .wallCabinet) }
+        let hung = features.filter(\.hangs)
+        let standing = features.filter { !$0.hangs }
         let counted = standing.isEmpty ? hung : standing
         let names = RoomUpdateText.list(counts(of: counted).map { words(for: $0.kind, count: $0.count) })
         var title = names.prefix(1).uppercased() + names.dropFirst()

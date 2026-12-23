@@ -98,6 +98,8 @@ struct CabinetPlanCounts {
     var symbols: [String: Int] = [:]
     /// Library objects the table does not name, which may be cabinets.
     var unnamedLibraryObjects = 0
+    /// Furniture whose `symbolId` is written and empty.
+    var emptySymbols = 0
     var attributeNames: [String: Int] = [:]
     /// Wall items that are not openings and are named as cabinets, and the keys of their instances' values.
     var wallItems: [String: Int] = [:]
@@ -122,7 +124,8 @@ struct CabinetPlanCounts {
 
     private mutating func count(_ furniture: [MagicPlanPlanFile.Furniture], on floor: MagicPlanPlanFile.Floor) {
         for element in furniture {
-            for name in element.attributeNames { attributeNames[name, default: 0] += 1 }
+            for name in element.attributeNames { attributeNames[Self.printable(attribute: name), default: 0] += 1 }
+            if element.symbolID?.isEmpty == true { emptySymbols += 1 }
             guard let symbol = element.symbolID ?? element.instanceID.flatMap({ floor.instances[$0]?.symbol }) else {
                 continue
             }
@@ -235,10 +238,21 @@ struct CabinetPlanCounts {
         return name.dropFirst(stem.count).wholeMatch(of: /[0-9]{1,3}\.[a-z]{2}/) != nil ? name : stem
     }
 
-    /// `key` when it is one camelCase word, as MagicPlan's are; any other may be a form field the owner named.
-    static func printable(key: String) -> String {
-        key.wholeMatch(of: /[a-z][a-zA-Z0-9]*/) != nil ? key : "custom key"
+    /// The attributes MagicPlan writes on a `<furniture>`.
+    private static let knownAttributes: Set = [
+        "symbolId", "symbolInstance", "uid", "x", "y", "angle", "width", "depth", "height", "type",
+    ]
+    /// The keys MagicPlan gives the values of an instance, and the measures' plain names.
+    private static let knownKeys: Set = [
+        "distanceUnit", "wallItemHeight", "wallItemDistanceToFloor", "ceilingHeight", "width", "depth", "height",
+    ]
+
+    static func printable(attribute: String) -> String {
+        knownAttributes.contains(attribute) ? attribute : "custom attribute"
     }
+
+    /// `key` when it is one of MagicPlan's; any other may be a form field the owner named.
+    static func printable(key: String) -> String { knownKeys.contains(key) ? key : "custom key" }
 
     // MARK: Verdict
 
@@ -379,6 +393,7 @@ struct CabinetPlanCounts {
         }
         var lines = ["cabinet symbols: \(symbols.values.reduce(0, +))"] + list(symbols)
         lines.append("library objects the table does not name: \(unnamedLibraryObjects)")
+        lines.append("furniture with an empty symbolId: \(emptySymbols)")
         lines += ["attributes on <furniture>:"] + list(attributeNames)
         lines += ["wall items named as cabinets: \(wallItems.values.reduce(0, +))"] + list(wallItems)
         lines += ["  their value keys:"] + list(wallItemValueKeys).map { "  " + $0 }
